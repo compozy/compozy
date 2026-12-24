@@ -120,6 +120,11 @@ if (typeof window !== "undefined") {
       return [];
     };
   }
+  if (typeof Element !== "undefined" && !Element.prototype.checkVisibility) {
+    Element.prototype.checkVisibility = function checkVisibility() {
+      return this.isConnected;
+    };
+  }
   if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = function scrollIntoView() {};
   }

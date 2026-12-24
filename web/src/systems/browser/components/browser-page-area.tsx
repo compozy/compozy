@@ -12,6 +12,7 @@ import { BrowserInfobar } from "./browser-infobar";
 import { BrowserPageFailure } from "./browser-page-failure";
 import { BrowserPageMenuHost } from "./browser-page-menu-host";
 import { BrowserPagePrompts } from "./browser-page-prompts";
+import { AbovePage } from "./desktop-layers";
 import { ElectronBrowserHost } from "./electron-browser-host";
 
 interface PageAreaProps {
@@ -62,13 +63,17 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
           />
         </BrowserDeviceToolbar>
         {view.find && (!view.locked || view.passive.active) && !tab.vault_tainted && (
-          <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+          <AbovePage className="z-2">
+            <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+          </AbovePage>
         )}
       </div>
       {notice && (
-        <div className="absolute inset-x-0 top-0 z-20">
-          <BrowserInfobar {...notice} />
-        </div>
+        <AbovePage className="z-3">
+          <div className="pointer-events-auto absolute inset-x-0 top-0 z-20">
+            <BrowserInfobar {...notice} />
+          </div>
+        </AbovePage>
       )}
       {view.navigationError && (
         <BrowserPageFailure app={app} tab={tab} view={view} code={view.navigationError} />
@@ -98,6 +103,7 @@ function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: Pa
           tab={tab}
           readOnly={Boolean(app.readOnly)}
           visible={visible}
+          covered={Boolean(view.navigationError)}
           interactive={interactive}
           resolvedTheme={app.resolvedTheme}
           onFirstPress={view.onFirstPress}
@@ -111,7 +117,9 @@ function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: Pa
         />
       </div>
       {view.agentControls && !inert && !tab.vault_tainted && (
-        <BrowserAgentLayer tab={tab} view={view} onTake={onTake} />
+        <AbovePage>
+          <BrowserAgentLayer tab={tab} view={view} onTake={onTake} />
+        </AbovePage>
       )}
       <BrowserPageMenuHost tab={tab} view={view} page={page} searchUrl={app.searchUrl} />
       {native && interactive && !editor.session && !tab.vault_tainted && (
@@ -124,11 +132,13 @@ function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: Pa
         />
       )}
       {editor.session && (!native || editor.tool !== "select") && (
-        <BrowserAnnotationOverlay
-          editor={editor}
-          viewport={tab.viewport}
-          zoom={view.desktop ? 1 : tab.zoom}
-        />
+        <AbovePage>
+          <BrowserAnnotationOverlay
+            editor={editor}
+            viewport={tab.viewport}
+            zoom={view.desktop ? 1 : tab.zoom}
+          />
+        </AbovePage>
       )}
     </>
   );

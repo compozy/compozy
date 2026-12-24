@@ -46,7 +46,10 @@ export function BrowserControlLayer({
     );
   }
   return (
-    <div className="absolute inset-0 z-10 overflow-hidden" data-slot="browser-control-layer">
+    <div
+      className="pointer-events-auto absolute inset-0 z-10 overflow-hidden"
+      data-slot="browser-control-layer"
+    >
       <button
         ref={surface}
         type="button"

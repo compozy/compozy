@@ -23,7 +23,7 @@ import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fix
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
-import { DesktopOverlays } from "../desktop-overlays";
+import { AbovePage, DesktopWindowLayer } from "../desktop-layers";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -1592,74 +1592,59 @@ it("attaches a page again when it wakes in the window that kept its place", asyn
   expect(stage()).toBeNull();
 });
 
-it("opens the modals of a native page above its stage, on the place of their window", async () => {
-  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
-  const bridge: BrowserDesktopBridge = {
-    authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "persist:page" }),
-    setDisplay: vi.fn(),
-    showDownload: vi.fn(),
-    toggleDevTools: vi.fn(),
-    pick: vi.fn(),
-    on,
-  };
+it("puts the modals and the notices of a native page in layers on the place of their window", async () => {
   const pane = document.createElement("div");
-  pane.checkVisibility = () => true;
   pane.getBoundingClientRect = () => new DOMRect(400, 90, 600, 500);
   const surface = document.createElement("section");
   const container = document.createElement("div");
   surface.append(container, pane);
   document.body.append(surface);
-  function NativePage() {
-    const { host } = useDesktopPage({
-      scope: app,
-      tab: { ...tab, runtime: "desktop" },
-      bridge,
-      visible: false,
-      interactive: true,
-      readOnly: false,
-      agentName: "Review",
-      onPopup: vi.fn(),
-    });
-    return <div hidden ref={host} />;
-  }
-  const client = new QueryClient();
-  const page = (native: boolean) => (
-    <QueryClientProvider client={client}>
+  const page = (nativeTabId?: string) => (
+    <QueryClientProvider client={new QueryClient()}>
       <OverlayContainerContext value={pane}>
-        <DesktopOverlays tabId={tab.tab_id} native={native}>
-          <NativePage />
+        <DesktopWindowLayer nativeTabId={nativeTabId}>
+          <AbovePage>
+            <BrowserInfobar text="You can leave now." />
+          </AbovePage>
           <BrowserPagePrompts
             scope={app}
             tab={{ ...tab, pending_dialog: promptFixtures.dialog }}
             onRefresh={vi.fn()}
           />
-        </DesktopOverlays>
+        </DesktopWindowLayer>
       </OverlayContainerContext>
     </QueryClientProvider>
   );
-  const { rerender, unmount } = render(page(true), { container });
+  const layerOf = (element: HTMLElement) =>
+    element.closest<HTMLElement>(`[data-browser-layer="${tab.tab_id}"]`);
+  const { rerender, unmount } = render(page(tab.tab_id), { container });
   try {
-    const layer = document.querySelector<HTMLElement>(`[data-browser-overlays="${tab.tab_id}"]`)!;
-    expect(layer).toContainElement(await screen.findByRole("dialog"));
-    expect(layer.parentElement).toBe(document.body);
-    expect(layer).toHaveStyle({
+    const modals = layerOf(await screen.findByRole("dialog"))!;
+    const notices = layerOf(screen.getByText("You can leave now."))!;
+    expect(modals.parentElement).toBe(document.body);
+    expect(notices.parentElement).toBe(document.body);
+    expect(modals).toHaveStyle({
       visibility: "visible",
       left: "400px",
       top: "90px",
       width: "600px",
       height: "500px",
     });
+    surface.inert = true;
+    await waitFor(() => expect(modals.inert && notices.inert).toBe(true));
+    surface.inert = false;
     // Another tab of the desktop is on the screen.
     surface.hidden = true;
-    await waitFor(() => expect(layer).toHaveStyle({ visibility: "hidden" }));
+    await waitFor(() => expect(modals).toHaveStyle({ visibility: "hidden" }));
+    await waitFor(() => expect(notices).toHaveStyle({ visibility: "hidden" }));
     surface.hidden = false;
     // The same page moves to a stream, which stays inside the window.
-    rerender(page(false));
+    rerender(page());
     await waitFor(() => expect(pane).toContainElement(screen.getByRole("dialog")));
-    expect(layer).not.toBeInTheDocument();
+    expect(container).toContainElement(screen.getByText("You can leave now."));
+    expect(modals).not.toBeInTheDocument();
   } finally {
     unmount();
-    on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: tab.tab_id });
     surface.remove();
   }
 });

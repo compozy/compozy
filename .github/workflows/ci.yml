@@ -1348,6 +1348,16 @@ jobs:
         with:
           job: e2e-desktop
 
+      - name: Upload desktop Browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-ui-desktop
+          path: .tmp/playwright/desktop-results/**/browser-ui-*.png
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload localized desktop screenshots
         if: always()
         uses: actions/upload-artifact@v7

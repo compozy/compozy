@@ -92,6 +92,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 2. Focus a text field. Let the agent take control and hold it. Verify the page loses keyboard focus.
 3. Record the field value, scroll position and event counts for pointer movement, presses, scrolling and keystrokes.
 4. Move the pointer over a button, press it, scroll and type. Verify the agent retains control throughout.
+   Verify that you can see the agent pointer and the control strip above the page.
 5. Verify that scrolling works. Check that the field value, pointer presses and keystroke counts stay unchanged.
    Use Find, zoom and copy. Check that the agent retains control after each action.
 6. Select **Take control**. Verify the operator owns the tab and the page regains keyboard focus.

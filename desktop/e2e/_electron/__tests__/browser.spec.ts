@@ -22,6 +22,7 @@ import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
+  expectAbovePage,
   showDesktopPage,
 } from "../browser-guest";
 import {
@@ -875,7 +876,7 @@ test.describe("A page that the app hosts", () => {
   // E2E-009
   test("shows each dialog of a page once and leaves the page one time", async ({
     launchDesktop,
-  }) => {
+  }, testInfo) => {
     const requests: string[] = [];
     const server = await startPageServer(
       createServer((request, response) => {
@@ -937,12 +938,21 @@ test.describe("A page that the app hosts", () => {
       const title = () => inPage<string>(desktop, page, "document.title");
       const count = (request: string) => requests.filter(entry => entry === request).length;
 
+      await browser.getByRole("button", { name: "More", exact: true }).click();
+      await product.getByRole("menuitem", { name: /^Find on page/ }).click();
+      const findField = product.getByRole("searchbox", { name: "Find on page" });
+      await expectAbovePage(product, tab, findField);
+      await product.getByRole("button", { name: "Close find bar" }).click();
+      await expect(findField).toHaveCount(0);
+
       await visit("/notes");
       await desktopPageOnScreen(product, tab, "/notes");
       await clickPage(desktop, page, "#alert");
       await answer("Draft saved", "OK");
       await expect.poll(title).toBe("read");
       await clickPage(desktop, page, "#confirm");
+      await expectAbovePage(product, tab, dialog);
+      await browser.screenshot({ path: testInfo.outputPath("browser-ui-desktop-prompt.png") });
       await answer("Delete the draft?", "OK");
       await expect.poll(title).toBe("true");
       await clickPage(desktop, page, "#confirm");
@@ -989,9 +999,11 @@ test.describe("A page that the app hosts", () => {
       await desktopPageOnScreen(product, tab, "/notes");
       await clickPage(desktop, page, "#save");
       await answer(leaving, "Leave");
-      await expect(
-        browser.getByText("You can leave now. Repeat your last action on the page.")
-      ).toBeVisible();
+      await expectAbovePage(
+        product,
+        tab,
+        product.getByText("You can leave now. Repeat your last action on the page.")
+      );
       const saved = () => requests.filter(entry => entry.includes("/saved"));
       expect(saved()).toEqual([]);
       await clickPage(desktop, page, "#save");
@@ -1129,9 +1141,13 @@ test.describe("A page that the app hosts", () => {
       await expect(
         browser.getByText(new X509Certificate(cert).fingerprint256, { exact: true })
       ).toBeVisible();
+      const stage = product.locator(`[data-browser-guest="${tab}"]`);
+      await expect(stage).toHaveCSS("visibility", "hidden");
+      await browser.screenshot({ path: testInfo.outputPath("browser-ui-desktop-certificate.png") });
       expect(secure.requests()).toEqual([]);
       await browser.getByRole("button", { name: "Trust and open", exact: true }).click();
       const page = await desktopPageOnScreen(product, tab, "/secure");
+      await expect(stage).toHaveCSS("visibility", "visible");
       // The exception also covers what the page loads from its own site.
       const loadsData = "fetch('/data', { cache: 'no-store' }).then(({ ok }) => ok)";
       expect(await inPage<boolean>(desktop, page, loadsData)).toBe(true);

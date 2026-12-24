@@ -74,6 +74,8 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Enter a wrong password. Verify that an empty form opens again.
     - Enter the correct password. Verify that the page loads in the same tab.
       Search the daemon logs and the tab events for the username and the password. Expect no result.
+    - Open the find bar, then select **Leave** for a page with a leave question. Verify that you can see
+      the find bar and the notice above the page, and that the page accepts a click beside them.
     - Request the page again without the saved credentials and select **Cancel**. Verify the 401 content of the site.
     - Let the form expire after five minutes. Reload and sign in. Verify that the expired answer cannot affect the new form.
     - Navigate away during sign-in. Return to the site and verify that a new form opens.

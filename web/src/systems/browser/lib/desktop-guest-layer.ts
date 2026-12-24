@@ -1,7 +1,8 @@
-import { isRenderedElement, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
+import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop";
 import { browserFrameRect } from "./browser-input";
 import { subscribeDesktopDownloads } from "./desktop-downloads";
+import { isShown, watchPlace } from "./desktop-place";
 import { lendKeyboard, lendsKeyboardTo, returnKeyboard } from "./desktop-keyboard";
 
 export type DesktopGuestFailure = "reconnecting" | "unresponsive" | "attach";
@@ -11,31 +12,9 @@ interface Slot {
   ready: boolean;
   preview: { width: number; height: number } | undefined;
   zoom: number;
-  /** The layer for the modals of the window, and the pane that gives its place. */
-  overlays?: { layer: HTMLElement; pane: HTMLElement };
+  /** An opaque card of the window covers the page. */
+  covered?: boolean;
   failure: (failure: DesktopGuestFailure | undefined) => void;
-}
-
-function isShown(element: HTMLElement) {
-  return (
-    isRenderedElement(element) &&
-    element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-  );
-}
-
-/** Keeps the modals on their window. They hide with it and accept no input while it is inert. */
-function placeOverlays({ overlays }: Slot) {
-  if (!overlays) return;
-  const { layer, pane } = overlays;
-  const { left, top, width, height } = pane.getBoundingClientRect();
-  layer.inert = !!pane.closest("[inert]");
-  Object.assign(layer.style, {
-    visibility: isShown(pane) ? "visible" : "hidden",
-    left: left + "px",
-    top: top + "px",
-    width: width + "px",
-    height: height + "px",
-  });
 }
 
 function guestLayout({ element, preview }: Slot) {
@@ -67,13 +46,8 @@ class DesktopGuest {
   #fill: boolean | undefined;
   #zoom: number | undefined;
   #failure: DesktopGuestFailure | undefined;
-  #frame = 0;
   #retry: ReturnType<typeof setTimeout> | undefined;
-  #observer = new ResizeObserver(() => this.present());
-  #changes = new MutationObserver(changes => {
-    if (changes.some(change => change.attributeName === "inert")) this.present();
-    else this.schedule();
-  });
+  #unwatch: (() => void) | undefined;
 
   constructor(bridge: BrowserDesktopBridge, id: string) {
     this.#bridge = bridge;
@@ -196,14 +170,6 @@ class DesktopGuest {
       });
   }
 
-  readonly schedule = () => {
-    if (!this.#frame)
-      this.#frame = requestAnimationFrame(() => {
-        this.#frame = 0;
-        this.present();
-      });
-  };
-
   /** Takes the keyboard from a page that accepts no input. */
   readonly #releaseKeyboard = () => {
     if (!this.#stage.inert) return;
@@ -217,7 +183,6 @@ class DesktopGuest {
 
   /** `committing` is set when React can be in the middle of a commit. */
   present(committing = false) {
-    for (const slot of this.slots) placeOverlays(slot);
     const active = Array.from(this.slots)
       .reverse()
       .find(({ element }) => isShown(element) && element.clientWidth && element.clientHeight);
@@ -239,7 +204,7 @@ class DesktopGuest {
       else this.#releaseKeyboard();
     }
     stage.style.pointerEvents = locked ? "none" : "auto";
-    if (!active || this.#failure) {
+    if (!active || active.covered || this.#failure) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
@@ -290,25 +255,13 @@ class DesktopGuest {
   }
 
   observe() {
-    this.#observer.disconnect();
-    this.#changes.disconnect();
-    window.removeEventListener("scroll", this.schedule, true);
-    window.removeEventListener("resize", this.schedule);
-    document.removeEventListener("transitionend", this.schedule, true);
-    if (this.slots.size) {
-      window.addEventListener("scroll", this.schedule, true);
-      window.addEventListener("resize", this.schedule);
-      document.addEventListener("transitionend", this.schedule, true);
-      for (const { element } of this.slots) {
-        for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-          this.#observer.observe(node);
-          this.#changes.observe(node, {
-            attributes: true,
-            attributeFilter: ["class", "style", "hidden", "inert", "aria-hidden"],
-          });
-        }
-      }
-    }
+    this.#unwatch?.();
+    this.#unwatch = this.slots.size
+      ? watchPlace(
+          Array.from(this.slots, ({ element }) => element),
+          () => this.present()
+        )
+      : undefined;
     // A slot comes and goes in the layout effects of its window.
     this.present(true);
   }
@@ -331,7 +284,6 @@ class DesktopGuest {
     returnKeyboard(this.#stage);
     ++this.#attempt;
     clearTimeout(this.#retry);
-    cancelAnimationFrame(this.#frame);
     this.slots.clear();
     this.observe();
     for (const off of this.#subscriptions) off();
