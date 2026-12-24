@@ -395,7 +395,6 @@ func (t *liveTab) answerAuth(ctx context.Context, sid string, epoch uint64, auth
 			"username":    answer.Username,
 			"password":    answer.Password,
 		}
-		t.values.Register(answer.Username)
 		t.values.Register(answer.Password)
 	}
 	if err := t.driver.Call(

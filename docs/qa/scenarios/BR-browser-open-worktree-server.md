@@ -58,5 +58,8 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 21. Open a site with an untrusted certificate on another host in a streamed tab. Verify that the card has no **Trust and open**.
     - Open the same site on **This computer**. Verify that the card has **Trust and open**, that no message box appears,
       and that the page loads with its images and styles after the decision.
+    - Clear the browser profile and open the site again. Replace the certificate while the card is open.
+      Select **Trust and open**. Verify that the card shows the new certificate.
+      Restore the first certificate and reload. Verify that Browser asks again.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.

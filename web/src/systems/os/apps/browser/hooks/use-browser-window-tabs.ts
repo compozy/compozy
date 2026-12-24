@@ -155,7 +155,7 @@ export function useBrowserWindowTabs({
     if (readOnly || !closing.length) return;
     const ids = closing.map(tab => tab.tab_id);
     if (activeTabId && ids.includes(activeTabId)) select(pageAfter(order, ids, activeTabId));
-    commands.closeTabs(closing);
+    commands.closeTabs(closing, showPage);
   }
 
   /** Takes a page out of this window, which shows the next one, or Start. */
@@ -163,11 +163,21 @@ export function useBrowserWindowTabs({
     if (page) closeTabs([page]);
     else if (tabId === activeTabId) select(pageAfter(order, [tabId], tabId));
   }
-  // A refused window close answers some renders later, for the pages of that moment.
-  const dropPageNow = useRef(dropPage);
+  // A close answers some renders later, for the pages of that moment.
+  const latest = useRef({ dropPage, openTab });
   useEffect(() => {
-    dropPageNow.current = dropPage;
+    latest.current = { dropPage, openTab };
   });
+  function showPage(tabId: string, owner?: string) {
+    latest.current.openTab(tabId, owner);
+  }
+
+  /** The window closed with its last page, but that page asks the operator before it closes. */
+  function returnWindow(tabId: string) {
+    if (!home) return;
+    browserWindowsStore.trigger.emptiedRestored();
+    void coordinator.userOpen({ app: "browser", route: browserHomeRoute(home, tabId) });
+  }
 
   function closePage(): boolean {
     if (!home || journal || !activeTabId || readOnly) return false;
@@ -184,11 +194,11 @@ export function useBrowserWindowTabs({
     // layout refuses the close of the window.
     leaving.current = true;
     const windowClose = coordinator.userClose(windowId);
-    if (page) commands.closeWithWindow(page, windowClose);
+    if (page) commands.closeWithWindow(page, windowClose, returnWindow);
     void windowClose.then(closed => {
       if (!closed) {
         leaving.current = false;
-        dropPageNow.current(activeTabId, page);
+        latest.current.dropPage(activeTabId, page);
         return;
       }
       if (page)
@@ -323,7 +333,7 @@ export function useBrowserWindowTabs({
     onSelectTab: select,
     onNewTab: openStart,
     onOpenStart: openStart,
-    onOpenTab: openTab,
+    onOpenTab: showPage,
     onOpenPopup: openPopup,
     onOpenInSplit: openInSplit,
     onCloseTabs: closeTabs,

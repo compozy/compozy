@@ -33,7 +33,7 @@ export class GuestEffects implements PageEffects {
       contents.on("audio-state-changed", ({ audible }) => emit("audible", { audible }));
   }
 
-  readonly pressed = () => this.gestures.operatorPressed(true);
+  readonly pressed = () => this.gestures.dependentPressed();
 
   /** An independent page. The daemon opens its tab, or marks it as blocked. */
   readonly open = (url: string, foreground: boolean) => {
