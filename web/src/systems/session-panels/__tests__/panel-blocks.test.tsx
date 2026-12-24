@@ -1958,6 +1958,15 @@ describe("team presentation in the host", () => {
     );
   });
 
+  it("Should name one task in the singular while the swarm runs and after the end", async () => {
+    const live = renderHost(sentRun(), "overview");
+    expect(await screen.findByTestId("team-progress")).toHaveTextContent("0 of 1 task finished");
+    live.unmount();
+
+    renderHost(sentRun({ finished: true }), "overview");
+    expect(await screen.findByTestId("team-result")).toHaveTextContent("0 of 1 task finished");
+  });
+
   it("Should count all the images of the run, not only the ones that it has", async () => {
     const items = ["one", "two"].map(name => ({ asset: `captures/${name}.png`, caption: name }));
     renderHost(

@@ -52,13 +52,14 @@ function RunTimeSplit({ split }: { split: TeamTimeSplit }) {
 }
 
 function tasksHint(run: TeamRun, locale: Locale): string {
-  return m.swarm_overview_tasks_progress(
-    {
-      finished: run.tasks.finished.toLocaleString(locale),
-      total: run.tasks.total.toLocaleString(locale),
-    },
-    { locale }
-  );
+  const { finished, total } = run.tasks;
+  const counts = {
+    finished: finished.toLocaleString(locale),
+    total: total.toLocaleString(locale),
+  };
+  return total === 1
+    ? m.swarm_overview_task_progress(counts, { locale })
+    : m.swarm_overview_tasks_progress(counts, { locale });
 }
 
 function foldersHint(count: number, locale: Locale): string {
