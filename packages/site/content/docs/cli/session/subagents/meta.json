@@ -1,12 +1,4 @@
 {
     "title": "Subagents",
-    "pages": [
-        "index",
-        "archive",
-        "cancel",
-        "delete",
-        "rename",
-        "show",
-        "unarchive"
-    ]
+    "pages": ["index", "archive", "cancel", "delete", "rename", "show", "unarchive"]
 }

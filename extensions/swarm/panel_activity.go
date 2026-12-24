@@ -1,30 +1,41 @@
 package swarm
 
 import (
+	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"math"
 	"slices"
-	"time"
+	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 const (
-	activityTab   = "activity"
-	activityLanes = "activity-lanes"
-	activityGraph = "activity-graph"
+	activityTab     = "activity"
+	activityEntries = "activity-entries"
+	activityGraph   = "activity-pairs"
+	activityTokens  = "activity-tokens"
+	roleEntries     = "entries"
+	rolePairs       = "pairs"
+	roleTokens      = "tokens"
+	laneLeft        = "left"
 )
 
-type panelPlayback struct {
-	contracts.PanelRange
-	at     int64
-	window contracts.PanelRange
-}
+// Status words of a span in the team presentation. The status of a wait is not an error.
+const (
+	spanWork   = "work"
+	spanWait   = "wait"
+	spanFailed = "failed"
+)
+
+const (
+	activityEntryLimit = 200
+	// The older waits of the newest page use at least this part of its byte limit.
+	activityWaitReserve = 8 << 10
+)
 
 type panelMention struct {
 	From string `json:"from"`
@@ -32,367 +43,307 @@ type panelMention struct {
 }
 
 type swarmPanelSelection struct {
-	swarmID                                     string
-	member                                      string
-	replay                                      *panelPlayback
-	node                                        string
-	edge                                        panelMention
-	ref                                         int64
-	activityWindow, progressWindow, graphWindow contracts.PanelRange
+	swarmID        string
+	member         string
+	node           string
+	edge           panelMention
+	ref            int64
+	progressWindow contracts.PanelRange
 	// detail is the open member view. part is any other open part.
 	detail, part panelPartSelection
 }
 
+// activityBudgets divides the byte limit of a tree. The open messages and the frame use the rest.
+type activityBudgets struct{ entries, pairs, tokens int }
+
+func activityBudgetsOf(tree int) activityBudgets {
+	return activityBudgets{entries: min(96<<10, tree/2), pairs: min(40<<10, tree/5), tokens: min(16<<10, tree/10)}
+}
+
 func panelActivityTab(
-	ctx context.Context, db *swarmStore, r *statusResult, selection swarmPanelSelection,
+	ctx context.Context, db *swarmStore, roster *panelRoster, selection swarmPanelSelection, budget activityBudgets,
 ) (contracts.PanelTab, error) {
-	timeline := panel.Timeline(contracts.PanelBlock{ID: activityLanes, Replay: true})
-	graph := panel.Graph(contracts.PanelBlock{
-		ID:         activityGraph,
-		TableLabel: r.locale.text("swarm_mention_table"),
-		Text:       r.locale.text("swarm_no_mentions"),
-	})
-	if err := populateActivityTimeline(ctx, db, r, &timeline, selection); err != nil {
-		return contracts.PanelTab{}, err
-	}
-	lanes, nodes, err := activityRoster(r, selection.replay, activityParticipants(&timeline))
+	r := &roster.statusResult
+	entries, err := newestActivity(ctx, db, r, budget.entries)
 	if err != nil {
 		return contracts.PanelTab{}, err
 	}
-	timeline.Lanes, graph.Nodes = lanes, nodes
-	laneNames := activityNames(lanes)
-	timeline.Spans = slices.DeleteFunc(timeline.Spans, func(span contracts.PanelSpan) bool {
-		_, known := laneNames[span.Lane]
-		return !known
-	})
-	timeline.Marks = slices.DeleteFunc(timeline.Marks, func(mark contracts.PanelMark) bool {
-		_, known := laneNames[mark.Lane]
-		return !known
-	})
-	graph.Edges, graph.Window, err = activityGraphEdges(ctx, db, r.SwarmID, nodes, selection)
+	through, err := lastMessage(ctx, db, r.SwarmID)
 	if err != nil {
 		return contracts.PanelTab{}, err
 	}
-	if err := attachActivityMessages(ctx, db, r.SwarmID, &graph, selection, r.locale); err != nil {
+	pairs, err := pairsBlock(ctx, db, r, pairsCursor{through: through}, budget.pairs)
+	if err != nil {
 		return contracts.PanelTab{}, err
 	}
-	lanesTab := panel.Tab("lanes", r.locale.text("swarm_lanes"), activityLaneBlocks(&timeline, nodes, r.locale)...)
-	tabs := panel.Tabs(lanesTab, panel.Tab("graph", r.locale.text("swarm_graph"), graph))
-	tabs.ID = "activity-views-" + r.SwarmID
-	tabs.Label = r.locale.text("swarm_activity_view")
-	return panel.Tab(activityTab, r.locale.text("swarm_activity"), tabs), nil
+	if err := attachActivityMessages(ctx, db, r, &pairs, selection); err != nil {
+		return contracts.PanelTab{}, err
+	}
+	blocks := []contracts.PanelBlock{entries, pairs}
+	tokens, ok, err := roster.tokensBlock(ctx, db, budget.tokens)
+	if err != nil {
+		return contracts.PanelTab{}, err
+	}
+	if ok {
+		blocks = append(blocks, tokens)
+	}
+	return panel.Tab(activityTab, r.locale.text("swarm_activity"), blocks...), nil
 }
 
-func activityLaneBlocks(
-	timeline *contracts.PanelBlock,
-	live []contracts.PanelNode,
-	locale panelLanguage,
-) []contracts.PanelBlock {
-	if len(timeline.Lanes) == len(live) {
-		return []contracts.PanelBlock{*timeline}
-	}
-	retired := panel.Timeline(contracts.PanelBlock{Range: timeline.Range, Playhead: timeline.Playhead})
-	names := activityNames(live)
-	for _, lane := range timeline.Lanes {
-		if _, ok := names[lane.ID]; !ok {
-			retired.Lanes = append(retired.Lanes, lane)
-		}
-	}
-	spans, marks := timeline.Spans, timeline.Marks
-	timeline.Lanes, timeline.Spans, timeline.Marks = live, nil, nil
-	for i := range spans {
-		span := spans[i]
-		if _, ok := names[span.Lane]; ok {
-			timeline.Spans = append(timeline.Spans, span)
-		} else {
-			retired.Spans = append(retired.Spans, span)
-		}
-	}
-	for _, mark := range marks {
-		if _, ok := names[mark.Lane]; ok {
-			timeline.Marks = append(timeline.Marks, mark)
-		} else {
-			retired.Marks = append(retired.Marks, mark)
-		}
-	}
-	return []contracts.PanelBlock{*timeline, panel.Section(contracts.PanelBlock{
-		Title:     locale.format("swarm_previous_members_count", map[string]any{paramCount: len(retired.Lanes)}),
-		Collapsed: true,
-		Blocks:    []contracts.PanelBlock{retired},
-	})}
+// activityBuilder collects entries until the encoded block reaches its byte limit.
+type activityBuilder struct {
+	block contracts.PanelBlock
+	// waits has the waits that the block does not show yet, by the number of their message.
+	waits map[string]contracts.PanelSpan
+	// lanes has the lanes that no entry uses yet.
+	lanes map[string]contracts.PanelNode
+	seen  map[activityKey]bool
+	size  int
 }
 
-func activityRoster(
-	r *statusResult, replay *panelPlayback, seen map[string]struct{},
-) (lanes, nodes []contracts.PanelNode, err error) {
-	for _, member := range r.Members {
-		if member.State != stateLive && member.State != stateRetiring && member.State != stateRetired {
-			continue
-		}
-		if replay != nil && member.addStartedMS > replay.at {
-			continue
-		}
-		retired, err := retiredDuringActivity(member, replay)
-		if err != nil {
-			return nil, nil, err
-		}
-		_, inWindow := seen[member.Name]
-		if retired && !inWindow {
-			continue
-		}
-		node := contracts.PanelNode{ID: member.Name, Title: member.Name, SessionID: member.SessionID}
-		lanes = append(lanes, node)
-		if !retired || (replay == nil && r.State == stateFinished) {
-			nodes = append(nodes, node)
+func newActivityBuilder(r *statusResult) *activityBuilder {
+	b := &activityBuilder{
+		block: contracts.PanelBlock{
+			ID:   activityEntries,
+			Role: roleEntries,
+			Part: panelPartRef(partKindActivity, r.SwarmID),
+		},
+		waits: make(map[string]contracts.PanelSpan),
+		lanes: make(map[string]contracts.PanelNode, len(r.Members)),
+		seen:  make(map[activityKey]bool),
+		size:  partEnvelope,
+	}
+	for i := range r.Members {
+		if m := &r.Members[i]; rosterVisible(*m) {
+			b.lanes[m.Name] = memberNode(r, m)
 		}
 	}
-	return lanes, nodes, nil
+	for _, wait := range waitSpans(r) {
+		b.waits[wait.Ref] = wait
+	}
+	return b
 }
 
-func retiredDuringActivity(member memberSummary, replay *panelPlayback) (bool, error) {
-	if member.State != stateRetired {
-		return false, nil
+func encodedSize(value any) (int, error) {
+	wire, err := json.Marshal(value)
+	return len(wire) + 1, err
+}
+
+// addLane takes the lane on its first use. The operator has no lane.
+func (b *activityBuilder) addLane(name string) {
+	if lane, ok := b.lanes[name]; ok {
+		b.block.Lanes = append(b.block.Lanes, lane)
+		delete(b.lanes, name)
 	}
-	if replay == nil || member.retiredAt == nil {
+}
+
+// add takes an entry when it fits. A message brings the wait that it started, and each entry brings its lane.
+func (b *activityBuilder) add(entry *activityEntry, limit int) (bool, error) {
+	if b.seen[entry.key] {
 		return true, nil
 	}
-	retired, err := time.Parse(time.RFC3339Nano, *member.retiredAt)
-	return retired.UnixMilli() <= replay.at, err
-}
-
-func activityParticipants(timeline *contracts.PanelBlock) map[string]struct{} {
-	names := make(map[string]struct{})
-	for _, span := range timeline.Spans {
-		names[span.Lane] = struct{}{}
-	}
-	for _, mark := range timeline.Marks {
-		names[mark.Lane] = struct{}{}
-	}
-	return names
-}
-
-func populateActivityTimeline(
-	ctx context.Context, db *swarmStore, r *statusResult, timeline *contracts.PanelBlock, selection swarmPanelSelection,
-) (err error) {
-	start, err := time.Parse(time.RFC3339Nano, r.createdAt)
-	if err != nil {
-		return err
-	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return fmt.Errorf("begin Swarm timeline read: %w", err)
-	}
-	defer func() {
-		if closeErr := tx.Rollback(); closeErr != nil && !errors.Is(closeErr, sql.ErrTxDone) {
-			err = errors.Join(err, closeErr)
+	lane := entry.span.Lane
+	size, err := encodedSize(entry.span)
+	wait, waits := contracts.PanelSpan{}, false
+	if entry.key.kind == activityMessage {
+		lane = entry.mark.Lane
+		size, err = encodedSize(entry.mark)
+		if wait, waits = b.waits[entry.mark.Ref]; waits && err == nil {
+			var more int
+			more, err = encodedSize(wait)
+			size += more
 		}
-	}()
-	var total int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(items), 0) FROM panel_activity_checkpoints WHERE swarm_id = ?`,
-		r.SwarmID).Scan(&total)
-	if err != nil {
-		return fmt.Errorf("count Swarm timeline entries: %w", err)
 	}
-	bounds := contracts.PanelRange{From: start.UnixMilli(), To: start.UnixMilli()}
-	window := selection.activityWindow
-	if selection.replay != nil {
-		window = selection.replay.window
+	if node, unused := b.lanes[lane]; unused && err == nil {
+		var more int
+		more, err = encodedSize(node)
+		size += more
 	}
-	timeline.Window = historyWindow(total, window, activityWindowSize)
-	if timeline.Window != nil {
-		bounds, err = loadActivityWindow(ctx, tx, r.SwarmID, timeline, bounds, selection.replay)
+	if err != nil || b.size+size > limit {
+		return false, err
+	}
+	b.size += size
+	b.addLane(lane)
+	b.seen[entry.key] = true
+	if entry.key.kind == activityTurn {
+		b.block.Spans = append(b.block.Spans, entry.span)
+		return true, nil
+	}
+	b.block.Marks = append(b.block.Marks, entry.mark)
+	if waits {
+		b.block.Spans = append(b.block.Spans, wait)
+		delete(b.waits, entry.mark.Ref)
+	}
+	return true, nil
+}
+
+// addPage takes the entries from the newest one, and at least one. It returns the oldest entry of the page.
+func (b *activityBuilder) addPage(entries []activityEntry, limit int) (oldest activityKey, err error) {
+	for i := range entries {
+		if i == activityEntryLimit {
+			b.block.Next = oldest.cursor()
+			break
+		}
+		allowed := limit
+		if i == 0 {
+			allowed = math.MaxInt
+		}
+		added, err := b.add(&entries[i], allowed)
 		if err != nil {
+			return oldest, err
+		}
+		if !added {
+			b.block.Next = oldest.cursor()
+			break
+		}
+		oldest = entries[i].key
+	}
+	return oldest, nil
+}
+
+// addOlderWaits takes the waits that reach into the page from a message before it.
+func (b *activityBuilder) addOlderWaits(from int64, limit int) error {
+	older := make([]contracts.PanelSpan, 0, len(b.waits))
+	for _, wait := range b.waits {
+		if wait.From < from && (wait.To == 0 || wait.To >= from) {
+			older = append(older, wait)
+		}
+	}
+	slices.SortFunc(older, func(a, c contracts.PanelSpan) int {
+		return cmp.Or(cmp.Compare(c.From, a.From), cmp.Compare(a.ID, c.ID))
+	})
+	for _, wait := range older {
+		size, err := encodedSize(wait)
+		if err != nil || b.size+size > limit {
 			return err
 		}
+		b.size += size
+		b.block.Spans = append(b.block.Spans, wait)
 	}
-	bounds.To = max(bounds.To, bounds.From+1)
-	if selection.replay != nil {
-		bounds = selection.replay.PanelRange
-		timeline.Playhead = &selection.replay.at
-	}
-	timeline.Range = &bounds
 	return nil
 }
 
-func findActivityBuckets(ctx context.Context, db *sql.Tx, id string, first, last int64) (
-	start, end, offset int64, err error,
-) {
-	var firstWeek, lastWeek, beforeWeek int64
-	err = db.QueryRowContext(ctx, `WITH checkpoints AS (
-		SELECT week, items, SUM(items) OVER (ORDER BY week) AS total
-		FROM panel_activity_checkpoints WHERE swarm_id = ?1 AND items > 0
-	)
-	SELECT MIN(week) FILTER (WHERE total >= ?2), MIN(week) FILTER (WHERE total >= ?3),
-		MAX(total-items) FILTER (WHERE total >= ?2 AND total-items < ?2) FROM checkpoints`,
-		id, first, last).Scan(&firstWeek, &lastWeek, &beforeWeek)
-	if err != nil {
-		return 0, 0, 0, fmt.Errorf("seek Swarm timeline checkpoint: %w", err)
+func memberNode(r *statusResult, m *memberSummary) contracts.PanelNode {
+	node := contracts.PanelNode{ID: m.Name, Title: m.Name, SessionID: m.SessionID, Group: m.Group}
+	// The end of the swarm retires each member, and that is not a member that left.
+	if r.State != stateFinished && memberLeft(m.State) {
+		node.Status = laneLeft
 	}
-	err = db.QueryRowContext(ctx, `WITH buckets AS (
-		SELECT bucket, items, ?4 + SUM(items) OVER (ORDER BY bucket) AS total
-		FROM panel_activity_counts WHERE swarm_id = ?1 AND bucket >= ?5 AND bucket < ?6 AND items > 0
-	)
-	SELECT MIN(bucket) FILTER (WHERE total >= ?2), MIN(bucket) FILTER (WHERE total >= ?3),
-		MAX(total-items) FILTER (WHERE total >= ?2 AND total-items < ?2) FROM buckets`,
-		id, first, last, beforeWeek, firstWeek*10080, (lastWeek+1)*10080).Scan(&start, &end, &offset)
-	if err != nil {
-		return 0, 0, 0, fmt.Errorf("seek Swarm timeline minute: %w", err)
-	}
-	return start, end, first - offset - 1, nil
+	return node
 }
 
-func loadActivityWindow(
-	ctx context.Context, db *sql.Tx, id string, block *contracts.PanelBlock,
-	bounds contracts.PanelRange, replay *panelPlayback,
-) (_ contracts.PanelRange, err error) {
-	window := block.Window
-	firstBucket, lastBucket, offset, err := findActivityBuckets(ctx, db, id, window.First, window.Last)
-	if err != nil {
-		return bounds, err
+// finish puts the entries in time order. The range starts at the oldest entry of the page, or at the start
+// of the run when no older entry exists. An entry outside the page can be older.
+func (b *activityBuilder) finish(r *statusResult, oldest, to int64) contracts.PanelBlock {
+	start := panelTime(r.createdAt).UnixMilli()
+	if r.run.From != 0 {
+		start = min(start, r.run.From)
 	}
-	const timelineRows = `SELECT lane, ref, started, ended, reason, is_mark FROM (
-		SELECT t.member_name AS lane, t.turn_id AS ref, t.started_at AS started,
-			COALESCE(t.ended_at, m.retired_at, s.finished_at) AS ended, COALESCE(t.end_reason, '') AS reason,
-			0 AS is_mark, julianday(t.started_at) AS at, 0 AS message_seq
-		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
-		JOIN swarms s ON s.id = t.swarm_id WHERE t.swarm_id = ?1 AND t.started_at IS NOT NULL
-			AND julianday(t.started_at) >= julianday(?2, 'unixepoch') AND julianday(t.started_at) < julianday(?3, 'unixepoch')
-		UNION ALL
-		SELECT author_name, CAST(seq AS TEXT), time, time, '', 1, julianday(time), seq FROM messages
-		WHERE swarm_id = ?1 AND author_kind IN ('lead', 'member', 'helper')
-			AND julianday(time) >= julianday(?2, 'unixepoch') AND julianday(time) < julianday(?3, 'unixepoch')
-		) ORDER BY at, is_mark, message_seq, lane, ref LIMIT ?4 OFFSET ?5`
-	rows, err := db.QueryContext(
-		ctx,
-		timelineRows,
-		id,
-		firstBucket*60,
-		(lastBucket+1)*60,
-		window.Last-window.First+1,
-		offset,
-	)
-	if err != nil {
-		return bounds, err
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	now := time.Now().UnixMilli()
-	if window.HasEarlier {
-		bounds.From = math.MaxInt64
-	}
-	for rows.Next() {
-		span, mark, err := scanActivityRow(rows, now)
-		if err != nil {
-			return bounds, err
+	from := oldest
+	if from == 0 || b.block.Next == "" {
+		from = start
+		if oldest != 0 {
+			from = min(start, oldest)
 		}
-		bounds.From, bounds.To = min(bounds.From, span.From), max(bounds.To, span.To)
-		if replay != nil && span.From > replay.at {
-			continue
-		}
-		if mark {
-			block.Marks = append(block.Marks, contracts.PanelMark{Lane: span.Lane, At: span.From, Ref: span.ID})
-			continue
-		}
-		if replay != nil && span.To > replay.at {
-			span.To, span.Tone = replay.at, activityWorking
-		}
-		block.Spans = append(block.Spans, span)
 	}
-	if bounds.From == math.MaxInt64 {
-		bounds.From = bounds.To
+	b.block.Range = &contracts.PanelRange{From: from, To: max(to, from+1)}
+	lanes := make([]contracts.PanelNode, 0, len(b.block.Lanes))
+	for i := range r.Members {
+		if index := slices.IndexFunc(b.block.Lanes, func(lane contracts.PanelNode) bool {
+			return lane.ID == r.Members[i].Name
+		}); index >= 0 {
+			lanes = append(lanes, b.block.Lanes[index])
+		}
 	}
-	return bounds, rows.Err()
+	b.block.Lanes = lanes
+	slices.SortFunc(b.block.Spans, func(a, c contracts.PanelSpan) int {
+		return cmp.Or(cmp.Compare(a.From, c.From), cmp.Compare(a.ID, c.ID))
+	})
+	slices.Reverse(b.block.Marks)
+	return panel.Timeline(b.block)
 }
 
-func scanActivityRow(rows *sql.Rows, now int64) (contracts.PanelSpan, bool, error) {
-	var span contracts.PanelSpan
-	var from, reason string
-	var to sql.NullString
-	var mark bool
-	if err := rows.Scan(&span.Lane, &span.ID, &from, &to, &reason, &mark); err != nil {
-		return span, mark, err
-	}
-	span, err := activitySpan(span, from, to, reason, now)
-	return span, mark, err
-}
-
-func activitySpan(span contracts.PanelSpan, from string, to sql.NullString, reason string, now int64) (
-	contracts.PanelSpan, error,
-) {
-	start, err := time.Parse(time.RFC3339Nano, from)
-	if err != nil {
-		return span, err
-	}
-	span.From, span.To, span.Tone = start.UnixMilli(), max(start.UnixMilli(), now), activityWorking
-	if to.Valid {
-		end, err := time.Parse(time.RFC3339Nano, to.String)
-		if err != nil {
-			return span, err
-		}
-		span.To, span.Tone = max(span.From, end.UnixMilli()), kindDone
-		if reason == kindError {
-			span.Tone = "failed"
+// newestActivity has the newest page, all lanes, the last two turns of each lane, and the waits that reach
+// into the page. So an open turn that is older than the page gets its end.
+func newestActivity(
+	ctx context.Context, q feedQuery, r *statusResult, limit int,
+) (contracts.PanelBlock, error) {
+	b := newActivityBuilder(r)
+	for i := range r.Members {
+		if lane, ok := b.lanes[r.Members[i].Name]; ok {
+			size, err := encodedSize(lane)
+			if err != nil {
+				return contracts.PanelBlock{}, err
+			}
+			b.size += size
+			b.addLane(lane.ID)
 		}
 	}
-	return span, nil
-}
-
-func activityNames(nodes []contracts.PanelNode) map[string]struct{} {
-	names := make(map[string]struct{}, len(nodes))
-	for _, node := range nodes {
-		names[node.ID] = struct{}{}
-	}
-	return names
-}
-
-const activityEdgesQuery = `WITH nodes AS (SELECT value AS name FROM json_each(?)), edges AS (
-	SELECT m.author_name AS sender, mentions.value AS recipient, COUNT(*) AS weight
-	FROM messages m JOIN nodes sender ON sender.name = m.author_name
-	JOIN json_each(m.mentions_json) mentions JOIN nodes recipient ON recipient.name = mentions.value
-	WHERE m.swarm_id = ? AND (? IS NULL OR julianday(m.time) <= julianday(?))
-	GROUP BY m.author_name, mentions.value)`
-
-func activityGraphEdges(
-	ctx context.Context, db *swarmStore, id string, nodes []contracts.PanelNode, selection swarmPanelSelection,
-) (edges []contracts.PanelEdge, window *contracts.PanelWindow, err error) {
-	names := make([]string, 0, len(nodes))
-	for _, node := range nodes {
-		names = append(names, node.ID)
-	}
-	encoded, err := json.Marshal(names)
+	last, err := loadLastTurns(ctx, q, r)
 	if err != nil {
-		return nil, nil, err
+		return contracts.PanelBlock{}, err
 	}
-	var through *string
-	if selection.replay != nil {
-		through = new(time.UnixMilli(selection.replay.at).UTC().Format(time.RFC3339Nano))
-	}
-	args := []any{string(encoded), id, through, through}
-	var total int64
-	if err := db.QueryRowContext(ctx, activityEdgesQuery+" SELECT COUNT(*) FROM edges", args...).
-		Scan(&total); err != nil {
-		return nil, nil, err
-	}
-	requested := selection.graphWindow
-	if requested.From == 0 {
-		requested = contracts.PanelRange{From: 1, To: graphWindowSize}
-	}
-	window = historyWindow(total, requested, graphWindowSize)
-	if window == nil {
-		return nil, nil, nil
-	}
-	rows, err := db.QueryContext(ctx, activityEdgesQuery+`
-		SELECT sender, recipient, weight FROM edges ORDER BY sender, recipient LIMIT ? OFFSET ?`,
-		append(args, window.Last-window.First+1, window.First-1)...)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var edge contracts.PanelEdge
-		if err := rows.Scan(&edge.From, &edge.To, &edge.Weight); err != nil {
-			return nil, nil, err
+	for i := range last {
+		if added, err := b.add(&last[i], limit/2); err != nil {
+			return contracts.PanelBlock{}, err
+		} else if !added {
+			break
 		}
-		edges = append(edges, edge)
 	}
-	return edges, window, rows.Err()
+	entries, err := loadActivity(ctx, q, r, nil)
+	if err != nil {
+		return contracts.PanelBlock{}, err
+	}
+	oldest, err := b.addPage(entries, limit-activityWaitReserve)
+	if err != nil {
+		return contracts.PanelBlock{}, err
+	}
+	if err := b.addOlderWaits(oldest.at, limit); err != nil {
+		return contracts.PanelBlock{}, err
+	}
+	to := r.run.To
+	if len(entries) > 0 {
+		to = max(to, entries[0].key.at)
+	}
+	return b.finish(r, oldest.at, to), nil
+}
+
+// waitSpans joins the edges of one message, because the member waits until the last one ends.
+func waitSpans(r *statusResult) []contracts.PanelSpan {
+	var spans []contracts.PanelSpan
+	edges := r.run.Waits
+	for first := 0; first < len(edges); {
+		last := first + 1
+		for last < len(edges) && edges[last].Seq == edges[first].Seq {
+			last++
+		}
+		spans = append(spans, waitSpan(r, edges[first:last]))
+		first = last
+	}
+	return spans
+}
+
+func waitSpan(r *statusResult, edges []waitEdge) contracts.PanelSpan {
+	number := strconv.Itoa(edges[0].Seq)
+	span := contracts.PanelSpan{
+		ID: "wait:" + number, Ref: number, Lane: edges[0].Member, Status: spanWait, Tone: panelToneIdle,
+		From: panelTime(edges[0].Since).UnixMilli(),
+	}
+	targets := make([]string, 0, len(edges))
+	open := false
+	for _, edge := range edges {
+		targets = append(targets, edge.Target)
+		open = open || edge.Until == ""
+		span.To = max(span.To, panelTime(edge.Until).UnixMilli())
+	}
+	span.Label = r.locale.format("swarm_waiting_for", map[string]any{"members": strings.Join(targets, ", ")})
+	switch {
+	case !open:
+		span.To = max(span.To, span.From)
+	case r.State == stateFinished:
+		span.To = max(r.run.To, span.From)
+	default:
+		span.To = 0
+	}
+	return span
 }

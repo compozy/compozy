@@ -26,7 +26,6 @@ type panelMessageQuery struct {
 	search      string
 	node        string
 	edge        panelMention
-	throughMS   *int64
 	// flat shows each message, for example around a citation. notesOnly has the messages of a fold row.
 	flat, notesOnly bool
 	budget          int
@@ -51,16 +50,16 @@ const panelMessageWhere = `m.swarm_id = ?1
 	AND (?3 IS NULL OR m.kind IN (SELECT value FROM json_each(?3)))
 	AND (NOT ?4 OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = 'operator'))
 	AND (?6 = '' OR m.author_name = ?6 OR ?6 IN (SELECT value FROM json_each(m.mentions_json)))
-	AND (?7 = '' OR m.author_name = ?7 AND ?8 IN (SELECT value FROM json_each(m.mentions_json)))
-	AND (?9 IS NULL OR ROUND(unixepoch(m.time, 'subsec') * 1000) <= ?9)
-	AND (?11 IS NULL OR m.kind <> 'system' OR m.author_name <> 'system' OR m.text <> ?11)`
+	AND (?7 = '' OR m.author_name = ?7 AND ?8 IN (SELECT value FROM json_each(m.mentions_json))
+		OR m.author_name = ?8 AND ?7 IN (SELECT value FROM json_each(m.mentions_json)))
+	AND (?10 IS NULL OR m.kind <> 'system' OR m.author_name <> 'system' OR m.text <> ?10)`
 
 const panelMessageTrigram = ` AND m.rowid IN (SELECT rowid FROM message_search
 	WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"')
-	UNION ALL SELECT rowid FROM messages WHERE ?10 IS NOT NULL AND swarm_id = ?1
-		AND kind = 'system' AND author_name = 'system' AND text = ?10)`
+	UNION ALL SELECT rowid FROM messages WHERE ?9 IS NOT NULL AND swarm_id = ?1
+		AND kind = 'system' AND author_name = 'system' AND text = ?9)`
 const panelMessageSubstring = ` AND (instr(lower(m.text), lower(?5)) > 0
-	OR (m.kind = 'system' AND m.author_name = 'system' AND m.text = ?10))`
+	OR (m.kind = 'system' AND m.author_name = 'system' AND m.text = ?9))`
 
 func panelMessagePredicate(search string) string {
 	switch {
@@ -121,7 +120,6 @@ func panelMessageArgs(id string, q panelMessageQuery) []any {
 		q.node,
 		q.edge.From,
 		q.edge.To,
-		q.throughMS,
 		include,
 		exclude,
 	}
@@ -266,7 +264,7 @@ func countShortMessageSearch(
 		}
 		var count, first, last int64
 		var unread *int64
-		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?12 AND m.seq <= ?13`,
+		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?11 AND m.seq <= ?12`,
 			append(scope, after, *through)...).Scan(&count, &first, &last, &unread)
 		if err != nil {
 			return bounds, fmt.Errorf("count matches on short search page: %w", err)
@@ -304,11 +302,11 @@ func readPanelMessageItems(
 	case q.folded():
 		query += " AND " + highlightSQL
 	}
-	query += " AND m.seq >= ?12 AND (?13 = 0 OR m.seq <= ?13) ORDER BY m.seq"
+	query += " AND m.seq >= ?11 AND (?12 = 0 OR m.seq <= ?12) ORDER BY m.seq"
 	if q.first == 0 {
 		query += " DESC"
 	}
-	rows, err := tx.QueryContext(ctx, query+" LIMIT ?14", append(scope, q.first, q.last, q.limit)...)
+	rows, err := tx.QueryContext(ctx, query+" LIMIT ?13", append(scope, q.first, q.last, q.limit)...)
 	if err != nil {
 		return nil, false, err
 	}

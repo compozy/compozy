@@ -23,6 +23,8 @@ type runFacts struct {
 	From, To int64
 	Work     []runInterval
 	Split    timeSplit
+	// Waits has each wait of the run, also the ones that ended.
+	Waits []waitEdge
 }
 
 // loadRunFacts counts an active turn, a wait and the presence of a member until the current minute.
@@ -59,7 +61,8 @@ func loadRunFacts(ctx context.Context, q feedQuery, r *statusResult, now time.Ti
 		if err != nil {
 			return runFacts{}, err
 		}
-		waits = waitIntervals(traceWaits(r.Members, messages), time.UnixMilli(run.To))
+		run.Waits = traceWaits(r.Members, messages)
+		waits = waitIntervals(run.Waits, time.UnixMilli(run.To))
 	}
 	run.Work = summarizeRun(turns, runIntervalLimit)
 	run.Split = splitTime(memberPresence(r.Members, run), turns, waits)

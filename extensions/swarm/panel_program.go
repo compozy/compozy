@@ -106,7 +106,7 @@ func (p *provider) panelView(id string) (view *swarmPanelView, found bool, err e
 
 func (v *swarmPanelView) handleEvent(ctx context.Context, event sdk.PanelEvent) error {
 	switch event.Name {
-	case panelEventFilter, panelEventRange, "search", panelEventFocus, "replay":
+	case panelEventFilter, panelEventRange, "search", panelEventFocus:
 		if event.Name == panelEventFilter && len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
 			return v.selectHistory(ctx, event)
 		}
@@ -141,8 +141,6 @@ type panelBlockEvent struct {
 	Node string        `json:"node"`
 	Edge *panelMention `json:"edge"`
 	Ref  string        `json:"ref"`
-	At   *int64        `json:"at"`
-	Live bool          `json:"live"`
 }
 
 func (v *swarmPanelView) blockEvent(ctx context.Context, event sdk.PanelEvent) error {
@@ -162,11 +160,8 @@ func (v *swarmPanelView) blockEvent(ctx context.Context, event sdk.PanelEvent) e
 		return nil
 	}
 	switch event.Name {
-	case "replay":
-		return v.replayActivity(ctx, event, args)
 	case panelEventRange:
-		switch args.Block {
-		case activityLanes, activityGraph, progressCaptures:
+		if args.Block == progressCaptures {
 			return v.historyRange(ctx, event.Updates, args)
 		}
 	case panelEventFocus:

@@ -18822,7 +18822,10 @@ export interface components {
       kind?: string;
       label?: string;
       lane: string;
+      part?: string;
       ref: string;
+      /** Format: int64 */
+      reply_to?: number;
       to?: string[];
       tone?: string;
     };

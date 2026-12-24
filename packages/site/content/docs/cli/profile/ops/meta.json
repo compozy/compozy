@@ -1,7 +1,4 @@
 {
     "title": "Ops",
-    "pages": [
-        "index",
-        "retry"
-    ]
+    "pages": ["index", "retry"]
 }

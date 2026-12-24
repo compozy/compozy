@@ -150,13 +150,21 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	if len(windows) == 0 {
 		return usageCheck{started: started}, errors.New("finished swarm is missing membership timestamps")
 	}
+	turns, err := unreportedTurns(ctx, c.db, id)
+	if err != nil {
+		return usageCheck{started: started}, err
+	}
 	var summary contracts.SessionsUsageSummaryResult
 	err = c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
 		WorkspaceID: c.workspace,
 		Annotation:  contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
 		Windows:     windows,
+		Turns:       turns,
 	}, &summary)
 	if err != nil {
+		return usageCheck{started: started}, err
+	}
+	if err := storeTurnUsage(ctx, c.db, id, summary.Turns); err != nil {
 		return usageCheck{started: started}, err
 	}
 	if len(summary.Sessions) == 0 {

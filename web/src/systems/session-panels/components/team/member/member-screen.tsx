@@ -178,11 +178,11 @@ export function MemberScreen({
             {m.swarm_team_left({}, { locale })}
           </p>
         ) : null}
+        <WaitsForMember name={member.name} nav={nav} run={run} />
         {detail?.result ? <Result result={detail.result} /> : null}
         {images.length > 0 ? (
           <RunImages images={images} title={m.swarm_team_images({}, { locale })} />
         ) : null}
-        <WaitsForMember name={member.name} nav={nav} run={run} />
         <PartStatus part={part} />
         {trace}
       </div>

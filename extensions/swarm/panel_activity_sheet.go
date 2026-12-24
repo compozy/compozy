@@ -2,64 +2,46 @@ package swarm
 
 import (
 	"context"
-	"slices"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-const activityMessagesFeed = "activity-messages"
+const (
+	activityMessagesFeed  = "activity-messages"
+	activityMessagesBytes = 24 << 10
+)
 
 func attachActivityMessages(
 	ctx context.Context,
 	db *swarmStore,
-	id string,
+	r *statusResult,
 	graph *contracts.PanelBlock,
 	selection swarmPanelSelection,
-	locale panelLanguage,
 ) error {
 	if !selection.graphFocused() {
 		return nil
 	}
-	subject, ok := activityMessageSubject(graph, selection)
-	if !ok {
-		return nil
+	subject := selection.edge
+	if selection.node != "" {
+		subject = panelMention{From: selection.node}
 	}
-	query := selection.messageQuery(panelMessageQuery{limit: 50}, locale)
-	if selection.replay != nil {
-		query.throughMS = &selection.replay.at
-	}
-	page, err := readPanelMessages(ctx, db, id, query)
+	query := selection.messageQuery(panelMessageQuery{limit: 50, budget: activityMessagesBytes}, r.locale)
+	page, err := readPanelMessages(ctx, db, r.SwarmID, query)
 	if err != nil {
 		return err
 	}
 	feed := panel.Feed(activityMessagesFeed, page.window, page.items...)
 	feed.Spans = []contracts.PanelSpan{{Type: panelSpanMention, Name: subject.From}}
-	feed.Title = locale.format("swarm_messages_involving", map[string]any{paramMember: subject.From})
+	feed.Title = r.locale.format("swarm_messages_involving", map[string]any{paramMember: subject.From})
 	if subject.To != "" {
 		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: panelSpanMention, Name: subject.To})
-		feed.Title = locale.format("swarm_messages_from", map[string]any{"from": subject.From, "to": subject.To})
+		feed.Title = r.locale.format("swarm_messages_from", map[string]any{"from": subject.From, "to": subject.To})
 	}
 	feed.Spans = append(
 		feed.Spans,
-		contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: locale.text("swarm_messages")},
+		contracts.PanelSpan{Type: panelSpanTab, ID: messagesTab, Text: r.locale.text("swarm_messages")},
 	)
-	feed.Text = locale.text("swarm_no_replay_messages")
 	graph.Blocks = []contracts.PanelBlock{feed}
 	return nil
-}
-
-func activityMessageSubject(graph *contracts.PanelBlock, selection swarmPanelSelection) (panelMention, bool) {
-	if selection.node != "" {
-		found := slices.ContainsFunc(
-			graph.Nodes,
-			func(node contracts.PanelNode) bool { return node.ID == selection.node },
-		)
-		return panelMention{From: selection.node}, found
-	}
-	pair := selection.edge
-	found := slices.ContainsFunc(graph.Edges, func(edge contracts.PanelEdge) bool {
-		return edge.From == pair.From && edge.To == pair.To
-	})
-	return pair, found
 }

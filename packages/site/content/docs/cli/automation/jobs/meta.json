@@ -1,13 +1,4 @@
 {
     "title": "Jobs",
-    "pages": [
-        "index",
-        "create",
-        "delete",
-        "get",
-        "history",
-        "list",
-        "trigger",
-        "update"
-    ]
+    "pages": ["index", "create", "delete", "get", "history", "list", "trigger", "update"]
 }

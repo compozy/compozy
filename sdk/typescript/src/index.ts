@@ -307,6 +307,8 @@ export type {
   SessionsListParams,
   SessionsPromptParams,
   SessionUsageWindow,
+  SessionUsageTurns,
+  SessionTurnUsage,
   SessionsUsageSummaryParams,
   SessionsUsageSummaryResult,
   WorktreeLandedIn,

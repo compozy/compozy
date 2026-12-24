@@ -1,7 +1,4 @@
 {
     "title": "Support",
-    "pages": [
-        "index",
-        "bundle"
-    ]
+    "pages": ["index", "bundle"]
 }
