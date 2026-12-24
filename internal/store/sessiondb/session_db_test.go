@@ -1435,6 +1435,9 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			events := record(t, db, SessionEvent{
 				TurnID: "turn-tools", Type: acp.EventTypeToolResult, AgentName: "coder", Content: tc.content,
 			})
+			if events[0].Content != tc.content {
+				t.Fatalf("recorded content = %q, want the original bytes %q", events[0].Content, tc.content)
+			}
 			if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); (blobs == 0) != tc.inline {
 				t.Fatalf("content blobs = %d, inline = %t", blobs, tc.inline)
 			}
@@ -1538,8 +1541,9 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			if got[1].Content != events[1].Content {
 				t.Fatalf("intact content = %q, want %q", got[1].Content, events[1].Content)
 			}
-			if _, inserted, err := db.AppendEventIfAbsent(ctx, events[0]); err != nil || inserted {
-				t.Fatalf("AppendEventIfAbsent(identical) = %t, %v; want the stored event", inserted, err)
+			stored, inserted, err := db.AppendEventIfAbsent(ctx, events[0])
+			if err != nil || inserted || stored.Content != events[0].Content {
+				t.Fatalf("AppendEventIfAbsent(identical) = %t, %v; want the original event", inserted, err)
 			}
 			changed := got[0]
 			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
