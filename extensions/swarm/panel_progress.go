@@ -37,27 +37,34 @@ func panelCaptures(
 		return contracts.PanelBlock{}, err
 	}
 	window := historyWindow(total, requested, progressWindowSize)
-	series, err := panelCaptureSeries(ctx, db, id, "", window)
+	series, err := panelCaptureSeries(ctx, db, id, "", window, requested.From == 0)
 	return panel.MediaStrip(contracts.PanelBlock{
 		ID: progressCaptures, Role: roleImages, Title: locale.text("swarm_images"), Window: window, Series: series,
 	}), err
 }
 
 // panelCaptureSeries reads the captures of one author, or of all authors when author is empty.
+// The first image of a series is the state before the change. With opening, the result also has the
+// first image of each series in the window, although that image can be older than the window.
 func panelCaptureSeries(
 	ctx context.Context,
 	db *swarmStore,
 	id, author string,
 	window *contracts.PanelWindow,
+	opening bool,
 ) (series []contracts.PanelMediaSeries, err error) {
 	if window == nil {
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT series, seq, substr(caption, 1, 280), author_name,
-		created_at, thumb_asset_id, asset_id
-		FROM captures WHERE swarm_id = ?1 AND (?2 = '' OR author_name = ?2)
-		ORDER BY julianday(created_at), seq, rowid LIMIT ?3 OFFSET ?4`,
-		id, author, window.Last-window.First+1, window.First-1)
+	rows, err := db.QueryContext(ctx, `WITH ordered AS (
+			SELECT series, seq, substr(caption, 1, 280) AS caption, author_name, created_at, thumb_asset_id, asset_id,
+				ROW_NUMBER() OVER (ORDER BY julianday(created_at), seq, rowid) AS position,
+				ROW_NUMBER() OVER (PARTITION BY series ORDER BY julianday(created_at), seq, rowid) AS place
+			FROM captures WHERE swarm_id = ?1 AND (?2 = '' OR author_name = ?2))
+		SELECT series, seq, caption, author_name, created_at, thumb_asset_id, asset_id
+		FROM ordered WHERE position BETWEEN ?3 AND ?4
+			OR (?5 AND place = 1 AND series IN (SELECT series FROM ordered WHERE position BETWEEN ?3 AND ?4))
+		ORDER BY position`, id, author, window.First, window.Last, opening)
 	if err != nil {
 		return nil, err
 	}

@@ -266,6 +266,15 @@ func testPanelHistoryWindows(t *testing.T) {
 	if initial.First <= 1 || initial.Last != initial.Total || initial.Total < historyCount {
 		t.Fatalf("initial window = %+v", initial)
 	}
+	requireSeriesOpening(t, findSwarmPanelBlock(view.tree.Tabs, blockID))
+	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		SessionID: "sess-lead", Part: panelPartRef(partKindMember, id, roleLead),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := read.Tree.Detail.Blocks
+	requireSeriesOpening(t, &blocks[len(blocks)-1])
 	sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": "other", "block": blockID, "first": 1, "last": 15})
 	if got := requirePanelWindow(t, view.tree, blockID); got != initial {
 		t.Fatalf("a stale range changed the window to %+v", got)
@@ -282,6 +291,19 @@ func testPanelHistoryWindows(t *testing.T) {
 	sendPanelFixtureEvent(t, p, "range", map[string]any{"block": blockID, "first": 16, "last": 30})
 	if window := requirePanelWindow(t, view.tree, blockID); window.First != 16 || window.Last != 30 {
 		t.Fatalf("next window = %+v", window)
+	}
+}
+
+// requireSeriesOpening checks the newest images of the one long series and the image that it started with.
+func requireSeriesOpening(t *testing.T, block *contracts.PanelBlock) {
+	t.Helper()
+	if block == nil || len(block.Series) != 1 || len(block.Series[0].Items) != progressWindowSize+1 {
+		t.Fatalf("newest captures = %+v", block)
+	}
+	series := block.Series[0]
+	if series.Items[0].Asset != "thumb-1.png" || series.Originals[0] != "full-1.png" ||
+		series.Items[1].Asset != "thumb-2477.png" || series.Items[progressWindowSize].Asset != "thumb-2500.png" {
+		t.Fatalf("a long series does not start with its first image: %+v", series)
 	}
 }
 
