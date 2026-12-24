@@ -3,11 +3,50 @@ package browser
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
 func TestLogBuffers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should limit error bursts by document and retain only the newest errors", func(t *testing.T) {
+		t.Parallel()
+		l := NewLogBuffers("tab", nil)
+		e := LogEntry{Kind: logConsole, Level: eventError, Text: "error", Timestamp: time.Now()}
+		requireOK(t, l.Append(e))
+		requireOK(t, l.Append(e))
+		l.newDocument()
+		requireOK(t, l.Append(e))
+		for range 5000 {
+			e.Timestamp = e.Timestamp.Add(time.Second)
+			requireOK(t, l.Append(e))
+		}
+		result, err := l.Read(LogsRequest{Limit: 200})
+		requireOK(t, err)
+		if len(result.Entries) != 200 || result.NextAfterSeq != 5002 || result.Entries[0].Seq != 4803 {
+			t.Fatal(result.NextAfterSeq)
+		}
+	})
+	t.Run("Should keep nearby warnings and errors one second apart but ignore their replays", func(t *testing.T) {
+		t.Parallel()
+		logs := NewLogBuffers("tab", nil)
+		for _, tc := range []struct {
+			level string
+			gap   float64
+		}{
+			{"warning", 100},
+			{eventError, 1000},
+		} {
+			entry := LogEntry{Kind: logConsole, Level: tc.level, Text: "message"}
+			for i, stamp := range []float64{1, 1 + tc.gap, 1} {
+				added, err := logs.appendEntry(entry, stamp)
+				requireOK(t, err)
+				if added != (i < 2) {
+					t.Fatal(tc.level, stamp, added)
+				}
+			}
+		}
+	})
 	t.Run("Should match CDP warnings and resume before the next matching entry", func(t *testing.T) {
 		t.Parallel()
 		l := NewLogBuffers("tab", nil)

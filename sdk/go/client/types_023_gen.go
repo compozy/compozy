@@ -7,6 +7,58 @@ import (
 	"time"
 )
 
+// RemoveWorktreesRequest is a daemon API value.
+type RemoveWorktreesRequest struct {
+	Targets      []WorktreeRemovalTarget `json:"targets"`
+	Force        bool                    `json:"force,omitempty"`
+	DeleteBranch bool                    `json:"delete_branch,omitempty"`
+	DryRun       bool                    `json:"dry_run,omitempty"`
+}
+
+// RemoveWorktreesResponse is a daemon API value.
+type RemoveWorktreesResponse struct {
+	DryRun  bool                    `json:"dry_run"`
+	Results []WorktreeRemovalResult `json:"results"`
+}
+
+// RenameProfilePlan is a daemon API value.
+type RenameProfilePlan struct {
+	Revision          string             `json:"revision"`
+	MachineFolders    []string           `json:"machine_folders"`
+	RepoCandidates    []ProfileFolderRef `json:"repo_candidates"`
+	DormantPlacements []ProfilePlacement `json:"dormant_placements"`
+	VaultRefRewrites  int                `json:"vault_ref_rewrites"`
+}
+
+// RenameProfileRequest is a daemon API value.
+type RenameProfileRequest struct {
+	NewName      string   `json:"new_name"`
+	Repos        []string `json:"repos,omitempty"`
+	PlanRevision string   `json:"plan_revision"`
+}
+
+// RenameProfileResponse is a daemon API value.
+type RenameProfileResponse struct {
+	Renamed           bool                       `json:"renamed"`
+	RepoResults       []ProfileRepoRenameOutcome `json:"repo_results"`
+	DormantPlacements []ProfilePlacement         `json:"dormant_placements"`
+}
+
+// RenameSessionFolderRequest is a daemon API value.
+type RenameSessionFolderRequest struct {
+	Name string `json:"name"`
+}
+
+// RenameSessionRequest is a daemon API value.
+type RenameSessionRequest struct {
+	Name string `json:"name"`
+}
+
+// RenameWorkspaceFolderRequest is a daemon API value.
+type RenameWorkspaceFolderRequest struct {
+	Name string `json:"name"`
+}
+
 // RenderExtensionComponentRequest is a daemon API value.
 type RenderExtensionComponentRequest struct {
 	Component string          `json:"component"`
@@ -390,60 +442,4 @@ type RootLabels struct {
 	Revision        string   `json:"revision"`
 	CatalogRevision string   `json:"catalog_revision"`
 	LabelIDs        []string `json:"label_ids"`
-}
-
-// RosterNode is a daemon API value.
-type RosterNode struct {
-	Generation        int               `json:"generation"`
-	NodeID            NodeID            `json:"node_id"`
-	ItemIndex         int               `json:"item_index"`
-	State             NodeState         `json:"state"`
-	Attempt           int               `json:"attempt"`
-	Attempts          []NodeAttemptView `json:"attempts"`
-	NextRetryAt       *time.Time        `json:"next_retry_at,omitempty"`
-	ChildLoopRunID    string            `json:"child_loop_run_id,omitempty"`
-	Cancellation      *NodeCancellation `json:"cancellation,omitzero"`
-	StartedAt         *time.Time        `json:"started_at,omitempty"`
-	EndedAt           *time.Time        `json:"ended_at,omitempty"`
-	SessionID         string            `json:"session_id,omitempty"`
-	LatestExecutionID string            `json:"latest_execution_id,omitempty"`
-	Usage             *NodeUsage        `json:"usage,omitzero"`
-}
-
-// RosterPage is a daemon API value.
-type RosterPage struct {
-	RunID         RunID          `json:"run_id"`
-	LoopName      string         `json:"loop_name"`
-	RunStatus     Status         `json:"run_status"`
-	Nodes         []RosterNode   `json:"nodes"`
-	FanoutRollups []FanoutRollup `json:"fanout_rollups"`
-	NextCursor    string         `json:"next_cursor,omitempty"`
-}
-
-// RouteIntent is a daemon API value.
-// RouteIntent preserves its custom JSON wire representation.
-type RouteIntent = json.RawMessage
-
-// RouteKind is a daemon API value.
-type RouteKind string
-
-// RouteSpec is a daemon API value.
-type RouteSpec struct {
-	When string `json:"when"`
-	To   NodeID `json:"to"`
-}
-
-// Row is a daemon API value.
-type Row struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Subtitle    string            `json:"subtitle,omitempty"`
-	Icon        string            `json:"icon,omitempty"`
-	Badge       *ViewBadge        `json:"badge,omitempty"`
-	Keywords    []string          `json:"keywords,omitempty"`
-	Accessories []string          `json:"accessories,omitempty"`
-	Detail      *DetailBody       `json:"detail,omitempty"`
-	Actions     []RowAction       `json:"actions,omitempty"`
-	Requires    map[string]string `json:"requires,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
 }

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -745,6 +746,20 @@ func newSubagentDaemonWithSetup(
 						Name:  "child",
 						Match: acpmock.TurnMatch{UserText: "child work"},
 						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "child answer"}},
+					},
+					{
+						Name:  "background-terminal",
+						Match: acpmock.TurnMatch{UserText: "background terminal"},
+						Steps: []acpmock.Step{
+							{
+								// The shell wait guard refuses a sleep. The daemon holds stdin open,
+								// so cat runs until the terminal is released.
+								Kind:         acpmock.StepKindCommand,
+								Command:      "cat",
+								LeaveRunning: true,
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "terminal started"},
+						},
 					},
 					{
 						Name: "restart-continuation",
@@ -6323,6 +6338,184 @@ func TestMonitorIdleReleaseIntegration(t *testing.T) {
 			t.Fatalf("ACP reload = %+v, %v", resumed, err)
 		}
 	})
+	for _, tt := range []struct {
+		name     string
+		prompt   string
+		detached bool
+	}{
+		{
+			name:   "Should retain the runtime while its ACP terminal runs",
+			prompt: "background terminal",
+		},
+		{
+			name:     "Should release the runtime and keep a daemon terminal running",
+			prompt:   "start daemon terminal",
+			detached: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			executable := ""
+			if tt.detached {
+				// The agent reaches the native tools through the hosted MCP command of the binary.
+				executable = e2etest.BuildCompozyBinary(t)
+			}
+			// A short heartbeat ends the evidence of the turn before the evidence of the terminal.
+			d, manager, workspace := newSubagentDaemonWithExecutable(t, func(cfg *compozyconfig.Config) {
+				cfg.Session.Supervision.ActivityHeartbeatInterval = time.Second
+				cfg.Session.Supervision.IdleReleaseAfter = time.Second
+			}, executable)
+			const marker = "daemon terminal output"
+			if tt.detached {
+				// cat prints the file, then runs until the terminal closes its input.
+				path := filepath.Join(t.TempDir(), "marker.txt")
+				if err := os.WriteFile(path, []byte(marker+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				addIdleReleaseNativeTurn(t, d, tt.prompt, "compozy__terminal_exec", map[string]any{
+					"command": "cat", "args": []string{path, "-"}, "yield_ms": 1000,
+				})
+			}
+			target, err := manager.Create(
+				t.Context(),
+				new(session.CreateOpts{AgentName: "subagent-test", Workspace: workspace}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runIdleReleaseTurn(t, manager, target.ID, tt.prompt)
+			before, err := manager.Status(t.Context(), target.ID)
+			if err != nil || before.ACPSessionID == "" {
+				t.Fatalf("status before the release = %+v, %v; want an ACP session", before, err)
+			}
+			terminals, err := d.terminals.List(t.Context(), workspace, store.ReadScope{ProfileID: target.ProfileID})
+			if err != nil || len(terminals) != 1 {
+				t.Fatalf("terminals = %+v, %v; want one", terminals, err)
+			}
+			now := d.now().Add(2*d.config.Session.Supervision.ActivityHeartbeatInterval + time.Second)
+			for _, at := range []time.Time{now, now.Add(2 * time.Second), now.Add(4 * time.Second)} {
+				if err := manager.Supervise(t.Context(), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := manager.Status(t.Context(), target.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRuntime := session.RuntimeStatusReady
+			if tt.detached {
+				wantRuntime = session.RuntimeStatusUnbound
+			}
+			if info.State != session.StateActive || info.RuntimeStatus != wantRuntime {
+				t.Fatalf("session = %s/%s, want active/%s; supervision=%+v",
+					info.State, info.RuntimeStatus, wantRuntime, info.Supervision)
+			}
+			if len(info.Supervision.WorkSignals) != 1 ||
+				info.Supervision.WorkSignals[0].Kind != session.WorkSignalToolRunning {
+				t.Fatalf("work signals = %+v, want only the terminal", info.Supervision.WorkSignals)
+			}
+			live, err := d.terminals.Get(t.Context(), workspace, target.ProfileID, terminals[0].ID)
+			if err != nil || live.Exit != nil {
+				t.Fatalf("terminal = %+v, %v; want running", live, err)
+			}
+			if !tt.detached {
+				return
+			}
+			// The next prompt starts a new agent process, which loads the fixture again.
+			const readPrompt = "read daemon terminal"
+			addIdleReleaseNativeTurn(t, d, readPrompt, "compozy__terminal_read", map[string]any{
+				"terminal_id": terminals[0].ID, "view": "tail",
+			})
+			started := len(idleReleaseLifecycle(t, d, target.ID))
+			runIdleReleaseTurn(t, manager, target.ID, readPrompt)
+			// Each mock process numbers its sessions from one, so an equal ID alone does not prove a reload.
+			if got := idleReleaseLifecycle(t, d, target.ID)[started:]; !slices.Equal(got, []string{"session_load"}) {
+				t.Fatalf("ACP lifecycle after release = %q, want one session_load", got)
+			}
+			resumed, err := manager.Status(t.Context(), target.ID)
+			if err != nil || resumed.ACPSessionID != before.ACPSessionID {
+				t.Fatalf("ACP reload = %+v, %v; want ACP session %q", resumed, err, before.ACPSessionID)
+			}
+			// The prompt stream drops tool output. The stored result keeps it.
+			rows, err := manager.Events(
+				t.Context(),
+				target.ID,
+				store.EventQuery{Type: acp.EventTypeToolResult, Limit: 100},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			results := make([]string, 0, 1)
+			for _, row := range rows {
+				event, err := transcript.UnmarshalAgentEvent(row.Content)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if event.ToolCallID == "compozy__terminal_read" {
+					results = append(results, row.Content)
+				}
+			}
+			if len(results) != 1 || !strings.Contains(results[0], marker) {
+				t.Fatalf("terminal read after release = %q, want one result with %q", results, marker)
+			}
+			live, err = d.terminals.Get(t.Context(), workspace, target.ProfileID, terminals[0].ID)
+			if err != nil || live.Exit != nil {
+				t.Fatalf("terminal after the next prompt = %+v, %v; want running", live, err)
+			}
+		})
+	}
+}
+
+// addIdleReleaseNativeTurn adds a turn that calls one native tool to the fixture of the next agent process.
+func addIdleReleaseNativeTurn(t *testing.T, d *Daemon, prompt, toolID string, input map[string]any) {
+	t.Helper()
+	path := filepath.Join(d.homePaths.HomeDir, "subagents-fixture.json")
+	fixture, err := acpmock.LoadFixture(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.Agents[0].Turns = append(fixture.Agents[0].Turns, acpmock.TurnFixture{
+		Name:  toolID,
+		Match: acpmock.TurnMatch{UserText: prompt},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindNativeToolCall, ToolID: toolID, ToolCallID: toolID, RawInput: raw},
+			{Kind: acpmock.StepKindAssistant, Text: "tool called"},
+		},
+	})
+	writeSessionOriginFixture(t, path, fixture)
+}
+
+// idleReleaseLifecycle returns the ACP session requests that the mock agent recorded for one session.
+func idleReleaseLifecycle(t *testing.T, d *Daemon, sessionID string) []string {
+	t.Helper()
+	records, err := acpmock.ReadDiagnostics(filepath.Join(d.homePaths.LogsDir, "acpmock", "subagent-test.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	for _, record := range acpmock.DiagnosticsForCompozySession(records, sessionID) {
+		if record.LifecycleEvent != "" {
+			events = append(events, record.LifecycleEvent)
+		}
+	}
+	return events
+}
+
+// runIdleReleaseTurn completes one turn and fails on a turn error or a tool error.
+func runIdleReleaseTurn(t *testing.T, manager *session.Manager, sessionID, prompt string) {
+	t.Helper()
+	events, err := manager.Prompt(t.Context(), sessionID, prompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range events {
+		if event.Type == acp.EventTypeError || event.ToolError() {
+			t.Fatalf("turn %q: %+v %s", prompt, event, event.ToolErrorDetail())
+		}
+	}
 }
 
 func TestInstanceContextExhaustionIntegration(t *testing.T) {

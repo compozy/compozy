@@ -7,9 +7,12 @@ import { browserDesktopBridge, type BrowserDesktopBridge } from "../lib/browser-
 import type { BrowserPoint } from "../lib/browser-wire-client";
 import { HeadlessBrowserSurface, type BrowserSurfaceProps } from "./headless-browser-surface";
 import { AgentBrowserCursor } from "./agent-browser-cursor";
+import { AbovePage } from "./desktop-layers";
 
 export interface ElectronBrowserHostProps extends BrowserSurfaceProps {
   annotationSessionId?: string;
+  /** An opaque card covers the page. A native page hides below it and stays loaded. */
+  covered?: boolean;
   onPick?: (point: BrowserPoint) => void;
   onDevTools?: (open: boolean) => void;
 }
@@ -32,7 +35,13 @@ function DesktopPage(props: ElectronBrowserHostProps & { bridge: BrowserDesktopB
     <div className="relative size-full overflow-hidden">
       <div ref={host} data-scroll-owner="" className="size-full" inert={locked} />
       {cursor && (
-        <AgentBrowserCursor point={cursor} viewport={props.tab.viewport} label={props.agentName} />
+        <AbovePage>
+          <AgentBrowserCursor
+            point={cursor}
+            viewport={props.tab.viewport}
+            label={props.agentName}
+          />
+        </AbovePage>
       )}
       {failure && <DesktopPageRecovery message={failure} retry={retry} />}
     </div>

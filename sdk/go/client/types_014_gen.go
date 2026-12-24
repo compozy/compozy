@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// LoginResolution is a daemon API value.
+type LoginResolution struct {
+	Outcome string `json:"outcome"`
+}
+
+// LoginResult is a daemon API value.
+type LoginResult struct {
+	CloseReason        CloseReason             `json:"close_reason,omitempty"`
+	ID                 string                  `json:"request_id"`
+	TabID              string                  `json:"tab_id"`
+	SessionID          string                  `json:"session_id"`
+	Status             string                  `json:"status"`
+	DeliveryMode       string                  `json:"delivery_mode"`
+	DeliveryState      string                  `json:"delivery_state"`
+	DeadlineAt         time.Time               `json:"deadline_at"`
+	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
+	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
+	Reason             string                  `json:"reason"`
+	ExpectedURLPattern string                  `json:"expected_url_pattern"`
+	TimeoutSeconds     int                     `json:"timeout_seconds"`
+	Outcome            string                  `json:"outcome,omitempty"`
+	URL                string                  `json:"url"`
+	Title              string                  `json:"title"`
+}
+
+// LoginRuntime is a daemon API value.
+type LoginRuntime string
+
 // LogsListResponse is a daemon API value.
 type LogsListResponse struct {
 	Events []LogEventPayload `json:"events"`
@@ -420,31 +448,3 @@ type LoopGateVerdictEventPayload struct {
 	Score          *float64                        `json:"score,omitzero"`
 	BestGeneration *int64                          `json:"best_generation,omitzero"`
 }
-
-// LoopGateVerdictOutcome is a daemon API value.
-type LoopGateVerdictOutcome string
-
-// LoopGateVerdictPayload is a daemon API value.
-type LoopGateVerdictPayload struct {
-	GateID         string                           `json:"gate_id"`
-	ItemIndex      int                              `json:"item_index"`
-	Outcome        LoopGateVerdictOutcome           `json:"outcome"`
-	Score          *float64                         `json:"score,omitzero"`
-	RouteCauseRank *int                             `json:"route_cause_rank,omitzero"`
-	BlockingIssues []LoopGateBlockingIssuePayload   `json:"blocking_issues"`
-	Criteria       []LoopGateCriterionDetailPayload `json:"criteria"`
-}
-
-// LoopGateVerdictRunEventPayload is a daemon API value.
-type LoopGateVerdictRunEventPayload struct {
-	ID          string                      `json:"id"`
-	LoopRunID   string                      `json:"loop_run_id"`
-	WorkspaceID string                      `json:"workspace_id"`
-	Seq         int64                       `json:"seq"`
-	Kind        RunEventKind                `json:"kind"`
-	Payload     LoopGateVerdictEventPayload `json:"payload"`
-	At          time.Time                   `json:"at"`
-}
-
-// LoopGenerationOrigin is a daemon API value.
-type LoopGenerationOrigin string

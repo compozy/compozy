@@ -33,6 +33,8 @@ type WorkSignal struct {
 	ValidUntil      time.Time `json:"-"`
 	StaleAttention  bool      `json:"-"`
 	AttentionReason string    `json:"-"`
+	// OutsideRuntime marks work that the daemon owns and that survives the release of an idle provider process.
+	OutsideRuntime bool `json:"-"`
 }
 
 // SignalSource inspects one authoritative subsystem without renewing its evidence.

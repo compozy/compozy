@@ -111,6 +111,22 @@ describe("product browser IPC", () => {
     await expect(bridge.menuAction("../tab", "menu-1", "paste")).rejects.toThrow();
   });
 
+  it("tells the shell to lend the keyboard only with a complete notice", () => {
+    const on = vi.fn();
+    const bridge = createBrowserBridge({ invoke: vi.fn(), on, removeListener: vi.fn() });
+    expect(bridge.lendsKeyboard).toBe(true);
+    const listener = vi.fn();
+    bridge.on("keyboard", listener);
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:keyboard")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
+    receive({}, { tab_id: "tab_1" });
+    receive({}, { tab_id: "tab_1", page: "yes" });
+    receive({}, { tab_id: "tab_1", page: false });
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ tab_id: "tab_1", page: false });
+  });
+
   it("accepts only browser shortcuts and valid native display settings", async () => {
     const on = vi.fn();
     const invoke = vi.fn();

@@ -143,6 +143,8 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		}
 	}
 	switch op {
+	case "certificate-trust":
+		return m.trustCertificate(ctx, a, id, raw)
 	case "all-list", "all-servers", "all-journal-list", "all-journal-facets":
 		return m.aggregate(ctx, a, op, raw)
 	case opRelayTicket:
@@ -324,6 +326,7 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 func OperatorOperation(op string) bool {
 	switch op {
 	case opRelayTicket,
+		"certificate-trust",
 		"desktop-relay",
 		opProfileCreate,
 		opProfileClear,

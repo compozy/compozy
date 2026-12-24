@@ -215,14 +215,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		value, err := h.browserRequest(c, actor, op, id, raw)
 		if err != nil {
-			if e, ok := errors.AsType[*browser.Error](err); ok && e.Code == browser.ErrorCodeEngineInstalling {
-				status, statusErr := h.Browser.Execute(ctx, actor, statusKey, "", nil)
-				if statusErr == nil {
-					c.JSON(202, gin.H{errorCodeKey: e.Code, statusKey: status})
-					return
-				}
-			}
-			browserError(c, err)
+			h.browserOperationError(c, actor, op, err)
 			return
 		}
 		if archive, ok := value.(browser.JournalExport); ok {
@@ -233,6 +226,22 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		c.JSON(http.StatusOK, browserViewerResult(ctx, value))
 	}
+}
+
+func (h *BaseHandlers) browserOperationError(c *gin.Context, actor browser.Actor, op string, err error) {
+	e, ok := errors.AsType[*browser.Error](err)
+	if ok && op == "certificate-trust" && e.Code == browser.ErrorCodeDesktopUnavailable {
+		c.JSON(http.StatusServiceUnavailable, e)
+		return
+	}
+	if ok && e.Code == browser.ErrorCodeEngineInstalling {
+		status, statusErr := h.Browser.Execute(c.Request.Context(), actor, statusKey, "", nil)
+		if statusErr == nil {
+			c.JSON(202, gin.H{errorCodeKey: e.Code, statusKey: status})
+			return
+		}
+	}
+	browserError(c, err)
 }
 
 func browserPathInput(c *gin.Context, raw []byte) ([]byte, error) {

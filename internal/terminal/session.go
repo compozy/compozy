@@ -28,6 +28,8 @@ type session struct {
 	worktreeRelease    func()
 	// runsCommand is true when the terminal runs a command instead of a shell.
 	runsCommand bool
+	// consumerOwned is true when the opener releases the terminal, as an ACP agent does on exit.
+	consumerOwned bool
 	// watched turns on after the opened event, so no activity event can precede it.
 	watched atomic.Bool
 	watch   activityWatch

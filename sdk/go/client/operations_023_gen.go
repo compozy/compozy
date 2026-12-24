@@ -11,6 +11,58 @@ import (
 	"strings"
 )
 
+// GetWindowManagerMigration Read window layout migration status
+func (c *Client) GetWindowManagerMigration(ctx context.Context, params GetWindowManagerMigrationParams) (*MigrationStatus, error) {
+	path := "/api/workspaces/{workspace_id}/window-manager/migration"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MigrationStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetWindowManagerSnapshotParams carries the path, query, and header parameters.
+type GetWindowManagerSnapshotParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// GetWindowManagerSnapshot Read one workspace window-manager snapshot
+func (c *Client) GetWindowManagerSnapshot(ctx context.Context, params GetWindowManagerSnapshotParams) (*WindowManagerSnapshot, error) {
+	path := "/api/workspaces/{workspace_id}/window-manager"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out WindowManagerSnapshot
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetWorkspaceParams carries the path, query, and header parameters.
+type GetWorkspaceParams struct {
+	ID                      string  `url:"id"`
+	RegistrationOnly        *bool   `url:"registration_only"`
+	IncludeProfileProviders *bool   `url:"include_profile_providers"`
+	IncludeSessions         *bool   `url:"include_sessions"`
+	Profile                 *string `url:"profile"`
+	AllProfiles             *bool   `url:"all_profiles"`
+}
+
 // GetWorkspace Get one resolved workspace with related data
 func (c *Client) GetWorkspace(ctx context.Context, params GetWorkspaceParams) (*WorkspaceDetailPayload, error) {
 	path := "/api/workspaces/{id}"
@@ -390,37 +442,4 @@ func (c *Client) ListAccountApprovals(ctx context.Context) (*AccountApprovalsRes
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAccountDevices List the account's devices
-func (c *Client) ListAccountDevices(ctx context.Context) (*AccountDevicesResponse, error) {
-	path := "/api/account/devices"
-	var out AccountDevicesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountTokens List account tokens
-func (c *Client) ListAccountTokens(ctx context.Context) (*AccountTokenList, error) {
-	path := "/api/account/tokens"
-	var out AccountTokenList
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentCatalogParams carries the path, query, and header parameters.
-type ListAgentCatalogParams struct {
-	Workspace *string `url:"workspace"`
-	Group     *string `url:"group"`
-	Name      *string `url:"name"`
-	Q         *string `url:"q"`
-	Category  *string `url:"category"`
-	Status    *string `url:"status"`
-	Cursor    *string `url:"cursor"`
-	Limit     *int    `url:"limit"`
-	Profile   *string `url:"profile"`
 }

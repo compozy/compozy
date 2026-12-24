@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type ModelSourceOptionSelection struct {
+	ID        string `json:"id"`
+	ValueID   string `json:"value_id,omitempty"`
+	BoolValue *bool  `json:"bool_value,omitempty"`
+}
+
 type ModelSourceOptionValue struct {
 	ValueID     string `json:"value_id"`
 	Label       string `json:"label,omitempty"`
@@ -278,13 +284,4 @@ type PanelEdge struct {
 	To       string  `json:"to"`
 	Weight   float64 `json:"weight"`
 	Critical bool    `json:"critical,omitzero"`
-}
-
-type PanelField struct {
-	ID       string          `json:"id"`
-	Type     string          `json:"type"`
-	Label    string          `json:"label"`
-	Required bool            `json:"required,omitzero"`
-	Options  []string        `json:"options,omitempty"`
-	Default  json.RawMessage `json:"default,omitempty"`
 }

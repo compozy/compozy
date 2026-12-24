@@ -750,6 +750,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "browserTrustCertificate": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserTrustCertificate({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserTrustCertificate(ctx, client.BrowserTrustCertificateParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"}, client.TrustCertificateRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
+            "app_access": "denied"
+        },
         "browserUpdate": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.browserUpdate({ path: { \"workspace_id\": \"workspace_id\", \"tab_id\": \"tab_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.BrowserUpdate(ctx, client.BrowserUpdateParams{WorkspaceID: \"workspace_id\", TabID: \"tab_id\"}, client.UpdateTabRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",

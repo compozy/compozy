@@ -9,6 +9,8 @@ type BrowserOpenRequest = browser.OpenRequest
 type BrowserTabSnapshot = browser.TabSnapshot
 type BrowserTabPage = browser.TabPage
 type BrowserCloseResult = browser.CloseResult
+type BrowserTrustCertificateRequest = browser.TrustCertificateRequest
+type BrowserTrustedCertificate = browser.TrustedCertificate
 type BrowserNavigateRequest = browser.NavigateRequest
 type BrowserNavigateResult = browser.NavigateResult
 type BrowserControlRequest = browser.ControlRequest
@@ -45,13 +47,14 @@ type BrowserCatalogPayload struct {
 	ExpiresInMS           int64                  `json:"expires_in_ms,omitempty"`
 }
 type BrowserError struct {
-	Limit               int      `json:"limit,omitempty"`
-	Scope               string   `json:"scope,omitempty"`
-	Awake               *int     `json:"awake,omitempty"`
-	OwnTabIDs           []string `json:"own_tab_ids,omitempty"`
-	ReleaseAfterSeconds int      `json:"release_after_seconds,omitempty"`
-	HeldBy              string   `json:"held_by,omitempty"`
-	Cause               string   `json:"cause,omitempty"`
+	Cover               *browser.TargetCover `json:"cover,omitempty"`
+	Limit               int                  `json:"limit,omitempty"`
+	Scope               string               `json:"scope,omitempty"`
+	Awake               *int                 `json:"awake,omitempty"`
+	OwnTabIDs           []string             `json:"own_tab_ids,omitempty"`
+	ReleaseAfterSeconds int                  `json:"release_after_seconds,omitempty"`
+	HeldBy              string               `json:"held_by,omitempty"`
+	Cause               string               `json:"cause,omitempty"`
 
 	ActiveRuntime          browser.RuntimeKind    `json:"active_runtime,omitempty"`
 	ClearResult            *BrowserClearedProfile `json:"clear_result,omitempty"`

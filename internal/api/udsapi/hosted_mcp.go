@@ -81,7 +81,8 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 }
 
 // streamHostedMCPProjection pushes projection snapshots when the daemon projection epoch advances
-// or the bind is released, with a slow fallback re-read for availability inputs that carry no epoch.
+// or the bind is released or starts a run, with a slow fallback re-read for availability inputs that
+// carry no epoch.
 func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	if h == nil || h.HostedMCP == nil {
 		core.RespondError(c, http.StatusServiceUnavailable, mcppkg.ErrHostedDisabled, false)
@@ -99,7 +100,7 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	if notificationsOnly {
 		read = h.HostedMCP.StreamProjectionDigest
 	}
-	changes := h.HostedMCP.ProjectionChanges()
+	changes := h.HostedMCP.ProjectionChanges(bindID)
 	response, err := read(c.Request.Context(), bindID, peer, lastDigest)
 	if err != nil {
 		h.logHostedMCPProjectionFailure(err)
@@ -115,9 +116,6 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	if coalesce <= 0 {
 		coalesce = defaultPollInterval
 	}
-	refresh := h.HostedMCP.StreamRefreshInterval()
-	fallback := time.NewTimer(refresh)
-	defer fallback.Stop()
 	for {
 		if response.Digest != "" && response.Digest != lastDigest {
 			message := core.SSEMessage{ID: response.Digest, Name: "projection", Data: response}
@@ -135,10 +133,10 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 			}
 			lastDigest = response.Digest
 		}
-		if !h.awaitHostedMCPProjectionChange(c, changes, fallback, refresh, coalesce) {
+		if !h.awaitHostedMCPProjectionChange(c, changes, coalesce) {
 			return
 		}
-		changes = h.HostedMCP.ProjectionChanges()
+		changes = h.HostedMCP.ProjectionChanges(bindID)
 		response, err = read(c.Request.Context(), bindID, peer, lastDigest)
 		if err != nil {
 			h.logHostedMCPProjectionFailure(err)
@@ -161,17 +159,18 @@ func (h *Handlers) logHostedMCPProjectionFailure(err error) {
 }
 
 // awaitHostedMCPProjectionChange blocks until a change signal or the fallback refresh fires. A
-// change signal waits one coalesce interval more so a burst of epoch advances causes one rebuild.
+// change signal waits one coalesce interval more so a burst of epoch advances causes one rebuild. A
+// run start does not wait, because the agent needs a current tool list.
 // It reports false when the request or stream lifetime ended.
 func (h *Handlers) awaitHostedMCPProjectionChange(
 	c *gin.Context,
 	changes mcppkg.HostedProjectionChanges,
-	fallback *time.Timer,
-	refresh time.Duration,
 	coalesce time.Duration,
 ) bool {
 	ctx := c.Request.Context()
 	done := h.StreamDoneChannel()
+	fallback := time.NewTimer(changes.Refresh)
+	defer fallback.Stop()
 	signaled := false
 	select {
 	case <-ctx.Done():
@@ -182,6 +181,7 @@ func (h *Handlers) awaitHostedMCPProjectionChange(
 		signaled = true
 	case <-changes.Released:
 		signaled = true
+	case <-changes.RunStarted:
 	case <-fallback.C:
 	}
 	if signaled {
@@ -195,7 +195,6 @@ func (h *Handlers) awaitHostedMCPProjectionChange(
 		case <-settle.C:
 		}
 	}
-	fallback.Reset(refresh)
 	return true
 }
 

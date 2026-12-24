@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/browser"
@@ -15,6 +16,64 @@ import (
 )
 
 func TestBrowserCommands(t *testing.T) {
+	t.Run("Should show the local server wait in each language and preserve the JSON response", func(t *testing.T) {
+		since := time.Date(2026, time.December, 23, 14, 2, 11, 0, time.Local)
+		for _, tc := range []struct{ lang, line, stream string }{
+			{"", "Waiting  localhost:3000 since 14:02:11", "Stream   density"},
+			{cliPortuguese, "Aguardando  localhost:3000 desde 14:02:11", "Transmissão   densidade"},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			for _, viewed := range []bool{false, true} {
+				tab := map[string]any{
+					"tab_id":             "test",
+					"waiting_for_server": browser.ServerWait{Address: "localhost:3000", Since: since.UTC()},
+				}
+				if viewed {
+					tab["stream"] = browser.StreamStats{Density: 2}
+				}
+				raw, err := json.Marshal(tab)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd, out := newOutputTestCommand(t, OutputHuman)
+				if err := browserOperationOutput(cmd, "get", raw); err != nil {
+					t.Fatal(err)
+				}
+				got := out.String()
+				if strings.Count(got, tc.line) != 1 || strings.Contains(got, "waiting_for_server") ||
+					strings.Contains(got, tc.stream) != viewed {
+					t.Fatal(got)
+				}
+				cmd, out = newOutputTestCommand(t, OutputJSON)
+				if err := browserOperationOutput(cmd, "get", raw); err != nil {
+					t.Fatal(err)
+				}
+				var compact bytes.Buffer
+				if err := json.Compact(&compact, out.Bytes()); err != nil || !bytes.Equal(compact.Bytes(), raw) {
+					t.Fatalf("JSON output = %q, %v", out.String(), err)
+				}
+			}
+		}
+	})
+	t.Run("Should show stream metrics only for a viewed tab", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			body  string
+			lines int
+		}{
+			{`{"runtime":"headless","stream":{"width":2880,"height":1720,"density":2,"fps":29.6,"max_fps":30}}`, 1},
+			{`{"runtime":"desktop"}`, 0}, {`{"runtime":"headless"}`, 0},
+		} {
+			cmd, out := newOutputTestCommand(t, OutputHuman)
+			if err := browserOperationOutput(cmd, "get", json.RawMessage(tc.body)); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(out.String(), "Stream   density") != tc.lines ||
+				strings.Contains(out.String(), "Waiting  ") {
+				t.Fatal(out.String())
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should list User tabs for a User agent with an explicit workspace selector", func(t *testing.T) {
 		t.Parallel()
@@ -232,6 +291,7 @@ func TestBrowserCommands(t *testing.T) {
 		}{
 			{"list", "", "--mine --session= --group agent:child --creator-session-id child --state asleep --closed", "GET",
 				"browsers", "null", "closed=true&creator_session_id=child&group=agent%3Achild&mine=true&session_id=&state=asleep"},
+			{browserTrustOp, "a", "--challenge crt_1", "POST", "browsers/a/certificate-trust", `{"challenge_id":"crt_1"}`, ""},
 			{"close", "a", "", "DELETE", "browsers/a", "null", ""},
 			{"close", "a b", "", "POST", "browser-close", `{"tab_ids":["a","b"]}`, ""},
 			{"close", "", "--mine", "POST", "browser-close", `{"mine":true}`, ""},

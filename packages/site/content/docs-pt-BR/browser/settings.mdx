@@ -157,8 +157,31 @@ Todas as configurações de `[browser.remote]` exigem o escopo do daemon. O Nave
 | Chave         | Padrão | Comportamento                                                     |
 | ------------- | ------ | ----------------------------------------------------------------- |
 | `enabled`     | `true` | Permite transmitir o navegador remotamente.                       |
-| `max_fps`     | `15`   | Limita a transmissão a um valor entre 1 e 30 quadros por segundo. |
+| `max_fps`     | `30`   | Limita a transmissão a um valor entre 1 e 30 quadros por segundo. |
 | `max_quality` | `60`   | Limita a qualidade JPEG a um valor entre 10 e 90.                 |
 | `max_width`   | `1440` | Limita a largura do quadro a um valor entre 320 e 2.560 pixels.   |
 
 O escopo `browsers:read` permite a visualização. O envio de comandos e a confirmação de login exigem `browsers:operate`. A administração dos perfis do navegador e as alterações nas políticas do Vault exigem `remote:admin`. As sessões existentes mantêm as permissões recebidas. Novas concessões dependem do suporte do host, das permissões do dispositivo e do limite `remote.max_scopes` definido pelo operador. Se receber `remote_scope_denied`, confira os três antes de se reconectar.
+
+## Métricas da transmissão
+
+Execute `compozy browser get <tab_id> -o json` para ler `stream` em uma aba transmitida com espectadores visíveis.
+Abas nativas, abas sem espectadores e listas omitem esse campo.
+`viewers` conta espectadores visíveis. Os outros campos descrevem o espectador com a maior taxa de envio.
+
+- `width`, `height` e `density` descrevem a última imagem.
+- `fps` conta imagens enviadas por segundo nos últimos cinco segundos. `max_fps` é o limite.
+- `frames_sent`, `frames_dropped` e `screenshots` contam envios, substituições antes do envio e capturas desde a conexão.
+- `capture_p95_ms`, `send_p95_ms` e `input_p95_ms` indicam o percentil 95 das últimas 200 amostras.
+  A captura termina na fila. O envio termina na escrita no socket. A entrada termina na resposta do Chromium.
+- `backlogged` indica qualidade reduzida. As métricas excluem o tempo de exibição no cliente.
+
+Defina `browser.stream_max_fps` como um inteiro de 1 a 60. O padrão é 30.
+Os visualizadores locais usam o novo limite imediatamente. Os remotos usam `browser.remote.max_fps`.
+Um limite remoto explícito de 15 permanece em 15. O padrão efetivo anterior era 12.
+Somente a configuração do usuário aceita essas opções de transmissão.
+
+Defina `browser.render_density` como `1` ou `2` (padrão) na configuração do usuário.
+O próximo processo do Chromium de cada perfil usa esse valor. A densidade 1 consome menos memória e CPU.
+Em zoom de 100%, as imagens respeitam a densidade da tela, a largura máxima e o limite de 16.777.216 pixels.
+Só o espectador que aguarda crédito por 150 ms recebe imagens menores. A qualidade volta após 200 ms sem mudanças.

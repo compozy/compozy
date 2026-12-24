@@ -460,6 +460,7 @@
     "Browser open": "Abrir o navegador",
     "Browser close": "Fechar o navegador",
     "Browser get": "Obter dados do navegador",
+    "Trust the current browser certificate": "Confiar no certificado atual do navegador",
     "Browser act": "Executar uma ação no navegador",
     "Browser annotation start": "Iniciar uma anotação no navegador",
     "Browser annotation cancel": "Cancelar uma anotação no navegador",

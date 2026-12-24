@@ -14,6 +14,10 @@ import (
 const (
 	deletedSessionWindowRetryInitialDelay = 250 * time.Millisecond
 	deletedSessionWindowRetryMaxDelay     = 5 * time.Second
+	// An unavailable partition needs an operator action, so the retries of its tombstone can be rare.
+	// Each daemon start also retries every retained tombstone. Work without a tombstone ends with
+	// the daemon, so it keeps the frequent retries.
+	deletedSessionWindowUnavailableRetryMaxDelay = 30 * time.Minute
 )
 
 var errDeletedSessionWindowReconciliationPending = errors.New(
@@ -76,12 +80,16 @@ func (m *Manager) scheduleDeletedSessionWindowRetry(committedPath string) {
 	if m == nil || m.sessionWindowReconciler == nil || strings.TrimSpace(committedPath) == "" {
 		return
 	}
-	m.scheduleWindowRetry(committedPath, func(ctx context.Context) error {
+	m.scheduleWindowRetry(committedPath, deletedSessionWindowUnavailableRetryMaxDelay, func(ctx context.Context) error {
 		return m.retryCommittedSessionDeleteTombstone(ctx, committedPath)
 	})
 }
 
-func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context) error) {
+// scheduleWindowRetry repeats retry until it succeeds. The delay grows to unavailableCeiling while only
+// unavailable partitions remain, and to deletedSessionWindowRetryMaxDelay for every other failure.
+func (m *Manager) scheduleWindowRetry(
+	target string, unavailableCeiling time.Duration, retry func(context.Context) error,
+) {
 	base := m.windowReconciliationCtx
 	if base == nil {
 		base = m.lifecycleCtx
@@ -99,6 +107,7 @@ func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context)
 	go func() {
 		defer m.windowReconciliationWG.Done()
 		delay := deletedSessionWindowRetryInitialDelay
+		lastFailure := ""
 		for {
 			if !waitForDeletedSessionWindowRetry(base, delay) {
 				return
@@ -110,23 +119,47 @@ func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context)
 			if (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && base.Err() != nil {
 				return
 			}
-			logger := m.logger
-			if logger == nil {
-				logger = slog.Default()
+			ceiling := deletedSessionWindowRetryMaxDelay
+			if onlyWindowPartitionsUnavailable(err) {
+				ceiling = unavailableCeiling
 			}
-			logger.Warn(
-				"session: deleted-session window reconciliation retry failed",
-				"target", target,
-				"error", err,
-			)
-			if delay < deletedSessionWindowRetryMaxDelay {
-				delay *= 2
-				if delay > deletedSessionWindowRetryMaxDelay {
-					delay = deletedSessionWindowRetryMaxDelay
+			delay = min(delay*2, ceiling)
+			if failure := err.Error(); failure != lastFailure {
+				lastFailure = failure
+				logger := m.logger
+				if logger == nil {
+					logger = slog.Default()
 				}
+				logger.Warn(
+					"session: deleted-session window reconciliation retry failed",
+					"target", target,
+					"error", err,
+				)
 			}
 		}
 	}()
+}
+
+// deleteCleanupCloseError marks a close failure, which can recover without an operator action.
+type deleteCleanupCloseError struct{ err error }
+
+func (e *deleteCleanupCloseError) Error() string { return e.err.Error() }
+
+func (e *deleteCleanupCloseError) Unwrap() error { return e.err }
+
+// joinDeleteCleanupFailure adds a close failure to the result of a cleanup and keeps both causes.
+func joinDeleteCleanupFailure(err, closeErr error) error {
+	if closeErr == nil {
+		return err
+	}
+	return errors.Join(err, &deleteCleanupCloseError{err: closeErr})
+}
+
+// onlyWindowPartitionsUnavailable reports a failure that waits for an operator action. A close
+// failure in the same attempt keeps the frequent retries.
+func onlyWindowPartitionsUnavailable(err error) bool {
+	_, closeFailed := errors.AsType[*deleteCleanupCloseError](err)
+	return !closeFailed && errors.Is(err, ErrWindowPartitionsUnavailable)
 }
 
 func deletedSessionWindowRetryPath(entry stagedSessionDelete) string {

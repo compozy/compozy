@@ -9,6 +9,30 @@ import (
 	"strings"
 )
 
+// CreateToolApprovalParams carries the path, query, and header parameters.
+type CreateToolApprovalParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// CreateToolApproval Mint a local single-use approval token for one tool invocation
+func (c *Client) CreateToolApproval(ctx context.Context, params CreateToolApprovalParams, body ToolApprovalRequest) (*ToolApprovalResponse, error) {
+	path := "/api/tools/{id}/approvals"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolApprovalResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CreateWorkspace Register a workspace
 func (c *Client) CreateWorkspace(ctx context.Context, body CreateWorkspaceRequest) (*WorkspaceResponse, error) {
 	path := "/api/workspaces"
@@ -415,27 +439,4 @@ type DeleteSessionAttachmentParams struct {
 	SessionID    string  `url:"session_id"`
 	AttachmentID string  `url:"attachment_id"`
 	Profile      *string `url:"profile"`
-}
-
-// DeleteSessionAttachment Delete a session attachment
-func (c *Client) DeleteSessionAttachment(ctx context.Context, params DeleteSessionAttachmentParams) error {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{attachment_id}", url.PathEscape(params.AttachmentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// DeleteSessionFolderParams carries the path, query, and header parameters.
-type DeleteSessionFolderParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	FolderID    string  `url:"folder_id"`
-	Profile     *string `url:"profile"`
 }

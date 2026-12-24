@@ -5,6 +5,16 @@ export interface NavigationPolicy {
   policy_version: number;
   has_required_pre_navigate_hook: boolean;
   chain_timeout_ms: number;
+  /** The workspaces with a `browser.pre_navigate` hook. An older daemon does not send them. */
+  hook_workspaces?: string[];
+}
+
+/** What the app knows about the page that sends a request. */
+export interface RequestingPage {
+  /** Unset until the daemon names the workspace of the tab. */
+  workspace: () => string | undefined;
+  /** The policy version under which the daemon itself permitted the current document. */
+  permittedBy: number | undefined;
 }
 
 function host(url: URL): string {
@@ -59,6 +69,7 @@ export class NavigationGuard {
       policy.chain_timeout_ms < 1 ||
       policy.chain_timeout_ms > 30_000 ||
       typeof policy.has_required_pre_navigate_hook !== "boolean" ||
+      (policy.hook_workspaces !== undefined && !Array.isArray(policy.hook_workspaces)) ||
       (this.#policy && policy.policy_version <= this.#policy.policy_version)
     ) {
       this.#stale = true;
@@ -81,16 +92,36 @@ export class NavigationGuard {
     );
   }
 
+  /** The port of a CompozyOS listener. Only the daemon can permit a request to it. */
+  #onProtectedPort(url: URL): boolean {
+    return this.#protected.some(
+      origin => port(origin) === port(url) && (local(host(origin)) || isIP(host(origin)) !== 0)
+    );
+  }
+
+  /** Whether no hook can decide about a resource, and this policy already permitted its document. */
+  #needsNoCheck(policy: NavigationPolicy, page: RequestingPage | undefined): boolean {
+    if (page?.permittedBy !== policy.policy_version) return false;
+    const workspace = page.workspace();
+    if (!workspace || !policy.hook_workspaces) return false;
+    return !policy.hook_workspaces.includes(workspace);
+  }
+
   async allows(
     raw: string,
     top: boolean,
-    check: (policy: NavigationPolicy) => Promise<boolean>
+    check: (policy: NavigationPolicy) => Promise<boolean>,
+    page?: RequestingPage
   ): Promise<boolean> {
     if (!this.staticAllowed(raw, top)) return false;
     const url = target(raw);
     if (!url) return false;
     if (url.protocol === "about:" || url.protocol === "data:") return true;
-    if (!isIP(host(url)) && this.#protected.some(p => port(p) === port(url) && local(host(p)))) {
+    const policy = this.#policy;
+    if (!policy || this.#stale) return false;
+    const guarded = this.#onProtectedPort(url);
+    // An older daemon can permit a name after its own lookup is late. Remove in v0.10.0.
+    if (guarded && !policy.hook_workspaces && !isIP(host(url))) {
       try {
         const records = await lookup(host(url), { all: true });
         if (records.length === 0 || records.some(r => local(r.address))) return false;
@@ -98,13 +129,18 @@ export class NavigationGuard {
         return false;
       }
     }
-    const policy = this.#policy;
-    if (!policy || this.#stale) return false;
+    if (!top && !guarded && this.#needsNoCheck(policy, page)) return true;
+    let permitted = false;
+    let late = false;
     try {
-      const allowed = await check(policy);
-      return !this.#stale && policy === this.#policy && allowed;
+      permitted = await check(policy);
     } catch {
-      return !this.#stale && policy === this.#policy && !policy.has_required_pre_navigate_hook;
+      late = true;
     }
+    if (this.#stale || policy !== this.#policy) return false;
+    // Only an optional hook can be late without an effect. Its silence never opens a protected port.
+    const allowed = permitted || (late && !guarded && !policy.has_required_pre_navigate_hook);
+    if (top && page && allowed) page.permittedBy = permitted ? policy.policy_version : undefined;
+    return allowed;
   }
 }

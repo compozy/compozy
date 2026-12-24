@@ -10,7 +10,7 @@ import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
 import { workspaceKeys, windowDataScope } from "@/systems/workspace";
-import { toast, Topbar, TopbarSlotProvider } from "@compozy/ui";
+import { toast, Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -201,6 +201,10 @@ function cacheSession(client: QueryClient, id: string, workspaceId = scope.works
   });
 }
 
+function WindowToolbar() {
+  return useTopbarSlotValue()?.toolbar ?? null;
+}
+
 function mount(
   pathname: string,
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
@@ -219,7 +223,10 @@ function mount(
   });
   render(
     <QueryClientProvider client={client}>
-      <BrowserWindow windowId="browser" />
+      <TopbarSlotProvider>
+        <WindowToolbar />
+        <BrowserWindow windowId="browser" />
+      </TopbarSlotProvider>
     </QueryClientProvider>
   );
   return harness.app.mock.calls.at(-1)![0];
@@ -893,6 +900,13 @@ async function openPages(tabs: BrowserTab[], { bar = false, fresh = false } = {}
 }
 
 const home = { workspace: "ws_a", computer: "remote-a" };
+const leaveQuestion = {
+  dialog_id: "dlg_leave",
+  document_gen: 1,
+  type: "beforeunload",
+  message: "",
+  default_prompt: "",
+};
 
 describe("Closing Browser pages (UT-026)", () => {
   // Each test closes pages in its own life, because a client remembers what it closed.
@@ -908,7 +922,7 @@ describe("Closing Browser pages (UT-026)", () => {
   it("removes a page at once, returns it when the daemon refuses, and closes it on Retry", async () => {
     const agent = { ...first, control: { ...page.control, owner: "agent:s1" } };
     const { closeTab, list, client, pages, current } = await openPages([agent, second]);
-    const answer = createDeferred<void>();
+    const answer = createDeferred<undefined>();
     closeTab.mockReturnValueOnce(answer.promise);
     const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
 
@@ -946,7 +960,7 @@ describe("Closing Browser pages (UT-026)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("brw_2");
     expect(pages()).toEqual(["brw_1", "brw_2"]);
 
-    const again = createDeferred<void>();
+    const again = createDeferred<undefined>();
     closeTab.mockReturnValueOnce(again.promise);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(closeTab).toHaveBeenCalledTimes(2);
@@ -967,6 +981,46 @@ describe("Closing Browser pages (UT-026)", () => {
     await act(async () => current().onClose?.());
     await waitFor(() => expect(failure).toHaveBeenCalledOnce());
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("returns a page that asks before it closes, and shows it with its question", async () => {
+    const { client, closeTab, pages, present, current } = await openPages([first, second]);
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    const answer = createDeferred<BrowserTab>();
+    closeTab.mockReturnValueOnce(answer.promise);
+    act(() => current().onCloseTabs?.([first]));
+    expect(pages()).toEqual(["brw_2"]);
+    present({ shown: true, pathname: "/browser/brw_2" });
+    harness.navigate.mockClear();
+
+    const asking = { ...first, pending_dialog: leaveQuestion };
+    await act(async () => answer.resolve(asking));
+    await waitFor(() => expect(pages()).toEqual(["brw_1", "brw_2"]));
+    expect(harness.navigate).toHaveBeenCalledExactlyOnceWith(
+      "browser",
+      { pathname: "/browser/brw_1", search: home },
+      "replace"
+    );
+    expect(client.getQueryData(browserKeys.tab(scope, first.tab_id))).toEqual(asking);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  it("opens the window again when its last page asks before it closes", async () => {
+    const { closeTab, reopenClosed, current } = await openPages([first]);
+    const failure = vi.spyOn(toast, "error").mockReturnValue("failure");
+    const reopenLast = vi.spyOn(browserApi, "reopenLast");
+    closeTab.mockResolvedValueOnce({ ...first, pending_dialog: leaveQuestion });
+    await act(async () => current().onClose?.());
+    await waitFor(() =>
+      expect(harness.open).toHaveBeenCalledExactlyOnceWith({
+        app: "browser",
+        route: { pathname: "/browser/brw_1", search: home },
+      })
+    );
+    expect(failure).not.toHaveBeenCalled();
+    // The page did not close, so Reopen does not look for it.
+    await act(async () => reopenClosed(null));
+    expect(reopenLast).not.toHaveBeenCalled();
   });
 
   it("goes to the next page of the strip when pages share a position", async () => {
@@ -1005,7 +1059,7 @@ describe("Closing Browser pages (UT-026)", () => {
     const reopenLast = vi
       .spyOn(browserApi, "reopenLast")
       .mockResolvedValue({ ...first, life: life + 1 });
-    const answer = createDeferred<void>();
+    const answer = createDeferred<undefined>();
     closeTab.mockReturnValueOnce(answer.promise);
     await act(async () => current().onClose?.());
     expect(closeTab).toHaveBeenCalledOnce();
@@ -1015,7 +1069,7 @@ describe("Closing Browser pages (UT-026)", () => {
     // The daemon still closes the page, so its newest closed page is an older one.
     await act(async () => reopenClosed(null));
     expect(reopenLast).not.toHaveBeenCalled();
-    await act(async () => answer.resolve());
+    await act(async () => answer.resolve(undefined));
     await waitFor(() =>
       expect(harness.open).toHaveBeenCalledExactlyOnceWith({
         app: "browser",

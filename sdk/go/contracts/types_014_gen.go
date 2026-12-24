@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+type LoopExecutionLeaseRecoveredPayload struct {
+	Event              HookEvent `json:"event"`
+	Timestamp          time.Time `json:"timestamp"`
+	ProfileID          string    `json:"profile_id"`
+	WorkspaceID        string    `json:"workspace_id"`
+	ExecutionID        string    `json:"execution_id"`
+	LoopRunID          string    `json:"loop_run_id"`
+	LoopName           string    `json:"loop_name"`
+	NodeID             string    `json:"node_id"`
+	Kind               string    `json:"kind"`
+	Attempt            int64     `json:"attempt"`
+	SessionID          string    `json:"session_id,omitempty"`
+	AgentName          string    `json:"agent_name,omitempty"`
+	ActorKind          string    `json:"actor_kind"`
+	ActorID            string    `json:"actor_id"`
+	OriginKind         string    `json:"origin_kind"`
+	OriginRef          string    `json:"origin_ref"`
+	Status             string    `json:"status"`
+	PreviousStatus     string    `json:"previous_status"`
+	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
+	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
+	RecoveredAt        time.Time `json:"recovered_at"`
+	RecoveryAction     string    `json:"recovery_action,omitempty"`
+	RecoveryReason     string    `json:"recovery_reason,omitempty"`
+	RecoveryCount      int64     `json:"recovery_count"`
+}
+
 type LoopExecutionPage struct {
 	Total      int64  `json:"total"`
 	Limit      int    `json:"limit"`
@@ -395,10 +422,4 @@ type LoopNodeTerminalPayload struct {
 
 type LoopObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type LoopRunUsage struct {
-	RunID      string `json:"run_id"`
-	LoopName   string `json:"loop_name,omitempty"`
-	TokensUsed int64  `json:"tokens_used"`
 }

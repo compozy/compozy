@@ -346,9 +346,13 @@ func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, ge
 	launch.generation = generation
 	launch.runTrace.bind(trace.SpanContextFromContext(ctx))
 	if bind := s.binds[launch.bindID]; bind != nil {
+		started := bind.runID != runID
 		bind.runID = runID
 		bind.generation = generation
 		bind.runTrace = launch.runTrace
+		if started {
+			bind.runStarts.notify(nil)
+		}
 	}
 	return nil
 }

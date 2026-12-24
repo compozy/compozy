@@ -1,6 +1,7 @@
-import { ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webFrame } from "electron";
 
 import { reportPageKeys, reportPaste } from "./guest-key-report";
+import { restorePrompt } from "./page-prompt";
 
 reportPageKeys(ipcRenderer);
 reportPaste(ipcRenderer);
@@ -70,9 +71,16 @@ ipcRenderer.on("browser:pick-mode", (_event, session: PickSession | null) => {
   window.addEventListener(
     "keydown",
     event => {
-      if (event.isTrusted && event.key === "Escape") finish();
+      if (!event.isTrusted || event.key !== "Escape") return;
+      // The key ends select mode. The page must not also close something with it.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      ipcRenderer.send("browser:pick-cancel", { ...session, isTrusted: true });
+      finish();
     },
     options
   );
   window.addEventListener("pagehide", finish, options);
 });
+
+restorePrompt(contextBridge, webFrame);

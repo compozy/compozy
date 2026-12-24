@@ -1235,6 +1235,8 @@ export type ActionOutcome = string;
 export type ErrorCode = string;
 
 export interface BrowserActResult {
+  warning?: string;
+  leave?: string;
   popup_tab_id?: string;
   outcome?: ActionOutcome;
   error_code?: ErrorCode;
@@ -1266,6 +1268,27 @@ export interface BrowserCloseParams {
   tab_id?: string;
 }
 
+export interface ServerWait {
+  address: string;
+  since: ISODateTime;
+}
+
+export interface StreamStats {
+  viewers: number;
+  density: number;
+  width: number;
+  height: number;
+  fps: number;
+  max_fps: number;
+  frames_sent: number;
+  frames_dropped: number;
+  screenshots: number;
+  capture_p95_ms: number;
+  send_p95_ms: number;
+  input_p95_ms: number;
+  backlogged: boolean;
+}
+
 export interface TabGroup {
   key: string;
   label: string;
@@ -1285,7 +1308,17 @@ export interface AgentUse {
 
 export type TabState = string;
 
+export interface CertificateDetails {
+  subject: string;
+  issuer: string;
+  expires_at: ISODateTime;
+  fingerprint: string;
+  trustable: boolean;
+  challenge_id?: string;
+}
+
 export interface TabLoadError {
+  certificate?: CertificateDetails;
   code: string;
   url: string;
   retry_url?: string;
@@ -1333,6 +1366,8 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  waiting_for_server?: ServerWait;
+  stream?: StreamStats;
   attach_cause?: string;
   home_session_id: string;
   group: TabGroup;
@@ -1496,6 +1531,10 @@ export interface BrowserLogsParams {
 }
 
 export interface LogEntry {
+  source?: string;
+  line?: number;
+  column?: number;
+  stack?: string;
   seq: number;
   timestamp: ISODateTime;
   kind: string;

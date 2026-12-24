@@ -58,10 +58,24 @@ compozy browser get "$TAB_ID" -o json
 
 As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
 
+O Browser aceita entrada assim que o Chromium confirma o documento. A opção de prontidão controla quando o comando retorna.
+Uma nova navegação substitui a solicitação pendente. O comando anterior retorna a URL atual.
+Uma resposta HTTP 204 ou um download mantém a página atual.
+
+Clientes de stream podem enviar `page_info` em `display.features` quando o servidor oferece `client_features`.
+Na v0.8.18, clientes antigos recebem `navigation` para mudanças na página. Essa compatibilidade termina na v0.8.19.
+
+Abas persistentes guardam até 50 entradas e 64 KiB de histórico em torno da entrada atual.
+A aba salva a rolagem antes de dormir ou de um encerramento normal. Após uma falha, a página pode abrir no topo.
+Voltar e Avançar abrem endereços salvos com GET. Em páginas por stream, scripts acessam apenas o histórico ativo.
+Abas anônimas fecham ao atingir o limite de inatividade.
+
 ## Escolha a conta do agente
 
 Para usar a conta habitual, omita `browser_profile` e `runtime` em `compozy__browser_open`.
 Os agentes abrem páginas em modo headless, inclusive com `reveal: true`.
+O User-Agent HTTP e `navigator.userAgent` informam a versão do Chromium em execução.
+Os client hints identificam o Chromium e a plataforma do host. O Navegador preserva `navigator.webdriver`.
 A mesma regra vale quando extensões, apps e o sistema abrem novas páginas.
 
 - Com o app local de desktop conectado ou executando `default`, a primeira abertura persistente nessas condições cria **Agentes** (`compozy_agents`).
@@ -157,7 +171,33 @@ Após `closed_by_user`, respeite a decisão do operador. Uma aba indisponível p
 Use `control_available: true` como condição única em `compozy__browser_wait`. A espera não reserva o controle.
 Obtenha outro snapshot após a espera ou a reativação de uma aba. As referências anteriores podem ter expirado.
 
+## Investigue uma ação que falhou
+
+Para `browser_stale_ref` com `cause: "target_covered"`, leia `cover.role`, `cover.name` e `cover.ref`.
+Use a referência para interagir com o elemento que cobre o alvo. Um alvo removido não tem `cover`.
+Um erro de script em `evaluate` inclui o texto da exceção, a linha e a coluna.
+
+Para `press`, informe um caractere ou o nome da tecla.
+Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` ou `F1` a `F24`.
+Outros nomes ainda chegam à página com `warning`. A próxima versão vai rejeitá-los.
+
+Exceções sem tratamento, promessas rejeitadas e erros do navegador disparam `console_error` e `browser.console_error`.
+O log do console inclui a origem e a posição disponível no script. A pilha contém até dez frames e 2 KiB.
+O navegador agrupa erros repetidos no mesmo documento por um segundo. Falhas de recursos ficam no log de rede.
+
+## Envie comandos a uma página nativa
+
+Quando você digita em outra parte do app, o Browser espera uma pausa de dois segundos.
+Se `browser_operator_typing` indicar `effect_may_have_committed: false`, tente novamente após a pausa.
+Se o valor for `true`, inspecione a página antes de repetir a ação.
+O limite de cinco segundos também pode interromper a ação com `browser_timeout`.
+
 ## Lide com uma caixa de diálogo ou um pop-up
+
+Somente o operador pode responder a uma solicitação de autenticação HTTP.
+Envie `dialog.username` e `dialog.password` com `dialog_id` e `document_gen` atuais por HTTP ou UDS.
+Após **Sair**, `leave: "continued"` indica que a navegação continua.
+Para `leave: "repeat_action"`, repita o gesto original em até 30 segundos. Não reconstrua o envio do formulário pela URL.
 
 Confira `ActResult.human_action_required` após cada chamada de `compozy__browser_act`, mesmo quando `ok` for verdadeiro.
 Se a flag for verdadeira, pare de enviar comandos e peça ao operador que resolva a caixa de diálogo ou o pop-up.
@@ -326,3 +366,23 @@ O cliente TypeScript oferece `browserOpen` e `browserSnapshot` com o ID do works
 
 Um app só pode atualizar, fechar ou reabrir as próprias abas. A identidade do token determina quais abas pertencem ao app.
 O token não permite consultar o catálogo agregado, o stream do catálogo nem os pedidos de login.
+
+## Servidores locais e certificados
+
+Se o servidor local recusar a conexão, a aba aguarda por até dez minutos. Ela verifica a porta a cada segundo.
+Quando o servidor aceita conexões, a aba tenta abrir a página de novo.
+A linha `Aguardando` de `compozy browser get <tab-id>` mostra o endereço e a hora local de início da espera.
+Use `-o json` para consultar `waiting_for_server.address` e `waiting_for_server.since`.
+Selecione **Parar** para cancelar a espera. Uma nova navegação, a suspensão ou o fechamento da aba também encerram a espera.
+
+Em caso de erro de certificado, compare `load_error.certificate.fingerprint` com a impressão digital SHA-256 fornecida pelo responsável pelo servidor.
+Só o operador pode aceitar o desafio atual.
+
+```sh
+compozy browser trust-certificate <tab-id> --challenge <challenge-id>
+```
+
+Uma página transmitida aceita apenas localhost, seus subdomínios, 127.0.0.0/8 e ::1.
+O daemon lê o certificado em outra conexão local. Ele não pode confirmar se o Chromium recebeu o mesmo certificado.
+Uma página nativa usa o certificado do app desktop. A exceção vale para o perfil, perfil de navegador, origem, impressão digital e erro atuais.
+Limpe o perfil de navegador para remover as exceções. Em uma aba anônima, feche a aba para removê-las.

@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// IngressPayload is a daemon API value.
+type IngressPayload struct {
+	SubjectKind                 string     `json:"subject_kind"`
+	SubjectID                   string     `json:"subject_id"`
+	ScopeKind                   string     `json:"scope_kind"`
+	WorkspaceID                 string     `json:"workspace_id,omitempty"`
+	URL                         string     `json:"url,omitempty"`
+	Reachability                string     `json:"reachability"`
+	EndpointGeneration          uint64     `json:"endpoint_generation"`
+	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
+	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
+	EnablePath                  string     `json:"enable_path,omitempty"`
+}
+
+// Input is a daemon API value.
+type Input struct {
+	Type        InputType `json:"type"`
+	Required    bool      `json:"required,omitzero"`
+	Description string    `json:"description,omitempty"`
+	Ref         *InputRef `json:"ref,omitzero"`
+	Enum        []string  `json:"enum,omitempty"`
+	Default     any       `json:"default,omitempty"`
+}
+
 // InputRef is a daemon API value.
 type InputRef struct {
 	Kind InputRefKind `json:"kind"`
@@ -234,6 +258,10 @@ type LocalComputer struct {
 
 // LogEntry is a daemon API value.
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`
@@ -418,31 +446,3 @@ type LoginRequest struct {
 	ExpectedURLPattern string `json:"expected_url_pattern"`
 	TimeoutSeconds     int    `json:"timeout_seconds"`
 }
-
-// LoginResolution is a daemon API value.
-type LoginResolution struct {
-	Outcome string `json:"outcome"`
-}
-
-// LoginResult is a daemon API value.
-type LoginResult struct {
-	CloseReason        CloseReason             `json:"close_reason,omitempty"`
-	ID                 string                  `json:"request_id"`
-	TabID              string                  `json:"tab_id"`
-	SessionID          string                  `json:"session_id"`
-	Status             string                  `json:"status"`
-	DeliveryMode       string                  `json:"delivery_mode"`
-	DeliveryState      string                  `json:"delivery_state"`
-	DeadlineAt         time.Time               `json:"deadline_at"`
-	LoginImport        LoginImportAvailability `json:"login_import,omitempty"`
-	CompletedBy        LoginCompletedBy        `json:"completed_by,omitempty"`
-	Reason             string                  `json:"reason"`
-	ExpectedURLPattern string                  `json:"expected_url_pattern"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
-	Outcome            string                  `json:"outcome,omitempty"`
-	URL                string                  `json:"url"`
-	Title              string                  `json:"title"`
-}
-
-// LoginRuntime is a daemon API value.
-type LoginRuntime string

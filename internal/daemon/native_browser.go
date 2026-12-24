@@ -118,6 +118,9 @@ func browserNativeError(id toolspkg.ToolID, phase string, err error) error {
 	if failure.HeldBy != "" {
 		details["held_by"] = failure.HeldBy
 	}
+	if failure.Cover != nil {
+		details["cover"] = failure.Cover
+	}
 	if failure.Cause != "" {
 		details["cause"] = failure.Cause
 	}

@@ -19,6 +19,7 @@
         "setup",
         "snapshot",
         "status",
+        "trust-certificate",
         "update",
         "upload",
         "wait",

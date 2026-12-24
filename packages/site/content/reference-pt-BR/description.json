@@ -1009,6 +1009,7 @@
     "Journal outcome": "Resultado da operação registrada no histórico",
     "Archive format": "Formato do arquivo",
     "Conflict. A stale prompt returns browser_stale_ref.": "Conflito. Uma solicitação desatualizada da página retorna browser_stale_ref.",
+    "Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing.": "Conflito. Uma solicitação desatualizada da página retorna browser_stale_ref. A digitação do operador pode causar browser_operator_typing.",
     "Vault reference": "Referência do Vault",
     "Next page cursor": "Cursor da próxima página",
     "Log type": "Tipo de log",

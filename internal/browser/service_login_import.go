@@ -147,7 +147,7 @@ func (m *Manager) reloadForLogin(ctx context.Context, a Actor, tab, id string) e
 	if loginSiteStatus(&rows, t.snapshot().Runtime, target.Site) != browserdata.LoginSiteImported {
 		return errors.New("the page of a sign-in request does not have the imported login yet")
 	}
-	out, err := m.navigatePage(
+	_, loaded, err := m.navigatePage(
 		ctx,
 		t.loginController(a),
 		t,
@@ -156,8 +156,8 @@ func (m *Manager) reloadForLogin(ctx context.Context, a Actor, tab, id string) e
 	if err != nil {
 		return err
 	}
-	// A page that loads with a network error reports it on the tab. Here the reload itself failed.
-	if out.LoadError != "" {
+	// Stop, a newer navigation or a network error can end the reload before the page loads again.
+	if !loaded {
 		return errors.New("the page of a sign-in request did not reload")
 	}
 	return nil

@@ -28,6 +28,7 @@ type Event struct {
 	SessionID string          `json:"sessionId,omitempty"`
 	Method    string          `json:"method"`
 	Params    json.RawMessage `json:"params,omitempty"`
+	Order     uint64          `json:"-"`
 }
 
 type message struct {
@@ -41,20 +42,21 @@ type message struct {
 }
 
 type request struct {
-	ctx             context.Context
-	scope           *Session
-	id, epoch       uint64
-	session, method string
-	frame           []byte
-	reply           chan response
-	mutation        bool
-	dialogPaused    bool
-	fenceRelease    *inputKey
-	releaseForClose bool
-	releaseObserved bool
-	pausedRequestID string
-	lateMetrics     func()
-	stopLate        func() bool
+	ctx              context.Context
+	scope            *Session
+	id, epoch        uint64
+	session, method  string
+	frame            []byte
+	reply            chan response
+	mutation         bool
+	dialogPaused     bool
+	waitingForSignIn bool
+	fenceRelease     *inputKey
+	releaseForClose  bool
+	releaseObserved  bool
+	pausedRequestID  string
+	lateMetrics      func()
+	stopLate         func() bool
 }
 
 type response struct {
@@ -73,7 +75,8 @@ type Client struct {
 	pending     map[uint64]*request
 	dialogs     map[string]bool
 	holders     map[*Session]struct{}
-	subscribers map[chan Event]struct{}
+	subscribers map[chan Event]eventFilter
+	eventOrder  uint64
 	err         error
 	closeErr    error
 	once        sync.Once
@@ -87,7 +90,7 @@ func New(pipe PipeTransport) *Client { return newClient(pipe, MaxFrameSize) }
 func newClient(pipe PipeTransport, limit int) *Client {
 	c := &Client{
 		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
-		pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}),
+		pending: make(map[uint64]*request), subscribers: make(map[chan Event]eventFilter),
 		holders: make(map[*Session]struct{}),
 	}
 	c.Session = c.NewSession()
@@ -128,29 +131,6 @@ func (c *Client) Close() error {
 	c.shutdown(ErrDisconnected)
 	c.workers.Wait()
 	return c.closeErr
-}
-
-// SubscribeEvents fails closed on overflow. Dropping a paused target can bypass a guard.
-func (c *Client) SubscribeEvents(ctx context.Context) (<-chan Event, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.err != nil {
-		return nil, c.err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	ch := make(chan Event, 256)
-	c.subscribers[ch] = struct{}{}
-	context.AfterFunc(ctx, func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if _, ok := c.subscribers[ch]; ok {
-			delete(c.subscribers, ch)
-			close(ch)
-		}
-	})
-	return ch, nil
 }
 
 func readFrame(reader *bufio.Reader, limit int) ([]byte, error) {
@@ -204,14 +184,7 @@ func (c *Client) receive(m message) error {
 	}()
 	if m.ID == 0 {
 		c.observeReleaseLocked(m.Event)
-		for ch := range c.subscribers {
-			select {
-			case ch <- m.Event:
-			default:
-				return ErrEventOverflow
-			}
-		}
-		return nil
+		return c.publishLocked(m.Event)
 	}
 	r := c.pending[m.ID]
 	if r == nil || r.session != m.SessionID {
@@ -234,6 +207,7 @@ func (c *Client) receive(m message) error {
 		res.err = &CommandError{
 			method: r.method, code: m.Error.Code,
 			interceptionGone: m.Error.Code == invalidParams && m.Error.Message == "Invalid InterceptionId.",
+			inactivePage:     m.Error.Code == -32000 && m.Error.Message == "Not attached to an active page",
 		}
 	}
 	if r.dialogPaused {
@@ -252,6 +226,9 @@ func (c *Client) observeReleaseLocked(e Event) {
 	sid := e.SessionID
 	release := true
 	switch e.Method {
+	case "Fetch.authRequired":
+		c.navigationSignInLocked(e)
+		return
 	case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
 		c.dialogChangedLocked(sid, e.Method == "Page.javascriptDialogOpening")
 		return
@@ -306,6 +283,9 @@ func (c *Client) retirePageLocked(sid string) {
 			r.reply <- response{err: ErrInputInterrupted}
 		case r.stopLate != nil:
 			r.stopLate()
+		case r.waitingForSignIn:
+			c.retireMutationLocked(r)
+			continue
 		case r.dialogPaused:
 			r.reply <- response{err: ErrControlLost}
 		default:
@@ -359,7 +339,7 @@ func (c *Client) admit(r *request) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	if r.scope.invalid {
+	if r.scope.invalid || r.fenced() && r.scope.reject(r.epoch) {
 		return ErrControlLost
 	}
 	if key := r.fenceRelease; key != nil {
@@ -372,9 +352,6 @@ func (c *Client) admit(r *request) error {
 		}
 	}
 	if r.mutation {
-		if r.scope.reject(r.epoch) {
-			return ErrControlLost
-		}
 		blocked := c.dialogs[r.session] && blocksOnDialog(r.method)
 		r.scope.recordInput(r, blocked)
 		if blocked {
@@ -424,11 +401,29 @@ func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
 	}, nil)
 }
 
+// ResumeWithUserAgent writes both commands in order. A paused renderer can defer
+// its emulation reply until resume. Fetch already holds the first request.
+func (s *Session) ResumeWithUserAgent(ctx context.Context, session string, identity map[string]any) error {
+	override := &request{ctx: ctx, scope: s, session: session, method: "Emulation.setUserAgentOverride"}
+	if err := s.enqueue(override, identity); err != nil {
+		return err
+	}
+	err := s.Call(ctx, session, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
+	return errors.Join(s.awaitReply(override, nil), err)
+}
+
 func (s *Session) send(r *request, params, result any) error {
+	if err := s.enqueue(r, params); err != nil {
+		return err
+	}
+	return s.awaitReply(r, result)
+}
+
+func (s *Session) enqueue(r *request, params any) error {
 	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
-	reject := s.invalid || r.mutation && s.reject(r.epoch)
+	reject := s.invalid || r.fenced() && s.reject(r.epoch)
 	c.mu.Unlock()
 	if reject {
 		return ErrControlLost
@@ -456,7 +451,12 @@ func (s *Session) send(r *request, params, result any) error {
 	case <-c.done:
 		return c.err
 	case c.writes <- r:
+		return nil
 	}
+}
+
+func (s *Session) awaitReply(r *request, result any) error {
+	ctx, c := r.ctx, s.client
 	select {
 	case <-ctx.Done():
 		c.cancelRequest(r)

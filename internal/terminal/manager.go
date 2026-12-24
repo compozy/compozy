@@ -462,6 +462,7 @@ func (m *Service) processRegistration(
 		Args:           append([]string(nil), spec.Argv[1:]...),
 		Cwd:            spec.Cwd,
 		StartedAt:      item.proc.StartedAt(),
+		Detached:       !item.consumerOwned,
 		Interrupt: func(interruptCtx context.Context, _ toolruntime.ProcessRecord) error {
 			_, interruptErr := item.close(interruptCtx, SignalHUP, "runtime_interrupt", Actor{
 				Kind: ActorKindSystem, ID: "toolruntime", ProfileID: info.ProfileID,

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type PickFilesEffect struct {
+	Directories bool `json:"directories,omitempty"`
+}
+
 type ProbeResult struct {
 	AgentName  string    `json:"agent_name,omitempty"`
 	Provider   string    `json:"provider,omitempty"`
@@ -155,11 +159,3 @@ type RemotePushPayload struct {
 }
 
 type RemoteprotoScope string
-
-type ReplyWatchPayload struct {
-	ID              string    `json:"id"`
-	TargetSessionID string    `json:"target_session_id"`
-	MessageID       string    `json:"message_id"`
-	State           string    `json:"state"`
-	CreatedAt       time.Time `json:"created_at"`
-}

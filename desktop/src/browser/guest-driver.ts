@@ -1,11 +1,19 @@
-import { findFrame, type Frame, type FrameTree } from "./frame-tree";
+import { fillReceiver, type ReceiverBinding } from "./focused-fill";
+import type { Frame } from "./frame-tree";
 import { GuestActivity } from "./guest-activity";
+import { GuestDevTools } from "./guest-devtools";
+import { GuestDisplay } from "./guest-display";
 import { GuestFence } from "./guest-fence";
 import type { GuestGestures } from "./guest-gestures";
 import type { BrowserChord } from "./browser-keymap";
 import { GuestInput } from "./guest-input";
 import { GuestShortcuts } from "./guest-shortcuts";
+import type { InputLease } from "./input-lease";
+import { sendLeased, sendRelease } from "./leased-input";
 import type { ModifierKey } from "./modifier-keys";
+import { PageDialogs, rootNavigations } from "./page-dialogs";
+import { PageReload } from "./page-reload";
+import { type PagePosition, PageRestore } from "./page-restore";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -18,15 +26,8 @@ export interface Command {
   params?: Record<string, unknown>;
   expected_epoch?: number;
   cdp_session_id?: string;
-  binding?: { frame_id: string; origin: string; document_gen: number; backend_node_id: number };
+  binding?: ReceiverBinding;
 }
-
-// Match the daemon: it reads request metadata only, so the page keeps no response bodies.
-const networkMetadataOnly = {
-  maxTotalBufferSize: 0,
-  maxResourceBufferSize: 0,
-  maxPostDataSize: 0,
-};
 
 export interface GuestOptions {
   /** Set when the daemon understands `input_activity`. */
@@ -35,9 +36,42 @@ export interface GuestOptions {
   keymap?: () => readonly BrowserChord[] | undefined;
   modifiers?: () => ModifierKey[];
   gestures?: GuestGestures;
+  /** Set when the daemon asks for the keyboard before an agent action. */
+  lease?: (() => InputLease | undefined) | undefined;
+  /** Set when the daemon shows the dialogs of the page. It needs `gestures`. */
+  ownsDialogs?: boolean;
 }
 
 const mutation = /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u;
+
+/**
+ * Chromium starts a navigation at once, but it replies only after the server answers. A sign-in
+ * delays that answer until the operator has control, so the fence cannot wait for the reply.
+ */
+const waitsForServer = ({ method }: Command) => method === "Page.navigate";
+
+const blankPage = "about:blank";
+
+/** Commands that need no document: Stop, a new address, and the cookies of the profile. */
+const duringRestore = new Set([
+  "Page.stopLoading",
+  "Network.getAllCookies",
+  "Network.setCookies",
+  "Network.deleteCookies",
+  ...rootNavigations,
+]);
+
+/**
+ * The answer to a refused command. While a page commits, Chromium refuses some commands of the main
+ * frame, and the daemon can send them again. No other text of Chromium leaves the app.
+ */
+function refusal(error: unknown): string {
+  return error instanceof Error && error.message === "Not attached to an active page"
+    ? "browser_page_inactive"
+    : "Browser command failed.";
+}
+
+const presses = new Set<unknown>(["mousePressed", "keyDown", "rawKeyDown"]);
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
 
@@ -45,13 +79,10 @@ export class GuestDriver {
   readonly #guest: WebContents;
   readonly #emit: Emit;
   readonly #fence: GuestFence;
-  #pageBinding: Record<string, unknown> | undefined;
-  #pageScript: Record<string, unknown> | undefined;
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
   #agentActive = false;
-  #devTools = false;
   #draining = false;
   #awaitingFence = false;
   #closed = false;
@@ -59,36 +90,61 @@ export class GuestDriver {
   readonly #activity: GuestActivity | undefined;
   readonly #gestures: GuestGestures | undefined;
   readonly #shortcuts: GuestShortcuts;
-  #toolsRevision = 0;
-  #inspecting = false;
+  readonly #lease: GuestOptions["lease"];
+  readonly #dialogs: PageDialogs | undefined;
+  readonly #tools: GuestDevTools;
+  readonly #reload: PageReload;
   #navigating: string | undefined = "";
-  #size = "";
-  #reporting = false;
-  #resized = false;
   #humanActive = false;
-  #nativeFill = true;
-  #zoom: number | undefined;
-  #lastMetrics: Record<string, unknown> | undefined;
+  readonly #display: GuestDisplay;
+  readonly #restore: PageRestore;
+  /** The operator closes the page, and the page did not ask to stay. */
+  #leaving = false;
 
   constructor(
     guest: WebContents,
     emit: Emit,
-    { reportsInput, keymap, modifiers, gestures }: GuestOptions = {}
+    { reportsInput, keymap, modifiers, gestures, lease, ownsDialogs }: GuestOptions = {}
   ) {
+    this.#lease = lease;
     this.#gestures = gestures;
     this.#guest = guest;
     this.#emit = emit;
+    this.#reload = new PageReload(guest);
+    this.#restore = new PageRestore(guest);
     if (reportsInput) this.#activity = new GuestActivity(emit);
     this.#fence = new GuestFence((method, params) =>
-      this.#input.command(params, () => guest.debugger.sendCommand(method, params))
+      this.#input.command(params, () => {
+        const send = () => guest.debugger.sendCommand(method, params);
+        return lease ? sendRelease(guest, { params, releaseKey: this.#releaseKey }, send) : send();
+      })
     );
+    if (ownsDialogs && gestures)
+      this.#dialogs = new PageDialogs(guest, {
+        gestures,
+        actor: () => (this.#agentActive ? "agent" : "operator"),
+        control: () => (this.#agentActive ? this.#epoch : 0),
+        report: (method, params) => {
+          this.#leaving = false;
+          if (!this.#closed) emit("cdp_event", { method, params });
+        },
+      });
+    this.#display = new GuestDisplay(guest, {
+      closed: () => this.#closed,
+      devTools: () => this.#tools.open,
+      report: size => emit("viewer_size", size),
+    });
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
+      if (!session && this.#restore.hides(method)) return;
+      if (!session) this.#reload.observe(method, params);
       if (!session && method === "Page.frameResized") {
-        this.#reportSize();
+        this.#display.report();
         return;
       }
+      if (!session && this.#dialogs?.takes(method, params)) return;
+      if (!session && this.#leaving && this.#left(method, params)) return;
       if (method === "Page.frameNavigated") {
         this.#record(params.frame);
         if (!session && !params.frame.parentId) this.#documentChanged(params.frame.loaderId);
@@ -97,20 +153,18 @@ export class GuestDriver {
       if (method === "Page.javascriptDialogClosed") this.#fence.dialogClosed();
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
-    guest.on("devtools-opened", () => {
-      if (this.#closed || this.#inspecting) return;
-      this.#inspecting = true;
-      this.#toolsRevision++;
-      this.#devTools = true;
-      emit("devtools", { open: true });
-      if (guest.debugger.isAttached()) guest.debugger.detach();
+    this.#tools = new GuestDevTools(guest, {
+      closed: () => this.#closed,
+      emit,
+      opening: () => this.#dialogs?.cancel(),
       // Chromium closes the page dialog when the debugger detaches, and it reports no event.
-      this.#fence.dialogClosed();
-    });
-    guest.on("devtools-closed", () => {
-      if (!this.#inspecting) return;
-      this.#inspecting = false;
-      void this.#restoreDebugger(++this.#toolsRevision);
+      detached: () => this.#fence.dialogClosed(),
+      document: frame => {
+        this.#record(frame);
+        this.#documentChanged(frame.loaderId);
+        emit("cdp_event", { method: "Page.frameNavigated", params: { frame } });
+      },
+      display: this.#display,
     });
     const shortcut = (press: object) => {
       if (!this.#closed) emit("shortcut", { ...press });
@@ -136,11 +190,6 @@ export class GuestDriver {
     guest.ipc.on("browser:paste", () => {
       if (!this.#closed) this.#activity?.input(this.#epoch, true);
     });
-    guest.on("did-navigate", () => {
-      if (this.#closed || this.#zoom === undefined) return;
-      guest.setZoomFactor(this.#zoom);
-      this.#reportSize();
-    });
     guest.on("did-start-navigation", event => {
       if (event.isMainFrame && !event.isSameDocument) this.#navigating = event.url;
     });
@@ -161,115 +210,57 @@ export class GuestDriver {
     });
   }
 
-  async #restoreDebugger(revision: number) {
-    if (this.#closed) return;
+  /** The daemon reads the page next, so its commands wait for the document. */
+  restore(position: PagePosition): void {
+    if (!this.#closed) this.#restore.start(position);
+  }
+
+  /** Gives the debugger back to the daemon, which saves the sign-ins before it closes the page. */
+  async closeDevTools(): Promise<void> {
+    if (!this.#closed) await this.#tools.end();
+  }
+
+  /**
+   * Closes the page as the operator does, so the page can ask first. `close` of Electron never asks
+   * in a webview, but a navigation does. An empty page then replaces the page before the close.
+   */
+  async closePage(): Promise<void> {
     const debug = this.#guest.debugger;
-    try {
-      if (!debug.isAttached()) debug.attach("1.3");
-      await debug.sendCommand("Page.enable", {});
-      if (this.#closed || revision !== this.#toolsRevision) return;
-      // The daemon resets the page context on navigation. Runtime.enable then
-      // reports the isolated worlds that already exist in the current document.
-      const { frameTree } = await debug.sendCommand("Page.getFrameTree");
-      if (this.#closed || revision !== this.#toolsRevision) return;
-      if (frameTree?.frame) {
-        this.#record(frameTree.frame);
-        this.#documentChanged(frameTree.frame.loaderId);
-        this.#emit("cdp_event", {
-          method: "Page.frameNavigated",
-          params: { frame: frameTree.frame },
-        });
-      }
-      for (const [method, params] of [
-        ["Network.enable", networkMetadataOnly],
-        ["Runtime.enable", {}],
-        ["Runtime.addBinding", this.#pageBinding],
-        ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
-        ["Page.setInterceptFileChooserDialog", { enabled: true }],
-      ] as const) {
-        if (!params) continue;
-        await debug.sendCommand(method, params);
-        if (this.#closed || revision !== this.#toolsRevision) return;
-      }
-      this.#devTools = false;
-      this.#emit("devtools", { open: false });
-      this.#reportSize();
-    } catch {
-      if (!this.#closed && revision === this.#toolsRevision) this.#emit("devtools", { open: true });
-    }
-  }
-
-  #reportSize() {
-    if (this.#closed || this.#devTools || !this.#nativeFill) return;
-    if (this.#reporting) {
-      this.#resized = true;
-      return;
-    }
-    this.#reporting = true;
-    void this.#guest.debugger
-      .sendCommand("Page.getLayoutMetrics")
-      .then(({ cssLayoutViewport }) => {
-        if (!cssLayoutViewport || this.#closed || !this.#nativeFill) return;
-        const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
-        if (
-          !Number.isSafeInteger(width) ||
-          !Number.isSafeInteger(height) ||
-          width < 100 ||
-          height < 100
-        )
-          return;
-        const key = width + "x" + height;
-        if (this.#size === key) return;
-        this.#size = key;
-        this.#emit("viewer_size", { width, height });
-      })
-      .catch(() => {
-        this.#size = "";
-      })
-      .finally(() => {
-        this.#reporting = false;
-        if (this.#resized) {
-          this.#resized = false;
-          this.#reportSize();
-        }
-      });
-  }
-
-  async setDisplay(fill: boolean, zoom: number) {
+    // The debugger reports the question. Without it, nobody could answer. The daemon closes the page
+    // itself if the debugger takes too long.
+    if (this.#dialogs && this.#tools.open) await this.#tools.end();
     if (this.#closed) return;
-    // The daemon can receive the initial resize before it creates the viewport.
-    // The first display update comes from the ready tab and confirms its size.
-    if (this.#zoom === undefined) this.#size = "";
-    if (this.#zoom !== zoom) {
-      this.#guest.setZoomFactor(zoom);
-      this.#zoom = zoom;
-    }
-    if (this.#nativeFill === fill) {
-      this.#reportSize();
-      return;
-    }
-    this.#nativeFill = fill;
-    this.#size = "";
-    if (this.#lastMetrics) await this.#metrics(this.#lastMetrics);
-    else this.#reportSize();
+    if (!this.#dialogs || this.#tools.open || !debug.isAttached()) return this.close();
+    const leave = () => {
+      this.#leaving = true;
+      void debug.sendCommand("Page.navigate", { url: blankPage }).catch(() => undefined);
+    };
+    this.#dialogs.started("Page.navigate", leave);
+    leave();
   }
 
-  async #metrics(params: Record<string, unknown>) {
-    this.#lastMetrics = params;
-    if (this.#nativeFill && !params.mobile) {
-      const result = await this.#guest.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
-      this.#reportSize();
-      return result;
-    }
-    return this.#guest.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
-      ...params,
-      deviceScaleFactor: 0,
-    });
+  /** Tells if an event belongs to the empty page of a close. The daemon does not see that page. */
+  #left(method: string, params: Record<string, unknown>): boolean {
+    if (method.startsWith("Page.frameStarted")) return true;
+    const frame = method === "Page.frameNavigated" ? (params.frame as Frame) : undefined;
+    if (frame?.url !== blankPage || frame.parentId) return false;
+    this.close();
+    return true;
+  }
+
+  setDisplay(fill: boolean, zoom: number) {
+    return this.#display.set(fill, zoom);
+  }
+
+  keepZoom() {
+    this.#display.keepZoom();
   }
 
   #documentChanged(loader: string) {
     this.#activity?.documentChanged(loader);
     this.#gestures?.documentChanged(loader);
+    this.#dialogs?.documentChanged(loader);
+    this.#reload.documentChanged(loader);
   }
 
   #record(frame: Frame) {
@@ -278,6 +269,13 @@ export class GuestDriver {
     const generation = (previous?.generation ?? 0) + 1;
     this.#documents.set(frame.id, { loader: frame.loaderId, generation });
     return generation;
+  }
+
+  readonly #releaseKey = (key: unknown) => this.#input.releaseKey(this.#guest, key);
+
+  /** Ends each press of the agent before the page loses the keyboard. */
+  interruptInput(): void {
+    if (!this.#closed) this.#fence.interrupt();
   }
 
   prepareUnload(request_id: string | undefined): void {
@@ -338,7 +336,7 @@ export class GuestDriver {
     const epoch = command.expected_epoch ?? 0;
     if (
       this.#closed ||
-      this.#devTools ||
+      this.#tools.open ||
       this.#guest.isDevToolsOpened() ||
       !method ||
       method.startsWith("Fetch.") ||
@@ -355,15 +353,18 @@ export class GuestDriver {
   async call(command: Command): Promise<void> {
     const request_id = command.request_id;
     try {
+      const waits = command.cdp_session_id || !duringRestore.has(command.method ?? "");
+      if (this.#restore.ready && waits) await this.#restore.ready;
       this.#guard(command);
       if (command.expected_epoch) {
         // The daemon can send a command before it knows about the dialog.
         if (this.#fence.blocks(command.method ?? "")) throw new Error("A page dialog is open.");
         this.#epoch = command.expected_epoch;
-        if (this.#agentActive && mutation.test(command.method ?? "")) this.#gestures?.agentActed();
+        if (this.#agentActive && mutation.test(command.method ?? ""))
+          this.#gestures?.agentActed(presses.has(command.params?.type));
       }
       const pending = this.#execute(command);
-      if (command.expected_epoch) this.#fence.add(pending);
+      if (command.expected_epoch && !waitsForServer(command)) this.#fence.add(pending);
       try {
         const result = await pending;
         this.#guard(command);
@@ -371,13 +372,13 @@ export class GuestDriver {
       } finally {
         this.#fence.delete(pending);
       }
-    } catch {
+    } catch (error) {
       // The relay cancels commands only after it accepts the fence. A rejected
       // press must not leave a command waiting for a reply.
       if (!this.#closed && (!this.#draining || this.#awaitingFence || !command.expected_epoch))
         this.#emit("cdp_reply", {
           request_id,
-          error: this.#devTools ? "browser_devtools_open" : "Browser command failed.",
+          error: this.#tools.open ? "browser_devtools_open" : refusal(error),
         });
     }
   }
@@ -385,88 +386,47 @@ export class GuestDriver {
   async #execute(command: Command): Promise<unknown> {
     const { method, params, cdp_session_id: session, binding } = command;
     const debug = this.#guest.debugger;
-    if (binding) {
-      if (
-        method !== "Input.insertText" ||
-        !binding.frame_id ||
-        !binding.origin ||
-        binding.backend_node_id <= 0
-      ) {
-        throw new Error("Invalid receiver.");
-      }
-      const result: { frameTree: FrameTree } = await debug.sendCommand(
-        "Page.getFrameTree",
-        {},
-        session
-      );
-      const frame = findFrame(result.frameTree, binding.frame_id);
-      if (
-        !frame ||
-        frame.securityOrigin !== binding.origin ||
-        this.#record(frame) !== binding.document_gen
-      ) {
-        throw new Error("Document changed.");
-      }
-      const world = await debug.sendCommand(
-        "Page.createIsolatedWorld",
-        { frameId: frame.id, worldName: "compozy-focus" },
-        session
-      );
-      const active = await debug.sendCommand(
-        "Runtime.evaluate",
-        {
-          contextId: world.executionContextId,
-          silent: true,
-          expression:
-            "(() => { let node = document.activeElement; while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement; return document.hasFocus() ? node : null })()",
-        },
-        session
-      );
-      const objectId = active.result?.objectId;
-      if (!objectId) throw new Error("Focus changed.");
-      try {
-        const { node } = await debug.sendCommand("DOM.describeNode", { objectId }, session);
-        this.#guard(command);
-        if (
-          node.backendNodeId !== binding.backend_node_id ||
-          this.#documents.get(frame.id)?.generation !== binding.document_gen
-        ) {
-          throw new Error("Receiver changed.");
-        }
-        return await debug.sendCommand(method, params, session);
-      } finally {
-        await debug.sendCommand("Runtime.releaseObject", { objectId }, session);
-      }
-    }
+    if (binding)
+      return fillReceiver(debug, method, session, binding, {
+        generation: frame => this.#record(frame),
+        current: frameId => this.#documents.get(frameId)?.generation,
+        guard: () => this.#guard(command),
+        send: () => this.#send("Input.insertText", params, session),
+      });
     if (!method) throw new Error("Missing browser command.");
     if (!session && method === "Emulation.setDeviceMetricsOverride" && params)
-      return this.#metrics(params);
-    // The renderer can switch to Fill before the main frame acknowledges the clear.
-    const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
-    if (clearMetrics) this.#lastMetrics = undefined;
-    if (params) this.#fence.record(method, params);
-    const result = await this.#input.command(params, () =>
-      debug.sendCommand(method, params, session)
-    );
-    // Replay only the daemon's isolated page observer after a debugger detach.
-    if (
-      !session &&
-      method === "Runtime.addBinding" &&
-      params?.executionContextName === "compozy.page"
-    )
-      this.#pageBinding = params;
-    if (
-      !session &&
-      method === "Page.addScriptToEvaluateOnNewDocument" &&
-      params?.worldName === "compozy.page"
-    )
-      this.#pageScript = params;
-    if (clearMetrics) {
-      // Another client can set its own size for the page. The daemon needs the size of this guest.
-      this.#size = "";
-      this.#reportSize();
+      return this.#display.setMetrics(params);
+    if (method === "Page.handleJavaScriptDialog") {
+      const answer = this.#dialogs?.answer(params?.accept === true);
+      if (answer) return answer;
     }
+    // The app can end a press before the daemon does, for example when a page dialog closes.
+    if (params && this.#fence.ended(method, params)) return {};
+    const send = (): Promise<unknown> => {
+      if (session || method !== "Page.reload") return this.#send(method, params, session);
+      this.#reload.start(params);
+      return Promise.resolve({});
+    };
+    if (!session) this.#dialogs?.started(method, () => void send().catch(() => undefined));
+    if (!session && method === "Emulation.clearDeviceMetricsOverride")
+      return this.#display.clearMetrics(send);
+    const result = await send();
+    if (!session) this.#tools.remember(method, params);
     return result;
+  }
+
+  #send(method: string, params: Record<string, unknown> | undefined, session?: string) {
+    const guest = this.#guest;
+    const send = () => {
+      if (params) this.#fence.record(method, params);
+      return this.#input.command(params, () => guest.debugger.sendCommand(method, params, session));
+    };
+    if (!this.#lease || !this.#agentActive || !method.startsWith("Input.")) return send();
+    const releaseKey = (key: unknown) => {
+      if (params) this.#fence.record(method, params);
+      this.#releaseKey(key);
+    };
+    return sendLeased(guest, { method, params, lease: this.#lease(), releaseKey }, send);
   }
 
   close(reason: "closed" | "crashed" | "disconnected" = "closed"): void {
@@ -474,6 +434,7 @@ export class GuestDriver {
     this.#closed = true;
     this.#activity?.close();
     this.#shortcuts.cancel();
+    this.#dialogs?.cancel();
     this.#emit("detached", { reason });
     if (!this.#guest.isDestroyed()) {
       if (this.#guest.debugger.isAttached()) this.#guest.debugger.detach();

@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// Disposition is a daemon API value.
+type Disposition string
+
+const (
+	DispositionDirect       Disposition = "direct"
+	DispositionSteering     Disposition = "steering"
+	DispositionQueued       Disposition = "queued"
+	DispositionInterrupting Disposition = "interrupting"
+	DispositionLater        Disposition = "later"
+)
+
 // DoctorPayload is a daemon API value.
 type DoctorPayload struct {
 	SchemaVersion string               `json:"schema_version"`
@@ -423,27 +434,4 @@ type ExtensionDeclaredProfilePayload struct {
 type ExtensionDependencyConsent struct {
 	ExpectedDigest  string `json:"expected_digest,omitempty"`
 	AllowUnverified bool   `json:"allow_unverified,omitzero"`
-}
-
-// ExtensionDependencyPayload is a daemon API value.
-type ExtensionDependencyPayload struct {
-	Name             string   `json:"name"`
-	Source           string   `json:"source"`
-	Ref              string   `json:"ref"`
-	MinVersion       string   `json:"min_version,omitempty"`
-	RequiredBy       []string `json:"required_by"`
-	Depth            int      `json:"depth"`
-	State            string   `json:"state"`
-	InstalledVersion string   `json:"installed_version,omitempty"`
-	Version          string   `json:"version,omitempty"`
-	DigestSHA256     string   `json:"digest_sha256,omitempty"`
-	RegistryTier     string   `json:"registry_tier,omitempty"`
-	ConsentRequired  bool     `json:"consent_required,omitzero"`
-	RetryCommand     string   `json:"retry_command,omitempty"`
-}
-
-// ExtensionEnableError is a daemon API value.
-type ExtensionEnableError struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
 }

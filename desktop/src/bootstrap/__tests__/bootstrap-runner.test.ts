@@ -1,11 +1,18 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { BootstrapEvent } from "../bootstrap-event";
 import { BootstrapRunner } from "../bootstrap-runner";
+
+// Real processes still run. The spy only records when the runner starts them.
+vi.mock("node:child_process", async importOriginal => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  return { ...original, spawn: vi.fn(original.spawn) };
+});
 
 // Invariant: every bootstrap event the runtime emits is persisted to desktop-bootstrap.jsonl with
 // its diagnostic fields. Owner: desktop bootstrap runner. Canonical suite: bootstrap-runner.test.ts.
@@ -139,4 +146,93 @@ describe("BootstrapRunner", () => {
       }
     }
   );
+
+  // Invariant: nothing runs the bundled binary before its integrity check passes, and every
+  // attempt checks the file again.
+  it.skipIf(process.platform === "win32")(
+    "Should report the verified bundle before the spawn and check it again on each attempt",
+    async () => {
+      const lab = await verifiedBundleLab();
+      try {
+        await expect(lab.runner.run(async () => undefined)).resolves.toMatchObject({ pid: 42 });
+        await expect(lab.runner.run(async () => undefined)).resolves.toMatchObject({ pid: 42 });
+        expect(lab.steps()).toEqual(["verified", "spawned", "verified", "spawned"]);
+
+        await appendFile(lab.bundle, "# tampered\n");
+        await expect(lab.runner.run(async () => undefined)).rejects.toThrow(/integrity check/u);
+        expect(lab.steps()).toEqual(["verified", "spawned", "verified", "spawned"]);
+      } finally {
+        await lab.dispose();
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "Should neither report nor spawn the bundle when the attempt is aborted during the check",
+    async () => {
+      const lab = await verifiedBundleLab();
+      const abort = new AbortController();
+      try {
+        const attempt = lab.runner.run(async () => undefined, abort.signal);
+        abort.abort();
+        await expect(attempt).rejects.toMatchObject({ name: "AbortError" });
+        expect(lab.steps()).toEqual([]);
+      } finally {
+        await lab.dispose();
+      }
+    }
+  );
 });
+
+/** Installs a stand-in runtime and records the order of its checks and its spawns. */
+async function verifiedBundleLab() {
+  const directory = await mkdtemp(join(tmpdir(), "compozy-desktop-bootstrap-runner-"));
+  const bundle = join(directory, "compozy");
+  const manifest = join(directory, "runtime-manifest.json");
+  const ready = {
+    type: "bootstrap",
+    phase: "ready",
+    status: "completed",
+    message: "Ready",
+    resolution: "start",
+    daemon: { origin: "http://127.0.0.1:2123", version: "1.0.0", pid: 42, owned: true },
+  };
+  const script = ["#!/bin/sh", `printf '%s\\n' '${JSON.stringify(ready)}'`, ""].join("\n");
+  await writeFile(bundle, script);
+  await chmod(bundle, 0o700);
+  await writeFile(
+    manifest,
+    JSON.stringify({
+      schema_version: 1,
+      asset: "compozy",
+      sha256: createHash("sha256").update(script).digest("hex"),
+    })
+  );
+  const onVerified = vi.fn();
+  const runner = new BootstrapRunner({
+    bundlePath: bundle,
+    manifestPath: manifest,
+    logPath: join(directory, "logs", "desktop-bootstrap.jsonl"),
+    minimumRuntime: ">=1.0.0",
+    appVersion: "1.0.0",
+    channel: "development",
+    bootId: "boot-runner",
+    onVerified,
+  });
+  return {
+    bundle,
+    runner,
+    steps: () => {
+      const { calls, invocationCallOrder } = vi.mocked(spawn).mock;
+      return [
+        ...onVerified.mock.invocationCallOrder.map(order => ({ order, step: "verified" })),
+        ...invocationCallOrder
+          .filter((_, call) => calls[call]?.[0] === bundle)
+          .map(order => ({ order, step: "spawned" })),
+      ]
+        .sort((left, right) => left.order - right.order)
+        .map(({ step }) => step);
+    },
+    dispose: async () => await rm(directory, { recursive: true }),
+  };
+}

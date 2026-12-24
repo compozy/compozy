@@ -100,17 +100,24 @@ async function failure(response: Response) {
     error?.cause === "background_unsupported"
       ? m.browser_the_desktop_app_does_not_show_this_profile
       : m.browser_the_desktop_app_could_not_show_this_page;
-  const message = unavailable
-    ? // The daemon's text tells an agent how to continue.
-      desktopMessage({}, { locale: getLocale() })
-    : error?.code === "browser_profile_runtime_conflict" &&
-        (active === "desktop" || active === "headless")
-      ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
-      : error?.code === LOGIN_REMOVAL_PENDING
-        ? m.browser_login_import_removal_pending({}, { locale: getLocale() })
-        : typeof error === "string"
-          ? error
-          : error?.message;
+  const typing =
+    error?.code === "browser_operator_typing" &&
+    (error.effect_may_have_committed
+      ? m.browser_the_operator_started_to_type_so_the_action
+      : m.browser_the_operator_is_typing_in_the_app_the);
+  const message = typing
+    ? typing({}, { locale: getLocale() })
+    : unavailable
+      ? // The daemon's text tells an agent how to continue.
+        desktopMessage({}, { locale: getLocale() })
+      : error?.code === "browser_profile_runtime_conflict" &&
+          (active === "desktop" || active === "headless")
+        ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
+        : error?.code === LOGIN_REMOVAL_PENDING
+          ? m.browser_login_import_removal_pending({}, { locale: getLocale() })
+          : typeof error === "string"
+            ? error
+            : error?.message;
   return new BrowserApiError(
     typeof message === "string"
       ? message

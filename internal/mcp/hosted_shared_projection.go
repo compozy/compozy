@@ -125,7 +125,7 @@ func (s *HostedService) checkedSharedProjection(
 	s.mu.Lock()
 	owned := s.ownsBindRecord(record)
 	if owned && s.projectionEpoch != nil && s.projectionFence() == fence {
-		s.projectionCache.storeUnversioned(record.bindID, hostedUnversionedProjection{
+		s.projectionCache.storeUnversioned(record, hostedUnversionedProjection{
 			fence: fence, builtAt: builtAt, response: response,
 		})
 	}

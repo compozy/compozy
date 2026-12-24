@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	browserActID           = "browserAct"
 	browserCatalogStreamID = "browserCatalogStream"
 	browserOpenID          = "browserOpen"
 	browserListID          = "browserList"
@@ -131,6 +132,15 @@ func browserTabRoutes() []browserRoute {
 			AppAccessAllowed, nil, contract.BrowserCloseResult{},
 		},
 		{
+			httpMethodPost,
+			browserTabPath + "/certificate-trust",
+			"browserTrustCertificate",
+			"Trust the current browser certificate",
+			AppAccessDenied,
+			contract.BrowserTrustCertificateRequest{},
+			contract.BrowserTrustedCertificate{},
+		},
+		{
 			httpMethodPost, browserTabPath + "/navigate", "browserNavigate", "Browser navigate",
 			AppAccessAllowed, contract.BrowserNavigateRequest{}, contract.BrowserNavigateResult{},
 		},
@@ -167,7 +177,7 @@ func browserInteractionRoutes() []browserRoute {
 			AppAccessAllowed, nil, nil,
 		},
 		{
-			httpMethodPost, browserTabPath + "/act", "browserAct", "Browser act",
+			httpMethodPost, browserTabPath + "/act", browserActID, "Browser act",
 			AppAccessAllowed, contract.BrowserActRequest{}, contract.BrowserActResult{},
 		},
 		{
@@ -431,8 +441,11 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	responses := []ResponseSpec{response}
 	for _, status := range []int{400, 403, 404, 409, 413, 422, 500, 503, 504} {
 		description := "Browser operation failed"
-		if status == 409 && (operationID == "browserAct" || operationID == browserUploadsID) {
+		if status == 409 && (operationID == browserActID || operationID == browserUploadsID) {
 			description = "Conflict. A stale prompt returns " + string(browser.ErrorCodeStaleRef) + "."
+			if operationID == browserActID {
+				description += " Operator input can cause browser_operator_typing."
+			}
 		}
 		responses = append(
 			responses,

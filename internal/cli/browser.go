@@ -30,6 +30,7 @@ const (
 	browserVaultDeleteOp    = "vault-delete"
 	browserUploadsOp        = "uploads"
 	browserDownloadOp       = "download"
+	browserTrustOp          = "certificate-trust"
 	browserNavigateOp       = "navigate"
 	browserControlOp        = "control"
 	browserArtifactOp       = "artifact"
@@ -219,7 +220,7 @@ var browserCommands = []browserCommandSpec{
 		"cursor limit mine session creator_session_id group state closed",
 	},
 	{
-		"get",
+		cliGetKey,
 		"get <tab_id>",
 		"Read tab state, pending dialogs and file choosers.",
 		http.MethodGet,
@@ -249,6 +250,9 @@ var browserCommands = []browserCommandSpec{
 		http.MethodPatch,
 		browserTabPath,
 		"pinned muted after",
+	},
+	{browserTrustOp, "trust-certificate <tab-id>", "Trust the certificate shown on this tab.", http.MethodPost,
+		"/api/workspaces/:workspace_id/browsers/:tab_id/certificate-trust", "challenge",
 	},
 	{
 		browserNavigateOp,
@@ -394,6 +398,9 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")
 	}
 	addBrowserFlags(cmd, spec.fields)
+	if spec.op == browserTrustOp {
+		mustMarkFlagRequired(cmd, "challenge")
+	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return runBrowserOperation(cmd, deps, spec, args, workspace, out)
 	}

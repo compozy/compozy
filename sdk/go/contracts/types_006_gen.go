@@ -56,6 +56,8 @@ type BrowserTabPage struct {
 }
 
 type BrowserTabSnapshot struct {
+	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
+	Stream              *StreamStats  `json:"stream,omitempty"`
 	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
@@ -118,6 +120,15 @@ type BrowserWaitResult struct {
 type CatalogCursor struct {
 	Epoch string `json:"epoch"`
 	Seq   uint64 `json:"seq"`
+}
+
+type CertificateDetails struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Fingerprint string    `json:"fingerprint"`
+	Trustable   bool      `json:"trustable"`
+	ChallengeID string    `json:"challenge_id,omitempty"`
 }
 
 type CheckInsPolicy struct {
@@ -220,10 +231,4 @@ type CmdPaletteCommand struct {
 type CmdPaletteConfig struct {
 	Commands []CmdPaletteCommand `json:"commands,omitempty"`
 	Views    []CmdPaletteView    `json:"views,omitempty"`
-}
-
-type CmdPaletteConfirmation struct {
-	Title   string `json:"title"`
-	Body    string `json:"body,omitempty"`
-	Confirm string `json:"confirm"`
 }

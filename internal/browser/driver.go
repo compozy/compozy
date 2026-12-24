@@ -51,6 +51,7 @@ type CDPEvent struct {
 	SessionID string // empty for root page session; non-empty for flattened OOPIF child target
 	Method    string
 	Params    json.RawMessage
+	Order     uint64 `json:"-"`
 }
 
 // CookieJar is the cookie store of one browser profile in one runtime. The caller holds the profile lease.

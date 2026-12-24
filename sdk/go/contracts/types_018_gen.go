@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type PanelSource struct {
+	Tool string `json:"tool"`
+}
+
 type PanelSourceResult struct {
 	Tree *Panel `json:"tree"`
 	More bool   `json:"more"`
@@ -271,8 +275,4 @@ type PersistenceHealth struct {
 	Status             string `json:"status"`
 	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
 	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
-}
-
-type PickFilesEffect struct {
-	Directories bool `json:"directories,omitempty"`
 }

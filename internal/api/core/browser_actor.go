@@ -91,7 +91,7 @@ func remoteBrowserActor(
 	a.Kind = browser.ActorHuman
 	a.ID = string(principal.DeviceID)
 	a.IsOperator = principal.Scopes[remoteproto.ScopeAdmin]
-	if op == "login-resolve" {
+	if op == "login-resolve" || op == "certificate-trust" {
 		a.IsOperator = principal.Scopes[remoteproto.ScopeBrowserW]
 	}
 	if requiresOperator && !a.IsOperator {

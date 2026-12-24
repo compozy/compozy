@@ -143,7 +143,7 @@ func reconstructManagedGoalPromptResult(
 	sessionID string,
 	promptID string,
 ) (looppkg.ActionPromptResult, time.Time, bool, error) {
-	events, err := reader.Events(ctx, sessionID, store.EventQuery{TurnID: promptID})
+	events, err := readManagedGoalTurn(ctx, reader, sessionID, promptID)
 	if err != nil {
 		return looppkg.ActionPromptResult{}, time.Time{}, false, fmt.Errorf(
 			"daemon: read Goal prompt %q transcript for session %q: %w",

@@ -88,10 +88,6 @@ func (p *popupPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error
 	return p.subscribe(ctx, "")
 }
 
-func (p *popupPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent, error) {
-	return p.subscribe(ctx, headless.ScreencastFrameEvent)
-}
-
 func (p *popupPage) subscribe(ctx context.Context, method string) (<-chan CDPEvent, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

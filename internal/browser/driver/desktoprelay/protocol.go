@@ -19,6 +19,25 @@ const CapabilityCookieEncryption = "cookie-encryption"
 
 // Envelope types used in more than one relay path.
 const (
+	CapabilityInputLease       = "input_lease"
+	CapabilityPageDialogs      = "page_dialogs"
+	CapabilityPagePosition     = "page_position"
+	RestorePageRequest         = "restore_page"
+	CapabilityCertificateTrust = "certificate_trust"
+	CertificateError           = "certificate_error"
+	CertificateTrustRequest    = "certificate_trust_req"
+	CertificateTrustResponse   = "certificate_trust_res"
+	CapabilityHTTPAuth         = "http_auth"
+	CapabilityHookWorkspaces   = "hook_workspaces"
+
+	InputLeaseRequest  = "input_lease_req"
+	InputLeaseResponse = "input_lease_res"
+	InputLeaseEnd      = "input_lease_end"
+	InputLeaseLost     = "input_lease_lost"
+	HTTPAuthRequest    = "http_auth_req"
+	HTTPAuthResponse   = "http_auth_res"
+	HTTPAuthEnd        = "http_auth_end"
+
 	envelopeRelease      = "release"
 	envelopeCDPEvent     = "cdp_event"
 	envelopeFenceDrained = "fence_drained"
@@ -41,7 +60,23 @@ type Activity struct {
 }
 
 type Envelope struct {
+	ChallengeID string                `json:"challenge_id,omitempty"`
+	Origin      string                `json:"origin,omitempty"`
+	ErrorCode   string                `json:"error_code,omitempty"`
+	Fingerprint string                `json:"fingerprint,omitempty"`
+	Subject     string                `json:"subject,omitempty"`
+	Issuer      string                `json:"issuer,omitempty"`
+	ExpiresAt   string                `json:"expires_at,omitempty"`
+	Restores    bool                  `json:"restores,omitempty"`
+	Position    *browser.PagePosition `json:"position,omitempty"`
 	*Activity
+	LeaseTimeoutMS  int64                           `json:"timeout_ms,omitempty"`
+	HookWorkspaces  []string                        `json:"hook_workspaces,omitzero"`
+	Realm           string                          `json:"realm,omitempty"`
+	Proxy           bool                            `json:"proxy,omitempty"`
+	Accept          *bool                           `json:"accept,omitempty"`
+	Username        string                          `json:"username,omitempty"`
+	Password        string                          `json:"password,omitempty"`
 	Reason          string                          `json:"reason,omitempty"`
 	Human           bool                            `json:"human,omitempty"`
 	Width           int                             `json:"width,omitempty"`
@@ -79,8 +114,8 @@ type Envelope struct {
 	Binding         *browser.FocusedReceiverBinding `json:"binding,omitempty"`
 }
 
-func (r *Relay) send(ctx context.Context, e Envelope) error {
-	line, err := json.Marshal(e)
+func (r *Relay) send(ctx context.Context, e *Envelope) error {
+	line, err := json.Marshal(e) //nolint:gosec // G117: Only the desktop relay socket receives the sign-in answer.
 	if err != nil {
 		return err
 	}
@@ -99,6 +134,8 @@ func (r *Relay) send(ctx context.Context, e Envelope) error {
 	return nil
 }
 
+func (r *Relay) supports(name string) bool { return slices.Contains(r.callbacks.Capabilities, name) }
+
 func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	r.mu.Lock()
 	if p.Version <= r.policy.Version || r.closed {
@@ -106,6 +143,11 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 		return denied()
 	}
 	p.Hooks = slices.Clone(p.Hooks)
+	if r.supports(CapabilityHookWorkspaces) {
+		p.HookWorkspaces = slices.Clone(p.HookWorkspaces)
+	} else {
+		p.HookWorkspaces = nil
+	}
 	r.policy = p
 	r.mu.Unlock()
 	required := false
@@ -114,41 +156,12 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	}
 	return r.send(
 		ctx,
-		Envelope{
-			Type:          "nav_guard_policy",
-			PolicyVersion: p.Version,
-			Required:      &required,
-			TimeoutMS:     browser.HookChainDeadline(p.Hooks).Milliseconds(),
-		},
-	)
-}
-
-func (r *Relay) guard(ctx context.Context, e Envelope) error {
-	r.mu.Lock()
-	p := r.policy
-	r.mu.Unlock()
-	guardCtx, cancel := context.WithTimeout(ctx, browser.HookChainDeadline(p.Hooks))
-	defer cancel()
-	allow := false
-	if e.PolicyVersion == p.Version && r.callbacks.Guard != nil {
-		err := r.callbacks.Guard(guardCtx, e)
-		allow = err == nil
-		if errors.Is(err, context.DeadlineExceeded) || err == nil && guardCtx.Err() != nil {
-			allow = !slices.ContainsFunc(p.Hooks, func(h browser.NavigationHook) bool { return h.Required })
-		}
-	}
-	r.mu.Lock()
-	allow = allow && r.policy.Version == p.Version
-	r.mu.Unlock()
-	return r.send(
-		ctx,
-		Envelope{
-			Type:          "nav_guard_res",
-			TabID:         e.TabID,
-			DriverGen:     e.DriverGen,
-			RequestID:     e.RequestID,
-			PolicyVersion: p.Version,
-			Allow:         &allow,
+		&Envelope{
+			Type:           "nav_guard_policy",
+			HookWorkspaces: p.HookWorkspaces,
+			PolicyVersion:  p.Version,
+			Required:       &required,
+			TimeoutMS:      browser.HookChainDeadline(p.Hooks).Milliseconds(),
 		},
 	)
 }
@@ -172,32 +185,47 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	r.mu.Unlock()
 	switch e.Type {
 	case "authorize_tab_req":
-		response, err := r.authorize(e)
+		response, err := r.authorize(&e)
 		if err != nil {
 			return err
 		}
-		return r.send(ctx, response)
+		return r.send(ctx, &response)
 	case "attached":
-		if err := r.attach(e); err != nil {
+		if err := r.attach(&e); err != nil {
 			return err
 		}
 		if r.callbacks.Notify != nil {
 			e.AttachNonce = ""
-			r.callbacks.Notify(e)
+			r.callbacks.Notify(&e)
 		}
 		return nil
 	case "purge_ack":
-		return r.ack(ctx, e)
-	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed", "viewer_size",
-		"input_activity", "dependent_window", "audible", "gesture", "page_open":
-		return r.handleGuest(ctx, e)
+		return r.ack(ctx, &e)
+	case CertificateError, CertificateTrustResponse, InputLeaseResponse,
+		InputLeaseLost,
+		HTTPAuthRequest, HTTPAuthEnd,
+		"nav_guard_req",
+		envelopeHumanInput,
+		"detached",
+		envelopeCDPReply,
+		envelopeCDPEvent,
+		"devtools",
+		envelopeFenceDrained,
+		"shown",
+		"load_failed",
+		"viewer_size",
+		"input_activity",
+		"dependent_window",
+		"audible",
+		"gesture",
+		"page_open":
+		return r.handleGuest(ctx, &e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
 	}
 }
 
-func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
+func (r *Relay) guestLocked(e *Envelope) (*Driver, error) {
 	// Compact input and drain messages carry an epoch instead of a generation.
 	if e.TabID == "" || e.DriverGen == 0 && e.Type != envelopeHumanInput && e.Type != envelopeFenceDrained {
 		return nil, denied()
@@ -212,55 +240,68 @@ func (r *Relay) guestLocked(e Envelope) (*Driver, error) {
 	return d, nil
 }
 
-func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
+func (r *Relay) handleGuest(ctx context.Context, frame *Envelope) error {
+	e := *frame
 	r.mu.Lock()
-	d, err := r.guestLocked(e)
+	d, err := r.guestLocked(&e)
 	if err != nil {
 		r.mu.Unlock()
 		return err
 	}
 	e.DriverGen = d.generation
 	switch e.Type {
-	case "nav_guard_req":
-		r.mu.Unlock()
-		return r.guard(ctx, e)
-	case envelopeHumanInput:
-		// A late physical press must not advance the agent's epoch or cancel its commands.
-		if d.agentActive {
-			r.mu.Unlock()
-			return ErrStaleGuest
-		}
-		if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
-			r.mu.Unlock()
+	case InputLeaseResponse, InputLeaseLost:
+		defer r.mu.Unlock()
+		if !r.supports(CapabilityInputLease) {
 			return denied()
 		}
-		d.inputSeq = e.DesktopInputSeq
-		if d.fence != nil {
-			r.mu.Unlock()
-			return ErrStaleGuest
-		}
-		// The cached writer can lag an agent claim. Only SessionControl can
-		// accept this request and start the fence through FenceTakeover.
-		e.Epoch = d.epoch + 1
+		return d.leaseReplyLocked(&e)
+	case HTTPAuthRequest:
+		return d.receiveAuthLocked(ctx, &e)
+	case envelopeCDPEvent, HTTPAuthEnd:
+		return d.receiveEventLocked(ctx, &e)
+	case "nav_guard_req":
+		queued := r.enqueueGuardLocked(ctx, &e)
 		r.mu.Unlock()
-		if r.callbacks.Notify != nil {
-			r.callbacks.Notify(e)
+		if !queued {
+			r.answerGuard(ctx, &e, false)
 		}
 		return nil
+	case envelopeHumanInput:
+		err = d.admitHumanInputLocked(&e)
+		r.mu.Unlock()
+		if err == nil && r.callbacks.Notify != nil {
+			r.callbacks.Notify(&e)
+		}
+		return err
 	}
-	err = d.handleLocked(e)
-	overflow := e.Type == envelopeCDPEvent && d.detached
+	err = d.handleLocked(&e)
 	r.mu.Unlock()
-	if overflow {
-		// A required event was lost. Retire this guest alone and keep the transport.
-		return r.send(ctx, Envelope{Type: envelopeRelease, TabID: e.TabID, DriverGen: e.DriverGen})
-	}
 	if err != nil {
 		return err
 	}
-	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent {
-		r.callbacks.Notify(e)
+	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply &&
+		e.Type != CertificateTrustResponse {
+		r.callbacks.Notify(&e)
 	}
+	return nil
+}
+
+func (d *Driver) admitHumanInputLocked(e *Envelope) error {
+	// A late physical press must not advance the agent's epoch or cancel its commands.
+	if d.agentActive {
+		return ErrStaleGuest
+	}
+	if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
+		return denied()
+	}
+	d.inputSeq = e.DesktopInputSeq
+	if d.fence != nil {
+		return ErrStaleGuest
+	}
+	// The cached writer can lag an agent claim. Only SessionControl can
+	// accept this request and start the fence through FenceTakeover.
+	e.Epoch = d.epoch + 1
 	return nil
 }
 
@@ -271,41 +312,31 @@ func (d *Driver) startFenceLocked(epoch uint64) {
 	d.fence = f
 }
 
-func (d *Driver) handleLocked(e Envelope) error {
+func (d *Driver) handleLocked(e *Envelope) error {
 	switch e.Type {
 	case "detached":
-		if e.Reason == "unmounted" {
-			return nil
-		}
-		d.invalidateLocked()
-	case envelopeCDPReply:
+		d.detachPageLocked(e.Reason)
+	case CertificateError:
+		return e.checkCertificate()
+	case envelopeCDPReply, CertificateTrustResponse:
 		pending := d.requests[e.RequestID]
-		if pending == nil {
+		if pending == nil || pending.certificate != (e.Type == CertificateTrustResponse) ||
+			pending.certificate && e.OK == nil {
 			return denied()
 		}
 		delete(d.requests, e.RequestID)
-		pending.done <- reply{frame: e}
-	case envelopeCDPEvent:
-		for sub := range d.events {
-			if driver.DiscardTelemetry(e.Method, len(sub), cap(sub)) {
-				d.droppedTelemetry++
-				driver.LogTelemetryDrop("desktop", d.droppedTelemetry)
-				continue
-			}
-			select {
-			case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
-			default:
-				d.invalidateLocked()
-				return lost()
-			}
-		}
+		pending.done <- reply{frame: *e}
 	case "devtools":
 		if e.Open == nil {
 			return denied()
 		}
-		d.devtools = *e.Open
-		if d.devtools {
+		if *e.Open {
+			if d.devtools == nil {
+				d.devtools = make(chan struct{})
+			}
 			d.abortLocked(reject(browser.ErrorCodeDevToolsOpen), false)
+		} else {
+			d.endDevToolsLocked()
 		}
 	case envelopeFenceDrained:
 		if d.fence == nil || d.epoch != e.Epoch {
@@ -317,6 +348,32 @@ func (d *Driver) handleLocked(e Envelope) error {
 	case "shown", "viewer_size":
 	default:
 		return e.checkActivity()
+	}
+	return nil
+}
+
+func (e *Envelope) checkCertificate() error {
+	if e.RequestID == "" || len(e.RequestID) > 256 || len(e.URL) > 8192 || len(e.Fingerprint) != 95 ||
+		len(e.Subject) > 4096 ||
+		len(e.Issuer) > 4096 {
+		return denied()
+	}
+	return nil
+}
+
+func (d *Driver) publishEventLocked(e *Envelope) error {
+	for sub := range d.events {
+		if driver.DiscardTelemetry(e.Method, len(sub), cap(sub)) {
+			d.droppedTelemetry++
+			driver.LogTelemetryDrop("desktop", d.droppedTelemetry)
+			continue
+		}
+		select {
+		case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
+		default:
+			d.invalidateLocked()
+			return lost()
+		}
 	}
 	return nil
 }
@@ -352,7 +409,7 @@ func (e *Envelope) checkActivity() error {
 	return nil
 }
 
-func (d *Driver) failNavigationLocked(e Envelope) error {
+func (d *Driver) failNavigationLocked(e *Envelope) error {
 	if e.URL == "" || e.Code >= 0 || e.Code == -3 {
 		return ErrStaleGuest
 	}

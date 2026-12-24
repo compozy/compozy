@@ -18,8 +18,7 @@ import { SessionHeader, type SessionHeaderProps } from "./session-header";
 import type { LoadAttachment } from "./transcript/attachment-thumbnail";
 import { InteractionSlot, type InteractionSlotProps } from "./transcript/interaction-slot";
 import type { OutgoingPrompt } from "./transcript/outgoing-message";
-import { SessionTranscript, type SessionTranscriptProps } from "./transcript/session-transcript";
-import type { TranscriptRow } from "./transcript/transcript-model";
+import type { SessionTranscriptProps } from "./transcript/session-transcript";
 
 export type SessionScreenState =
   | { status: "loading" }
@@ -29,7 +28,6 @@ export type SessionScreenState =
   | { status: "gone" }
   | {
       status: "ready";
-      rows: readonly TranscriptRow[];
       outgoing: readonly OutgoingPrompt[];
       connection: TranscriptConnection;
       loadingOlder: boolean;
@@ -60,6 +58,8 @@ export interface SessionScreenProps {
   /** The session that this one was forked from. */
   origin?: SessionTranscriptProps["origin"];
   loadAttachment: LoadAttachment;
+  /** Draws the transcript. It reads its own rows, so new text does not render the whole screen. */
+  renderTranscript(props: Omit<SessionTranscriptProps, "rows">): ReactNode;
 }
 
 /** M5: the bar of the session, its live transcript, and the composer or the pending request. */
@@ -134,21 +134,20 @@ function SessionBody(props: Omit<SessionScreenProps, "header"> & { session: Sess
         >
           <View className="flex-1 bg-background">
             {state.connection === "reconnecting" && <ReconnectingLine />}
-            <SessionTranscript
-              session={props.session}
-              origin={props.origin}
-              rows={state.rows}
-              outgoing={state.outgoing}
-              working={state.working}
-              loadingOlder={state.loadingOlder}
-              onStartReached={props.onLoadOlder}
-              onRetryPrompt={props.onRetryPrompt}
-              loadAttachment={props.loadAttachment}
-              onQuote={props.onQuote}
-              onFork={props.onFork}
-              forkDisabled={props.forkDisabled}
-              onOpenChanges={props.onOpenChanges}
-            />
+            {props.renderTranscript({
+              session: props.session,
+              origin: props.origin,
+              outgoing: state.outgoing,
+              working: state.working,
+              loadingOlder: state.loadingOlder,
+              onStartReached: props.onLoadOlder,
+              onRetryPrompt: props.onRetryPrompt,
+              loadAttachment: props.loadAttachment,
+              onQuote: props.onQuote,
+              onFork: props.onFork,
+              forkDisabled: props.forkDisabled,
+              onOpenChanges: props.onOpenChanges,
+            })}
           </View>
           {asks ? (
             <InteractionSlot {...asks} bottomInset={insets.bottom}>

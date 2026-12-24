@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { useBrowserLeaveNotice } from "../hooks/use-browser-page-prompt";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import type { BrowserTab } from "../types";
 import { BrowserAgentLayer } from "./browser-agent-layer";
@@ -7,9 +8,11 @@ import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
 import { BrowserAnnotationPanel } from "./browser-annotation-panel";
 import { BrowserDeviceToolbar } from "./browser-device-toolbar";
 import { BrowserFindBar } from "./browser-find-bar";
+import { BrowserInfobar } from "./browser-infobar";
+import { BrowserPageFailure } from "./browser-page-failure";
 import { BrowserPageMenuHost } from "./browser-page-menu-host";
 import { BrowserPagePrompts } from "./browser-page-prompts";
-import { BrowserViewportState } from "./browser-viewport-state";
+import { AbovePage } from "./desktop-layers";
 import { ElectronBrowserHost } from "./electron-browser-host";
 
 interface PageAreaProps {
@@ -21,10 +24,20 @@ interface PageAreaProps {
   onTake: () => void;
 }
 
+interface PageSurfaceProps extends PageAreaProps {
+  onRepeatAction: (tab: BrowserTab) => void;
+}
+
 /** The page of a tab and all that covers it. */
 export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps) {
   const { editor } = view;
   const documentVisible = useDocumentVisible();
+  const leave = useBrowserLeaveNotice(tab);
+  const notice =
+    leave.notice ??
+    (view.commandError
+      ? { text: view.commandError, dismiss: view.dismissCommandError }
+      : undefined);
   const shown = documentVisible && app.visible !== false && view.passive.stream?.connected === true;
   return (
     <div className="@container/annotation relative flex size-full min-h-0 min-w-0 overflow-hidden">
@@ -40,22 +53,30 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
           shown={shown}
           onClose={() => view.setDevice(false)}
         >
-          <BrowserPageSurface app={app} tab={tab} view={view} page={page} onTake={onTake} />
+          <BrowserPageSurface
+            app={app}
+            tab={tab}
+            view={view}
+            page={page}
+            onTake={onTake}
+            onRepeatAction={leave.onRepeatAction}
+          />
         </BrowserDeviceToolbar>
         {view.find && (!view.locked || view.passive.active) && !tab.vault_tainted && (
-          <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+          <AbovePage className="z-2">
+            <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+          </AbovePage>
         )}
       </div>
+      {notice && (
+        <AbovePage className="z-3">
+          <div className="pointer-events-auto absolute inset-x-0 top-0 z-20">
+            <BrowserInfobar {...notice} />
+          </div>
+        </AbovePage>
+      )}
       {view.navigationError && (
-        <div role="alert" className="absolute inset-0 z-20 bg-sunken">
-          <BrowserViewportState
-            state="failed"
-            description={view.navigationError}
-            loadCode={tab.load_error?.code}
-            onRetry={view.retryNavigation}
-            pending={view.locked}
-          />
-        </div>
+        <BrowserPageFailure app={app} tab={tab} view={view} code={view.navigationError} />
       )}
       {editor.session && <BrowserAnnotationPanel editor={editor} />}
     </div>
@@ -70,7 +91,7 @@ function pageInput(app: BrowserWindowOptions, view: BrowserWindowState, native: 
   return { visible, inert, interactive: !inert && (view.interactive || picking) };
 }
 
-function BrowserPageSurface({ app, tab, view, page, onTake }: PageAreaProps) {
+function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: PageSurfaceProps) {
   const { editor } = view;
   const native = view.desktop && view.chrome.canUseDesktop;
   const { visible, inert, interactive } = pageInput(app, view, native);
@@ -82,6 +103,7 @@ function BrowserPageSurface({ app, tab, view, page, onTake }: PageAreaProps) {
           tab={tab}
           readOnly={Boolean(app.readOnly)}
           visible={visible}
+          covered={Boolean(view.navigationError)}
           interactive={interactive}
           resolvedTheme={app.resolvedTheme}
           onFirstPress={view.onFirstPress}
@@ -95,7 +117,9 @@ function BrowserPageSurface({ app, tab, view, page, onTake }: PageAreaProps) {
         />
       </div>
       {view.agentControls && !inert && !tab.vault_tainted && (
-        <BrowserAgentLayer tab={tab} view={view} onTake={onTake} />
+        <AbovePage>
+          <BrowserAgentLayer tab={tab} view={view} onTake={onTake} />
+        </AbovePage>
       )}
       <BrowserPageMenuHost tab={tab} view={view} page={page} searchUrl={app.searchUrl} />
       {native && interactive && !editor.session && !tab.vault_tainted && (
@@ -104,15 +128,17 @@ function BrowserPageSurface({ app, tab, view, page, onTake }: PageAreaProps) {
           tab={tab}
           onRefresh={view.refresh}
           onFirstPress={view.onFirstPress}
-          onOpenTab={app.onOpenTab}
+          onRepeatAction={onRepeatAction}
         />
       )}
       {editor.session && (!native || editor.tool !== "select") && (
-        <BrowserAnnotationOverlay
-          editor={editor}
-          viewport={tab.viewport}
-          zoom={view.desktop ? 1 : tab.zoom}
-        />
+        <AbovePage>
+          <BrowserAnnotationOverlay
+            editor={editor}
+            viewport={tab.viewport}
+            zoom={view.desktop ? 1 : tab.zoom}
+          />
+        </AbovePage>
       )}
     </>
   );

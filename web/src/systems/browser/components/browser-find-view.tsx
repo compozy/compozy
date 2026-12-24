@@ -22,7 +22,7 @@ export function BrowserFindView({
 
   const disabled = !text.trim() || busy;
   return (
-    <div className="absolute top-2 right-3 z-20 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop">
+    <div className="pointer-events-auto absolute top-2 right-3 z-20 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop">
       <SearchInput
         autoFocus
         aria-label={m.browser_find_on_page({}, { locale })}

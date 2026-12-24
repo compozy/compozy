@@ -242,7 +242,7 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 			c.mu.Unlock()
 			return err
 		}
-		if err := t.driver.Call(
+		if err := t.callPage(
 			ctx,
 			"",
 			epoch,
@@ -452,7 +452,7 @@ func (op *runtimeSwitch) rollback(ctx context.Context) error {
 			continue
 		}
 		c := t.control
-		e := t.driver.Call(
+		e := t.callPage(
 			ctx,
 			"",
 			c.Observe().Epoch,

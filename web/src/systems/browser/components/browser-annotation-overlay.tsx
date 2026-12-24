@@ -29,7 +29,7 @@ export function BrowserAnnotationOverlay({
     browserPoint(event.currentTarget, event, viewport);
   const visible = mark ? [...marks, mark] : marks;
   return (
-    <div ref={measure} className="absolute inset-0 z-10">
+    <div ref={measure} className="pointer-events-auto absolute inset-0 z-10">
       <svg
         aria-label={m.browser_visual_annotation({}, { locale })}
         role="img"

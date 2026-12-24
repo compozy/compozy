@@ -7,6 +7,58 @@ import (
 	"time"
 )
 
+// PanelListResponse is a daemon API value.
+type PanelListResponse struct {
+	Panels []PanelDescriptor `json:"panels"`
+}
+
+// PanelLogEntry is a daemon API value.
+type PanelLogEntry struct {
+	ID        string   `json:"id"`
+	Action    string   `json:"action"`
+	Actor     string   `json:"actor,omitempty"`
+	Subject   string   `json:"subject,omitempty"`
+	After     string   `json:"after,omitempty"`
+	Quote     string   `json:"quote,omitempty"`
+	At        *int64   `json:"at,omitempty"`
+	TimeLabel string   `json:"time_label,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Thread    string   `json:"thread,omitempty"`
+	Merges    []string `json:"merges,omitempty"`
+	Detail    string   `json:"detail,omitempty"`
+}
+
+// PanelLoop is a daemon API value.
+type PanelLoop struct {
+	ID      string   `json:"id"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Count   int      `json:"count"`
+	Label   string   `json:"label,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	Failed  bool     `json:"failed,omitzero"`
+}
+
+// PanelMark is a daemon API value.
+type PanelMark struct {
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Ref   string `json:"ref"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+	Tone  string `json:"tone,omitempty"`
+}
+
+// PanelMedia is a daemon API value.
+type PanelMedia struct {
+	Asset   string `json:"asset"`
+	Caption string `json:"caption,omitempty"`
+	Meta    string `json:"meta,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Time    string `json:"time,omitempty"`
+}
+
 // PanelMediaSeries is a daemon API value.
 type PanelMediaSeries struct {
 	ID        string       `json:"id"`
@@ -391,57 +443,4 @@ type ProfileFolderRef struct {
 	WorkspaceID   string `json:"workspace_id"`
 	WorkspaceName string `json:"workspace"`
 	Path          string `json:"path"`
-}
-
-// ProfileLens is a daemon API value.
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
-}
-
-// ProfileLensID is a daemon API value.
-type ProfileLensID string
-
-// ProfileOperation is a daemon API value.
-type ProfileOperation struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Profile string `json:"profile"`
-	Status  string `json:"status"`
-	Step    string `json:"step"`
-	Error   string `json:"error,omitempty"`
-}
-
-// ProfilePlacement is a daemon API value.
-type ProfilePlacement struct {
-	Extension string `json:"extension"`
-	Resource  string `json:"resource"`
-	Profile   string `json:"profile"`
-}
-
-// ProfilePlanRequest is a daemon API value.
-type ProfilePlanRequest struct {
-	PlanRevision string `json:"plan_revision"`
-}
-
-// ProfileRemovalSummary is a daemon API value.
-type ProfileRemovalSummary struct {
-	SessionLabelGroups      int `json:"session_label_groups,omitempty"`
-	SessionLabels           int `json:"session_labels,omitempty"`
-	SessionLabelAssignments int `json:"session_label_assignments,omitempty"`
-	AgentInstances          int `json:"agent_instances"`
-	AgentMemoryFiles        int `json:"agent_memory_files"`
-	Agents                  int `json:"agents"`
-	Skills                  int `json:"skills"`
-	Loops                   int `json:"loops"`
-	MCPServers              int `json:"mcp_servers"`
-	ConfigKeys              int `json:"config_keys"`
-	CredentialOverrides     int `json:"credential_overrides"`
-	DesktopPartitions       int `json:"desktop_partitions"`
-	PaletteUsage            int `json:"palette_usage"`
-	PaletteQueryHits        int `json:"palette_query_hits"`
-	PalettePins             int `json:"palette_pins"`
-	TerminalApprovals       int `json:"terminal_approvals"`
-	EventSummaries          int `json:"event_summaries"`
-	ArchivedTaskRecords     int `json:"archived_task_records"`
 }

@@ -4,6 +4,8 @@ package contracts
 
 import "time"
 
+type HeartbeatWakeResult string
+
 type HeartbeatWakeSource string
 
 type HeartbeatWakeStatePayload struct {
@@ -172,11 +174,4 @@ type InputMentionMetadata struct {
 	Label  string           `json:"label"`
 	Start  int              `json:"start"`
 	End    int              `json:"end"`
-}
-
-type InputPreSubmitPatch struct {
-	Deny          bool           `json:"deny,omitempty"`
-	DenyReason    string         `json:"deny_reason,omitempty"`
-	Message       *string        `json:"message,omitempty"`
-	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
 }

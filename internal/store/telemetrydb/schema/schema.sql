@@ -51,7 +51,7 @@ CREATE INDEX idx_summaries_workspace ON event_summaries(workspace_id) WHERE work
 
 CREATE INDEX idx_summaries_worktree ON event_summaries(worktree_id) WHERE worktree_id <> '';
 
-CREATE INDEX idx_summaries_profile_timestamp ON event_summaries(profile_id, timestamp DESC, seq DESC);
+CREATE INDEX idx_summaries_profile_timestamp ON event_summaries(profile_id, timestamp);
 CREATE INDEX idx_summaries_profile_sequence ON event_summaries(profile_id, seq);
 
 CREATE INDEX idx_summaries_activity ON event_summaries(profile_id, agent_name, workspace_id, timestamp);

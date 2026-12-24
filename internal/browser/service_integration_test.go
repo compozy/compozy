@@ -5,6 +5,9 @@ package browser
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,8 +15,11 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -26,6 +32,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -48,6 +55,10 @@ func chromiumInstaller(t *testing.T) *headless.Installer {
 
 func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
+	return chromiumServiceAtDensity(t, sitePerProcess, 0)
+}
+func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*Manager, Actor, *workspacedb.DB) {
+	t.Helper()
 	ctx := t.Context()
 	actor := Actor{
 		Kind:          ActorAgent,
@@ -67,7 +78,7 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 		Installer:      installer,
 		ProfileRoot:    t.TempDir(),
 		DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
-		SitePerProcess: sitePerProcess,
+		SitePerProcess: sitePerProcess, RenderDensity: density,
 	})
 	m := NewService(
 		&ServiceConfig{
@@ -90,6 +101,36 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should preserve a live document after a 204 and report a refused connection", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/empty" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			fmt.Fprint(w, "<title>Original</title>")
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/original"})
+		requireOK(t, err)
+		result, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/empty"})
+		requireOK(t, err)
+		got, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if result.LoadError != "" || got.LoadError != nil || got.URL != v.URL {
+			t.Fatalf("204 replaced the page: %+v", got)
+		}
+		site.Close()
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/refused"})
+		requireOK(t, err)
+		got, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if got.LoadError == nil || got.LoadError.Code != "net::ERR_CONNECTION_REFUSED" {
+			t.Fatalf("Refusal = %+v", got)
+		}
+	})
 	t.Run("Should retain the position of a page and its children across a Manager restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -451,6 +492,9 @@ func TestBrowserPersistence(t *testing.T) {
 			return got.CanGoBack && !got.CanGoForward && !got.Loading && got.URL == site.URL+"/last" &&
 				got.Title == "Final" && row.Title == got.Title && row.LastURL == got.URL, err
 		}))
+		tab.mu.Lock()
+		generation := tab.nav.document
+		tab.mu.Unlock()
 		_, err = m.Navigate(ctx, actor, tab.id, NavigateRequest{Direction: "back"})
 		requireOK(t, err)
 		requireOK(t, tab.until(ctx, func() (bool, error) { return tab.snapshot().CanGoForward, nil }))
@@ -460,6 +504,12 @@ func TestBrowserPersistence(t *testing.T) {
 			row, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.id)
 			return row.LastURL == site.URL+"/last" && !tab.snapshot().CanGoForward, err
 		}))
+		tab.mu.Lock()
+		after := tab.nav.document
+		tab.mu.Unlock()
+		if after != generation {
+			t.Fatalf("History changed the document from %d to %d", generation, after)
+		}
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		requireOK(t, m.RestoreWorkspace(ctx, actor, map[string]bool{tab.id: true}, nil))
 		restored, err := m.Get(ctx, actor, tab.id)
@@ -478,7 +528,7 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, err)
 		if view.LoadError == nil || view.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
 			view.LoadError.URL != unavailable.URL || view.TabID == "" {
-			t.Fatalf("Missing initial load failure: %+v", view)
+			t.Fatalf("Missing initial load failure at %s: %+v", unavailable.URL, view.LoadError)
 		}
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, "<title>Recovered</title>")
@@ -696,6 +746,233 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should expose one Chromium identity in request headers and the page", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		requests := make(chan http.Header, 1)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/identity" {
+				http.NotFound(w, r)
+				return
+			}
+			select {
+			case requests <- r.Header.Clone():
+			default:
+			}
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<!doctype html><body id="identity">Chromium</body>`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/identity"})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "#identity"})
+		requireOK(t, err)
+		result, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{AwaitPromise: true, Expression: `(async () => {
+            const data = navigator.userAgentData;
+            const {fullVersionList} = await data.getHighEntropyValues(["fullVersionList"]);
+            return {ua: navigator.userAgent, platform: data.platform, brands: data.brands, fullVersionList};
+        })()`})
+		requireOK(t, err)
+		type brand struct{ Brand, Version string }
+		var page struct {
+			UA, Platform            string
+			Brands, FullVersionList []brand
+		}
+		requireOK(t, json.Unmarshal(result.Value, &page))
+		var headers http.Header
+		select {
+		case headers = <-requests:
+		default:
+			t.Fatal("The fixture did not receive a document request.")
+		}
+		major, _, _ := strings.Cut(headless.Version, ".")
+		if headers.Get("User-Agent") != page.UA || !strings.Contains(page.UA, " Chrome/"+headless.Version+" ") ||
+			headers.Get("Sec-CH-UA") != fmt.Sprintf(`"Chromium";v="%s"`, major) ||
+			page.Platform == "" || headers.Get("Sec-CH-UA-Platform") != fmt.Sprintf("%q", page.Platform) ||
+			!slices.Equal(page.Brands, []brand{{"Chromium", major}}) ||
+			!slices.Equal(page.FullVersionList, []brand{{"Chromium", headless.Version}}) {
+			t.Fatalf("Inconsistent Chromium identity: page=%+v, hints=%q", page, headers.Get("Sec-CH-UA"))
+		}
+		for _, token := range []string{"HeadlessChrome", "Compozy", "Electron", "Google Chrome"} {
+			if strings.Contains(page.UA, token) {
+				t.Fatalf("Unexpected product token %q", token)
+			}
+		}
+	})
+	t.Run("Should allow the page to prevent editing and end hover outside the page", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		m, owner, _ := chromiumService(t)
+		tab, err := m.Open(ctx, owner, OpenRequest{URL: browserForm(t)})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		send := func(raw string) { t.Helper(); requireOK(t, s.Handle(ctx, []byte(raw))) }
+		eval := func(expr string) string {
+			t.Helper()
+			got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: expr})
+			requireOK(t, err)
+			return string(got.Value)
+		}
+		send(`{"type":"take_control"}`)
+		eval(
+			`(()=>{const field=document.querySelector("#field");field.focus();field.value="abcd";field.setSelectionRange(4,4);return true})()`,
+		)
+		selectAll := func() {
+			send(`{"type":"key","key":"a","code":"KeyA","action":"rawKeyDown","modifiers":4,"platform":"mac"}`)
+			send(`{"type":"key","key":"a","code":"KeyA","action":"keyUp","modifiers":4,"platform":"mac"}`)
+		}
+		selectAll()
+		send(`{"type":"key","key":"Backspace","code":"Backspace","action":"rawKeyDown"}`)
+		send(`{"type":"key","key":"Backspace","code":"Backspace","action":"keyUp"}`)
+		if got := eval(`document.querySelector("#field").value`); got != `""` {
+			t.Fatalf("The field contains %s", got)
+		}
+		eval(`(()=>{const field=document.querySelector("#field");field.value="abcd";field.setSelectionRange(4,4);
+ field.addEventListener("keydown",e=>{if(e.code==="KeyA"){e.preventDefault();field.dataset.used="yes"}},{once:true});return true})()`)
+		selectAll()
+		if got := eval(
+			`(()=>{const field=document.querySelector("#field");return [field.dataset.used,field.selectionStart,field.selectionEnd]})()`,
+		); got != `["yes",4,4]` {
+			t.Fatalf("Canceled edit = %s", got)
+		}
+		eval(
+			`(()=>{document.body.innerHTML='<style>#region{position:fixed;left:0;top:0;width:100px;height:100px}#menu{display:none}#region:hover #menu{display:block}</style><div id="region"><div id="menu">Menu</div></div>';return true})()`,
+		)
+		const menu = `getComputedStyle(document.querySelector("#menu")).display`
+		send(`{"type":"mouse","action":"mouseMoved","x":30,"y":30}`)
+		if got := eval(menu); got != `"block"` {
+			t.Fatalf("Hover menu = %s", got)
+		}
+		send(`{"type":"mouse","action":"mouseMoved","left":true,"x":30,"y":30}`)
+		if got := eval(menu); got != `"none"` {
+			t.Fatalf("Menu after exit = %s", got)
+		}
+	})
+	t.Run(
+		"Should report exceptions and blocked CORS once and keep a missing image in network logs",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _ := chromiumService(t)
+			remote := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }),
+			)
+			defer remote.Close()
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprint(w, "<title>Evidence</title>")
+			}))
+			defer site.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+			requireOK(t, err)
+			events, stop, err := m.SubscribeBrowser(
+				ctx,
+				monitor.Spec{
+					SessionID:    a.ID,
+					WorkspaceID:  a.WorkspaceID,
+					ProfileID:    a.ProfileID,
+					BrowserTabID: tab.TabID,
+					Until:        monitor.UntilConsoleError,
+				},
+			)
+			requireOK(t, err)
+			defer stop()
+			_, err = m.Evaluate(
+				ctx,
+				a,
+				tab.TabID,
+				EvaluateRequest{Expression: `setTimeout(()=>{throw Error("timer")},0)`},
+			)
+			requireOK(t, err)
+			select {
+			case event := <-events:
+				if event.Condition != monitor.UntilConsoleError {
+					t.Fatal(event)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			stop()
+			_, err = m.Evaluate(
+				ctx,
+				a,
+				tab.TabID,
+				EvaluateRequest{
+					Expression: fmt.Sprintf(
+						`void (Promise.reject(Error("rejected")),fetch(%q).catch(()=>{}),new Image().src="/missing")`,
+						remote.URL,
+					),
+				},
+			)
+			requireOK(t, err)
+			live, err := m.lookup(ctx, a, tab.TabID)
+			requireOK(t, err)
+			var counts map[string]int
+			err = live.until(ctx, func() (bool, error) {
+				logs, err := m.Logs(ctx, a, tab.TabID, LogsRequest{})
+				if err != nil {
+					return false, err
+				}
+				counts = map[string]int{}
+				for _, e := range logs.Entries {
+					if e.Level == eventError {
+						counts[e.Source]++
+					}
+					if e.Kind == logNetwork && e.Status == 404 && strings.HasSuffix(e.URL, "/missing") {
+						counts["missing"]++
+					}
+				}
+				return counts["exception"] == 1 && counts["rejection"] == 1 && counts["security"] == 1 &&
+					counts["missing"] == 1 &&
+					len(counts) == 4, nil
+			})
+			if err != nil {
+				t.Fatalf("Evidence counts = %v, error = %v", counts, err)
+			}
+		},
+	)
+	t.Run("Should return an actionable dialog reference only for a covered target", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(
+				w,
+				`<!doctype html><button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
+			)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "#buy"})
+		e, ok := errors.AsType[*Error](err)
+		if !ok || e.Code != ErrorCodeStaleRef || e.Cause != "target_covered" || e.Cover == nil ||
+			e.Cover.Role != "dialog" ||
+			e.Cover.Name != "Preferences" {
+			t.Fatal(err)
+		}
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Ref: e.Cover.Ref})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "[role=dialog]"})
+		if stale, ok := errors.AsType[*Error](err); !ok || stale.Code != ErrorCodeStaleRef || stale.Cover != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should open one background tab next to the source of each modified link click", func(t *testing.T) {
 		t.Parallel()
 		m, owner, _ := chromiumService(t)
@@ -866,6 +1143,7 @@ func TestBrowserInteractions(t *testing.T) {
 			t,
 			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"copy","on_screen":true,"focused":true}`)),
 		)
+		nextStreamPicture(t, ctx, stream, false)
 		var point struct{ X, Y float64 }
 		requireOK(t, stream.tab.read(ctx, `(() => {
 		 const r = document.querySelector("button").getBoundingClientRect();
@@ -1118,19 +1396,23 @@ func TestBrowserInteractions(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/denied" {
-				t.Error("The denied popup reached the server.")
+			if r.URL.Path == "/denied" || r.URL.Path == "/blocked" {
+				t.Error("The denied request reached the server.")
 			}
-			if _, err := io.WriteString(
-				w,
-				`<title>Checkout</title><a target="_blank" href="/denied">Pay</a>`,
-			); err != nil {
+			link := `<a target="_blank" href="/denied">Pay</a>`
+			if r.URL.Path == "/next" {
+				link = `<a id="same-tab" href="/blocked">Blocked link</a>`
+			}
+			if _, err := io.WriteString(w, "<title>Checkout</title>"+link); err != nil {
 				t.Error(err)
 			}
 		}))
 		defer site.Close()
 		guarded := make(chan struct{}, 1)
 		m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+			if req.URL == site.URL+"/blocked" {
+				return navigationBlocked()
+			}
 			if req.URL == site.URL+"/denied" {
 				select {
 				case guarded <- struct{}{}:
@@ -1157,6 +1439,22 @@ func TestBrowserInteractions(t *testing.T) {
 		if nav.URL != site.URL+"/next" || nav.LoadError != "" || len(guarded) != 0 {
 			t.Fatalf("opener navigation = %+v, extra guard calls = %d", nav, len(guarded))
 		}
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "#same-tab"})
+		requireOK(t, err)
+		requireOK(t, live.until(ctx, func() (bool, error) {
+			failure := live.snapshot().LoadError
+			return failure != nil && failure.Code == loadBlocked, nil
+		}))
+		back, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{Direction: "back"})
+		requireOK(t, err)
+		after := live.snapshot()
+		if back.URL != nav.URL || after.LoadError != nil || !after.CanGoBack {
+			t.Fatalf("Back skipped the source of the blocked link: %+v", after)
+		}
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "#same-tab"})
+		requireOK(t, err)
 	})
 	t.Run("Should click visible targets by ref after scrolling and reject a covering label", func(t *testing.T) {
 		t.Parallel()
@@ -1664,4 +1962,286 @@ func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
 	if len(unresolved) != 0 {
 		t.Fatal(unresolved)
 	}
+}
+
+func TestPagePositionChromium(t *testing.T) {
+	t.Parallel()
+	t.Run("Should restore scroll and navigate both saved ranges without a form submission", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		var posts atomic.Int32
+		var short atomic.Bool
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				posts.Add(1)
+			}
+			if !short.Load() {
+				fmt.Fprint(w, "<style>body{height:3000px}</style>")
+			}
+			fmt.Fprint(w, `<form method="post" action="/three"><button>Submit</button></form>`)
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/one"})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/two"})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(
+			t,
+			tab.until(
+				ctx,
+				func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil },
+			),
+		)
+		var y int
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, v.TabID))
+		requireSleepingPage(t, m, a, v.TabID)
+		_, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		if y < 795 || y > 805 || posts.Load() != 1 {
+			t.Fatalf("Scroll=%d, submissions=%d", y, posts.Load())
+		}
+		for i, path := range []string{"/two", "/one", "/two", "/three"} {
+			direction := "back"
+			if i >= 2 {
+				direction = directionForward
+			}
+			got, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: direction})
+			if err != nil {
+				t.Fatalf("History step %d (%s to %s): %v, position = %+v", i, direction, path, err, tab.savedPosition())
+			}
+			if got.LoadError != "" || got.URL != site.URL+path || posts.Load() != 1 {
+				t.Fatalf("History step %d = %+v", i, got)
+			}
+		}
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, v.TabID))
+		short.Store(true)
+		_, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		if y != 0 {
+			t.Fatalf("Short page scroll = %d", y)
+		}
+	})
+}
+
+func TestLocalServerNavigation(t *testing.T) {
+	t.Run("Should retry the refused port once and stop after the page loads", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		fixture := httptest.NewServer(http.NotFoundHandler())
+		fixture.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: fixture.URL + "/start"})
+		requireOK(t, err)
+		if tab.WaitingForServer == nil {
+			t.Fatalf("no wait: %+v", tab)
+		}
+		var loads atomic.Int32
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/start" {
+				loads.Add(1)
+			}
+			fmt.Fprint(w, "Server recovered")
+		}))
+		requireOK(t, server.Listener.Close())
+		server.Listener, err = net.Listen("tcp", tab.WaitingForServer.Address)
+		requireOK(t, err)
+		server.Start()
+		defer server.Close()
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		requireOK(
+			t,
+			live.until(
+				deadline,
+				func() (bool, error) { return live.snapshot().LoadError == nil && !live.snapshot().Loading, nil },
+			),
+		)
+		view, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if view.WaitingForServer != nil || view.LoadError != nil {
+			t.Fatalf("retry: %+v", view)
+		}
+		if view.Control.Owner != Unclaimed {
+			t.Fatalf("The server retry gave control to %s.", view.Control.Owner)
+		}
+		_, err = m.SetControl(ctx, a, tab.TabID, ControlTake)
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{Direction: "stop", NavigationID: view.NavigationID})
+		requireOK(t, err)
+		if loads.Load() != 1 {
+			t.Fatalf("loads=%d", loads.Load())
+		}
+	})
+	t.Run("Should read a fresh leaf before saving and using an Incognito exception", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		op := Actor{
+			ID:          "operator",
+			Kind:        ActorHuman,
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
+		sample := httptest.NewTLSServer(http.NotFoundHandler())
+		first := sample.TLS.Certificates[0]
+		leaf := *sample.Certificate()
+		sample.Close()
+		second := first
+		leaf.SerialNumber = big.NewInt(123456)
+		der, err := x509.CreateCertificate(rand.Reader, &leaf, &leaf, leaf.PublicKey, first.PrivateKey)
+		requireOK(t, err)
+		second.Certificate = [][]byte{der}
+		second.Leaf = nil
+		var active atomic.Pointer[tls.Certificate]
+		active.Store(&first)
+		site := httptest.NewUnstartedServer(
+			http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "Local certificate accepted") },
+			),
+		)
+		site.TLS = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+				return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*active.Load()}}, nil
+			},
+		}
+		site.StartTLS()
+		defer site.Close()
+		u, err := url.Parse(site.URL)
+		requireOK(t, err)
+		point, ok := loopbackEndpoint(u)
+		if !ok {
+			t.Fatal("missing endpoint")
+		}
+		original := point.readCertificate(ctx)
+		if !original.Trustable {
+			t.Fatal("missing leaf")
+		}
+		open := func() TabSnapshot {
+			t.Helper()
+			v, err := m.Open(ctx, agent, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless, URL: site.URL + "/"})
+			requireOK(t, err)
+			if v.LoadError == nil || v.LoadError.Certificate == nil || v.LoadError.Certificate.ChallengeID == "" ||
+				v.LoadError.Certificate.Fingerprint != original.Fingerprint {
+				t.Fatalf("challenge = %+v", v.LoadError)
+			}
+			return v
+		}
+		tab := open()
+		live, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, live.control.Take(ctx, agent))
+		requireOK(t, live.control.Release(ctx, agent))
+		body, err := json.Marshal(TrustCertificateRequest{ChallengeID: tab.LoadError.Certificate.ChallengeID})
+		requireOK(t, err)
+		if _, err = m.Execute(
+			ctx,
+			agent,
+			"certificate-trust",
+			tab.TabID,
+			body,
+		); !errors.Is(
+			err,
+			&Error{Code: ErrorCodeOperatorOnly},
+		) {
+			t.Fatal(err)
+		}
+		active.Store(&second)
+		if _, err = m.Execute(
+			ctx,
+			op,
+			"certificate-trust",
+			tab.TabID,
+			body,
+		); !errors.Is(
+			err,
+			&Error{Code: ErrorCodeControlLost},
+		) {
+			t.Fatalf("changed certificate = %v", err)
+		}
+		changed, err := m.Get(ctx, op, tab.TabID)
+		requireOK(t, err)
+		if changed.LoadError == nil || changed.LoadError.Certificate == nil ||
+			changed.LoadError.Certificate.ChallengeID == "" ||
+			changed.LoadError.Certificate.ChallengeID == tab.LoadError.Certificate.ChallengeID ||
+			changed.LoadError.Certificate.Fingerprint != point.readCertificate(ctx).Fingerprint {
+			t.Fatalf("The card did not show the replacement certificate: %+v", changed.LoadError)
+		}
+		active.Store(&first)
+		_, err = m.Execute(ctx, op, "certificate-trust", tab.TabID, body)
+		requireCode(t, err, ErrorCodeControlLost)
+		_, err = m.Navigate(ctx, op, tab.TabID, NavigateRequest{URL: site.URL + "/"})
+		requireOK(t, err)
+		restored, err := m.Get(ctx, op, tab.TabID)
+		requireOK(t, err)
+		if restored.LoadError == nil || restored.LoadError.Certificate == nil ||
+			restored.LoadError.Certificate.Fingerprint != original.Fingerprint ||
+			restored.LoadError.Certificate.ChallengeID == "" ||
+			restored.LoadError.Certificate.ChallengeID == tab.LoadError.Certificate.ChallengeID {
+			t.Fatalf("The original certificate did not get a fresh challenge: %+v", restored.LoadError)
+		}
+		body, err = json.Marshal(TrustCertificateRequest{ChallengeID: restored.LoadError.Certificate.ChallengeID})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, op, "certificate-trust", tab.TabID, body)
+		requireOK(t, err)
+		ready, err := m.Wait(ctx, op, tab.TabID, WaitRequest{Text: "Local certificate accepted", TimeoutMS: 5000})
+		requireOK(t, err)
+		if !ready.Matched {
+			t.Fatal(ready)
+		}
+		if owner := live.control.Observe().Owner; owner != Unclaimed {
+			t.Fatalf("The certificate retry gave control to %s.", owner)
+		}
+		active.Store(&second)
+		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code, "", 0, 0) {
+			t.Fatal("accepted a new leaf")
+		}
+		requireOK(t, m.Close(ctx, op, tab.TabID))
+		active.Store(&first)
+		next := open()
+		if next.LoadError.Certificate.ChallengeID == tab.LoadError.Certificate.ChallengeID {
+			t.Fatal("challenge survived close")
+		}
+		v6, err := net.Listen("tcp6", net.JoinHostPort("::1", u.Port()))
+		if err != nil {
+			t.Log("IPv6 listener unavailable", err)
+			return
+		}
+		other := httptest.NewUnstartedServer(http.NotFoundHandler())
+		requireOK(t, other.Listener.Close())
+		other.Listener = v6
+		other.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{second}}
+		other.StartTLS()
+		defer other.Close()
+		u.Host = net.JoinHostPort("localhost", u.Port())
+		pair, _ := loopbackEndpoint(u)
+		if pair.readCertificate(ctx).Trustable {
+			t.Fatal("accepted different certificates across address families")
+		}
+		other.Close()
+		if got := pair.readCertificate(ctx); got.Fingerprint != original.Fingerprint {
+			t.Fatal(got)
+		}
+	})
 }

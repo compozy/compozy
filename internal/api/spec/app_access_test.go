@@ -279,6 +279,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"browserDownloadDismiss",
 			"browserInstall",
 			"browserControl",
+			"browserTrustCertificate",
 			"browserEvaluate",
 			"browserRelayTicket",
 			"browserDesktopRelay",

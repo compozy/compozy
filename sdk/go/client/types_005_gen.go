@@ -284,6 +284,16 @@ type CatalogMeta struct {
 	Category string   `json:"category,omitempty"`
 }
 
+// CertificateDetails is a daemon API value.
+type CertificateDetails struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Fingerprint string    `json:"fingerprint"`
+	Trustable   bool      `json:"trustable"`
+	ChallengeID string    `json:"challenge_id,omitempty"`
+}
+
 // ChainLocation is a daemon API value.
 type ChainLocation struct {
 	Next *ComputerMoveParty `json:"next,omitempty"`
@@ -432,16 +442,3 @@ type CheckoutRewindRecoverRequest struct {
 	CheckoutRoot  string `json:"checkout_root"`
 	Acknowledge   bool   `json:"acknowledge"`
 }
-
-// CheckoutRewindRecoverResponse is a daemon API value.
-type CheckoutRewindRecoverResponse struct {
-	AcknowledgedRecoveryIDs []string `json:"acknowledged_recovery_ids,omitempty"`
-	AcknowledgedRecords     int      `json:"acknowledged_records"`
-	PendingCleanupRefs      int      `json:"pending_cleanup_refs"`
-	Recovered               bool     `json:"recovered"`
-	CheckoutRoot            string   `json:"checkout_root"`
-	UnpinnedRefs            int      `json:"unpinned_refs"`
-}
-
-// ChecksState is a daemon API value.
-type ChecksState string

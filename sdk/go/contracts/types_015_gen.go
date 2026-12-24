@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type LoopRunUsage struct {
+	RunID      string `json:"run_id"`
+	LoopName   string `json:"loop_name,omitempty"`
+	TokensUsed int64  `json:"tokens_used"`
+}
+
 type LoopStartedPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -306,9 +312,3 @@ const (
 	ModelSourceOptionKindSelect  ModelSourceOptionKind = "select"
 	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
 )
-
-type ModelSourceOptionSelection struct {
-	ID        string `json:"id"`
-	ValueID   string `json:"value_id,omitempty"`
-	BoolValue *bool  `json:"bool_value,omitempty"`
-}

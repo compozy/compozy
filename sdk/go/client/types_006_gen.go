@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// CheckoutRewindRecoverResponse is a daemon API value.
+type CheckoutRewindRecoverResponse struct {
+	AcknowledgedRecoveryIDs []string `json:"acknowledged_recovery_ids,omitempty"`
+	AcknowledgedRecords     int      `json:"acknowledged_records"`
+	PendingCleanupRefs      int      `json:"pending_cleanup_refs"`
+	Recovered               bool     `json:"recovered"`
+	CheckoutRoot            string   `json:"checkout_root"`
+	UnpinnedRefs            int      `json:"unpinned_refs"`
+}
+
+// ChecksState is a daemon API value.
+type ChecksState string
+
 // Chip is a daemon API value.
 type Chip struct {
 	ID       string            `json:"id"`
@@ -430,18 +443,4 @@ type ComputerMoveMonitor struct {
 	ID               string `json:"id"`
 	Kind             string `json:"kind"`
 	RecreateOnTarget bool   `json:"recreate_on_target"`
-}
-
-// ComputerMoveMonitorResult is a daemon API value.
-type ComputerMoveMonitorResult struct {
-	Recreated []string `json:"recreated"`
-	Canceled  []string `json:"cancelled"`
-}
-
-// ComputerMoveParty is a daemon API value.
-type ComputerMoveParty struct {
-	ComputerID   string `json:"computer_id"`
-	ComputerName string `json:"computer_name"`
-	SessionID    string `json:"session_id"`
-	Profile      string `json:"profile,omitempty"`
 }

@@ -866,6 +866,15 @@ type AutomationWatchEvent struct {
 	RetryJson   string         `json:"retry_json"`
 }
 
+type BrowserCertificateTrust struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Origin         string `json:"origin"`
+	Fingerprint    string `json:"fingerprint"`
+	ErrorCode      string `json:"error_code"`
+	CreatedAt      int64  `json:"created_at"`
+}
+
 type BrowserLoginImport struct {
 	ProfileID         string `json:"profile_id"`
 	Source            string `json:"source"`

@@ -8,6 +8,35 @@ import (
 	"strings"
 )
 
+// BrowserUploads Browser uploads
+func (c *Client) BrowserUploads(ctx context.Context, params BrowserUploadsParams, body *UploadFile) (*ActResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/uploads"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.DocumentGen != nil {
+		query.Set("document_gen", *params.DocumentGen)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ActResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "multipart/form-data", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserVaultDeleteParams carries the path, query, and header parameters.
+type BrowserVaultDeleteParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Ref         string  `url:"ref"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserVaultDelete Browser vault delete (deprecated, remove in v0.8.15)
 func (c *Client) BrowserVaultDelete(ctx context.Context, params BrowserVaultDeleteParams) (*BrowserVaultDeleted, error) {
 	path := "/api/workspaces/{workspace_id}/browser-vault-policies"
@@ -405,32 +434,4 @@ type CancelQueuedSessionPromptParams struct {
 	SessionID    string  `url:"session_id"`
 	QueueEntryID string  `url:"queue_entry_id"`
 	Profile      *string `url:"profile"`
-}
-
-// CancelQueuedSessionPrompt Cancel a queued session prompt entry
-func (c *Client) CancelQueuedSessionPrompt(ctx context.Context, params CancelQueuedSessionPromptParams) (*SendPromptResultResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue/{queue_entry_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{queue_entry_id}", url.PathEscape(params.QueueEntryID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SendPromptResultResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CancelSessionMonitorParams carries the path, query, and header parameters.
-type CancelSessionMonitorParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	MonitorID   string  `url:"monitor_id"`
-	Profile     *string `url:"profile"`
 }

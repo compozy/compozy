@@ -9,6 +9,7 @@ import { compactSessionSummary } from "../lib/session-summary";
 
 import { cn } from "@/lib/utils";
 import { MessageMarkdown } from "@/systems/session/components/message-markdown";
+import { SessionShimmerLabel } from "@/systems/session/components/session-shimmer-label";
 
 export interface ThinkingBlockProps {
   thinking: string;
@@ -101,9 +102,9 @@ export function ThinkingBlock({
               {preview}
             </span>
           ) : (
-            <span className="session-shimmer text-small-body">
+            <SessionShimmerLabel className="text-small-body">
               {m.transcript_cards_thinking({}, { locale })}
-            </span>
+            </SessionShimmerLabel>
           )}
         </button>
       ) : (

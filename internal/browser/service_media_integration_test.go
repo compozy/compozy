@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -16,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +37,194 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should deliver the last green picture with and without pointer traffic", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><body style="margin:0;background:red">`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 640, Height: 480}},
+		)
+		requireOK(t, err)
+		h := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(ctx, h, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
+		requireOK(t, err)
+		s, err := m.Attach(ctx, h, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		reportStreamPhase(t, ctx, s, "first", time.Second)
+		for _, moves := range []int{0, 500} {
+			const script = `{const start=performance.now(); function step(t){const f=Math.min(1,Math.max(0,(t-start)/1000));document.body.style.background='rgb('+255*(1-f)+','+255*f+',0)';if(f<1)requestAnimationFrame(step)}requestAnimationFrame(step)}`
+			requireOK(t, s.tab.driver.Call(ctx, "", 0, "Runtime.evaluate", map[string]any{"expression": script}, nil))
+			before := s.stats(time.Now()).FramesSent
+			done := make(chan error, 1)
+			go func() {
+				start := time.Now()
+				for i := range moves {
+					select {
+					case <-ctx.Done():
+						done <- ctx.Err()
+						return
+					case <-time.After(time.Until(start.Add(time.Duration(i) * 4 * time.Millisecond))):
+					}
+					if err := s.HandleOrdered(
+						ctx,
+						fmt.Appendf(nil, `{"type":"mouse","action":"mouseMoved","x":%d,"y":30}`, i),
+						time.Now(),
+					); err != nil {
+						done <- err
+						return
+					}
+				}
+				done <- nil
+			}()
+			last := reportStreamPhase(t, ctx, s, "animation", 2*time.Second)
+			requireOK(t, <-done)
+			t.Logf("moves=%d pictures=%d", moves, s.stats(time.Now()).FramesSent-before)
+			img, err := jpeg.Decode(bytes.NewReader(last))
+			requireOK(t, err)
+			r, g, b, _ := img.At(20, 20).RGBA()
+			if g < 60000 || r > 5000 || b > 5000 {
+				t.Fatalf("Final color = %d %d %d", r, g, b)
+			}
+		}
+	})
+	t.Run("Should preserve sharp lines in motion and take one still after zoom", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(
+				w,
+				`<!doctype html><style>body{margin:0;height:5000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`,
+			)
+		}))
+		defer site.Close()
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}},
+		)
+		requireOK(t, err)
+		h := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(ctx, h, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
+		requireOK(t, err)
+		s, err := m.Attach(ctx, h, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		for _, dpr := range []int{1, 2} {
+			requireOK(
+				t,
+				s.Handle(ctx, fmt.Appendf(nil, `{"type":"display","css_width":1440,"css_height":860,"dpr":%d}`, dpr)),
+			)
+			data := reportStreamPhase(t, ctx, s, "lines", time.Second)
+			img, err := jpeg.Decode(bytes.NewReader(data))
+			requireOK(t, err)
+			dark, _, _, _ := img.At(12, 0).RGBA()
+			light, _, _, _ := img.At(12, 2*dpr).RGBA()
+			if img.Bounds().Dx() != 1440*dpr || light < dark+25000 {
+				t.Fatalf("Unclear lines at %dx: %v %d %d", dpr, img.Bounds(), light, dark)
+			}
+		}
+		start := s.metrics.stills.Load()
+		if scrollStream(t, ctx, s, "retina scroll") == nil || s.metrics.stills.Load() != start {
+			t.Fatal("The scroll did not use direct pictures.")
+		}
+		if reportStreamPhase(t, ctx, s, "idle", 5*time.Second) != nil || s.metrics.stills.Load() > start+1 {
+			t.Fatal("The static picture changed.")
+		}
+		zoom := 1.5
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		start = s.metrics.stills.Load()
+		last := scrollStream(t, ctx, s, "zoom")
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(last))
+		requireOK(t, err)
+		if cfg.Width != 2880 || s.metrics.stills.Load() != start+1 {
+			t.Fatalf("Zoom width %d, stills %d", cfg.Width, s.metrics.stills.Load()-start)
+		}
+	})
+	t.Run("Should accept a click and show the committed page before a slow image loads", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		release := make(chan struct{})
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/slow" {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
+				return
+			}
+			fmt.Fprint(
+				w,
+				`<style>body{background:lime}</style><button onclick="window.clicked=true">Press</button><img src="/slow">`,
+			)
+		}))
+		defer site.Close()
+		defer close(release)
+		v, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachRead},
+		)
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		done := make(chan error, 1)
+		go func() { _, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL}); done <- err }()
+		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+			if stream.tab.snapshot().URL != site.URL+"/" {
+				return false, nil
+			}
+			_, _, err := stream.CaptureDelay(ctx)
+			if err != nil {
+				return false, err
+			}
+			msgs, err := stream.Next(ctx, time.Now())
+			for _, msg := range msgs {
+				if !msg.Binary {
+					continue
+				}
+				stream.window.Ack(time.Now())
+				if len(msg.Data) == 0 {
+					continue
+				}
+				img, err := jpeg.Decode(bytes.NewReader(msg.Data))
+				if err != nil {
+					return false, err
+				}
+				_, green, blue, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+				if green > 50000 && blue < 10000 {
+					return true, nil
+				}
+			}
+			return false, err
+		}))
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		var clicked bool
+		requireOK(t, stream.tab.read(ctx, "window.clicked", &clicked))
+		if !clicked || !stream.tab.snapshot().Loading {
+			t.Fatal("No click during the image request.")
+		}
+		requireOK(t, <-done)
+	})
+
 	t.Run("Should report a shortcut only after the focused frame handles its trusted key", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -451,17 +641,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 				requireOK(t, stream.Handle(ctx, []byte(`{"type":"frame_cap","max_width":2758}`)))
 				requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":1379,"css_height":728,"dpr":2}`)))
 				requireOK(t, stream.Handle(ctx, []byte(`{"type":"resume"}`)))
-				_, active, err = stream.CaptureDelay(ctx)
-				requireOK(t, err)
-				if !active {
-					t.Fatal("The stream did not schedule the first frame.")
-				}
-				messages, err := stream.Next(ctx, time.Now())
-				requireOK(t, err)
-				if len(messages) == 0 || !messages[len(messages)-1].Binary {
-					t.Fatal("The stream did not send a frame.")
-				}
-				cfg, err := jpeg.DecodeConfig(bytes.NewReader(messages[len(messages)-1].Data))
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(firstStreamPicture(t, ctx, stream)))
 				requireOK(t, err)
 				if cfg.Width != 2758 || cfg.Height != 1456 {
 					t.Fatalf("First frame on %s = %d × %d", path, cfg.Width, cfg.Height)
@@ -519,10 +699,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 				)
 			}
 		}
-		check(agent.OwnerKey(), 1, 1280, 800)
+		check(agent.OwnerKey(), 2, 1280, 800)
 		reader := attach(AttachRead)
 		requireOK(t, reader.Handle(ctx, []byte(`{"type":"display","css_width":900,"css_height":600,"dpr":2}`)))
-		check(agent.OwnerKey(), 1, 1280, 800)
+		check(agent.OwnerKey(), 2, 1280, 800)
 		requireOK(t, reader.Close(ctx))
 		stream := attach(AttachOperate)
 		defer func() { requireOK(t, stream.Close(ctx)) }()
@@ -710,7 +890,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		live := stream.tab
 		info := live.snapshot()
 		page, revision := live.media.viewport.Current()
-		if page.Width != 770 || page.Height != 480 || info.Scale != zoom {
+		if page.Width != 770 || page.Height != 480 || info.Scale != 2*zoom {
 			t.Fatalf("Unexpected page size or scale: %v at %v", page, info.Scale)
 		}
 		messages, err := stream.Next(ctx, time.Now())
@@ -800,29 +980,27 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 		}
 		standard := attach("standard", 1)
-		check("1")
+		check("2")
 		retina := attach("retina", 2)
 		check("2")
 		for stream, width := range map[*Stream]int{standard: 640, retina: 1280} {
-			_, active, err := stream.CaptureDelay(ctx)
-			requireOK(t, err)
-			if !active {
-				t.Fatal("first frame was not scheduled")
-			}
-			messages, err := stream.Next(ctx, time.Now())
-			requireOK(t, err)
-			if len(messages) == 0 {
-				t.Fatal("no first frame")
-			}
-			cfg, err := jpeg.DecodeConfig(bytes.NewReader(messages[len(messages)-1].Data))
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(firstStreamPicture(t, ctx, stream)))
 			requireOK(t, err)
 			if cfg.Width != width {
 				t.Fatalf("frame width %d, want %d", cfg.Width, width)
 			}
-			_, active, err = stream.CaptureDelay(ctx)
+			if !stream.window.CanCapture(time.Now()) {
+				t.Fatal("One picture exhausted the viewer window.")
+			}
+			for range 6 {
+				requireOK(t, stream.window.Probe())
+				_, err = stream.window.Flush(time.Now())
+				requireOK(t, err)
+			}
+			_, active, err := stream.CaptureDelay(ctx)
 			requireOK(t, err)
 			if active {
-				t.Fatal("a capture was scheduled without viewer credit")
+				t.Fatal("A capture was scheduled without viewer credit.")
 			}
 		}
 		snap, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{IncludeImage: true})
@@ -843,7 +1021,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("saved screenshot width = %d", cfg.Width)
 		}
 		requireOK(t, retina.Close(ctx))
-		check("1")
+		check("2")
 		// The driver releases held inputs and advertises the new owner to peers.
 		peer := attach("peer", 1)
 		defer func() { requireOK(t, peer.Close(ctx)) }()
@@ -1039,10 +1217,17 @@ func TestBrowserMediaChromium(t *testing.T) {
 		if string(data) != pdf {
 			t.Fatalf("unexpected PDF: %q", data)
 		}
+		before := live.snapshot()
 		unrelated, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/no-content", TimeoutMS: 3000})
 		requireOK(t, err)
-		if unrelated.LoadError == "" {
-			t.Fatal("The captured PDF hid an unrelated navigation abort.")
+		after := live.snapshot()
+		live.mu.Lock()
+		sameDocument := live.media.document == gen
+		live.mu.Unlock()
+		if !sameDocument || unrelated.LoadError != "" || unrelated.URL != before.URL ||
+			after.URL != before.URL || after.Title != before.Title || after.LoadError != nil || after.Loading ||
+			after.CanGoBack != before.CanGoBack || after.CanGoForward != before.CanGoForward {
+			t.Fatalf("A 204 after the PDF changed the page: %+v, result = %+v", after, unrelated)
 		}
 		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/next", TimeoutMS: 3000})
 		requireOK(t, err)
@@ -1508,5 +1693,535 @@ func expectMenuDownload(t *testing.T, s *Stream, human Actor, before ControlStat
 	requireOK(t, err)
 	if !bytes.Equal(got, want) {
 		t.Fatal("The download did not contain the menu image.")
+	}
+}
+
+// The report job compares launch density with the production capture policy.
+func TestBrowserStreamReport(t *testing.T) {
+	if os.Getenv("COMPOZY_STREAM_REPORT") == "" {
+		t.Skip("The stream report runs in its own CI job.")
+	}
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 70*time.Second)
+	defer cancel()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(
+			w,
+			`<!doctype html><style>body{margin:0;height:6000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`,
+		)
+	}))
+	defer site.Close()
+	for _, density := range []int{2, 0} {
+		m, a, _ := chromiumServiceAtDensity(t, false, density)
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}},
+		)
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if density == 2 {
+			for _, quality := range []int{80, 85, 92} {
+				work, stop := context.WithTimeout(ctx, 5*time.Second)
+				events, err := subscribeCast(work, live.driver)
+				requireOK(t, err)
+				start := time.Now()
+				requireOK(
+					t,
+					live.driver.Call(
+						work,
+						"",
+						0,
+						"Page.startScreencast",
+						map[string]any{"format": "jpeg", "quality": quality, "sendLastFrame": true},
+						nil,
+					),
+				)
+				select {
+				case event := <-events:
+					var frame struct{ Data string }
+					requireOK(t, json.Unmarshal(event.Params, &frame))
+					raw, err := base64.StdEncoding.DecodeString(frame.Data)
+					requireOK(t, err)
+					cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+					requireOK(t, err)
+					t.Logf(
+						"density_probe platform=%s quality=%d width=%d height=%d density=%.3f supported=%t bytes=%d duration=%s",
+						runtime.GOOS,
+						quality,
+						cfg.Width,
+						cfg.Height,
+						float64(cfg.Width)/1440,
+						cfg.Width == 2880,
+						len(raw),
+						time.Since(start),
+					)
+					requireOK(t, live.driver.Call(work, "", 0, "Page.stopScreencast", nil, nil))
+					if quality == DefaultStreamQuality {
+						reportMotionJPEG(t, raw, cfg.Width)
+					}
+				case <-work.Done():
+					stop()
+					t.Fatal(work.Err())
+				}
+				stop()
+			}
+			continue
+		}
+		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":1440,"css_height":860,"dpr":2}`)))
+		reportStreamPhase(t, ctx, s, "first", time.Second)
+		requireOK(
+			t,
+			live.driver.Call(
+				ctx,
+				"",
+				0,
+				"Runtime.evaluate",
+				map[string]any{
+					"expression": `{let end=performance.now()+10000;function step(){scrollBy(0,3);if(performance.now()<end)requestAnimationFrame(step)}step()}`,
+				},
+				nil,
+			),
+		)
+		reportStreamPhase(t, ctx, s, "scroll", 10*time.Second)
+		reportStreamPhase(t, ctx, s, "static", 30*time.Second)
+	}
+}
+
+// Exercise the same writer as a late viewer. Only the call that reduces the image is timed.
+func reportMotionJPEG(t *testing.T, raw []byte, width int) {
+	t.Helper()
+	w := wire.NewFrameWindow(nil)
+	before := time.Now().Add(-time.Second)
+	for range 6 {
+		requireOK(t, w.Probe())
+	}
+	probes, err := w.Flush(before)
+	requireOK(t, err)
+	w.Picture(before)
+	for range probes {
+		w.Ack(time.Now())
+	}
+	w.TakePicture(time.Now())
+	meta := wire.FrameMeta{MotionWidth: width / 2}
+	requireOK(t, w.OfferFrame(raw, true, time.Now(), meta, w.CaptureVersion()))
+	start := time.Now()
+	messages, err := w.Next(start)
+	elapsed := time.Since(start)
+	requireOK(t, err)
+	for _, msg := range messages {
+		if msg.Binary && len(msg.Data) != 0 {
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(msg.Data))
+			requireOK(t, err)
+			t.Logf("motionJPEG source_width=%d width=%d bytes=%d duration=%s", width, cfg.Width, len(msg.Data), elapsed)
+		}
+	}
+}
+
+func scrollStream(t *testing.T, ctx context.Context, s *Stream, phase string) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	const script = `(() => {
+        window.scrollSteps = 0;
+        function step() {
+            scrollBy(0, 3);
+            if (++window.scrollSteps < 120) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+    })()`
+	requireOK(t, s.tab.driver.Call(ctx, "", 0, cdpEvaluate, map[string]any{fieldExpression: script}, nil))
+	return readStreamPhase(t, ctx, s, phase, 250*time.Millisecond, func() bool {
+		var steps int
+		requireOK(t, s.tab.read(ctx, "window.scrollSteps", &steps))
+		at, idle := s.window.IdleDeadline()
+		return steps == 120 && idle && !time.Now().Before(at) && !s.needsStill
+	})
+}
+
+func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase string, duration time.Duration) []byte {
+	t.Helper()
+	return readStreamPhase(t, ctx, s, phase, duration, nil)
+}
+
+func readStreamPhase(
+	t *testing.T,
+	ctx context.Context,
+	s *Stream,
+	phase string,
+	duration time.Duration,
+	complete func() bool,
+) []byte {
+	var last []byte
+	t.Helper()
+	stop := time.NewTimer(duration)
+	defer stop.Stop()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	var bytesSent int
+	for {
+		delay, active, err := s.CaptureDelay(ctx)
+		requireOK(t, err)
+		still := false
+		if at, ok := s.window.StillAt(); ok && (!active || time.Until(at) < delay) {
+			still = true
+			delay = time.Until(at)
+			active = true
+		}
+		if active {
+			timer.Reset(delay)
+		} else {
+			timer.Stop()
+		}
+		var messages []wire.Message
+		select {
+		case <-stop.C:
+			if complete != nil && !complete() {
+				stop.Reset(duration)
+				continue
+			}
+			stats, err := json.Marshal(s.stats(time.Now()))
+			requireOK(t, err)
+			var mem runtime.MemStats
+			runtime.ReadMemStats(&mem)
+			t.Logf("phase=%s bytes=%d heap_bytes=%d stream=%s", phase, bytesSent, mem.HeapAlloc, stats)
+			if s.stats(time.Now()).FramesSent == 0 {
+				t.Fatal("No picture arrived.")
+			}
+			return last
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-s.window.WriterReady():
+			messages, err = s.window.Next(time.Now())
+		case <-timer.C:
+			if still {
+				messages, err = s.window.Next(time.Now())
+			} else {
+				messages, err = s.Next(ctx, time.Now())
+			}
+		}
+		requireOK(t, err)
+		for _, msg := range messages {
+			if msg.Binary {
+				if len(msg.Data) > 0 {
+					last = msg.Data
+					if phase == "retina scroll" {
+						cfg, err := jpeg.DecodeConfig(bytes.NewReader(last))
+						requireOK(t, err)
+						if cfg.Width != 2880 {
+							t.Fatalf("Scroll width = %d", cfg.Width)
+						}
+					}
+					bytesSent += len(msg.Data)
+					s.RecordSent(msg.Data, time.Now())
+				}
+				s.window.Ack(time.Now())
+			}
+		}
+	}
+}
+
+// Resume can precede first paint. Wait for the writer schedule and leave the picture unacknowledged.
+func firstStreamPicture(t *testing.T, ctx context.Context, s *Stream) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		delay, active, err := s.CaptureDelay(ctx)
+		requireOK(t, err)
+		if active {
+			timer.Reset(delay)
+		} else {
+			timer.Stop()
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("The stream did not schedule the first frame.", ctx.Err())
+		case <-s.window.WriterReady():
+			continue
+		case <-timer.C:
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if len(messages) == 0 || !messages[len(messages)-1].Binary {
+				t.Fatal("The stream did not send a frame.")
+			}
+			return messages[len(messages)-1].Data
+		}
+	}
+}
+
+func nextStreamPicture(t *testing.T, ctx context.Context, s *Stream, wantNavigation bool) []byte {
+	t.Helper()
+	var data []byte
+	navigation := false
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		_, _, err := s.CaptureDelay(ctx)
+		if err != nil {
+			return false, err
+		}
+		messages, err := s.Next(ctx, time.Now())
+		for _, message := range messages {
+			if !message.Binary {
+				if string(message.Data) == `{"type":"navigation"}` {
+					navigation = true
+				}
+				continue
+			}
+			s.window.Ack(time.Now())
+			if len(message.Data) == 0 {
+				continue
+			}
+			if wantNavigation && !navigation {
+				t.Fatal("picture preceded navigation")
+			}
+			data = message.Data
+		}
+		return data != nil, err
+	}))
+	return data
+}
+
+func TestStreamFirstPaint(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	m, scope, _ := chromiumService(t)
+	human := Actor{
+		Kind:        ActorHuman,
+		ID:          "operator",
+		IsOperator:  true,
+		ProfileID:   scope.ProfileID,
+		WorkspaceID: scope.WorkspaceID,
+	}
+	blocked := make(chan struct{}, 2)
+	pending := make(chan struct{}, 1)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/initial":
+			fmt.Fprint(w, `<!doctype html><style>body{background:red}</style>Old
+				<script>onwheel=()=>document.body.style.background="blue"</script>`)
+		case "/pending":
+			select {
+			case pending <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-r.Context().Done():
+			case <-ctx.Done():
+			}
+		case "/a":
+			w.Header().Set("Cache-Control", "public, max-age=600")
+			fmt.Fprint(w, `<!doctype html><body style="background:red" onclick="document.title='clicked'">A`)
+		case "/b":
+			fmt.Fprint(w, `<!doctype html><body style="background:blue">B`)
+		case "/green", "/stop":
+			fmt.Fprintf(w, `<!doctype html><link rel="stylesheet" href="/slow.css?from=%s"><body>New`, r.URL.Path)
+		case "/slow.css":
+			w.Header().Set("Content-Type", "text/css")
+			w.Header().Set("Cache-Control", "no-store")
+			blocked <- struct{}{}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			fmt.Fprint(w, "body{background:lime}")
+		default:
+			fmt.Fprint(w, "<!doctype html><body></body>")
+		}
+	}))
+	defer site.Close()
+	defer cancel()
+	v, err := m.Open(ctx, human, OpenRequest{URL: site.URL + "/initial", Runtime: RuntimeHeadless})
+	requireOK(t, err)
+	ticket, err := m.MintAttachTicket(
+		ctx,
+		human,
+		AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachOperate},
+	)
+	requireOK(t, err)
+	s, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
+	requireOK(t, err)
+	defer func() { requireOK(t, s.Close(ctx)) }()
+	s.window.SetPageInfo(true)
+	requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+	stopTrace := traceHistoryEvents(t, ctx, s.tab)
+	defer stopTrace()
+	nextPicture := func(wantNavigation bool) []byte {
+		t.Helper()
+		return nextStreamPicture(t, ctx, s, wantNavigation)
+	}
+	nextPicture(false)
+	exercisePendingDocument(t, ctx, m, s, human, pending, nextPicture)
+	exercisePaintHistory(t, ctx, m, s, human, site.URL, nextPicture)
+	old, _ := s.tab.streamStamp()
+	revision := func() uint64 { _, r := s.tab.media.viewport.Current(); return r }()
+	for _, path := range []string{"/green", "/blank", "/stop"} {
+		_, err = m.Navigate(ctx, human, v.TabID, NavigateRequest{URL: site.URL + path, Readiness: readinessNone})
+		requireOK(t, err)
+		if path != "/blank" {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-blocked:
+			}
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("capture before paint = %v, %v", active, err)
+			}
+			requireCode(
+				t,
+				s.validateFrame(inputMouse, &streamInput{Revision: &revision, Generation: old}),
+				ErrorCodePermissionDenied,
+			)
+			if path == "/stop" {
+				state := s.tab.snapshot()
+				_, err = m.Navigate(
+					ctx,
+					human,
+					v.TabID,
+					NavigateRequest{Direction: "stop", NavigationID: state.NavigationID},
+				)
+				requireOK(t, err)
+			}
+		}
+		data := nextPicture(true)
+		img, err := jpeg.Decode(bytes.NewReader(data))
+		requireOK(t, err)
+		red, green, blue, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+		if path == "/green" && (green < 50000 || red > 10000 || blue > 10000) {
+			t.Fatalf("first picture = %d %d %d", red, green, blue)
+		}
+		if gen, ready := s.tab.streamStamp(); !ready || gen <= old {
+			t.Fatalf("generation=%d ready=%t", gen, ready)
+		} else {
+			old = gen
+		}
+	}
+}
+
+// Record the navigation events because cache eligibility depends on the Chromium build.
+func traceHistoryEvents(t *testing.T, ctx context.Context, tab *liveTab) func() {
+	t.Helper()
+	trace, cancel := context.WithCancel(ctx)
+	events, err := tab.driver.SubscribeEvents(trace)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for e := range events {
+			if e.SessionID != "" {
+				continue
+			}
+			switch e.Method {
+			case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument, frameLoading, frameStopped,
+				"Page.lifecycleEvent", "Page.backForwardCacheNotUsed":
+				var p struct {
+					Type, Name, NavigationType, LoaderID, URL string
+					Frame                                     struct{ URL, LoaderID string }
+				}
+				if json.Unmarshal(e.Params, &p) == nil {
+					t.Logf("IT-023 %s %s %s %s %s %s", e.Method, p.Type+p.NavigationType, p.Name,
+						p.LoaderID+p.Frame.LoaderID, p.URL, p.Frame.URL)
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func exercisePendingDocument(
+	t *testing.T, ctx context.Context, m *Manager, s *Stream, human Actor,
+	pending <-chan struct{}, picture func(bool) []byte,
+) {
+	t.Helper()
+	old, _ := s.tab.streamStamp()
+	var started bool
+	requireOK(t, s.tab.read(ctx, `(setTimeout(()=>location.assign('/pending'),0),true)`, &started))
+	select {
+	case <-pending:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) { return s.tab.snapshot().Loading, nil }))
+	_, rev := s.tab.media.viewport.Current()
+	wheel := fmt.Appendf(nil, `{"type":"wheel","x":5,"y":10,"deltaY":12,"revision":%d,"generation":%d}`, rev, old)
+	requireOK(t, s.Handle(ctx, wheel))
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		img, err := jpeg.Decode(bytes.NewReader(picture(false)))
+		if err != nil {
+			return false, err
+		}
+		r, g, b, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+		return b > 50000 && r < 10000 && g < 10000, nil
+	}))
+	state := s.tab.snapshot()
+	if gen, ready := s.tab.streamStamp(); gen != old || !ready || !state.Loading {
+		t.Fatalf("The source document changed before the response: %+v", state)
+	}
+	_, err := m.Navigate(ctx, human, s.tab.id, NavigateRequest{Direction: "stop", NavigationID: state.NavigationID})
+	requireOK(t, err)
+}
+
+func exercisePaintHistory(
+	t *testing.T, ctx context.Context, m *Manager, s *Stream, human Actor, base string, picture func(bool) []byte,
+) {
+	t.Helper()
+	for _, path := range []string{"/a", "/b"} {
+		_, err := m.Navigate(ctx, human, s.tab.id, NavigateRequest{URL: base + path})
+		requireOK(t, err)
+		picture(true)
+	}
+	back := NavigateRequest{Direction: "back", Readiness: readinessNone}
+	_, err := m.Navigate(ctx, human, s.tab.id, back)
+	requireOK(t, err)
+	img, err := jpeg.Decode(bytes.NewReader(picture(true)))
+	requireOK(t, err)
+	r, g, b, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+	if r < 50000 || g > 10000 || b > 10000 || s.tab.snapshot().URL != base+"/a" {
+		t.Fatalf("Back did not show A: %d %d %d", r, g, b)
+	}
+	gen, _ := s.tab.streamStamp()
+	_, rev := s.tab.media.viewport.Current()
+	for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+		buttons := 0
+		if action == cdpMousePressed {
+			buttons = 1
+		}
+		click := fmt.Appendf(nil, `{"type":"mouse","action":"%s","x":10,"y":10,"button":"left",
+			"buttons":%d,"clickCount":1,"revision":%d,"generation":%d}`, action, buttons, rev, gen)
+		requireOK(t, s.Handle(ctx, click))
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		var clicked bool
+		err := s.tab.read(ctx, `document.title === "clicked"`, &clicked)
+		return clicked, err
+	}))
+	var pushed bool
+	requireOK(t, s.tab.read(ctx, `(history.pushState({}, "", "#entry"),true)`, &pushed))
+	requireOK(t, s.tab.until(ctx, func() (bool, error) { return s.tab.snapshot().URL == base+"/a#entry", nil }))
+	_, err = m.Navigate(ctx, human, s.tab.id, back)
+	requireOK(t, err)
+	state := s.tab.snapshot()
+	if current, ready := s.tab.streamStamp(); current != gen || !ready || state.Loading || state.URL != base+"/a" {
+		t.Fatalf("Back within A changed the document or kept the loading state: %+v", state)
 	}
 }

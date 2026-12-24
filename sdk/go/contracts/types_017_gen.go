@@ -4,6 +4,15 @@ package contracts
 
 import "encoding/json"
 
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
 type PanelFileEdit struct {
 	ColumnID string     `json:"column_id"`
 	Lines    PanelRange `json:"lines"`
@@ -213,8 +222,4 @@ type PanelSessionContext struct {
 	Workspace  string          `json:"workspace"`
 	ProfileID  string          `json:"profile_id"`
 	Annotation PanelAnnotation `json:"annotation"`
-}
-
-type PanelSource struct {
-	Tool string `json:"tool"`
 }

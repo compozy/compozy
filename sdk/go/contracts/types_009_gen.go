@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type ErrorCode string
+
 type EventPostRecordPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
@@ -216,8 +218,4 @@ type FileChooser struct {
 type FireLimitConfig struct {
 	Max    int    `json:"max"`
 	Window string `json:"window"`
-}
-
-type ForgeCapabilitiesRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
 }

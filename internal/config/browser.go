@@ -24,6 +24,8 @@ type browserRemoteOverlay struct {
 }
 
 type BrowserConfig struct {
+	StreamMaxFPS         int                 `toml:"stream_max_fps"`
+	RenderDensity        int                 `toml:"render_density"`
 	Enabled              bool                `toml:"enabled"`
 	ExecutablePath       string              `toml:"executable_path"`
 	Sandbox              bool                `toml:"sandbox"`
@@ -50,6 +52,8 @@ type BrowserConfig struct {
 
 func DefaultBrowserConfig() BrowserConfig {
 	return BrowserConfig{
+		StreamMaxFPS:         30,
+		RenderDensity:        2,
 		DefaultViewport:      "fill",
 		DefaultZoom:          1,
 		DefaultAppearance:    browserSystem,
@@ -58,7 +62,7 @@ func DefaultBrowserConfig() BrowserConfig {
 		JournalRetentionDays: 30,
 		CookieImportEnabled:  true,
 		VaultAllowedOrigins:  []string{},
-		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 		Enabled:              true,
 		Sandbox:              true,
 		DefaultRuntime:       "auto",
@@ -100,7 +104,20 @@ func (c *BrowserConfig) Validate() error {
 	return nil
 }
 
+func (c *BrowserConfig) validateStreamSettings() error {
+	switch {
+	case c.StreamMaxFPS < 1 || c.StreamMaxFPS > 60:
+		return ValidationError{Path: "browser.stream_max_fps", Message: "must be between 1 and 60"}
+	case c.RenderDensity != 1 && c.RenderDensity != 2:
+		return ValidationError{Path: "browser.render_density", Message: "must be 1 or 2"}
+	}
+	return nil
+}
+
 func (c *BrowserConfig) validateDisplay() error {
+	if err := c.validateStreamSettings(); err != nil {
+		return err
+	}
 	switch {
 	case !validBrowserViewport(c.DefaultViewport):
 		return ValidationError{
@@ -157,6 +174,8 @@ func isBrowserScheme(scheme string) bool {
 }
 
 type browserOverlay struct {
+	StreamMaxFPS         *int                  `toml:"stream_max_fps"`
+	RenderDensity        *int                  `toml:"render_density"`
 	Enabled              *bool                 `toml:"enabled"`
 	ExecutablePath       *string               `toml:"executable_path"`
 	Sandbox              *bool                 `toml:"sandbox"`
@@ -188,6 +207,8 @@ func (o browserOverlay) Apply(dst *BrowserConfig) {
 	applyOptional(o.DefaultRuntime, &dst.DefaultRuntime)
 	applyOptional(o.MaxTabsPerWorkspace, &dst.MaxTabsPerWorkspace)
 	applyOptional(o.MaxTabsDaemon, &dst.MaxTabsDaemon)
+	applyOptional(o.StreamMaxFPS, &dst.StreamMaxFPS)
+	applyOptional(o.RenderDensity, &dst.RenderDensity)
 	applyOptional(o.MaxBrowserProcesses, &dst.MaxBrowserProcesses)
 	applyOptional(o.FinishedTabTimeout, &dst.FinishedTabTimeout)
 	applyOptional(o.IdleTabTimeout, &dst.IdleTabTimeout)
@@ -212,8 +233,10 @@ func (o browserOverlay) Apply(dst *BrowserConfig) {
 }
 
 const (
-	browserConfigKey = "browser"
-	browserSystem    = "system"
+	browserConfigKey        = "browser"
+	browserStreamMaxFPSKey  = "stream_max_fps"
+	browserRenderDensityKey = "render_density"
+	browserSystem           = "system"
 )
 
 func browserGlobalPath(path []string) bool {
@@ -223,6 +246,10 @@ func browserGlobalPath(path []string) bool {
 // Inline TOML tables can hide nested keys from the document path check.
 func (o browserOverlay) globalKey() string {
 	switch {
+	case o.StreamMaxFPS != nil:
+		return browserStreamMaxFPSKey
+	case o.RenderDensity != nil:
+		return browserRenderDensityKey
 	case o.VaultAllowedOrigins != nil:
 		return "vault_allowed_origins"
 	case o.CookieImportEnabled != nil:

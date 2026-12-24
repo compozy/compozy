@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+type InputPreSubmitPatch struct {
+	Deny          bool           `json:"deny,omitempty"`
+	DenyReason    string         `json:"deny_reason,omitempty"`
+	Message       *string        `json:"message,omitempty"`
+	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+}
+
 type InputPreSubmitPayload struct {
 	Event           HookEvent                 `json:"event"`
 	Timestamp       time.Time                 `json:"timestamp"`
@@ -125,6 +132,10 @@ type ListLogsParams struct {
 }
 
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`
@@ -287,31 +298,4 @@ type LoopExecutionLeaseExtendedPayload struct {
 	Status      string    `json:"status"`
 	LeaseUntil  time.Time `json:"lease_until"`
 	TokensUsed  int64     `json:"tokens_used"`
-}
-
-type LoopExecutionLeaseRecoveredPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	RecoveredAt        time.Time `json:"recovered_at"`
-	RecoveryAction     string    `json:"recovery_action,omitempty"`
-	RecoveryReason     string    `json:"recovery_reason,omitempty"`
-	RecoveryCount      int64     `json:"recovery_count"`
 }
