@@ -155,7 +155,7 @@ Todas as configurações de `[browser.remote]` exigem o escopo do daemon. O Nave
 | Chave         | Padrão | Comportamento                                                     |
 | ------------- | ------ | ----------------------------------------------------------------- |
 | `enabled`     | `true` | Permite transmitir o navegador remotamente.                       |
-| `max_fps`     | `15`   | Limita a transmissão a um valor entre 1 e 30 quadros por segundo. |
+| `max_fps`     | `30`   | Limita a transmissão a um valor entre 1 e 30 quadros por segundo. |
 | `max_quality` | `60`   | Limita a qualidade JPEG a um valor entre 10 e 90.                 |
 | `max_width`   | `1440` | Limita a largura do quadro a um valor entre 320 e 2.560 pixels.   |
 
@@ -173,6 +173,11 @@ Abas nativas, abas sem espectadores e listas omitem esse campo.
 - `capture_p95_ms`, `send_p95_ms` e `input_p95_ms` indicam o percentil 95 das últimas 200 amostras.
   A captura termina na fila. O envio termina na escrita no socket. A entrada termina na resposta do Chromium.
 - `backlogged` indica qualidade reduzida. As métricas excluem o tempo de exibição no cliente.
+
+Defina `browser.stream_max_fps` como um inteiro de 1 a 60. O padrão é 30.
+Os visualizadores locais usam o novo limite imediatamente. Os remotos usam `browser.remote.max_fps`.
+Um limite remoto explícito de 15 permanece em 15. O padrão efetivo anterior era 12.
+Somente a configuração do usuário aceita essas opções de transmissão.
 
 Defina `browser.render_density` como `1` ou `2` (padrão) na configuração do usuário.
 O próximo processo do Chromium de cada perfil usa esse valor. A densidade 1 consome menos memória e CPU.

@@ -1053,6 +1053,7 @@ func TestStreamInput(t *testing.T) {
 			}
 			popup.send(frame)
 			close(frameACK)
+			time.Sleep(time.Second / 8)
 			synctest.Wait()
 			if frames != 2 || s.latest.Load() != nil || s.castFailed.Load() {
 				t.Error("The subscriber must acknowledge and discard frames during Fill.")

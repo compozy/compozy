@@ -30,7 +30,7 @@ func (w *FrameWindow) Picture(now time.Time) {
 	w.link.backlogged(now)
 	w.link.pending = true
 	w.link.held = true
-	if w.link.wait.IsZero() && w.inFlight() >= w.limit(now) {
+	if w.link.wait.IsZero() && !w.credit(now) {
 		w.link.wait = now
 	}
 }

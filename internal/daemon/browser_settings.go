@@ -37,6 +37,7 @@ func (s *browserSettings) liveConfig() browser.LiveConfig {
 	snapshot := s.active.Load()
 	cfg := snapshot.config
 	return browser.LiveConfig{
+		StreamMaxFPS:        cfg.StreamMaxFPS,
 		Disabled:            !cfg.Enabled,
 		DefaultRuntime:      browser.RuntimeKind(cfg.DefaultRuntime),
 		DefaultViewport:     cfg.DefaultViewport,

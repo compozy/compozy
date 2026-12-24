@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
 )
 
 const (
@@ -51,7 +52,9 @@ func (msg *streamInput) sameFrame(other *streamInput) bool {
 // Only adjacent steps with the same input state can share one dispatch.
 func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	a, b := p.wheel, next.wheel
-	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers || !a.sameFrame(b) {
+	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers || a.DeltaX*b.DeltaX < 0 ||
+		a.DeltaY*b.DeltaY < 0 ||
+		!a.sameFrame(b) {
 		return false
 	}
 	a.DeltaX += b.DeltaX
@@ -79,6 +82,24 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		c.mu.Unlock()
 		return nil
 	}
+	waiting := 0
+	for _, queued := range c.queue {
+		if queued.passive != nil && queued.passive.viewer == v {
+			waiting++
+		}
+	}
+	if waiting >= MaxWaitingInputs {
+		for _, queued := range c.queue {
+			if queued.passive != nil && queued.passive.viewer == v {
+				queued.cancel()
+			}
+		}
+		c.mu.Unlock()
+		if v.stream != nil {
+			return v.stream.CancelInputs(ctx)
+		}
+		return denied()
+	}
 	work, cancel := context.WithCancel(ctx)
 	m := &mutation{ready: make(chan struct{}), cancel: cancel, passive: p}
 	epoch := c.state.Epoch
@@ -87,10 +108,10 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		close(m.ready)
 	}
 	c.mu.Unlock()
-	if p.wheel == nil || pos == 0 {
+	if p.wheel == nil || pos == 0 || ctx.Value(orderedInputKey{}) != nil {
 		return c.runMutation(work, m, epoch, p.dispatch)
 	}
-	// Keep the single WebSocket reader free to merge later steps.
+	// Direct callers can merge later steps while a page action holds the queue.
 	go func() {
 		err := c.runMutation(work, m, epoch, p.dispatch)
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -239,3 +260,27 @@ var selectedText = fmt.Sprintf(`(limit => {
  }
  return (getSelection()?.toString() || "").slice(0, limit);
 })(%d)`, EvaluateLimit+1)
+
+const MaxWaitingInputs = 256
+
+type orderedInputKey struct{}
+
+// HandleOrdered keeps a wheel in the socket worker until the passive queue dispatches it.
+func (s *Stream) HandleOrdered(ctx context.Context, data []byte, received time.Time) error {
+	return s.Handle(context.WithValue(ctx, orderedInputKey{}, received), data)
+}
+
+func (s *Stream) CancelInputs(ctx context.Context) error {
+	v := s.viewer
+	if v.mode == AttachOperate {
+		if err := v.hub.control.Release(
+			ctx,
+			v.actor,
+		); err != nil &&
+			!errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) {
+			return err
+		}
+	}
+	s.resetCapture()
+	return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this input.")
+}
