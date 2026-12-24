@@ -7,6 +7,7 @@ import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
 import { BrowserAnnotationPanel } from "./browser-annotation-panel";
 import { BrowserDeviceToolbar } from "./browser-device-toolbar";
 import { BrowserFindBar } from "./browser-find-bar";
+import { BrowserInfobar } from "./browser-infobar";
 import { BrowserPageMenuHost } from "./browser-page-menu-host";
 import { BrowserPagePrompts } from "./browser-page-prompts";
 import { BrowserViewportState } from "./browser-viewport-state";
@@ -46,12 +47,16 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
           <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
         )}
       </div>
+      {view.commandError && (
+        <div className="absolute inset-x-0 top-0 z-20">
+          <BrowserInfobar text={view.commandError} dismiss={view.dismissCommandError} />
+        </div>
+      )}
       {view.navigationError && (
         <div role="alert" className="absolute inset-0 z-20 bg-sunken">
           <BrowserViewportState
             state="failed"
-            description={view.navigationError}
-            loadCode={tab.load_error?.code}
+            loadCode={view.navigationError}
             onRetry={view.retryNavigation}
             pending={view.locked}
           />

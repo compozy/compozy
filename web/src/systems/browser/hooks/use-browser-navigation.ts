@@ -24,11 +24,13 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
       return browserApi.navigate(
         scope,
         id,
-        { url: "", direction: "", readiness: "", timeout_ms: 30000, reload: false, ...options },
+        { url: "", direction: "", readiness: "none", timeout_ms: 30000, reload: false, ...options },
         abort.current.signal
       );
     },
-    onSettled: () => void client.invalidateQueries({ queryKey }),
+    // The answer does not wait for the load. The mutation stays pending until the snapshot can say
+    // that the page loads, so the load has no gap.
+    onSettled: () => client.invalidateQueries({ queryKey }),
   });
   const stop = useMutation({
     mutationFn: async (request: AbortController | null) => {
@@ -70,17 +72,16 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
     address: retryUrl || tab.load_error?.url || tab.url,
     back: historyAction("back", tab.can_go_back),
     forward: historyAction("forward", tab.can_go_forward),
-    navigationError:
-      nav.isPending || tab.loading
-        ? undefined
-        : tab.load_error?.code ||
-          (nav.error?.name === "AbortError"
-            ? undefined
-            : nav.error?.message || (nav.data?.url === tab.url ? nav.data.load_error : undefined)),
-    retryNavigation: () => {
-      if (!tab.load_error) return nav.mutate(nav.variables ?? { reload: true });
-      nav.mutate(retryUrl ? { url: retryUrl } : { reload: true });
-    },
+    // Only the page itself can fail. A command that failed says nothing about the page on screen.
+    navigationError: nav.isPending || tab.loading ? undefined : tab.load_error?.code,
+    commandError:
+      tab.load_error || nav.error?.name === "AbortError" ? undefined : nav.error?.message,
+    dismissCommandError: nav.reset,
+    /** The address that loads. A new address is not in the snapshot before its document starts. */
+    loadingUrl: (nav.isPending && nav.variables.url) || tab.url,
+    /** Changes with each navigation that starts here, so the load time starts again. */
+    loadAttempt: nav.submittedAt,
+    retryNavigation: () => nav.mutate(retryUrl ? { url: retryUrl } : { reload: true }),
     nav,
     navigate: (url: string) => nav.mutate({ url }),
     reload: () => nav.mutate({ reload: true }),
