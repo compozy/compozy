@@ -21,6 +21,7 @@ import type {
 import { activityScene, NO_MORE_PAIRS, type ActivitySetup } from "../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
+import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { WORKING_RUN } from "../mocks/team-run/runs";
 import { teamPartsLogic } from "../stores/team-parts-store";
 import type { PanelPart } from "../types";
@@ -616,4 +617,26 @@ describe("calls at a held moment [UT-042]", () => {
     if (unknown > 0) expect(running).toHaveLength(0);
     else expect(running.length).toBeGreaterThan(0);
   });
+});
+
+describe("a held trace [UT-042]", () => {
+  it.each([
+    { run: "a finished run", source: DELIVERED_RUN, minute: 60, live: 0 },
+    { run: "a run that works", source: WORKING_RUN, minute: 60, live: 0 },
+    {
+      run: "a run that works at its newest moment",
+      source: WORKING_RUN,
+      minute: undefined,
+      live: 1,
+    },
+  ])(
+    "Should say Live only at the newest moment of an open run: $run",
+    ({ source, minute, live }) => {
+      renderScene(source, { view: "trace", minute });
+
+      const trace = within(screen.getByRole("region", { name: "Every turn and tool call" }));
+      expect(trace.queryAllByText("Live")).toHaveLength(live);
+      expect(trace.getAllByRole("treeitem").length).toBeGreaterThan(0);
+    }
+  );
 });

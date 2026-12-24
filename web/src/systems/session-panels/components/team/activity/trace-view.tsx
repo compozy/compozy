@@ -68,6 +68,7 @@ function TraceChart({ run, model, nav, store, faces }: TraceChartProps) {
     <div className="flex min-w-0 flex-col gap-3" ref={ref}>
       <TraceWaterfall
         filter={filter}
+        live={moment.live && !over}
         now={now}
         onFilterChange={next => store.trigger.filterChanged({ filter: next })}
         renderActions={renderActions}
