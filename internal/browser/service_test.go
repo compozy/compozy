@@ -460,8 +460,25 @@ func TestBrowserService(t *testing.T) {
 	t.Run("Should ignore replays after DevTools without losing distinct errors", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			tab := &liveTab{logs: NewLogBuffers("tab", nil)}
-			events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+			ctx := t.Context()
+			tab := &liveTab{logs: NewLogBuffers("tab", nil), values: new(RedactedValues)}
+			tab.info.Runtime = RuntimeDesktop
+			tab.control = NewSessionControl(fenceDriver{})
+			defer tab.control.Close()
+			tab.hub = NewStreamHub("profile", "workspace", "tab", nil, tab.control)
+			report := func(method, raw string) {
+				t.Helper()
+				requireOK(t, tab.handle(ctx, &ServiceConfig{}, CDPEvent{Method: method, Params: []byte(raw)}))
+			}
+			const frame = `{"frame":{"id":"main","loaderId":"first","url":"https://example.org"}}`
+			report(cdpPageFrameNavigated, frame)
+			urls, unsubscribe, err := tab.subscribeBrowser(ctx, monitor.Spec{Until: monitor.UntilURLMatch})
+			requireOK(t, err)
+			defer unsubscribe()
+			<-urls
+			report("Fetch.authRequired", `{"requestId":"a","request":{"url":"https://example.org"}}`)
+			prompt := tab.info.PendingDialog
+			events, stop, err := tab.subscribeBrowser(ctx, monitor.Spec{Until: monitor.UntilConsoleError})
 			requireOK(t, err)
 			defer stop()
 			for i, tc := range []struct{ method, raw string }{
@@ -469,13 +486,25 @@ func TestBrowserService(t *testing.T) {
 				{"Runtime.consoleAPICalled", `{"timestamp":1.25,"type":"error","args":[{"value":"same"}]}`},
 				{"Log.entryAdded", `{"entry":{"timestamp":1.25,"level":"error","source":"security","text":"same"}}`},
 			} {
-				send := func(raw string) {
-					t.Helper()
-					requireOK(t, tab.consoleEvent(CDPEvent{Method: tc.method, Params: []byte(raw)}))
-				}
+				send := func(raw string) { report(tc.method, raw) }
 				send(tc.raw)
-				send(strings.Replace(tc.raw, "1.25", "1.50", 1))
+				// Receipt and CDP times can differ when the debugger reconnects.
 				time.Sleep(2 * time.Second)
+				send(strings.Replace(tc.raw, "1.25", "101.25", 1))
+				if want := i*2 + 1; len(events) != want {
+					t.Fatalf("%s woke the monitor %d times, want %d", tc.method, len(events), want)
+				}
+				send(strings.Replace(tc.raw, "1.25", "1501.25", 1))
+				time.Sleep(2 * time.Second)
+				report(cdpPageFrameNavigated, frame)
+				if tab.pageContext != 0 || len(urls) != 0 || prompt == nil || tab.info.PendingDialog != prompt ||
+					tab.media.authRequest != "a" || tab.media.document != prompt.DocumentGen {
+					t.Fatal("Debugger reattachment changed the document or kept the old context")
+				}
+				report(contextCreated, `{"context":{"id":9,"name":"compozy.page","auxData":{"frameId":"main"}}}`)
+				if tab.pageContext != 9 {
+					t.Fatal("The new page context was not available")
+				}
 				send(tc.raw)
 				logs, err := tab.logs.Read(LogsRequest{})
 				requireOK(t, err)
@@ -483,9 +512,11 @@ func TestBrowserService(t *testing.T) {
 					t.Fatal(tc.method, len(events), len(logs.Entries))
 				}
 			}
-			tab.logs.newDocument()
-			requireOK(t, tab.consoleEvent(CDPEvent{Method: "Runtime.exceptionThrown",
-				Params: []byte(`{"timestamp":1.25,"exceptionDetails":{"text":"same"}}`)}))
+			report(cdpPageFrameNavigated, strings.Replace(frame, "first", "second", 1))
+			if len(urls) != 1 || tab.info.PendingDialog != nil || tab.media.authRequest != "" {
+				t.Fatal("A new document did not replace the sign-in and report its URL")
+			}
+			report("Runtime.exceptionThrown", `{"timestamp":1.25,"exceptionDetails":{"text":"same"}}`)
 			if len(events) != 7 {
 				t.Fatal("A different document lost its exception")
 			}

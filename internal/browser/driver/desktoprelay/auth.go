@@ -89,7 +89,7 @@ func (d *Driver) receiveEventLocked(ctx context.Context, e *Envelope) error {
 		// Only the negotiated native frames can start or end a challenge.
 		d.relay.mu.Unlock()
 		return ErrStaleGuest
-	case d.auth != "" && e.mainDocumentChanged():
+	case d.mainDocumentChangedLocked(e):
 		cancelID, d.auth = d.auth, ""
 	}
 	err := d.publishEventLocked(e)
@@ -104,10 +104,18 @@ func (d *Driver) receiveEventLocked(ctx context.Context, e *Envelope) error {
 	return err
 }
 
-func (e *Envelope) mainDocumentChanged() bool {
+func (d *Driver) mainDocumentChangedLocked(e *Envelope) bool {
 	if e.Method != "Page.frameNavigated" || e.SessionID != "" {
 		return false
 	}
-	var event struct{ Frame *struct{ ParentID string } }
-	return json.Unmarshal(e.Params, &event) == nil && event.Frame != nil && event.Frame.ParentID == ""
+	var event struct {
+		Frame *struct{ ParentID, LoaderID string }
+	}
+	if json.Unmarshal(e.Params, &event) != nil || event.Frame == nil || event.Frame.ParentID != "" {
+		return false
+	}
+	loader := event.Frame.LoaderID
+	changed := loader == "" || loader != d.documentLoader
+	d.documentLoader = loader
+	return changed
 }

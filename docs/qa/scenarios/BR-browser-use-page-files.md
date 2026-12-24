@@ -45,6 +45,8 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
+    - On a streamed page, open the list again and let the page navigate. Verify that the list closes.
+      Wait for the new page. Verify that the old list does not return.
 22. Click a link that opens a new tab. Verify that Browser shows the new page without a question.
     - Use steps 40–43 for modified clicks and the middle mouse button on streamed pages.
     - With the current app and daemon, test a streamed page and **This computer**.

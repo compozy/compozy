@@ -1,6 +1,7 @@
 import { fillReceiver, type ReceiverBinding } from "./focused-fill";
 import type { Frame } from "./frame-tree";
 import { GuestActivity } from "./guest-activity";
+import { GuestDevTools } from "./guest-devtools";
 import { GuestDisplay } from "./guest-display";
 import { GuestFence } from "./guest-fence";
 import type { GuestGestures } from "./guest-gestures";
@@ -10,8 +11,8 @@ import { GuestShortcuts } from "./guest-shortcuts";
 import type { InputLease } from "./input-lease";
 import { sendLeased, sendRelease } from "./leased-input";
 import type { ModifierKey } from "./modifier-keys";
-import { PageDialogs } from "./page-dialogs";
-import { type PagePosition, restorePage } from "./page-restore";
+import { PageDialogs, rootNavigations } from "./page-dialogs";
+import { type PagePosition, type PageRestore, restorePage } from "./page-restore";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -26,13 +27,6 @@ export interface Command {
   cdp_session_id?: string;
   binding?: ReceiverBinding;
 }
-
-// Match the daemon: it reads request metadata only, so the page keeps no response bodies.
-const networkMetadataOnly = {
-  maxTotalBufferSize: 0,
-  maxResourceBufferSize: 0,
-  maxPostDataSize: 0,
-};
 
 export interface GuestOptions {
   /** Set when the daemon understands `input_activity`. */
@@ -57,13 +51,8 @@ const waitsForServer = ({ method }: Command) => method === "Page.navigate";
 
 const blankPage = "about:blank";
 
-/** Settings of the daemon that Chromium drops with the debugger session. */
-const sessionSettings = new Set([
-  "DOM.enable",
-  "Overlay.enable",
-  "Emulation.setEmulatedMedia",
-  "Emulation.setTouchEmulationEnabled",
-]);
+/** Commands that need no document: Stop, a new address, and the cookies of the profile. */
+const duringRestore = new Set(["Page.stopLoading", "Network.getAllCookies", ...rootNavigations]);
 
 const presses = new Set<unknown>(["mousePressed", "keyDown", "rawKeyDown"]);
 
@@ -73,14 +62,10 @@ export class GuestDriver {
   readonly #guest: WebContents;
   readonly #emit: Emit;
   readonly #fence: GuestFence;
-  #pageBinding: Record<string, unknown> | undefined;
-  #pageScript: Record<string, unknown> | undefined;
-  readonly #settings = new Map<string, Record<string, unknown>>();
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
   #agentActive = false;
-  #devTools = false;
   #draining = false;
   #awaitingFence = false;
   #closed = false;
@@ -90,13 +75,12 @@ export class GuestDriver {
   readonly #shortcuts: GuestShortcuts;
   readonly #lease: GuestOptions["lease"];
   readonly #dialogs: PageDialogs | undefined;
-  #toolsRevision = 0;
-  #inspecting = false;
+  readonly #tools: GuestDevTools;
   #navigating: string | undefined = "";
   #humanActive = false;
   readonly #display: GuestDisplay;
   /** Set until a page with a saved position has a document. */
-  #restoring: Promise<void> | undefined;
+  #restoring: PageRestore | undefined;
   /** The operator closes the page, and the page did not ask to stay. */
   #leaving = false;
 
@@ -128,7 +112,7 @@ export class GuestDriver {
       });
     this.#display = new GuestDisplay(guest, {
       closed: () => this.#closed,
-      devTools: () => this.#devTools,
+      devTools: () => this.#tools.open,
       report: size => emit("viewer_size", size),
     });
     guest.debugger.attach("1.3");
@@ -148,21 +132,18 @@ export class GuestDriver {
       if (method === "Page.javascriptDialogClosed") this.#fence.dialogClosed();
       this.#emit("cdp_event", { method, params, cdp_session_id: session });
     });
-    guest.on("devtools-opened", () => {
-      if (this.#closed || this.#inspecting) return;
-      this.#inspecting = true;
-      this.#toolsRevision++;
-      this.#devTools = true;
-      emit("devtools", { open: true });
-      this.#dialogs?.cancel();
-      if (guest.debugger.isAttached()) guest.debugger.detach();
+    this.#tools = new GuestDevTools(guest, {
+      closed: () => this.#closed,
+      emit,
+      opening: () => this.#dialogs?.cancel(),
       // Chromium closes the page dialog when the debugger detaches, and it reports no event.
-      this.#fence.dialogClosed();
-    });
-    guest.on("devtools-closed", () => {
-      if (!this.#inspecting) return;
-      this.#inspecting = false;
-      void this.#restoreDebugger(++this.#toolsRevision);
+      detached: () => this.#fence.dialogClosed(),
+      document: frame => {
+        this.#record(frame);
+        this.#documentChanged(frame.loaderId);
+        emit("cdp_event", { method: "Page.frameNavigated", params: { frame } });
+      },
+      display: this.#display,
     });
     const shortcut = (press: object) => {
       if (!this.#closed) emit("shortcut", { ...press });
@@ -208,57 +189,12 @@ export class GuestDriver {
     });
   }
 
-  async #restoreDebugger(revision: number) {
-    if (this.#closed) return;
-    const debug = this.#guest.debugger;
-    try {
-      if (!debug.isAttached()) debug.attach("1.3");
-      await debug.sendCommand("Page.enable", {});
-      if (this.#closed || revision !== this.#toolsRevision) return;
-      await this.#reportDocument(revision);
-      if (this.#closed || revision !== this.#toolsRevision) return;
-      for (const [method, params] of [
-        ["Network.enable", networkMetadataOnly],
-        ["Runtime.enable", {}],
-        ["Log.enable", {}],
-        ["Runtime.addBinding", this.#pageBinding],
-        ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
-        ["Page.setInterceptFileChooserDialog", { enabled: true }],
-        ...this.#settings,
-      ] as const) {
-        if (!params) continue;
-        await debug.sendCommand(method, params);
-        if (this.#closed || revision !== this.#toolsRevision) return;
-      }
-      await this.#display.restore();
-      if (this.#closed || revision !== this.#toolsRevision) return;
-      this.#devTools = false;
-      this.#emit("devtools", { open: false });
-      this.#display.report();
-    } catch {
-      if (!this.#closed && revision === this.#toolsRevision) this.#emit("devtools", { open: true });
-    }
-  }
-
-  /**
-   * The daemon resets the page context on navigation. Runtime.enable then reports the isolated
-   * worlds that already exist in the current document.
-   */
-  async #reportDocument(revision: number) {
-    const { frameTree } = await this.#guest.debugger.sendCommand("Page.getFrameTree");
-    if (this.#closed || revision !== this.#toolsRevision || !frameTree?.frame) return;
-    this.#record(frameTree.frame);
-    this.#documentChanged(frameTree.frame.loaderId);
-    this.#emit("cdp_event", {
-      method: "Page.frameNavigated",
-      params: { frame: frameTree.frame },
-    });
-  }
-
   /** The daemon reads the page next, so its commands wait for the document. */
   restore(position: PagePosition): void {
     if (this.#closed) return;
-    this.#restoring = restorePage(this.#guest, position).finally(() => {
+    const restoring = restorePage(this.#guest, position);
+    this.#restoring = restoring;
+    void restoring.ready.finally(() => {
       this.#restoring = undefined;
     });
   }
@@ -267,12 +203,16 @@ export class GuestDriver {
    * Closes the page as the operator does, so the page can ask first. `close` of Electron never asks
    * in a webview, but a navigation does. An empty page then replaces the page before the close.
    */
-  closePage(): void {
+  async closePage(): Promise<void> {
     const debug = this.#guest.debugger;
-    // The debugger reports the question. Without it, nobody could answer.
-    if (!this.#dialogs || this.#devTools || !debug.isAttached()) return this.close();
+    // The debugger reports the question. Without it, nobody could answer. The daemon closes the page
+    // itself if the debugger takes too long.
+    if (this.#dialogs && this.#tools.open) await this.#tools.end();
+    if (this.#closed) return;
+    if (!this.#dialogs || this.#tools.open || !debug.isAttached()) return this.close();
     const leave = () => {
       this.#leaving = true;
+      this.#restoring?.replace();
       void debug.sendCommand("Page.navigate", { url: blankPage }).catch(() => undefined);
     };
     this.#dialogs.started("Page.navigate", leave);
@@ -375,7 +315,7 @@ export class GuestDriver {
     const epoch = command.expected_epoch ?? 0;
     if (
       this.#closed ||
-      this.#devTools ||
+      this.#tools.open ||
       this.#guest.isDevToolsOpened() ||
       !method ||
       method.startsWith("Fetch.") ||
@@ -392,8 +332,8 @@ export class GuestDriver {
   async call(command: Command): Promise<void> {
     const request_id = command.request_id;
     try {
-      // Stop ends the load of a server that does not answer.
-      if (this.#restoring && command.method !== "Page.stopLoading") await this.#restoring;
+      const waits = command.cdp_session_id || !duringRestore.has(command.method ?? "");
+      if (this.#restoring && waits) await this.#restoring.ready;
       this.#guard(command);
       if (command.expected_epoch) {
         // The daemon can send a command before it knows about the dialog.
@@ -417,7 +357,7 @@ export class GuestDriver {
       if (!this.#closed && (!this.#draining || this.#awaitingFence || !command.expected_epoch))
         this.#emit("cdp_reply", {
           request_id,
-          error: this.#devTools ? "browser_devtools_open" : "Browser command failed.",
+          error: this.#tools.open ? "browser_devtools_open" : "Browser command failed.",
         });
     }
   }
@@ -439,25 +379,15 @@ export class GuestDriver {
       const answer = this.#dialogs?.answer(params?.accept === true);
       if (answer) return answer;
     }
+    // The app can end a press before the daemon does, for example when a page dialog closes.
+    if (params && this.#fence.ended(method, params)) return {};
+    if (!session && rootNavigations.has(method)) this.#restoring?.replace();
     const send = () => this.#send(method, params, session);
     if (!session) this.#dialogs?.started(method, () => void send().catch(() => undefined));
     if (!session && method === "Emulation.clearDeviceMetricsOverride")
       return this.#display.clearMetrics(send);
     const result = await send();
-    if (!session && sessionSettings.has(method)) this.#settings.set(method, params ?? {});
-    // Replay only the daemon's isolated page observer after a debugger detach.
-    if (
-      !session &&
-      method === "Runtime.addBinding" &&
-      params?.executionContextName === "compozy.page"
-    )
-      this.#pageBinding = params;
-    if (
-      !session &&
-      method === "Page.addScriptToEvaluateOnNewDocument" &&
-      params?.worldName === "compozy.page"
-    )
-      this.#pageScript = params;
+    if (!session) this.#tools.remember(method, params);
     return result;
   }
 

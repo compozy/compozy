@@ -403,7 +403,7 @@ export class CdpRelay {
         else guest.driver.close("crashed");
         break;
       case "close_page":
-        guest.driver.closePage();
+        void guest.driver.closePage();
         break;
       case "input_lease_req":
         if (frame.request_id) void guest.lease?.request(frame.request_id, frame.timeout_ms ?? 0);
