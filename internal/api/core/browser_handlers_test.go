@@ -244,6 +244,58 @@ func TestBrowserStream(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testQueuedSignIn(t, true) })
 	})
+	t.Run("Should keep the annotation stream open when a late pointer move arrives", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			moves := 0
+			m, actor, id := newProbeTab(t, &probePage{mouse: func(map[string]any) { moves++ }})
+			ticket, err := m.MintAttachTicket(ctx, actor, browser.AttachBinding{
+				ProfileID: actor.ProfileID, WorkspaceID: actor.WorkspaceID, TabID: id, Mode: browser.AttachOperate,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := wire.NewFrameWindow(nil)
+			stream, err := m.Attach(ctx, actor, id, ticket.Token, w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := stream.Close(t.Context()); err != nil {
+					t.Error(err)
+				}
+			}()
+			q := newBrowserInputQueue(ctx)
+			stop := q.start(ctx, stream, cancel)
+			defer stop()
+			session, err := m.StartAnnotation(ctx, actor, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			move := func() {
+				t.Helper()
+				const data = `{"type":"mouse","action":"mouseMoved","x":20,"y":20}`
+				if err := q.receive(stream, w, []byte(data), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+			}
+			move()
+			tab, err := m.Get(ctx, actor, id)
+			if err != nil || ctx.Err() != nil || !tab.Control.Annotating || moves != 0 {
+				t.Fatalf("Late move during annotation: %v, stream = %v, moves = %d", err, ctx.Err(), moves)
+			}
+			if err := m.CancelAnnotation(ctx, actor, id, session.ID); err != nil {
+				t.Fatal(err)
+			}
+			move()
+			if moves != 1 {
+				t.Fatalf("Moves after cancel = %d, want 1", moves)
+			}
+		})
+	})
 	t.Run("Should send a pointer exit only after the drag ends", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

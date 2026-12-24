@@ -253,7 +253,10 @@ func (q *browserInputQueue) run(
 }
 
 func (q *browserInputQueue) recoverable(item queuedBrowserInput, err error) bool {
-	if errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+	// A frame sent before the operator started an annotation can arrive after
+	// the page froze. Reject the input without disconnecting its viewer.
+	if errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) ||
+		errors.Is(err, &browser.Error{Code: browser.ErrorCodeAnnotating}) {
 		return true
 	}
 	// Taking control cancels mutations from the previous epoch, including a waiting wheel.

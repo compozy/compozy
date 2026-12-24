@@ -164,7 +164,9 @@ func (c *SessionControl) runMutation(
 		}
 		i := slices.Index(c.queue, m)
 		c.queue = slices.Delete(c.queue, i, i+1)
-		if i == 0 && len(c.queue) > 0 {
+		if len(c.queue) == 0 {
+			c.signalLocked()
+		} else if i == 0 {
 			close(c.queue[0].ready)
 		}
 		if m.passive == nil || c.idle == nil {
@@ -279,6 +281,7 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 		m.cancel()
 	}
 	c.queue = nil
+	c.signalLocked()
 	driver := c.driver
 	c.mu.Unlock()
 

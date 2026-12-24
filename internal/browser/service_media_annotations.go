@@ -230,7 +230,7 @@ func (m *Manager) StartAnnotation(ctx context.Context, a Actor, id string) (Anno
 			},
 		)
 	}
-	session, err := engine.Start(t.media.life, a, id, s.doc)
+	session, err := engine.Start(ctx, t.media.life, a, id, s, state.Epoch)
 	if err != nil {
 		return AnnotationSession{}, err
 	}

@@ -18,6 +18,13 @@ func (c *SessionControl) humanTimeout() time.Duration {
 	return defaultHumanTimeout
 }
 
+func (c *SessionControl) changedLocked() <-chan struct{} {
+	if c.changed == nil {
+		c.changed = make(chan struct{})
+	}
+	return c.changed
+}
+
 func (c *SessionControl) signalLocked() {
 	if c.changed != nil {
 		close(c.changed)
@@ -181,10 +188,7 @@ func (m *Manager) WaitControl(ctx context.Context, a Actor, id string, r WaitReq
 		ready := !c.state.Draining && !c.state.DevTools && !c.state.Annotating &&
 			(c.state.Owner == Unclaimed || c.owns(a))
 		closed := c.closed
-		if c.changed == nil {
-			c.changed = make(chan struct{})
-		}
-		changed := c.changed
+		changed := c.changedLocked()
 		c.mu.Unlock()
 		if closed {
 			m.mu.Lock()
