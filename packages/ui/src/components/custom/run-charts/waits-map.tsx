@@ -10,7 +10,6 @@ import { cn } from "../../../lib/utils";
 import { useRovingItems } from "./hooks/use-roving-items";
 import { formatChartNames } from "./shared/format";
 import {
-  WAIT_CARD_H,
   buildWaitsLayout,
   measureWaits,
   type PlacedNode,
@@ -62,7 +61,7 @@ function WaitCard({ item, index, tabIndex, onSelect }: WaitCardProps) {
             {node.mark}
           </span>
         ) : null}
-        <span className="min-w-0 flex-1 truncate text-small-body font-medium text-fg-strong">
+        <span className="min-w-0 flex-1 text-small-body font-medium wrap-anywhere text-fg-strong">
           {node.title}
         </span>
       </span>
@@ -122,7 +121,7 @@ export function WaitsMap({ nodes, links, title, onSelect, className }: WaitsMapP
   const layout = buildWaitsLayout(nodes, links);
   const { tabIndexFor, rovingProps } = useRovingItems(layout.nodes.length);
   if (layout.waiting === 0) return null;
-  const { stacked, boxes, paths, cardWidth, height } = measureWaits(
+  const { stacked, boxes, paths, cardWidth, cardHeight, height } = measureWaits(
     layout,
     bounds.width || FALLBACK_W
   );
@@ -156,9 +155,9 @@ export function WaitsMap({ nodes, links, title, onSelect, className }: WaitsMapP
               <li
                 className={box ? "absolute" : "flex flex-col gap-1"}
                 key={item.node.id}
-                style={box ? { ...box, width: cardWidth, height: WAIT_CARD_H } : undefined}
+                style={box ? { ...box, width: cardWidth, height: cardHeight } : undefined}
               >
-                <div style={{ height: WAIT_CARD_H }}>
+                <div style={{ height: cardHeight }}>
                   <WaitCard
                     index={index}
                     item={item}
