@@ -84,6 +84,7 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 		ExceptionDetails exceptionDetails
 		Entry            struct {
 			Level, Source, Category, Text, URL string
+			NetworkRequestID                   string
 			Timestamp                          float64
 			LineNumber                         *int
 			StackTrace                         consoleStack
@@ -114,8 +115,9 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 	case "Log.entryAdded":
 		entry := p.Entry
 		p.Timestamp = entry.Timestamp
-		// Chromium can report a CORS failure under the request's source.
-		if entry.Category == "cors" {
+		// Blink tags both the policy error and the failed resource as CORS.
+		// The request ID identifies the failure already recorded by the Network domain.
+		if entry.Category == "cors" && (entry.Source != logNetwork || entry.NetworkRequestID == "") {
 			entry.Source = "security"
 		}
 		if entry.Level != eventError || entry.Source == logNetwork {
