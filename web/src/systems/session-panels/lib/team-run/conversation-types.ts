@@ -37,6 +37,8 @@ export interface TeamMessage {
   fromPanel?: boolean;
   to: readonly string[];
   kind: TeamMessageKind;
+  /** The program still waits for the answer to this question. */
+  open?: boolean;
   headline: string;
   body: TeamText;
   replyTo?: number;

@@ -279,26 +279,49 @@ describe("questions of one member", () => {
     member: "s2-native",
     actions: [],
   });
-  const ASKED = [10, 20, 30].map(number => message(number, "question", "s2-native", "operator"));
+  // The program answered 10 and got 41 after the last Overview that this panel has.
+  const ASKED = [10, 20, 30, 41].map(number => ({
+    ...message(number, "question", "s2-native", "operator"),
+    open: number !== 10,
+  }));
+  const OLD_ITEMS = [question("10", "Which name?"), question("20", "Which schema?")];
   const RUN: TeamRun = {
     ...WORKING_RUN,
-    attention: [question("20", "Which schema?"), question("30", "Which port?")],
+    attention: [...OLD_ITEMS, question("30", "Which port?")],
   };
+
+  const answer = (number: number) =>
+    within(bubble(number)).queryByRole("button", { name: "Answer" });
 
   it("Should offer an answer only for the open ones, and open the one of the message", async () => {
     const user = renderConversation(RUN, ASKED);
-    await waitFor(() => expect(drawnRows()).toEqual(["10", "20", "30"]));
+    await waitFor(() => expect(drawnRows()).toEqual(["10", "20", "30", "41"]));
 
-    const answer = (number: number) =>
-      within(bubble(number)).queryByRole("button", { name: "Answer" });
     expect(answer(10)).toBeNull();
     expect(within(bubble(10)).queryByText("Needs you")).toBeNull();
     expect(answer(20)).toBeVisible();
+    expect(answer(41)).toBeVisible();
 
     await user.click(within(bubble(30)).getByRole("button", { name: "Answer" }));
 
     expect(await screen.findByTestId("team-need-30")).toBeVisible();
     expect(screen.getByTestId("team-need-row-20")).toBeVisible();
+  });
+
+  it.each([
+    { items: "two other items", attention: OLD_ITEMS },
+    { items: "one other item", attention: OLD_ITEMS.slice(0, 1) },
+  ])("Should open no item when Overview has only $items", async ({ attention }) => {
+    const user = renderConversation({ ...WORKING_RUN, attention }, ASKED);
+    await waitFor(() => expect(drawnRows()).toContain("41"));
+
+    await user.click(within(bubble(41)).getByRole("button", { name: "Answer" }));
+
+    const needs = within(await screen.findByTestId("team-needs"));
+    expect(needs.getAllByTestId(/^team-need-row-/)).toHaveLength(attention.length);
+    expect(needs.queryByRole("group")).toBeNull();
+    await user.click(needs.getByTestId("team-need-row-10"));
+    expect(needs.getByTestId("team-need-10")).toBeVisible();
   });
 });
 

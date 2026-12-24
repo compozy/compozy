@@ -7,7 +7,7 @@ import { MINUTE } from "./members";
 
 interface FixtureMessage extends Pick<
   TeamMessage,
-  "number" | "from" | "fromPanel" | "to" | "kind" | "headline" | "replyTo"
+  "number" | "from" | "fromPanel" | "to" | "kind" | "open" | "headline" | "replyTo"
 > {
   /** Minute of the run. */
   minute: number;
@@ -159,6 +159,7 @@ const WORKING: readonly FixtureMessage[] = [
     from: "s2-native",
     to: [OPERATOR],
     kind: "question",
+    open: true,
     headline: "Should a page stay signed in when you move it to another window?",
     body: "The page keeps its sign-in only when both windows share one browser profile. I continue as soon as you choose. The question is also on the Overview.",
   },
