@@ -241,28 +241,112 @@ func TestSnippet(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name, text, query, want string
+		name, text, query string
+		limit             int
+		want              string
+		wantHits          []string
 	}{
-		{name: "Should keep a short text on one line", text: " the\nflaky\ttest ", query: "flaky", want: "the flaky test"},
-		{name: "Should mark both removed ends", text: "aaaaaaaa flaky bbbbbbbb", query: "flaky", want: "…"},
-		{name: "Should return nothing for empty text", text: " \n ", query: "flaky"},
+		{
+			name: "Should keep a short text on one line", text: " the\nflaky\ttest ", query: "flaky", limit: 160,
+			want: "the flaky test", wantHits: []string{"flaky"},
+		},
+		{name: "Should return nothing for empty text", text: " \n ", query: "flaky", limit: 160},
+		{name: "Should return nothing for a text of marks", text: "```\n****\n```", query: "flaky", limit: 160},
+		{
+			name: "Should keep the start of a text without a match", text: "one two three", query: "flaky", limit: 7,
+			want: "one two…",
+		},
+		{
+			name: "Should keep a lead of 18 characters", text: "123456 89 12345678flaky", query: "flaky", limit: 160,
+			want: "123456 89 12345678flaky", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should start at a word near the match in a text below the limit",
+			text: strings.Repeat("filler ", 15) + "thus the worker is flaky again", query: "flaky", limit: 200,
+			want: "…the worker is flaky again", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should apply the limit from the new start",
+			text: strings.Repeat("filler ", 40) + "so the worker is flaky again and again", query: "flaky", limit: 26,
+			want: "…so the worker is flaky aga…", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should start at the match after a long word", text: strings.Repeat("x", 30) + " flaky", query: "flaky",
+			limit: 160, want: "…flaky", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should cut between characters without a word boundary",
+			text: strings.Repeat("検", 30) + "結果", query: "結果", limit: 160,
+			want: "…" + strings.Repeat("検", 18) + "結果", wantHits: []string{"結果"},
+		},
+		{
+			name: "Should not split a combined accent at the start",
+			text: strings.Repeat("y", 9) + "e\u0301" + strings.Repeat("x", 17) + "flaky", query: "flaky", limit: 160,
+			want: "…" + strings.Repeat("x", 17) + "flaky", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should not split a joined emoji at the start",
+			text: strings.Repeat("y", 9) + "👩\u200d💻" + strings.Repeat("x", 17) + "flaky", query: "flaky", limit: 160,
+			want: "…" + strings.Repeat("x", 17) + "flaky", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should not split a combined accent at the end", text: "flaky xe\u0301 end", query: "flaky", limit: 8,
+			want: "flaky x…", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should give the space of the lead to a long match", text: "aaaa bbbb playwright cccc", query: "playwright",
+			limit: 12, want: "…playwright c…", wantHits: []string{"playwright"},
+		},
+		{
+			name: "Should mark the end after a match", text: "a flaky", query: "flaky", limit: 5,
+			want: "…flaky", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should leave out a match that starts at the limit", text: "flaky is flaky", query: "flaky", limit: 9,
+			want: "flaky is …", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should cut a match that is longer than the limit", text: "playwright", query: "playwright", limit: 4,
+			want: "play…", wantHits: []string{"play"},
+		},
+		{
+			name: "Should mark every match", text: "Playwright is **FLAKY**", query: "flaky playwright", limit: 160,
+			want: "Playwright is FLAKY", wantHits: []string{"Playwright", "FLAKY"},
+		},
+		{
+			name: "Should remove backticks and bold marks", text: "**Run** `make gate` for a_b and *.go", query: "gate",
+			limit: 160, want: "Run make gate for a_b and *.go", wantHits: []string{"gate"},
+		},
+		{
+			name: "Should count the lead without the marks", text: "`a` `b` `c` `d` `e` flaky", query: "flaky",
+			limit: 160, want: "a b c d e flaky", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should keep the marks when a term has a backtick", text: "run `make` **now**", query: "`make`",
+			limit: 160, want: "run `make` **now**", wantHits: []string{"`make`"},
+		},
+		{
+			name: "Should keep the marks when a term has an asterisk", text: "match a**b here", query: "a*",
+			limit: 160, want: "match a**b here", wantHits: []string{"a*"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			const limit = 14
-			got, segments := Snippet(tc.text, Words(tc.query), limit)
+			got, segments := Snippet(tc.text, Words(tc.query), tc.limit)
+			if got != tc.want {
+				t.Fatalf("Snippet() = %q, want %q", got, tc.want)
+			}
 			if joined := joinSegments(segments); joined != got {
 				t.Fatalf("joined segments = %q, want the snippet %q", joined, got)
 			}
-			if tc.want != ellipsis {
-				if got != tc.want {
-					t.Fatalf("Snippet() = %q, want %q", got, tc.want)
+			var hits []string
+			for _, segment := range segments {
+				if segment.Hit {
+					hits = append(hits, segment.Text)
 				}
-				return
 			}
-			if !strings.HasPrefix(got, ellipsis) || !strings.HasSuffix(got, ellipsis) ||
-				!strings.Contains(got, tc.query) {
-				t.Fatalf("Snippet() = %q, want %q between two marks", got, tc.query)
+			if !slices.Equal(hits, tc.wantHits) {
+				t.Fatalf("matches = %q, want %q", hits, tc.wantHits)
 			}
 		})
 	}
