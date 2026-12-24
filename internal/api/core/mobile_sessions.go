@@ -40,6 +40,9 @@ func MobileRequest(ctx context.Context) bool {
 // transcriptEntriesFor leaves out the bytes of inline tool images for a phone. The app does not
 // show them, and one screenshot can make a page too large to load. Other callers get every byte.
 func transcriptEntriesFor(ctx context.Context, entries []transcript.Entry) []transcript.Entry {
+	if entries == nil {
+		return []transcript.Entry{}
+	}
 	if !MobileRequest(ctx) {
 		return entries
 	}

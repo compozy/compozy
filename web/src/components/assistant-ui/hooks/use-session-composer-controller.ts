@@ -91,13 +91,9 @@ export function useSessionComposerController({
 }: SessionComposerProps & { composerState: SessionComposerState }) {
   const locale = useLocale();
   const edit = use(SessionMessageEditContext);
-  const {
-    consumeSubmittedDraft,
-    setComposerInputElement,
-    setComposerText,
-    composerText,
-    isRunning,
-  } = composerState;
+  const { consumeSubmittedDraft, setComposerInputElement, setComposerText, isRunning } =
+    composerState;
+  const composerText = useAuiState(state => state.composer.text);
   const pendingCommandActionRef = usePendingCommandAction(composerText);
   const [commandScope, setCommandScope] = useState<CommandCatalogScope>("inline");
   const commandFormatter = createSessionCommandFormatter(
