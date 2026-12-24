@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 import type { Locator, Page } from "@playwright/test";
 
@@ -16,6 +16,16 @@ import {
   type BrowserAgentSession,
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
+import {
+  installStreamTrace,
+  lastPaintedStep,
+  setStreamConditions,
+  streamTracePage,
+  traceReferenceScroll,
+  watchedPictures,
+  watchStream,
+  type StreamTraceReport,
+} from "../fixtures/browser-stream-trace";
 import { appWindow, sessionWindow } from "../fixtures/os-navigation";
 import { createNamedSessionForAgent } from "../fixtures/os-shell-helpers";
 import {
@@ -1069,5 +1079,79 @@ test.describe("Streamed browser scale", () => {
       expect(Math.min(x, viewport.width - 1 - x)).toBeLessThan(12);
       expect(Math.min(y, viewport.height - 1 - y)).toBeLessThan(12);
     }
+  });
+});
+
+// These cases measure and use a real stream. The title also selects them for the density 2 project.
+test.describe("Streamed browser scale and motion", () => {
+  const green = "#15803d";
+  let site: BrowserTestSite;
+
+  // The first page of a run also starts Chromium.
+  test.describe.configure({ timeout: 180_000 });
+  test.use({ runtimeOptions: { chromium: true } });
+  test.beforeEach(async () => {
+    site = await startBrowserTestSite();
+  });
+  test.afterEach(() => site.close());
+
+  // E2E-014 of Browser Quality. The numbers are a report, because CI runners share their CPU.
+  test("paints a reference scroll to its last state on each link", async ({
+    appPage,
+    runtime,
+  }, testInfo) => {
+    await ensureProjectWorkspace(appPage, runtime);
+    if (!runtime.paths) throw new Error("The stream trace requires a launch-mode runtime.");
+    const { id: workspaceId } = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
+    const browsers = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`;
+    await installStreamTrace(appPage);
+    const runs = [
+      { name: "local", conditions: {} },
+      { name: "link-120ms-20mbit", conditions: { latencyMs: 60, megabitsPerSecond: 20 } },
+      { name: "slow-decode", conditions: { decodeMs: 60 } },
+      { name: "two-viewers", conditions: {}, watched: true },
+    ];
+    const reports: Record<string, StreamTraceReport> = {};
+    for (const { name, conditions, watched = false } of runs) {
+      await test.step(name, async () => {
+        const pathname = `/${name}`;
+        site.serve(pathname, streamTracePage(green));
+        const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(browsers, {
+          method: "POST",
+          body: JSON.stringify({ url: site.url(pathname) }),
+        });
+        await setStreamConditions(appPage, conditions);
+        await appPage.goto(runtime.url(`/browser/${tab_id}`), { waitUntil: "domcontentloaded" });
+        await completeOnboardingIfPrompted(appPage);
+        await browserPageOnScreen(appWindow(appPage, "browser"), green);
+        if (watched) {
+          const stream = `${browsers}/${encodeURIComponent(tab_id)}`;
+          const { ticket } = await runtime.requestJSON<{ ticket: string }>(
+            `${stream}/attach-ticket`,
+            { method: "POST", body: JSON.stringify({ mode: "read" }) }
+          );
+          await watchStream(appPage, `${stream}/stream?ticket=${encodeURIComponent(ticket)}`);
+        }
+        const before = site.requests().length;
+        const report = await traceReferenceScroll(appPage);
+        reports[name] = report;
+        expect(report.painted).toBeGreaterThan(0);
+        // The page itself names its last state, and the last picture must show it.
+        const pageStep = () =>
+          site
+            .requests()
+            .slice(before)
+            .filter(url => url.startsWith("/scrolled?"))
+            .map(url => Number(new URL(url, site.url("/")).searchParams.get("step")))
+            .at(-1) ?? 0;
+        await expect.poll(pageStep).toBeGreaterThan(0);
+        await expect.poll(async () => (await lastPaintedStep(appPage)) === pageStep()).toBe(true);
+        if (watched) expect(await watchedPictures(appPage)).toBeGreaterThan(0);
+      });
+    }
+    const path = testInfo.outputPath("browser-stream-trace.json");
+    const density = testInfo.project.use.deviceScaleFactor ?? 1;
+    await writeFile(path, JSON.stringify({ density, runs: reports }, null, 2));
+    await testInfo.attach("browser-stream-trace", { path, contentType: "application/json" });
   });
 });

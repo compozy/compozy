@@ -1253,6 +1253,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload Browser stream trace
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-stream-trace-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/browser-stream-trace.json
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload web E2E artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v7
