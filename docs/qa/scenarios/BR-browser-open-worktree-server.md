@@ -41,12 +41,14 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Compare the `Waiting` line of `compozy browser get <tab-id>` with the JSON timestamp in local time.
     - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
     - Switch control during the wait. Start the server. Verify that the page opens one time without another action.
+    - Have an agent open the tab and release control. Start the server. Verify that the tab remains free.
     - Stop the server, reload the page and select **Stop**. Start the server. Verify that the page does not open alone and that **Retry** opens it.
     - With a second viewer that only reads, verify the same card without **Stop**.
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.
     Verify a different icon and title for each one. The blocked page shows **Go back** and no **Retry**.
 20. Open an HTTPS server on `localhost` with a self-signed certificate, on a streamed page and on **This computer**.
     - Compare the fingerprint with the certificate file. Select **Trust and open**. Verify that the page loads.
+    - Repeat after the agent that opened the tab releases control. Verify that the agent does not regain control.
     - Open the address again. Verify that Browser does not ask.
     - Replace the certificate and reload. Verify that Browser asks again.
     - Keep the card open and replace the certificate again. Select **Trust and open**.

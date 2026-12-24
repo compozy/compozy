@@ -2123,7 +2123,7 @@ func TestLocalServerNavigation(t *testing.T) {
 		}
 		open := func() TabSnapshot {
 			t.Helper()
-			v, err := m.Open(ctx, op, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless, URL: site.URL + "/"})
+			v, err := m.Open(ctx, agent, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless, URL: site.URL + "/"})
 			requireOK(t, err)
 			if v.LoadError == nil || v.LoadError.Certificate == nil || v.LoadError.Certificate.ChallengeID == "" ||
 				v.LoadError.Certificate.Fingerprint != original.Fingerprint {
@@ -2132,6 +2132,10 @@ func TestLocalServerNavigation(t *testing.T) {
 			return v
 		}
 		tab := open()
+		live, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, live.control.Take(ctx, agent))
+		requireOK(t, live.control.Release(ctx, agent))
 		body, err := json.Marshal(TrustCertificateRequest{ChallengeID: tab.LoadError.Certificate.ChallengeID})
 		requireOK(t, err)
 		if _, err = m.Execute(
@@ -2189,8 +2193,9 @@ func TestLocalServerNavigation(t *testing.T) {
 		if !ready.Matched {
 			t.Fatal(ready)
 		}
-		live, err := m.lookup(ctx, op, tab.TabID)
-		requireOK(t, err)
+		if owner := live.control.Observe().Owner; owner != Unclaimed {
+			t.Fatalf("The certificate retry gave control to %s.", owner)
+		}
 		active.Store(&second)
 		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code, "", 0, 0) {
 			t.Fatal("accepted a new leaf")

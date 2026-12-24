@@ -352,7 +352,7 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 }
 
 func (t *liveTab) retryCertificate(ctx context.Context, a Actor, retry certificateRetry) error {
-	retryActor := t.navigationActor()
+	retryActor := t.navigationActor(a)
 	if retryActor.Kind == ActorHuman {
 		retryActor = a
 	}
