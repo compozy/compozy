@@ -47,6 +47,8 @@ type SessionRef struct {
 	RootID         string
 	RootTitle      string
 	RootActivityAt time.Time
+	// Ancestors has every session above this one in the thread, also one that the caller cannot read.
+	Ancestors []string
 	// WorkspaceID is empty for work outside a project.
 	WorkspaceID string
 	Archived    bool

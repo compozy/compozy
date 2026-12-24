@@ -126,6 +126,7 @@ func TestSearchGroups(t *testing.T) {
 			AgentName: "reviewer",
 			RootID:    "sess-root",
 			RootTitle: "Session sess-root",
+			Ancestors: []string{"sess-root"},
 		})
 	}
 

@@ -133,6 +133,16 @@ func TestSearchStoredConversations(t *testing.T) {
 		stored.project = projectAlpha
 		h.addSession(t, stored, turn("payments with "+stored.id+"-wombat", "done"))
 	}
+	h.addSession(t, storedSession{id: "sess-top", project: projectAlpha, title: "Top"}, turn("kestrel-top", "done"))
+	for depth, nested := range []struct{ id, parent string }{{"middle", "sess-top"}, {"deep", "sess-middle"}} {
+		h.addSession(t, storedSession{
+			id: "sess-" + nested.id, project: projectAlpha, title: "Nested",
+			lineage: &store.SessionLineage{
+				ParentSessionID: nested.parent, RootSessionID: "sess-top", SpawnDepth: depth + 1,
+				Kind: store.LineageKindProvenance,
+			},
+		}, turn("kestrel-"+nested.id, "done"))
+	}
 	h.start(t)
 	scope := session.ListQuery{
 		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: projectAlpha,
@@ -183,6 +193,31 @@ func TestSearchStoredConversations(t *testing.T) {
 		})
 		if err != nil || preview.MatchCount != 1 || !preview.Messages[0].Selected {
 			t.Fatalf("Preview() = %+v, %v, want the message of the row", preview, err)
+		}
+	})
+
+	t.Run("Should leave out a nested caller with its children and keep the rest of the thread", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			caller string
+			want   []string
+		}{
+			{want: []string{"sess-deep", "sess-middle", "sess-top"}},
+			{caller: "sess-middle", want: []string{"sess-top"}},
+			{caller: "sess-deep", want: []string{"sess-middle", "sess-top"}},
+			{caller: "sess-top"},
+		} {
+			var found []string
+			for _, text := range []string{"kestrel-deep", "kestrel-middle", "kestrel-top"} {
+				query := scope
+				answer := h.searchAs(t, &query, text, tc.caller)
+				for index := range answer.Result.Messages {
+					found = append(found, answer.Result.Messages[index].Match.SessionID)
+				}
+			}
+			if !slices.Equal(found, tc.want) {
+				t.Errorf("sessions for the caller %q = %v, want %v", tc.caller, found, tc.want)
+			}
 		}
 	})
 
@@ -500,9 +535,17 @@ func (h *storedSearch) start(t *testing.T) {
 
 func (h *storedSearch) search(t *testing.T, query *session.ListQuery, text string) core.SessionSearchAnswer {
 	t.Helper()
+	return h.searchAs(t, query, text, "")
+}
+
+// searchAs leaves out caller, as the tool of an agent does.
+func (h *storedSearch) searchAs(
+	t *testing.T, query *session.ListQuery, text, caller string,
+) core.SessionSearchAnswer {
+	t.Helper()
 	core.ApplySessionSearchDefaults(query)
 	answer, err := core.RunSessionSearch(t.Context(), h.index, h.manager, nil, query, sessionsearch.Request{
-		Text: text, Limit: sessionsearch.DefaultLimit,
+		Text: text, Limit: sessionsearch.DefaultLimit, ExcludeSessionID: caller,
 	})
 	if err != nil {
 		t.Fatalf("RunSessionSearch(%q) error = %v", text, err)

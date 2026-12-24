@@ -23,6 +23,8 @@ type SearchableSession struct {
 	RootID         string
 	RootTitle      string
 	RootActivityAt time.Time
+	// Ancestors has every session above this one in the thread, also one that the scope leaves out.
+	Ancestors []string
 	// WorkspaceID is empty for work outside a project.
 	WorkspaceID string
 	Archived    bool
@@ -151,32 +153,34 @@ func searchableThreads(stored *store.SearchableSessions) []SearchableSession {
 		if !row.Permitted {
 			continue
 		}
-		root := searchableRoot(stored, shelf, row)
+		root, ancestors := searchableRoot(stored, shelf, row)
 		result = append(result, SearchableSession{
 			ID: row.ID, Title: row.Title, AgentName: row.AgentName, ActivityAt: row.ActivityAt,
 			TitleMatch: row.TitleMatch, RootID: root.ID, RootTitle: root.Title, RootActivityAt: root.ActivityAt,
-			WorkspaceID: row.WorkspaceID, Archived: row.Archived, Later: row.Later,
+			Ancestors: ancestors, WorkspaceID: row.WorkspaceID, Archived: row.Archived, Later: row.Later,
 		})
 	}
 	return result
 }
 
 // searchableRoot climbs the display hierarchy. It returns only a session of the shelf, so that a row
-// never shows a parent that the caller did not ask for or cannot read.
+// never shows a parent that the caller did not ask for or cannot read. ancestors has the IDs of the
+// complete climb.
 func searchableRoot(
 	stored *store.SearchableSessions, shelf map[string]*store.SearchableSession, row *store.SearchableSession,
-) *store.SearchableSession {
-	root := row
+) (root *store.SearchableSession, ancestors []string) {
+	root = row
 	for id, hops := row.ID, 0; hops < maxCatalogAncestorHops; hops++ {
 		id = searchableParent(stored, id)
 		if id == "" {
 			break
 		}
+		ancestors = append(ancestors, id)
 		if parent := shelf[id]; parent != nil {
 			root = parent
 		}
 	}
-	return root
+	return root, ancestors
 }
 
 // searchableParent follows the rules of the list: a fork is top-level, a continuation has the place

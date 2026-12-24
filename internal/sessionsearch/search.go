@@ -3,6 +3,7 @@ package sessionsearch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/searchtext"
@@ -97,7 +98,7 @@ func withoutSession(refs []SessionRef, sessionID string) []SessionRef {
 	}
 	kept := make([]SessionRef, 0, len(refs))
 	for index := range refs {
-		if refs[index].ID != sessionID && refs[index].RootID != sessionID {
+		if refs[index].ID != sessionID && !slices.Contains(refs[index].Ancestors, sessionID) {
 			kept = append(kept, refs[index])
 		}
 	}
