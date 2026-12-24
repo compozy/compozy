@@ -942,7 +942,7 @@ func TestBrowserInteractions(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(
 				w,
-				`<button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
+				`<!doctype html><button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
 			)
 		}))
 		defer site.Close()
