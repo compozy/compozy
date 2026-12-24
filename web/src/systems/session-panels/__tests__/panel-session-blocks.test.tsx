@@ -51,6 +51,7 @@ import { WorkProgressContext } from "../components/overview/work-views";
 import { MemberGrid } from "../components/blocks/member-grid";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { SwarmPanelScope } from "../components/swarm-panel-scope";
 import { LeadRecovery } from "../components/team/overview/lead-recovery";
 import { panelReconnectDelay } from "../lib/panel-session";
 import { createPanelActionStore } from "../stores/panel-action-store";
@@ -888,14 +889,16 @@ describe("Swarm member inspection", () => {
                   if (event.key === "Escape") escape();
                 }}
               >
-                <MemberInspectorHost
-                  scope={panelScope}
-                  swarmId={currentSwarm}
-                  viewSession={viewSession}
-                  tabs={tabs}
-                >
-                  {children}
-                </MemberInspectorHost>
+                <SwarmPanelScope scope={panelScope} swarmId={currentSwarm}>
+                  <MemberInspectorHost
+                    scope={panelScope}
+                    swarmId={currentSwarm}
+                    viewSession={viewSession}
+                    tabs={tabs}
+                  >
+                    {children}
+                  </MemberInspectorHost>
+                </SwarmPanelScope>
               </div>
             </PanelBlockHostContext>
           </UIProvider>
