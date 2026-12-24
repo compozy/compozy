@@ -5,6 +5,7 @@ export type RunChartColor =
   | "attention"
   | "danger"
   | "neutral"
+  | "quiet"
   | "group-1"
   | "group-2"
   | "group-3"
@@ -20,6 +21,7 @@ const COLOR_VALUE: Record<RunChartColor, string> = {
   attention: "var(--color-attn)",
   danger: "var(--color-destructive)",
   neutral: "var(--color-indicator)",
+  quiet: "var(--color-group-quiet)",
   "group-1": "var(--color-group-1)",
   "group-2": "var(--color-group-2)",
   "group-3": "var(--color-group-3)",
