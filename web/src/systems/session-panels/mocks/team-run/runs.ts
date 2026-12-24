@@ -9,6 +9,7 @@ import {
   STOPPED_REVIEW,
 } from "./attention";
 import { buildTeamRun, type FixtureRun } from "./build-run";
+import { earlyTeamImages } from "./images";
 import {
   MINUTE,
   patchMembers,
@@ -27,6 +28,7 @@ const WORKING: FixtureRun = {
   tokens: 241_000_000,
   limit: 500_000_000,
   unread: true,
+  images: earlyTeamImages(TEAM_NOW - LENGTH * MINUTE),
 };
 
 /** `s2-native` asks a question. The session has the question, so it is not an item of the program. */
@@ -204,6 +206,7 @@ export const STARTING_RUN = buildTeamRun({
   lead: { since: 0, work: [[0, null, "Splitting the objective"]], headline: undefined },
   tokens: 310_000,
   unread: false,
+  images: [],
 });
 
 const VOLUME_GROUPS: readonly TeamGroup[] = [

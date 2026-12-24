@@ -47,10 +47,10 @@ function patchLastCommand(trace: SessionTrace, patch: Partial<SessionTraceCall>)
   return {
     turns: trace.turns.map(turn => {
       if (turn.turn_id !== CALL_TURN) return turn;
-      const last = turn.calls.findLastIndex(call => call.kind === "run");
+      const last = turn.calls.filter(call => call.kind === "run").at(-1);
       return {
         ...turn,
-        calls: turn.calls.map((call, index) => (index === last ? { ...call, ...patch } : call)),
+        calls: turn.calls.map(call => (call === last ? { ...call, ...patch } : call)),
       };
     }),
   };

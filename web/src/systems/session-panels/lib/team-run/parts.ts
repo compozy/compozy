@@ -3,6 +3,8 @@
  * rest of a long text, older pages. A request is an event, and its answer is in a later tree. The
  * tree has one place for a member (`detail`) and one for a text or a page (`part`).
  */
+import type { EnqueueObject } from "@xstate/store";
+
 import type { PanelPart } from "../../types";
 import type { TeamPartKind } from "./part-types";
 
@@ -40,9 +42,13 @@ export interface PartsState {
   active: Partial<Record<PartSlot, PartRequest>>;
   /** What the tree has now. */
   shown: Partial<Record<PartSlot, PanelPart>>;
-  /** A member that no view shows any more. The program must stop its refresh. */
-  released?: string;
   lastId: number;
+}
+
+/** No view shows this member any more. The program must stop its refresh. */
+export interface PartReleased {
+  type: "released";
+  ref: string;
 }
 
 export const NO_PARTS: PartsState = {
@@ -185,9 +191,8 @@ export const teamPartsTransitions = {
   ): PartsState => {
     const key = partKey(ref, first);
     const held = state.entries[key];
-    const released = kind === "member" ? undefined : state.released;
     if (held && (held.users > 0 || keepsContent(held))) {
-      return withEntry({ ...state, released }, key, { ...held, users: held.users + 1 });
+      return withEntry(state, key, { ...held, users: held.users + 1 });
     }
     const entry: PartEntry = {
       kind,
@@ -198,7 +203,7 @@ export const teamPartsTransitions = {
       pages: [],
       wanted: first,
     };
-    const open = withEntry({ ...state, released }, key, entry);
+    const open = withEntry(state, key, entry);
     const shown = state.shown[slotOf(kind)];
     // The program can still show this answer. The same request then changes nothing in the tree.
     if (shown && !shown.error && matches(entry, shown)) {
@@ -207,22 +212,19 @@ export const teamPartsTransitions = {
     return requested(open, key, first);
   },
 
-  closed: (state: PartsState, { key }: { key: string }): PartsState | undefined => {
+  closed: (
+    state: PartsState,
+    { key }: { key: string },
+    enqueue: EnqueueObject<PartsState, PartReleased>
+  ): PartsState | undefined => {
     const entry = state.entries[key];
     if (!entry) return undefined;
     if (entry.users > 1) return withEntry(state, key, { ...entry, users: entry.users - 1 });
     if (keepsContent(entry)) return withEntry(state, key, { ...entry, users: 0 });
     const { [key]: _closed, ...entries } = state.entries;
-    return dispatched({
-      ...withoutRequest(state, key),
-      entries,
-      released: entry.kind === "member" ? entry.ref : state.released,
-    });
+    if (entry.kind === "member") enqueue.emit.released({ ref: entry.ref });
+    return dispatched({ ...withoutRequest(state, key), entries });
   },
-
-  /** The release of this member was sent. */
-  releaseSent: (state: PartsState, { ref }: { ref: string }): PartsState | undefined =>
-    state.released === ref ? { ...state, released: undefined } : undefined,
 
   /** A new tree. An object that did not change is no new answer. */
   treeArrived: (

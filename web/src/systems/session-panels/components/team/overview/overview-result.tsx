@@ -43,7 +43,7 @@ function RunTimeSplit({ split }: { split: TeamTimeSplit }) {
           value: split.idle,
           color: "quiet",
         },
-      ]}
+      ].filter(part => part.value > 0)}
       title={m.swarm_overview_time_split({}, { locale })}
     />
   );

@@ -236,6 +236,80 @@ Um cabeçalho pode usar `filters` para oferecer visualizações alternativas do 
 
 Um trecho de texto do tipo `time` exibe a data e a hora ISO do campo `text` no fuso horário de quem visualiza. Um trecho do tipo `tab` usa `id` para criar um link para uma aba raiz, quando disponível.
 
+## Apresentação de equipe
+
+Use a apresentação de equipe em um painel que mostra várias sessões com um mesmo objetivo. O host web exibe as mesmas quatro abas do [painel do Swarm](/docs/extensions/swarm#open-the-swarm-panel): **Visão geral**, **Atividade**, **Conversa** e **Equipe**. Defina `presentation` como `team` na raiz da árvore.
+
+Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o bloco pelo `role`, não pelo título nem pela posição. Todos usam blocos básicos, então um host mais antigo exibe a mesma árvore com os blocos padrão. Mantenha o texto visível de cada bloco.
+
+| ID da aba  | `role`       | Bloco                    | Obrigatório | Campos que a visualização de equipe lê                                                                       |
+| ---------- | ------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `overview` | `tasks`      | `progress`               | Sim         | `total`, `segments` com os IDs `finished`, `open` e `closed`                                                 |
+| `overview` | `team`       | `list`                   | Não         | Grupos: `id`, `kind`, `title`. Linhas: `id`, `status`, `group`, `headline`, `since`, `part`                  |
+| `overview` | `needs`      | `list`                   | Não         | Linhas: `id`, `code`, `cause`, `session_id`, `actions`                                                       |
+| `overview` | `tiles`      | `metric_grid`            | Não         | Métricas com os IDs `waiting`, `work_time`, `tokens` e `images`                                              |
+| `overview` | `run`        | `timeline`               | Não         | `lanes`, `spans`, `range`                                                                                    |
+| `overview` | `time_split` | `progress`               | Não         | `segments` com os IDs `work`, `waiting` e `idle`, em milissegundos                                           |
+| `overview` | `waits`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `since`, `ref`                                                            |
+| `overview` | `summary`    | `text`                   | Não         | `text`, `truncated`, `part`                                                                                  |
+| `overview` | `left`       | `list`                   | Não         | Linhas: `id`, `title`, `subtitle`, `handled`, `actions`                                                      |
+| `overview` | `images`     | `media_strip`, `compare` | Não         | Os campos do bloco                                                                                           |
+| `overview` | `kept`       | `list`                   | Não         | Linhas: `title` (membro), `subtitle` (motivo), `headline` (caminho)                                          |
+| `overview` | `limits`     | `form`                   | Não         | Os campos do bloco                                                                                           |
+| `activity` | `entries`    | `timeline`               | Sim         | `lanes`, `range`, `part`, `next`, `spans` para os turnos e `marks` para as mensagens                         |
+| `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`                                                                  |
+| `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `group`, `model`, `status`, `tokens`                                                           |
+| `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`       |
+| `messages` | `composer`   | `composer`               | Não         | Os campos do bloco                                                                                           |
+| `members`  | `team`       | `list`                   | Sim         | Os campos de `team` em `overview`, além de `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions` |
+| `members`  | `run`        | `timeline`               | Não         | Como em `overview`                                                                                           |
+| `members`  | `waits`      | `graph`                  | Não         | Como em `overview`                                                                                           |
+
+O bloco `header` fornece o título, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`, `links` e a frase de estado em `text`.
+
+Uma aba usa a visualização de equipe quando tem todos os blocos obrigatórios. Se faltar algum, essa aba usa os blocos padrão e as outras não mudam. A visualização de equipe ignora um `role` desconhecido.
+
+Esta é a menor árvore válida, ainda sem membros:
+
+```go
+feed := panel.Feed("feed", contracts.PanelWindow{})
+feed.Role = "feed"
+
+tree := panel.New(
+    panel.Header(contracts.PanelBlock{
+        ID: "run-1", Title: "Nightly build",
+        State: &contracts.PanelState{Word: "Working", Tone: "info", Code: "open"},
+    }),
+    panel.Tabs(
+        panel.Tab("overview", "Overview", panel.Progress(contracts.PanelBlock{Role: "tasks", Total: 0})),
+        panel.Tab("activity", "Activity", panel.Timeline(contracts.PanelBlock{
+            ID: "entries", Role: "entries", Range: &contracts.PanelRange{From: 1, To: 2},
+        })),
+        panel.Tab("messages", "Conversation", feed),
+        panel.Tab("members", "Team", panel.List(contracts.PanelBlock{ID: "team", Role: "team"})),
+    ),
+)
+tree.Presentation = contracts.PanelPresentationTeam
+```
+
+### Envie conteúdo grande em partes
+
+Uma parte é um conteúdo que o host solicita só quando o operador o abre, como um texto completo ou a página de um membro. Defina `part` em um bloco, linha ou item. Sua extensão escolhe o valor.
+
+- Em um painel ativo, responda em `Parts` do `PanelHandlers` em Go ou em `parts` dos handlers em TypeScript. A solicitação traz o valor de `part` e um cursor opcional. A resposta pode ter blocos, texto ou mídia. Defina `next` quando houver mais conteúdo. O host devolve esse valor como cursor.
+- Um erro fica restrito à parte. O painel continua aberto.
+- Em uma leitura sem interface, a ferramenta de origem recebe `session_id`, `part` e `cursor`. Inclua `part` e `cursor` no schema de entrada. Sem `part` no schema, o daemon retorna `invalid_input` com a mensagem "This panel has no parts."
+
+```bash
+compozy session panel read <session-id> ext.<extension>.<panel> --part '<part>' --cursor '<cursor>'
+```
+
+### Envie uma aba só quando ela for aberta
+
+Defina `deferred: true` em uma aba para enviá-la sem blocos. Quando o operador seleciona a aba, o host envia `tab.select` e mostra um estado de carregamento. Em seguida, envie os blocos e remova `deferred`. Uma leitura sem interface recebe os blocos da aba que ela seleciona.
+
+Defina `warnings` na raiz da árvore para informar uma mudança a quem lê o painel, como um valor que você vai remover. O texto de uma leitura sem interface começa por essas linhas.
+
 ## Blocos de visualização
 
 Onze blocos de visualização apresentam o progresso, os planos, o histórico e a entrega com mais detalhes. São genéricos e descrevem formas de exibição independentes do produto. O [painel Spec Cycle](/docs/examples/deliver-a-spec#watch-the-spec-cycle-panel) usa todos eles.

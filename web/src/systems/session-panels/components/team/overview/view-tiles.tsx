@@ -194,7 +194,8 @@ export function ViewTiles({ run, nav, hideWaits = false }: ViewTilesProps) {
       className={cn(
         "grid grid-cols-1 gap-px overflow-hidden rounded-lg bg-line-soft shadow-card empty:hidden",
         "@min-[26rem]/team-panel:grid-cols-2 @min-[26rem]/team-panel:[&>button:last-of-type:nth-of-type(odd)]:col-span-2",
-        "@min-[56rem]/team-panel:grid-cols-1 @min-[56rem]/team-panel:[&>button:last-of-type:nth-of-type(odd)]:col-span-1",
+        "@min-[56rem]/team-panel:grid-cols-1 @min-[56rem]/team-panel:gap-3 @min-[56rem]/team-panel:overflow-visible @min-[56rem]/team-panel:rounded-none @min-[56rem]/team-panel:bg-transparent @min-[56rem]/team-panel:shadow-none",
+        "@min-[56rem]/team-panel:[&>button:last-of-type:nth-of-type(odd)]:col-span-1",
         "@min-[84rem]/team-panel:grid-cols-2 @min-[84rem]/team-panel:[&>button:last-of-type:nth-of-type(odd)]:col-span-2"
       )}
       data-testid="team-tiles"
