@@ -127,18 +127,10 @@ func (s *HostedService) streamProjection(
 	listingCtx, builtAt := s.withProjectionListings(projectionCtx, fence.epoch)
 	observation, observationErr := s.observeProjection(listingCtx, runtime, record.scope())
 	if observationErr != nil {
-		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", observationErr)
-		transient := transientObservationFailure(ctx, observationErr)
-		if transient {
-			if verified, ok := s.deferVerifiedProjection(record, fence, now); ok {
-				return s.checkStreamProjectionResult(ctx, record, verified, nil)
-			}
-		}
-		response, err := s.streamProjectionWithoutObservation(projectionCtx, listingCtx, runtime, record, fence)
-		if transient && err == nil {
-			s.deferProjection(record, &hostedUnversionedProjection{fence: fence, builtAt: builtAt, response: response})
-		}
-		return s.checkStreamProjectionResult(ctx, record, response, err)
+		return s.streamUnobservedProjection(
+			ctx, projectionCtx, listingCtx, runtime, record,
+			&hostedUnversionedProjection{fence: fence, builtAt: builtAt}, observationErr,
+		)
 	}
 	cached := s.projectionCache.unversionedEntry(record.bindID)
 	response := cached.response
@@ -162,31 +154,67 @@ func (s *HostedService) streamProjection(
 	if err := ctx.Err(); err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	current, owned := s.storeObservedProjection(record, &hostedUnversionedProjection{
+	return s.publishObservedProjection(ctx, record, &hostedUnversionedProjection{
 		fence: fence, builtAt: builtAt, response: response, observation: &observation,
-	})
+	}, outcome)
+}
+
+// streamUnobservedProjection answers a read whose observation failed. A transient failure keeps
+// the last verified snapshot when it can; every other failure builds at once. The caller passes
+// the fence and start time of the build in snapshot.
+func (s *HostedService) streamUnobservedProjection(
+	ctx, projectionCtx, listingCtx context.Context,
+	runtime *tools.RuntimeRegistry,
+	record *hostedBindRecord,
+	snapshot *hostedUnversionedProjection,
+	observationErr error,
+) (HostedProjectionResponse, error) {
+	RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", observationErr)
+	transient := transientObservationFailure(ctx, observationErr)
+	if transient {
+		if verified, ok := s.deferVerifiedProjection(record, snapshot.fence, s.now()); ok {
+			return s.checkStreamProjectionResult(ctx, record, verified, nil)
+		}
+	}
+	response, err := s.streamProjectionWithoutObservation(projectionCtx, listingCtx, runtime, record, snapshot.fence)
+	if transient && err == nil {
+		snapshot.response = response
+		s.deferProjection(record, snapshot)
+	}
+	return s.checkStreamProjectionResult(ctx, record, response, err)
+}
+
+// publishObservedProjection stores a verified snapshot and records its outcome. A reused snapshot
+// whose fence moved during the read is built again.
+func (s *HostedService) publishObservedProjection(
+	ctx context.Context,
+	record *hostedBindRecord,
+	snapshot *hostedUnversionedProjection,
+	outcome string,
+) (HostedProjectionResponse, error) {
+	current, owned := s.storeObservedProjection(record, snapshot)
 	if !owned {
 		return HostedProjectionResponse{}, ErrHostedBindNotFound
 	}
-	if !current {
-		RecordProjectionObservation(
-			ctx,
-			telemetry.MCPProjectionHostedStream,
-			"",
-			tools.ErrProjectionObservationUnstable,
-		)
-	} else {
+	if current {
 		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, outcome, nil)
+		return snapshot.response, nil
 	}
-	if reused && !current {
-		// Redaction or the epoch moved while the cached snapshot was being reused.
-		registry := s.currentRegistry()
-		if registry == nil {
-			return HostedProjectionResponse{}, ErrHostedRegistryRequired
-		}
-		return s.streamProjectionForGeneration(ctx, record, registry)
+	RecordProjectionObservation(
+		ctx,
+		telemetry.MCPProjectionHostedStream,
+		"",
+		tools.ErrProjectionObservationUnstable,
+	)
+	if outcome != telemetry.OutcomeProjectionReused {
+		return snapshot.response, nil
 	}
-	return response, nil
+	// Redaction or the epoch moved while the cached snapshot was being reused.
+	registry := s.currentRegistry()
+	if registry == nil {
+		return HostedProjectionResponse{}, ErrHostedRegistryRequired
+	}
+	return s.streamProjectionForGeneration(ctx, record, registry)
 }
 
 func (s *HostedService) buildObservedStreamProjection(
