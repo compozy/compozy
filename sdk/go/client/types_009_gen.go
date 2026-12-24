@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// DoctorPayload is a daemon API value.
+type DoctorPayload struct {
+	SchemaVersion string               `json:"schema_version"`
+	GeneratedAt   time.Time            `json:"generated_at"`
+	DurationMS    int64                `json:"duration_ms"`
+	Status        string               `json:"status"`
+	Summary       DoctorSummaryPayload `json:"summary"`
+	Items         []DiagnosticItem     `json:"items"`
+}
+
 // DoctorSummaryPayload is a daemon API value.
 type DoctorSummaryPayload struct {
 	Total            int            `json:"total"`
@@ -436,14 +446,4 @@ type ExtensionDependencyPayload struct {
 type ExtensionEnableError struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
-}
-
-// ExtensionEnablePreviewPayload is a daemon API value.
-type ExtensionEnablePreviewPayload struct {
-	MissingInputs      []string                    `json:"missing_inputs"`
-	Extension          string                      `json:"extension"`
-	Changes            []ExtensionKitChangePayload `json:"changes"`
-	AgentConflicts     []string                    `json:"agent_conflicts"`
-	MissingEnv         []string                    `json:"missing_env"`
-	AutomationStarting []string                    `json:"automation_starting"`
 }

@@ -29,6 +29,9 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 			return 0, browser.NavigationHook{Required: true}
 		}
 		policy := s.hookDispatcher.BrowserPolicy(profile, workspace)
+		if !policy.HasPreNavigateHook {
+			return policy.PolicyVersion, browser.NavigationHook{}
+		}
 		// HookChainDeadline adds the one-second allowance to the combined hook duration.
 		return policy.PolicyVersion, browser.NavigationHook{
 			Name:     string(hooks.HookBrowserPreNavigate),

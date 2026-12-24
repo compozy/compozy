@@ -14,7 +14,7 @@ import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
 import { useBrowserCatalogStream } from "../../hooks/use-browser-catalog-stream";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
-import { promptFixtures } from "../../mocks/browser-window-fixtures";
+import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fixtures";
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
@@ -963,8 +963,7 @@ it("uses the snapshot for history and renders navigation failures inside the vie
     can_go_forward: false,
     load_error: { code: "net::ERR_CONNECTION_REFUSED", url: tab.url },
   });
-  await screen.findByText("This page could not load");
-  expect(screen.getByText(/server refused the connection/)).toBeInTheDocument();
+  await screen.findByRole("heading", { name: "The server refused the connection" });
   expect(screen.getByText("net::ERR_CONNECTION_REFUSED")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Forward" })).toBeDisabled();
@@ -1008,23 +1007,151 @@ it.each([
   }
 );
 
+// UT-045 of Browser Quality.
+const untrusted = "This certificate is not trusted";
+const notLoaded = "This page could not load";
 it.each([
-  ["net::ERR_NAME_NOT_RESOLVED", /could not find this site/],
-  ["net::ERR_CONNECTION_RESET", /connection closed/],
-  ["net::ERR_INTERNET_DISCONNECTED", /browser is offline/],
-  ["net::ERR_TIMED_OUT", /page took too long to load/],
-  ["net::ERR_CONNECTION_TIMED_OUT", /server took too long to accept/],
-  ["net::ERR_SSL_PROTOCOL_ERROR", /could not establish a secure connection/],
-  ["net::ERR_CERT_COMMON_NAME_INVALID", /certificate does not match/],
-  ["net::ERR_CERT_DATE_INVALID", /certificate is not valid on the current date/],
-  ["net::ERR_CERT_AUTHORITY_INVALID", /does not trust the issuer/],
-  ["net::ERR_TOO_MANY_REDIRECTS", /redirected the browser too many times/],
-  ["net::ERR_ABORTED", /stopped loading the page/],
-  ["load_failed", /could not open this address/],
-] as const)("explains the navigation failure %s in the tab", (code, message) => {
-  render(<BrowserViewportState state="failed" loadCode={code} />);
+  ["net::ERR_NAME_NOT_RESOLVED", "search-x", "We could not find this site", /Check the address/],
+  [
+    "net::ERR_CONNECTION_REFUSED",
+    "server",
+    "The server refused the connection",
+    /server is running/,
+  ],
+  ["net::ERR_CONNECTION_RESET", "globe", notLoaded, /connection closed/],
+  ["net::ERR_INTERNET_DISCONNECTED", "wifi-off", "You are offline", /network connection/],
+  ["net::ERR_TIMED_OUT", "clock", "The site took too long", /page took too long to load/],
+  ["net::ERR_CONNECTION_TIMED_OUT", "clock", "The site took too long", /too long to accept/],
+  ["net::ERR_SSL_PROTOCOL_ERROR", "globe", notLoaded, /could not establish a secure connection/],
+  ["net::ERR_CERT_COMMON_NAME_INVALID", "shield-alert", untrusted, /certificate does not match/],
+  ["net::ERR_CERT_DATE_INVALID", "shield-alert", untrusted, /not valid on the current date/],
+  ["net::ERR_CERT_AUTHORITY_INVALID", "shield-alert", untrusted, /does not trust the issuer/],
+  ["net::ERR_TOO_MANY_REDIRECTS", "globe", notLoaded, /redirected the browser too many times/],
+  ["net::ERR_ABORTED", "globe", notLoaded, /stopped loading the page/],
+  ["net::ERR_BLOCKED_BY_CLIENT", "ban", "A rule blocked this page", /does not permit this address/],
+  ["load_failed", "globe", notLoaded, /could not open this address/],
+] as const)("explains the navigation failure %s in the tab", (code, icon, title, message) => {
+  const { container } = render(
+    <BrowserViewportState state="failed" loadCode={code} onRetry={vi.fn()} onBack={vi.fn()} />
+  );
+  expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
   expect(screen.getByText(message)).toBeInTheDocument();
   expect(screen.getByText(code)).toBeInTheDocument();
+  expect(container.querySelector("svg")).toHaveClass("lucide-" + icon);
+  const goesBack = icon === "shield-alert" || icon === "ban";
+  expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual([
+    goesBack ? "Go back" : "Retry",
+  ]);
+});
+
+const selfSigned = viewportFixtures.certificate.certificate.certificate;
+const refusedCertificate: BrowserTab = {
+  ...tab,
+  can_go_back: true,
+  load_error: {
+    code: "net::ERR_CERT_AUTHORITY_INVALID",
+    url: "https://localhost:8443/",
+    certificate: selfSigned,
+  },
+};
+
+it("trusts the certificate on screen and asks for a review when it changed", async () => {
+  const trust = vi
+    .spyOn(browserApi, "trustCertificate")
+    .mockRejectedValue(new BrowserApiError("Changed.", 409, "browser_control_lost"));
+  displayTab(refusedCertificate);
+  const open = await screen.findByRole("button", { name: "Trust and open" });
+  expect(screen.getByText(selfSigned.fingerprint)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Go back" })).toBeEnabled();
+  vi.mocked(browserApi.get).mockResolvedValue({
+    ...refusedCertificate,
+    load_error: {
+      ...refusedCertificate.load_error!,
+      certificate: { ...selfSigned, challenge_id: "crt_next" },
+    },
+  });
+  await userEvent.click(open);
+  await screen.findByText("The page changed. Review its certificate again.");
+  await waitFor(() => expect(open).toBeEnabled());
+  trust.mockResolvedValue({
+    tab_id: tab.tab_id,
+    origin: "https://localhost:8443",
+    fingerprint: selfSigned.fingerprint,
+    error_code: "net::ERR_CERT_AUTHORITY_INVALID",
+  });
+  vi.mocked(browserApi.get).mockResolvedValue(tab);
+  await userEvent.click(open);
+  await waitFor(() => expect(screen.queryByText(untrusted)).toBeNull());
+  expect(trust.mock.calls.map(([, id, challenge]) => [id, challenge])).toEqual([
+    [tab.tab_id, selfSigned.challenge_id],
+    [tab.tab_id, "crt_next"],
+  ]);
+});
+
+it.each([
+  ["the runtime cannot trust it", { ...selfSigned, trustable: false }, false],
+  ["the viewer only reads", selfSigned, true],
+])("offers no trust when %s", async (_, certificate, readOnly) => {
+  vi.spyOn(browserApi, "get").mockResolvedValue({
+    ...refusedCertificate,
+    load_error: { ...refusedCertificate.load_error!, certificate },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrowserWindowApp {...app} readOnly={readOnly} focused visible />
+    </QueryClientProvider>
+  );
+  await screen.findByRole("heading", { name: untrusted });
+  expect(screen.getByText(selfSigned.fingerprint)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Trust and open" })).toBeNull();
+  expect(screen.queryAllByRole("button", { name: "Go back" })).toHaveLength(readOnly ? 0 : 1);
+});
+
+it("waits for a local server until Stop, which names the navigation of a page that does not load", async () => {
+  const navigate = vi.spyOn(browserApi, "navigate").mockResolvedValue({
+    tab_id: tab.tab_id,
+    title: tab.title,
+    url: tab.url,
+    http_status: 0,
+    load_error: "",
+  });
+  const refused: BrowserTab = {
+    ...tab,
+    loading: false,
+    navigation_id: 42,
+    load_error: { code: "net::ERR_CONNECTION_REFUSED", url: "http://localhost:3000/" },
+  };
+  displayTab({
+    ...refused,
+    waiting_for_server: { address: "localhost:3000", since: "2026-12-23T14:02:11Z" },
+  });
+  const waiting = "Waiting for localhost:3000";
+  expect(await screen.findByRole("heading", { name: waiting })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  vi.mocked(browserApi.get).mockResolvedValue(refused);
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ workspaceId: app.workspaceId }),
+    tab.tab_id,
+    expect.objectContaining({ direction: "stop", navigation_id: 42 }),
+    expect.any(AbortSignal)
+  );
+  await waitFor(() => expect(screen.queryByText(waiting)).toBeNull());
+  expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+});
+
+it("names the rule when it refused the page of a command", async () => {
+  vi.spyOn(browserApi, "navigate").mockRejectedValue(
+    new BrowserApiError("The browser blocked this request.", 403, "browser_navigation_blocked")
+  );
+  const failed: BrowserTab = {
+    ...tab,
+    load_error: { code: "load_failed", url: "https://shop.example/admin" },
+  };
+  displayTab(failed);
+  await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("heading", { name: "A rule blocked this page" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 it("shows the generic failure for unknown codes from older browsers", () => {

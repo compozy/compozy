@@ -1,4 +1,7 @@
+import { execFile } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
 
@@ -52,6 +55,8 @@ import { expect, test } from "../fixtures/test";
 import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
 import { browserTabFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
+
+const run = promisify(execFile);
 
 test("the Browser window opens its start screen and links to Browser settings", async ({
   appPage,
@@ -1057,6 +1062,53 @@ test.describe("Browser of a session", () => {
           "true"
         );
         await expect(browserStripTab(browser, docs)).toContainText("React docs");
+      });
+
+      // E2E-013
+      test("opens a self-signed local site after Trust and open, and does not ask again", async ({
+        appPage,
+        runtime,
+      }, testInfo) => {
+        const keyFile = testInfo.outputPath("site.key");
+        const certFile = testInfo.outputPath("site.crt");
+        await run("openssl", [
+          ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
+          ...["-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"],
+          ...["-keyout", keyFile, "-out", certFile],
+        ]);
+        const cert = await readFile(certFile, "utf8");
+        const secure = await startBrowserTestSite({ key: await readFile(keyFile, "utf8"), cert });
+        try {
+          site.serve("/home", browserRowPage(blue));
+          secure.serve("/secure", browserRowPage(green));
+          const workspaceId = await openProject(appPage, runtime);
+          const tabId = await openOperatorPage(runtime, workspaceId, "/home");
+          const browser = await showWorkspacePage(appPage, runtime, tabId);
+          await browserPageOnScreen(browser, blue);
+          const address = browser.getByRole("combobox", { name: "Address" });
+          const visit = async (url: string) => {
+            await address.fill(url);
+            await address.press("Enter");
+          };
+
+          await visit(secure.url("/secure"));
+          const refused = browser.getByRole("heading", { name: "This certificate is not trusted" });
+          await expect(refused).toBeVisible();
+          await expect(
+            browser.getByText(new X509Certificate(cert).fingerprint256, { exact: true })
+          ).toBeVisible();
+          expect(secure.requests()).toEqual([]);
+          await browser.getByRole("button", { name: "Trust and open", exact: true }).click();
+          await browserPageOnScreen(browser, green);
+
+          await visit(site.url("/home"));
+          await browserPageOnScreen(browser, blue);
+          await visit(secure.url("/secure"));
+          await browserPageOnScreen(browser, green);
+          await expect(refused).toHaveCount(0);
+        } finally {
+          await secure.close();
+        }
       });
     });
   });

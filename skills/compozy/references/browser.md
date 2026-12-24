@@ -157,3 +157,11 @@ Remote viewers use `browser.remote.max_fps` (default 30). An explicit limit of 1
 
 User setting `browser.render_density` accepts 1 or 2 (default). It applies at the next Chromium process start.
 At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.
+
+## Native input and dialogs
+
+A native action waits for a two-second pause in operator input outside the page.
+For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
+Ask the operator to answer HTTP sign-in requests. Never request credentials in chat.
+After **Leave**, wait for navigation if `leave` is `continued`. For `repeat_action`, repeat the original gesture within 30 seconds.
+A protected port always requires a daemon decision. A workspace navigation hook also requires a decision for each resource.

@@ -54,6 +54,32 @@ func (s *clearProfileStub) ProfileClear(
 
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should keep the input lease flags on HTTP and UDS conflicts", func(t *testing.T) {
+		t.Parallel()
+		for _, effect := range []bool{false, true} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			browserError(
+				c,
+				&browser.Error{
+					Code:                   browser.ErrorCodeOperatorTyping,
+					Retryable:              new(!effect),
+					EffectMayHaveCommitted: &effect,
+				},
+			)
+			var got browser.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 409 || got.Code != browser.ErrorCodeOperatorTyping || got.Retryable == nil ||
+				*got.Retryable == effect ||
+				got.EffectMayHaveCommitted == nil ||
+				*got.EffectMayHaveCommitted != effect {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run(
 		"Should return the covered target and explicit flags through the shared HTTP and UDS handler",
 		func(t *testing.T) {

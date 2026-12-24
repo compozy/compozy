@@ -4,7 +4,9 @@ import { toast } from "@compozy/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { browserApi } from "../adapters/browser-api";
+import { BrowserApiError } from "../adapters/browser-http";
 import { browserLocation } from "../lib/browser-address";
+import { BLOCKED_LOAD_CODE } from "../lib/browser-page-status";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserNavigateRequest, BrowserScope, BrowserTab } from "../types";
 
@@ -35,10 +37,12 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
   const stop = useMutation({
     mutationFn: async (request: AbortController | null) => {
       // A pending navigation can start before the first loading snapshot arrives.
-      const current = tab.loading
+      // A page that waits for its server does not load, but Stop ends the wait.
+      const active = (page: BrowserTab) => Boolean(page.loading || page.waiting_for_server);
+      const current = active(tab)
         ? tab
         : await browserApi.get(scope, id, AbortSignal.timeout(3000));
-      if (request !== abort.current || request?.signal.aborted || !current.loading) return;
+      if (request !== abort.current || request?.signal.aborted || !active(current)) return;
       const generation = current.navigation_id;
       if (!generation)
         throw new Error(m.browser_this_browser_cannot_stop_the_current_navigation({}, { locale }));
@@ -68,12 +72,16 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
       : undefined;
   // A failed link can leave the previous page active. Only the local operator gets the full URL.
   const retryUrl = tab.load_error?.retry_url && browserLocation(tab.load_error.retry_url).href;
+  // The snapshot has no code for a rule. The command that the rule refused knows the cause.
+  const blocked =
+    nav.error instanceof BrowserApiError && nav.error.code === "browser_navigation_blocked";
+  const failure = tab.load_error && (blocked ? BLOCKED_LOAD_CODE : tab.load_error.code);
   return {
     address: retryUrl || tab.load_error?.url || tab.url,
     back: historyAction("back", tab.can_go_back),
     forward: historyAction("forward", tab.can_go_forward),
     // Only the page itself can fail. A command that failed says nothing about the page on screen.
-    navigationError: nav.isPending || tab.loading ? undefined : tab.load_error?.code,
+    navigationError: nav.isPending || tab.loading ? undefined : failure,
     commandError:
       tab.load_error || nav.error?.name === "AbortError" ? undefined : nav.error?.message,
     dismissCommandError: nav.reset,
