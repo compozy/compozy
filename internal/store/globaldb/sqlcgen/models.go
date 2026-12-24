@@ -2839,6 +2839,13 @@ type SessionReplyMarker struct {
 	Content         string `json:"content"`
 }
 
+type SessionStorageConversion struct {
+	SessionID  string `json:"session_id"`
+	Format     int64  `json:"format"`
+	Outcome    string `json:"outcome"`
+	FinishedAt string `json:"finished_at"`
+}
+
 type SessionSubagent struct {
 	ID                     string         `json:"id"`
 	WorkspaceID            string         `json:"workspace_id"`

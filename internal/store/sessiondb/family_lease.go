@@ -16,7 +16,11 @@ import (
 
 type sessionDBFamilyLeaseEntry struct {
 	token chan struct{}
-	refs  int
+	// refs counts the lease owner and the callers that wait for it. handles counts open databases.
+	refs    int
+	handles int
+	// preempt stops the maintenance that created this entry. Any other use of the family calls it.
+	preempt func()
 }
 
 var sessionDBFamilyLeaseRegistry = struct {
@@ -53,13 +57,18 @@ func AcquireFamilyLease(ctx context.Context, path string) (*FamilyLease, error) 
 	case <-entry.token:
 	}
 
+	return newFamilyLease(key, entry), nil
+}
+
+// newFamilyLease wraps an entry whose token the caller already holds.
+func newFamilyLease(key string, entry *sessionDBFamilyLeaseEntry) *FamilyLease {
 	lease := &FamilyLease{path: key, entry: entry}
 	lease.active.Store(true)
 	lease.release = sync.OnceFunc(func() {
 		lease.active.Store(false)
 		releaseSessionDBFamilyLeaseEntry(key, entry, true)
 	})
-	return lease, nil
+	return lease
 }
 
 // Release releases the family lease. It is safe to call more than once.
@@ -197,13 +206,22 @@ func retainSessionDBFamilyLeaseEntry(key string) *sessionDBFamilyLeaseEntry {
 	sessionDBFamilyLeaseRegistry.Lock()
 	defer sessionDBFamilyLeaseRegistry.Unlock()
 
+	entry := useSessionDBFamilyLocked(key)
+	entry.refs++
+	return entry
+}
+
+// useSessionDBFamilyLocked returns the entry of a family and stops maintenance on it.
+func useSessionDBFamilyLocked(key string) *sessionDBFamilyLeaseEntry {
 	entry := sessionDBFamilyLeaseRegistry.entries[key]
 	if entry == nil {
 		entry = &sessionDBFamilyLeaseEntry{token: make(chan struct{}, 1)}
 		entry.token <- struct{}{}
 		sessionDBFamilyLeaseRegistry.entries[key] = entry
 	}
-	entry.refs++
+	if entry.preempt != nil {
+		entry.preempt()
+	}
 	return entry
 }
 
@@ -215,7 +233,11 @@ func releaseSessionDBFamilyLeaseEntry(key string, entry *sessionDBFamilyLeaseEnt
 	defer sessionDBFamilyLeaseRegistry.Unlock()
 
 	entry.refs--
-	if entry.refs == 0 && sessionDBFamilyLeaseRegistry.entries[key] == entry {
+	dropUnusedSessionDBFamilyLocked(key, entry)
+}
+
+func dropUnusedSessionDBFamilyLocked(key string, entry *sessionDBFamilyLeaseEntry) {
+	if entry.refs == 0 && entry.handles == 0 && sessionDBFamilyLeaseRegistry.entries[key] == entry {
 		delete(sessionDBFamilyLeaseRegistry.entries, key)
 	}
 }

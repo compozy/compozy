@@ -12,7 +12,7 @@
   New: `ext__swarm__mark_handled`, for the operator only. An agent call returns `tool_denied`.
 - **Compatibility (SD-013).** All inputs are additive, and the old inputs keep their behavior. `tab: "progress"` of `ext__swarm__panel_read` returns its full
   content with a warning in v0.9.0. v0.10.0 removes the value and `panel_progress.go`. An older Web client draws the same tree with the base blocks.
-- **User state (L-040).** Swarm migrations 18 to 21, global `00267` and session `00018` are additive. Swarm migration 22 drops two tables of derived activity
+- **User state (L-040).** Swarm migrations 18 to 21, global `00268` and session `00018` are additive. Swarm migration 22 drops two tables of derived activity
   counts. Their source rows in `turn_spans` and `messages` stay, so no user data is lost. An older binary refuses the upgraded Swarm store. The Web maps a stored panel tab `progress` to `overview`.
 - **Extensibility, hooks and config.** The panel contract gets `presentation`, block `role`, `part`, `next`, `deferred` and `warnings` in Go and TypeScript. The
   `Parts`/`parts` handler answers a part. `sessions/annotate` accepts `outcome` and `left`. Tools can declare `operator` visibility. No new hook or config key.

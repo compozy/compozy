@@ -8,11 +8,17 @@ import (
 	"log/slog"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 )
 
 const (
 	sessionVacuumMinBytes = 4 << 20
 	sessionVacuumMinRatio = 4
+
+	// compactionPending is the user_version of a database with free pages that a ContentConversion
+	// made and has not returned to the disk. SQLite commits it with the rows and copies it in a
+	// VACUUM, and other code does not change it. An earlier release ignores it.
+	compactionPending = 1
 )
 
 func openSessionSQLiteForExistingOwnerWithVacuum(
@@ -155,9 +161,39 @@ func vacuumSessionSQLite(ctx context.Context, db *sql.DB) error {
 	if !shouldVacuumSessionSQLite(stats) {
 		return nil
 	}
+	pending, err := isCompactionPending(ctx, db)
+	if err != nil || pending {
+		// The user of this open does not wait for the space of a conversion. A later Step returns it.
+		return err
+	}
 	// dynamic-sql: VACUUM is SQLite pool maintenance outside sqlc's schema query model and cannot run in a transaction.
 	if _, err := db.ExecContext(ctx, "VACUUM"); err != nil {
 		return fmt.Errorf("store: vacuum session sqlite database: %w", err)
+	}
+	return nil
+}
+
+func isCompactionPending(ctx context.Context, db sqlcgen.DBTX) (bool, error) {
+	var version int
+	// dynamic-sql: header PRAGMAs are outside sqlc's schema query model.
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return false, fmt.Errorf("store: read session compaction state: %w", err)
+	}
+	return version == compactionPending, nil
+}
+
+func setCompactionPending(ctx context.Context, db sqlcgen.DBTX, pending bool) error {
+	current, err := isCompactionPending(ctx, db)
+	if err != nil || current == pending {
+		return err
+	}
+	version := 0
+	if pending {
+		version = compactionPending
+	}
+	// dynamic-sql: header PRAGMAs are outside sqlc's schema query model and do not accept parameters.
+	if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		return fmt.Errorf("store: write session compaction state: %w", err)
 	}
 	return nil
 }
