@@ -3006,6 +3006,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
+		addTranscriptSearchWords(t, baseline, current)
 		addBrowserAnnotationFields(t, baseline, newComponents)
 		addBrowserUXSchemas(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)
