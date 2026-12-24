@@ -58,7 +58,7 @@ function TitleMenu({
           data-panel-history-trigger=""
           render={
             <Button
-              className="-ml-2 min-w-0 justify-start px-2"
+              className="-ml-2 min-w-0 shrink justify-start px-2"
               size="sm"
               title={run.title}
               type="button"

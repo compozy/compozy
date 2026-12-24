@@ -1044,12 +1044,15 @@ test.describe("swarm panel journey", () => {
     test.setTimeout(300_000);
     const windowId = "e2e-swarm-delivered";
     const { workspace, leadId, lead } = await openSwarmLead(page, runtime, windowId);
-    const leadRow = (surface: Locator) =>
-      surface.getByTestId("session-sidebar").getByTestId(`session-sidebar-thread-${leadId}`);
+    // This lead has no member, so its row is not a thread and its summary is not a toggle.
+    const leadSummary = (surface: Locator) =>
+      surface.getByTestId("session-sidebar").getByTestId(`session-sidebar-group-summary-${leadId}`);
 
     await test.step("the row names the outcome and the items left for the operator", async () => {
       await promptSession(runtime, workspace.id, leadId, "Deliver the billing export");
-      await expect(leadRow(lead)).toContainText("Delivered · 2 left for you", { timeout: 60_000 });
+      await expect(leadSummary(lead)).toContainText("Delivered · 2 left for you", {
+        timeout: 60_000,
+      });
     });
 
     const slot = await ensureSwarmPanel(lead);
@@ -1068,10 +1071,12 @@ test.describe("swarm panel journey", () => {
       const item = slot.getByRole("checkbox", { name: "Mark as handled: Merge the pull request" });
       await item.click();
       await expect(item).toBeChecked({ timeout: 30_000 });
-      await expect(leadRow(lead)).toContainText("Delivered · 1 left for you", { timeout: 60_000 });
+      await expect(leadSummary(lead)).toContainText("Delivered · 1 left for you", {
+        timeout: 60_000,
+      });
       await page.reload({ waitUntil: "domcontentloaded" });
       const reloaded = await activateWindow(page, windowId);
-      await expect(leadRow(reloaded)).toContainText("Delivered · 1 left for you", {
+      await expect(leadSummary(reloaded)).toContainText("Delivered · 1 left for you", {
         timeout: 60_000,
       });
     });
@@ -1103,7 +1108,9 @@ test.describe("swarm panel journey", () => {
       "The refund webhook guide lists each changed field."
     );
     await expect(slot.getByTestId("team-result")).toContainText("2 of 2 tasks finished");
-    await expect(slot).not.toContainText("%");
+    // The charts have shares of time and of tokens. The result and the header have no share of the work.
+    await expect(outcome).not.toContainText("%");
+    await expect(slot.getByTestId("team-header")).not.toContainText("%");
     await browserArtifacts.captureScreenshot("swarm-panel-old-result", page);
   });
 
@@ -1204,6 +1211,8 @@ test.describe("swarm panel journey", () => {
     const talk = slot.getByTestId("team-conversation");
     const messages = talk.getByRole("feed").locator("[data-message]");
     const report = messages.filter({ hasText: headline });
+    // The report is the only highlight. The brief of the lead is in a row of notes.
+    const notes = talk.getByTestId("team-notes");
 
     await test.step("a long report opens with its complete text", async () => {
       await report.getByRole("button", { name: "Read the full report" }).click({ timeout: 60_000 });
@@ -1220,8 +1229,9 @@ test.describe("swarm panel journey", () => {
       await expect(talk.getByText("1 message", { exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(messages).toHaveCount(1);
       await expect(report).toBeVisible();
+      await expect(notes).toHaveCount(0);
       await talk.getByRole("button", { name: "Close search" }).click();
-      await expect(messages).not.toHaveCount(1);
+      await expect(notes.first()).toBeVisible();
     });
 
     const sent = messages.filter({ hasText: "@s1 status?" });
