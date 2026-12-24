@@ -94,7 +94,8 @@ func (m *Manager) CompleteLoginImport(ctx context.Context, a Actor, tabID, reque
 // each browser that gets the login.
 //
 // The lock order is the sign-in handoff, the runtime gate, the leases, and then the state of the open requests.
-// A step that holds this state never waits for one of the first three.
+// A step that holds this state never waits for one of the first three. ReconcileWorkspace is the one exception to
+// the order. It recovers the requests under the shared gate, so a handoff step waits for the gate with a time limit.
 func (m *Manager) markLoginImport(requestID string) {
 	st := m.cfg.Login.state
 	st.mu.Lock()
