@@ -31,7 +31,7 @@ export interface PanelBlockHost {
   onOpenSession?: (sessionId: string) => void;
   /** Originating header identity, supplied only by the Swarm inspector host. */
   swarmId?: string;
-  /** A roster may read all profiles, but the Swarm still has a single owner. */
+  /** A member read may use all profiles, but the Swarm has one owner. `SwarmPanelScope` sets it. */
   memberReadScope?: { params: ProfileScopeParams; owner: string };
   memberInspector?: MemberInspectorStore;
   /** A local member destination, available only inside the owning panel. */
