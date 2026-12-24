@@ -7,7 +7,8 @@
 //            two computers is two sessions.
 //            A computer with several scopes answers when all of them do.
 //            The preview follows the selection when it rests and drops a late answer, and its steps
-//            change the match and never the selected session.
+//            change the match and never the selected session. The steps go through every match of
+//            the conversation, or of one author, before they go to the other end.
 // Owning layer: hook (systems/session/hooks/use-session-search, use-session-search-preview)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -22,6 +23,8 @@ import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { fetchSessionSearchPreview, searchSessions } from "../../adapters/session-search-api";
 import { withdrawSessionSearches } from "../../lib/session-search-removal";
 import { primarySessionFixture } from "../../mocks/fixtures";
+import type { SearchableSession } from "../../mocks/session-search-fixtures";
+import { searchFixturePreview } from "../../mocks/session-search-preview-handler";
 import type {
   SessionPayload,
   SessionSearchPreviewMessage,
@@ -436,23 +439,56 @@ const PREVIEW_TARGETS = {
   studio: { sessionId: "studio", profile: "work", sequence: 5, computerId: "cmp_studio" },
   /** The copy of the first session on a linked computer. */
   twin: { sessionId: "first", profile: "default", sequence: 10, computerId: "cmp_studio" },
+  /** Three places in the long conversation. */
+  start: { sessionId: "long", profile: "default", sequence: 10 },
+  middle: { sessionId: "long", profile: "default", sequence: 490 },
+  end: { sessionId: "long", profile: "default", sequence: 1_200 },
 } as const;
 
-function setupPreview() {
+/** 120 matches at 10, 20 and so on. The operator and the agent take turns, the operator first. */
+const LONG_CONVERSATION: readonly SearchableSession[] = [
+  {
+    session: session("long", "Long"),
+    messages: Array.from({ length: 120 }, (_, index) => ({
+      sequence: (index + 1) * 10,
+      author: index % 2 === 0 ? ("operator" as const) : ("agent" as const),
+      at: "2026-12-20T12:00:00Z",
+      text: `The gateway stops ${index}`,
+    })),
+  },
+];
+
+/** Answers as the daemon does, with at most 50 matches around the message. */
+function readLongConversation() {
+  readPreview.mockImplementation(async request =>
+    searchFixturePreview(LONG_CONVERSATION, {
+      sessionId: request.session_id,
+      sequence: request.sequence ?? null,
+      text: request.q ?? "",
+      from: request.from ?? null,
+    })
+  );
+}
+
+interface PreviewProps {
+  selected: keyof typeof PREVIEW_TARGETS;
+  words?: string;
+  from?: "me" | "agent" | null;
+}
+
+function setupPreview(props: Partial<PreviewProps> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const initialProps: { selected: keyof typeof PREVIEW_TARGETS; words?: string } = {
-    selected: "first",
-  };
+  const initialProps: PreviewProps = { selected: "first", ...props };
   const rendered = renderHook(
-    ({ selected, words = "gateway" }: typeof initialProps) =>
+    ({ selected, words = "gateway", from = null }: PreviewProps) =>
       useSessionSearchPreview({
         selected,
         targetOf: value => PREVIEW_TARGETS[value as keyof typeof PREVIEW_TARGETS],
         words,
-        authors: null,
+        from,
       }),
     { initialProps, wrapper }
   );
@@ -515,6 +551,74 @@ describe("useSessionSearchPreview", () => {
     expect(new Set(readPreview.mock.calls.map(([request]) => request.session_id))).toEqual(
       new Set(["first"])
     );
+  });
+
+  it("Should reach the matches behind the first 50 and keep the count during each step", async () => {
+    readLongConversation();
+    const { result } = setupPreview({ selected: "middle" });
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    expect(result.current).toMatchObject({ position: 49, matchCount: 120, first: false });
+
+    // The first answer has the matches 24 to 73, so these steps need no other one.
+    for (let position = 50; position <= 73; position += 1) {
+      act(() => result.current?.next?.());
+      expect(result.current).toMatchObject({ status: "ready", position, matchCount: 120 });
+    }
+    await waitFor(() =>
+      expect(result.current?.messages.find(message => message.selected)?.sequence).toBe(730)
+    );
+    act(() => result.current?.next?.());
+    expect(result.current).toMatchObject({ sequence: 740, position: 74, matchCount: 120 });
+  });
+
+  it("Should go to the other end only from the real last and first match", async () => {
+    readLongConversation();
+    const { result } = setupPreview({ selected: "end" });
+    await waitFor(() => expect(result.current?.position).toBe(120));
+
+    act(() => result.current?.next?.());
+    // The preview stays at the last match until the first ones come.
+    expect(result.current).toMatchObject({ status: "ready", position: 120, matchCount: 120 });
+    await waitFor(() => expect(result.current?.position).toBe(1));
+    expect(result.current).toMatchObject({ sequence: 10, first: true, matchCount: 120 });
+
+    act(() => result.current?.previous?.());
+    await waitFor(() => expect(result.current?.position).toBe(120));
+    act(() => result.current?.previous?.());
+    expect(result.current).toMatchObject({ sequence: 1_190, position: 119, matchCount: 120 });
+  });
+
+  it("Should count and step only the matches of one author", async () => {
+    readLongConversation();
+    const { result } = setupPreview({ selected: "start", from: "me" });
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    expect(result.current).toMatchObject({ position: 1, matchCount: 60 });
+
+    act(() => result.current?.next?.());
+    expect(result.current).toMatchObject({ sequence: 30, position: 2, matchCount: 60 });
+    act(() => result.current?.previous?.());
+    act(() => result.current?.previous?.());
+    await waitFor(() => expect(result.current?.position).toBe(60));
+    expect(result.current?.sequence).toBe(1_190);
+    expect(new Set(readPreview.mock.calls.map(([request]) => request.from))).toEqual(
+      new Set(["me"])
+    );
+  });
+
+  it("Should keep the count and the steps when the read of one step fails", async () => {
+    readPreview.mockImplementation(async request => {
+      if (request.sequence === 20) throw new SessionApiError("Failed", 500);
+      return conversation(request.session_id, [10, 20, 30], request.sequence);
+    });
+    const { result } = setupPreview();
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+
+    act(() => result.current?.next?.());
+    await waitFor(() => expect(result.current?.status).toBe("unavailable"));
+    expect(result.current).toMatchObject({ position: 2, matchCount: 3 });
+    act(() => result.current?.next?.());
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    expect(result.current?.position).toBe(3);
   });
 
   it.each([

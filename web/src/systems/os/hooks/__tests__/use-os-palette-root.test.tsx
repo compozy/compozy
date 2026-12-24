@@ -178,7 +178,7 @@ const paletteMocks = vi.hoisted(() => {
     linkedCounts: vi.fn<(linked: unknown) => void>(),
     /** How the answer of a search read its filters. */
     searchFilters: [] as SessionSearchQueryFilter[],
-    previewAuthors: vi.fn<(authors: readonly string[] | null) => void>(),
+    previewAuthor: vi.fn<(from: string | null) => void>(),
     sessionsLoading: false,
     sessionsWorkspaceId: vi.fn(),
     sessionsFilters: vi.fn(),
@@ -350,14 +350,8 @@ vi.mock("@/systems/session", async importOriginal => ({
       failed: false,
     };
   },
-  useSessionSearchPreview: ({
-    selected,
-    authors,
-  }: {
-    selected: string;
-    authors: readonly string[] | null;
-  }) => {
-    paletteMocks.previewAuthors(authors);
+  useSessionSearchPreview: ({ selected, from }: { selected: string; from: string | null }) => {
+    paletteMocks.previewAuthor(from);
     return paletteMocks.previewSequence === null
       ? null
       : {
@@ -369,7 +363,7 @@ vi.mock("@/systems/session", async importOriginal => ({
           position: 1,
           matchCount: 2,
           first: true,
-          complete: true,
+          stepped: false,
           next: paletteMocks.nextMatch,
           previous: paletteMocks.previousMatch,
         };
@@ -893,7 +887,7 @@ function resetPaletteHarness() {
   paletteMocks.linkedSearches.mockClear();
   paletteMocks.linkedCounts.mockClear();
   paletteMocks.searchFilters = [];
-  paletteMocks.previewAuthors.mockClear();
+  paletteMocks.previewAuthor.mockClear();
   paletteMocks.sessionsLoading = false;
   paletteMocks.sessionsWorkspaceId.mockClear();
   paletteMocks.sessionsFilters.mockClear();
@@ -2327,9 +2321,9 @@ describe("palette nested views", () => {
   );
 
   it.each([
-    { values: ["ME"], authors: ["operator"] },
-    { values: ["Agent"], authors: ["agent"] },
-    { values: ["Me", "AGENT"], authors: ["operator", "agent"] },
+    { values: ["ME"], from: "me" },
+    { values: ["Agent"], from: "agent" },
+    { values: ["Me", "AGENT"], from: null },
   ])("Should preview the matches of from: $values in any letter case", async options => {
     const user = userEvent.setup();
     paletteMocks.previewSequence = 1;
@@ -2350,9 +2344,7 @@ describe("palette nested views", () => {
 
     await user.type(input, `${options.values.map(value => `from:${value}`).join(" ")} sqlite`);
     await screen.findByTestId("os-palette-message-view-said");
-    await waitFor(() =>
-      expect(paletteMocks.previewAuthors).toHaveBeenLastCalledWith(options.authors)
-    );
+    await waitFor(() => expect(paletteMocks.previewAuthor).toHaveBeenLastCalledWith(options.from));
   });
 
   it.each([

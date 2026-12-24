@@ -49,6 +49,8 @@ Walk — Sessions view:
    shows the messages around the match, with the matched one marked.
 10. Type `lighthouse` and select A. The preview gives the position in four matches, such as "1 of 4". With the caret at the end, →
     goes to the next match and ← goes back. At the first match, ← moves the caret. Enter opens the session at the previewed match.
+    Repeat in a session with more than 50 matches: → passes each match once, the count stays, and → at the last match goes to
+    the first one. The "Previous match" button at the first match goes to the last one. Add `from:me`: the count has only your matches.
 11. Open the filter button and add "Written by" → "Me". It becomes a chip and "Sessions" has no rows. Backspace in an empty
     field removes the chip. Backspace again returns to the commands.
 12. Type `project:`. Project names show with session counts when the text also has a word. Tab accepts the first one as a chip.

@@ -4,7 +4,7 @@
  */
 import type { Filter } from "@compozy/ui";
 
-import type { SessionSearchMatch, SessionSearchQueryFilter } from "../types";
+import type { SessionSearchPreviewRequest, SessionSearchQueryFilter } from "../types";
 import { caseFoldForSearch } from "./session-find-text";
 
 const FILTER_KEYS = ["from", "project", "agent", "before", "after", "is", "file", "cmd"] as const;
@@ -258,13 +258,15 @@ export function fileSearchText(file: string): string {
   return filterWord("file", file) ?? "";
 }
 
-/** The authors that the applied `from:` filters keep. `null`: everybody. */
-export function searchFilterAuthors(
+/** The only author that the applied `from:` filters keep. `null`: everybody, also with both. */
+export function searchFilterAuthor(
   filters: readonly SessionSearchQueryFilter[]
-): SessionSearchMatch["author"][] | null {
-  const authors = filters.flatMap(({ key, value, status }): SessionSearchMatch["author"][] => {
-    if (key !== "from" || status !== "applied") return [];
-    return [searchFilterKey(value) === "me" ? "operator" : "agent"];
-  });
-  return authors.length === 0 ? null : authors;
+): NonNullable<SessionSearchPreviewRequest["from"]> | null {
+  const authors = new Set(
+    filters.flatMap(({ key, value, status }) =>
+      key === "from" && status === "applied" ? [searchFilterKey(value)] : []
+    )
+  );
+  if (authors.size !== 1) return null;
+  return authors.has("me") ? "me" : "agent";
 }

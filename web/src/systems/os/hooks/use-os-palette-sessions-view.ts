@@ -6,7 +6,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   canSearchSessions,
-  searchFilterAuthors,
+  searchFilterAuthor,
   sessionCatalogScopedFilters,
   sessionSearchFindText,
   sessionSearchText,
@@ -48,8 +48,8 @@ export interface PaletteSessionPreviewSource {
   readonly result: PaletteSearchResult;
   /** The words to mark in the conversation. */
   readonly words: string;
-  /** The authors whose messages match. `null`: everybody. */
-  readonly authors: ReturnType<typeof searchFilterAuthors>;
+  /** The only author whose messages match. `null`: everybody. */
+  readonly from: ReturnType<typeof searchFilterAuthor>;
 }
 
 export interface OsPaletteSessionsViewModel {
@@ -169,10 +169,8 @@ function previewSources(
   { text, query }: { text: string; query: SessionSearchResults["query"] | null }
 ): Map<string, PaletteSessionPreviewSource> {
   const words = query === null ? "" : sessionSearchFindText(text, query);
-  const authors = query === null ? null : searchFilterAuthors(query.filters);
-  return new Map(
-    results.map(result => [paletteSessionRowValue(result), { result, words, authors }])
-  );
+  const from = query === null ? null : searchFilterAuthor(query.filters);
+  return new Map(results.map(result => [paletteSessionRowValue(result), { result, words, from }]));
 }
 
 /** A value of a filter shows the first session that stays with it. */

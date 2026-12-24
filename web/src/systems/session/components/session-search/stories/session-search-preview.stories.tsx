@@ -29,21 +29,24 @@ function previewAt(
   sequence: number | null,
   text: string
 ): SessionSearchPreviewState {
-  const { messages, matches, match_count } = searchFixturePreview(sessionSearchTalkFixtures, {
-    sessionId,
-    sequence,
-    text,
-  });
+  const { messages, matches, match_offset, match_count } = searchFixturePreview(
+    sessionSearchTalkFixtures,
+    {
+      sessionId,
+      sequence,
+      text,
+    }
+  );
   const at = matches.findIndex(match => match.sequence === sequence);
   return {
     status: "ready",
     messages,
     needles: text === "" ? [] : text.split(" "),
     sequence,
-    position: at < 0 ? null : at + 1,
+    position: at < 0 ? null : match_offset + at + 1,
     matchCount: match_count,
-    first: at <= 0,
-    complete: true,
+    first: match_offset + at <= 0,
+    stepped: false,
     ...(matches.length > 1 ? { next: fn(), previous: fn() } : {}),
   };
 }

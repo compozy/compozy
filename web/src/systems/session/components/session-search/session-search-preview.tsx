@@ -47,7 +47,7 @@ function keepFocus(event: MouseEvent) {
 
 function MatchStepper({ preview }: { preview: SessionSearchPreviewState }) {
   const locale = useLocale();
-  const { complete, matchCount, next, position, previous } = preview;
+  const { matchCount, next, position, previous } = preview;
   if (next === undefined || previous === undefined) return null;
   const count = matchCount.toLocaleString(locale);
   return (
@@ -57,7 +57,7 @@ function MatchStepper({ preview }: { preview: SessionSearchPreviewState }) {
       role="group"
     >
       <span className="me-1 text-small-body text-fg-2 tabular-nums" role="status">
-        {position !== null && complete
+        {position !== null
           ? m.session_list_search_match_position({ position, count }, { locale })
           : m.session_list_search_matches({ count }, { locale })}
       </span>

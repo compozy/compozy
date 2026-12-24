@@ -3,11 +3,22 @@ import { delay, HttpResponse } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
 import { searchWords } from "../lib/session-search-text";
-import type { SessionSearchPreviewMessage, SessionSearchPreviewResponse } from "../types";
+import type {
+  SessionSearchPreviewMessage,
+  SessionSearchPreviewRequest,
+  SessionSearchPreviewResponse,
+} from "../types";
 import type { SearchableMessage, SearchableSession } from "./session-search-fixtures";
 import { searchFixtureHasWords, searchFixtureSegments } from "./session-search-handlers";
 
 const PREVIEW_MESSAGES = 5;
+const PREVIEW_MATCHES = 50;
+
+type PreviewAuthor = NonNullable<SessionSearchPreviewRequest["from"]>;
+const AUTHORS: Readonly<Record<PreviewAuthor, SearchableMessage["author"]>> = {
+  me: "operator",
+  agent: "agent",
+};
 
 /** The messages of one session. A child holds the messages that its parent's row quotes. */
 function conversationOf(
@@ -33,10 +44,30 @@ function around(messages: readonly SearchableMessage[], sequence: number | null)
   return [...before.slice(before.length - previous), ...selected, ...after.slice(0, next)];
 }
 
+/** At most 50 matches around the selected message, and the number of matches before them. */
+function matchesAround(matches: readonly SearchableMessage[], sequence: number | null) {
+  const center = sequence ?? 0;
+  const passed = matches.filter(match => match.sequence < center).length;
+  const after = Math.min(
+    matches.length - passed,
+    Math.max(PREVIEW_MATCHES / 2, PREVIEW_MATCHES - passed)
+  );
+  const offset = Math.max(0, passed - (PREVIEW_MATCHES - after));
+  return { offset, window: matches.slice(offset, passed + after) };
+}
+
+export interface SearchFixturePreviewRequest {
+  readonly sessionId: string;
+  readonly sequence: number | null;
+  readonly text: string;
+  /** Only the matches of this author. */
+  readonly from?: PreviewAuthor | null;
+}
+
 /** The part of a conversation that the daemon sends for one result. */
 export function searchFixturePreview(
   sessions: readonly SearchableSession[],
-  { sessionId, sequence, text }: { sessionId: string; sequence: number | null; text: string }
+  { sessionId, sequence, text, from = null }: SearchFixturePreviewRequest
 ): SessionSearchPreviewResponse {
   const words = searchWords(text);
   const messages = conversationOf(sessions, sessionId);
@@ -48,12 +79,17 @@ export function searchFixturePreview(
     selected: message.sequence === sequence,
     segments: searchFixtureSegments(message.text, words),
   });
-  const matches = messages.filter(message => searchFixtureHasWords(message.text, words));
+  const matches = messages.filter(
+    message =>
+      (from === null || message.author === AUTHORS[from]) &&
+      searchFixtureHasWords(message.text, words)
+  );
+  const { offset, window } = matchesAround(matches, sequence);
   return {
     session_id: sessionId,
     messages: around(messages, sequence).map(row),
-    matches: matches.map(row),
-    match_offset: 0,
+    matches: window.map(row),
+    match_offset: offset,
     match_count: matches.length,
   };
 }
@@ -86,6 +122,7 @@ export function sessionSearchPreviewHandler({
         sessionId: params.get("session_id") ?? "",
         sequence: sequence === null ? null : Number(sequence),
         text: params.get("q") ?? "",
+        from: params.get("from") as PreviewAuthor | null,
       })
     );
   });

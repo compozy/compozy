@@ -6,13 +6,19 @@ import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import {
+  hasMatchAt,
+  matchPlace,
+  matchStep,
+  type SessionSearchMatchStep,
+  type SessionSearchMatchWindow,
+} from "../lib/session-search-match-window";
+import {
   isSessionSearchMatchGone,
   sessionSearchPreviewOptions,
 } from "../lib/session-search-preview-options";
 import { sessionSearchRemovalStore } from "../lib/session-search-removal";
 import { distinctNeedles } from "../lib/session-search-text";
 import type {
-  SessionSearchMatch,
   SessionSearchPreviewMessage,
   SessionSearchPreviewRequest,
   SessionSearchPreviewResponse,
@@ -27,7 +33,7 @@ export interface SessionSearchPreviewTarget {
   readonly sessionId: string;
   readonly computerId?: ComputerId;
   readonly profile: string;
-  /** Absent when the title matched: the preview starts at the first match. */
+  /** Absent when no message is known: the preview starts at the first match. */
   readonly sequence?: number;
 }
 
@@ -43,45 +49,54 @@ export interface SessionSearchPreviewModel {
   readonly needles: readonly string[];
   /** The message that the preview is at. `null`: the end of the conversation. */
   readonly sequence: number | null;
-  /** Where the message is in the matches, from 1. `null` outside them. */
+  /** Where the message is in all the matches, from 1. `null` outside them. */
   readonly position: number | null;
+  /** The matches of the complete conversation. */
   readonly matchCount: number;
   /** No match comes before the message. */
   readonly first: boolean;
-  /** The matches that the buttons go through are all the matches. */
-  readonly complete: boolean;
+  /** The operator went to this match. The row did not select it. */
+  readonly stepped: boolean;
   /** Goes to the next match. Absent with fewer than two. */
   readonly next?: () => void;
   /** Goes to the previous match. Absent with fewer than two. */
   readonly previous?: () => void;
 }
 
-export interface UseSessionSearchPreviewOptions {
+/** What to look for in a conversation. */
+interface PreviewQuery {
+  /** The words to mark, without filters. Empty shows the last messages. */
+  readonly words: string;
+  /** Only the matches of this author. `null`: everybody. */
+  readonly from: NonNullable<SessionSearchPreviewRequest["from"]> | null;
+}
+
+export interface UseSessionSearchPreviewOptions extends PreviewQuery {
   /** The value of the selected row. */
   readonly selected: string;
   readonly targetOf: (value: string) => SessionSearchPreviewTarget | undefined;
-  /** The words to mark, without filters. Empty shows the last messages. */
-  readonly words: string;
-  /** Only the matches of these authors. `null`: everybody. */
-  readonly authors: readonly SessionSearchMatch["author"][] | null;
 }
 
 type PreviewRead = Pick<UseQueryResult<SessionSearchPreviewResponse>, "data" | "error">;
 
+/** The conversation that a read is about, or nothing to read. */
 const NOTHING: SessionSearchPreviewTarget = { sessionId: "", profile: "" };
 const NO_MESSAGES: readonly SessionSearchPreviewMessage[] = [];
+const NO_MATCHES: SessionSearchMatchWindow = { matches: [], match_offset: 0, match_count: 0 };
 
-function previewRequest(
-  { sessionId, profile }: SessionSearchPreviewTarget,
-  words: string,
-  sequence: number | undefined
-): SessionSearchPreviewRequest {
-  return {
+function previewRead(
+  { sessionId, computerId, profile }: SessionSearchPreviewTarget,
+  { words, from }: PreviewQuery,
+  sequence?: number
+) {
+  const request: SessionSearchPreviewRequest = {
     session_id: sessionId,
     ...(profile === "" ? {} : { profile }),
     ...(words === "" ? {} : { q: words }),
+    ...(words === "" || from === null ? {} : { from }),
     ...(sequence === undefined ? {} : { sequence }),
   };
+  return sessionSearchPreviewOptions(request, computerId);
 }
 
 function hitTexts(messages: readonly SessionSearchPreviewMessage[]): string[] {
@@ -90,61 +105,74 @@ function hitTexts(messages: readonly SessionSearchPreviewMessage[]): string[] {
   );
 }
 
-/** The match beside a message. After the last one comes the first one. */
-function neighbour(
-  matches: readonly SessionSearchPreviewMessage[],
-  sequence: number | null,
-  delta: 1 | -1
-): SessionSearchPreviewMessage | undefined {
-  const from = sequence ?? 0;
-  return delta === 1
-    ? (matches.find(match => match.sequence > from) ?? matches[0])
-    : (matches.filter(match => match.sequence < from).at(-1) ?? matches.at(-1));
-}
-
-function byAuthors(
-  matches: readonly SessionSearchPreviewMessage[],
-  authors: UseSessionSearchPreviewOptions["authors"]
-): readonly SessionSearchPreviewMessage[] {
-  if (authors === null) return matches;
-  const wanted = new Set(authors);
-  return matches.filter(match => wanted.has(match.author));
+/**
+ * An end of the matches of a conversation. A read without a sequence has the first matches and the
+ * last messages, and the read around the last message has the last matches.
+ */
+function useMatchEnd(
+  target: SessionSearchPreviewTarget,
+  query: PreviewQuery,
+  wanted: SessionSearchMatchStep["wrap"]
+) {
+  const { data: ends } = useQuery(previewRead(wanted ? target : NOTHING, query));
+  const lastMessage = wanted === "last" ? ends?.messages.at(-1)?.sequence : undefined;
+  const { data: tail } = useQuery(
+    previewRead(lastMessage === undefined ? NOTHING : target, query, lastMessage)
+  );
+  const end = wanted === "first" ? ends?.matches[0] : tail?.matches.at(-1);
+  return { reached: end?.sequence, windows: [ends, tail] };
 }
 
 /**
- * The messages of the last step stay until the next ones come, but only in the same conversation of
- * the same computer, for the same words, and while no removal took a message from it.
+ * The match that the preview is at. It starts at the message of the row, or at the first match. A
+ * step to the other end of a long conversation stays where it is until the read of that end comes.
  */
-function useStepMessages(
-  { sessionId, computerId, profile }: SessionSearchPreviewTarget,
-  words: string,
-  sequence: number | undefined,
-  { data, error }: PreviewRead
-): readonly SessionSearchPreviewMessage[] | null {
-  const removals = useSelector(sessionSearchRemovalStore, state => state.context.count);
-  const conversation = JSON.stringify([removals, computerId, profile, sessionId, words]);
-  const [held, setHeld] = useState({ conversation: "", messages: NO_MESSAGES });
-  if (error !== null) return null;
-  if (data === undefined) return held.conversation === conversation ? held.messages : null;
-  // Without a sequence, the answer is the end of the conversation and not a step.
-  const isStep = sequence !== undefined;
-  if (isStep && (held.conversation !== conversation || held.messages !== data.messages)) {
-    setHeld({ conversation, messages: data.messages });
-  }
-  return data.messages;
+function useSelectedMatch(shown: SessionSearchPreviewTarget, query: PreviewQuery, key: string) {
+  const [pick, setPick] = useState<(SessionSearchMatchStep & { key: string }) | null>(null);
+  const picked = pick?.key === key ? pick : undefined;
+  const start = shown.sequence === undefined ? "first" : undefined;
+  const { reached, windows } = useMatchEnd(shown, query, picked ? picked.wrap : start);
+  // From here it is a match as any other one, so a newer match does not move the reader.
+  if (picked && reached !== undefined) setPick({ key, sequence: reached });
+  return {
+    sequence: reached ?? picked?.sequence ?? shown.sequence,
+    windows,
+    stepped: picked !== undefined,
+    select: (step: SessionSearchMatchStep) => setPick({ ...step, key }),
+  };
 }
 
-/** Where the preview is in the matches. */
-function matchPlace(
-  matches: readonly SessionSearchPreviewMessage[],
-  sequence: number | null
-): Pick<SessionSearchPreviewModel, "sequence" | "position" | "first"> {
-  const at = matches.findIndex(match => match.sequence === sequence);
-  return {
-    sequence,
-    position: at < 0 ? null : at + 1,
-    first: !matches.some(match => match.sequence < (sequence ?? 0)),
-  };
+/** What stays on screen between two steps. */
+interface HeldPreview {
+  readonly conversation: string;
+  readonly messages: readonly SessionSearchPreviewMessage[] | null;
+  readonly window: SessionSearchMatchWindow | undefined;
+}
+
+const NOTHING_HELD: HeldPreview = { conversation: "", messages: null, window: undefined };
+
+/**
+ * The messages and the matches of the last step stay until the next ones come, but only in the same
+ * conversation of the same computer, for the same words and author, and while no removal took a
+ * message from it.
+ */
+function useHeldPreview(
+  { sessionId, computerId, profile }: SessionSearchPreviewTarget,
+  { words, from }: PreviewQuery,
+  { sequence, windows }: Pick<ReturnType<typeof useSelectedMatch>, "sequence" | "windows">,
+  { data, error }: PreviewRead
+): Omit<HeldPreview, "conversation"> {
+  const removals = useSelector(sessionSearchRemovalStore, state => state.context.count);
+  const conversation = JSON.stringify([removals, computerId, profile, sessionId, words, from]);
+  const [held, setHeld] = useState(NOTHING_HELD);
+  const kept = held.conversation === conversation ? held : NOTHING_HELD;
+  const messages = data?.messages ?? kept.messages;
+  const window = data ?? [...windows, kept.window].find(entry => hasMatchAt(entry, sequence));
+  const changed =
+    held.conversation !== conversation || held.messages !== messages || held.window !== window;
+  // Without a sequence, the answer is the end of the conversation and not a step.
+  if (changed && sequence !== undefined) setHeld({ conversation, messages, window });
+  return { messages: error === null ? messages : null, window };
 }
 
 function previewStatus(
@@ -163,51 +191,39 @@ export function useSessionSearchPreview({
   selected,
   targetOf,
   words,
-  authors,
+  from,
 }: UseSessionSearchPreviewOptions): SessionSearchPreviewModel | null {
   const rested = useDebouncedValue(selected, PREVIEW_REST_MS);
   // The row of an earlier answer is gone, so there is nothing to rest on.
   const value = targetOf(rested) === undefined ? selected : rested;
   const target = targetOf(value);
   const shown = target ?? NOTHING;
-  const pickKey = JSON.stringify([
-    value,
-    shown.computerId,
-    shown.profile,
-    shown.sessionId,
-    shown.sequence,
-    words,
-  ]);
-  const [pick, setPick] = useState<{ key: string; sequence: number } | null>(null);
-  const picked = pick?.key === pickKey ? pick.sequence : undefined;
-
-  // The row's own message gives the matches, and they keep their order while the reader steps.
-  const base = useQuery(
-    sessionSearchPreviewOptions(previewRequest(shown, words, shown.sequence), shown.computerId)
+  const query = { words, from };
+  const { sessionId, computerId, profile } = shown;
+  const match = useSelectedMatch(
+    shown,
+    query,
+    JSON.stringify([value, computerId, profile, sessionId, shown.sequence, words, from])
   );
-  const found = base.data?.matches ?? NO_MESSAGES;
-  const matches = byAuthors(found, authors);
-  const sequence = picked ?? shown.sequence ?? matches[0]?.sequence;
-  const part = useQuery(
-    sessionSearchPreviewOptions(previewRequest(shown, words, sequence), shown.computerId)
-  );
-  const stepMessages = useStepMessages(shown, words, sequence, part);
+  const { sequence } = match;
+  const read = useQuery(previewRead(shown, query, sequence));
+  const held = useHeldPreview(shown, query, match, read);
   if (target === undefined) return null;
 
-  const messages = stepMessages ?? NO_MESSAGES;
+  const window = held.window ?? NO_MATCHES;
+  const messages = held.messages ?? NO_MESSAGES;
   const step = (delta: 1 | -1) => () => {
-    const next = neighbour(matches, sequence ?? null, delta);
-    if (next) setPick({ key: pickKey, sequence: next.sequence });
+    const next = matchStep(window, sequence ?? 0, delta);
+    if (next) match.select(next);
   };
-  const total = base.data?.match_count ?? 0;
   return {
     value,
-    status: previewStatus(part, stepMessages),
+    status: previewStatus(read, held.messages),
     messages,
-    needles: distinctNeedles(hitTexts([...found, ...messages])),
-    ...matchPlace(matches, sequence ?? null),
-    matchCount: authors ? matches.length : total,
-    complete: total <= found.length,
-    ...(matches.length < 2 ? {} : { next: step(1), previous: step(-1) }),
+    needles: distinctNeedles(hitTexts([...window.matches, ...messages])),
+    ...matchPlace(window, sequence),
+    matchCount: window.match_count,
+    stepped: match.stepped,
+    ...(window.match_count < 2 ? {} : { next: step(1), previous: step(-1) }),
   };
 }
