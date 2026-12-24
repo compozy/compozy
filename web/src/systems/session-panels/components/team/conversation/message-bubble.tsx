@@ -30,8 +30,8 @@ export interface ConversationMoves {
   /** Shows the message in the list. */
   jump: (number: number) => void;
   openMember: (name: string) => void;
-  /** Goes to the controls that answer the questions of the members. */
-  answer: () => void;
+  /** Goes to the controls that answer this question. */
+  answer: (number: number) => void;
 }
 
 function KindTag({ message, asks }: { message: TeamMessage; asks: boolean }) {
@@ -132,7 +132,12 @@ function MessageActions({ message, asks, threadSize, moves }: MessageActionsProp
   return (
     <span className="flex flex-wrap items-center gap-2 pt-0.5">
       {asks ? (
-        <Button onClick={moves.answer} size="sm" type="button" variant="primary">
+        <Button
+          onClick={() => moves.answer(message.number)}
+          size="sm"
+          type="button"
+          variant="primary"
+        >
           <Reply aria-hidden="true" />
           {m.swarm_conversation_answer({}, { locale })}
         </Button>

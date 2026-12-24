@@ -15,6 +15,7 @@ import type { PanelTree } from "../../types";
 import { PanelBlockDialog } from "../blocks/panel-block-dialog";
 import { SessionPanelFrame, type SessionPanelFrameProps } from "../session-panel-frame";
 import { PanelDimmed, PanelHeaderSlot } from "../session-panel-states";
+import { TeamNews } from "./parts/team-news";
 import { TeamHeader } from "./team-header";
 import { TeamPanel, type TeamPanelProps } from "./team-panel";
 import { TEAM_FRAME_CLASS, teamTabItem } from "./team-tabs";
@@ -112,6 +113,7 @@ export function TeamPanelHost({ run, tree, view, frame, crash, children }: TeamP
           body
         )}
       </SessionPanelFrame>
+      <TeamNews run={run} />
       {limitsOpen && form && selected?.id === "overview" && selected.status === "ready" ? (
         <PanelBlockDialog block={form} onClose={closeLimits} />
       ) : null}

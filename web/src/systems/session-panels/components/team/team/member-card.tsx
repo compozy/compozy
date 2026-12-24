@@ -69,14 +69,22 @@ export function MemberCard({ run, member, nav, now, showParent = false }: Member
       data-member={member.name}
       data-state={member.state}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <MemberMark name={member.name} provider={member.provider} size={28} />
-        <span className="flex min-w-0 flex-1 text-small-body font-medium text-fg-strong">
-          <MemberLink
-            className="after:rounded-lg focus-visible:after:shadow-focus-ring"
-            member={member}
-            onOpen={nav.openMember}
+      {/* The state goes to its own line when the name needs the full width. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <span className="flex min-w-0 flex-auto items-center gap-2.5">
+          <MemberMark
+            className="shrink-0"
+            name={member.name}
+            provider={member.provider}
+            size={28}
           />
+          <span className="flex min-w-0 flex-auto text-small-body font-medium text-fg-strong">
+            <MemberLink
+              className="after:rounded-lg focus-visible:after:shadow-focus-ring"
+              member={member}
+              onOpen={nav.openMember}
+            />
+          </span>
         </span>
         <StateBadge live={run.state === "open"} state={member.state} />
       </div>
@@ -168,7 +176,7 @@ export function MemberChip({ member, nav }: Pick<MemberCardProps, "member" | "na
   return (
     <span
       className={cn(
-        "relative inline-flex h-8 max-w-full items-center gap-2 rounded-md px-2 text-small-body",
+        "relative inline-flex min-h-8 max-w-full items-center gap-2 rounded-md px-2 py-1 text-small-body",
         quiet
           ? "text-muted-foreground ring-1 ring-line ring-inset"
           : "bg-card text-fg-2 shadow-card",

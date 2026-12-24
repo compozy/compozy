@@ -19,7 +19,7 @@ export interface ConversationTalk {
   threads: readonly (readonly TeamMark[])[];
   /** The thread of a message by its number. */
   threadOf: ReadonlyMap<number, readonly TeamMark[]>;
-  /** Members with a question that still waits for the operator. */
+  /** The questions that still wait for the operator, by the number of the message. */
   asking: ReadonlySet<string>;
 }
 
@@ -54,9 +54,8 @@ export function conversationTalk(run: TeamRun, messages: readonly TeamMessage[])
     decisions: marks.filter(mark => mark.kind === "decision").reverse(),
     threads,
     threadOf: new Map(threads.flatMap(thread => thread.map(mark => [mark.number, thread]))),
-    asking: new Set(
-      run.attention.flatMap(item => (item.code === "question" && item.member ? [item.member] : []))
-    ),
+    // The program names the item of a question with the number of its message.
+    asking: new Set(run.attention.flatMap(item => (item.code === "question" ? [item.id] : []))),
   };
 }
 
@@ -88,6 +87,8 @@ export function readersText(names: readonly string[], locale: Locale): string {
 /** The question of this message still waits for the operator. */
 export function needsOperator(message: TeamMessage, talk: ConversationTalk): boolean {
   return (
-    message.kind === "question" && message.to.some(isOperator) && talk.asking.has(message.from)
+    message.kind === "question" &&
+    message.to.some(isOperator) &&
+    talk.asking.has(String(message.number))
   );
 }

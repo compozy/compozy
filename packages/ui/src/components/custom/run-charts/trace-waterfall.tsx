@@ -39,6 +39,11 @@ export interface TraceWaterfallProps extends Omit<ComponentProps<"section">, "ti
   start: number;
   /** Epoch milliseconds of the shown moment. Running bars end here. */
   now: number;
+  /**
+   * The shown moment follows the clock of the reader. Defaults to true while the rows run. Set it to
+   * false for a held moment: its open bars stay, and nothing says that the trace is live.
+   */
+  live?: boolean;
   filter?: TraceFilter;
   defaultFilter?: TraceFilter;
   onFilterChange?: (filter: TraceFilter) => void;
@@ -68,14 +73,15 @@ function WaterfallHead({
   title,
   subject,
   state,
+  live,
   locale,
 }: {
   title: string;
   subject?: string;
   state: TraceTurnState;
+  live: boolean;
   locale: Locale;
 }) {
-  const live = state === "running";
   return (
     <header className="flex min-w-0 items-center gap-2 border-b border-line-soft py-3 pr-3.5 pl-4 @max-[560px]/trace:px-3 @max-[560px]/trace:py-2.5">
       <Sparkles aria-hidden="true" className="size-3.5 shrink-0 text-brand" />
@@ -122,6 +128,7 @@ function WaterfallStats({ counts, locale }: { counts: TraceCounts; locale: Local
 function WaterfallGrid({
   axis,
   now,
+  open,
   live,
   locale,
   width,
@@ -129,13 +136,15 @@ function WaterfallGrid({
 }: {
   axis: TraceAxis;
   now: number;
+  /** The open bars end at the shown moment, so it has a line. */
+  open: boolean;
   live: boolean;
   locale: Locale;
   width: number;
   layerRef: (element: HTMLDivElement | null) => void;
 }) {
   const at = axisPercent(axis, now);
-  const labels = clockLabels(axis, live ? now : null, width);
+  const labels = clockLabels(axis, open ? now : null, width);
   return (
     <div
       aria-hidden="true"
@@ -155,13 +164,15 @@ function WaterfallGrid({
           ) : null}
         </span>
       ))}
-      {live ? (
+      {open ? (
         <span
           className="absolute inset-y-0 w-px bg-fg-strong/45 @max-[560px]/trace:bottom-auto @max-[560px]/trace:h-7.5"
           data-trace-now=""
           style={{ left: `${at}%` }}
         >
-          <span className="absolute top-7 -left-0.5 size-1.25 rounded-pill bg-brand ring-3 ring-card" />
+          {live ? (
+            <span className="absolute top-7 -left-0.5 size-1.25 rounded-pill bg-brand ring-3 ring-card" />
+          ) : null}
           {labels.now ? (
             <span className="absolute top-1.75 left-1 text-meta leading-4 whitespace-nowrap text-fg tabular-nums">
               {formatChartTick(now, axis.step, locale)}
@@ -180,6 +191,7 @@ export function TraceWaterfall({
   root,
   start,
   now,
+  live,
   filter,
   defaultFilter = "all",
   onFilterChange,
@@ -198,7 +210,8 @@ export function TraceWaterfall({
     onFilterChange,
   });
   const state = root?.state ?? rowsState(rows);
-  const live = state === "running";
+  const open = state === "running";
+  const follows = live ?? open;
   return (
     <section
       aria-label={title}
@@ -222,7 +235,13 @@ export function TraceWaterfall({
         </p>
       ) : (
         <div className="min-w-0 rounded-lg bg-card shadow-card">
-          <WaterfallHead locale={locale} state={state} subject={root?.label} title={title} />
+          <WaterfallHead
+            live={follows}
+            locale={locale}
+            state={state}
+            subject={root?.label}
+            title={title}
+          />
           <WaterfallStats counts={trace.counts} locale={locale} />
           <div
             className="relative pb-4"
@@ -231,9 +250,10 @@ export function TraceWaterfall({
             <WaterfallGrid
               axis={trace.axis}
               layerRef={trackRef}
-              live={live}
+              live={follows}
               locale={locale}
               now={now}
+              open={open}
               width={trace.trackWidth}
             />
             <div

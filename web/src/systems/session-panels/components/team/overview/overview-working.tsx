@@ -25,6 +25,8 @@ export interface OverviewWorkingProps extends Omit<TeamTabProps, "focus"> {
   needs: PendingNeeds;
   /** Sessions that this panel cannot read. */
   unavailable?: number;
+  /** The item that another surface asked to show. */
+  openNeed?: string;
 }
 
 /**
@@ -38,6 +40,7 @@ export function OverviewWorking({
   entries,
   needs,
   unavailable,
+  openNeed,
 }: OverviewWorkingProps) {
   const locale = useLocale();
   const [selected, setSelected] = useState<WorkState | null>(null);
@@ -65,7 +68,7 @@ export function OverviewWorking({
           onFilter={setSelected}
           run={run}
         />
-        <NeedsYou entries={entries} unavailable={unavailable} />
+        <NeedsYou entries={entries} first={openNeed} key={openNeed} unavailable={unavailable} />
         <DeliveryNote delivery={run.delivery} nav={nav} />
         {blocked ? <WaitsChart nav={nav} now={now} run={run} waits={waits} /> : null}
         <NowList

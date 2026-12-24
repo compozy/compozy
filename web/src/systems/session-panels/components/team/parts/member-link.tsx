@@ -11,24 +11,19 @@ export interface MemberLinkProps {
 
 /**
  * The name of a member. It opens the member view, and its press area fills the nearest `relative`
- * parent. A member without a view shows only its name.
+ * parent. A member without a view shows only its name. A long name wraps, so it is always complete.
  */
 export function MemberLink({ member, onOpen, className }: MemberLinkProps) {
   if (!member.part) {
-    return (
-      <span className="min-w-0 truncate" title={member.name}>
-        {member.name}
-      </span>
-    );
+    return <span className="min-w-0 wrap-anywhere">{member.name}</span>;
   }
   return (
     <button
       className={cn(
-        "min-w-0 truncate rounded-xs text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:shadow-focus-inset",
+        "min-w-0 rounded-xs wrap-anywhere text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:shadow-focus-inset",
         className
       )}
       onClick={() => onOpen(member.name)}
-      title={member.name}
       type="button"
     >
       {member.name}

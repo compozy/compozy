@@ -289,6 +289,7 @@ describe("team run selector", () => {
       ["gone", "closed"],
       ["docs", "finished"],
     ]);
+    expect(run.activity?.timeline.lanes.map(lane => lane.left)).toEqual([true, true]);
   });
 
   it("Should add the name of a turn, the stop and the question that the entries do not have [UT-062]", () => {

@@ -218,6 +218,8 @@ export interface TeamLane {
   sessionId?: string;
   /** The member is not in the swarm now. */
   left: boolean;
+  /** The member left after its report. */
+  reported?: boolean;
 }
 
 /** A message on the time axis. */
@@ -374,6 +376,12 @@ export type TeamActivityView = "timeline" | "trace" | "map" | "messages" | "toke
  */
 export type TeamFocus =
   | {
+      tab: "overview";
+      key: number;
+      /** An item that needs the operator, by its ID. */
+      need: string;
+    }
+  | {
       tab: "activity";
       key: number;
       view?: TeamActivityView;
@@ -399,6 +407,8 @@ export type ActivityTarget = Omit<Extract<TeamFocus, { tab: "activity" }>, "tab"
 /** All moves between the tabs, a member and a session. Views never change the tab by another way. */
 export interface TeamNav {
   openTab: (tab: TeamTabId) => void;
+  /** Opens one item that needs the operator, by its ID. */
+  openNeed: (id: string) => void;
   openActivity: (target?: ActivityTarget) => void;
   openMessage: (number: number) => void;
   /** Opens the conversation with the name of a member or a group in the text field. */
