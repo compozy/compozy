@@ -82,6 +82,13 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 	return panel.Header(header)
 }
 
+// panelPartHeader names the swarm of a part. The read of a tab has the result, the links and the other facts.
+func panelPartHeader(r *statusResult) contracts.PanelBlock {
+	return panel.Header(contracts.PanelBlock{
+		ID: r.SwarmID, Title: r.Title, State: panelSwarmState(r), StartedAt: r.createdAt, EndedAt: r.finishedAt,
+	})
+}
+
 func withRunResult(header *contracts.PanelBlock, r *statusResult) {
 	header.Text = r.locale.text("swarm_no_result_sentence")
 	if r.Result == nil {

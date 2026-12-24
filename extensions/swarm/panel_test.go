@@ -397,6 +397,19 @@ func messageNumbers(items []contracts.PanelItem) []int64 {
 	return numbers
 }
 
+// requireDaemonRead checks the complete answer of the daemon, which has the tree and its text.
+func requireDaemonRead(t *testing.T, result contracts.PanelSourceResult) {
+	t.Helper()
+	tree, err := json.Marshal(result.Tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := sessionpanel.MeasureReadResponse("ext.swarm.swarm", tree, result.More)
+	if err != nil || size > cmdpalette.MaxViewWireBytes {
+		t.Fatalf("the daemon answer has %d bytes, limit %d: %v", size, cmdpalette.MaxViewWireBytes, err)
+	}
+}
+
 // readPartChunks follows the cursors of a part from the first chunk to the last one.
 func readPartChunks(t *testing.T, c call, ref string) []contracts.PanelPart {
 	t.Helper()
@@ -408,6 +421,7 @@ func readPartChunks(t *testing.T, c call, ref string) []contracts.PanelPart {
 		if err != nil {
 			t.Fatalf("read part %q at %q: %v", ref, cursor, err)
 		}
+		requireDaemonRead(t, result)
 		part := *result.Tree.Part
 		wire, err := json.Marshal(part)
 		if err != nil || len(wire) > panelPartBudget {

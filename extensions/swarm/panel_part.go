@@ -190,8 +190,7 @@ func readPanelPart(ctx context.Context, c call, in panelReadInput) (contracts.Pa
 	if err != nil {
 		return contracts.PanelSourceResult{}, err
 	}
-	r := &source.status
-	tree := panel.New(panelHeader(r, operatorAttention(r).count, nil))
+	tree := panel.New(panelPartHeader(&source.status))
 	setPanelPart(&tree, open, &part)
 	return contracts.PanelSourceResult{Tree: &tree, More: part.Next != ""}, nil
 }
