@@ -46,8 +46,12 @@ export function useTeamNav({
       selectTab("activity");
     },
     openMessage: message => {
-      store.trigger.messageRequested({ message });
+      store.trigger.messagesRequested({ message });
       selectTab("messages", message);
+    },
+    writeTo: to => {
+      store.trigger.messagesRequested({ to });
+      selectTab("messages");
     },
     openMember: name => {
       // A member that opens from another member keeps the first opener: Back returns to the tab.

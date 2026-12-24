@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/swarm_overview";
 import { useLocale } from "@compozy/i18n/react";
-import { Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
+import { cn, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 import { Activity, type ComponentType } from "react";
 
 import { PanelBlockHostContext } from "../../contexts/panel-block-context";
@@ -56,8 +56,16 @@ export function TeamPanel({ run, tab, now, nav, member, focus, closeMember }: Te
   const View = TAB_VIEW[tab];
   const info = run.tabs.find(entry => entry.id === tab);
   const open = member === null ? undefined : memberOf(run, member);
+  // The chat scrolls between its filters and its text field. The other views scroll in the frame.
+  const fill = tab === "messages" && !open;
   return (
-    <div className="@container/team-panel flex min-h-full min-w-0 flex-[1_0_auto] flex-col">
+    <div
+      className={cn(
+        "@container/team-panel flex min-w-0 flex-col",
+        fill ? "min-h-0 flex-1" : "min-h-full flex-[1_0_auto]"
+      )}
+      data-fill={fill || undefined}
+    >
       {open ? (
         <MemberView
           from={tab}

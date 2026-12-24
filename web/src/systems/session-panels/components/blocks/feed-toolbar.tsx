@@ -28,7 +28,7 @@ import {
 import { useRef, type ReactNode } from "react";
 
 import type { PanelFeed } from "../../hooks/use-panel-feed";
-import { panelScrollEdges } from "../../lib/panel-scroll";
+import { observeEdgeFade } from "../../lib/edge-fade";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const shortcuts = [
@@ -37,26 +37,6 @@ const shortcuts = [
   { id: "kind:done", icon: CircleCheck, color: "text-success" },
   { id: "mentions_me", icon: AtSign, color: "text-muted-foreground" },
 ];
-
-/** Both the visible width and the width of the streamed filter set can change. */
-function observeFilterRail(rail: HTMLDivElement | null) {
-  if (!rail) return;
-  const update = () => {
-    const { canScrollLeft: left, canScrollRight: right } = panelScrollEdges(rail);
-    const start = left ? "transparent, black 20px" : "black";
-    const end = right ? "black calc(100% - 20px), transparent" : "black";
-    rail.style.maskImage = left || right ? `linear-gradient(to right, ${start}, ${end})` : "";
-  };
-  update();
-  const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
-  observer?.observe(rail);
-  if (rail.firstElementChild) observer?.observe(rail.firstElementChild);
-  rail.addEventListener("scroll", update, { passive: true });
-  return () => {
-    observer?.disconnect();
-    rail.removeEventListener("scroll", update);
-  };
-}
 
 function FilterRail({
   children,
@@ -71,7 +51,7 @@ function FilterRail({
     <div
       aria-label={label}
       className="min-w-0 scroll-px-5 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]"
-      ref={observeFilterRail}
+      ref={observeEdgeFade}
       role="group"
     >
       <div className={cn("flex w-max items-center", className)}>{children}</div>

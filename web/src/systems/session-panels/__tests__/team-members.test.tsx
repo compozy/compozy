@@ -216,7 +216,7 @@ describe("member view [UT-054]", () => {
           id: "set_runtime-s1-stream",
           label: "Save model",
           tool: "ext__swarm__set_runtime",
-          input: {},
+          input: { name: "s1-stream" },
           fields: ["runtime"],
         },
       },

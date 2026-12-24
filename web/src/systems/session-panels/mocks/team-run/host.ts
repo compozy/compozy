@@ -10,6 +10,7 @@ export const FIXTURE_NAV: TeamNav = {
   openTab: ignore,
   openActivity: ignore,
   openMessage: ignore,
+  writeTo: ignore,
   openMember: ignore,
   openSession: ignore,
   openLimits: ignore,
