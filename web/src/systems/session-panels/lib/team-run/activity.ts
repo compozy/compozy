@@ -45,15 +45,16 @@ const SPAN_KIND: Readonly<Record<string, TeamSpanKind>> = {
   needs_you: "needs_you",
 };
 
-/** A lane has a status only when its member left. */
+/** Only these two states tell that the member left. */
 function toLane(lane: PanelNode): TeamLane {
+  const reported = lane.status === "finished";
   return {
     id: lane.id,
     title: lane.title || lane.id,
     groupId: lane.group,
     sessionId: lane.session_id,
-    left: Boolean(lane.status),
-    reported: lane.status === "finished" || undefined,
+    left: reported || lane.status === "left",
+    reported: reported || undefined,
   };
 }
 
