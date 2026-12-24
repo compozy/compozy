@@ -1263,6 +1263,16 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+      - name: Upload Browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-ui-shard-${{ matrix.shard }}
+          path: .tmp/playwright/test-results/**/browser-ui-*.png
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Upload web E2E artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v7
