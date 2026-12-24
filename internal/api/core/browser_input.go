@@ -24,6 +24,7 @@ type queuedBrowserInput struct {
 	data                []byte
 	move, wheel, merged bool
 	control, take       bool
+	operatorInput       bool
 	pointer             browserPointer
 }
 
@@ -92,6 +93,7 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 	item := queuedBrowserInput{
 		data: data, received: now, ctx: q.work,
 		control: kind == "dialog" || kind == browserInputTake, take: kind == browserInputTake,
+		operatorInput: kind == "mouse" || kind == "key" || kind == "text",
 	}
 	if kind == "navigate" {
 		item.ctx, err = s.PrepareNavigation(item.ctx, data)
@@ -256,7 +258,7 @@ func (q *browserInputQueue) recoverable(item queuedBrowserInput, err error) bool
 	// A frame sent before the operator started an annotation can arrive after
 	// the page froze. Reject the input without disconnecting its viewer.
 	if errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) ||
-		errors.Is(err, &browser.Error{Code: browser.ErrorCodeAnnotating}) {
+		item.operatorInput && errors.Is(err, &browser.Error{Code: browser.ErrorCodeAnnotating}) {
 		return true
 	}
 	// Taking control cancels mutations from the previous epoch, including a waiting wheel.

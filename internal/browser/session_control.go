@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -30,6 +31,7 @@ type SessionControl struct {
 	state       ControlState
 	owner       Actor
 	queue       []*mutation
+	pressed     map[streamPress]struct{}
 	idle        *time.Timer
 	idleVersion uint64
 	closed      bool
@@ -37,6 +39,37 @@ type SessionControl struct {
 	invalid     bool
 	generation  uint64
 	onTransfer  func(context.Context, uint64)
+}
+
+type streamPress struct {
+	kind, name string
+}
+
+// The viewer releases buttons and keys when it stops accepting input.
+// Wait for each matching release before an annotation blocks new input.
+func (c *SessionControl) recordStreamPress(epoch uint64, kind string, msg *streamInput) {
+	var press streamPress
+	switch {
+	case kind == inputMouse && (msg.Action == cdpMousePressed || msg.Action == cdpMouseReleased):
+		press = streamPress{kind, msg.Button}
+	case kind == fieldKey && (msg.Action == cdpRawKeyDown || msg.Action == cdpKeyDown || msg.Action == cdpKeyUp):
+		press = streamPress{kind, cmp.Or(msg.Code, msg.Key)}
+	default:
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Epoch != epoch {
+		return
+	}
+	if msg.Action == cdpMouseReleased || msg.Action == cdpKeyUp {
+		delete(c.pressed, press)
+		return
+	}
+	if c.pressed == nil {
+		c.pressed = make(map[streamPress]struct{})
+	}
+	c.pressed[press] = struct{}{}
 }
 
 type mutation struct {
@@ -281,6 +314,7 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 		m.cancel()
 	}
 	c.queue = nil
+	clear(c.pressed)
 	c.signalLocked()
 	driver := c.driver
 	c.mu.Unlock()
@@ -441,4 +475,5 @@ func (c *SessionControl) Close() {
 		m.cancel()
 	}
 	c.queue = nil
+	clear(c.pressed)
 }

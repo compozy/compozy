@@ -91,6 +91,8 @@ func (c *SessionControl) fenceViewer(ctx context.Context, actor Actor) error {
 		c.invalid = true
 		return &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release input.", Err: err}
 	}
+	clear(c.pressed)
+	c.signalLocked()
 	c.state.Draining = false
 	return nil
 }

@@ -157,7 +157,7 @@ func (a *AnnotationEngine) Start(
 			c.mu.Unlock()
 			return AnnotationSession{}, driverError(wait.Err())
 		}
-		if len(c.queue) == 0 {
+		if len(c.queue) == 0 && len(c.pressed) == 0 {
 			defer c.mu.Unlock()
 			return a.startLocked(viewer, actor, tab, doc)
 		}

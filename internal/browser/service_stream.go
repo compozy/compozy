@@ -344,7 +344,11 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 		if err := s.validateFrame(kind, &msg); err != nil {
 			return err
 		}
-		return s.dispatch(ctx, epoch, kind, msg)
+		if err := s.dispatch(ctx, epoch, kind, msg); err != nil {
+			return err
+		}
+		t.control.recordStreamPress(epoch, kind, &msg)
+		return nil
 	})
 	if err == nil && kind == inputFrameCap {
 		s.applyFrameCap(msg)
