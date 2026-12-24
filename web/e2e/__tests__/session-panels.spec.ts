@@ -910,6 +910,8 @@ test.describe("swarm panel journey", () => {
   const swarmTitle = "Swarm";
 
   test.use({
+    // These journeys have a long limit. Without a limit for one action, a missing control uses all of it.
+    actionTimeout: 30_000,
     runtimeOptions: {
       seed: {
         mockAgents: [
@@ -937,6 +939,7 @@ test.describe("swarm panel journey", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ idempotency_key: randomUUID(), message, message_id: randomUUID() }),
+        signal: AbortSignal.timeout(120_000),
       }
     );
     if (!response.ok) {
