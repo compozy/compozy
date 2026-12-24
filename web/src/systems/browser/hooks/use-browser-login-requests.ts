@@ -21,6 +21,21 @@ export function useBrowserPendingLogins(
   return { requests: query.data?.requests ?? [], error: query.error };
 }
 
+/**
+ * Whether a request still waits after an import for it. The daemon ends the import after it tried to
+ * load the page again, so the page of such a request did not load.
+ */
+export function useBrowserLoginWaits(
+  scope: BrowserScope,
+  { tabId, requestId, imported }: { tabId: string; requestId: string; imported: boolean }
+) {
+  const { data } = useQuery({
+    ...browserQueries.loginAfterImport(scope, tabId, requestId),
+    enabled: imported && Boolean(scope.workspaceId && tabId),
+  });
+  return imported && data?.status === "pending";
+}
+
 export function useBrowserLoginRequests(scope: BrowserScope, tabs: readonly BrowserTab[]) {
   const client = useQueryClient();
   const owner = (id: string) =>

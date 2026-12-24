@@ -135,17 +135,40 @@ func (m *Manager) loginImportPage(a Actor, tab, id string) (*liveTab, LoginImpor
 	return t, LoginImportTarget{BrowserProfile: t.profile.BrowserProfile, Site: site}, nil
 }
 
-func (m *Manager) reloadForLogin(ctx context.Context, a Actor, tab, id string) error {
-	t, target, err := m.loginImportPage(a, tab, id)
+// confirmLoginImport marks a request after the browser of its page has the imported login. The page can be on a
+// different site now, or fail to load again. Done signing in is then no manual sign-in to the imported site.
+func (m *Manager) confirmLoginImport(ctx context.Context, a Actor, tab, id string) error {
+	t := m.loginTab(a, tab)
+	if t == nil {
+		return missingTab()
+	}
+	rows, err := m.cfg.Runtime.Logins.Store.Logins(ctx, a.ProfileID, t.profile.BrowserProfile)
 	if err != nil {
 		return err
 	}
-	rows, err := m.cfg.Runtime.Logins.Store.Logins(ctx, a.ProfileID, target.BrowserProfile)
-	if err != nil {
-		return err
+	runtime := t.snapshot().Runtime
+	st := m.cfg.Login.state
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	pending, ok := st.pending[id]
+	if !ok {
+		return loginRequestEnded()
 	}
-	if loginSiteStatus(&rows, t.snapshot().Runtime, target.Site) != browserdata.LoginSiteImported {
+	if loginSiteStatus(&rows, runtime, pending.site) != browserdata.LoginSiteImported {
 		return errors.New("the page of a sign-in request does not have the imported login yet")
+	}
+	pending.imported = true
+	st.pending[id] = pending
+	return nil
+}
+
+func (m *Manager) reloadForLogin(ctx context.Context, a Actor, tab, id string) error {
+	if err := m.confirmLoginImport(ctx, a, tab, id); err != nil {
+		return err
+	}
+	t, _, err := m.loginImportPage(a, tab, id)
+	if err != nil {
+		return err
 	}
 	_, loaded, err := m.navigatePage(
 		ctx,

@@ -45,8 +45,8 @@ func (f *loginFixture) Outstanding(context.Context, Actor) ([]LoginReceipt, erro
 	return []LoginReceipt{f.r}, nil
 }
 func (f *loginFixture) PinLogin(context.Context, LoginReceipt) error { f.pinned = true; return nil }
-func (f *loginFixture) KeepSignIn(context.Context, LoginReceipt) error {
-	return nil
+func (f *loginFixture) KeepSignIn(context.Context, LoginReceipt) (bool, error) {
+	return false, nil
 }
 func (f *loginFixture) FinishLogin(context.Context, LoginReceipt) error {
 	f.pinned = false

@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { browserLoginsApi } from "../../adapters/browser-logins-api";
 import {
@@ -10,6 +11,7 @@ import {
   loginStatusFixture,
 } from "../../mocks/browser-login-import";
 import { browserSignInOutcome, type BrowserSignInRequest } from "../../lib/browser-sign-in";
+import type { BrowserLoginRequest } from "../../types";
 import { BrowserNeedsYouCard } from "../browser-needs-you-card";
 import { BrowserSignInCard } from "../browser-sign-in-card";
 
@@ -126,12 +128,13 @@ describe("BrowserSignInCard", () => {
     const operation = vi
       .spyOn(browserLoginsApi, "operation")
       .mockResolvedValue({ operation_id: "op_1", result: "running" });
-    render(
-      <QueryClientProvider client={new QueryClient()}>
+    const client = new QueryClient();
+    const card = (item: Partial<BrowserSignInRequest>) => (
+      <QueryClientProvider client={client}>
         <BrowserSignInCard
           scope={scope}
           tabId={tabId}
-          request={{ ...request, loginImport: "available", ...overrides }}
+          request={{ ...request, loginImport: "available", ...item }}
           readOnly={readOnly}
           onOpenTab={vi.fn()}
           onDecline={vi.fn()}
@@ -139,7 +142,48 @@ describe("BrowserSignInCard", () => {
         />
       </QueryClientProvider>
     );
-    return { status, run, operation, user: userEvent.setup() };
+    const { rerender } = render(card(overrides));
+    return {
+      status,
+      run,
+      operation,
+      user: userEvent.setup(),
+      show: (next: Partial<BrowserSignInRequest>) => rerender(card(next)),
+    };
+  }
+
+  const pageNotLoaded =
+    "Your Chrome login is imported, but the page did not load. Open the tab, load the page, then select Done signing in.";
+
+  /** The import ends, and the daemon still has to say if the request waits. */
+  async function endImport() {
+    let answer: (status: string) => void = () => undefined;
+    const read = vi.spyOn(browserApi, "getLogin").mockReturnValue(
+      new Promise<BrowserLoginRequest>(resolve => {
+        answer = status =>
+          resolve({
+            request_id: "login",
+            tab_id: "brw_staging",
+            session_id: request.sessionId,
+            status,
+            url: request.url,
+            title: "Sign in",
+            reason: request.reason,
+            expected_url_pattern: "",
+            timeout_seconds: 900,
+            deadline_at: "2099-12-19T02:00:00Z",
+            delivery_mode: "wait",
+            delivery_state: "pending",
+            login_import: "imported",
+          });
+      })
+    );
+    const { run, operation, user, show } = signIn();
+    run.mockResolvedValue({ ...importedLoginStatusFixture(), operation_id: "op_1" });
+    operation.mockResolvedValue({ operation_id: "op_1", result: "done" });
+    await user.click(await screen.findByRole("button", importAction));
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    return { answer, read, show };
   }
 
   it.each<[string, Parameters<typeof signIn>[0]]>([
@@ -200,6 +244,26 @@ describe("BrowserSignInCard", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open tab" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
+  });
+
+  it("says how to continue only when the request still waits after the import", async () => {
+    const { answer, read } = await endImport();
+    expect(read).toHaveBeenCalledWith(scope, "brw_staging", "login", expect.any(AbortSignal));
+    expect(screen.queryByText(pageNotLoaded)).toBeNull();
+    answer("pending");
+    expect(await screen.findByText(pageNotLoaded)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open tab" })).toBeEnabled();
+    expect(screen.queryByRole("button", importAction)).toBeNull();
+  });
+
+  it("says nothing about an earlier import on a new request for the imported site", async () => {
+    const { answer, read, show } = await endImport();
+    answer("pending");
+    await screen.findByText(pageNotLoaded);
+    show({ id: "login-two", loginImport: "imported" });
+    expect(screen.getByRole("button", { name: "Open tab" })).toBeEnabled();
+    expect(screen.queryByText(pageNotLoaded)).toBeNull();
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it("says that another import runs and lets the operator try again", async () => {
