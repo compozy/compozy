@@ -602,8 +602,6 @@ type testSignIns struct {
 	target    browser.LoginImportTarget
 	asked     []browser.Actor
 	completed []string
-	// kept has the requests whose page did not get the login.
-	kept []string
 }
 
 var _ SignIns = (*testSignIns)(nil)
@@ -634,19 +632,6 @@ func (s *testSignIns) CompleteLoginImport(_ context.Context, _ browser.Actor, _,
 	defer s.mu.Unlock()
 	s.completed = append(s.completed, requestID)
 	return nil
-}
-
-func (s *testSignIns) KeepLoginImport(_ context.Context, _ browser.Actor, _, requestID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.kept = append(s.kept, requestID)
-	return nil
-}
-
-func (s *testSignIns) keptRequests() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.kept)
 }
 
 // testKey is the record key. It stays in memory after its first read, like the real one.

@@ -613,10 +613,6 @@ func (*loginComputer) CompleteLoginImport(context.Context, browser.Actor, string
 	return nil
 }
 
-func (*loginComputer) KeepLoginImport(context.Context, browser.Actor, string, string) error {
-	return nil
-}
-
 func (*loginComputer) Prepare(context.Context) error { return nil }
 
 func (*loginComputer) State(context.Context) browser.LoginKeyState { return browser.LoginKeyReady }

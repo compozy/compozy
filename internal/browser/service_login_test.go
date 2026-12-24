@@ -10,6 +10,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -558,7 +560,12 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 	m.cfg.Runtime.state.logins = m.cfg.Runtime.Logins
 	m.cfg.Runtime.LoginImport = func(context.Context, Actor) (*LoginImportSummary, error) { return p.summary, nil }
 	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return p.driver(), nil }
-	if open.BrowserProfile != "" && open.BrowserProfile != profileDefault {
+	switch open.BrowserProfile {
+	case "", profileDefault:
+	case profileAgents:
+		_, err := m.cfg.Runtime.state.profiles.loginTargets(ctx, op.ProfileID, []string{profileAgents})
+		requireOK(t, err)
+	default:
 		_, err := m.CreateProfile(ctx, op, CreateProfileRequest{ID: open.BrowserProfile, Name: "Work"})
 		requireOK(t, err)
 	}
@@ -722,15 +729,63 @@ func (p *signInPage) finish(t *testing.T) {
 	requireOK(t, err)
 }
 
-// importLogin stores a Chrome login of the site and gives it to the browser. It returns the browsers that refuse it.
-func (p *signInPage) importLogin(t *testing.T, value string) []LoginJar {
-	t.Helper()
-	result, err := p.m.ApplyLogins(t.Context(), p.agent.ProfileID, LoginChange{
-		Targets: []string{p.profile}, Kind: LoginChangeImportNamed,
+// change is an import of the site for a request. The import of the settings has no request.
+func (p *signInPage) change(request, value string) LoginChange {
+	return LoginChange{
+		Targets: []string{p.profile}, Kind: LoginChangeImportNamed, SignIn: request,
 		Set: []LoginSiteCookies{chromeLogin(signInSite, value)},
-	})
+	}
+}
+
+// importLogin stores a Chrome login of the site and gives it to the browser. It returns the browsers that refuse it.
+func (p *signInPage) importLogin(t *testing.T, request, value string) []LoginJar {
+	t.Helper()
+	result, err := p.m.ApplyLogins(t.Context(), p.agent.ProfileID, p.change(request, value))
 	requireOK(t, err)
 	return result.Failed
+}
+
+// finishDuringImport selects **Done signing in** while the import still writes to the browser of Default. The
+// browser of the page has the login at that time.
+func (p *signInPage) finishDuringImport(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	page, slow := p.jar, &testJar{runtime: jarHeadless, accept: -1}
+	p.jar = slow
+	_, err := p.m.Open(ctx, p.agent, OpenRequest{BrowserProfile: profileDefault, Runtime: RuntimeHeadless})
+	p.jar = page
+	requireOK(t, err)
+	done := make(chan error, 1)
+	var arrived bool
+	slow.duringWrite(func() {
+		arrived = page.logins()[signInSite] == chromeOne
+		go func() {
+			_, err := p.m.ResolveLogin(ctx, p.window, p.tab, p.request.ID, LoginResolution{Outcome: loginCompleted})
+			done <- err
+		}()
+		// The operator is ahead of the import as soon as the request has the page of the sign-in.
+		for st := p.m.cfg.Login.state; len(done) == 0; goruntime.Gosched() {
+			st.mu.Lock()
+			signedIn := len(st.pending[p.request.ID].signedIn)
+			st.mu.Unlock()
+			if signedIn > 0 {
+				return
+			}
+		}
+	})
+	change := p.change(p.request.ID, chromeOne)
+	change.Targets = []string{profileDefault, p.profile}
+	result, err := p.m.ApplyLogins(ctx, p.agent.ProfileID, change)
+	requireOK(t, err)
+	if !arrived || len(result.Failed) != 0 {
+		t.Fatalf("login before the slow browser = %t, failed browsers = %d", arrived, len(result.Failed))
+	}
+	requireOK(t, <-done)
+	// The import reports to a request that ended.
+	requireOK(t, p.m.CompleteLoginImport(ctx, p.window, p.tab, p.request.ID))
+	if p.reloadCount() != 0 {
+		t.Fatal("The import loaded the page of an ended request again.")
+	}
 }
 
 // refuseImport is an import for the request whose login the browser of the page does not take at first.
@@ -738,10 +793,9 @@ func (p *signInPage) refuseImport(t *testing.T, value string) {
 	t.Helper()
 	p.jar.refuse(0)
 	defer p.jar.refuse(-1)
-	if failed := p.importLogin(t, value); len(failed) != 1 {
+	if failed := p.importLogin(t, p.request.ID, value); len(failed) != 1 {
 		t.Fatalf("The import names %d failed browsers, want one.", len(failed))
 	}
-	requireOK(t, p.m.KeepLoginImport(t.Context(), p.window, p.tab, p.request.ID))
 	if got := p.read(t.Context(), t, p.window); got.Status != loginPending || p.reloadCount() != 0 {
 		t.Fatalf("request = %+v, reloads = %d", got, p.reloadCount())
 	}
@@ -750,7 +804,7 @@ func (p *signInPage) refuseImport(t *testing.T, value string) {
 // importWithoutReload is an import for the request whose page does not load again.
 func (p *signInPage) importWithoutReload(t *testing.T) {
 	t.Helper()
-	if failed := p.importLogin(t, chromeOne); len(failed) != 0 {
+	if failed := p.importLogin(t, p.request.ID, chromeOne); len(failed) != 0 {
 		t.Fatalf("The import names %d failed browsers, want none.", len(failed))
 	}
 	p.duringReload(func() { p.failRequest(t) })
@@ -1008,6 +1062,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
+		open   OpenRequest
 		before func(*testing.T, *signInPage)
 		// want has the status and the login of the site after Done signing in. Only an imported site has a record.
 		want jarState
@@ -1019,9 +1074,33 @@ func TestSignInWithLoginImport(t *testing.T) {
 			want:   jarState{siteImported, chromeOne}, by: LoginCompletedByImport,
 		},
 		{
+			name:   "Should keep the import of the request after Done signing in during a slow browser",
+			open:   OpenRequest{BrowserProfile: profileAgents},
+			before: func(t *testing.T, p *signInPage) { p.finishDuringImport(t) },
+			want:   jarState{siteImported, chromeOne}, by: LoginCompletedByImport,
+		},
+		{
+			name:   "Should keep the import of the request after Done signing in before the import reports",
+			before: func(t *testing.T, p *signInPage) { p.importLogin(t, p.request.ID, chromeOne) },
+			want:   jarState{siteImported, chromeOne}, by: LoginCompletedByImport,
+		},
+		{
+			name: "Should keep the sign-in of the operator after the import of the request is not stored",
+			before: func(t *testing.T, p *signInPage) {
+				p.importLogin(t, "", chromeOne)
+				change := p.change(p.request.ID, chromeTwo)
+				change.Import = func(LoginImport) (*LoginImport, error) { return nil, os.ErrClosed }
+				if _, err := p.m.ApplyLogins(t.Context(), p.agent.ProfileID, change); !errors.Is(err, os.ErrClosed) {
+					t.Fatalf("import error = %v, want the error of the change", err)
+				}
+				p.jar.put(testLogin(signInSite, ownOne))
+			},
+			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
+		},
+		{
 			name: "Should keep the import of the request after a sign-in on a different site",
 			before: func(t *testing.T, p *signInPage) {
-				p.importLogin(t, chromeOne)
+				p.importLogin(t, p.request.ID, chromeOne)
 				p.show(t, "https://example.org/login")
 				err := p.m.CompleteLoginImport(t.Context(), p.window, p.tab, p.request.ID)
 				requireCode(t, err, ErrorCodeInvalidRequest)
@@ -1047,7 +1126,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 		{
 			name: "Should keep the sign-in of the operator after the browser refused a newer import",
 			before: func(t *testing.T, p *signInPage) {
-				p.importLogin(t, chromeOne)
+				p.importLogin(t, "", chromeOne)
 				p.refuseImport(t, chromeTwo)
 				p.jar.put(testLogin(signInSite, ownOne))
 			},
@@ -1056,7 +1135,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 		{
 			name: "Should take an imported site out of the import after a sign-in with no import",
 			before: func(t *testing.T, p *signInPage) {
-				p.importLogin(t, chromeOne)
+				p.importLogin(t, "", chromeOne)
 				p.jar.put(testLogin(signInSite, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
@@ -1086,7 +1165,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			p := newSignInPage(t, signInAddress, OpenRequest{})
+			p := newSignInPage(t, signInAddress, tc.open)
 			tc.before(t, p)
 			for range 2 {
 				p.finish(t)

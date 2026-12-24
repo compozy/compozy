@@ -58,6 +58,7 @@ func (m *Manager) ApplyLogins(ctx context.Context, profileID string, c LoginChan
 	if err := s.commitLogins(ctx, profileID, targets, &c); err != nil {
 		return result, err
 	}
+	m.markLoginImport(c.SignIn)
 	changed := make(map[string]bool)
 	for _, t := range targets {
 		s.applyTarget(ctx, t, &c, &result)
