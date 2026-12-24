@@ -2864,10 +2864,10 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"annotation_name",
 				"annotation_fold",
 				"annotation_intent",
-				"stop_actor",
-				"stop_seq",
 				"annotation_outcome",
 				"annotation_left",
+				"stop_actor",
+				"stop_seq",
 			},
 		)
 	})
