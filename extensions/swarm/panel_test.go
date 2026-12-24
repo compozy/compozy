@@ -627,6 +627,7 @@ func assertPanelHistory(t *testing.T, header *contracts.PanelBlock, current, old
 
 func capturePanelBadges(host *testHost) map[string]contracts.PanelsBadgeParams {
 	badges := make(map[string]contracts.PanelsBadgeParams)
+	host.badges = badges
 	previous := host.onRequest
 	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
 		if method == sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge) {
