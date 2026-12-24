@@ -25,7 +25,9 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
-	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
+	t.Run("Should keep the groups of the plan and nest the helpers of one group", testPanelRosterGroups)
+	t.Run("Should send one tab in each frame of a full team [IT-009]", testPanelLiveFrames)
+	t.Run("Should open a member from each tab and keep it after an error [IT-021]", testPanelMemberPart)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
@@ -41,7 +43,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
-	t.Run("Should keep the latest tab when selection handlers execute out of order", testPanelTabSequence)
+	t.Run("Should keep the latest tab after late and failed selections [UT-029]", testPanelTabSequence)
 	t.Run("Should order roster focus and clear independently per view", testPanelMemberSequence)
 	t.Run("Should isolate member focus when following or selecting Swarm history", testPanelMemberHistory)
 	t.Run("Should bind focus and message filters to the published Swarm", testPanelMemberRollover)
@@ -71,10 +73,67 @@ func testPanelTabSequence(t *testing.T) {
 	if view.input.Tab != overviewTab {
 		t.Fatalf("delayed tab selection replaced the latest choice: %q", view.input.Tab)
 	}
+	assertOpenTab(t, view.tree, overviewTab)
 	selectTab(messagesTab, 3)
 	if view.input.Tab != messagesTab {
 		t.Fatalf("newer tab selection was ignored: %q", view.input.Tab)
 	}
+	assertOpenTab(t, view.tree, messagesTab)
+	selectTab(progressTab, 4)
+	assertOpenTab(t, view.tree, messagesTab)
+
+	view.updates = &panelTestUpdates{}
+	err := p.panelEvent(t.Context(), sdk.PanelEvent{
+		ViewSession: "view", Seq: 5, Args: []any{membersTab},
+		Name: panelEventTabSelect, Updates: &panelTestUpdates{patchOnce: errInterrupted},
+	})
+	if !errors.Is(err, errInterrupted) {
+		t.Fatalf("failed tab selection = %v", err)
+	}
+	p.refreshPanelViews(t.Context(), c.workspace, nil)
+	assertOpenTab(t, view.tree, membersTab)
+}
+
+// assertOpenTab checks that a live frame has the four tabs and the content of one of them.
+func assertOpenTab(t *testing.T, tree contracts.Panel, want string) {
+	t.Helper()
+	var ids []string
+	for _, tab := range tree.Tabs {
+		ids = append(ids, tab.ID)
+		if open := tab.ID == want; tab.Deferred == open || len(tab.Blocks) > 0 != open {
+			t.Fatalf("tab %q is deferred %t with %d blocks, want the content of %q",
+				tab.ID, tab.Deferred, len(tab.Blocks), want)
+		}
+	}
+	if !slices.Equal(ids, []string{overviewTab, activityTab, messagesTab, membersTab}) {
+		t.Fatalf("live tabs = %v", ids)
+	}
+}
+
+// selectPanelTab opens a tab, because a live frame has the content of one tab only.
+func selectPanelTab(t *testing.T, p *provider, session, tab string) *swarmPanelView {
+	t.Helper()
+	view, found, err := p.panelView(session)
+	if !found || err != nil {
+		t.Fatalf("view %q: found %t, %v", session, found, err)
+	}
+	requirePanelEvent(t, p, sdk.PanelEvent{
+		ViewSession: session, Seq: view.tabSeq + 1, Name: panelEventTabSelect, Args: []any{tab},
+		Updates: &panelTestUpdates{},
+	})
+	return view
+}
+
+// panelTabTree gives the content of another tab for the current input, and does not change the view.
+func panelTabTree(t *testing.T, view *swarmPanelView, tab string) contracts.Panel {
+	t.Helper()
+	input := view.input
+	input.Tab = tab
+	tree, _, err := renderSwarmPanel(t.Context(), view.scope, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
 }
 
 func testPanelBoundedFeed(t *testing.T) {
@@ -124,6 +183,13 @@ func testPanelHighlights(t *testing.T) {
 		SELECT ?1, n, 'lead', 'lead', IIF(n <= 100 AND n % 10 = 0, 'decision', 'note'), 'Message ' || n,
 			IIF(n IN (20, 30), '["operator"]', '[]') FROM history`, id, total)
 	view := openActivityView(t, p, c)
+	tab := view.tree.Tabs[slices.IndexFunc(view.tree.Tabs, func(tab contracts.PanelTab) bool {
+		return tab.ID == messagesTab
+	})]
+	if !tab.Deferred || tab.Badge == nil || *tab.Badge != 2 || !tab.Unread {
+		t.Fatalf("unread messages of a deferred tab: badge %v, other %t", tab.Badge, tab.Unread)
+	}
+	selectPanelTab(t, p, "view", messagesTab)
 
 	var highlights []int64
 	var folds []contracts.PanelItem
@@ -138,12 +204,6 @@ func testPanelHighlights(t *testing.T) {
 	if want := []int64{10, 20, 30, 40, 50, 60, 70, 80, 90, 100}; !slices.Equal(highlights, want) ||
 		folded != total-len(want) {
 		t.Fatalf("highlights = %v with %d folded messages", highlights, folded)
-	}
-	tab := view.tree.Tabs[slices.IndexFunc(view.tree.Tabs, func(tab contracts.PanelTab) bool {
-		return tab.ID == messagesTab
-	})]
-	if tab.Badge == nil || *tab.Badge != 2 || !tab.Unread {
-		t.Fatalf("unread messages: badge %v, other %t", tab.Badge, tab.Unread)
 	}
 	last := folds[len(folds)-1]
 	var numbers []int64
@@ -286,6 +346,12 @@ func testPanelBudget(t *testing.T) {
 	}
 }
 
+func panelTabWasReduced(tree contracts.Panel, tab string) bool {
+	return slices.ContainsFunc(tree.Tabs, func(item contracts.PanelTab) bool {
+		return item.ID == tab && len(item.Blocks) == 1 && item.Blocks[0].ID == panelSizeNoticeID+"-"+tab
+	})
+}
+
 func testPanelSharedRefresh(t *testing.T) {
 	t.Parallel()
 	p, c, id, host := reconciliationFixture(t)
@@ -398,7 +464,8 @@ func testPanelAttention(t *testing.T) {
 	open, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
 		ViewSession: "view", Session: sdk.PanelSessionContext{ID: lead.ID},
 	})
-	if err != nil || !reflect.DeepEqual(source.Tree, &open) {
+	if err != nil || !reflect.DeepEqual(source.Tree.Header, open.Header) ||
+		!reflect.DeepEqual(source.Tree.Tabs[0], open.Tabs[0]) {
 		t.Fatalf("open and read differ: open = %+v, read = %+v, error = %v", open, source.Tree, err)
 	}
 	requireReconciliation(t, p, c, time.Now())
@@ -527,22 +594,20 @@ func testPanelMessagesAndMembers(t *testing.T) {
 		snapshot(id, "sess-db", roleMember, "db", "idle"))
 
 	updates := &panelTestUpdates{}
-	tree, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+	_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
 		ViewSession: "volume", Session: sdk.PanelSessionContext{ID: "sess-lead"}, Updates: updates,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertVolumeRoster(t, tree)
+	view := selectPanelTab(t, p, "volume", membersTab)
+	assertVolumeRoster(t, view.tree)
+	selectPanelTab(t, p, "volume", messagesTab)
 	filter := &panelTestUpdates{}
 	requirePanelEvent(t, p, sdk.PanelEvent{
 		ViewSession: "volume", Name: panelEventFilter, Updates: filter,
 		Args: []any{map[string]any{"block": messagesFeed, "filters": []string{filterAll}}},
 	})
-	view, _, err := p.panelView("volume")
-	if err != nil {
-		t.Fatal(err)
-	}
 	feed := messagesBlock(view.tree)
 	if feed == nil || !feed.Rail || len(feed.Items) != 200 || !feed.Window.HasEarlier || feed.Window.Last != 300 {
 		t.Fatalf("latest feed = %+v", feed)
@@ -607,66 +672,223 @@ func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
 		t.Fatalf("missing single roster block: %+v", tree.Tabs)
 	}
 	groups := tree.Tabs[index].Blocks[0].Groups
-	if len(groups) != 4 || groups[0].Title != "Lead" || groups[1].Title != "Working" ||
-		groups[2].Title != "Standing by" || groups[3].Title != "Previous members" ||
-		groups[3].Count != 82 || !groups[3].Collapsed {
+	if len(groups) != 2 || groups[0].ID != roleLead || groups[0].Count != 1 || groups[1].Title != "Ungrouped" ||
+		groups[1].Count != 85 || len(groups[1].Rows) != 85 {
 		t.Fatalf("roster groups = %+v", groups)
 	}
 	stopAction := func(action contracts.PanelAction) bool { return action.Tool == "ext__swarm__stop_member" }
-	if len(groups[1].Rows) != 1 ||
-		!slices.ContainsFunc(groups[1].Rows[0].Actions, func(action contracts.PanelAction) bool {
-			return stopAction(action) && action.Confirm != nil && string(action.Input["name"]) == `"api"`
-		}) {
-		t.Fatalf("working member actions = %+v", groups[1].Rows)
-	}
-	for _, row := range groups[2].Rows {
-		if slices.ContainsFunc(row.Actions, stopAction) {
-			t.Fatalf("standing by member has a stop action: %+v", row.Actions)
+	closed := 0
+	for _, row := range groups[1].Rows {
+		stop := slices.IndexFunc(row.Actions, stopAction)
+		if row.ID != "api" && stop >= 0 {
+			t.Fatalf("member %q is not working and has a stop action: %+v", row.ID, row.Actions)
 		}
+		if row.ID == "api" && (stop < 0 || row.Actions[stop].Confirm == nil ||
+			string(row.Actions[stop].Input["name"]) != `"api"`) {
+			t.Fatalf("working member actions = %+v", row.Actions)
+		}
+		if row.Status == memberClosed {
+			closed++
+		}
+	}
+	if closed != 82 {
+		t.Fatalf("%d members left the swarm, want 82", closed)
 	}
 }
 
-func testPanelRosterUrgency(t *testing.T) {
+func testPanelRosterGroups(t *testing.T) {
 	t.Parallel()
 	members := []memberSummary{
 		{Name: "lead", Kind: roleLead, Activity: "working"},
-		{Name: "review", Activity: "needs_operator"},
-		{Name: "docs", Activity: "failed"},
-		{Name: "api", Kind: roleMember, Activity: "working"},
-		{Name: "api-tests", Kind: roleHelper, AddedBy: "api", Activity: "working"},
-		{Name: "api-migration", Kind: roleHelper, AddedBy: "api", BlockedOn: []string{"docs"}},
-		{Name: "schema", Activity: "standing_by"},
+		{Name: "review", Kind: roleMember, Activity: "needs_operator"},
+		{Name: "api", Kind: roleMember, Group: "build", Activity: "working"},
+		{Name: "api-tests", Kind: roleHelper, Group: "build", AddedBy: "api", BlockedOn: []string{"review"}},
+		{Name: "api-old", Kind: roleHelper, Group: "build", AddedBy: "api", State: stateRetired},
+		{Name: "api-docs", Kind: roleHelper, Group: "docs", AddedBy: "api", Activity: "working"},
 	}
 	catalog := make(map[string]contracts.AnnotatedSessionSummary, len(members))
 	for i := range members {
 		m := &members[i]
-		m.SessionID, m.State = "sess-"+m.Name, stateLive
+		if m.SessionID = "sess-" + m.Name; m.State == "" {
+			m.State = stateLive
+		}
 		catalog[m.SessionID] = snapshot("swarm", m.SessionID, m.Kind, m.Name, m.Activity)
 	}
-	roster := &panelRoster{Members: members, catalog: catalog}
-	groups := roster.tab().Blocks[0].Groups
-	var titles []string
-	for _, group := range groups {
-		titles = append(titles, group.Title)
+	roster := &panelRoster{catalog: catalog, statusResult: statusResult{
+		Members: members,
+		Groups: []group{
+			{Name: "docs", Title: "Write docs", Kind: "docs"}, {Name: "build", Title: "Build it", Kind: "build"},
+			{Name: "later", Title: "Later"},
+		},
+	}}
+	var got []string
+	for _, group := range roster.memberBlocks()[0].Groups {
+		line := group.ID + "/" + group.Title + "/" + group.Kind + ":" + strconv.Itoa(group.Count)
+		for _, row := range group.Rows {
+			line += " " + row.ID
+			for _, helper := range row.Children {
+				line += "+" + helper.ID
+			}
+		}
+		got = append(got, line)
 	}
 	if want := []string{
-		"Lead",
-		"Needs you",
-		"Failed",
-		"Working",
-		"Waiting",
-		"Standing by",
-	}; !slices.Equal(
-		titles,
-		want,
-	) {
-		t.Fatalf("group titles = %v, want %v", titles, want)
+		"lead/Lead/:1 lead", "docs/Write docs/docs:1 api-docs", "build/Build it/build:3 api+api-tests api-old",
+		"later/Later/:0", "/Ungrouped/:1 review",
+	}; !slices.Equal(got, want) {
+		t.Fatalf("groups = %q, want %q", got, want)
 	}
-	working, waiting := groups[3], groups[4]
-	if working.Count != 2 || len(working.Rows) != 1 || len(working.Rows[0].Children) != 1 ||
-		working.Rows[0].Children[0].ID != "api-tests" || waiting.Count != 1 ||
-		len(waiting.Rows) != 1 || waiting.Rows[0].ID != "api-migration" {
-		t.Fatalf("working = %+v, waiting = %+v", working, waiting)
+}
+
+const fullTeam = 26
+
+// fullTeamFixture has the largest texts, a brief of 128 KiB and a member in each group.
+func fullTeamFixture(t *testing.T) (p *provider, c call, id string) {
+	t.Helper()
+	p, c, id, host := reconciliationFixture(t)
+	long := strings.Repeat("\"𝄞\"\n<é>", 1<<10)
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2, 'lead', 'lead', 'brief', ?)`, id, strings.Repeat("Check each invoice. ", 128<<10/20+1))
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?2)
+		INSERT INTO members (swarm_id, name, kind, state, session_id, group_name, assignment_title, brief_seq)
+		SELECT ?1, 'm' || i, 'member', 'live', 'sess-m' || i, 'group-' || (i % 5), printf('Assignment %d ', i) ||
+			?3, 2 FROM n`, id, fullTeam, strings.Repeat("a", 160))
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (3) UNION ALL SELECT i+1 FROM n WHERE i < 300)
+		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+		SELECT ?1, i, 'm' || (1 + i % ?2), 'member', IIF(i % 2 = 0, 'decision', 'note'), i || ' ' || ?3, '["lead"]'
+		FROM n`, id, fullTeam, long)
+	rows := []contracts.AnnotatedSessionSummary{snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)}
+	for i := range fullTeam {
+		name := "m" + strconv.Itoa(i+1)
+		rows = append(rows, snapshot(id, "sess-"+name, roleMember, name, activityWorking))
+	}
+	setReconcileCatalog(t, host, rows...)
+	return p, c, id
+}
+
+func requireFrameBudget(t *testing.T, tree contracts.Panel) {
+	t.Helper()
+	if fits, err := panelFitsBudget(tree, panelFrameBudget); !fits || err != nil {
+		t.Fatalf("the frame is over %d bytes: %v", panelFrameBudget, err)
+	}
+}
+
+func sendPanelPart(t *testing.T, p *provider, view *swarmPanelView, ref string, closed bool) {
+	t.Helper()
+	err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
+		ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: max(view.detailSeq, view.partSeq) + 1},
+		Ref:       ref, Close: closed, Updates: &panelTestUpdates{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testPanelLiveFrames(t *testing.T) {
+	t.Parallel()
+	p, c, id := fullTeamFixture(t)
+	view := openActivityView(t, p, c)
+	assertOpenTab(t, view.tree, overviewTab)
+	text := panelPartRef(partKindText, id, partSourceBrief, "m7")
+	for _, tab := range []string{activityTab, messagesTab, membersTab, overviewTab} {
+		selectPanelTab(t, p, "view", tab)
+		sendPanelPart(t, p, view, text, false)
+		assertOpenTab(t, view.tree, tab)
+		requireFrameBudget(t, view.tree)
+		if panelTabWasReduced(view.tree, tab) || view.tree.Part == nil || view.tree.Part.Next == "" {
+			t.Fatalf("tab %q lost its content or its open text: %+v", tab, view.tree.Part)
+		}
+	}
+	sendPanelPart(t, p, view, panelPartRef(partKindMember, id, "m7"), false)
+	requireFrameBudget(t, view.tree)
+	if view.tree.Detail == nil || view.tree.Detail.Error != nil || view.tree.Part == nil {
+		t.Fatalf("open member = %+v, open text = %+v", view.tree.Detail, view.tree.Part)
+	}
+	source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead"},
+	})
+	if err != nil || len(source.Tree.Tabs) != 4 {
+		t.Fatalf("headless tabs = %+v, %v", source.Tree, err)
+	}
+	for _, tab := range source.Tree.Tabs {
+		if tab.Deferred || len(tab.Blocks) == 0 {
+			t.Fatalf("headless tab %q is deferred %t with %d blocks", tab.ID, tab.Deferred, len(tab.Blocks))
+		}
+	}
+}
+
+func testPanelMemberPart(t *testing.T) {
+	t.Parallel()
+	p, c, id := fullTeamFixture(t)
+	view := openActivityView(t, p, c)
+	ref := panelPartRef(partKindMember, id, "m7")
+	for _, tab := range []string{overviewTab, activityTab, messagesTab} {
+		selectPanelTab(t, p, "view", tab)
+		sendPanelPart(t, p, view, ref, false)
+		assertOpenTab(t, view.tree, "")
+		assertMemberPart(t, view.tree.Detail, ref)
+		sendPanelPart(t, p, view, ref, true)
+		assertOpenTab(t, view.tree, tab)
+		if view.tree.Detail != nil {
+			t.Fatal("the closed member is still in the frame")
+		}
+	}
+
+	late := panelPartRef(partKindMember, id, "late")
+	sendPanelPart(t, p, view, late, false)
+	if part := view.tree.Detail; part == nil || part.Ref != late || part.Error == nil || part.Error.Code == "" {
+		t.Fatalf("a member that does not exist = %+v", part)
+	}
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'late', 'member', 'live', 'sess-late')`, id)
+	sendPanelPart(t, p, view, late, false)
+	if part := view.tree.Detail; part == nil || part.Error != nil || len(part.Blocks) == 0 {
+		t.Fatalf("the retry of a member = %+v", part)
+	}
+	sendPanelPart(t, p, view, ref, false)
+	updates := &panelTestUpdates{}
+	requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 1, Name: "resync", Updates: updates})
+	assertMemberPart(t, updates.reset.Detail, ref)
+
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ? AND kind = 'member'", id)
+	c.host.(*testHost).onList = nil
+	current := nextPanelSwarm(t, p, c)
+	requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 2, Name: "resync", Updates: updates})
+	if view.tree.Header.ID != current || view.tree.Detail != nil {
+		t.Fatalf("Swarm %q has the member of the previous one: %+v", view.tree.Header.ID, view.tree.Detail)
+	}
+	sendPanelPart(t, p, view, ref, false)
+	if part := view.tree.Detail; part == nil || part.Ref != ref || part.Error == nil || len(part.Blocks) != 0 {
+		t.Fatalf("a late answer has content of the previous Swarm: %+v", part)
+	}
+	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := read.Tree.Detail.Blocks[0].Groups[0].Rows[0]; read.Tree.Header.ID != id || row.ID != "m7" ||
+		row.Status != memberClosed {
+		t.Fatalf("member of the earlier Swarm %q = %+v", read.Tree.Header.ID, row)
+	}
+}
+
+func assertMemberPart(t *testing.T, part *contracts.PanelPart, ref string) {
+	t.Helper()
+	if part == nil || part.Ref != ref || part.Error != nil {
+		t.Fatalf("member part = %+v, want %q", part, ref)
+	}
+	var roles []string
+	for _, block := range part.Blocks {
+		roles = append(roles, block.Role)
+	}
+	if !slices.Equal(roles, []string{roleMember, roleBrief, roleMessages}) {
+		t.Fatalf("roles of the member view = %q", roles)
+	}
+	row, brief, feed := part.Blocks[0].Groups[0].Rows[0], part.Blocks[1], part.Blocks[2]
+	if row.ID != "m7" || len(row.Actions) == 0 || !brief.Truncated || brief.Part == "" ||
+		len(brief.Text) > memberTextBytes || len(feed.Items) != memberMessages {
+		t.Fatalf("member row = %+v, brief part = %q, %d messages", row, brief.Part, len(feed.Items))
 	}
 }
 
@@ -675,7 +897,8 @@ func testPanelFeedScope(t *testing.T) {
 	p, c, _ := newTestSwarm(t)
 	previous := startTestSwarm(t, p, c).SwarmID
 	postLeadReports(t, c)
-	view := openActivityView(t, p, c)
+	openActivityView(t, p, c)
+	view := selectPanelTab(t, p, "view", messagesTab)
 	current := nextPanelSwarm(t, p, c)
 	requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 6, Name: "resync", Updates: &panelTestUpdates{}})
 	if view.tree.Header.ID != current {
@@ -723,6 +946,28 @@ func testPanelFeedScope(t *testing.T) {
 	if got := number(t, c.db, cursor, previous); got != 0 {
 		t.Fatalf("current reads changed the previous Swarm cursor to %d", got)
 	}
+
+	openMessage := func(id string) {
+		t.Helper()
+		selectPanelTab(t, p, "view", overviewTab)
+		if view.tree.Focus != nil {
+			t.Fatalf("Overview keeps the message %+v", view.tree.Focus)
+		}
+		requirePanelEvent(t, p, sdk.PanelEvent{
+			ViewSession: "view", Seq: view.tabSeq + 1, Name: panelEventTabSelect, Updates: &panelTestUpdates{},
+			Args: []any{messagesTab, map[string]any{"swarm_id": id, "ref": "2"}},
+		})
+		assertOpenTab(t, view.tree, messagesTab)
+	}
+	openMessage(previous)
+	if view.tree.Focus != nil {
+		t.Fatalf("a message of the previous Swarm opened: %+v", view.tree.Focus)
+	}
+	openMessage(current)
+	if focus := view.tree.Focus; focus == nil || focus.Tab != messagesTab || focus.Ref != 2 {
+		t.Fatalf("message jump from Overview = %+v", focus)
+	}
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
 }
 
 func testPanelMessageFilters(t *testing.T) {
@@ -808,8 +1053,9 @@ func testPanelLanguages(t *testing.T) {
 	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
 		VALUES (?, 2, 'system', 'system', 'system', ?), (?, 3, 'lead', 'lead', 'note', ?)`,
 		id, agyPlanFeed, id, agyPlanFeed)
-	english := openActivityView(t, p, c)
-	pt, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+	openActivityView(t, p, c)
+	english := selectPanelTab(t, p, "view", messagesTab)
+	_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
 		ViewSession: "view-br",
 		Session:     sdk.PanelSessionContext{ID: c.caller.SessionID},
 		Host:        sdk.PanelHostCapabilities{Capabilities: []string{"locale:pt-BR"}},
@@ -817,6 +1063,7 @@ func testPanelLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pt := selectPanelTab(t, p, "view-br", messagesTab).tree
 	for _, view := range []struct {
 		locale string
 		tree   contracts.Panel

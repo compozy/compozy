@@ -38,7 +38,6 @@ function usePartRequest(store: TeamPartsStore, slot: PartSlot, send: SendEvent) 
 /** The parts client of one open team panel. The views read it with `useTeamPart`. */
 export function useTeamParts({ view, tree, send }: UseTeamPartsInput): TeamPartsStore {
   const store = useStore(teamPartsLogic, undefined);
-  const released = useSelector(store, snapshot => snapshot.context.released);
   const { detail, part } = tree;
 
   useEffect(() => {
@@ -49,14 +48,13 @@ export function useTeamParts({ view, tree, send }: UseTeamPartsInput): TeamParts
     store.trigger.treeArrived({ detail, part });
   }, [store, detail, part]);
 
-  const sendRelease = useEffectEvent((ref: string) => {
+  const release = useEffectEvent((ref: string) => {
     void send(PANEL_PART_HANDLER, [{ ref, close: true }]);
   });
   useEffect(() => {
-    if (!released) return;
-    sendRelease(released);
-    store.trigger.releaseSent({ ref: released });
-  }, [store, released]);
+    const subscription = store.on("released", ({ ref }) => release(ref));
+    return () => subscription.unsubscribe();
+  }, [store]);
 
   usePartRequest(store, "detail", send);
   usePartRequest(store, "part", send);

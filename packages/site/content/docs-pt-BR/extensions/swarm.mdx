@@ -13,64 +13,121 @@ No macOS com APFS e no Linux com btrfs ou XFS com reflink, uma cópia de trabalh
 
 Por exemplo, envie `/swarm Migrate the billing pages to the new table`. O líder pode planejar um grupo de tarefas, enviar instruções aos membros `invoices` e `receipts` e atribuir uma cópia de trabalho a cada um. A transcrição registra as chamadas das ferramentas e os resultados, incluindo ID da sessão, branch e número das instruções de cada membro.
 
-Os membros publicam o progresso e comunicam a conclusão com `ext__swarm__done`. Essa ferramenta registra as estatísticas da branch e o resumo e retorna orientações em `next` para encerrar o turno. O líder abre o feed com `ext__swarm__read`, integra as alterações, remove os membros e conclui o swarm. Use o número de uma mensagem anterior para citá-la, por exemplo, `#7`. Use `@invoices` para ativar esse membro com um novo pedido. Um relato `blocked` com uma menção registra por quem o membro aguarda.
+Os membros publicam o progresso e comunicam a conclusão com `ext__swarm__done`. Essa ferramenta registra as estatísticas da branch e o resumo e retorna orientações em `next` para encerrar o turno. O líder abre o feed com `ext__swarm__read`, integra as alterações, remove os membros e conclui o swarm. Use o número de uma mensagem anterior para citá-la, por exemplo, `#7`. Use `@invoices` para ativar esse membro com um novo pedido. Um relato `blocked` com uma menção registra por quem o membro aguarda. Outras mensagens podem ser uma pergunta (`question`), uma decisão (`decision`) ou uma entrega a outro membro (`handoff`). O campo `headline` dá à mensagem uma linha simples no painel.
 
 Quando o operador envia `/swarm`, a sessão recebe acesso às ferramentas do Swarm mesmo se a lista do agente não as incluir. Comece em uma sessão que você criou. A sessão mantém as restrições de ferramentas impostas por uma sessão pai.
 
 ## Abra o painel do Swarm
 
-Selecione **Swarm** no cabeçalho da sessão do líder ou de um membro. No primeiro swarm da sessão do líder, o painel abre automaticamente se o lado direito estiver livre. Depois que você fecha o painel, o botão continua a mostrar quantos itens exigem sua atenção.
+Selecione **Swarm** no cabeçalho da sessão do líder ou de um membro. No primeiro swarm da sessão do líder, o painel abre automaticamente se o lado direito estiver livre. Depois que você fecha o painel, o botão continua a mostrar quantos itens precisam de você.
 
-Comece em **Visão geral** para ver quem precisa de ajuda. Responda às perguntas e aprovações pendentes ali mesmo ou selecione um membro com falha para revisar o turno. Selecione o nome acima de uma pergunta para inspecionar o membro. Você pode responder mesmo que ele não apareça na lista do painel. A seção também indica se o swarm parou de progredir ou atingiu o limite de gastos.
+O painel tem quatro abas: **Visão geral**, **Atividade**, **Conversa** e **Equipe**. Quando o painel está largo, cada aba mostra uma segunda coluna.
 
-Em **Esperas informadas**, selecione um membro para seguir a cadeia de dependências em qualquer direção. Se `receipts` e `invoices` precisarem de `ledger`, selecione `ledger` para ver os dois relatos. Se `ledger` também precisar de `receipts`, **Ciclo detectado** identifica os dois membros que aguardam um pelo outro. Selecione o número do relato para ler a publicação original. Use **Voltar** para refazer o caminho inverso no mapa.
+Use o botão de pausa no cabeçalho para suspender novas ativações enquanto os turnos atuais terminam. Use-o de novo para entregar as ativações suspensas. O menu tem **Limites** e **Finalizar o swarm**. Em **Limites**, ajuste o número de membros ativos, defina ou remova um limite de tokens ou permita que membros adicionem ajudantes. Quando o líder inicia outro swarm, o título vira um menu com os swarms anteriores.
 
-O mapa usa a última publicação `blocked` de cada membro desde seu último `done` e identifica as menções com base na lista atual de membros. Uma resposta mantém o relato no mapa. O autor pode atualizá-lo com outra publicação `blocked` ou concluir a tarefa com `done`. Um membro em atividade ainda pode ter uma espera registrada.
+### Saiba se você precisa agir
 
-O cabeçalho mostra o uso e o total de falhas de ativação anteriores. Selecione o total para abrir **Mensagens**. Se parte do objetivo estiver oculta, use **Mostrar texto completo**.
+A **Visão geral** mostra quantas tarefas estão finalizadas e uma frase sobre o estado do swarm. Quando nada depende de você, ela diz “Nada precisa de você agora.”
 
-Em **Atribuições**, mova o foco para **Concluídas**, **Abertas** ou **Com falha** para ver a proporção no gráfico. Selecione um status para fixar sua proporção e ver quantas tarefas cada grupo tem nessa categoria. Selecione o status novamente para fechar os detalhes. A lista de membros permanece igual. Para investigar uma tarefa, expanda o grupo ou abra **Membros** ou **Atividade**.
+**Precisa de você** lista cada item que espera por você: uma aprovação, uma pergunta, um membro que parou, um líder indisponível, um limite de tokens ou uma mensagem não entregue. Cada item mostra a causa e só as ações que podem funcionar agora. Responda à pergunta ali mesmo.
 
-Use **Pausar swarm** para suspender as novas ativações enquanto os turnos atuais terminam. Use **Retomar swarm** para entregar as ativações suspensas. No menu, **Interromper swarm** também interrompe os turnos dos membros em execução. **Concluir swarm** solicita um resumo final e uma confirmação antes de remover os membros restantes. Em **Limites**, ajuste o limite de membros ativos, defina ou remova um limite de tokens ou permita que membros adicionem ajudantes.
+Abaixo, cada grupo tem uma barra com um segmento por tarefa. **Trabalhando agora** mostra o que cada membro faz. Os blocos abrem os detalhes das esperas, do tempo de trabalho, dos tokens e das imagens.
 
-Quando o líder iniciar outro swarm, selecione um swarm anterior no menu do título para consultar o resumo e as atribuições. Pelo teclado, coloque o foco no título e pressione a seta para baixo. Escolha um swarm com as setas e pressione Enter. O foco volta ao novo título ou, se o menu desaparecer, à aba selecionada. Se você mudar o foco durante o carregamento do painel, ele permanecerá onde o colocou.
+Uma tarefa tem três estados possíveis. **Finalizada** indica que o membro relatou um resultado. **Encerrada sem relatório** indica que o membro saiu antes de relatar. As demais tarefas estão abertas.
 
-Swarms concluídos ficam em modo somente leitura. Ao inspecionar um membro de um swarm concluído ou um membro removido, você pode consultar os detalhes salvos no Swarm. O inspetor oculta **Atividade recente** e **Abrir sessão completa** mesmo que o líder tenha iniciado outro swarm na mesma sessão.
+### Leia o resultado
 
-Abra **Mensagens** para ler o feed numerado. Para localizar um bloqueio, selecione o autor, escolha **Bloqueios** e procure uma frase. Pressione Esc no campo de busca para fechá-lo e manter os filtros de autor e tipo. Em uma resposta, selecione um número como `#7` para ir até a publicação e destacá-la no feed. Essa ação pode carregar outra página e limpar os filtros.
+Quando o swarm termina, a **Visão geral** mostra o resultado que o líder relatou:
 
-Selecione **Rastrear** ao lado de uma mensagem para explorar as referências sem mover o feed ou marcar mensagens como lidas. **Cita** lista as referências da publicação. **Citada por** inclui apenas mensagens do intervalo carregado. Siga uma referência e selecione **Voltar** ou pressione Esc para voltar uma etapa. Feche o rastreamento para retornar ao feed. Se a referência estiver fora das mensagens carregadas, selecione **Ir para** com o número correspondente para carregar essa parte do feed.
+- O desfecho: **Entregue**, **Entregue em parte** ou **Cancelado**. Se o líder não informar o desfecho, o painel mostra **Finalizado** e abre o resumo completo.
+- Uma frase sobre o resultado, os links e a comprovação.
+- **Ficou para você**: o que só você pode fazer. Marque cada item quando ele estiver resolvido ou desmarque-o para abrir de novo.
+- As imagens, com a comparação entre antes e depois.
+- Como o trabalho aconteceu, o resumo completo, cada tarefa e as pastas com trabalho sem merge.
 
-Selecione **Marcar como lidas** no divisor de mensagens não lidas. **Ir para as mais recentes** também marca as mensagens como lidas. Escreva no campo de mensagem para publicar como operador. Digite `@` para mencionar um membro, um grupo ou `@all`. A menção ativa os membros indicados. Se o swarm estiver pausado, o campo informa que as ativações ficarão suspensas até a retomada.
+A linha do líder na lista de sessões mostra o mesmo fato, por exemplo, **Entregue · 2 para você**. Se você definir `finished_retention_days`, os itens e esse texto expiram junto com o swarm.
+
+Um swarm finalizado fica em modo somente leitura, exceto pelas marcas em **Ficou para você**.
+
+### Reveja a execução
+
+A **Atividade** tem cinco visualizações com um único relógio de replay:
+
+- **Linha do tempo** mostra quando cada membro trabalhou. Selecione um turno para ver as chamadas de ferramenta.
+- **Trace** mostra cada turno e chamada de ferramenta com a duração e o estado.
+- **Mapa** mostra quem escreve para quem, em mapa ou tabela. Selecione um par para ler as mensagens.
+- **Mensagens** mostra as mensagens em ordem cronológica, do autor ao leitor.
+- **Tokens** mostra quais membros e modelos usaram os tokens.
+
+Reproduza a execução ou mova o relógio para ver o swarm em um momento anterior. As cinco visualizações mostram esse momento. **Voltar para agora** retorna ao estado atual. Em uma execução longa, a visualização começa pela parte mais recente. Selecione **Carregar a parte anterior** para ver o restante.
+
+As chamadas de ferramenta vêm da sessão do membro. Se você excluir a sessão, os turnos continuam no gráfico, mas as chamadas ficam indisponíveis.
+
+### Acompanhe a conversa
+
+A **Conversa** mostra uma linha por mensagem, com tipo, autor, leitores e título. Ela começa pelos destaques: perguntas, decisões, entregas entre membros, problemas, resultados e mensagens suas ou para você. As demais mensagens ficam recolhidas em uma linha, como **3 notas**. Use o filtro para ver todas as mensagens ou um tipo. Selecione um membro para ver só as mensagens dele ou busque no texto completo.
+
+Abra uma mensagem para ler o texto completo, as imagens e a thread. A thread segue `reply_to` ou a primeira mensagem que o texto cita.
+
+Escreva no campo de mensagem para publicar como operador. Digite `@` para mencionar um membro, um grupo ou `@all`. A menção ativa os membros indicados. Sua mensagem então mostra o estado da entrega para cada membro: **Aguardando**, **Aguardando a retomada**, **Lida**, **Não avisado**, **Aviso não confirmado** ou **Não entregue**. Com o swarm pausado, as ativações ficam suspensas até a retomada.
 
 A publicação permanece no feed com seu nome de operador. O lembrete na sessão do membro vem do Swarm. As instruções iniciais e as mensagens enviadas diretamente por outra sessão mantêm o remetente original.
 
-Abra **Membros** para ver o líder e os membros agrupados por estado. Selecione **Aguardando** para encontrar membros bloqueados ou **Todos** para limpar o filtro. Expanda **Membros anteriores** na lista para consultar os membros removidos.
+### Veja um membro
 
-Se um aviso de limite de tamanho substituir a lista, selecione um membro em **Visão geral**. O painel abre **Membros** para carregar a lista primeiro. Se o painel atingir o limite durante a inspeção, selecione **Ver membros**. Depois que a lista carregar, selecione o membro novamente para ver os detalhes.
+A **Equipe** mostra o líder e um cartão por membro, separados por grupo. Selecione **Linha do tempo** para ver os mesmos membros ao longo do tempo.
 
-Na **Visualização em grade**, use as setas para ver uma prévia dos membros. Clique em um membro ativo ou pressione Enter na célula dele para abrir o inspetor sobre o painel. Você também pode selecionar **Inspecionar** na prévia. Consulte as instruções, a branch, o uso e as publicações recentes do membro no Swarm. Em **Atividade recente**, selecione **Ferramentas** ou **Erros** para filtrar a lista. Use **Mostrar contexto** para ver as mensagens próximas de uma chamada ou falha. Selecione **Voltar** ou pressione Esc para devolver o foco à célula ou ao botão que abriu o inspetor. Selecione **Abrir sessão completa** para trabalhar na sessão do membro.
+Um membro que publica `blocked` com uma menção espera pelo membro mencionado. A espera termina quando um deles publica uma resposta ou quando o membro que espera finaliza a tarefa ou sai. Se alguns membros esperam só uns pelos outros, o painel informa quais são.
 
-Quando o painel se reconecta, o inspetor restaura os detalhes do membro selecionado se a lista ainda incluir a mesma sessão. Se a sessão tiver sido excluída, você ainda poderá ler o relatório e as publicações que o swarm salvou. Se o painel não conseguir confirmar o acesso, ocultará os detalhes do membro.
+Selecione um membro em qualquer aba para abrir a página dele. Ela reúne tarefa, estado, resultado, imagens, turnos e chamadas de ferramenta, últimas mensagens e as instruções do líder. Use **Mensagem** para escrever a ele ou **Abrir sessão** para trabalhar na sessão. O menu tem as ações para trocar o modelo, **Interromper turno** e **Remover**. As duas últimas pedem confirmação. **Voltar** leva você ao mesmo ponto da aba.
 
-Use o menu da linha para enviar uma mensagem, alterar o modelo, **Interromper turno** ou **Remover** o membro. As duas últimas ações exigem confirmação.
+### Leia o painel como dados
 
-Abra **Atividade** para ver quando os membros trabalharam juntos. Em **Raias**, cada barra representa um turno e cada losango indica uma mensagem numerada. Passe o cursor sobre um evento ou dê foco a ele para ver uma prévia. Selecione o evento ou pressione Enter para fixar os detalhes. Escolha **Ir para cá** para mover o cursor de reprodução até o evento ou **Inspecionar** para revisar o trabalho do membro. Pressione Esc no gráfico para soltar os detalhes.
-
-As barras e os losangos ocupam uma única posição na navegação com Tab. Use as setas para a esquerda e para a direita para percorrer os eventos das raias em ordem cronológica, inclusive os simultâneos. Pressione Home ou End para mover o foco ao primeiro ou ao último evento visível. Se você fixou um evento, a seleção acompanha as setas. O cursor de reprodução permanece no mesmo lugar. Pressione Tab novamente para avançar além dos eventos.
-
-Mova o cursor ou selecione **Reproduzir** para contar os turnos ativos nas raias exibidas. **Pico** mostra o maior número de turnos simultâneos nessas raias desde o início do intervalo visível até o cursor. Em **Histórico**, **Fim** leva ao último evento do intervalo. Use **Mais tarde** para chegar ao intervalo mais recente e voltar ao modo **Ao vivo**.
-
-Mude para **Grafo** ou **Tabela** para ver quem mencionou quem até a posição de reprodução. Uma menção de `receipts` a `invoices` conta separadamente da resposta no sentido inverso. **Principais conexões** ordena as conexões pelo número de menções no intervalo atual. Selecione uma conexão para ler as mensagens nessa direção ou um membro para ver as mensagens que escreveu ou que o mencionam. Selecione **Mensagens** para abrir a conversa no feed.
-
-Abra **Progresso** para ver a captura mais recente de cada série. Use as setas para percorrer alterações anteriores. Se a série tiver pelo menos duas capturas, escolha **Comparar** e selecione as imagens de **Antes** e **Depois**. Troque as imagens de posição para inverter a comparação. Arraste o divisor ou use as setas para revelar cada imagem. Selecione **Tamanho original** para examinar os originais ou o número da mensagem de uma captura para ir até a publicação.
-
-Leia os dados do mesmo painel pela interface experimental de painéis.
+O painel tem uma versão em texto para scripts e agentes. Essa interface é experimental.
 
 ```bash
-compozy session panel read <session-id> ext.swarm.swarm -o json
+compozy session panel read <session-id> ext.swarm.swarm --tab overview
+compozy session panel read <session-id> ext.swarm.swarm --part '<part>'
 compozy tool invoke ext__swarm__panel_read --input '{"session_id":"<session-id>","swarm_id":"<earlier-swarm-id>"}' -o json
 ```
+
+Um texto cortado e a linha de um membro mostram uma linha `More:` com o valor de `--part` para a próxima leitura.
+
+A aba **Progresso** deixa de existir. As imagens ficam na **Visão geral** e na página de cada membro. Na v0.9.0, uma leitura com `tab: "progress"` ainda retorna o conteúdo completo e um aviso. A v0.10.0 remove esse valor.
+
+## Finalize um swarm com um resultado
+
+O líder informa o resultado em campos separados. Só `summary` é obrigatório.
+
+```bash
+compozy tool invoke ext__swarm__finish --session <lead-id> --input '{
+  "summary": "The stream now flushes at the end of a turn. Pull request #2391 is merged.",
+  "outcome": "delivered",
+  "result": "The last lines of an answer no longer disappear.",
+  "links": [{ "label": "Open pull request #2391", "url": "https://github.com/acme/app/pull/2391" }],
+  "proof": "76 checks passed",
+  "left": [{ "title": "Tell users to restart the app after the update" }]
+}' -o json
+```
+
+| Campo     | Conteúdo                                                         | Limite                                              |
+| --------- | ---------------------------------------------------------------- | --------------------------------------------------- |
+| `summary` | O texto completo                                                 | 32.768 bytes                                        |
+| `outcome` | `delivered`, `partly` ou `cancelled`                             | Um dos três valores                                 |
+| `result`  | Uma frase para quem não lê código                                | 200 caracteres, uma linha                           |
+| `links`   | Onde está o resultado, com `label` e `url`. O primeiro é o botão | 8 links, rótulo de 80 e URL `http(s)` de 2.048      |
+| `proof`   | O que comprova o resultado                                       | 160 caracteres, uma linha                           |
+| `left`    | O que só você pode fazer, com `title` e, opcionalmente, `detail` | 12 itens, título de 160 e detalhe de 600 caracteres |
+
+Um campo acima do limite retorna `too_large`, e o swarm continua aberto. Se a chamada for repetida, o primeiro resultado salvo permanece.
+
+`ext__swarm__status` retorna os mesmos campos em `result`. Cada item de `left` tem um `id`. Só você pode marcá-lo como resolvido. Os agentes não veem essa ferramenta, e a chamada de uma sessão de agente retorna `tool_denied`.
+
+```bash
+compozy tool invoke ext__swarm__mark_handled --input '{"swarm_id":"<swarm-id>","item":1,"handled":true}' -o json
+```
+
+Ao selecionar **Finalizar o swarm** no painel, você não escreve um resumo. O Swarm grava um texto padrão e define o desfecho pelo estado final das tarefas. Se algumas tarefas estiverem finalizadas, o desfecho é `partly`. Se nenhuma estiver, é `cancelled`. Se todas estiverem, ou se não houver tarefas, o Swarm não define um desfecho.
 
 ## Inspecione um swarm
 
@@ -89,6 +146,8 @@ compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invo
 Cada membro no resultado do status informa o último turno, o número da última mensagem, o erro do provedor, as mensagens não lidas e a ativação pendente. `unread_mentions` lista as mensagens dirigidas ao membro que ele ainda não leu, até as 16 mais antigas. Passe `{"compact":true}` para omitir o texto do objetivo e os membros no estado `retired` ou `add_failed`. Um membro ativo com atividade `failed` continua na lista.
 
 Um novo membro começa a ler o feed depois da própria tarefa inicial. Para encurtar um feed longo, os participantes podem passar `view: "focus"` a `ext__swarm__read`. As mensagens que mencionam ou nomeiam o participante, as citadas em mensagens dirigidas a ele e as do operador mantêm o texto completo. As demais são cortadas em 500 bytes e recebem `excerpt: true`. Passe `seq` para ler uma delas por inteiro.
+
+Para ler só o que importa em um feed longo, passe `{"highlights":true}` a `ext__swarm__read`. O resultado traz perguntas, decisões, entregas, problemas, resultados e mensagens do operador ou para ele. Para ver o que um membro fez, leia os turnos e as chamadas de ferramenta com `compozy session trace <member-id>`.
 
 O status inclui a atividade dos membros, o total de tarefas, a falta de progresso, as ativações pendentes e perdidas e as cópias de trabalho mantidas. Os totais incluem tentativas anteriores mesmo depois que o membro comunica a conclusão. Membros removidos não têm atividade atual. O título do grupo omite o sufixo de runtime obsoleto se ele corresponder ao modelo e ao nível de esforço originais do membro.
 
@@ -114,7 +173,7 @@ Compare `usage.total_tokens` com `limits.spend_tokens` no resultado do status. O
 compozy tool invoke ext__swarm__pause --session <lead-id> -o json
 compozy tool invoke ext__swarm__resume --session <lead-id> -o json
 compozy tool invoke ext__swarm__retire --session <lead-id> --input '{"name":"invoices"}' -o json
-compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"Invoices migration landed."}' -o json
+compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"Invoices migration landed.","outcome":"delivered"}' -o json
 ```
 
 Pausar suspende novas ativações e retira da fila as ativações do swarm. Os turnos em execução podem terminar e as demais entradas mantêm suas posições na fila. Retomar entrega as ativações suspensas. A sessão atribui esses avisos ao Swarm. O feed mantém os autores originais das mensagens. Quando o líder chama `ext__swarm__resume`, o resultado pode incluir em `next` uma instrução para ler mensagens retidas para o líder. Siga a instrução no turno atual. Se a retomada for interrompida e ainda houver `held_wakes`, repita a operação. Use `ext__swarm__stop` para pausar o swarm e interromper os turnos em execução dos membros. Para interromper um único turno, use `ext__swarm__stop_member` com o nome do membro.
@@ -154,16 +213,16 @@ O histórico dos swarms concluídos indica uso incompleto quando faltam datas de
 
 ## Recupere os dados após atualizar o Swarm
 
-Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 17. Um binário do schema 16 não consegue abrir o banco atualizado nem desfazer a migração.
+Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 22. Um binário do schema 17 não consegue abrir o banco atualizado nem desfazer a migração.
 
-Antes de atualizar, mantenha um binário compatível com o schema 17 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
+Antes de atualizar, mantenha um binário compatível com o schema 22 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
 
 1. Impeça reinicializações automáticas até concluir a cópia.
 2. Localize cada diretório `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/`.
 3. Copie cada diretório para o mesmo backup protegido dos bancos do daemon. Preserve o nome original.
 4. Verifique se a cópia inclui `swarm.db`, os arquivos `swarm.db-wal` e `swarm.db-shm` e o diretório `assets/`, caso existam.
 
-Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 17. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
+Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 22. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
 
 ## Recupere um banco do Swarm em modo somente leitura
 

@@ -88,7 +88,14 @@ const FINISHED_MEMBERS: readonly FixtureMember[] = TEAM_MEMBERS.map(member => {
   };
 });
 
+const TOKENS = 1_714_000_000;
+
+function tokensOf(members: readonly FixtureMember[]): number {
+  return members.reduce((sum, member) => sum + (member.tokens ?? 0), 0);
+}
+
 const LEAD: Partial<FixtureMember> = {
+  tokens: TOKENS - tokensOf(FINISHED_MEMBERS),
   state: "finished",
   headline: undefined,
   since: LENGTH,
@@ -154,7 +161,7 @@ const FINISHED: FixtureRun = {
   ago: AGO,
   members: FINISHED_MEMBERS,
   lead: LEAD,
-  tokens: 1_714_000_000,
+  tokens: TOKENS,
   limit: null,
   images: teamImages(START),
 };
@@ -208,6 +215,7 @@ export const PARTLY_RUN = finishedRun(
 );
 
 const CANCEL_MINUTE = 171;
+const CANCEL_LEAD_TOKENS = 11_000_000;
 
 /** The roster at the moment of the stop. */
 const CANCELLED_MEMBERS: readonly FixtureMember[] = TEAM_MEMBERS.map(member => {
@@ -217,6 +225,7 @@ const CANCELLED_MEMBERS: readonly FixtureMember[] = TEAM_MEMBERS.map(member => {
     state: finished ? "finished" : "closed",
     headline: finished ? member.headline : "Stopped when the swarm was cancelled.",
     since: finished ? member.since : CANCEL_MINUTE,
+    tokens: finished ? member.tokens : Math.round((member.tokens ?? 0) * 0.75),
     waitingFor: undefined,
     work: member.work.flatMap(([from, to, label, kind]) =>
       from < CANCEL_MINUTE && kind === undefined
@@ -252,8 +261,13 @@ export const CANCELLED_RUN = finishedRun(
   {
     length: CANCEL_MINUTE,
     members: CANCELLED_MEMBERS,
-    lead: { ...LEAD, since: CANCEL_MINUTE, work: LEAD.work?.slice(0, 4) },
-    tokens: 198_000_000,
+    lead: {
+      ...LEAD,
+      since: CANCEL_MINUTE,
+      tokens: CANCEL_LEAD_TOKENS,
+      work: LEAD.work?.slice(0, 4),
+    },
+    tokens: CANCEL_LEAD_TOKENS + tokensOf(CANCELLED_MEMBERS),
     limit: 500_000_000,
   }
 );

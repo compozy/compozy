@@ -60,7 +60,8 @@ function stillText(
 function TurnFacts({ span, at }: { span: TeamSpan; at: number }) {
   const locale = useLocale();
   const start = formatTeamClock(span.from, locale);
-  const look = span.kind === "work" ? undefined : KIND_LOOK[span.kind];
+  const kind = span.failed ? "failed" : span.kind;
+  const look = kind === "work" ? undefined : KIND_LOOK[kind];
   return (
     <>
       {" · "}

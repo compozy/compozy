@@ -3341,7 +3341,7 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 					case "transcript/outline":
 						_, err = client.GetSessionOutline(t.Context(), "sess-target")
 					case "trace":
-						_, err = client.GetSessionTrace(t.Context(), transcript.TraceQuery{SessionID: "sess-target"})
+						_, err = client.GetSessionTrace(t.Context(), "sess-target", transcript.TraceQuery{})
 					case "status":
 						_, err = client.GetSessionStatus(t.Context(), "sess-target")
 					case "events":

@@ -11,7 +11,7 @@ const KIND_STATE: Record<TeamSpanKind, WorkState> = {
 };
 
 /** The states that stop the work of a member until something changes. */
-const HELD_KIND: Partial<Record<WorkState, TeamSpanKind>> = {
+export const HELD_KIND: Partial<Record<WorkState, TeamSpanKind>> = {
   waiting: "wait",
   needs_you: "needs_you",
   failed: "failed",

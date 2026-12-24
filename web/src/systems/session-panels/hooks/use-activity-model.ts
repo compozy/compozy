@@ -1,6 +1,7 @@
 import { useSelector } from "@xstate/store-react";
 
 import { momentOf, shownEntries } from "../lib/team-run/activity-moment";
+import { laneIntervals } from "../lib/team-run/activity-intervals";
 import { activityPeople } from "../lib/team-run/activity-people";
 import type { TeamRun } from "../lib/team-run/types";
 import type { TeamActivityStore } from "../stores/team-activity-store";
@@ -8,7 +9,8 @@ import type { TeamActivityStore } from "../stores/team-activity-store";
 /** The part that does not follow the clock. In its own hook, so a step of the clock keeps it. */
 function useShownRun(store: TeamActivityStore, run: TeamRun) {
   const held = useSelector(store, snapshot => snapshot.context.held);
-  return { people: activityPeople(run, held.lanes), shown: shownEntries(held) };
+  const spans = laneIntervals(run, held.spans, held.marks);
+  return { people: activityPeople(run, held.lanes), shown: shownEntries({ ...held, spans }) };
 }
 
 /** What every view of the tab shows: the same people, the same entries and the same moment. */

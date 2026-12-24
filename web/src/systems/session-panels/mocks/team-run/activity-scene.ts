@@ -35,6 +35,8 @@ export interface ActivitySetup {
   /** The loaded part starts this many minutes after the run. */
   loadedFrom?: number;
   earlier?: "ready" | "loading" | "failed" | "limit";
+  /** Only what the program sends: turns without a name, no open stop and no open question. */
+  sent?: boolean;
 }
 
 /** The turn of `s1-stream` that the states of a single call use. */
@@ -45,10 +47,10 @@ function patchLastCommand(trace: SessionTrace, patch: Partial<SessionTraceCall>)
   return {
     turns: trace.turns.map(turn => {
       if (turn.turn_id !== CALL_TURN) return turn;
-      const last = turn.calls.findLastIndex(call => call.kind === "run");
+      const last = turn.calls.filter(call => call.kind === "run").at(-1);
       return {
         ...turn,
-        calls: turn.calls.map((call, index) => (index === last ? { ...call, ...patch } : call)),
+        calls: turn.calls.map(call => (call === last ? { ...call, ...patch } : call)),
       };
     }),
   };
@@ -70,6 +72,29 @@ function traceOf(run: TeamRun, lane: string, calls: ActivitySetup["calls"]): Lan
     { trace: patched, unavailable: false, error: false, hasOlder: false, loadingOlder: false },
     "en"
   );
+}
+
+/** The entries as the program sends them. The tab adds the names, the stops and the questions. */
+function sentEntries(activity: TeamActivity): TeamActivity {
+  const { spans } = activity.timeline;
+  const stopped = new Map(
+    spans.flatMap(span => (span.kind === "failed" ? [[span.member, span.from] as const] : []))
+  );
+  const sent = spans.flatMap(span => {
+    if (span.kind === "wait") return [{ ...span, from: span.from - 4 * MINUTE }];
+    if (span.kind !== "work") return [];
+    const failed = span.to !== null && stopped.get(span.member) === span.to;
+    return [{ ...span, label: undefined, failed: failed || undefined }];
+  });
+  const tokens = activity.tokens.flatMap(row => {
+    if (row.tokens === undefined) return [row];
+    const rest = Math.round(row.tokens / 8);
+    return [
+      { ...row, tokens: row.tokens - rest },
+      { ...row, model: undefined, tokens: rest, unassigned: true },
+    ];
+  });
+  return { ...activity, tokens, timeline: { ...activity.timeline, spans: sent } };
 }
 
 /** The part of the run that the program sent, when older entries are still on its side. */
@@ -100,7 +125,8 @@ export interface ActivityScene {
 export function activityScene(source: TeamRun, setup: ActivitySetup = {}): ActivityScene {
   const complete = withActivity(source);
   const start = complete.activity.timeline.from;
-  const activity = loadedPart(complete.activity, setup.loadedFrom);
+  const entries = setup.sent ? sentEntries(complete.activity) : complete.activity;
+  const activity = loadedPart(entries, setup.loadedFrom);
   const store = teamActivityLogic.createStore({
     activity,
     focus: {

@@ -61,8 +61,13 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 		return readOnlyPanel(req.Session.Annotation.Key, panelLanguage(req.Locale())), nil
 	}
 	view := &swarmPanelView{
-		scope:   c,
-		input:   panelReadInput{locale: panelLanguage(req.Locale()), SessionID: req.Session.ID, Tab: overviewTab},
+		scope: c,
+		input: panelReadInput{
+			locale:    panelLanguage(req.Locale()),
+			SessionID: req.Session.ID,
+			Tab:       overviewTab,
+			live:      true,
+		},
 		updates: req.Updates,
 	}
 	tree, _, err := renderSwarmPanel(ctx, c, view.input)
@@ -178,32 +183,51 @@ func (v *swarmPanelView) blockEvent(ctx context.Context, event sdk.PanelEvent) e
 	return nil
 }
 
+// selectTab opens a tab. A second argument {ref, swarm_id} opens the page of one message, so a jump
+// from another tab is one event. Two events have no safe order: the daemon runs them at the same time.
 func (v *swarmPanelView) selectTab(ctx context.Context, event sdk.PanelEvent) error {
-	if len(event.Args) != 1 || event.Seq <= v.tabSeq {
+	if len(event.Args) == 0 || event.Seq <= v.tabSeq {
 		return nil
 	}
 	tab, ok := event.Args[0].(string)
 	if !ok {
 		return nil
 	}
-	// Record even a no-op selection before an earlier callback can acquire the view lock.
+	// Record even an unknown tab before an earlier callback can acquire the view lock.
 	v.tabSeq = event.Seq
-	input := v.input
-	input.Tab = tab
-	if input.selection.ref != 0 && tab != messagesTab {
-		input.selection.ref = 0
-		return v.updateInput(ctx, input, event.Updates)
+	if !slices.Contains([]string{overviewTab, activityTab, messagesTab, membersTab}, tab) {
+		return nil
 	}
-	if tab != v.input.Tab {
-		if tab == messagesTab {
-			input.messages = panelMessageQuery{}
-		}
-		if tab == messagesTab || panelTabWasReduced(v.tree, tab) {
-			return v.updateInput(ctx, input, event.Updates)
-		}
+	message := v.tabMessage(event.Args[1:])
+	switch {
+	case tab != messagesTab:
+		v.input.selection.ref = 0
+	case message > 0:
+		v.input.selection.clearMessageFocus()
+		v.input.selection.ref, v.input.messages = message, messagesFrom(message)
+	case v.input.Tab != messagesTab:
+		v.input.messages = panelMessageQuery{}
 	}
-	v.input = input
-	return nil
+	// Keep the latest tab for refresh even if rendering or publishing fails.
+	v.input.Tab = tab
+	return v.updateInput(ctx, v.input, event.Updates)
+}
+
+// tabMessage gives the message of a tab selection, or 0 without a message of the published Swarm.
+func (v *swarmPanelView) tabMessage(args []any) int64 {
+	if len(args) != 1 || v.tree.Header == nil {
+		return 0
+	}
+	wire, err := jsonv2.Marshal(args[0])
+	if err != nil {
+		return 0
+	}
+	var target panelBlockEvent
+	if err := jsonv2.Unmarshal(wire, &target); err != nil ||
+		target.SwarmID != nil && *target.SwarmID != v.tree.Header.ID {
+		return 0
+	}
+	return messageRef(target.Ref)
 }
 
 func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent) error {
