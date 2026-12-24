@@ -21,6 +21,7 @@ var errInterrupted = errors.New("provider interrupted")
 type testHost struct {
 	mu                                 sync.Mutex
 	annotations                        map[string]contracts.SessionAnnotationPayload
+	badges                             map[string]contracts.PanelsBadgeParams
 	children                           map[string]contracts.SessionsChildCreateResult
 	creates                            []contracts.SessionsChildCreateParams
 	prompts                            []contracts.SessionsPromptParams
@@ -59,7 +60,9 @@ func (h *testHost) AnnotateSession(
 		return contracts.SessionsAnnotateResult{}, hostFailure("annotation_conflict", "")
 	}
 	if p.Clear {
+		// The host shows a badge only for the annotation that it was set for.
 		delete(h.annotations, id)
+		delete(h.badges, id)
 	} else {
 		h.annotations[id] = *p.Annotation
 	}

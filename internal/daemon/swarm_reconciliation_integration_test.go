@@ -19,7 +19,9 @@ import (
 	"github.com/compozy/compozy/extensions/swarm"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -31,6 +33,7 @@ const (
 	recoveryWake     = "@api Check the recovered invoice."
 	retryStartPrompt = "Retry the interrupted start"
 	replayedWake     = "New messages from #1"
+	spendPrompt      = "Check the invoice totals"
 )
 
 type swarmRecoveryStatus struct {
@@ -47,7 +50,8 @@ func TestDaemonSwarmReconciliation(t *testing.T) {
 	t.Parallel()
 	t.Run("Should resume Swarm setup after Antigravity ends a turn with a gateway warning", testSwarmAgyRecovery)
 	t.Run("Should recover wake reservations and admission receipts after restart [IT-012]", testSwarmRestartRecovery)
-	t.Run("Should fence lead stops, pause on archive and repair a start [IT-013]", testSwarmLeadRecovery)
+	t.Run("Should fence lead stops, recover an archived lead at its limit and repair a start [IT-013, swarm-ui IT-023]",
+		testSwarmLeadRecovery)
 	t.Run("Should recover an open swarm after disable and enable [IT-021]", testSwarmDisableRecovery)
 	t.Run("Should reconcile a stored non-default profile before making any profile request", testSwarmProfileRecovery)
 	t.Run("Should show the outcome and open items of the lead in the catalog [swarm-ui IT-013, IT-014]",
@@ -196,6 +200,7 @@ func assertLeadStopRecovery(t *testing.T, ctx context.Context, h *e2etest.Runtim
 		t.Fatalf("swarm stop acted on lead: %+v, %v", info, err)
 	}
 	invokeSwarmControl(t, ctx, h, lead, "resume", "{}", &stopped)
+	sendSwarmFixturePrompt(t, ctx, h, lead, spendPrompt)
 	if err := h.StopSession(ctx, lead); err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +216,7 @@ func assertLeadStopRecovery(t *testing.T, ctx context.Context, h *e2etest.Runtim
 	if len(posted.NotWoken) != 1 || posted.NotWoken[0].Reason != "paused" {
 		t.Fatalf("wake escaped the lead stop: %+v", posted)
 	}
+	invokeSwarmControl(t, ctx, h, lead, "limits", `{"spend_tokens":400}`, &struct{}{})
 	if err := h.HTTPJSON(ctx, http.MethodPost, swarmSessionPath(h, lead)+"/archive?stop=true", nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -227,14 +233,45 @@ func assertLeadStopRecovery(t *testing.T, ctx context.Context, h *e2etest.Runtim
 	if err != nil || item.ArchivedAt != nil {
 		t.Fatalf("archiving the lead retired its member: %+v, %v", item, err)
 	}
+	command := "compozy session unarchive " + lead
+	if text := awaitPausedPanel(t, ctx, h, lead, "lead_archived", false); !strings.Contains(text, command) {
+		t.Fatalf("panel text = %q, want %q", text, command)
+	}
 	if err := h.HTTPJSON(ctx, http.MethodPost, swarmSessionPath(h, lead)+"/unarchive", nil, nil); err != nil {
 		t.Fatal(err)
 	}
+	if text := awaitPausedPanel(t, ctx, h, lead, "limit", false); strings.Contains(text, command) {
+		t.Fatalf("panel text after the unarchive = %q", text)
+	}
+	invokeSwarmControl(t, ctx, h, lead, "limits", `{"spend_tokens":1000000}`, &struct{}{})
+	awaitPausedPanel(t, ctx, h, lead, "paused", true)
 	invokeSwarmControl(t, ctx, h, lead, "resume", "{}", &stopped)
 	awaitSwarmState(t, h, lead, "open")
 	invokeSwarmControl(t, ctx, h, lead, "finish", `{"summary":"Reviewed after restoring the lead"}`, &struct{}{})
 	awaitSwarmState(t, h, lead, "finished")
 	assertArchivedSwarmMember(t, ctx, h, member)
+}
+
+// awaitPausedPanel waits until the header has the pause code, checks "Resume", and returns the text of the read.
+func awaitPausedPanel(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead, code string, resume bool,
+) string {
+	t.Helper()
+	path := swarmSessionPath(h, lead) + "/panels/ext.swarm.swarm?tab=overview"
+	var read sessionpanel.PanelReadResponse
+	testutil.Eventually(t, "the panel shows the pause "+code, 40*time.Second, func() bool {
+		read = sessionpanel.PanelReadResponse{}
+		err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &read)
+		return err == nil && read.Tree != nil && read.Tree.Header != nil && read.Tree.Header.State != nil &&
+			read.Tree.Header.State.Code == code
+	})
+	offered := slices.ContainsFunc(read.Tree.Header.Actions, func(action protocol.PanelAction) bool {
+		return action.Tool == "ext__swarm__resume"
+	})
+	if offered != resume {
+		t.Fatalf("actions of the pause %s = %+v, want Resume = %t", code, read.Tree.Header.Actions, resume)
+	}
+	return read.Text
 }
 
 func testSwarmRestartRecovery(t *testing.T) {
