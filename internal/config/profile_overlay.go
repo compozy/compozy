@@ -25,6 +25,7 @@ var profileOverlayDeniedPaths = [][]string{
 	{browserConfigKey, remoteConfigKey},
 	{browserConfigKey, "max_tabs_daemon"},
 	{browserConfigKey, "max_browser_processes"},
+	{browserConfigKey, "render_density"},
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,

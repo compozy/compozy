@@ -23,6 +23,7 @@ type ViewerWindow interface {
 type StreamHub struct {
 	incarnation                   uint64
 	cast                          tabCast
+	still                         streamStill
 	mu                            sync.Mutex
 	controlMu                     sync.Mutex
 	tickets                       *AttachTickets

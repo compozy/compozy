@@ -98,6 +98,22 @@ func setPageAlert(t *testing.T, tab *liveTab, open bool) {
 }
 
 func TestViewport(t *testing.T) {
+	t.Run("Should cap density by render density, width and pixel budget", func(t *testing.T) {
+		t.Parallel()
+		v := Viewport{Width: 1440, Height: 860}
+		d := displayRequest{CSSWidth: 1440, CSSHeight: 860, DPR: 3}
+		if w, h := d.frameSize(v, 0, 1); w != 2880 || h != 1720 {
+			t.Fatalf("Retina = %dx%d", w, h)
+		}
+		if w, h := d.frameSize(v, 1440, 1); w != 1440 || h != 860 {
+			t.Fatalf("Remote = %dx%d", w, h)
+		}
+		v.Width, v.Height = 2560, 1800
+		d.CSSWidth, d.CSSHeight = 2560, 1800
+		if w, h := d.frameSize(v, 0, 1); w*h > 16<<20 || w < 4800 {
+			t.Fatalf("Budget = %dx%d", w, h)
+		}
+	})
 	t.Parallel()
 	t.Run("Should apply only the last viewer size after the operator answers an alert", func(t *testing.T) {
 		t.Parallel()
