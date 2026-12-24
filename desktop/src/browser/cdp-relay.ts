@@ -15,6 +15,7 @@ import { modifierKeys } from "./modifier-keys";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { PageLease } from "./page-lease";
+import { type PagePosition, validPagePosition } from "./page-restore";
 import { ownSignIn, type SignInAnswer, signInLimit } from "./page-sign-in";
 import { partitionSession, purgePartition } from "./partitions";
 import { RelayRequests } from "./relay-requests";
@@ -27,6 +28,7 @@ interface Envelope extends Command, NavigationPolicy, SignInAnswer {
   workspace_id?: string;
   attach_nonce: string;
   partition: string;
+  position?: PagePosition;
   allow?: boolean;
   active?: boolean;
   human?: boolean;
@@ -119,6 +121,7 @@ export class CdpRelay {
       this.#opens.get(tab) !== generation ||
       (generation !== undefined && reply.driver_gen !== generation) ||
       !reply.attach_nonce ||
+      (reply.position !== undefined && !validPagePosition(reply.position)) ||
       this.#purges.has(reply.partition) ||
       this.#guests.has(tab)
     ) {
@@ -310,6 +313,8 @@ export class CdpRelay {
           window.webContents.send("browser:crash", { tab_id, ...decision });
       });
       emit("attached", { partition, attach_nonce, product_wc_id });
+      // The daemon checks the address of the first request, and it needs the attached page for it.
+      if (grant.position) driver.restore(grant.position);
       return true;
     } catch {
       return false;

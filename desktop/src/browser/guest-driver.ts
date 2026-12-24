@@ -1,6 +1,7 @@
 import { fillReceiver, type ReceiverBinding } from "./focused-fill";
 import type { Frame } from "./frame-tree";
 import { GuestActivity } from "./guest-activity";
+import { GuestDisplay } from "./guest-display";
 import { GuestFence } from "./guest-fence";
 import type { GuestGestures } from "./guest-gestures";
 import type { BrowserChord } from "./browser-keymap";
@@ -10,6 +11,7 @@ import type { InputLease } from "./input-lease";
 import { sendLeased, sendRelease } from "./leased-input";
 import type { ModifierKey } from "./modifier-keys";
 import { PageDialogs } from "./page-dialogs";
+import { type PagePosition, restorePage } from "./page-restore";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -74,13 +76,12 @@ export class GuestDriver {
   #toolsRevision = 0;
   #inspecting = false;
   #navigating: string | undefined = "";
-  #size = "";
-  #reporting = false;
-  #resized = false;
   #humanActive = false;
-  #nativeFill = true;
-  #zoom: number | undefined;
-  #lastMetrics: Record<string, unknown> | undefined;
+  readonly #display: GuestDisplay;
+  /** Set until a page with a saved position has a document. */
+  #restoring: Promise<void> | undefined;
+  /** The page got its document before the daemon could see its navigation. */
+  #documentUnseen = false;
 
   constructor(
     guest: WebContents,
@@ -106,11 +107,16 @@ export class GuestDriver {
           if (!this.#closed) emit("cdp_event", { method, params });
         },
       });
+    this.#display = new GuestDisplay(guest, {
+      closed: () => this.#closed,
+      devTools: () => this.#devTools,
+      report: size => emit("viewer_size", size),
+    });
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
       if (!session && method === "Page.frameResized") {
-        this.#reportSize();
+        this.#display.report();
         return;
       }
       if (!session && this.#dialogs?.takes(method, params)) return;
@@ -162,9 +168,6 @@ export class GuestDriver {
     guest.ipc.on("browser:paste", () => {
       if (!this.#closed) this.#activity?.input(this.#epoch, true);
     });
-    guest.on("did-navigate", () => {
-      if (this.#zoom !== undefined) this.#reportSize();
-    });
     guest.on("did-start-navigation", event => {
       if (event.isMainFrame && !event.isSameDocument) this.#navigating = event.url;
     });
@@ -192,18 +195,8 @@ export class GuestDriver {
       if (!debug.isAttached()) debug.attach("1.3");
       await debug.sendCommand("Page.enable", {});
       if (this.#closed || revision !== this.#toolsRevision) return;
-      // The daemon resets the page context on navigation. Runtime.enable then
-      // reports the isolated worlds that already exist in the current document.
-      const { frameTree } = await debug.sendCommand("Page.getFrameTree");
+      await this.#reportDocument(revision);
       if (this.#closed || revision !== this.#toolsRevision) return;
-      if (frameTree?.frame) {
-        this.#record(frameTree.frame);
-        this.#documentChanged(frameTree.frame.loaderId);
-        this.#emit("cdp_event", {
-          method: "Page.frameNavigated",
-          params: { frame: frameTree.frame },
-        });
-      }
       for (const [method, params] of [
         ["Network.enable", networkMetadataOnly],
         ["Runtime.enable", {}],
@@ -217,82 +210,41 @@ export class GuestDriver {
       }
       this.#devTools = false;
       this.#emit("devtools", { open: false });
-      this.#reportSize();
+      this.#display.report();
     } catch {
       if (!this.#closed && revision === this.#toolsRevision) this.#emit("devtools", { open: true });
     }
   }
 
-  #reportSize() {
-    if (this.#closed || this.#devTools || !this.#nativeFill) return;
-    if (this.#reporting) {
-      this.#resized = true;
-      return;
-    }
-    this.#reporting = true;
-    void this.#guest.debugger
-      .sendCommand("Page.getLayoutMetrics")
-      .then(({ cssLayoutViewport }) => {
-        if (!cssLayoutViewport || this.#closed || !this.#nativeFill) return;
-        const { clientWidth: width, clientHeight: height } = cssLayoutViewport;
-        if (
-          !Number.isSafeInteger(width) ||
-          !Number.isSafeInteger(height) ||
-          width < 100 ||
-          height < 100
-        )
-          return;
-        const key = width + "x" + height;
-        if (this.#size === key) return;
-        this.#size = key;
-        this.#emit("viewer_size", { width, height });
-      })
-      .catch(() => {
-        this.#size = "";
-      })
-      .finally(() => {
-        this.#reporting = false;
-        if (this.#resized) {
-          this.#resized = false;
-          this.#reportSize();
-        }
-      });
+  /**
+   * The daemon resets the page context on navigation. Runtime.enable then reports the isolated
+   * worlds that already exist in the current document.
+   */
+  async #reportDocument(revision = this.#toolsRevision) {
+    const { frameTree } = await this.#guest.debugger.sendCommand("Page.getFrameTree");
+    if (this.#closed || revision !== this.#toolsRevision || !frameTree?.frame) return;
+    this.#record(frameTree.frame);
+    this.#documentChanged(frameTree.frame.loaderId);
+    this.#emit("cdp_event", {
+      method: "Page.frameNavigated",
+      params: { frame: frameTree.frame },
+    });
   }
 
-  async setDisplay(fill: boolean, zoom: number) {
-    if (this.#closed) return;
-    // The daemon can receive the initial resize before it creates the viewport.
-    // The first display update comes from the ready tab and confirms its size.
-    if (this.#zoom === undefined) this.#size = "";
-    if (this.#zoom !== zoom) {
-      this.#guest.setZoomFactor(zoom);
-      this.#zoom = zoom;
-    }
-    if (this.#nativeFill === fill) {
-      this.#reportSize();
-      return;
-    }
-    this.#nativeFill = fill;
-    this.#size = "";
-    if (this.#lastMetrics) await this.#metrics(this.#lastMetrics);
-    else this.#reportSize();
+  /** The daemon reads a page at once, so its commands wait for the document. */
+  restore(position: PagePosition): void {
+    this.#documentUnseen = true;
+    this.#restoring = restorePage(this.#guest, position).finally(() => {
+      this.#restoring = undefined;
+    });
+  }
+
+  setDisplay(fill: boolean, zoom: number) {
+    return this.#display.set(fill, zoom);
   }
 
   keepZoom() {
-    if (!this.#closed && this.#zoom !== undefined) this.#guest.setZoomFactor(this.#zoom);
-  }
-
-  async #metrics(params: Record<string, unknown>) {
-    this.#lastMetrics = params;
-    if (this.#nativeFill && !params.mobile) {
-      const result = await this.#guest.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
-      this.#reportSize();
-      return result;
-    }
-    return this.#guest.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
-      ...params,
-      deviceScaleFactor: 0,
-    });
+    this.#display.keepZoom();
   }
 
   #documentChanged(loader: string) {
@@ -391,6 +343,7 @@ export class GuestDriver {
   async call(command: Command): Promise<void> {
     const request_id = command.request_id;
     try {
+      if (this.#restoring) await this.#restoring;
       this.#guard(command);
       if (command.expected_epoch) {
         // The daemon can send a command before it knows about the dialog.
@@ -431,17 +384,20 @@ export class GuestDriver {
       });
     if (!method) throw new Error("Missing browser command.");
     if (!session && method === "Emulation.setDeviceMetricsOverride" && params)
-      return this.#metrics(params);
-    // The renderer can switch to Fill before the main frame acknowledges the clear.
-    const clearMetrics = !session && method === "Emulation.clearDeviceMetricsOverride";
-    if (clearMetrics) this.#lastMetrics = undefined;
+      return this.#display.setMetrics(params);
     if (method === "Page.handleJavaScriptDialog") {
       const answer = this.#dialogs?.answer(params?.accept === true);
       if (answer) return answer;
     }
     const send = () => this.#send(method, params, session);
     if (!session) this.#dialogs?.started(method, () => void send().catch(() => undefined));
+    if (!session && method === "Emulation.clearDeviceMetricsOverride")
+      return this.#display.clearMetrics(send);
     const result = await send();
+    if (!session && method === "Page.enable" && this.#documentUnseen) {
+      this.#documentUnseen = false;
+      await this.#reportDocument();
+    }
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
       !session &&
@@ -455,11 +411,6 @@ export class GuestDriver {
       params?.worldName === "compozy.page"
     )
       this.#pageScript = params;
-    if (clearMetrics) {
-      // Another client can set its own size for the page. The daemon needs the size of this guest.
-      this.#size = "";
-      this.#reportSize();
-    }
     return result;
   }
 

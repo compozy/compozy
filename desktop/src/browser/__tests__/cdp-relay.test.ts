@@ -50,12 +50,13 @@ function fixture(capabilities: DesktopCapability[] = []) {
 
 async function attached(
   capabilities?: DesktopCapability[],
-  prepare?: (f: ReturnType<typeof fixture>) => void
+  prepare?: (f: ReturnType<typeof fixture>) => void,
+  position?: object
 ) {
   const f = fixture(capabilities);
   prepare?.(f);
   f.receive(open);
-  const approved = await f.authorize();
+  const approved = await f.authorize(position && { position });
   expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
   expect(await f.next()).toMatchObject({ type: "attached", ...grant, guest_wc_id: f.guest.id });
   return f;
@@ -67,6 +68,9 @@ it.each([
   { product_wc_id: 99 },
   { driver_gen: 4 },
   { attach_nonce: "" },
+  { position: { entries: [], index: 0 } },
+  { position: { entries: [{ url: site, title: "Home" }], index: 1 } },
+  { position: { entries: [{ url: site }], index: 0 } },
 ])("rejects a mismatched authorization reply %j", async overrides => {
   const f = fixture();
   f.receive(open);
@@ -924,4 +928,82 @@ it("asks for each resource until the daemon names the workspace of the tab", asy
   f.receive({ ...open, workspace_id: "shop" });
   expect(await load("image")).toBe(false);
   expect(f.frames).toEqual([]);
+});
+
+// UT-063
+describe("a page with a saved position", () => {
+  const entries = [
+    { url: site + "/cart", title: "Cart" },
+    { url: site + "/order", title: "Order" },
+  ];
+  const frame = { id: "main", loaderId: "restored", url: entries[1]!.url };
+
+  async function restored() {
+    const load = Promise.withResolvers<void>();
+    const f = await attached(
+      ["page_position"],
+      ({ guest }) => {
+        guest.navigationHistory.restore.mockReturnValue(load.promise);
+        guest.debugger.sendCommand.mockImplementation(async method =>
+          method === "Page.getFrameTree" ? { frameTree: { frame } } : { method }
+        );
+      },
+      { entries: entries.map(entry => ({ ...entry, pageState: "form" })), index: 1, scroll_y: 800 }
+    );
+    const call = (method: string) =>
+      f.receive({ ...identity, type: "cdp_call", request_id: method, method, params: {} });
+    call("Page.enable");
+    return { ...f, call, load };
+  }
+  const reply = (method: string) => ({
+    ...identity,
+    type: "cdp_reply",
+    request_id: method,
+    result: { method },
+  });
+
+  it("restores the address and the title only, and holds the commands until it has a document", async () => {
+    const f = await restored();
+    f.call("Runtime.enable");
+    expect(f.guest.navigationHistory.restore).toHaveBeenCalledExactlyOnceWith({
+      entries,
+      index: 1,
+    });
+    expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+    f.guest.emit("did-fail-provisional-load", {}, -105, "", site + "/frame", false);
+    f.guest.emit("did-navigate");
+    // The daemon learns the main frame before it reads the page.
+    const sent = [await f.next(), await f.next(), await f.next()];
+    expect(sent).toContainEqual(reply("Runtime.enable"));
+    expect(sent.filter(({ request_id }) => request_id !== "Runtime.enable")).toEqual([
+      { ...identity, type: "cdp_event", method: "Page.frameNavigated", params: { frame } },
+      reply("Page.enable"),
+    ]);
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("shows the error page of an entry that does not load", async () => {
+    const f = await restored();
+    f.guest.emit("did-fail-provisional-load", {}, -102, "", entries[1]!.url, true);
+    f.load.reject(new Error("ERR_CONNECTION_REFUSED"));
+    expect(await f.next()).toMatchObject({ type: "cdp_event", params: { frame } });
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("opens a blank page for an entry without a document", async () => {
+    const f = await restored();
+    f.load.reject(new Error("ERR_ABORTED"));
+    expect(await f.next()).toMatchObject({ type: "cdp_event" });
+    expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith("about:blank");
+  });
+
+  it("sends no command after the page closes during the restore", async () => {
+    const f = await restored();
+    f.receive({ ...identity, type: "release" });
+    f.load.reject(new Error("closed"));
+    await expect(f.load.promise).rejects.toThrow("closed");
+    expect(await f.next()).toMatchObject({ type: "detached" });
+    expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
 });
