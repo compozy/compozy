@@ -2,11 +2,15 @@ import type { Locale } from "@compozy/i18n";
 
 import {
   canSearchSessions,
+  checkSearchFilters,
   openSearchFilter,
   sessionSearchSuggestions,
+  sessionSearchText,
   suggestedSearchText,
   useSessionListAgentOptions,
   useSessionSearchCounts,
+  type LinkedSearchScope,
+  type SessionSearchFilterNames,
   type SessionSearchProjectOption,
 } from "@/systems/session";
 import { destinationCopy, type DataScope } from "@/systems/workspace";
@@ -36,15 +40,32 @@ function filterProjects(
   return scope?.kind === "project" ? projects : [...projects, user];
 }
 
+/** The names that a filter can match. `null`: not every name is here, so none is wrong. */
+function filterNames(
+  agents: readonly { readonly name: string }[],
+  projects: readonly SessionSearchProjectOption[],
+  linked: LinkedSearchScope,
+  loaded: boolean
+): SessionSearchFilterNames {
+  const own = projects.flatMap(({ value }) => (value === USER_PROJECT ? [] : [value]));
+  return {
+    projects: loaded && linked.projects !== null ? [...own, ...linked.projects] : null,
+    // A linked computer does not send the names of its agents.
+    agents: agents.length === 0 || linked.linked ? null : agents.map(({ name }) => name),
+  };
+}
+
 /** What the filters can name, and the values for the one that the operator types now. */
 export function useOsPaletteSessionsSuggestions({
   field,
+  linked,
   locale,
   reach,
   scope,
   workspaces,
 }: {
   field: OsPaletteSessionsField;
+  linked: LinkedSearchScope;
   locale: Locale;
   reach: SearchReach;
   scope: DataScope | null;
@@ -68,8 +89,15 @@ export function useOsPaletteSessionsSuggestions({
     ...suggestion,
     found: counts.get(suggestion.text),
   }));
+  // A date that the operator still types is not wrong yet. A value that starts no name is.
+  const checked = open === null ? sessionSearchText(field.chips, "") : field.query;
   return {
     sources: { agents, projects },
+    /** How the filters read before a search does. */
+    checks: checkSearchFilters(
+      checked,
+      filterNames(agents, projects, linked, workspaces.length > 0)
+    ),
     suggestions,
     /** The field without the open filter, while its values are on screen. */
     before: suggestions.length > 0 ? (open?.before ?? "") : null,

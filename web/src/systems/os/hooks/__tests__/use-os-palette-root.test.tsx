@@ -2296,6 +2296,22 @@ describe("palette nested views", () => {
   });
 
   it.each([
+    { typed: "project:nope ", shown: "No project named “nope”" },
+    { typed: "agent:nope ", shown: "No agent named “nope”" },
+    { typed: "before:yesterdayish ", shown: /yesterdayish/ },
+    { typed: "project:nope is:archived ", shown: "No project named “nope”" },
+    { typed: "project:ALPH from:ME after:7d ", shown: /^Add a word to search/ },
+  ])("Should read the filters $typed without a word", async ({ typed, shown }) => {
+    const user = userEvent.setup();
+    paletteMocks.agentOptions = [{ name: "claude", label: "Claude" }];
+    renderPalette();
+
+    await user.type(await pushSessionsView(user), typed);
+    expect(await screen.findByRole("heading", { name: shown })).toBeVisible();
+    expect(screen.getByTestId("os-palette-session-clear-filters")).toBeInTheDocument();
+  });
+
+  it.each([
     { name: "no session of another project", repository: "acme/other", linked: null },
     {
       name: "only the same project",

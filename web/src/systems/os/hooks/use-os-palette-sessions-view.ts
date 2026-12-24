@@ -134,6 +134,15 @@ function useSessionsReach(field: OsPaletteSessionsField, locale: Locale) {
   };
 }
 
+/** The answer of a search knows every name. Until it comes, the check of this side stands. */
+function filterStatuses(
+  text: string,
+  { query }: Pick<SessionSearchResults, "query">,
+  checks: SessionSearchFilterProps["statuses"]
+): SessionSearchFilterProps["statuses"] {
+  return text === "" || query.filters.length === 0 ? checks : query.filters;
+}
+
 /** The sessions of the scope while there is no search, by state and with the archive. */
 function useSessionsBrowse(dataScope: DataScope | null, enabled: boolean) {
   const [filterId, setFilterId] = useState<PaletteSessionFilterId>("all");
@@ -204,8 +213,9 @@ export function useOsPaletteSessionsView({
   const locale = useLocale();
   const openResult = useOpenResult(onDismiss);
   const { dataScope, linked, naming, reach, scope, workspaces } = useSessionsReach(field, locale);
-  const { before, sources, suggestions } = useOsPaletteSessionsSuggestions({
+  const { before, checks, sources, suggestions } = useOsPaletteSessionsSuggestions({
     field,
+    linked,
     locale,
     reach,
     scope,
@@ -241,7 +251,10 @@ export function useOsPaletteSessionsView({
       };
     }
     if (asked !== wanted) {
-      return { content: paletteSessionsNeedWordContent(locale, clearFilters), previews: new Map() };
+      return {
+        content: paletteSessionsNeedWordContent(locale, checks, clearFilters),
+        previews: new Map(),
+      };
     }
     if (text === "") {
       const results = projectPaletteListResults(browse.catalog.sessions, projection);
@@ -271,7 +284,7 @@ export function useOsPaletteSessionsView({
       ...sources,
       chips: field.chips,
       onChange: field.setChips,
-      statuses: text === "" ? [] : search.query.filters,
+      statuses: filterStatuses(text, search, checks),
     },
     suggestions,
     placeOf: result => placeOfResult(result, naming),

@@ -54,10 +54,12 @@ Walk — Sessions view:
 12. Type `project:`. Project names show with session counts when the text also has a word. Tab accepts the first one as a chip.
 13. Type `project:nope lighthouse`. The view reads "No project named “nope”" and offers to clear the filters. Try
     `before:yesterday lighthouse`, `from:bob lighthouse`, and `is:open lighthouse`: each one names its problem.
-14. Type only `is:archived`. The view reads "Add a word to search, or use file: or cmd:.".
+14. Type only `is:archived`. The view reads "Add a word to search, or use file: or cmd:.". Type only `project:nope` and a space:
+    the view reads "No project named “nope”". Type only `before:yesterday` and a space: the view names the date.
 15. Type `file:package.json`. F is under "Files and commands" with "Changed once" and the time. Type `file:docs/plan.md`: F reads
     "Read once". Type `cmd:"go test"`: F reads "Ran once". Change a file through a shell command only: `file:` does not find it.
 16. Add the date filter "Last 30 days" and then "Last 7 days". One date chip stays, with the new value, and the results follow.
+    Type `after:30d after:7d cobalt`: the results are the ones of 30 days, in both orders.
 17. Rewind A to before a match while the palette shows it. The preview reads "This message is no longer in the session.".
 18. Make the palette narrow. The preview is absent, and results and keys still work.
 

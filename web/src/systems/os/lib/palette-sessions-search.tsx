@@ -127,12 +127,13 @@ export function paletteSessionsSearchContent({
 /** Filters without a word: they narrow a search, and there is no search yet. */
 export function paletteSessionsNeedWordContent(
   locale: Locale,
+  filters: SessionSearchResults["query"]["filters"],
   onClearFilters: () => void
 ): PaletteViewContent {
   return {
     rows: [],
     header: null,
-    empty: <OsPaletteSessionSearchNeedsWord onClearFilters={onClearFilters} />,
+    empty: <OsPaletteSessionSearchNeedsWord filters={filters} onClearFilters={onClearFilters} />,
     note: null,
     backHint: m.shell_commands_back({}, { locale }),
     resetKey: "needs-word",

@@ -472,7 +472,7 @@ export * from "./processes";
 export * from "./board-drawer";
 export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
-export { useLinkedSearchScope } from "./hooks/use-linked-search-scope";
+export { useLinkedSearchScope, type LinkedSearchScope } from "./hooks/use-linked-search-scope";
 export { useSessionSearch } from "./hooks/use-session-search";
 export { useSessionSearchCounts, type SessionSearchCount } from "./hooks/use-session-search-counts";
 export {

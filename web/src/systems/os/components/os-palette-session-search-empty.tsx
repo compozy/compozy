@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as list from "@compozy/i18n/messages/session_list";
 import * as sidebar from "@compozy/i18n/messages/session_sidebar";
 import * as shell from "@compozy/i18n/messages/shell";
@@ -25,6 +26,14 @@ export interface OsPaletteSessionSearchEmptyProps extends Pick<
   query: string;
   /** Absent without a filter. */
   onClearFilters?: () => void;
+}
+
+/** What is wrong with the first filter that the search can not apply. */
+function filterProblem(
+  filters: OsPaletteSessionSearchEmptyProps["filters"],
+  locale: Locale
+): string | undefined {
+  return filters.flatMap(filter => sessionSearchFilterProblem(filter, locale) ?? [])[0];
 }
 
 function ClearFilters({ onClick }: { onClick: () => void }) {
@@ -70,22 +79,28 @@ export function OsPaletteSessionSearchEmpty({
       </div>
     );
   }
-  const [problem] = filters.flatMap(filter => sessionSearchFilterProblem(filter, locale) ?? []);
   return (
     <Empty
       action={onClearFilters ? <ClearFilters onClick={onClearFilters} /> : undefined}
       className="pb-16"
       icon={SearchX}
       role="status"
-      title={problem ?? shell.shell_no_sessions_match({ query: searchedWords(query) }, { locale })}
+      title={
+        filterProblem(filters, locale) ??
+        shell.shell_no_sessions_match({ query: searchedWords(query) }, { locale })
+      }
     />
   );
 }
 
-/** Filters alone find nothing, so the view asks for the word that they narrow. */
+/**
+ * Filters alone find nothing. The view names a value that no search can apply, or asks for the word
+ * that the filters narrow.
+ */
 export function OsPaletteSessionSearchNeedsWord({
+  filters,
   onClearFilters,
-}: {
+}: Pick<OsPaletteSessionSearchEmptyProps, "filters"> & {
   onClearFilters: () => void;
 }) {
   const locale = useLocale();
@@ -95,7 +110,7 @@ export function OsPaletteSessionSearchNeedsWord({
       className="pb-16"
       icon={SearchX}
       role="status"
-      title={list.session_list_search_add_a_word({}, { locale })}
+      title={filterProblem(filters, locale) ?? list.session_list_search_add_a_word({}, { locale })}
     />
   );
 }
