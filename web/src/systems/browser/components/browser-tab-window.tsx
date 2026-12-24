@@ -1,6 +1,5 @@
 import { useTopbarSlot } from "@compozy/ui";
 import { useBrowserControlState } from "../hooks/use-browser-control-state";
-import { useBrowserLoadStage } from "../hooks/use-browser-load-stage";
 import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
 import { ProfileActionDialog } from "./browser-page-prompts";
 import { BrowserControlStrip } from "./browser-control-strip";
@@ -27,7 +26,6 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
   );
   const onTake = () => void takeControl();
   const { chip, strip } = useBrowserControlState(app, tab, view, onTake);
-  const stage = useBrowserLoadStage(view.chrome.loading, view.loadAttempt);
   useTopbarSlot({
     toolbar: (
       <BrowserPageToolbar
@@ -36,13 +34,13 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         view={view}
         addressRef={addressRef}
         control={chip}
-        loadStage={stage}
+        loadStage={view.loadStage}
       />
     ),
   });
   return (
     <>
-      <BrowserLoadProgress stage={stage} />
+      <BrowserLoadProgress stage={view.loadStage} />
       {strip && <BrowserControlStrip {...strip} />}
       <BrowserWindowNotice
         key={tab.runtime + ":" + tab.runtime_reason}

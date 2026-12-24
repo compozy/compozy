@@ -7,6 +7,7 @@ import { browserApi } from "../adapters/browser-api";
 import { browserLocation } from "../lib/browser-address";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserNavigateRequest, BrowserScope, BrowserTab } from "../types";
+import { useBrowserLoadStage } from "./use-browser-load-stage";
 
 /** The address, the history and the loads of one page. */
 export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
@@ -68,6 +69,9 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
     allowed === true || (!tab.state && allowed === undefined)
       ? () => nav.mutate({ direction })
       : undefined;
+  const loading = nav.isPending || Boolean(tab.loading);
+  // Each navigation that starts here has its own time, so the load starts again.
+  const loadStage = useBrowserLoadStage(loading, nav.submittedAt);
   // A failed link can leave the previous page active. Only the local operator gets the full URL.
   const retryUrl = tab.load_error?.retry_url && browserLocation(tab.load_error.retry_url).href;
   return {
@@ -75,16 +79,15 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
     back: historyAction("back", tab.can_go_back),
     forward: historyAction("forward", tab.can_go_forward),
     // Only the page itself can fail. A command that failed says nothing about the page on screen.
-    navigationError: nav.isPending || tab.loading ? undefined : tab.load_error?.code,
+    navigationError: loading ? undefined : tab.load_error?.code,
     commandError:
       tab.load_error || nav.error?.name === "AbortError" ? undefined : nav.error?.message,
     dismissCommandError: nav.reset,
     /** The address that loads. A new address is not in the snapshot before its document starts. */
     loadingUrl: (nav.isPending && nav.variables.url) || tab.url,
-    /** Changes with each navigation that starts here, so the load time starts again. */
-    loadAttempt: nav.submittedAt,
+    loading,
+    loadStage,
     retryNavigation: () => nav.mutate(retryUrl ? { url: retryUrl } : { reload: true }),
-    nav,
     navigate: (url: string) => nav.mutate({ url }),
     reload: () => nav.mutate({ reload: true }),
     stop:

@@ -86,7 +86,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       Boolean(tab.state && tab.state !== "ready"),
     refresh
   );
-  const { address, nav, navigate, reload, stop, back, forward, ...load } = useBrowserNavigation(
+  const { address, loading, navigate, reload, stop, back, forward, ...load } = useBrowserNavigation(
     scope,
     tab
   );
@@ -169,7 +169,7 @@ export function useBrowserWindow(props: BrowserWindowOptions, tab: BrowserTab) {
       viewer: readOnly,
       locked,
       passive: passive.active,
-      loading: nav.isPending || Boolean(tab.loading),
+      loading,
       active: true,
       drawer: panels.drawer,
       device: panels.device,
