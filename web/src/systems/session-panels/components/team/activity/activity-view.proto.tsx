@@ -9,7 +9,13 @@ import {
 } from "../../../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../../../mocks/team-run/host";
 import { DELIVERED_RUN } from "../../../mocks/team-run/results";
-import { STARTING_RUN, STOPPED_RUN, VOLUME_RUN, WORKING_RUN } from "../../../mocks/team-run/runs";
+import {
+  MANY_RUN,
+  STARTING_RUN,
+  STOPPED_RUN,
+  VOLUME_RUN,
+  WORKING_RUN,
+} from "../../../mocks/team-run/runs";
 import { TeamScene } from "../../../mocks/team-run/team-scene";
 import { ActivityView } from "./activity-view";
 
@@ -36,6 +42,8 @@ export const meta = definePrototype({
     { id: "tokens", label: "Tokens: where they went" },
     { id: "tokens-missing", label: "Tokens: one member reported no usage" },
     { id: "stopped", label: "A member stopped" },
+    { id: "sent", label: "Only the entries of the program: unnamed turns, a stop and a question" },
+    { id: "sent-tokens", label: "Tokens: a part that no turn reported" },
     { id: "finished", label: "The full run after the swarm ended" },
     { id: "volume", label: "26 members" },
     { id: "volume-replay", label: "26 members: the replay plays" },
@@ -82,6 +90,8 @@ const PRESETS: Record<string, Preset> = {
   tokens: { view: "tokens" },
   "tokens-missing": { view: "tokens", run: DELIVERED_RUN },
   stopped: { run: STOPPED_RUN },
+  sent: { run: MANY_RUN, sent: true },
+  "sent-tokens": { view: "tokens", run: MANY_RUN, sent: true },
   finished: { run: DELIVERED_RUN },
   volume: { run: VOLUME_RUN },
   "volume-replay": { run: VOLUME_RUN, minute: 0, playing: true },
