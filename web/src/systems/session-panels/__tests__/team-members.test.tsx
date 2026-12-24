@@ -12,11 +12,11 @@ import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { questionnairePendingFixture } from "@/systems/session/mocks/session-questionnaire-fixtures";
 import type {
   ClarificationPending,
-  NormalizedSessionTranscriptResponse,
   SessionPayload,
   SessionPendingInteraction,
 } from "@/systems/session/types";
 
+import { fetchSessionTrace } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { useTeamNav } from "../hooks/use-team-nav";
@@ -36,7 +36,6 @@ interface SessionRead {
 
 const io = vi.hoisted(() => ({
   sessions: new Map<string, SessionRead>(),
-  transcript: vi.fn<() => Promise<NormalizedSessionTranscriptResponse>>(),
   clarifications: vi.fn<() => Promise<ClarificationPending[]>>(),
 }));
 
@@ -50,10 +49,7 @@ vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
 }));
 
-vi.mock("@/systems/session/adapters/session-transcript-api", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/session/adapters/session-transcript-api")>()),
-  fetchSessionTranscript: io.transcript,
-}));
+vi.mock("../adapters/session-trace-api", () => ({ fetchSessionTrace: vi.fn() }));
 
 vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => ({
   ...(await importOriginal<
@@ -109,14 +105,9 @@ function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
 
 beforeEach(() => {
   io.sessions.clear();
-  io.transcript.mockReset().mockResolvedValue({
-    entries: [],
-    max_sequence: 0,
-    epoch: 1,
-    generation: 1,
-    has_older: false,
-    limit: 24,
-  });
+  vi.mocked(fetchSessionTrace)
+    .mockReset()
+    .mockResolvedValue({ session_id: "", turns: [], has_more: false, next_after: "after-1" });
   io.clarifications.mockReset().mockResolvedValue([]);
 });
 
