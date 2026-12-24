@@ -81,6 +81,15 @@ describe("validateWebviewAttach", () => {
     ).toBeNull();
   });
 
+  it("leaves a page with a saved position empty for its restore", () => {
+    const position = { entries: [{ url: site, title: "Home" }], index: 0 };
+    const saved = { ...grant, position };
+    const params = { src: attachURL(saved), partition: saved.partition };
+    const entries = new Map([[saved.attach_nonce, { grant: saved, expires: 100 }]]);
+    expect(validateWebviewAttach(entries, 7, params, {}, "/pick.cjs", 1)).toEqual(saved);
+    expect(params).toEqual({ partition: saved.partition });
+  });
+
   it("expires the nonce at the deadline", () => {
     const params = { src: attachURL(grant), partition: grant.partition };
     expect(validateWebviewAttach(grants(), 7, params, {}, "/pick.cjs", 100)).toBeNull();

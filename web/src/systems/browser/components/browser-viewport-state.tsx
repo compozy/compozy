@@ -156,6 +156,74 @@ function actionLabel(state: BrowserViewportStateName, locale: Locale) {
     : m.browser_retry({}, { locale });
 }
 
+const surface = "size-full rounded-none bg-canvas px-6";
+
+/** A page that opens by itself when its local server starts. */
+function WaitingPage({
+  address = "",
+  onStop,
+  pending,
+}: Pick<BrowserViewportStateProps, "address" | "onStop" | "pending">) {
+  const locale = useLocale();
+  return (
+    <Empty
+      className={surface}
+      titleAs="h2"
+      icon={ServerIcon}
+      title={m.browser_waiting_for_address({ address }, { locale })}
+      description={m.browser_the_page_opens_when_the_server_starts({}, { locale })}
+      action={
+        onStop && (
+          <Button variant="secondary" disabled={pending} onClick={onStop}>
+            {m.browser_stop({}, { locale })}
+          </Button>
+        )
+      }
+    />
+  );
+}
+
+/** The cause of a load that failed, and the one action that can help. */
+function FailedPage({
+  loadCode,
+  certificate,
+  onRetry,
+  onBack,
+  pending,
+}: Pick<BrowserViewportStateProps, "certificate" | "onRetry" | "onBack" | "pending"> & {
+  loadCode: string;
+}) {
+  const locale = useLocale();
+  const code = isKnownLoadCode(loadCode) ? loadCode : "load_failed";
+  const failure: LoadFailure = loadFailures[code];
+  const description = failure.description({}, { locale });
+  if (failure.certificate)
+    return (
+      <BrowserCertificateError {...certificate} code={code} reason={description} onBack={onBack} />
+    );
+  const retry = onRetry && (
+    <Button disabled={pending} onClick={onRetry}>
+      {m.browser_retry({}, { locale })}
+    </Button>
+  );
+  const back = onBack && (
+    <Button variant="secondary" disabled={pending} onClick={onBack}>
+      {m.browser_go_back({}, { locale })}
+    </Button>
+  );
+  return (
+    <Empty
+      className={surface}
+      titleAs="h2"
+      icon={failure.icon}
+      title={failure.title({}, { locale })}
+      description={description}
+      hint={code}
+      action={failure.final ? back : retry}
+    />
+  );
+}
+
 /** What the page area shows when it cannot show the page. */
 export function BrowserViewportState({
   state,
@@ -190,56 +258,32 @@ export function BrowserViewportState({
       />
     );
   if (state === "waiting")
+    return <WaitingPage address={address} onStop={onStop} pending={pending} />;
+  if (loadCode !== undefined)
     return (
-      <Empty
-        className="size-full rounded-none bg-canvas px-6"
-        titleAs="h2"
-        icon={ServerIcon}
-        title={m.browser_waiting_for_address({ address: address ?? "" }, { locale })}
-        description={m.browser_the_page_opens_when_the_server_starts({}, { locale })}
-        action={
-          onStop && (
-            <Button variant="secondary" disabled={pending} onClick={onStop}>
-              {m.browser_stop({}, { locale })}
-            </Button>
-          )
-        }
-      />
-    );
-  const code = loadCode === undefined || isKnownLoadCode(loadCode) ? loadCode : "load_failed";
-  const failure = code && loadFailures[code];
-  if (failure?.certificate)
-    return (
-      <BrowserCertificateError
-        {...certificate}
-        code={code ?? ""}
-        reason={failure.description({}, { locale })}
+      <FailedPage
+        loadCode={loadCode}
+        certificate={certificate}
+        onRetry={onRetry}
         onBack={onBack}
+        pending={pending}
       />
     );
   const fallback =
     state === "elsewhere" ? m.browser_a_page_can_show_in_one_window_at({}, { locale }) : undefined;
-  const retry = failure?.final ? undefined : onRetry;
-  const back = failure?.final ? onBack : undefined;
   return (
     <Empty
-      className="size-full rounded-none bg-canvas px-6"
+      className={surface}
       titleAs="h2"
-      icon={failure?.icon ?? icons[state] ?? Globe}
-      title={title ?? (failure?.title ?? titles[state])({}, { locale })}
-      description={failure?.description({}, { locale }) ?? description ?? fallback}
-      hint={code}
+      icon={icons[state] ?? Globe}
+      title={title ?? titles[state]({}, { locale })}
+      description={description ?? fallback}
       action={
-        retry || back || onBrowser ? (
+        onRetry || onBrowser ? (
           <div className="flex items-center gap-2">
-            {retry && (
-              <Button disabled={pending} onClick={retry}>
+            {onRetry && (
+              <Button disabled={pending} onClick={onRetry}>
                 {actionLabel(state, locale)}
-              </Button>
-            )}
-            {back && (
-              <Button variant="secondary" disabled={pending} onClick={back}>
-                {m.browser_go_back({}, { locale })}
               </Button>
             )}
             {onBrowser && (

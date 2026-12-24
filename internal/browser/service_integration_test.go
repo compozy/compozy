@@ -1385,19 +1385,23 @@ func TestBrowserInteractions(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/denied" {
-				t.Error("The denied popup reached the server.")
+			if r.URL.Path == "/denied" || r.URL.Path == "/blocked" {
+				t.Error("The denied request reached the server.")
 			}
-			if _, err := io.WriteString(
-				w,
-				`<title>Checkout</title><a target="_blank" href="/denied">Pay</a>`,
-			); err != nil {
+			link := `<a target="_blank" href="/denied">Pay</a>`
+			if r.URL.Path == "/next" {
+				link = `<a id="same-tab" href="/blocked">Blocked link</a>`
+			}
+			if _, err := io.WriteString(w, "<title>Checkout</title>"+link); err != nil {
 				t.Error(err)
 			}
 		}))
 		defer site.Close()
 		guarded := make(chan struct{}, 1)
 		m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+			if req.URL == site.URL+"/blocked" {
+				return navigationBlocked()
+			}
 			if req.URL == site.URL+"/denied" {
 				select {
 				case guarded <- struct{}{}:
@@ -1424,6 +1428,22 @@ func TestBrowserInteractions(t *testing.T) {
 		if nav.URL != site.URL+"/next" || nav.LoadError != "" || len(guarded) != 0 {
 			t.Fatalf("opener navigation = %+v, extra guard calls = %d", nav, len(guarded))
 		}
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "#same-tab"})
+		requireOK(t, err)
+		requireOK(t, live.until(ctx, func() (bool, error) {
+			failure := live.snapshot().LoadError
+			return failure != nil && failure.Code == loadBlocked, nil
+		}))
+		back, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{Direction: "back"})
+		requireOK(t, err)
+		after := live.snapshot()
+		if back.URL != nav.URL || after.LoadError != nil || !after.CanGoBack {
+			t.Fatalf("Back skipped the source of the blocked link: %+v", after)
+		}
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "#same-tab"})
+		requireOK(t, err)
 	})
 	t.Run("Should click visible targets by ref after scrolling and reject a covering label", func(t *testing.T) {
 		t.Parallel()

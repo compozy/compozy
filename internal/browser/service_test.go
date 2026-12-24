@@ -371,7 +371,8 @@ func TestBrowserService(t *testing.T) {
 		} {
 			requireOK(t, s.Handle(ctx, []byte(raw)))
 		}
-		if len(events) != 4 || events[0]["autoRepeat"] != true || events[0]["windowsVirtualKeyCode"] != 40 || events[1]["location"] != 2 ||
+		if len(events) != 4 || events[0]["autoRepeat"] != true || events[0]["windowsVirtualKeyCode"] != 40 ||
+			events[1]["location"] != 2 ||
 			events[2]["isKeypad"] != true ||
 			events[2]["location"] != nil ||
 			events[3]["autoRepeat"] != nil {
@@ -4652,13 +4653,17 @@ func TestLocalPageRecovery(t *testing.T) {
 				var probes int
 				released := make(chan struct{})
 				synctest.Wait()
-				w.probe = func(context.Context) bool {
+				w.probe = func(ctx context.Context) bool {
 					probes++
 					if probes == 1 || end == "timeout" {
 						return false
 					}
 					if end != "transfer" {
-						<-released
+						select {
+						case <-ctx.Done():
+							return false
+						case <-released:
+						}
 					}
 					return true
 				}
@@ -4767,6 +4772,36 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		if strings.Contains(tab.nav.retryURL, "fixture") || tab.nav.certificates.challenge == nil ||
 			!tab.nav.certificates.challenge.currentLocked(tab, tab.info.LoadError.Certificate.ChallengeID) {
 			t.Fatal("unsafe or missing challenge")
+		}
+	})
+	t.Run("Should dismiss a blocked link when Chromium kept the source entry", func(t *testing.T) {
+		t.Parallel()
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+			switch method {
+			case "Page.stopLoading":
+				return nil
+			case getHistory:
+				return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[
+					{"id":4,"url":"https://example.org/first"},{"id":5,"url":"https://example.org/source"}]}`), out)
+			}
+			return invalidAction()
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		tab := s.tab
+		tab.values = &RedactedValues{}
+		tab.info.URL = "https://example.org/source"
+		tab.info.NavigationID = 7
+		tab.nav.history.lastID = 5
+		tab.nav.retryURL = "https://example.org/blocked"
+		tab.info.LoadError = &TabLoadError{Code: loadBlocked, URL: tab.nav.retryURL}
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		got, err := tab.navigate(ctx, 1, NavigateRequest{Direction: "back"}, NavGuard{})
+		requireOK(t, err)
+		if got.URL != "https://example.org/source" || tab.snapshot().LoadError != nil ||
+			tab.nav.retryURL != "" || attemptFor(ctx).revision != 7 {
+			t.Fatalf("Back did not keep the source page: %+v", got)
 		}
 	})
 	t.Run("Should identify a refused main document without replacing it for a subframe", func(t *testing.T) {
