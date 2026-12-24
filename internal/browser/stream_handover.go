@@ -85,7 +85,7 @@ func (c *SessionControl) fenceViewer(ctx context.Context, actor Actor) error {
 		cancelFence(err)
 		return controlLost()
 	}
-	if page, ok := driver.(PageDriver); err == nil && (!ok || page.Runtime() != RuntimeHeadless) {
+	if page, ok := driver.(PageDriver); err == nil && drain.Err() != nil && (!ok || page.Runtime() != RuntimeHeadless) {
 		err = drain.Err()
 	}
 	if err != nil {
