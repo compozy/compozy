@@ -6,6 +6,7 @@ import (
 	"image/jpeg"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -270,6 +271,32 @@ func TestFrameWindow(t *testing.T) {
 				t.Fatal("Lost the minimum window.")
 			}
 		}
+	})
+	t.Run("Should exclude local reduction time from the network window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			w := NewFrameWindow(nil)
+			start := time.Now()
+			w.link.late = start
+			w.roundTrips.record(start, 120*time.Millisecond)
+			for i := range 2 {
+				if err := w.Offer(sampleJPEG(t, 24+2*i), true, start); err != nil {
+					t.Fatal(err)
+				}
+				// The writer started this capture before the reduced JPEG was ready.
+				time.Sleep(80 * time.Millisecond)
+				if _, err := w.Next(start); err != nil {
+					t.Fatal(err)
+				}
+				start = time.Now()
+			}
+			if w.inFlight() != 2 || !w.CanCapture(start.Add(70*time.Millisecond)) {
+				t.Fatal("Local work closed the window before the round trip allowance expired.")
+			}
+			if w.CanCapture(start.Add(141 * time.Millisecond)) {
+				t.Fatal("The window ignored the oldest transmission.")
+			}
+		})
 	})
 	t.Run("Should shed stale frames and retain the latest control and crisp still", func(t *testing.T) {
 		t.Parallel()

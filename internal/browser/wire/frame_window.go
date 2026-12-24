@@ -372,6 +372,8 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 			return out, err
 		}
 		data = scaled
+		// The socket cannot send the picture or its probe during the transcode.
+		now = time.Now()
 	}
 	if len(w.sent) == 0 {
 		out = w.appendProbe(out, now)
