@@ -213,6 +213,10 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if err := s.validateFrame(kind, &msg); err != nil {
 		return err
 	}
+	return s.handleValidated(ctx, kind, raw, msg)
+}
+
+func (s *Stream) handleValidated(ctx context.Context, kind string, raw []byte, msg streamInput) error {
 	if kind == inputMouse && msg.Button == "right" {
 		if s.viewer.mode != AttachOperate {
 			return denied()
@@ -235,7 +239,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if kind == opNavigate {
 		return s.handleNavigation(ctx, raw, msg)
 	}
-	err = s.handleInput(ctx, kind, msg)
+	err := s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
 		// A replacement dialog can arrive while the previous answer is in transit.
 		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
@@ -243,13 +247,18 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	return err
 }
 
+func needsPaint(kind string) bool {
+	switch kind {
+	case inputMouse, inputWheel, inputPassive, fieldKey, fieldText, inputSelectMenu:
+		return true
+	}
+	return false
+}
+
 func (s *Stream) validateFrame(kind string, msg *streamInput) error {
 	generation, ready := s.tab.streamStamp()
-	if !ready {
-		switch kind {
-		case inputMouse, inputWheel, inputPassive, fieldKey, fieldText, "select_menu":
-			return denied()
-		}
+	if !ready && needsPaint(kind) {
+		return denied()
 	}
 	// Older clients can omit the frame stamp. A popup can start at revision zero.
 	if msg.Revision == nil && msg.Generation == 0 {
@@ -371,11 +380,11 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
 	case inputMouse, inputWheel:
-		if kind == inputMouse && msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
-			msg.Modifiers = t.clickModifiers(msg.Modifiers)
-		}
 		if kind == inputWheel {
 			return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
+		}
+		if msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
+			msg.Modifiers = t.clickModifiers(msg.Modifiers)
 		}
 		skip, after := t.hub.still.pointerLeave(&msg)
 		if skip {

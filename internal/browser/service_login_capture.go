@@ -136,7 +136,7 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 		return 0, false, err
 	}
 	generation, ready := s.tab.streamStamp()
-	if !native && !ready {
+	if !ready {
 		return 0, false, nil
 	}
 	now := time.Now()
@@ -209,12 +209,11 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	display, revision := s.viewer.display, state.revision
 	t.mu.Lock()
 	info := t.snapshotLocked()
-	gen := t.nav.document
-	ready := t.nav.paint == nil && !t.nav.awaitingStart
+	gen, ready := t.streamStampLocked()
 	blank := gen != 0 && t.nav.blankDocument == gen
 	t.mu.Unlock()
 	state.mu.Unlock()
-	if info.Runtime != RuntimeDesktop && !ready {
+	if !ready {
 		return nil
 	}
 	latest := s.takePicture(now)
@@ -232,24 +231,13 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return err
 		}
 	} else {
-		if s.canUseCast(latest, meta) && !(blank && s.window.NeedsFrame()) {
-			now = latest.received
-			if s.lastCast == latest.data && !s.window.NeedsFrame() {
-				return nil
-			}
-			s.lastCast = latest.data
-			raw, err = s.castJPEG(&info, latest, width, height, quality)
-		} else {
-			if !t.hub.still.begin() {
-				return nil
-			}
-			s.metrics.stills.Add(1)
-			raw, err = t.captureStream(ctx, &info, width, height, quality)
-			if !t.hub.still.finish() {
-				return nil
-			}
-			s.needsStill = false
+		if !s.canUseCast(latest, meta) || blank && s.window.NeedsFrame() {
+			latest = nil
 		}
+		if latest != nil {
+			now = latest.received
+		}
+		raw, err = s.unmaskedJPEG(ctx, &info, latest, width, height, quality)
 		if err != nil || raw == nil {
 			return err
 		}
@@ -264,7 +252,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	defer state.mu.Unlock()
 	current, ready := t.streamStamp()
 	if revision != state.revision || display != s.viewer.display || gen != current ||
-		!ready && info.Runtime != RuntimeDesktop ||
+		!ready ||
 		info.Scale != t.snapshot().Scale {
 		s.window.ResetCapture(quality)
 		return nil
@@ -278,6 +266,28 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		s.metrics.offered(now, info.pageViewport().Width)
 		return s.window.OfferFrame(data, motion, time.Now(), meta, version)
 	})
+}
+
+func (s *Stream) unmaskedJPEG(
+	ctx context.Context, info *TabSnapshot, latest *castFrame, width, height, quality int,
+) ([]byte, error) {
+	if latest != nil {
+		if s.lastCast == latest.data && !s.window.NeedsFrame() {
+			return nil, nil
+		}
+		s.lastCast = latest.data
+		return s.castJPEG(info, latest, width, height, quality)
+	}
+	if !s.tab.hub.still.begin() {
+		return nil, nil
+	}
+	s.metrics.stills.Add(1)
+	raw, err := s.tab.captureStream(ctx, info, width, height, quality)
+	if !s.tab.hub.still.finish() {
+		return nil, nil
+	}
+	s.needsStill = false
+	return raw, err
 }
 
 func (s *Stream) frameSize(
