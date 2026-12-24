@@ -235,8 +235,10 @@ function wireActivity(
   if (!tab || !blocks) return undefined;
   const activity = toTeamActivity({ ...tab, blocks: [...blocks], deferred: false });
   if (parts || !activity) return activity;
+  const marks = activity.timeline.marks.map(mark => ({ ...mark, part: undefined }));
   return {
     ...activity,
+    timeline: { ...activity.timeline, marks },
     part: undefined,
     next: undefined,
     pairsPart: undefined,

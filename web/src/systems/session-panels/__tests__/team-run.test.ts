@@ -165,7 +165,8 @@ describe("team run selector", () => {
   });
 
   it("Should keep the threads, the text parts and the unassigned tokens of Activity [UT-062]", () => {
-    const { activity } = runOf(teamTree({ blocks: { activity: sentActivity() } }));
+    const tree = teamTree({ blocks: { activity: sentActivity() } });
+    const { activity } = runOf(tree, { handlers: ["part"] });
 
     expect(activity?.timeline.marks).toEqual([
       expect.objectContaining({ number: 4, member: "lead", to: ["api"], kind: "handoff" }),
@@ -177,6 +178,15 @@ describe("team run selector", () => {
       expect.objectContaining({ member: "web", tokens: undefined }),
     ]);
     expect(activity?.tokens[0]?.unassigned).toBeUndefined();
+  });
+
+  it("Should keep the text of a message in Activity but not its part when the program has no parts [UT-063]", () => {
+    const run = runOf(teamTree({ blocks: { activity: sentActivity() } }));
+
+    expect(run.activity?.timeline.marks).toEqual([
+      expect.objectContaining({ number: 4, headline: "Build the API.", part: undefined }),
+      expect.objectContaining({ number: 5, headline: "The API is ready.", part: undefined }),
+    ]);
   });
 
   it("Should read the tiles, the partial use and the lost notifications of a run [UT-062]", () => {
