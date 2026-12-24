@@ -230,7 +230,47 @@ func TestIndexerBuild(t *testing.T) {
 		closeIndexer(t, x)
 		assertIndexed(t, path, "sess-a", "text that survives")
 	})
+
+	t.Run("Should record a prompt while the log of a failure cannot write", func(t *testing.T) {
+		t.Parallel()
+		log := pausedLog{entered: make(chan struct{}), release: make(chan struct{})}
+		path := filepath.Join(t.TempDir(), "missing", "search.db")
+		x := newTestIndexer(path, newLibrary(), WithLogger(slog.New(log)))
+		stepped, marked := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stepped)
+			x.step(t.Context())
+		}()
+		<-log.entered
+		go func() {
+			defer close(marked)
+			x.MarkPending(t.Context(), "sess-a")
+		}()
+		select {
+		case <-marked:
+		case <-time.After(waitBudget):
+			t.Error("MarkPending() waited for the log")
+		}
+		close(log.release)
+		<-stepped
+		<-marked
+	})
 }
+
+// pausedLog holds its one record until release closes.
+type pausedLog struct{ entered, release chan struct{} }
+
+func (l pausedLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l pausedLog) Handle(context.Context, slog.Record) error {
+	close(l.entered)
+	<-l.release
+	return nil
+}
+
+func (l pausedLog) WithAttrs([]slog.Attr) slog.Handler { return l }
+
+func (l pausedLog) WithGroup(string) slog.Handler { return l }
 
 func TestIndexerRemoval(t *testing.T) {
 	t.Parallel()

@@ -99,18 +99,18 @@ func (x *Indexer) fail(ctx context.Context, err error) time.Duration {
 	}
 	now := time.Now()
 	x.mu.Lock()
-	defer x.mu.Unlock()
-	if reason != "" {
-		if x.reset == "" {
-			x.reset = reason
-		}
-		// A new file that is damaged again points to the disk, so only the first reset is immediate.
-		if now.Sub(x.lastReset) >= x.timing.retry {
-			return 0
-		}
+	if reason != "" && x.reset == "" {
+		x.reset = reason
+	}
+	// A new file that is damaged again points to the disk, so only the first reset is immediate.
+	if reason != "" && now.Sub(x.lastReset) >= x.timing.retry {
+		x.mu.Unlock()
+		return 0
 	}
 	x.failing, x.lastError = true, code
 	x.retryAt = now.Add(x.timing.retry)
+	// A log writer can block, and a prompt needs this lock to record its mark.
+	x.mu.Unlock()
 	x.logger.Warn("session search: index work stopped, will retry",
 		"code", code, "retry_after", x.timing.retry, "error", err)
 	return x.timing.retry
