@@ -76,50 +76,58 @@ export interface NeedContentProps {
   leadRecovery?: ReactNode;
 }
 
-/** What happened, and only the controls that can work now. */
-export function NeedContent({ item, nav, leadRecovery }: NeedContentProps) {
+/** Only the controls that can work now. Without one, there is no row. */
+function NeedActions({ item, nav, leadRecovery }: NeedContentProps) {
   const locale = useLocale();
-  const detail = item.cause ? teamCauseText(item.cause, locale) : item.detail;
-  const { sessionId, answer, actions } = item;
+  const { sessionId, actions } = item;
   const { openSession, openLimits } = nav;
   const canOpen = Boolean(sessionId && openSession && !leadRecovery);
   const canRaise = item.code === "limit" && Boolean(openLimits);
+  if (!canOpen && !canRaise && !leadRecovery && actions.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-start justify-end gap-2 border-t border-line-soft pt-2.5">
+      {canOpen ? (
+        <Button
+          onClick={() => sessionId && openSession?.(sessionId)}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {m.swarm_overview_open_session({}, { locale })}
+        </Button>
+      ) : null}
+      {leadRecovery}
+      {actions.map(action => (
+        <PanelActionButton action={action} key={action.id} size="sm" />
+      ))}
+      {canRaise ? (
+        <Button onClick={openLimits} size="sm" type="button" variant="primary">
+          {m.swarm_overview_raise_limit({}, { locale })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** What happened, and what the operator can do about it. */
+export function NeedContent({ item, nav, leadRecovery }: NeedContentProps) {
+  const locale = useLocale();
+  const { answer, cause } = item;
+  const detail = cause ? teamCauseText(cause, locale) : item.detail;
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       {detail ? (
         <p className="m-0 text-meta wrap-anywhere text-muted-foreground">{detail}</p>
       ) : null}
-      {item.cause?.detail ? (
+      {cause?.detail ? (
         <Disclosure label={m.swarm_overview_details({}, { locale })}>
           <p className="m-0 text-meta wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-            {item.cause.detail}
+            {cause.detail}
           </p>
         </Disclosure>
       ) : null}
       {answer ? <AnswerField answer={answer} title={item.title} /> : null}
-      {canOpen || canRaise || leadRecovery || actions.length > 0 ? (
-        <div className="flex flex-wrap items-start justify-end gap-2 border-t border-line-soft pt-2.5">
-          {canOpen ? (
-            <Button
-              onClick={() => sessionId && openSession?.(sessionId)}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              {m.swarm_overview_open_session({}, { locale })}
-            </Button>
-          ) : null}
-          {leadRecovery}
-          {actions.map(action => (
-            <PanelActionButton action={action} key={action.id} size="sm" />
-          ))}
-          {canRaise ? (
-            <Button onClick={openLimits} size="sm" type="button" variant="primary">
-              {m.swarm_overview_raise_limit({}, { locale })}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      <NeedActions item={item} leadRecovery={leadRecovery} nav={nav} />
     </div>
   );
 }

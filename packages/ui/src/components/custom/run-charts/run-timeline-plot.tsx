@@ -369,45 +369,46 @@ export interface TimelineTipProps {
   shownId: string | null;
 }
 
-/** The card of the item under the pointer or the focus: who, what, when and how long. */
-export function TimelineTip({ layout, scale, moment, position, shownId }: TimelineTipProps) {
+type TipPartProps<Item> = Omit<TimelineTipProps, "shownId"> & { item: Item };
+
+function SpanTip({ item, layout, scale, moment, position }: TipPartProps<PlacedSpan>) {
   const locale = useLocale();
-  if (shownId === null) return null;
-  const spanItem = layout.spans.find(item => spanStopId(item.span.id) === shownId);
-  if (spanItem) {
-    const open = spanPhase(spanItem, moment) === "open";
-    const end = open ? (position ?? scale.to) : (spanItem.to ?? spanItem.from);
-    const { span, lane } = itemAt(spanItem, moment);
-    return (
-      <ChartTip
-        anchor={{
-          x: (timeToX(scale, spanItem.from) + timeToX(scale, end)) / 2,
-          top: spanItem.y,
-          bottom: spanItem.base,
-        }}
-        plotHeight={layout.height}
-        plotWidth={scale.width}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          {lane.mark ? <span className="shrink-0">{lane.mark}</span> : null}
-          <span className="min-w-0 flex-1 truncate font-medium text-fg-strong">{lane.title}</span>
-          <span
-            className="shrink-0 text-micro font-medium"
-            style={{ color: span.state === "work" ? undefined : spanColor(spanItem) }}
-          >
-            {spanStateWord(span.state, locale)}
-          </span>
+  const open = spanPhase(item, moment) === "open";
+  const end = open ? (position ?? scale.to) : (item.to ?? item.from);
+  const { span, lane } = itemAt(item, moment);
+  return (
+    <ChartTip
+      anchor={{
+        x: (timeToX(scale, item.from) + timeToX(scale, end)) / 2,
+        top: item.y,
+        bottom: item.base,
+      }}
+      plotHeight={layout.height}
+      plotWidth={scale.width}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        {lane.mark ? <span className="shrink-0">{lane.mark}</span> : null}
+        <span className="min-w-0 flex-1 truncate font-medium text-fg-strong">{lane.title}</span>
+        <span
+          className="shrink-0 text-micro font-medium"
+          style={{ color: span.state === "work" ? undefined : spanColor(item) }}
+        >
+          {spanStateWord(span.state, locale)}
         </span>
-        {span.label ? <span className="line-clamp-3 text-fg">{span.label}</span> : null}
-        <span className="text-micro/4 tabular-nums">
-          {describeSpanTime(spanItem, end, open, locale)}
-        </span>
-      </ChartTip>
-    );
-  }
-  const edgeItem = layout.edges.find(item => edgeStopId(item.edge.id) === shownId);
-  if (!edgeItem) return null;
-  const { edge, source, target, y1, y2 } = edgeItem;
+      </span>
+      {span.label ? <span className="line-clamp-3 text-fg">{span.label}</span> : null}
+      <span className="text-micro/4 tabular-nums">{describeSpanTime(item, end, open, locale)}</span>
+    </ChartTip>
+  );
+}
+
+function EdgeTip({
+  item,
+  layout,
+  scale,
+}: Pick<TipPartProps<PlacedEdge>, "item" | "layout" | "scale">) {
+  const locale = useLocale();
+  const { edge, source, target, y1, y2 } = item;
   return (
     <ChartTip
       anchor={{ x: timeToX(scale, edge.at), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }}
@@ -423,4 +424,14 @@ export function TimelineTip({ layout, scale, moment, position, shownId }: Timeli
       </span>
     </ChartTip>
   );
+}
+
+/** The card of the item under the pointer or the focus: who, what, when and how long. */
+export function TimelineTip({ shownId, ...tip }: TimelineTipProps) {
+  const { layout, scale } = tip;
+  if (shownId === null) return null;
+  const span = layout.spans.find(item => spanStopId(item.span.id) === shownId);
+  if (span) return <SpanTip {...tip} item={span} />;
+  const edge = layout.edges.find(item => edgeStopId(item.edge.id) === shownId);
+  return edge ? <EdgeTip item={edge} layout={layout} scale={scale} /> : null;
 }

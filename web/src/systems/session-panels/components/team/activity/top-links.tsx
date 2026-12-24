@@ -138,37 +138,142 @@ export interface TopLinksProps {
   onReadMessage: (number: number) => void;
 }
 
-/** The pairs that write the most, as bars or as a table. A pair opens to its own messages. */
-export function TopLinks({
+interface PairViewProps extends Pick<
+  TopLinksProps,
+  "model" | "store" | "messages" | "pages" | "onReadMessage"
+> {
+  /** All loaded pairs, the heaviest first. */
+  ranked: readonly TeamPair[];
+}
+
+function isPicked({ a, b }: TalkPair, { pair }: ActivityModel): boolean {
+  return pair?.a === a && pair.b === b;
+}
+
+/** The messages of the open pair. */
+function PairTalk({
+  pair,
   model,
-  store,
   messages,
-  pairs,
-  more,
   pages,
   onReadMessage,
-}: TopLinksProps) {
-  const locale = useLocale();
-  const [all, setAll] = useState(false);
-  const { moment, pair: selected, pairView, people, shown } = model;
-  const ranked = rankedPairs(pairs, messages);
-  const [heaviest] = ranked;
-  if (!heaviest) return null;
-  const isOpen = ({ a, b }: TalkPair) => selected?.a === a && selected.b === b;
-  const listed = all ? ranked : ranked.filter((pair, index) => index < TOP || isOpen(pair));
-  const open = selected ? ranked.find(isOpen) : undefined;
-  // A pair from the map or from the bars has no direction, so the table marks one that has messages.
-  const from = open && (selected?.from ?? (open.ab > 0 ? open.a : open.b));
-  const title = m.swarm_activity_pairs_title({}, { locale });
-  const talk = (pair: TeamPair) => (
+}: Omit<PairViewProps, "ranked" | "store"> & { pair: TeamPair }) {
+  return (
     <PairMessages
       messages={pairMessages(messages, pair)}
       onReadMessage={onReadMessage}
       pages={pages}
       pair={pair}
-      people={people}
+      people={model.people}
     />
   );
+}
+
+/** Who writes to whom, with the messages of the picked pair under the table. */
+function PairTable({
+  pairs,
+  ranked,
+  store,
+  ...talk
+}: PairViewProps & Pick<TopLinksProps, "pairs">) {
+  const locale = useLocale();
+  const { messages, model } = talk;
+  const { moment, pair: selected, people, shown } = model;
+  const open = ranked.find(pair => isPicked(pair, model));
+  // A pair from the map or from the bars has no direction, so the table marks one that has messages.
+  const from = open && (selected?.from ?? (open.ab > 0 ? open.a : open.b));
+  return (
+    <>
+      <TalkTable
+        messages={messages}
+        nodes={talkNodes(people, moment, shown.spans, locale)}
+        now={moment.at}
+        onSelect={next =>
+          store.trigger.pairPicked({
+            pair:
+              next &&
+              (next.from < next.to
+                ? { a: next.from, b: next.to, from: next.from }
+                : { a: next.to, b: next.from, from: next.from }),
+          })
+        }
+        pairs={pairs}
+        renderMark={(id, size) => <ActivityMark id={id} people={people} size={size} />}
+        selected={open && from ? { from, to: from === open.a ? open.b : open.a } : null}
+      />
+      {open ? <PairTalk {...talk} pair={open} /> : null}
+    </>
+  );
+}
+
+/** The heaviest pairs and the picked one, or all pairs. */
+function PairBars({
+  all,
+  most,
+  ranked,
+  store,
+  ...talk
+}: PairViewProps & Pick<PairRowProps, "most"> & { all: boolean }) {
+  const { model } = talk;
+  const listed = all
+    ? ranked
+    : ranked.filter((pair, index) => index < TOP || isPicked(pair, model));
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {listed.map(pair => {
+        const open = isPicked(pair, model);
+        return (
+          <li key={`${pair.a}|${pair.b}`}>
+            <PairRow
+              model={model}
+              most={most}
+              onToggle={() => store.trigger.pairPicked({ pair: open ? null : pair })}
+              open={open}
+              pair={pair}
+            />
+            {open ? <PairTalk {...talk} pair={pair} /> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PairsToggle({
+  all,
+  count,
+  onToggle,
+}: {
+  all: boolean;
+  count: number;
+  onToggle: () => void;
+}) {
+  const locale = useLocale();
+  return (
+    <Button
+      className="-ml-2.5 self-start"
+      onClick={onToggle}
+      size="sm"
+      type="button"
+      variant="quiet"
+    >
+      {all
+        ? m.swarm_activity_pairs_fewer({}, { locale })
+        : m.swarm_activity_pairs_all({ count: count.toLocaleString(locale) }, { locale })}
+    </Button>
+  );
+}
+
+/** The pairs that write the most, as bars or as a table. A pair opens to its own messages. */
+export function TopLinks({ pairs, more, ...view }: TopLinksProps) {
+  const locale = useLocale();
+  const [all, setAll] = useState(false);
+  const { model, store, messages } = view;
+  const { pairView } = model;
+  const ranked = rankedPairs(pairs, messages);
+  const [heaviest] = ranked;
+  if (!heaviest) return null;
+  const title = m.swarm_activity_pairs_title({}, { locale });
   return (
     <section aria-label={title} className="flex flex-col gap-1" data-testid="team-pairs">
       <SectionHead
@@ -177,7 +282,7 @@ export function TopLinks({
             aria-label={m.swarm_activity_pairs_as({}, { locale })}
             className="mr-2.5"
             items={viewItems(locale)}
-            onChange={view => store.trigger.pairViewChanged({ view })}
+            onChange={next => store.trigger.pairViewChanged({ view: next })}
             size="sm"
             value={pairView}
           />
@@ -187,57 +292,16 @@ export function TopLinks({
         title={title}
       />
       {pairView === "table" ? (
-        <>
-          <TalkTable
-            messages={messages}
-            nodes={talkNodes(people, moment, shown.spans, locale)}
-            now={moment.at}
-            onSelect={next =>
-              store.trigger.pairPicked({
-                pair:
-                  next &&
-                  (next.from < next.to
-                    ? { a: next.from, b: next.to, from: next.from }
-                    : { a: next.to, b: next.from, from: next.from }),
-              })
-            }
-            pairs={pairs}
-            renderMark={(id, size) => <ActivityMark id={id} people={people} size={size} />}
-            selected={open && from ? { from, to: from === open.a ? open.b : open.a } : null}
-          />
-          {open ? talk(open) : null}
-        </>
+        <PairTable {...view} pairs={pairs} ranked={ranked} />
       ) : (
-        <ul className="m-0 flex list-none flex-col p-0">
-          {listed.map(pair => (
-            <li key={`${pair.a}|${pair.b}`}>
-              <PairRow
-                model={model}
-                most={pairCount(heaviest)}
-                onToggle={() => store.trigger.pairPicked({ pair: isOpen(pair) ? null : pair })}
-                open={isOpen(pair)}
-                pair={pair}
-              />
-              {isOpen(pair) ? talk(pair) : null}
-            </li>
-          ))}
-        </ul>
+        <PairBars {...view} all={all} most={pairCount(heaviest)} ranked={ranked} />
       )}
       {pairView === "bars" && ranked.length > TOP ? (
-        <Button
-          className="-ml-2.5 self-start"
-          onClick={() => setAll(shownAll => !shownAll)}
-          size="sm"
-          type="button"
-          variant="quiet"
-        >
-          {all
-            ? m.swarm_activity_pairs_fewer({}, { locale })
-            : m.swarm_activity_pairs_all(
-                { count: ranked.length.toLocaleString(locale) },
-                { locale }
-              )}
-        </Button>
+        <PairsToggle
+          all={all}
+          count={ranked.length}
+          onToggle={() => setAll(shownAll => !shownAll)}
+        />
       ) : null}
       {pairs && (all || pairView === "table") ? <MorePairs more={more} /> : null}
     </section>
