@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { TraceFlame } from "../trace-flame";
 import { TraceWaterfall } from "../trace-waterfall";
 import type { TraceCall, TraceRow } from "../trace-types";
 
@@ -135,4 +136,52 @@ describe("TraceWaterfall", () => {
       expect(screen.getByText(text)).toBeVisible();
     }
   );
+});
+
+describe("TraceFlame", () => {
+  const [turn] = ROWS[0]!.turns;
+  const block = (name: RegExp) => screen.getByRole("button", { name });
+
+  function renderFlame(shown = turn!) {
+    render(<TraceFlame color="var(--color-group-1)" now={second(130)} turn={shown} />);
+  }
+
+  it("Should name each call with its state and length, and mark the one that a press zooms", async () => {
+    renderFlame();
+    const failed = block(/^Ran the checks, Failed, 5/);
+    expect(failed).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(failed);
+    expect(failed).toHaveAttribute("aria-pressed", "true");
+    expect(block(/^Changed view\.tsx, Done, 5/)).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(screen.getByRole("button", { name: "Show the full turn" }));
+    expect(failed).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("Should move, zoom and return with the keyboard only", async () => {
+    renderFlame();
+    await userEvent.tab();
+    expect(block(/^Wrote the view/)).toHaveFocus();
+
+    // The time of the model before, between and after the two calls also has its blocks.
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}{ArrowRight}{ArrowRight}");
+    const failed = block(/^Ran the checks/);
+    expect(failed).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(failed).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.keyboard("{Escape}");
+    expect(failed).toHaveAttribute("aria-pressed", "false");
+    expect(failed).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(block(/^Wrote the view/)).toHaveFocus();
+  });
+
+  it("Should show a sentence and no block for a turn without loaded calls", () => {
+    renderFlame({ ...turn!, calls: [], details: "unavailable" });
+
+    expect(screen.getByText("Details are not available.")).toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
 });
