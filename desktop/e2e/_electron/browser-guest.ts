@@ -63,7 +63,7 @@ export async function pressCommand(
  */
 export async function openDesktopPage(
   runtime: BrowserAgentRuntime,
-  site: BrowserTestSite,
+  site: Pick<BrowserTestSite, "url">,
   workspaceId: string,
   pathname: string,
   sessionId?: string

@@ -827,10 +827,16 @@ describe("the owner of page prompts", () => {
   const challenge = { url: site + "/private" };
   const server = { isProxy: false, host: "a.invalid", port: 443, realm: "Orders" };
 
+  /** The answer that Electron gets. Without arguments, it cancels the sign-in. */
+  function decision() {
+    const { promise: decided, resolve } = Promise.withResolvers<unknown[]>();
+    return { decide: vi.fn((...given: unknown[]) => resolve(given)), decided };
+  }
+
   it("asks the daemon for a sign-in and gives its answer to the page", async () => {
     const f = await prompts(["http_auth"]);
     const signIn = async (answer: object) => {
-      const decide = vi.fn();
+      const { decide, decided } = decision();
       const login = { preventDefault: vi.fn() };
       f.guest.emit("login", login, challenge, server, decide);
       expect(login.preventDefault).toHaveBeenCalledOnce();
@@ -844,8 +850,7 @@ describe("the owner of page prompts", () => {
         proxy: false,
       });
       f.receive({ ...identity, type: "http_auth_res", request_id: request.request_id, ...answer });
-      await vi.waitFor(() => expect(decide).toHaveBeenCalledOnce());
-      return decide.mock.calls[0];
+      return decided;
     };
     expect(await signIn({ accept: true, username: "ana", password: "secret" })).toEqual([
       "ana",
@@ -857,13 +862,13 @@ describe("the owner of page prompts", () => {
 
   it.each(["release", "lost relay"])("cancels a sign-in once after a %s", async end => {
     const f = await prompts(["http_auth"]);
-    const decide = vi.fn();
+    const { decide, decided } = decision();
     f.guest.emit("login", { preventDefault: vi.fn() }, challenge, server, decide);
     const { request_id } = await f.next();
     const late = { ...identity, type: "http_auth_res", request_id, accept: true, username: "ana" };
     if (end === "release") f.receive({ ...identity, type: "release" });
     else f.relay.close();
-    await vi.waitFor(() => expect(decide).toHaveBeenCalledExactlyOnceWith());
+    expect(await decided).toEqual([]);
     f.receive(late);
     expect(decide).toHaveBeenCalledOnce();
   });

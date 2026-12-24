@@ -25,7 +25,7 @@ export const foreground = { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" };
 /** The pages of one workspace, in the Browser window of the app. */
 export async function openWorkspacePages(
   desktop: DesktopInstance,
-  site: BrowserTestSite,
+  site: Pick<BrowserTestSite, "url">,
   ...pathnames: string[]
 ): Promise<{
   browser: Locator;
