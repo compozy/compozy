@@ -111,6 +111,12 @@ func TestRelay(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
 		driver := attach(t, r, s)
+		events, err := driver.SubscribeEvents(t.Context())
+		must(t, err)
+		err = send(t, r, Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Fetch.authRequired"})
+		if !errors.Is(err, ErrStaleGuest) || len(events) != 0 {
+			t.Fatal("An unnegotiated sign-in reached the page.")
+		}
 		done := make(chan error, 1)
 		go func() {
 			done <- driver.WithInputLease(t.Context(), 1, func(ctx context.Context) error {

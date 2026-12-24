@@ -249,6 +249,12 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 		return d.leaseReplyLocked(e)
 	case HTTPAuthRequest:
 		return d.receiveAuthLocked(ctx, e)
+	case envelopeCDPEvent:
+		// A native challenge needs the app callback bound by http_auth_req.
+		if e.Method == "Fetch.authRequired" {
+			r.mu.Unlock()
+			return ErrStaleGuest
+		}
 	case "nav_guard_req":
 		defer r.mu.Unlock()
 		return r.enqueueGuardLocked(ctx, e)
