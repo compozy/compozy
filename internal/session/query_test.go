@@ -3894,6 +3894,47 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			assertRead()
 		})
 	}
+	t.Run("Should find a completed compaction behind many events and a newer failed one", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		record := func(event acp.AgentEvent) {
+			t.Helper()
+			event.TurnID = "A"
+			if err := h.manager.recordEvent(t.Context(), target, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		absent, err := h.manager.CompletedCompactionBoundary(t.Context(), target.ID)
+		if err != nil || absent != nil {
+			t.Fatalf("boundary before compaction=%v, error=%v", absent, err)
+		}
+		record(acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+			CompactionID: "c1", Status: "completed", Terminal: true,
+		}})
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeCompaction})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("recorded compaction=%#v error=%v", rows, err)
+		}
+		for range 2 * recentEventWindow {
+			record(acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(5))}})
+		}
+		record(acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+			CompactionID: "c2", Status: "failed", Terminal: true,
+		}})
+		assertBoundary := func() {
+			t.Helper()
+			boundary, err := h.manager.CompletedCompactionBoundary(t.Context(), target.ID)
+			if err != nil || boundary == nil || *boundary != rows[0].Sequence {
+				t.Fatalf("completed compaction boundary=%v, want %d, error=%v", boundary, rows[0].Sequence, err)
+			}
+		}
+		assertBoundary()
+		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertBoundary()
+	})
 	t.Run(
 		"Should read complete usage deliveries and attributed compaction snapshots on active and stopped sessions",
 		func(t *testing.T) {
