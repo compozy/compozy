@@ -1,26 +1,10 @@
-import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useState,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { createContext, useContext, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { cn, OverlayContainerContext, useOverlayContainer } from "@compozy/ui";
-import { followPane } from "../lib/desktop-place";
+import { useDesktopLayer } from "../hooks/use-desktop-layer";
 
 /** The tab of the native page in this window. A streamed page needs no layer. */
 const NativePageContext = createContext<string | undefined>(undefined);
-
-/** A layer that stays on the place of a pane of the window. */
-function useLayer(pane: HTMLElement | null) {
-  const [layer, setLayer] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (layer && pane) return followPane(layer, pane);
-  }, [layer, pane]);
-  return [layer, setLayer] as const;
-}
 
 /**
  * The stage of a native page is on the document, and it covers the desk. Nothing inside a window
@@ -58,7 +42,7 @@ export function DesktopWindowLayer({
   children: ReactNode;
 }) {
   const pane = useOverlayContainer();
-  const [layer, setLayer] = useLayer(pane);
+  const [layer, setLayer] = useDesktopLayer(pane);
   return (
     <NativePageContext value={nativeTabId}>
       <OverlayContainerContext value={layer ?? pane}>{children}</OverlayContainerContext>
@@ -86,7 +70,7 @@ export function AbovePage({
 }) {
   const tabId = useContext(NativePageContext);
   const [pane, setPane] = useState<HTMLElement | null>(null);
-  const [, setLayer] = useLayer(pane);
+  const [, setLayer] = useDesktopLayer(pane);
   if (!tabId) return children;
   return (
     <>
