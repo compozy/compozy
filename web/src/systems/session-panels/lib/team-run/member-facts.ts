@@ -26,16 +26,16 @@ export function canReach(run: TeamRun, member: TeamMember): boolean {
 
 /**
  * The part of the session of a member that belongs to the run. A lead can use one session for many
- * runs. A member that left while the run is open has the time when it left.
+ * runs, and the operator can use the session of a member that left. The earlier end counts.
  */
 export function traceRange(
   run: Pick<TeamRun, "startedAt" | "endedAt">,
-  member: Pick<TeamMember, "state" | "since"> | undefined
+  member: Pick<TeamMember, "leftAt"> | undefined
 ): SessionTraceRange {
-  const until = run.endedAt ?? (member?.state === "closed" ? member.since : undefined);
+  const until = Math.min(run.endedAt ?? Infinity, member?.leftAt ?? Infinity);
   return {
     since: run.startedAt === undefined ? undefined : new Date(run.startedAt).toISOString(),
-    until: until === undefined ? undefined : new Date(until).toISOString(),
+    until: until === Infinity ? undefined : new Date(until).toISOString(),
   };
 }
 

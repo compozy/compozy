@@ -93,14 +93,15 @@ export interface TraceReadersProps {
 /** One reader for each lane that showed its calls. It draws nothing. */
 export function TraceReaders({ run, store }: TraceReadersProps) {
   const context = useSelector(store, snapshot => snapshot.context, sameReaders);
-  const people = activityPeople(withCurrentMembers(run, context.held), context.held.lanes);
+  const team = withCurrentMembers(run, context.held);
+  const people = activityPeople(team, context.held.lanes);
   const wanted = wantedLanes({ ...context, people, spans: context.held.spans });
   return people.map(({ id, sessionId }) =>
     sessionId && (wanted.has(id) || context.traces[id]) ? (
       <LaneReader
         key={`${id} ${sessionId}`}
         lane={id}
-        range={traceRange(run, memberOf(run, id))}
+        range={traceRange(team, memberOf(team, id))}
         sessionId={sessionId}
         store={store}
         visible={wanted.has(id)}

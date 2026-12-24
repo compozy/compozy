@@ -304,7 +304,7 @@ blocks. Keep the visible text of each block.
 | Tab ID     | Role         | Block                    | Required | Fields that the team view reads                                                                                   |
 | ---------- | ------------ | ------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
 | `overview` | `tasks`      | `progress`               | Yes      | `total`, `segments` with the IDs `finished`, `open` and `closed`                                                  |
-| `overview` | `team`       | `list`                   | No       | Groups: `id`, `kind`, `title`. Rows: `id`, `status`, `group`, `headline`, `since`, `part`                         |
+| `overview` | `team`       | `list`                   | No       | Groups: `id`, `kind`, `title`. Rows: `id`, `status`, `code`, `group`, `headline`, `since`, `part`                 |
 | `overview` | `needs`      | `list`                   | No       | Rows: `id`, `code`, `cause`, `session_id`, `actions`                                                              |
 | `overview` | `tiles`      | `metric_grid`            | No       | Metrics with the IDs `waiting`, `work_time`, `tokens` and `images`                                                |
 | `overview` | `run`        | `timeline`               | No       | `lanes`, `spans`, `range`                                                                                         |
@@ -339,6 +339,8 @@ Some values in the table have a fixed meaning:
 
 - `tiles`: the value of `work_time` is in milliseconds. Put the same time as text in `hint`. When a token
   limit exists, send `tokens` also with the value 0.
+- `team`: set the `code` of a row to `left` for a member that left, and put the time when it left in `since`.
+  The view then shows the calls of its session only until that time.
 - `tokens`: a row can have the `code` `unassigned` or `unreported`. `unassigned` holds the tokens of a member
   that no turn reported. `unreported` is a member without a token report, and its row has no `tokens`.
 - `entries`: set the `status` of a lane only for a member that left. Use `finished` when the member

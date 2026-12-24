@@ -1160,7 +1160,14 @@ func testPanelRosterGroups(t *testing.T) {
 		{work: &assignment{State: taskFinished}, want: "Left the swarm"},
 		{work: &assignment{State: taskClosed}, want: "Closed without a report"},
 	} {
-		row := roster.teamRow(memberSummary{Name: "gone", Kind: roleMember, State: stateRetired, Assignment: left.work})
+		leftAt := "2026-12-09T20:00:30Z"
+		row := roster.teamRow(memberSummary{
+			Name: "gone", Kind: roleMember, State: stateRetired, Assignment: left.work,
+			LastTurnAt: "2026-12-09T20:00:10Z", retiredAt: &leftAt,
+		})
+		if row.Code != laneLeft || row.Since != leftAt {
+			t.Fatalf("row of a member that left with work %+v = %+v, want the time when it left", left.work, row)
+		}
 		if row.SecondaryState != left.want {
 			t.Fatalf(
 				"words of a member that left with work %+v = %q, want %q",

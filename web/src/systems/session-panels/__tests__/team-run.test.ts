@@ -8,6 +8,8 @@
 import { describe, expect, it } from "vitest";
 
 import { laneIntervals } from "../lib/team-run/activity-intervals";
+import { withCurrentMembers } from "../lib/team-run/activity-roster";
+import { traceRange } from "../lib/team-run/member-facts";
 import { pendingNeeds, type NeedEntry } from "../lib/team-run/needs";
 import { partContent } from "../lib/team-run/part-content";
 import { partKey } from "../lib/team-run/parts";
@@ -353,6 +355,46 @@ describe("team run selector", () => {
       ["api", "unknown"],
     ]);
     expect(run.activity?.timeline.lanes.map(lane => lane.left)).toEqual([true, true, false]);
+  });
+
+  it("Should end the trace of a member when it left or when the run ended [UT-062]", () => {
+    const since = new Date(60_000).toISOString();
+    const rows = [
+      { id: "api", title: "api", status: "finished", since },
+      { id: "docs", title: "docs", status: "finished", code: "left", since },
+      { id: "web", title: "web", status: "closed", code: "left", since },
+    ];
+    const run = runOf(
+      teamTree({
+        blocks: { overview: [teamTasks(3), teamList(teamGroupOf("build", rows, "Build"))] },
+      })
+    );
+
+    const ends = (endedAt: number | undefined) =>
+      run.members.map(member => traceRange({ ...run, endedAt }, member).until);
+    const iso = (at: number) => new Date(at).toISOString();
+    // The first member reported its task and is still in the swarm.
+    expect(ends(undefined)).toEqual([undefined, since, since]);
+    expect(ends(90_000)).toEqual([iso(90_000), since, since]);
+    expect(ends(30_000)).toEqual([iso(30_000), iso(30_000), iso(30_000)]);
+
+    // Activity can open before the roster loads. Its lanes tell who left, but not when.
+    const lanes = [
+      { id: "docs", title: "docs", left: true, reported: true },
+      { id: "api", title: "api", left: false },
+    ];
+    const spans = lanes.map(({ id }) => ({
+      id: `${id}:1`,
+      member: id,
+      from: 10_000,
+      to: 50_000,
+      kind: "work" as const,
+    }));
+    const alone = withCurrentMembers({ ...run, members: [] }, { lanes, spans });
+    expect(alone.members.map(member => traceRange(alone, member).until)).toEqual([
+      iso(50_000),
+      undefined,
+    ]);
   });
 
   it("Should add the name of a turn, the stop and the question that the entries do not have [UT-062]", () => {

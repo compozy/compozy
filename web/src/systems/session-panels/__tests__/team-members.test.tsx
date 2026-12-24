@@ -538,14 +538,23 @@ describe("traces of the member sessions [UT-056]", () => {
     await waitFor(() => expect(retry).not.toBeInTheDocument());
   });
 
-  it("Should show only the turns of the run when the lead has a later run", async () => {
-    const run = DELIVERED_RUN;
-    const { startedAt = 0, endedAt = 0 } = run;
-    seedSession(run, "lead");
+  it.each([
+    { when: "the lead has a later run", name: "lead", leftEarly: 0 },
+    { when: "a member left before the end", name: "s1-stream", leftEarly: 30 * MINUTE },
+  ])("Should show only the turns of the run when $when", async ({ name, leftEarly }) => {
+    const { startedAt = 0, endedAt = 0 } = DELIVERED_RUN;
+    const end = endedAt - leftEarly;
+    const run: TeamRun = {
+      ...DELIVERED_RUN,
+      members: DELIVERED_RUN.members.map(member =>
+        member.name === name && leftEarly > 0 ? { ...member, leftAt: end } : member
+      ),
+    };
+    seedSession(run, name);
     const turns = [
       tracedTurn("before-the-run", startedAt - 5 * MINUTE),
-      tracedTurn("in-the-run", endedAt - 5 * MINUTE),
-      tracedTurn("after-the-run", endedAt + 5 * MINUTE),
+      tracedTurn("in-the-run", end - 5 * MINUTE),
+      tracedTurn("after-the-run", end + 5 * MINUTE),
     ];
     // The daemon keeps the calls that start in the range.
     vi.mocked(fetchSessionTrace).mockImplementation(async (_workspace, _session, query) => {
@@ -560,10 +569,10 @@ describe("traces of the member sessions [UT-056]", () => {
     });
     const { user } = renderPanel(run, "members");
     // A finished run shows Team over time.
-    const section = within(screen.getByRole("region", { name: "Lead" }));
-    await user.click(section.getByRole("button", { name: "lead" }));
+    const timeline = within(screen.getByTestId("team-timeline"));
+    await user.click(timeline.getByRole("button", { name }));
 
-    const card = within(screen.getByRole("region", { name: "What lead does now" }));
+    const card = within(screen.getByRole("region", { name: `What ${name} does now` }));
     expect(await card.findByRole("listitem")).toHaveTextContent(/in-the-run/);
     const trace = within(screen.getByTestId("team-member-trace"));
     expect(trace.getAllByRole("treeitem", { name: /^Turn at / })).toHaveLength(1);

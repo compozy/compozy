@@ -194,7 +194,7 @@ func (r *panelRoster) teamRow(m memberSummary) contracts.PanelRow {
 		row.Since, row.WaitingFor = m.blockedAt, m.BlockedOn
 	case memberFinished, memberClosed:
 		if m.retiredAt != nil {
-			row.Since = *m.retiredAt
+			row.Since, row.Code = *m.retiredAt, laneLeft
 		}
 	case memberFailed:
 		row.Cause = panelCause(&m)
