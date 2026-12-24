@@ -91,15 +91,27 @@ WHERE e.sequence <= ?1
 ORDER BY e.sequence ASC
 `
 
-func (q *Queries) ListTranscriptKeyedEventsThrough(ctx context.Context, throughSequence int64) ([]Event, error) {
+type ListTranscriptKeyedEventsThroughRow struct {
+	ID                 string `json:"id"`
+	Sequence           int64  `json:"sequence"`
+	TurnID             string `json:"turn_id"`
+	Type               string `json:"type"`
+	AgentName          string `json:"agent_name"`
+	Content            string `json:"content"`
+	Archived           int64  `json:"archived"`
+	Timestamp          string `json:"timestamp"`
+	TranscriptEntryKey string `json:"transcript_entry_key"`
+}
+
+func (q *Queries) ListTranscriptKeyedEventsThrough(ctx context.Context, throughSequence int64) ([]ListTranscriptKeyedEventsThroughRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptKeyedEventsThrough, throughSequence)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Event{}
+	items := []ListTranscriptKeyedEventsThroughRow{}
 	for rows.Next() {
-		var i Event
+		var i ListTranscriptKeyedEventsThroughRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Sequence,

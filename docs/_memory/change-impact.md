@@ -1,3 +1,28 @@
+## Swarm panel: result, four tabs and member view — 2026-12-23
+
+- **Behavior.** The Swarm panel has four tabs: Overview, Activity, Conversation and Team. Overview tells if the operator must act and, after the
+  end, shows the result. Activity replays the run in five views. A member opens in a view inside the panel. The row of a lead in the session
+  list shows the outcome and the open left items. `status` counts a task as finished only when the member reported it, so the number of an old
+  swarm can go down.
+- **Public surfaces.** `GET .../sessions/{session_id}/trace` on HTTP and UDS, `compozy session trace` and `compozy__session_trace` read turns and
+  tool calls. The panel read takes `part` and `cursor` (`--part`, `--cursor`). The session catalog returns `outcome` and `left` of a lead. OpenAPI and both
+  SDK clients carry them.
+- **Native tools.** `ext__swarm__finish` takes `outcome`, `result`, `links`, `proof` and `left`. `post` takes `headline`, `reply_to` and the kinds
+  `question`, `decision` and `handoff`. `done` takes `headline`, and `read` takes `highlights`. `plan` groups take `kind`. `status` returns `result`.
+  New: `ext__swarm__mark_handled`, for the operator only. An agent call returns `tool_denied`.
+- **Compatibility (SD-013).** All inputs are additive, and the old inputs keep their behavior. `tab: "progress"` of `ext__swarm__panel_read` returns its full
+  content with a warning in v0.9.0. v0.10.0 removes the value and `panel_progress.go`. An older Web client draws the same tree with the base blocks.
+- **User state (L-040).** Swarm migrations 18 to 21, global `00268` and session `00018` are additive. Swarm migration 22 drops two tables of derived activity
+  counts. Their source rows in `turn_spans` and `messages` stay, so no user data is lost. An older binary refuses the upgraded Swarm store. The Web maps a stored panel tab `progress` to `overview`.
+- **Extensibility, hooks and config.** The panel contract gets `presentation`, block `role`, `part`, `next`, `deferred` and `warnings` in Go and TypeScript. The
+  `Parts`/`parts` handler answers a part. `sessions/annotate` accepts `outcome` and `left`. Tools can declare `operator` visibility. No new hook or config key.
+- **Isolation.** The trace and each part use the profile, workspace and owner checks of the session read and of the panel. A part of a swarm that the
+  session does not own returns `swarm_not_found`. The Web keys both caches by workspace, profile and session.
+- **Web and docs.** Both locales update Swarm, Session Panels, the manifest page, the control plane page and the CLI reference. The official skill
+  updates `swarm.md`, `session-panels.md` and `extension-authoring.md`. The lead and member instructions teach the new fields.
+- **QA.** `ET-swarm` gets new steps 8–13 and 15, a result section and a schema 17 upgrade. `ET-session-panels` gets a team section. `ET-swarm-spend` and
+  `ET-web-session-sidebar-threads` change. `ET-spec-cycle-panel` is not affected: it keeps the standard blocks. No new step is walked.
+
 ## Browser quality (PR #2511) — 2026-12-23
 
 - **Behavior.** Chromium renders streamed pages at density 2 and sends its own pictures. A screenshot is only a fallback. Only a viewer that
@@ -67,6 +92,38 @@
   `BR-browser-guard-navigation`, `BR-browser-use-page-files`, `BR-browser-restore-window`, `BR-browser-open-worktree-server`,
   `BR-browser-review-style-preview`, `BR-browser-switch-runtime`, `BR-browser-send-annotation` and `BR-browser-move-between-displays` have new
   or changed steps. No new step is walked.
+
+## Session search: titles, messages, files and commands of every session — 2026-12-23
+
+- **Behavior.** One search reads the titles and the messages of the sessions in scope, archived sessions and Later included. Filters are
+  `from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:` and `cmd:`. The palette, its Sessions view and the session list use it. A
+  result opens the session at the message with Find active.
+- **Public surfaces, additive.** HTTP and UDS: `GET /api/sessions/search`, `GET /api/sessions/search/preview`, `GET /api/sessions/search/index`
+  and `POST /api/sessions/search/index/rebuild`. The transcript search route gets `match=literal|words`. CLI: `session search --all`,
+  `session search --match` and `session search-index status|rebuild`. OpenAPI and both SDK clients carry the routes.
+  The two index routes and `search-index` are operator-only: an agent identity receives `403 agent_scope_denied`.
+- **Changed match of an existing parameter.** `q` of `GET /api/sessions` and `session list --query` now need each word in any order, ignore
+  accents, and also match a branch and a pull request number. Filter words are plain text there. The archive and Later defaults do not change.
+- **User state (SD-013, L-040).** No migration of the global, telemetry or session databases. The new file `<global db>.search.db` has its own
+  `search` stream, mode `0600`, and `-wal` and `-shm` companions. `<global db>.search.db.hidden.json` exists only while a removal waits for a
+  repair and has session IDs only. Both are derived. A damaged or newer file is deleted and built again, so a downgrade loses no user data.
+  The upgrade backup and a computer move do not copy them.
+- **Stored text.** The index has finished messages, sender titles, file paths and commands of every session of the computer, side chats included.
+  It has no tool output, tool input or reasoning. Delete, clear and rewind remove the text before they report success. `secure_delete` and a WAL
+  scrub also remove it from the file.
+- **Native tools.** New read tool `compozy__session_search_all` in `compozy__sessions`. It leaves out the calling session and its children by default.
+  `compozy__session_search` gets `match`.
+- **Events and logs.** `session.search.index_ready` (`sessions`, `failed`, `duration_ms`) and `session.search.index_reset` (`reason`). No event
+  or log line has query text or message text.
+- **Extensibility, hooks and config.** No new hook, permission, Host API method or config key. `compozy mcp serve` does not change.
+- **Isolation.** The catalog gives the sessions that the caller can read before the text search runs. A filter value outside that scope is equal to a
+  value that does not exist. Side chats and internal check sessions are not in the results. Message text stays on its computer.
+- **Remote and phone.** The app asks each connected computer and joins the answers. An older computer answers with titles only. The mobile
+  gate refuses the new routes. Pairing and grants do not change.
+- **Web and docs.** Both app locales. The site gets `sessions/search`, and `sessions/control-plane`, `sessions/events`, `operations/database` and
+  `configuration/file-locations` change in both locales. The official skill updates `SKILL.md`, `runtime-operations.md` and `native-tools.md`.
+- **QA.** New `ET-session-search-all` and `RT-session-search-index`. `ET-palette-sessions-view-switch`, `ET-palette-nested-views`,
+  `ET-palette-registry-driven-root` and `RT-session-archive-catalog` get new or changed steps. No new step is walked.
 
 ## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
 

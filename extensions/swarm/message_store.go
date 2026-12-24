@@ -34,6 +34,9 @@ func recordPost(
 	if receipt, found, err := lookupPost(ctx, tx, a.swarmID, draft); err != nil || found {
 		return receipt, nil, err
 	}
+	if err := requireReplyTarget(ctx, tx, a.swarmID, draft.replyTo); err != nil {
+		return postReceipt{}, nil, err
+	}
 	if a.role != roleOperator {
 		if err := chargePost(ctx, tx, a, now); err != nil {
 			return postReceipt{}, nil, err
@@ -46,16 +49,15 @@ func recordPost(
 	report := isReport(a, draft.kind)
 	refs := parseReferences(draft.body, a, roster, report)
 	draft.cites = refs.cites
-	draft.mentions = make([]string, 0, len(refs.targets))
-	for _, target := range refs.targets {
-		draft.mentions = append(draft.mentions, target.name)
-	}
-	if refs.operator {
-		draft.mentions = append(draft.mentions, roleOperator)
-	}
+	draft.mentions = refs.names()
 	seq, err := appendMessage(ctx, tx, a.swarmID, draft)
 	if err != nil {
 		return postReceipt{}, nil, err
+	}
+	if a.role == roleOperator {
+		if err := recordReceipts(ctx, tx, a.swarmID, seq, refs.targets); err != nil {
+			return postReceipt{}, nil, err
+		}
 	}
 	if err := endQuietPeriod(ctx, tx, a); err != nil {
 		return postReceipt{}, nil, err

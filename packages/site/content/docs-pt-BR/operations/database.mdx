@@ -25,10 +25,13 @@ export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 | `$COMPOZY_HOME/backups/`                        | Backups do SQLite anteriores à atualização (`compozy-<schema>-<timestamp>.db` e `.ok`, com `.telemetry.db` opcional). Só o proprietário pode acessá-los. Não entram nos pacotes de suporte.             |
 | `$COMPOZY_HOME/upgrade/`                        | Diretório temporário da atualização por cópia e substituição, acessível apenas ao proprietário. `status.json` permanece em caso de falha antes do commit. O diretório não entra nos pacotes de suporte. |
 | `$COMPOZY_HOME/compozy.db.telemetry.db`         | Resumos de eventos de várias sessões e seus índices, com bloqueio de gravação independente.                                                                                                             |
+| `$COMPOZY_HOME/compozy.db.search.db`            | Índice de texto da [busca de sessões](/docs/sessions/search#the-search-index). Ele copia texto dos bancos das sessões, e o CompozyOS pode recriá-lo.                                                    |
 | `$COMPOZY_HOME/sessions/<session-id>/events.db` | Banco completo de eventos de uma sessão do CompozyOS.                                                                                                                                                   |
 | `$COMPOZY_HOME/sessions/<session-id>/meta.json` | Metadados de sessão usados na listagem, na consulta de status, na retomada e na reconciliação durante a inicialização.                                                                                  |
 
 O banco global funciona como índice e catálogo. Os arquivos `events.db` de cada sessão mantêm a linha do tempo detalhada.
+
+O índice da busca é derivado. Você pode deixá-lo fora de um backup ou excluí-lo com o daemon parado, e o CompozyOS o recria em segundo plano. Ele contém texto de mensagens. Proteja qualquer cópia como dado privado.
 
 ## Transferência dos resumos de eventos
 
@@ -175,14 +178,17 @@ O catálogo global registra resumos e índices. Para consultar o fluxo ordenado 
 
 O CompozyOS mantém uma sequência independente de migrações Goose para cada banco SQLite de referência.
 
-| Sequência   | Conjunto de bancos                                            | Tabela de versões            |
-| ----------- | ------------------------------------------------------------- | ---------------------------- |
-| `global`    | Tabelas globais do runtime em `$COMPOZY_HOME/compozy.db`      | `goose_db_version_global`    |
-| `telemetry` | Resumos de eventos em `$COMPOZY_HOME/compozy.db.telemetry.db` | `goose_db_version_telemetry` |
-| `session`   | `events.db` de cada sessão                                    | `goose_db_version_session`   |
-| `workspace` | `.compozy/compozy.db` local do workspace                      | `goose_db_version_workspace` |
+| Sequência   | Conjunto de bancos                                                  | Tabela de versões            |
+| ----------- | ------------------------------------------------------------------- | ---------------------------- |
+| `global`    | Tabelas globais do runtime em `$COMPOZY_HOME/compozy.db`            | `goose_db_version_global`    |
+| `telemetry` | Resumos de eventos em `$COMPOZY_HOME/compozy.db.telemetry.db`       | `goose_db_version_telemetry` |
+| `session`   | `events.db` de cada sessão                                          | `goose_db_version_session`   |
+| `workspace` | `.compozy/compozy.db` local do workspace                            | `goose_db_version_workspace` |
+| `search`    | Índice de texto das sessões em `$COMPOZY_HOME/compozy.db.search.db` | `goose_db_version_search`    |
 
 Antes de executar migrações SQL pendentes, o CompozyOS rejeita marcadores anteriores ao Goose, valida o arquivo `atlas.sum` incorporado e recusa versões registradas mais recentes que o binário. O runtime não edita tabelas de versões para corrigir divergências nem recorre a um banco incompatível para leitura.
+
+A sequência `search` segue outra regra, porque o arquivo dela é derivado. Se o arquivo estiver danificado ou for mais novo que o binário, o CompozyOS o exclui e o recria.
 
 ### Atualização do schema global de 255 para 256
 
@@ -197,6 +203,8 @@ Para as sequências globais do daemon, consulte a versão aplicada, o número de
 ```bash
 compozy status -o json | jq '.daemon.schema_streams'
 ```
+
+Essa saída traz as sequências `global` e `telemetry`. Para o arquivo `search`, use `compozy session search-index status`.
 
 Os colaboradores registram mudanças de schema em migrações SQL numeradas e atualizam `atlas.sum` pelo processo de geração de código. A mesma alteração deve incluir o schema declarativo e as consultas sqlc do pacote responsável. Arquivos de migração e checksums existentes são imutáveis.
 
@@ -236,6 +244,58 @@ order by recorded_at desc
 limit 20;
 ```
 
+### Leitura de saídas longas de ferramentas
+
+O banco de uma sessão armazena cada entrada ou saída longa de ferramenta uma única vez. A tabela
+`content_blobs` guarda os bytes. Em `events`, `transcript_entries` e `transcript_entry_parts`, uma
+linha com `content_encoding = 1` tem uma referência no lugar de cada valor longo:
+
+```text
+"compozy-blob:v1:<sha256>"
+```
+
+Linhas com `content_encoding = 0` têm o JSON completo. Um banco pode conter os dois tipos de linha.
+A coluna `encoding` de `content_blobs` é `0` para texto sem compactação, `1` para zstd e `2` para
+bytes que o evento continha em base64.
+
+Use o CompozyOS para ler o conteúdo completo. Ele restaura os bytes originais:
+
+```bash
+compozy session events "$session_id" -o json
+```
+
+Se um blob estiver ausente ou danificado, somente aquele valor mostra um aviso, e o log do daemon
+identifica o blob. Não exclua linhas de `content_blobs`.
+
+### Conversão automática de bancos de sessões antigas
+
+O banco de uma sessão criada em uma versão anterior guarda as saídas longas de ferramentas como JSON
+completo, muitas vezes mais de uma vez. O daemon converte esses bancos em segundo plano. Não há
+configuração nem comando para isso.
+
+- A conversão começa cerca de dois minutos depois que o daemon fica pronto. Ela converte uma sessão
+  parada por vez, a partir do maior banco.
+- O daemon compara cada linha convertida com os bytes originais antes de confirmar a gravação. Se houver
+  diferença, a sessão mantém o formato antigo e continua legível.
+- Se você abrir, retomar, limpar ou excluir uma sessão durante a conversão, a conversão para e libera o
+  banco para você. Uma passagem posterior continua o trabalho. Em um banco muito grande, isso pode levar
+  alguns segundos enquanto o disco salva a cópia compacta.
+- Depois da conversão, o daemon grava uma cópia compacta do banco, verifica essa cópia e a coloca no
+  lugar do original. Isso devolve ao disco o espaço sem uso. Se você retomar a sessão antes dessa etapa,
+  o arquivo mantém o espaço sem uso até a sessão parar e uma passagem posterior concluir a etapa.
+- A conversão de um banco precisa de espaço livre em disco igual ao tamanho do arquivo mais 256 MiB. Sem
+  esse espaço, o daemon tenta de novo mais tarde.
+- Uma reinicialização não repete as sessões concluídas. A tabela `session_storage_conversions` em
+  `compozy.db` registra essas sessões.
+
+O log do daemon mostra o número de sessões, os bytes antes e depois de cada passagem e os bytes gravados:
+
+```text
+daemon: session storage conversion pass complete
+```
+
+Se o banco estiver aberto em outro programa, como o shell `sqlite3`, o daemon não o substitui.
+
 ## Como arquivar diretórios de sessões antigas
 
 `compozy session archive` remove uma sessão parada das listagens padrão, mas não libera o espaço ocupado em disco. No momento, o CompozyOS não oferece um comando de limpeza de diretórios de sessões antigas. Quando for necessário mover um diretório, siga o procedimento de arquivamento abaixo e evite excluí-lo diretamente.
@@ -274,7 +334,7 @@ Na inicialização, o CompozyOS reconcilia o catálogo global com os diretórios
 
 ## Tratamento de arquivos de banco de dados corrompidos
 
-Se o CompozyOS classificar um banco SQLite como corrompido, ele interrompe a abertura e informa o caminho do banco. O banco e os arquivos auxiliares `-wal` e `-shm` permanecem intactos. O sistema não renomeia, remove, repara nem substitui automaticamente nenhum arquivo do conjunto.
+Se o CompozyOS classificar um banco SQLite como corrompido, ele interrompe a abertura e informa o caminho do banco. O banco e os arquivos auxiliares `-wal` e `-shm` permanecem intactos. O sistema não renomeia, remove, repara nem substitui automaticamente nenhum arquivo do conjunto. O índice derivado da busca é a única exceção, e o CompozyOS o substitui.
 
 Nesse caso, siga estas etapas.
 

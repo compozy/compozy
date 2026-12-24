@@ -10,6 +10,7 @@ import {
   invalidateSessionReads,
 } from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
+import { createSessionSearchReconciler } from "../lib/session-search-removal";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
 import type { SessionCatalogEventPayload, SessionListFilters, SessionPayload } from "../types";
 import { resetSessionRootReads } from "./session-root-change";
@@ -74,6 +75,7 @@ async function refreshSessionDetail(
 export function createSessionReadReconciler(queryClient: QueryClient) {
   const pending = new Map<string, SessionCatalogEventPayload | undefined>();
   const running = new Set<string>();
+  const searches = createSessionSearchReconciler(queryClient);
   let closed = false;
   const flush = async (sessionId: string) => {
     try {
@@ -130,6 +132,8 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       if (payload?.execution_location_changed === true) {
         void resetSessionRootReads(queryClient, payload.workspace_id, sessionId, () => !closed);
       }
+      if (payload?.kind === "deleted") searches.wake(sessionId, "deleted");
+      else if (payload?.kind === "upserted") searches.wake(sessionId, "changed");
       // Upserts carry a transcript obligation that later layout/attention wakes cannot erase.
       const queued = pending.get(sessionId);
       if (queued?.kind !== "upserted" && (payload || !pending.has(sessionId))) {
@@ -139,9 +143,11 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
       running.add(sessionId);
       void flush(sessionId);
     },
+    reconnect: searches.reconnect,
     close() {
       closed = true;
       pending.clear();
+      searches.close();
     },
   };
 }

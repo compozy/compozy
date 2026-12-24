@@ -474,6 +474,76 @@ func TestClarifyBridgeFailurePaths(t *testing.T) {
 		awaitClarifyResult(t, result)
 	})
 
+	t.Run("Should ask, list, and answer a User-scope question", func(t *testing.T) {
+		t.Parallel()
+
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Second, publisher)
+		scope := testClarifyScope()
+		scope.WorkspaceID = ""
+		result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{Question: "Continue?"})
+		pendingEvent := publisher.await(t)
+		if err := pendingEvent.Validate(); err != nil || pendingEvent.Request.WorkspaceID != "" {
+			t.Fatalf("pending event = %#v, Validate() = %v, want valid User-scope event", pendingEvent, err)
+		}
+		pending := awaitPendingClarification(t, bridge, scope)
+		answer, err := bridge.Answer(
+			testutil.Context(t),
+			scope,
+			pending[0].RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "yes"},
+		)
+		if err != nil || answer.Text != "yes" {
+			t.Fatalf("Answer() = %#v, %v, want yes", answer, err)
+		}
+		if got := awaitClarifyResult(t, result); got.err != nil || got.answer.Text != "yes" {
+			t.Fatalf("Ask() result = %#v, want yes", got)
+		}
+		if resolved := publisher.await(t); resolved.Validate() != nil ||
+			resolved.Status != toolspkg.ClarifyStatusResolved {
+			t.Fatalf("resolved event = %#v, want valid resolved User-scope event", resolved)
+		}
+	})
+
+	for _, tc := range []struct {
+		name          string
+		askWorkspace  string
+		callWorkspace string
+	}{
+		{name: "a project caller for a User-scope question", askWorkspace: "", callWorkspace: "workspace-one"},
+		{name: "a User-scope caller for a project question", askWorkspace: "workspace-one", callWorkspace: ""},
+	} {
+		t.Run("Should hide and reject "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			publisher := newClarifyPublisherStub()
+			bridge := newTestClarifyBridge(t, time.Second, publisher)
+			scope := testClarifyScope()
+			scope.WorkspaceID = tc.askWorkspace
+			result := askClarification(t, bridge, scope, toolspkg.ClarifyQuestion{Question: "Continue?"})
+			publisher.await(t)
+			caller := scope
+			caller.WorkspaceID = tc.callWorkspace
+			caller.Operator = true
+			pending, err := bridge.Pending(testutil.Context(t), caller)
+			if err != nil || len(pending) != 0 {
+				t.Fatalf("Pending(cross-scope) = %#v, %v, want empty", pending, err)
+			}
+			_, err = bridge.Answer(
+				testutil.Context(t),
+				caller,
+				"clarify-request",
+				toolspkg.ClarifyAnswerRequest{Text: "yes"},
+			)
+			if !errors.Is(err, toolspkg.ErrClarifyNotFound) {
+				t.Fatalf("Answer(cross-scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
+			}
+			assertClarifyBlocked(t, result)
+			bridge.CancelSession(scope.SessionID)
+			awaitClarifyResult(t, result)
+		})
+	}
+
 	t.Run("Should cancel and join callers before closing", func(t *testing.T) {
 		t.Parallel()
 
@@ -1228,6 +1298,45 @@ func TestClarifyQuestionnaireLifecycle(t *testing.T) {
 			}},
 		)
 		if err != nil || len(r.Answers) != 2 || r.ResolvedAnswer != "1. Format?\nAnswer: PDF\n2. Title?\nAnswer: Spec" {
+			t.Fatalf("answer = %#v, %v", r, err)
+		}
+		select {
+		case id := <-pub.delivered:
+			if id != scope.RunID {
+				t.Fatalf("run = %s", id)
+			}
+		default:
+			t.Fatal("no continuation wake")
+		}
+	})
+	t.Run("Should detach a User-scope nonblocking request and deliver its continuation", func(t *testing.T) {
+		t.Parallel()
+		pub := &resumableClarifyPublisher{newClarifyPublisherStub(), make(chan string, 1)}
+		bridge := newTestClarifyBridge(t, time.Minute, pub)
+		t.Cleanup(func() {
+			if err := bridge.Close(testutil.Context(t)); err != nil {
+				t.Errorf("close detached clarification bridge: %v", err)
+			}
+		})
+		scope := testClarifyScope()
+		scope.WorkspaceID = ""
+		scope.RunID, scope.Generation = "user-run", 1
+		got := awaitClarifyResult(t, askClarification(
+			t,
+			bridge,
+			scope,
+			toolspkg.ClarifyQuestion{Mode: toolspkg.ClarifyModeNonblocking, Question: "Title?"},
+		))
+		if got.err != nil || !got.answer.Pending || got.answer.PendingRequestID == "" {
+			t.Fatalf("early return = %#v", got)
+		}
+		pending := awaitPendingClarification(t, bridge, scope)[0]
+		if r, err := bridge.Answer(
+			t.Context(),
+			scope,
+			pending.RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "Spec"},
+		); err != nil || r.Text != "Spec" {
 			t.Fatalf("answer = %#v, %v", r, err)
 		}
 		select {

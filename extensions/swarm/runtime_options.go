@@ -10,6 +10,7 @@ type runtimeOptions struct {
 	assetDeleteBatch       int
 	usageBackfillBatch     int
 	historyTimeout         time.Duration
+	olderTurnsTimeout      time.Duration
 	usageSaveTimeout       time.Duration
 	panelUpdateTimeout     time.Duration
 	stopWorkers            int
@@ -27,6 +28,7 @@ func defaultRuntimeOptions() runtimeOptions {
 	return runtimeOptions{
 		captureRollbackTimeout: 5 * time.Second,
 		historyTimeout:         4 * time.Second,
+		olderTurnsTimeout:      4 * time.Second,
 		usageSaveTimeout:       time.Second,
 		panelUpdateTimeout:     time.Second,
 		retentionBatch:         16, assetDeleteBatch: 256, usageBackfillBatch: 8,
@@ -45,6 +47,7 @@ func (o runtimeOptions) resolved() runtimeOptions {
 	o.assetDeleteBatch = positiveOption(o.assetDeleteBatch, defaults.assetDeleteBatch)
 	o.usageBackfillBatch = positiveOption(o.usageBackfillBatch, defaults.usageBackfillBatch)
 	o.historyTimeout = positiveOption(o.historyTimeout, defaults.historyTimeout)
+	o.olderTurnsTimeout = positiveOption(o.olderTurnsTimeout, defaults.olderTurnsTimeout)
 	o.usageSaveTimeout = positiveOption(o.usageSaveTimeout, defaults.usageSaveTimeout)
 	o.panelUpdateTimeout = positiveOption(o.panelUpdateTimeout, defaults.panelUpdateTimeout)
 	o.stopWorkers = positiveOption(o.stopWorkers, defaults.stopWorkers)

@@ -14,10 +14,11 @@ import {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
-import type { SessionPayload } from "../../types";
+import type { SessionListFilters, SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionListGroupRowsLogic } from "../session-list-group-rows";
+import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildSharedLabelFacets,
@@ -607,6 +608,56 @@ describe("Together layout helpers (T-F6)", () => {
       ["parent", true],
       ["match", undefined],
     ]);
+  });
+
+  // Invariant: a search reads every worktree and shelf, so an offline computer answers it from the
+  // rows a narrower list left in the cache. A list without a text keeps its own population.
+  it("Should search the cached rows of a narrower list on an offline computer", () => {
+    const offline = makeSource({ key: "cmp_off", name: "Workstation", read: "offline" });
+    const match = makeSession({ id: "match", name: "Audit the needle", computerId: offline.key });
+    const client = new QueryClient();
+    client.setQueryData(
+      sessionKeys.forComputer(offline.key).catalogPage(
+        normalizeSessionListFilters({
+          all_workspaces: true,
+          pinned: "exclude",
+          worktree: "wt-1",
+          instance_threads: "exclude",
+        })
+      ),
+      { sessions: [match], page: { has_more: false, next_cursor: "", limit: 50, total: 1 } }
+    );
+    const read = (filters: SessionListFilters) =>
+      readCachedOfflineThreadsForComputer(client, offline.key, {
+        all_workspaces: true,
+        pinned: "exclude",
+        ...filters,
+      }).sessions.map(session => session.id);
+
+    expect(read({ q: "needle", archive: "include", later: "include" })).toEqual(["match"]);
+    expect(read({})).toEqual([]);
+    expect(read({ worktree: "wt-1" })).toEqual([]);
+    expect(read({ worktree: "wt-1", instance_threads: "exclude" })).toEqual(["match"]);
+  });
+
+  // Invariant: a read that leaves the always-on threads out never takes them from a wider list.
+  it("Should keep a wider cached list out of a read without the always-on threads", () => {
+    const offline = makeSource({ key: "cmp_off", name: "Workstation", read: "offline" });
+    const main = makeSession({ id: "main", name: "Audit the needle", computerId: offline.key });
+    const client = new QueryClient();
+    client.setQueryData(
+      sessionKeys.forComputer(offline.key).catalogPage({ all_workspaces: true }),
+      { sessions: [main], page: { has_more: false, next_cursor: "", limit: 50, total: 1 } }
+    );
+    const read = (filters: SessionListFilters) =>
+      readCachedOfflineThreadsForComputer(client, offline.key, {
+        all_workspaces: true,
+        q: "needle",
+        ...filters,
+      }).sessions.map(session => session.id);
+
+    expect(read({ instance_threads: "exclude" })).toEqual([]);
+    expect(read({})).toEqual(["main"]);
   });
 
   // UT-008: One standalone Release choice resolves to distinct per-source IDs; missing positive

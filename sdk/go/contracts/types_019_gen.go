@@ -7,6 +7,58 @@ import (
 	"time"
 )
 
+type PermissionResolvedPatch struct{}
+
+type PermissionResolvedPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
+}
+
+type PermissionSet struct {
+	Tools          []string `json:"tools,omitempty"`
+	Skills         []string `json:"skills,omitempty"`
+	MCPServers     []string `json:"mcp_servers,omitempty"`
+	WorkspacePaths []string `json:"workspace_paths,omitempty"`
+}
+
+type PermissionToolCall struct {
+	ID        string         `json:"id,omitempty"`
+	Kind      string         `json:"kind,omitempty"`
+	Title     string         `json:"title,omitempty"`
+	Status    string         `json:"status,omitempty"`
+	Locations []ToolLocation `json:"locations,omitempty"`
+}
+
+type PersistenceHealth struct {
+	Status             string `json:"status"`
+	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
+}
+
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
@@ -131,31 +183,3 @@ type ProviderModelStatusResponse struct {
 type ReasonCode string
 
 type ReasoningSource string
-
-type Redaction struct {
-	Path   string     `json:"path"`
-	Reason ReasonCode `json:"reason"`
-	Bytes  int64      `json:"bytes,omitempty"`
-}
-
-type Ref struct {
-	ID     string          `json:"id"`
-	Kind   string          `json:"kind,omitempty"`
-	Script string          `json:"script,omitempty"`
-	With   json.RawMessage `json:"with,omitempty"`
-}
-
-type RemotePushObservationPatch struct{}
-
-type RemotePushPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	EventID     string    `json:"event_id"`
-	Kind        string    `json:"kind"`
-	SessionID   string    `json:"session_id"`
-	DeviceCount int       `json:"device_count"`
-	State       string    `json:"state"`
-	Reason      string    `json:"reason,omitempty"`
-}
-
-type RemoteprotoScope string

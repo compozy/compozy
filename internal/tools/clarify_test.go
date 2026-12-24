@@ -291,6 +291,40 @@ func TestClarifyEventValidateMultiple(t *testing.T) {
 	}
 }
 
+func TestClarifyEventValidateScope(t *testing.T) {
+	t.Parallel()
+
+	event := func(workspaceID, agentName string) ClarifyEvent {
+		return ClarifyEvent{
+			Status: ClarifyStatusPending,
+			Request: ClarifyPending{
+				RequestID:   "req",
+				WorkspaceID: workspaceID,
+				SessionID:   "sess",
+				AgentName:   agentName,
+				Question:    "Continue?",
+				AskedAt:     time.Unix(1, 0),
+			},
+			At: time.Unix(2, 0),
+		}
+	}
+
+	t.Run("Should accept the User scope as an empty workspace", func(t *testing.T) {
+		t.Parallel()
+		if err := event("", "agent").Validate(); err != nil {
+			t.Fatalf("Validate() error = %v, want the User scope accepted", err)
+		}
+	})
+
+	t.Run("Should still require the asking agent", func(t *testing.T) {
+		t.Parallel()
+		err := event("", " ").Validate()
+		if err == nil || !strings.Contains(err.Error(), "clarification event agent is required") {
+			t.Fatalf("Validate() error = %v, want the missing-agent cause", err)
+		}
+	})
+}
+
 func TestClarifyQuestionnaire(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the entire questionnaire and freeze ordered choices", func(t *testing.T) {

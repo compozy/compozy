@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, DropdownMenuItem, TreeBranch, TreeBranchNode } from "@compozy/ui";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "@compozy/ui/icons";
-import { use, useState, type MouseEventHandler } from "react";
+import { useState } from "react";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
@@ -15,7 +15,6 @@ import type { PanelAction, PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { usePanelListRow, type RowInteraction } from "../../hooks/use-panel-list-row";
-import { WorkProgressContext } from "../overview/work-views";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelBlockDialog } from "./panel-block-dialog";
 import {
@@ -97,19 +96,9 @@ function PlainRowText({ row }: { row: PanelRow }) {
   );
 }
 
-function RowText({
-  row,
-  bound,
-  deleted,
-  compact,
-}: {
-  row: PanelRow;
-  bound?: RowSession;
-  deleted: boolean;
-  compact: boolean;
-}) {
+function RowText({ row, bound, deleted }: { row: PanelRow; bound?: RowSession; deleted: boolean }) {
   if (deleted) return <DeletedSessionRow row={row} />;
-  if (bound) return <PanelSessionRowText bound={bound} row={row} compact={compact} />;
+  if (bound) return <PanelSessionRowText bound={bound} row={row} />;
   return <PlainRowText row={row} />;
 }
 
@@ -306,42 +295,24 @@ function RowSummary({
   bound?: RowSession;
   deleted: boolean;
   depth: number;
-  onToggle: MouseEventHandler<HTMLButtonElement>;
+  onToggle: () => void;
   open: boolean;
   row: PanelRow;
 }) {
-  const locale = useLocale();
-
-  const assignment = interaction === "assignment";
-  const member = interaction === "member";
-  const compact = member && !row.detail?.length;
   const hasDetail = interaction === "expand" || interaction === "inspect";
   return (
     <button
-      aria-label={member ? m.panels_inspect_name({ name: row.title }, { locale }) : undefined}
-      aria-expanded={assignment || interaction === "expand" ? open : undefined}
+      aria-expanded={interaction === "expand" ? open : undefined}
       className={cn(
         "flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-start outline-none focus-visible:shadow-focus-inset disabled:cursor-default",
-        bound && "items-start py-2",
-        (assignment || compact) && "items-center py-1.5"
+        bound && "items-start py-2"
       )}
       disabled={interaction === "static"}
       onClick={onToggle}
       type="button"
     >
       <RowLeading bound={bound} depth={depth} detailOpen={open} hasDetail={hasDetail} row={row} />
-      <RowText
-        bound={bound}
-        compact={compact || (assignment && !open)}
-        deleted={deleted}
-        row={row}
-      />
-      {assignment || member ? (
-        <ChevronRight
-          aria-hidden="true"
-          className={cn("size-3.5 shrink-0 text-subtle", open && "rotate-90")}
-        />
-      ) : null}
+      <RowText bound={bound} deleted={deleted} row={row} />
     </button>
   );
 }
@@ -356,9 +327,7 @@ interface ListRowFrameProps extends RowProps {
 /** The row frame: leading mark, text, trailing controls, the inline detail and nested rows. */
 function ListRowFrame(props: ListRowFrameProps) {
   const { row, depth, bound, blockId, deleted = false, onInspect } = props;
-  const placement = use(WorkProgressContext);
-  const { state, details, dialogs, interaction, onToggle, openSession, showDetailsToggle } =
-    usePanelListRow(props, placement === "assignment");
+  const { state, details, dialogs, interaction } = usePanelListRow(props);
   const showDetail = details.length > 0 && state.detailOpen;
   const children = row.children ?? [];
   return (
@@ -373,7 +342,6 @@ function ListRowFrame(props: ListRowFrameProps) {
           SUBAGENT_ROSTER_ROW_FRAME,
           "min-h-10 items-center ps-2",
           bound && "gap-x-1 py-1.5 pe-1",
-          interaction === "assignment" && "py-0",
           onInspect && children.length > 0 && "grid-cols-[minmax(0,1fr)_auto_auto]"
         )}
       >
@@ -382,7 +350,7 @@ function ListRowFrame(props: ListRowFrameProps) {
           bound={bound}
           deleted={deleted}
           depth={depth}
-          onToggle={onToggle}
+          onToggle={state.toggleDetail}
           open={state.detailOpen}
           row={row}
         />
@@ -397,9 +365,9 @@ function ListRowFrame(props: ListRowFrameProps) {
         <RowTrail
           detailOpen={state.detailOpen}
           dialogs={dialogs}
-          hasDetail={showDetailsToggle}
+          hasDetail={details.length > 0}
           onToggleDetail={state.toggleDetail}
-          openSession={openSession}
+          openSession={state.openSession}
           row={deleted ? { ...row, actions: [] } : row}
         />
       </div>

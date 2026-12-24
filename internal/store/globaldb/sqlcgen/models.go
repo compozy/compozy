@@ -2444,6 +2444,8 @@ type Session struct {
 	AnnotationName           sql.NullString `json:"annotation_name"`
 	AnnotationFold           bool           `json:"annotation_fold"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
+	AnnotationOutcome        sql.NullString `json:"annotation_outcome"`
+	AnnotationLeft           int64          `json:"annotation_left"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
 }
@@ -2875,6 +2877,13 @@ type SessionReplyMarker struct {
 	TargetSessionID string `json:"target_session_id"`
 	FiredAt         string `json:"fired_at"`
 	Content         string `json:"content"`
+}
+
+type SessionStorageConversion struct {
+	SessionID  string `json:"session_id"`
+	Format     int64  `json:"format"`
+	Outcome    string `json:"outcome"`
+	FinishedAt string `json:"finished_at"`
 }
 
 type SessionSubagent struct {

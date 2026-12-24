@@ -7,6 +7,65 @@ import (
 	"time"
 )
 
+type PanelRow struct {
+	ID             string           `json:"id"`
+	Title          string           `json:"title"`
+	Subtitle       string           `json:"subtitle,omitempty"`
+	Tags           []string         `json:"tags,omitempty"`
+	SessionID      string           `json:"session_id,omitempty"`
+	SecondaryState string           `json:"secondary_state,omitempty"`
+	Children       []PanelRow       `json:"children,omitempty"`
+	Actions        []PanelAction    `json:"actions,omitempty"`
+	Detail         []PanelBlock     `json:"detail,omitempty"`
+	Session        *PanelRowSession `json:"session,omitempty"`
+	Status         string           `json:"status,omitempty"`
+	Group          string           `json:"group,omitempty"`
+	Since          string           `json:"since,omitempty"`
+	Headline       string           `json:"headline,omitempty"`
+	Cause          *PanelCause      `json:"cause,omitempty"`
+	WaitingFor     []string         `json:"waiting_for,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	Tokens         *int64           `json:"tokens,omitempty"`
+	Parent         string           `json:"parent,omitempty"`
+	Handled        bool             `json:"handled,omitzero"`
+	Code           string           `json:"code,omitempty"`
+	Part           string           `json:"part,omitempty"`
+}
+
+type PanelRowGroup struct {
+	Title     string     `json:"title"`
+	Count     int        `json:"count"`
+	Collapsed bool       `json:"collapsed,omitzero"`
+	Rows      []PanelRow `json:"rows"`
+	ID        string     `json:"id,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
+}
+
+type PanelRowSession struct {
+	Available    bool   `json:"available"`
+	State        string `json:"state,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	WorktreeID   string `json:"worktree_id,omitempty"`
+	LastActivity string `json:"last_activity,omitempty"`
+}
+
+type PanelSegment struct {
+	Value     float64 `json:"value"`
+	Tone      string  `json:"tone"`
+	Label     string  `json:"label"`
+	ID        string  `json:"id,omitempty"`
+	Formatted string  `json:"formatted,omitempty"`
+	Secondary string  `json:"secondary,omitempty"`
+}
+
+type PanelSessionContext struct {
+	ID         string          `json:"id"`
+	Workspace  string          `json:"workspace"`
+	ProfileID  string          `json:"profile_id"`
+	Annotation PanelAnnotation `json:"annotation"`
+}
+
 type PanelSource struct {
 	Tool string `json:"tool"`
 }
@@ -35,6 +94,8 @@ type PanelSpan struct {
 	Owner      string   `json:"owner,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
 	Rounds     *int     `json:"rounds,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Tokens     *int64   `json:"tokens,omitempty"`
 }
 
 type PanelStage struct {
@@ -50,6 +111,7 @@ type PanelStage struct {
 type PanelState struct {
 	Word string `json:"word"`
 	Tone string `json:"tone"`
+	Code string `json:"code,omitempty"`
 }
 
 type PanelStop struct {
@@ -63,10 +125,12 @@ type PanelSubmit struct {
 }
 
 type PanelTab struct {
-	ID     string       `json:"id"`
-	Title  string       `json:"title"`
-	Badge  *int         `json:"badge,omitempty"`
-	Blocks []PanelBlock `json:"blocks"`
+	ID       string       `json:"id"`
+	Title    string       `json:"title"`
+	Badge    *int         `json:"badge,omitempty"`
+	Blocks   []PanelBlock `json:"blocks"`
+	Deferred bool         `json:"deferred,omitzero"`
+	Unread   bool         `json:"unread,omitzero"`
 }
 
 type PanelWindow struct {
@@ -223,56 +287,4 @@ type PermissionResolutionPayload struct {
 	DecisionClass   string             `json:"decision_class,omitempty"`
 	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
 	ToolCall        PermissionToolCall `json:"tool_call"`
-}
-
-type PermissionResolvedPatch struct{}
-
-type PermissionResolvedPayload struct {
-	Event           HookEvent          `json:"event"`
-	Timestamp       time.Time          `json:"timestamp"`
-	LineageKind     string             `json:"lineage_kind,omitempty"`
-	ParentSessionID string             `json:"parent_session_id,omitempty"`
-	ProfileID       string             `json:"profile_id,omitempty"`
-	SessionID       string             `json:"session_id,omitempty"`
-	SessionName     string             `json:"session_name,omitempty"`
-	SessionType     string             `json:"session_type,omitempty"`
-	AgentName       string             `json:"agent_name,omitempty"`
-	WorkspaceID     string             `json:"workspace_id,omitempty"`
-	Workspace       string             `json:"workspace,omitempty"`
-	WorktreeID      string             `json:"worktree_id,omitempty"`
-	ACPSessionID    string             `json:"acp_session_id,omitempty"`
-	State           string             `json:"state,omitempty"`
-	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string             `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time          `json:"created_at"`
-	UpdatedAt       time.Time          `json:"updated_at"`
-	TurnID          string             `json:"turn_id,omitempty"`
-	RequestID       string             `json:"request_id,omitempty"`
-	Action          string             `json:"action,omitempty"`
-	Resource        string             `json:"resource,omitempty"`
-	Decision        string             `json:"decision,omitempty"`
-	DecisionClass   string             `json:"decision_class,omitempty"`
-	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
-	ToolCall        PermissionToolCall `json:"tool_call"`
-}
-
-type PermissionSet struct {
-	Tools          []string `json:"tools,omitempty"`
-	Skills         []string `json:"skills,omitempty"`
-	MCPServers     []string `json:"mcp_servers,omitempty"`
-	WorkspacePaths []string `json:"workspace_paths,omitempty"`
-}
-
-type PermissionToolCall struct {
-	ID        string         `json:"id,omitempty"`
-	Kind      string         `json:"kind,omitempty"`
-	Title     string         `json:"title,omitempty"`
-	Status    string         `json:"status,omitempty"`
-	Locations []ToolLocation `json:"locations,omitempty"`
-}
-
-type PersistenceHealth struct {
-	Status             string `json:"status"`
-	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
 }

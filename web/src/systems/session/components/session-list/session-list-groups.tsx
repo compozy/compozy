@@ -8,6 +8,14 @@ import { sessionListGroupName, type SessionListGroupSpec } from "../../lib/sessi
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import {
+  matchedProjectGroupTree,
+  matchedSessionListGroups,
+  type SessionListGroupMatches,
+} from "../../lib/session-list-group-matches";
+import { projectGroupTreeGroups, type ProjectGroupTree } from "../../lib/workspace-folders";
+import { useSessionListGroupMatches } from "../../hooks/use-session-list-group-matches";
+import type { SessionListViewModel } from "../../hooks/use-session-list-view";
+import {
   useSessionListAlwaysOnDrawer,
   type AlwaysOnDrawerState,
 } from "../../hooks/use-session-list-always-on-drawer";
@@ -22,6 +30,7 @@ import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-b
 import { AlwaysOnReadStatus, GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
 import { SessionListProjectFolders } from "./session-list-project-folders";
+import { SessionListNoMatch } from "./session-list-search";
 import { SessionGroupsSkeleton } from "./session-list-skeleton";
 
 type GroupSectionProps = GroupRowProps & {
@@ -170,6 +179,36 @@ export interface SessionListProjectFoldersHost {
   onProjectFolderDialog: (state: SessionFolderDialogState<WorkspaceFolderPayload>) => void;
 }
 
+function everyGroup({
+  groups,
+  projectFolders,
+}: {
+  groups: readonly SessionListGroupSpec[];
+  projectFolders?: { tree: ProjectGroupTree };
+}): readonly SessionListGroupSpec[] {
+  return projectFolders ? projectGroupTreeGroups(projectFolders.tree) : groups;
+}
+
+/** The groups, and the project folders around them, that a text leaves in the list. */
+function groupsWithMatches(view: SessionListViewModel, matches: SessionListGroupMatches | null) {
+  const projectFolders = view.projectFolders && {
+    ...view.projectFolders,
+    tree: matchedProjectGroupTree(view.projectFolders.tree, matches),
+  };
+  const groups = matchedSessionListGroups(view.groups, matches);
+  return {
+    groups,
+    projectFolders,
+    unmatched: matches !== null && everyGroup({ groups, projectFolders }).length === 0,
+  };
+}
+
+function UnmatchedGroups({ settled, view }: { settled: boolean; view: SessionListViewModel }) {
+  // The counts can still belong to the previous text: they say nothing about this one.
+  if (!settled || sessionListHasPriorityRows(view)) return null;
+  return <SessionListNoMatch search={view.groupFilters.q ?? ""} shelf={view.shelf} />;
+}
+
 /**
  * Group-by groups for one daemon (ADR-004): membership, counts, and the collapsed
  * needs-you or working dot come from server facets, so an off-page group is never
@@ -199,6 +238,7 @@ function SessionListGroupsContent(props: SessionListGroupsProps) {
   const locale = useLocale();
 
   const { view, testIdPrefix, rankPrefix = [] } = props;
+  const { matches, settled } = useSessionListGroupMatches(everyGroup(view), view);
   if (view.groupsError) {
     return (
       <GroupLoadFailure
@@ -208,12 +248,14 @@ function SessionListGroupsContent(props: SessionListGroupsProps) {
     );
   }
   if (view.groupsLoading) return <SessionGroupsSkeleton />;
-  if (view.projectFolders) {
+  const { groups, projectFolders, unmatched } = groupsWithMatches(view, matches);
+  if (unmatched) return <UnmatchedGroups settled={settled} view={view} />;
+  if (projectFolders) {
     const { onProjectFolderDialog, rankPrefix: _prefix, ...rows } = props;
     return (
       <SessionListProjectFolders
         computerId={view.computerId}
-        projectFolders={view.projectFolders}
+        projectFolders={projectFolders}
         filtering={props.filtering}
         onFolderDialog={onProjectFolderDialog}
         readOnly={view.readOnly}
@@ -235,7 +277,7 @@ function SessionListGroupsContent(props: SessionListGroupsProps) {
       />
     );
   }
-  if (view.groups.length === 0) {
+  if (groups.length === 0) {
     if (sessionListHasPriorityRows(view)) return null;
     return (
       <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
@@ -245,7 +287,7 @@ function SessionListGroupsContent(props: SessionListGroupsProps) {
   }
   return (
     <div className="flex flex-col gap-1">
-      {view.groups.map((group, index) => (
+      {groups.map((group, index) => (
         <SessionListGroupSection
           key={group.key}
           {...props}

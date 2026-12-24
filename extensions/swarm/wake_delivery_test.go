@@ -20,7 +20,15 @@ import (
 func TestMessageWakes(t *testing.T) {
 	t.Parallel()
 	t.Run("Should coalesce mentions until a read and report retired targets", testCoalescedWakes)
-	t.Run("Should wake the lead from the original member invocation for urgent reports", testReportWakes)
+	t.Run("Should wake the lead from the original member invocation for urgent reports [UT-015]", testReportWakes)
+	t.Run("Should wake only the member that a question mentions [UT-015]", func(t *testing.T) {
+		t.Parallel()
+		c, _, host := messageFixture(t, "api", "docs")
+		requirePost(t, memberCall(c, "api"), postInput{Text: "@docs Which port?", Kind: kindQuestion, RequestID: "ask"})
+		if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-docs" {
+			t.Fatalf("prompts for a question = %+v", host.prompts)
+		}
+	})
 	t.Run("Should skip the recipient's own pointer without skipping unread feed entries", testWakePointer)
 	t.Run("Should name the message that addresses the recipient", testAddressedPointer)
 	t.Run("Should reserve one wake for concurrent mentions", testConcurrentWakes)
@@ -59,7 +67,9 @@ func testCoalescedWakes(t *testing.T) {
 
 func testReportWakes(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{kindNote, kindBlocked, kindError, kindDone} {
+	for _, kind := range []string{
+		kindNote, kindQuestion, kindDecision, kindHandoff, kindBlocked, kindError, kindDone,
+	} {
 		t.Run("Should handle "+kind, func(t *testing.T) {
 			t.Parallel()
 			c, _, host := messageFixture(t, "api")
@@ -73,9 +83,10 @@ func testReportWakes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if kind == kindNote {
+			switch kind {
+			case kindNote, kindQuestion, kindDecision, kindHandoff:
 				if len(host.prompts) != 0 {
-					t.Fatal("a plain note woke the lead")
+					t.Fatalf("a %s without a mention woke a session", kind)
 				}
 				return
 			}

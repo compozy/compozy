@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -377,6 +378,19 @@ func TestSessionMoveConversation(t *testing.T) {
 			})
 			requireMoveOK(t, err)
 			collectEvents(t, sent.Events)
+			output := strings.TrimSpace(strings.Repeat("long tool output ", 200))
+			for _, event := range []acp.AgentEvent{
+				{Type: acp.EventTypeUserMessage, Text: "Run the tool"},
+				{Type: acp.EventTypeToolCall, ToolCallID: "call", Title: "Bash"},
+				{
+					Type: acp.EventTypeToolResult, ToolCallID: "call",
+					Raw: []byte(`{"status":"completed","rawOutput":"` + output + `"}`),
+				},
+				{Type: acp.EventTypeDone},
+			} {
+				event.TurnID, event.Timestamp = "turn-tool", time.Now().UTC()
+				requireMoveOK(t, h.manager.recordEvent(ctx, source, event))
+			}
 			var derived DeriveResult
 			if kind == store.LineageKindContinue {
 				derived, err = h.manager.ContinueSession(ctx, h.continueOpts(source, "derive-before-moving"))
@@ -419,9 +433,13 @@ func TestSessionMoveConversation(t *testing.T) {
 			}
 			requireMoveEqual(
 				t,
-				[]string{"Start the migration", "Now run the tests", "Read the notes", "Child work before moving"},
+				[]string{
+					"Start the migration", "Now run the tests", "Read the notes", "Run the tool",
+					"Child work before moving",
+				},
 				messages,
 			)
+			requireMoveContains(t, string(data), output)
 		})
 	}
 	// Invariant: a re-move exports attachments installed under an arrived predecessor's local ID.

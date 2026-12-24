@@ -12,7 +12,6 @@ import { panelShortName } from "../../lib/panel-format";
 import { replayClock, type ReplayEntry } from "../../lib/panel-timeline-replay";
 import type { PanelNode } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
-import { ActivityMember } from "./graph-member";
 
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
@@ -63,7 +62,7 @@ function TimelineDetail({
 }) {
   const locale = useLocale();
 
-  const { onOpenSession, inspectMember } = usePanelBlockHost();
+  const { onOpenSession } = usePanelBlockHost();
   const entry = entries[index];
   if (!entry) return null;
   const preceding = entries[index - 1];
@@ -168,9 +167,7 @@ function TimelineDetail({
         <Button type="button" size="xs" variant="quiet" onClick={() => onSeek(entry.at)}>
           {m.panels_jump_here({}, { locale })}
         </Button>
-        {inspectMember ? (
-          <ActivityMember member={lane} />
-        ) : sessionId && onOpenSession ? (
+        {sessionId && onOpenSession ? (
           <Button type="button" size="xs" variant="quiet" onClick={() => onOpenSession(sessionId)}>
             {m.panels_open_session({}, { locale })}
           </Button>
@@ -260,19 +257,17 @@ export function TimelineInspector({
           return (
             <li className="grid grid-cols-[29%_1fr] items-center gap-2" key={lane.id}>
               <div title={lane.title} className="flex min-w-0 items-center gap-1.5">
-                <ActivityMember member={lane}>
-                  <span className="shrink-0">
-                    <PanelMemberAvatar name={lane.title} size={19} />
+                <span className="shrink-0">
+                  <PanelMemberAvatar name={lane.title} size={19} />
+                </span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-meta font-medium text-fg">
+                    {panelShortName(lane)}
                   </span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-meta font-medium text-fg">
-                      {panelShortName(lane)}
-                    </span>
-                    {lane.subtitle ? (
-                      <span className="truncate text-micro text-subtle">{lane.subtitle}</span>
-                    ) : null}
-                  </span>
-                </ActivityMember>
+                  {lane.subtitle ? (
+                    <span className="truncate text-micro text-subtle">{lane.subtitle}</span>
+                  ) : null}
+                </span>
               </div>
               <div className="relative mr-2 h-12">
                 {TICKS.map(tick => (

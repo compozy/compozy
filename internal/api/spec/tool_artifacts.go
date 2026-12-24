@@ -55,6 +55,6 @@ func toolArtifactInt64QueryParam(name string, description string) ParameterSpec 
 		Description: description,
 		Required:    false,
 		Kind:        specIntegerKey,
-		Format:      "int64",
+		Format:      specFormatInt64,
 	}
 }

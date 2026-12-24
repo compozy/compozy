@@ -21,6 +21,7 @@ const cloudSQLCPackage = "internal/cloud/store"
 var sqlcPackagePaths = []string{
 	cloudSQLCPackage,
 	"internal/store/globaldb",
+	"internal/store/searchdb",
 	"internal/store/sessiondb",
 	"internal/store/telemetrydb",
 	"internal/store/workspacedb",

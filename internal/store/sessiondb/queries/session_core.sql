@@ -66,17 +66,18 @@ WHERE type = sqlc.arg(event_type)
   AND timestamp >= sqlc.arg(since) AND timestamp < sqlc.arg(until);
 
 -- name: GetEventByID :one
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE id = sqlc.arg(id);
 
 -- name: InsertEvent :exec
 INSERT INTO events (
-    id, sequence, turn_id, type, agent_name, content, archived, timestamp, transcript_entry_key
+    id, sequence, turn_id, type, agent_name, content, archived, timestamp, transcript_entry_key,
+    content_encoding
 ) VALUES (
     sqlc.arg(id), sqlc.arg(sequence), sqlc.arg(turn_id), sqlc.arg(type),
     sqlc.arg(agent_name), sqlc.arg(content), sqlc.arg(archived), sqlc.arg(timestamp),
-    sqlc.arg(transcript_entry_key)
+    sqlc.arg(transcript_entry_key), sqlc.arg(content_encoding)
 );
 
 -- name: ArchiveEventRange :execrows

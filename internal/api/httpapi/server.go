@@ -58,6 +58,7 @@ type Server struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	componentImages       ComponentImageLimits
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository

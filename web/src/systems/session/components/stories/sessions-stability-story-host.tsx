@@ -13,6 +13,7 @@ import { SessionThread } from "@/components/assistant-ui/session-thread";
 import type { SessionThreadStatusSession } from "@/components/assistant-ui/session-thread-status-row";
 import { cn } from "@/lib/utils";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
+import type { SessionPayload } from "@/systems/session/types";
 import { SessionTransportChip } from "@/systems/session/components/session-transport-chip";
 import {
   SessionTransportContext,
@@ -23,7 +24,9 @@ import { sessionStreamingPreferenceStore } from "@/systems/session/stores/sessio
 import { STABILITY_SESSION, STABILITY_WORKSPACE_ID } from "./sessions-stability-story-fixtures";
 
 export interface StabilityThreadHostProps {
-  /** The session resource the status row reads; defaults to the settled fixture. */
+  /** The session of the window; defaults to the settled fixture. */
+  session?: SessionPayload;
+  /** The session resource the status row reads; defaults to the session of the window. */
   statusSession?: SessionThreadStatusSession | null;
   isSessionRunning?: boolean;
   liveDataEnabled?: boolean;
@@ -61,7 +64,8 @@ function TransportScope({
  * the transport chip slot at its trailing edge; the thread.
  */
 export function StabilityThreadHost({
-  statusSession = STABILITY_SESSION,
+  session = STABILITY_SESSION,
+  statusSession = session,
   isSessionRunning = false,
   liveDataEnabled = true,
   stopCompletionNote = false,
@@ -73,8 +77,8 @@ export function StabilityThreadHost({
 }: StabilityThreadHostProps) {
   return (
     <SessionChatRuntimeProvider
-      sessionId={STABILITY_SESSION.id}
-      workspaceId={STABILITY_WORKSPACE_ID}
+      sessionId={session.id}
+      workspaceId={session.workspace_id ?? STABILITY_WORKSPACE_ID}
       liveTailEnabled={false}
     >
       <TransportScope transport={transport}>
@@ -86,17 +90,17 @@ export function StabilityThreadHost({
           style={{ height, width }}
         >
           <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line px-4">
-            <span className="text-small-body font-medium text-fg">{STABILITY_SESSION.name}</span>
-            <Eyebrow>{STABILITY_SESSION.agent_name}</Eyebrow>
+            <span className="text-small-body font-medium text-fg">{session.name}</span>
+            <Eyebrow>{session.agent_name}</Eyebrow>
             <div className="ml-auto flex items-center">
               <SessionTransportChip windowLive={windowLive} />
             </div>
           </div>
           <SessionThread
-            sessionId={STABILITY_SESSION.id}
-            workspaceId={STABILITY_WORKSPACE_ID}
-            agentName={STABILITY_SESSION.agent_name}
-            sessionState={statusSession?.state ?? STABILITY_SESSION.state}
+            sessionId={session.id}
+            workspaceId={session.workspace_id ?? STABILITY_WORKSPACE_ID}
+            agentName={session.agent_name}
+            sessionState={statusSession?.state ?? session.state}
             statusSession={statusSession}
             liveDataEnabled={liveDataEnabled}
             stopCompletionNote={stopCompletionNote}

@@ -1,12 +1,10 @@
-import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
-import * as m from "@compozy/i18n/messages/session_sidebar";
 import type { ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { emptyForScope, type ProfileScopeParams } from "@/systems/profiles";
+import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import {
@@ -24,10 +22,8 @@ import type {
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import type { buildSessionListThreads } from "../../lib/session-list-threads";
 import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
@@ -40,8 +36,10 @@ import {
 } from "./session-list-computer-groups";
 import { SessionListComputerSection } from "./session-list-computer-section";
 import { SessionListCatalogNavigation } from "./session-list-controls";
+import { emptySessionListMessage } from "./session-list-empty-message";
 import { SessionListGroups } from "./session-list-groups";
 import { SessionListLabelSectionsBody } from "./session-list-label-sections";
+import { SessionListNoMatch } from "./session-list-search";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
@@ -54,23 +52,10 @@ import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
-/**
- * Say what is empty AND for whom: an operator in Marketing needs to know the
- * list is empty in Marketing, not on the machine (US-009.EC-3).
- */
-function emptySessionListMessage(
-  filtering: boolean,
-  view: SessionListViewModel,
-  locale: Locale
-): string | null {
-  if (sessionListHasPriorityRows(view)) return null;
-  if (filtering)
-    return `${emptyForScope(m.session_sidebar_matching_sessions({}, { locale }), view.scopeLabel, locale)}.`;
-  return `${emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.`;
-}
-
 export interface SessionListSingleBodyProps {
   pinnedSection: ReactNode;
+  /** The way from a shelf's search to every session, last in the list; absent when embedded. */
+  searchAll?: ReactNode;
   view: SessionListViewModel;
   threads: ReturnType<typeof buildSessionListThreads>;
   folders: SessionListFolderLayoutModel;
@@ -133,6 +118,7 @@ function SessionListGroupedBody(props: SessionListSingleBodyProps) {
       ) : (
         groupTree
       )}
+      {props.searchAll}
     </div>
   );
 }
@@ -175,11 +161,12 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
         selection={rowSelection}
         sessionActions={props.sessionActions}
         testIdPrefix={props.testIdPrefix}
-        emptyMessage={emptySessionListMessage(props.filtering, view, locale)}
+        emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale)}
       />
       {view.catalog && !view.partitions ? (
         <SessionListCatalogNavigation catalog={view.catalog} />
       ) : null}
+      {props.searchAll}
     </div>
   );
 }
@@ -213,10 +200,11 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
           readOnly={readOnly}
           sessionActions={props.sessionActions}
           testIdPrefix={props.testIdPrefix}
-          emptyMessage={emptySessionListMessage(props.normalizedFilter !== "", view, locale)}
+          emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale)}
         />
       </SessionListBadgeContext>
       {view.catalog ? <SessionListCatalogNavigation catalog={view.catalog} /> : null}
+      {props.searchAll}
     </div>
   );
 }
@@ -259,6 +247,7 @@ export function SessionListSingleBody(props: SessionListSingleBodyProps) {
 
 export interface SessionListMultiComputerBodyProps {
   pinnedSection: ReactNode;
+  searchAll?: ReactNode;
   sources: readonly ComputerSessionsSource[];
   /** When set, renders this single computer with no section header (`F8`). */
   scopedSource: ComputerSessionsSource | null;
@@ -284,7 +273,7 @@ export interface SessionListMultiComputerBodyProps {
 }
 
 function SessionListMultiComputerContent(
-  props: SessionListMultiComputerBodyProps & { emptyMessage: string | null }
+  props: SessionListMultiComputerBodyProps & { emptyMessage: ReactNode }
 ) {
   const {
     sources,
@@ -346,7 +335,8 @@ function SessionListMultiComputerContent(
         onSelectSession={onSelectSession}
         onThreadBranchChange={onThreadBranchChange}
         scope={scope}
-        search={search}
+        // The settled text: the placement in `filterParams` belongs to it, not to the draft.
+        search={view.groupFilters.q ?? ""}
         sectionRank={index}
         sessionActions={sessionActions}
         shelf={view.shelf}
@@ -448,12 +438,13 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
     computersLayout,
     view,
     groupSelection,
-    filtering,
     testIdPrefix,
   } = props;
   const separate = scopedSource === null && computersLayout === "separate";
   const together = scopedSource === null && computersLayout === "together";
-  const emptyMessage = emptySessionListMessage(filtering, view, locale);
+  // The computers still answer the text before this one, so nothing on screen tells about this one.
+  const settled = props.search.trim() === (view.groupFilters.q ?? "").trim();
+  const emptyMessage = settled ? emptySessionListMessage(props.search.trim(), view, locale) : null;
   const togetherLabelHealth = together
     ? summarizeLabelSourceHealth({
         labelSources: view.labelSources,
@@ -487,6 +478,15 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
       <SessionListGroupSelectionContext value={groupSelection}>
         <SessionListMultiComputerContent {...props} emptyMessage={emptyMessage} />
       </SessionListGroupSelectionContext>
+      {separate && emptyMessage !== null && props.search.trim() !== "" ? (
+        // Each computer leaves the search by itself: the words show when no section is left.
+        <SessionListNoMatch
+          className="[section~&]:hidden"
+          search={props.search}
+          shelf={view.shelf}
+        />
+      ) : null}
+      {props.searchAll}
     </div>
   );
 }

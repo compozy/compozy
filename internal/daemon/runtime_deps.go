@@ -38,6 +38,7 @@ type RuntimeDeps struct {
 	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
 	SessionComponents   core.SessionComponentService
+	SessionSearchIndex  core.SessionSearchIndexService
 	Config              compozyconfig.Config
 	AgentProbeConfig    *agentProbeConfigState
 	HomePaths           compozyconfig.HomePaths

@@ -8,6 +8,8 @@ type completionArgSpec struct {
 type completionCommandSpec struct {
 	args     []completionArgSpec
 	variadic bool
+	// textFlag names the flag that makes the arguments free text, which has no candidate.
+	textFlag string
 }
 
 func singleArgSpec(kind completionKind) completionCommandSpec {
@@ -83,8 +85,9 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session reorder":            variadicArgSpec(kindSession),
 	"session move-to-profile":    {args: []completionArgSpec{{kind: kindSession}, {kind: kindProfile}}},
 	"session release-checkout":   singleArgSpec(kindSession),
-	"session search":             singleArgSpec(kindSession),
+	"session search":             {args: []completionArgSpec{{kind: kindSession}}, textFlag: sessionSearchAllFlag},
 	"session outline":            singleArgSpec(kindSession),
+	"session trace":              singleArgSpec(kindSession),
 	"session pr":                 singleArgSpec(kindSession),
 	"session processes":          singleArgSpec(kindSession),
 	"session processes stop":     singleArgSpec(kindSession),

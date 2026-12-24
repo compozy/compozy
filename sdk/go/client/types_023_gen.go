@@ -7,6 +7,112 @@ import (
 	"time"
 )
 
+// ReleasePreview is a daemon API value.
+type ReleasePreview struct {
+	WorktreeID     string
+	Path           string
+	Bytes          int64
+	BytesPartial   bool
+	DifferingFiles []MoveDifferingFile
+	Ignored        IgnoredMoveInventory
+	PreviewDigest  string
+}
+
+// ReloadExtensionRequest is a daemon API value.
+type ReloadExtensionRequest struct {
+	GenerationHash string `json:"generation_hash"`
+}
+
+// RemoteDevicePatchRequest is a daemon API value.
+type RemoteDevicePatchRequest struct {
+	Scopes     *[]Scope `json:"scopes,omitempty"`
+	Approved   *bool    `json:"approved,omitempty"`
+	ApprovalID string   `json:"approval_id,omitempty"`
+}
+
+// RemoteDeviceResponse is a daemon API value.
+type RemoteDeviceResponse struct {
+	ID              DeviceID   `json:"id"`
+	Name            string     `json:"name"`
+	Scopes          []Scope    `json:"scopes"`
+	Admin           bool       `json:"admin"`
+	LastSeenAt      *time.Time `json:"last_seen_at"`
+	PendingApproval bool       `json:"pending_approval"`
+	Approvals       []Approval `json:"approvals,omitempty"`
+	Kind            DeviceKind `json:"kind"`
+	Platform        string     `json:"platform,omitempty"`
+	Model           string     `json:"model,omitempty"`
+}
+
+// RemoteDevicesResponse is a daemon API value.
+type RemoteDevicesResponse struct {
+	Devices []RemoteDeviceResponse `json:"devices"`
+}
+
+// RemoteLinkRequest is a daemon API value.
+type RemoteLinkRequest struct {
+	LinkToken string `json:"link_token,omitempty"`
+}
+
+// RemoteLinkResponse is a daemon API value.
+type RemoteLinkResponse struct {
+	ComputerID              ComputerID `json:"computer_id,omitempty"`
+	Name                    string     `json:"name,omitempty"`
+	Enabled                 bool       `json:"enabled,omitzero"`
+	AttemptID               string     `json:"attempt_id,omitempty"`
+	VerificationURI         string     `json:"verification_uri,omitempty"`
+	VerificationURIComplete string     `json:"verification_uri_complete,omitempty"`
+	UserCode                string     `json:"user_code,omitempty"`
+	ExpiresAt               time.Time  `json:"expires_at,omitzero"`
+}
+
+// RemotePatchRequest is a daemon API value.
+type RemotePatchRequest struct {
+	Name                  *string `json:"name,omitempty"`
+	Enabled               *bool   `json:"enabled,omitempty"`
+	Direct                *bool   `json:"direct,omitempty"`
+	CloudRoute            *bool   `json:"cloud_route,omitempty"`
+	RequireDeviceApproval *bool   `json:"require_device_approval,omitempty"`
+}
+
+// RemotePushTestRequest is a daemon API value.
+type RemotePushTestRequest struct {
+	DeviceID DeviceID `json:"device_id,omitempty"`
+}
+
+// RemotePushTestResponse is a daemon API value.
+type RemotePushTestResponse struct {
+	EventID string            `json:"event_id"`
+	Results []PushTestOutcome `json:"results"`
+}
+
+// RemoteStatusResponse is a daemon API value.
+type RemoteStatusResponse struct {
+	ComputerID            ComputerID         `json:"computer_id"`
+	Name                  string             `json:"name"`
+	Enabled               bool               `json:"enabled"`
+	Listener              string             `json:"listener"`
+	Direct                DirectStatus       `json:"direct"`
+	CloudRoute            HostedStatus       `json:"cloud_route"`
+	Entitlement           *EntitlementStatus `json:"entitlement"`
+	ControlLink           string             `json:"control_link"`
+	RequireDeviceApproval bool               `json:"require_device_approval"`
+	Push                  *PushStatus        `json:"push,omitempty"`
+}
+
+// RemoveComputerResponse is a daemon API value.
+type RemoveComputerResponse struct {
+	Removed   bool   `json:"removed"`
+	Uninstall string `json:"uninstall"`
+}
+
+// RemoveDiscoveredWorktreeRequest is a daemon API value.
+type RemoveDiscoveredWorktreeRequest struct {
+	Path        string `json:"path"`
+	Force       bool   `json:"force,omitempty"`
+	ExpectStale bool   `json:"expect_stale,omitempty"`
+}
+
 // RemoveWorktreesRequest is a daemon API value.
 type RemoveWorktreesRequest struct {
 	Targets      []WorktreeRemovalTarget `json:"targets"`
@@ -339,107 +445,4 @@ type ResultViews struct {
 // ResumeSessionFromLaterRequest is a daemon API value.
 type ResumeSessionFromLaterRequest struct {
 	WithChildren bool `json:"with_children,omitempty"`
-}
-
-// RetryConfig is a daemon API value.
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
-}
-
-// RetrySpec is a daemon API value.
-type RetrySpec struct {
-	MaxAttempts  int          `json:"max_attempts,omitzero"`
-	OnFailure    string       `json:"on_failure,omitempty"`
-	Backoff      *BackoffSpec `json:"backoff,omitzero"`
-	NonRetryable []string     `json:"non_retryable,omitempty"`
-}
-
-// RetryStrategy is a daemon API value.
-type RetryStrategy string
-
-// ReviewDecision is a daemon API value.
-type ReviewDecision string
-
-// ReviewSpec is a daemon API value.
-type ReviewSpec struct {
-	Decisions  []ReviewDecision `json:"decisions,omitempty"`
-	When       string           `json:"when,omitempty"`
-	Prompt     string           `json:"prompt,omitempty"`
-	Responders *ResponderSpec   `json:"responders,omitzero"`
-	OnReject   *RejectPolicy    `json:"on_reject,omitzero"`
-	Expires    *WaitExpiry      `json:"expires,omitzero"`
-}
-
-// Revision is a daemon API value.
-type Revision uint64
-
-// RiskClass is a daemon API value.
-type RiskClass string
-
-// RoleDiagnostic is a daemon API value.
-type RoleDiagnostic struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Agent   string `json:"agent,omitempty"`
-}
-
-// RoleFallbackStatus is a daemon API value.
-type RoleFallbackStatus struct {
-	SessionEnv         map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
-	Provider           string                              `json:"provider"`
-	Model              string                              `json:"model"`
-	ReasoningEffort    string                              `json:"reasoning_effort,omitempty"`
-	Speed              Speed                               `json:"speed,omitempty"`
-	ACPOptions         []AgentACPOptionSelection           `json:"acp_options,omitempty"`
-	Command            string                              `json:"command,omitempty"`
-	CommandFingerprint string                              `json:"command_fingerprint,omitempty"`
-}
-
-// RoleResolutionMode is a daemon API value.
-type RoleResolutionMode string
-
-// RoleStatus is a daemon API value.
-type RoleStatus struct {
-	Role            string                    `json:"role"`
-	Enabled         bool                      `json:"enabled"`
-	ResolutionMode  RoleResolutionMode        `json:"resolution_mode"`
-	Agent           *string                   `json:"agent"`
-	Provider        *string                   `json:"provider"`
-	Model           *string                   `json:"model"`
-	ReasoningEffort *string                   `json:"reasoning_effort"`
-	Speed           *Speed                    `json:"speed"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options"`
-	Timeout         *string                   `json:"timeout,omitzero"`
-	FallbackChain   []RoleFallbackStatus      `json:"fallback_chain"`
-	Provenance      map[string]string         `json:"provenance"`
-	Diagnostics     []RoleDiagnostic          `json:"diagnostics"`
-}
-
-// RoleStatusResponse is a daemon API value.
-type RoleStatusResponse struct {
-	Role RoleStatus `json:"role"`
-}
-
-// RolesResponse is a daemon API value.
-type RolesResponse struct {
-	Roles []RoleStatus `json:"roles"`
-}
-
-// RootLabelChange is a daemon API value.
-type RootLabelChange struct {
-	ExpectedRevision string   `json:"expected_revision"`
-	CatalogRevision  string   `json:"catalog_revision"`
-	Add              []string `json:"add,omitzero"`
-	Remove           []string `json:"remove,omitzero"`
-	ClearGroup       string   `json:"clear_group,omitzero"`
-}
-
-// RootLabels is a daemon API value.
-type RootLabels struct {
-	RootID          string   `json:"root_id"`
-	Revision        string   `json:"revision"`
-	CatalogRevision string   `json:"catalog_revision"`
-	LabelIDs        []string `json:"label_ids"`
 }

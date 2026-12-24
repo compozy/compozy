@@ -101,6 +101,47 @@ compozy session compact sess_1234 -o json
 
 HTTP e UDS oferecem `POST /api/workspaces/{workspace_id}/sessions/{session_id}/compact`. Os agentes usam `compozy__session_compact`. Um turno ativo ou outra compactação em andamento retorna `409 session_busy`. Se o agente não anunciar nenhum dos dois comandos, a resposta será `409 compaction_unsupported`. Uma sessão parada retorna `400 session_not_promptable`. A ferramenta nativa representa as duas primeiras recusas pelos códigos de erro estruturados `session_busy` e `compaction_unsupported`, sem usar o código genérico `tool_conflict`. Em `POST /api/tools/{id}/invoke`, elas chegam como respostas `409` com esses códigos. O CompozyOS registra o solicitante em `requested_by` (`cli`, `web`, `http`, `tool` ou `goal`) no evento `session.compaction.requested`. Consulte [Compactação de contexto](/docs/sessions/compaction#compact-now-experimental) para ver a solicitação, as respostas e os registros que ficam no histórico.
 
+## Encontre uma conversa anterior
+
+Busque nos títulos e nas mensagens de todas as sessões quando você não sabe em qual delas está o texto. A busca inclui sessões arquivadas e sessões em Mais tarde.
+
+```sh
+compozy session search --all "flaky playwright"
+compozy session search --all '"merge queue"' --all-workspaces -o json
+```
+
+As palavras, as frases e os filtros são os mesmos do app. Leia [Busca de sessões](/docs/sessions/search) para ver a linguagem, a ordem dos resultados, os limites e o índice.
+
+O comando busca no projeto atual. `--workspace` seleciona outro projeto, `--all-workspaces` seleciona todos e `--all-profiles` lê todos os perfis. `--archive` aceita `include`, `only` ou `exclude`. `--later` limita os resultados às sessões em Mais tarde ou as omite. `--limit` define as linhas de cada grupo, de 1 a 50. O padrão é 20.
+
+HTTP e UDS oferecem a mesma busca:
+
+| Requisição                                      | Resultado                                                                                                      |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/sessions/search?q=flaky%20playwright` | Os grupos de resultados, como cada filtro foi lido e o estado do índice.                                       |
+| `GET /api/sessions/search/preview`              | Até cinco mensagens ao redor de um resultado e até 50 resultados da sessão em volta dele.                      |
+| `GET /api/sessions/search/index`                | Só para o operador. O estado, a contagem de sessões e o tamanho do índice.                                     |
+| `POST /api/sessions/search/index/rebuild`       | Só para o operador. `202`. A criação ocorre em segundo plano. A requisição não tem efeito durante uma criação. |
+
+A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. Uma linha de `sessions` tem `match` quando `match_count` é maior que 0. `truncated` informa quais grupos têm mais resultados.
+
+Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`, todos os grupos ficam vazios.
+
+| Erro                                   | Causa                                                                      |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `400 session_search_query_required`    | `q` não tem nenhuma palavra nem um filtro `file:` ou `cmd:`.               |
+| `400 session_search_query_too_long`    | `q` tem mais de 512 bytes.                                                 |
+| `400 session_search_parameter_invalid` | Um parâmetro é desconhecido ou tem um valor errado. O erro informa qual é. |
+| `409 session_search_match_gone`        | A mensagem da prévia não está mais na sessão.                              |
+
+Para ver um resultado, envie à prévia o `match.session_id` como `session_id` e o `match.sequence` como `sequence`. Sem `sequence`, a prévia traz as últimas cinco mensagens e os primeiros resultados.
+
+`match_offset` é o número de resultados antes do primeiro item de `matches`. Para ler os próximos, envie o `sequence` do último resultado. `from=me` ou `from=agent` mantém os resultados de um só autor. Repita `from` para manter os resultados dos dois. Assim, `match_count` conta apenas esses.
+
+Os agentes usam `compozy__session_search_all`. A ferramenta busca no projeto da sessão que a chama, e `workspace` seleciona outro. Ela omite essa sessão e as filhas dela, exceto quando `include_self` é verdadeiro. O padrão é de 10 linhas em cada grupo.
+
+Enquanto `index.state` não é `ready`, algumas mensagens podem faltar nos resultados. Os resultados por título não dependem do índice. As contagens de `index` são das sessões em que a requisição pode buscar. A rota do índice traz as contagens de todas as sessões do computador.
+
 ## Encontre uma mensagem no histórico preservado
 
 A busca cobre o histórico materializado que a sessão preserva, inclusive mensagens fora do trecho carregado no app web. Ela procura texto literal sem diferenciar maiúsculas de minúsculas. Cada resultado informa a sequência inicial estável da mensagem, o turno, o papel do remetente e um trecho de tamanho limitado.
@@ -111,6 +152,8 @@ compozy session outline <session-id> -o json
 ```
 
 Os endpoints equivalentes em HTTP e UDS são `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search?q=lifecycle&limit=50` e `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline`. Os agentes usam `compozy__session_search` com `session_id`, `workspace` opcional, `q` e `limit` opcional. Também podem usar `compozy__session_outline` com `session_id` e `workspace` opcional.
+
+Use `--match words` (`match=words` em HTTP, UDS e na ferramenta nativa) para encontrar mensagens que têm todas as palavras, em qualquer ordem. Esse modo lê apenas o texto visível das mensagens do usuário e do assistente. Cada resultado também inclui `segments`, que marca as palavras encontradas. O padrão é `literal`.
 
 Após a atualização, as sessões preservadas do antigo registro da pasta pessoal do operador aparecem como sessões de **Usuário**, com `workspace_id` vazio. A identidade de criação original e a titularidade no banco de dados permanecem intactas. Consulte essas sessões em `GET /api/sessions/{session_id}/transcript`, `/transcript/search` ou `/transcript/outline`. O mesmo prefixo oferece `/status`, `/events`, `/history` e `/stream`. Os filtros de eventos, a seleção de arquivamento, os limites de paginação e os cursores de retomada do stream seguem as regras das rotas de projeto. Essas rotas HTTP e UDS aceitam apenas sessões sem projeto e aplicam o escopo de leitura do perfil selecionado. Na CLI, os comandos `session status`, `events` (inclusive `--follow`), `history`, `search` e `outline` selecionam automaticamente a rota adequada. As ferramentas nativas de sessão acessam essas rotas com `workspace: "@user"`.
 
@@ -125,3 +168,25 @@ Quando disponível, `origin.kind` identifica o remetente. Uma origem `session` i
 As duas consultas usam a autorização do workspace da sessão e excluem as entradas desfeitas por retrocesso. Use a sequência para carregar o contexto correspondente no histórico. Repita a consulta após redefinir o histórico.
 
 Os resultados da busca mantêm a `sequence` estável da entrada e incluem `part_index` e `field` para indicar o primeiro campo correspondente na mensagem projetada. Esses dados permitem aos clientes abrir diretamente o conteúdo recolhido de uma ferramenta. O trecho serve apenas como prévia e não identifica a posição de origem. Consultas literais podem encontrar texto, títulos, nomes, entradas e saídas de ferramentas.
+
+## Veja quando as ferramentas foram executadas
+
+O trace da sessão lista cada turno e as chamadas de ferramenta com início, fim e estado. Ele nunca retorna a entrada nem a saída de uma ferramenta.
+
+```sh
+compozy session trace <session-id> --limit 50
+compozy session trace <session-id> --since 2026-01-15T09:00:00Z -o json
+```
+
+A rota HTTP e UDS é `GET /api/workspaces/{workspace_id}/sessions/{session_id}/trace`. Os agentes usam `compozy__session_trace` com `session_id` e, opcionalmente, `workspace`, `limit`, `before`, `after`, `since` e `until`.
+
+Uma página traz as chamadas mais recentes. `limit` conta as chamadas e os turnos sem chamada. O padrão é 200 e o máximo é 1.000. Envie `next_before` em `before` para receber chamadas mais antigas. Envie `next_after` em `after` para receber só as chamadas que mudaram e repita enquanto `has_more` for verdadeiro. Para combinar as respostas, use o ID do turno e o ID da chamada e mantenha o item com o maior `changed_sequence`. Uma resposta com `reset: true` substitui todas as páginas anteriores, porque o histórico foi limpo, retrocedido ou arquivado.
+
+| `status`     | Significado                                                             |
+| ------------ | ----------------------------------------------------------------------- |
+| `running`    | O turno continua e a chamada não tem resultado                          |
+| `done`       | A chamada retornou um resultado                                         |
+| `failed`     | A chamada retornou um erro                                              |
+| `stopped`    | O turno foi interrompido, foi cancelado ou falhou antes de um resultado |
+| `background` | O provedor continua o trabalho depois do turno                          |
+| `unknown`    | O turno terminou normalmente e não existe resultado                     |

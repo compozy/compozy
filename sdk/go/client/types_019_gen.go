@@ -149,12 +149,16 @@ type Pagination struct {
 
 // Panel is a daemon API value.
 type Panel struct {
-	ProtocolVersion int          `json:"protocol_version,omitzero"`
-	Requires        []string     `json:"requires,omitempty"`
-	Header          *PanelBlock  `json:"header,omitempty"`
-	Tabs            []PanelTab   `json:"tabs,omitempty"`
-	Blocks          []PanelBlock `json:"blocks,omitempty"`
-	Focus           *PanelFocus  `json:"focus,omitempty"`
+	ProtocolVersion int               `json:"protocol_version,omitzero"`
+	Requires        []string          `json:"requires,omitempty"`
+	Header          *PanelBlock       `json:"header,omitempty"`
+	Tabs            []PanelTab        `json:"tabs,omitempty"`
+	Blocks          []PanelBlock      `json:"blocks,omitempty"`
+	Focus           *PanelFocus       `json:"focus,omitempty"`
+	Presentation    PanelPresentation `json:"presentation,omitempty"`
+	Warnings        []string          `json:"warnings,omitempty"`
+	Detail          *PanelPart        `json:"detail,omitempty"`
+	Part            *PanelPart        `json:"part,omitempty"`
 }
 
 // PanelAction is a daemon API value.
@@ -298,6 +302,22 @@ type PanelBlock struct {
 	Badge           string                     `json:"badge,omitempty"`
 	Meta            string                     `json:"meta,omitempty"`
 	Link            *PanelLink                 `json:"link,omitempty"`
+	Role            string                     `json:"role,omitempty"`
+	Outcome         string                     `json:"outcome,omitempty"`
+	Proof           string                     `json:"proof,omitempty"`
+	Links           []PanelLink                `json:"links,omitempty"`
+	StartedAt       string                     `json:"started_at,omitempty"`
+	EndedAt         string                     `json:"ended_at,omitempty"`
+	Truncated       bool                       `json:"truncated,omitzero"`
+	Part            string                     `json:"part,omitempty"`
+	Next            string                     `json:"next,omitempty"`
+}
+
+// PanelCause is a daemon API value.
+type PanelCause struct {
+	Code   string `json:"code"`
+	Until  string `json:"until,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // PanelCommit is a daemon API value.
@@ -347,6 +367,9 @@ type PanelEdge struct {
 	To       string  `json:"to"`
 	Weight   float64 `json:"weight"`
 	Critical bool    `json:"critical,omitzero"`
+	Since    string  `json:"since,omitempty"`
+	Ref      string  `json:"ref,omitempty"`
+	Part     string  `json:"part,omitempty"`
 }
 
 // PanelField is a daemon API value.
@@ -407,44 +430,4 @@ type PanelHostCapabilities struct {
 	ProtocolVersion int      `json:"protocol_version"`
 	Blocks          []string `json:"blocks"`
 	Capabilities    []string `json:"capabilities"`
-}
-
-// PanelItem is a daemon API value.
-type PanelItem struct {
-	Key        string        `json:"key,omitempty"`
-	Number     *int64        `json:"number,omitempty"`
-	Author     string        `json:"author,omitempty"`
-	Kind       string        `json:"kind,omitempty"`
-	Time       string        `json:"time,omitempty"`
-	Spans      []PanelSpan   `json:"spans,omitempty"`
-	Media      []PanelMedia  `json:"media,omitempty"`
-	ID         string        `json:"id,omitempty"`
-	Text       string        `json:"text,omitempty"`
-	Since      string        `json:"since,omitempty"`
-	Actions    []PanelAction `json:"actions,omitempty"`
-	Label      string        `json:"label,omitempty"`
-	Status     string        `json:"status,omitempty"`
-	StartMS    *int64        `json:"start_ms,omitempty"`
-	DurationMS *int64        `json:"duration_ms,omitempty"`
-	Duration   string        `json:"duration,omitempty"`
-	Detail     string        `json:"detail,omitempty"`
-	RepairNote string        `json:"repair_note,omitempty"`
-	Excerpt    string        `json:"excerpt,omitempty"`
-}
-
-// PanelLaneArc is a daemon API value.
-type PanelLaneArc struct {
-	ID       string `json:"id"`
-	FromLane string `json:"from_lane"`
-	ToLane   string `json:"to_lane"`
-	At       int64  `json:"at"`
-	Kind     string `json:"kind"`
-	Label    string `json:"label,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-}
-
-// PanelLink is a daemon API value.
-type PanelLink struct {
-	Label string `json:"label"`
-	URL   string `json:"url"`
 }

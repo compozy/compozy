@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -42,7 +44,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 16
+const testSessionMigrationHead = 18
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -1313,6 +1315,861 @@ func TestSessionDBAppendEventIfAbsent(t *testing.T) {
 	})
 }
 
+// Invariant: a session database stores each long tool literal once, and every reader
+// returns the bytes that the writer accepted. Owner: session event persistence.
+func TestSessionDBContentBlobs(t *testing.T) {
+	t.Parallel()
+
+	const output = "a line of tool output\n"
+	long := strings.TrimSpace(strings.Repeat(output, 200))
+	result := func(callID, content string) SessionEvent {
+		return SessionEvent{
+			TurnID: "turn-tools", Type: acp.EventTypeToolResult, AgentName: "coder",
+			Content: fmt.Sprintf(`{"tool_call_id":%q,"tool_result":{"content":%q}}`, callID, content),
+		}
+	}
+	record := func(t *testing.T, db *SessionDB, events ...SessionEvent) []SessionEvent {
+		t.Helper()
+		stored, err := db.RecordPersistedBatch(t.Context(), events)
+		if err != nil {
+			t.Fatalf("RecordPersistedBatch() error = %v", err)
+		}
+		return stored
+	}
+	count := func(t *testing.T, db *SessionDB, query string, args ...any) int {
+		t.Helper()
+		var rows int
+		if err := db.db.QueryRowContext(t.Context(), query, args...).Scan(&rows); err != nil {
+			t.Fatalf("count %q error = %v", query, err)
+		}
+		return rows
+	}
+	assertEvents := func(t *testing.T, reader interface {
+		Query(context.Context, EventQuery) ([]SessionEvent, error)
+	}, want []SessionEvent) {
+		t.Helper()
+		got, err := reader.Query(t.Context(), EventQuery{})
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("len(events) = %d, want %d", len(got), len(want))
+		}
+		for i := range want {
+			if got[i].Content != want[i].Content {
+				t.Errorf("event %d content = %q, want %q", i, got[i].Content, want[i].Content)
+			}
+		}
+	}
+	assertReplay := func(t *testing.T, db *SessionDB, events []SessionEvent) {
+		t.Helper()
+		page, err := db.TranscriptPage(t.Context(), transcript.PageQuery{Limit: 50})
+		if err != nil {
+			t.Fatalf("TranscriptPage() error = %v", err)
+		}
+		replay, err := transcript.BuildProjection(events, page.Generation)
+		if err != nil {
+			t.Fatalf("BuildProjection() error = %v", err)
+		}
+		var want []transcript.Entry
+		for _, segment := range replay.Segments {
+			if segment.Entry != nil {
+				want = append(want, *segment.Entry)
+			}
+		}
+		assertTranscriptEntriesEqual(t, page.Entries, want)
+	}
+
+	// Bytes that do not repeat make the base64 text smaller only when it is decoded.
+	var binaryOutput []byte
+	for i := range 48 {
+		digest := sha256.Sum256([]byte{byte(i)})
+		binaryOutput = append(binaryOutput, digest[:]...)
+	}
+	encoded := base64.StdEncoding.EncodeToString(binaryOutput)
+	for _, tc := range []struct {
+		name    string
+		content string
+		inline  bool
+	}{
+		{
+			name: "Should restore escapes that a JSON encoder writes in another form",
+			content: `{"tool_call_id":"call","tool_result":{"content":"` +
+				strings.Repeat(`\u00e9 \/ \ud83d\ude00 \u003cb\u003e é \t`, 60) + `"}}`,
+		},
+		{
+			name: "Should restore key order and spaces",
+			content: `{ "tool_result" : { "stderr":"warning", "content" : "` + strings.Repeat("ordered ", 200) +
+				`" } ,` + "\n" + ` "tool_call_id":"call" }`,
+		},
+		{name: "Should restore canonical base64", content: result("call", encoded).Content},
+		{name: "Should restore base64 that is not valid", content: result("call", encoded[:len(encoded)-3]+"=A=").Content},
+		{name: "Should restore base64 with line breaks", content: result("call", encoded[:1000]+"\n"+encoded[1000:]).Content},
+		{
+			name:    "Should keep text that looks like a reference",
+			content: result("call", `"`+contentMarkerV1+strings.Repeat("0", 64)+`" `+long).Content,
+			inline:  true,
+		},
+		{name: "Should keep short output inline", content: result("call", output).Content, inline: true},
+		{
+			name: "Should keep the text, title and error of an event inline",
+			content: fmt.Sprintf(`{"tool_call_id":"call","text":%q,"title":%q,"error":%q,"tool_result":{"content":"done"}}`,
+				long, long, long),
+			inline: true,
+		},
+		{
+			name: "Should keep blank values inline",
+			content: fmt.Sprintf(`{"tool_call_id":"call","Parent_Tool_Call_Id":%q,"tool_input":%q,"tool_result":{"content":%q}}`,
+				strings.Repeat(" ", 2048), strings.Repeat("\n", 2048), strings.Repeat("\u00a0", 2048)),
+			inline: true,
+		},
+		{
+			name:    "Should keep content that is not JSON",
+			content: `{"tool_call_id":"call","tool_result":{"content":"` + strings.Repeat("cut ", 400),
+			inline:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-blob-bytes")
+			events := record(t, db, SessionEvent{
+				TurnID: "turn-tools", Type: acp.EventTypeToolResult, AgentName: "coder", Content: tc.content,
+			})
+			if events[0].Content != tc.content {
+				t.Fatalf("recorded content = %q, want the original bytes %q", events[0].Content, tc.content)
+			}
+			if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); (blobs == 0) != tc.inline {
+				t.Fatalf("content blobs = %d, inline = %t", blobs, tc.inline)
+			}
+			assertEvents(t, db, events)
+			assertReplay(t, db, events)
+			if err := db.Close(ctx); err != nil {
+				t.Fatalf("Close() error = %v", err)
+			}
+			reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+			if err != nil {
+				t.Fatalf("OpenSessionDBReadOnly() error = %v", err)
+			}
+			t.Cleanup(func() {
+				if err := reader.Close(testutil.Context(t)); err != nil {
+					t.Errorf("Close(reader) error = %v", err)
+				}
+			})
+			assertEvents(t, reader, events)
+		})
+	}
+
+	t.Run("Should store the output of several events once and keep no inline copy", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-shared")
+		events := record(t, db, result("first", long), result("second", long))
+		events = append(events, record(t, db, result("third", long))...)
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != 1 {
+			t.Fatalf("content blobs = %d, want one shared blob", blobs)
+		}
+		if size := count(t, db, `SELECT length(data) FROM content_blobs`); size >= len(long)/2 {
+			t.Fatalf("stored blob = %d bytes for %d repeated bytes, want compression", size, len(long))
+		}
+		if inline := count(t, db, `SELECT
+			(SELECT count(*) FROM events WHERE instr(content, ?1)) +
+			(SELECT count(*) FROM transcript_entries WHERE instr(message_json, ?1)) +
+			(SELECT count(*) FROM transcript_entry_parts WHERE instr(content, ?1))`,
+			strings.TrimSpace(output)); inline != 0 {
+			t.Fatalf("rows with an inline copy = %d, want 0", inline)
+		}
+		assertEvents(t, db, events)
+		assertReplay(t, db, events)
+	})
+
+	t.Run("Should label a traced call with the text of a referenced command and error", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-trace")
+		call, failed := result("call", ""), result("call", "")
+		call.Type = acp.EventTypeToolCall
+		call.Content = fmt.Sprintf(`{"schema":%q,"type":"tool_call","turn_id":"turn-tools","tool_call_id":"call",`+
+			`"tool_name":"Bash","tool_category":"execute","tool_input":{"command":%q}}`,
+			transcript.CanonicalSchema, `echo "café" `+long)
+		failed.Content = fmt.Sprintf(`{"schema":%q,"type":"tool_result","turn_id":"turn-tools","tool_call_id":"call",`+
+			`"tool_result":{"error":%q}}`, transcript.CanonicalSchema, "exit 1: "+long)
+		record(t, db, call, failed)
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != 2 {
+			t.Fatalf("content blobs = %d, want the command and the error", blobs)
+		}
+		page, err := db.SessionTrace(t.Context(), transcript.TraceRequest{
+			Query: transcript.TraceQuery{SessionID: "sess-blob-trace", Limit: 10},
+		})
+		if err != nil {
+			t.Fatalf("SessionTrace() error = %v", err)
+		}
+		if len(page.Turns) != 1 || len(page.Turns[0].Calls) != 1 {
+			t.Fatalf("trace = %+v, want one turn with one call", page.Turns)
+		}
+		got := page.Turns[0].Calls[0]
+		if got.Status != transcript.TraceStatusFailed ||
+			!strings.HasPrefix(got.Target, `echo "café" a line of tool output a line`) ||
+			!strings.HasPrefix(got.Error, "exit 1: a line of tool output a line") {
+			t.Fatalf("traced call = %+v, want the original command and error text", got)
+		}
+	})
+
+	t.Run("Should read a row with more references than one blob query", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-many")
+		outputs := make([]string, 2*contentBlobQuerySize+1)
+		for i := range outputs {
+			outputs[i] = fmt.Sprintf("%d %s", i, long[:contentBlobMinBytes])
+		}
+		content, err := json.Marshal(map[string]any{
+			"tool_call_id": "call", "tool_result": map[string]any{"raw_output": outputs},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := result("call", "")
+		event.Content = string(content)
+		events := record(t, db, event)
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != len(outputs) {
+			t.Fatalf("content blobs = %d, want %d", blobs, len(outputs))
+		}
+		assertEvents(t, db, events)
+		assertReplay(t, db, events)
+	})
+
+	t.Run("Should recognize an identical retry of a referenced event", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-blob-retry")
+		event := result("call", long)
+		event.ID, event.Timestamp = "retry", time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for attempt := range 2 {
+			stored, inserted, err := db.AppendEventIfAbsent(ctx, event)
+			if err != nil || inserted != (attempt == 0) || stored.Content != event.Content {
+				t.Fatalf("attempt %d = inserted %t, %v", attempt, inserted, err)
+			}
+		}
+		event.Content = result("call", long+"changed").Content
+		if _, _, err := db.AppendEventIfAbsent(ctx, event); !errors.Is(err, ErrEventIdentityCollision) {
+			t.Fatalf("AppendEventIfAbsent(changed) error = %v, want %v", err, ErrEventIdentityCollision)
+		}
+	})
+
+	for _, tc := range []struct{ name, damage string }{
+		{"Should report a missing blob in its own row", `DELETE FROM content_blobs WHERE size = ?`},
+		{"Should report a damaged blob in its own row", `UPDATE content_blobs SET data = x'00' WHERE size = ?`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-blob-damage")
+			mixed := result("mixed", "")
+			mixed.Content = fmt.Sprintf(`{"tool_call_id":"mixed","tool_result":{"content":%q,"raw_output":%q}}`,
+				strings.Repeat("lost ", 300), long)
+			events := record(t, db, result("lost", strings.Repeat("lost ", 300)), result("kept", long), mixed)
+			if _, err := db.db.ExecContext(ctx, tc.damage, len("lost ")*300); err != nil {
+				t.Fatalf("damage blob error = %v", err)
+			}
+			got, err := db.Query(ctx, EventQuery{})
+			if err != nil || len(got) != 3 {
+				t.Fatalf("Query() = %d events, %v; want all three", len(got), err)
+			}
+			if got[1].Content != events[1].Content {
+				t.Fatalf("intact content = %q, want %q", got[1].Content, events[1].Content)
+			}
+			if !strings.Contains(got[2].Content, "cannot read this tool content") ||
+				!strings.Contains(got[2].Content, fmt.Sprintf(`"raw_output":%q`, long)) {
+				t.Fatalf("mixed content = %q, want a notice and the intact raw output", got[2].Content)
+			}
+			stored, inserted, err := db.AppendEventIfAbsent(ctx, events[0])
+			if err != nil || inserted || stored.Content != events[0].Content {
+				t.Fatalf("AppendEventIfAbsent(identical) = %t, %v; want the original event", inserted, err)
+			}
+			changed := got[0]
+			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
+				t.Fatalf("AppendEventIfAbsent(notice) error = %v, want %v", err, ErrEventIdentityCollision)
+			}
+			changed.Content = result("lost", strings.Repeat("gone ", 300)).Content
+			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
+				t.Fatalf("AppendEventIfAbsent(changed) error = %v, want %v", err, ErrEventIdentityCollision)
+			}
+			marker := db.db.QueryRowContext(ctx, `SELECT content FROM events WHERE id = ?`, events[0].ID)
+			if err := marker.Scan(&changed.Content); err != nil {
+				t.Fatalf("read stored content error = %v", err)
+			}
+			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
+				t.Fatalf("AppendEventIfAbsent(stored form) error = %v, want %v", err, ErrEventIdentityCollision)
+			}
+			page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+			if err != nil {
+				t.Fatalf("TranscriptPage() error = %v", err)
+			}
+			message, err := json.Marshal(page.Entries)
+			if err != nil {
+				t.Fatalf("json.Marshal() error = %v", err)
+			}
+			for surface, content := range map[string]string{"event": got[0].Content, "transcript": string(message)} {
+				if !json.Valid([]byte(content)) || !strings.Contains(content, "cannot read this tool content") ||
+					strings.Contains(content, contentMarkerPrefix) {
+					t.Errorf("%s with a lost blob = %q, want a readable notice", surface, content)
+				}
+			}
+			if !strings.Contains(string(message), strings.TrimSpace(output)) {
+				t.Errorf("transcript lost the intact output: %q", message)
+			}
+			// A new event with the lost output brings its complete text, so no event stays unreadable.
+			events = append(events, record(t, db, result("again", strings.Repeat("lost ", 300)))...)
+			assertEvents(t, db, events)
+		})
+	}
+
+	t.Run("Should remove blobs on clear and store the same output again", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-clear")
+		record(t, db, result("before", long))
+		if err := db.Clear(testutil.Context(t)); err != nil {
+			t.Fatalf("Clear() error = %v", err)
+		}
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != 0 {
+			t.Fatalf("content blobs after clear = %d, want 0", blobs)
+		}
+		events := record(t, db, result("after", long))
+		assertEvents(t, db, events)
+		assertReplay(t, db, events)
+	})
+
+	convert := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		for done := false; !done; {
+			if done, err = conversion.Step(testutil.Context(t)); err != nil {
+				t.Fatalf("Step() error = %v", err)
+			}
+		}
+	}
+	reopen := func(t *testing.T, db *SessionDB) *SessionDB {
+		t.Helper()
+		reopened, err := OpenSessionDB(testutil.Context(t), db.owner, db.path)
+		if err != nil {
+			t.Fatalf("OpenSessionDB() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(testutil.Context(t)); err != nil {
+				t.Errorf("Close(reopened) error = %v", err)
+			}
+		})
+		return reopened
+	}
+	// oldEvents records several large outputs and gives them the format from before content blobs.
+	oldEvents := func(t *testing.T, db *SessionDB) []SessionEvent {
+		t.Helper()
+		var events []SessionEvent
+		for i := range 8 {
+			content := strings.Repeat(fmt.Sprintf("line %d of \"tool\" output é\n", i), 8000)
+			events = append(events, record(t, db, result(fmt.Sprintf("old-%d", i), content))...)
+		}
+		events = append(events, record(t, db, result("old-binary", encoded))...)
+		storeContentInline(t, db)
+		return events
+	}
+	closeDB := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		if err := db.Close(testutil.Context(t)); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+	}
+	reclaimable := func(t *testing.T, db *SessionDB) bool {
+		t.Helper()
+		stats, err := loadSQLitePageStats(testutil.Context(t), db.db)
+		if err != nil {
+			t.Fatalf("loadSQLitePageStats() error = %v", err)
+		}
+		return shouldVacuumSessionSQLite(stats)
+	}
+	// freePages leaves enough free pages for the VACUUM of the next open.
+	freePages := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		if _, err := db.db.ExecContext(testutil.Context(t), `INSERT INTO content_blobs (hash, encoding, size, data)
+			VALUES (x'00', 0, 16777216, zeroblob(16777216)); DELETE FROM content_blobs WHERE hash = x'00'`); err != nil {
+			t.Fatalf("make free pages error = %v", err)
+		}
+		if !reclaimable(t, db) {
+			t.Fatal("fixture has too few free pages")
+		}
+	}
+	const longInline = `SELECT
+		(SELECT count(*) FROM events WHERE content_encoding = 0 AND length(content) > 1100) +
+		(SELECT count(*) FROM transcript_entries WHERE content_encoding = 0 AND length(message_json) > 1100) +
+		(SELECT count(*) FROM transcript_entry_parts WHERE content_encoding = 0 AND length(content) > 1100)`
+
+	t.Run("Should convert inline rows and return their space to the disk", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-convert")
+		events := oldEvents(t, db)
+		if count(t, db, longInline) == 0 {
+			t.Fatal("fixture has no inline output")
+		}
+		events = append(events, record(t, db, result("new", long))...)
+		if _, err := db.db.ExecContext(testutil.Context(t), `INSERT INTO hook_runs
+			(id,hook_name,event,source,mode,duration_ns,outcome,dispatch_depth,recorded_at) VALUES
+			('d','removed','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z'),
+			('c','first','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z'),
+			('b','removed','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z'),
+			('a','second','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z');
+			DELETE FROM hook_runs WHERE hook_name = 'removed'`); err != nil {
+			t.Fatalf("insert hook runs error = %v", err)
+		}
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		if _, err := conversion.Step(testutil.Context(t)); !errors.Is(err, ErrSessionDBInUse) {
+			t.Fatalf("Step(open database) error = %v, want %v", err, ErrSessionDBInUse)
+		}
+		closeDB(t, db)
+		before, err := os.Stat(db.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		convert(t, db)
+		after, err := os.Stat(db.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Size() > before.Size()/2 {
+			t.Fatalf("database = %d bytes after %d; want less than half", after.Size(), before.Size())
+		}
+		converted := reopen(t, db)
+		if inline := count(t, converted, longInline); inline != 0 {
+			t.Fatalf("rows with inline output = %d, want 0", inline)
+		}
+		// Hook runs of one instant keep their order, which depends on the implicit rowid.
+		if ordered := count(t, converted, `SELECT
+			(SELECT rowid FROM hook_runs WHERE id = 'c') < (SELECT rowid FROM hook_runs WHERE id = 'a')`); ordered != 1 {
+			t.Fatal("compaction changed the order of hook runs")
+		}
+		events = append(events, record(t, converted, result("later", long))...)
+		assertEvents(t, converted, events)
+		assertReplay(t, converted, events)
+	})
+
+	// assertIdle checks what an interrupted or finished conversion leaves for the next user.
+	assertIdle := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		names, err := filepath.Glob(filepath.Join(filepath.Dir(db.path), ".*"))
+		if err != nil || len(names) != 0 {
+			t.Fatalf("files left by the conversion = %v, %v", names, err)
+		}
+		contents, err := os.ReadFile(db.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Byte 18 of an SQLite file is its write version: 2 is WAL and 1 is a rollback journal.
+		if contents[18] != 2 {
+			t.Fatalf("write version = %d, want WAL", contents[18])
+		}
+	}
+	atTable := func(table int) func(*ContentConversion, func()) {
+		return func(conversion *ContentConversion, use func()) {
+			conversion.Began = func() {
+				if conversion.table == table {
+					use()
+				}
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		at   func(conversion *ContentConversion, use func())
+	}{
+		{"Should give way to a reader before it converts rows", atTable(0)},
+		{"Should give way to a reader before it copies the file", atTable(len(contentTables))},
+		{
+			"Should give way to a reader before it replaces the file",
+			func(conversion *ContentConversion, use func()) { conversion.copied = use },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-convert-preempt")
+			events := oldEvents(t, db)
+			closeDB(t, db)
+			key, err := normalizeSessionDBFamilyLeasePath(db.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conversion, err := NewContentConversion(db.owner, db.path)
+			if err != nil {
+				t.Fatalf("NewContentConversion() error = %v", err)
+			}
+			type opened struct {
+				reader *ReadOnlySessionDB
+				err    error
+			}
+			var pending chan opened
+			tc.at(conversion, func() {
+				pending = make(chan opened, 1)
+				go func() {
+					reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+					pending <- opened{reader, err}
+				}()
+				for {
+					sessionDBFamilyLeaseRegistry.Lock()
+					entry := sessionDBFamilyLeaseRegistry.entries[key]
+					wanted := entry.handles > 0 || entry.refs > 1
+					sessionDBFamilyLeaseRegistry.Unlock()
+					if wanted || ctx.Err() != nil {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			})
+			for err = nil; err == nil; {
+				var done bool
+				if done, err = conversion.Step(ctx); done {
+					t.Fatal("conversion finished without giving way")
+				}
+			}
+			if !errors.Is(err, ErrSessionDBInUse) || pending == nil {
+				t.Fatalf("Step() error = %v, want %v", err, ErrSessionDBInUse)
+			}
+			use := <-pending
+			if use.err != nil {
+				t.Fatalf("OpenSessionDBReadOnly() error = %v", use.err)
+			}
+			assertEvents(t, use.reader, events)
+			if err := use.reader.Close(ctx); err != nil {
+				t.Fatalf("Close(reader) error = %v", err)
+			}
+			assertIdle(t, db)
+			convert(t, db)
+			assertIdle(t, db)
+			converted := reopen(t, db)
+			if inline := count(t, converted, longInline); inline != 0 {
+				t.Fatalf("rows with inline output = %d, want 0", inline)
+			}
+			assertEvents(t, converted, events)
+			assertReplay(t, converted, events)
+		})
+	}
+
+	t.Run("Should stop with its context before it replaces the file", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		defer cancel()
+		db := openTestSessionDB(t, "sess-convert-stop")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		conversion.copied = cancel
+		for err = nil; err == nil; {
+			var done bool
+			if done, err = conversion.Step(ctx); done {
+				t.Fatal("conversion finished after its context ended")
+			}
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Step() error = %v, want %v", err, context.Canceled)
+		}
+		assertIdle(t, db)
+		convert(t, db)
+		assertEvents(t, reopen(t, db), events)
+	})
+
+	t.Run("Should remove an abandoned copy before it checks the free space", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-convert-abandoned")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		if err := os.WriteFile(compactCopyPath(db.path), []byte("unfinished copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		free, err := store.FreeDiskBytes(filepath.Dir(db.path))
+		if err != nil {
+			t.Fatalf("FreeDiskBytes() error = %v", err)
+		}
+		// The file grows without data blocks, so the disk cannot hold a second copy of its size.
+		size, _, _ := conversion.Sizes()
+		if err := os.Truncate(db.path, size+int64(free)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conversion.Step(testutil.Context(t)); !errors.Is(err, ErrConversionSpace) {
+			t.Fatalf("Step() error = %v, want %v", err, ErrConversionSpace)
+		}
+		if _, err := os.Stat(compactCopyPath(db.path)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(abandoned copy) error = %v, want %v", err, os.ErrNotExist)
+		}
+		if err := os.Truncate(db.path, size); err != nil {
+			t.Fatal(err)
+		}
+		convert(t, db)
+		assertEvents(t, reopen(t, db), events)
+	})
+
+	t.Run("Should not finish on another database that takes the path", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-convert-replaced")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		// A clear moves the database away and publishes an empty one. A failed clear restores the first.
+		if err := os.Rename(db.path, db.path+".clear-backup"); err != nil {
+			t.Fatal(err)
+		}
+		closeDB(t, reopen(t, db))
+		if done, err := conversion.Step(ctx); done || !errors.Is(err, ErrSessionDBInUse) {
+			t.Fatalf("Step() = %t, %v; want %v", done, err, ErrSessionDBInUse)
+		}
+		if err := removeCompactCopy(db.path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(db.path+".clear-backup", db.path); err != nil {
+			t.Fatal(err)
+		}
+		convert(t, db)
+		converted := reopen(t, db)
+		if inline := count(t, converted, longInline); inline != 0 {
+			t.Fatalf("rows with inline output = %d, want 0", inline)
+		}
+		assertEvents(t, converted, events)
+	})
+
+	// Invariant: between the conversion of rows and the compaction, an open for write leaves the free
+	// pages to the compaction. After the conversion, an open reclaims pages again.
+	for _, tc := range []struct {
+		name  string
+		pause func(t *testing.T, conversion *ContentConversion)
+	}{
+		{
+			"Should not compact on an open before the compaction",
+			func(t *testing.T, conversion *ContentConversion) {
+				for conversion.table < len(contentTables) {
+					if done, err := conversion.Step(testutil.Context(t)); done || err != nil {
+						t.Fatalf("Step() = %t, %v; want a compaction as the last step", done, err)
+					}
+				}
+			},
+		},
+		{
+			"Should not compact on an open that follows a canceled compaction",
+			func(t *testing.T, conversion *ContentConversion) {
+				ctx, cancel := context.WithCancel(testutil.Context(t))
+				defer cancel()
+				conversion.copied = cancel
+				var err error
+				for err == nil {
+					var done bool
+					if done, err = conversion.Step(ctx); done {
+						t.Fatal("conversion finished after its context ended")
+					}
+				}
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("Step() error = %v, want %v", err, context.Canceled)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openTestSessionDB(t, "sess-convert-open")
+			var events []SessionEvent
+			for i := range 24 {
+				content := strings.Repeat(fmt.Sprintf("line %d of \"tool\" output é\n", i), 8000)
+				events = append(events, record(t, db, result(fmt.Sprintf("old-%d", i), content))...)
+			}
+			storeContentInline(t, db)
+			closeDB(t, db)
+			conversion, err := NewContentConversion(db.owner, db.path)
+			if err != nil {
+				t.Fatalf("NewContentConversion() error = %v", err)
+			}
+			tc.pause(t, conversion)
+			for i := range 2 {
+				resumed := reopen(t, db)
+				if !reclaimable(t, resumed) {
+					t.Fatalf("open %d compacted the database", i)
+				}
+				events = append(events, record(t, resumed, result(fmt.Sprintf("resumed-%d", i), long))...)
+				closeDB(t, resumed)
+			}
+			convert(t, db)
+			converted := reopen(t, db)
+			if reclaimable(t, converted) {
+				t.Fatal("the conversion left its free pages")
+			}
+			assertEvents(t, converted, events)
+			freePages(t, converted)
+			closeDB(t, converted)
+			reclaimed := reopen(t, db)
+			if reclaimable(t, reclaimed) {
+				t.Fatal("an open after the conversion did not reclaim the free pages")
+			}
+			assertEvents(t, reclaimed, events)
+		})
+	}
+
+	// Invariant: a Step that another program disturbs fails, keeps the row of that program, and never
+	// reports its files through Ended.
+	for _, tc := range []struct {
+		name string
+		at   func(conversion *ContentConversion, write func())
+	}{
+		{
+			"Should keep a row that another process writes between two batches",
+			func(conversion *ContentConversion, write func()) { conversion.batched = write },
+		},
+		{
+			"Should keep a row that another process writes after the copy",
+			func(conversion *ContentConversion, write func()) { conversion.copied = write },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-convert-foreign-write")
+			events := oldEvents(t, db)
+			closeDB(t, db)
+			conversion, err := NewContentConversion(db.owner, db.path)
+			if err != nil {
+				t.Fatalf("NewContentConversion() error = %v", err)
+			}
+			var writes, steps, ended int
+			conversion.Ended = func() { ended++ }
+			tc.at(conversion, func() {
+				if writes++; writes > 1 {
+					return
+				}
+				// This connection is outside the family registry. When it is the last one, its close
+				// removes the WAL.
+				other, err := sql.Open("sqlite", db.path)
+				if err != nil {
+					t.Errorf("sql.Open() error = %v", err)
+					return
+				}
+				other.SetMaxOpenConns(1)
+				_, err = other.ExecContext(ctx, `PRAGMA journal_mode = WAL;
+					UPDATE events SET agent_name = 'other-process' WHERE sequence = 1`)
+				if err := errors.Join(err, other.Close()); err != nil {
+					t.Errorf("write from another process error = %v", err)
+				}
+			})
+			for {
+				var done bool
+				if done, err = conversion.Step(ctx); err != nil {
+					break
+				}
+				if steps++; done {
+					t.Fatal("conversion finished after another process changed the database")
+				}
+			}
+			if !errors.Is(err, ErrSessionDBInUse) || writes == 0 {
+				t.Fatalf("Step() error = %v after %d writes, want %v", err, writes, ErrSessionDBInUse)
+			}
+			if ended != steps {
+				t.Fatalf("Ended ran %d times for %d complete steps", ended, steps)
+			}
+			convert(t, db)
+			converted := reopen(t, db)
+			if kept := count(
+				t,
+				converted,
+				`SELECT count(*) FROM events WHERE agent_name = 'other-process'`,
+			); kept != 1 {
+				t.Fatalf("rows from the other process = %d, want 1", kept)
+			}
+			assertEvents(t, converted, events)
+		})
+	}
+
+	t.Run("Should keep the original rows when a converted row does not match", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-convert-mismatch")
+		events := oldEvents(t, db)
+		// An earlier batch left free pages for a compaction that does not come.
+		freePages(t, db)
+		if err := setCompactionPending(ctx, db.db, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `CREATE TRIGGER damage_blob AFTER INSERT ON content_blobs
+			BEGIN UPDATE content_blobs SET data = x'00' WHERE hash = new.hash; END`); err != nil {
+			t.Fatalf("create trigger error = %v", err)
+		}
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		if _, err := conversion.Step(ctx); !errors.Is(err, ErrContentConversionMismatch) {
+			t.Fatalf("Step() error = %v, want %v", err, ErrContentConversionMismatch)
+		}
+		original := reopen(t, db)
+		if reclaimable(t, original) {
+			t.Fatal("the open after a failed conversion did not reclaim the free pages")
+		}
+		if blobs := count(t, original, `SELECT count(*) FROM content_blobs`); blobs != 0 {
+			t.Fatalf("content blobs after rollback = %d, want 0", blobs)
+		}
+		assertEvents(t, original, events)
+		assertReplay(t, original, events)
+	})
+}
+
+// storeContentInline gives every row the format of a database from before content blobs.
+func storeContentInline(tb testing.TB, db *SessionDB) {
+	tb.Helper()
+	ctx := tb.Context()
+	for _, column := range []struct{ table, name string }{
+		{"events", "content"}, {"transcript_entries", "message_json"}, {"transcript_entry_parts", "content"},
+	} {
+		rows, err := db.db.QueryContext(ctx, fmt.Sprintf(
+			`SELECT DISTINCT %s FROM %s WHERE content_encoding = 1`, column.name, column.table))
+		if err != nil {
+			tb.Fatalf("read referenced %s error = %v", column.table, err)
+		}
+		var stored []string
+		for rows.Next() {
+			var content string
+			if err := rows.Scan(&content); err != nil {
+				tb.Fatalf("scan referenced %s error = %v", column.table, err)
+			}
+			stored = append(stored, content)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			tb.Fatalf("read referenced %s error = %v", column.table, err)
+		}
+		for _, content := range stored {
+			inline := content
+			hydrator := contentHydrator{queries: sqlcgen.New(db.db)}
+			if err := errors.Join(hydrator.add(ctx, &inline), hydrator.flush(ctx)); err != nil {
+				tb.Fatalf("restore %s error = %v", column.table, err)
+			}
+			if _, err := db.db.ExecContext(ctx, fmt.Sprintf(
+				`UPDATE %s SET %s = ?, content_encoding = 0 WHERE content_encoding = 1 AND %s = ?`,
+				column.table, column.name, column.name), inline, content); err != nil {
+				tb.Fatalf("write inline %s error = %v", column.table, err)
+			}
+		}
+	}
+	if _, err := db.db.ExecContext(ctx, `DELETE FROM content_blobs`); err != nil {
+		tb.Fatalf("delete content blobs error = %v", err)
+	}
+}
+
 func TestSessionDBArchivesEventRangesWithoutDeletingHistory(t *testing.T) {
 	t.Parallel()
 
@@ -2530,17 +3387,11 @@ func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionE
 				affected[completed] = struct{}{}
 			}
 		}
-		if err := sqlcgen.New(db.db).InsertEvent(ctx, sqlcgen.InsertEventParams{
-			ID:                 event.ID,
-			Sequence:           event.Sequence,
-			TurnID:             event.TurnID,
-			Type:               event.Type,
-			AgentName:          event.AgentName,
-			Content:            event.Content,
-			Archived:           boolToSQLite(event.Archived),
-			Timestamp:          store.FormatTimestamp(event.Timestamp),
-			TranscriptEntryKey: key,
-		}); err != nil {
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO events
+			(id,sequence,turn_id,type,agent_name,content,archived,timestamp,transcript_entry_key)
+			VALUES (?,?,?,?,?,?,?,?,?)`,
+			event.ID, event.Sequence, event.TurnID, event.Type, event.AgentName, event.Content,
+			boolToSQLite(event.Archived), store.FormatTimestamp(event.Timestamp), key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2549,10 +3400,7 @@ func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionE
 		if !found {
 			t.Fatalf("missing fixture identity %q", key)
 		}
-		assigned, err := loadAssignedEvents(ctx, db.db, db.owner.SessionID, key)
-		if err != nil {
-			t.Fatal(err)
-		}
+		assigned := readInlineAssignedEvents(t, db, key)
 		entry, err := transcript.ProjectAssignedEntry(assigned, identity)
 		if err != nil {
 			t.Fatal(err)
@@ -2591,6 +3439,37 @@ func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionE
 	}
 	if err := persistProjectionState(ctx, db.db, projector.State()); err != nil {
 		t.Fatal(err)
+	}
+	return events
+}
+
+func readInlineAssignedEvents(t *testing.T, db *SessionDB, key string) (events []SessionEvent) {
+	t.Helper()
+	rows, err := db.db.QueryContext(t.Context(), `SELECT id,sequence,turn_id,type,agent_name,content,archived,timestamp
+		FROM events WHERE transcript_entry_key = ? AND archived = 0 ORDER BY sequence`, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Error(err)
+		}
+	}()
+	for rows.Next() {
+		var id, turnID, eventType, agentName, content, timestamp string
+		var sequence, archived int64
+		if err := rows.Scan(
+			&id, &sequence, &turnID, &eventType, &agentName, &content, &archived, &timestamp,
+		); err != nil {
+			t.Fatal(err)
+		}
+		event, err := sessionEventFromSQLC(
+			id, sequence, turnID, eventType, agentName, content, archived, timestamp, db.owner.SessionID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, event)
 	}
 	return events
 }
@@ -2996,6 +3875,145 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			}
 		},
 	)
+	// Invariant: a reader that keeps a cursor gets each finished message one time, never a running one.
+	// Owner: transcript projection reads. Suite: TestSessionDBTranscriptProjection.
+	t.Run("Should find words in visible messages at the position of the finished message", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-word-search")
+		at := time.Date(2026, 9, 1, 13, 40, 2, 0, time.UTC)
+		var input []SessionEvent
+		for _, event := range []acp.AgentEvent{
+			{Type: acp.EventTypeUserMessage, Text: "is the Playwright suite flaky?"},
+			{Type: acp.EventTypeThought, Text: "flaky playwright reasoning"},
+			{Type: acp.EventTypeToolCall, Title: "flaky playwright", ToolCallID: "word-call",
+				Raw: json.RawMessage(`{"rawInput":{"path":"flaky-playwright"}}`)},
+			{Type: acp.EventTypeToolResult, ToolCallID: "word-call",
+				Raw: json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"flaky playwright"}}`)},
+			{Type: acp.EventTypeAgentMessage, Text: "yes, the flaky playwright suite needs a retry"},
+			{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn},
+		} {
+			event.SessionID, event.TurnID, event.Timestamp = "sess-word-search", "word-turn", at
+			input = append(input, canonicalStoreEvent(t, event, "coder"))
+		}
+		if _, err := db.RecordPersistedBatch(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+		finished, err := db.TranscriptFinished(ctx, transcript.FinishedQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []int64
+		for index := range finished.Entries {
+			if finished.Entries[index].Message != nil {
+				want = append(want, finished.Entries[index].StartSequence)
+			}
+		}
+		slices.Sort(want)
+		words, err := db.TranscriptSearch(ctx, transcript.SearchQuery{
+			Query: "flaky playwright", Match: transcript.SearchMatchWords,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]int64, len(words.Matches))
+		for index, match := range words.Matches {
+			got[index] = match.Sequence
+			var text strings.Builder
+			hits := 0
+			for _, segment := range match.Segments {
+				text.WriteString(segment.Text)
+				if segment.Hit {
+					hits++
+				}
+			}
+			if hits == 0 || text.String() != match.Snippet {
+				t.Fatalf("segments = %+v, want the parts of %q with hits", match.Segments, match.Snippet)
+			}
+		}
+		slices.Sort(got)
+		if len(want) != 2 || !slices.Equal(got, want) {
+			t.Fatalf("matches = %+v, want one for each visible message at %v", words.Matches, want)
+		}
+		literal, err := db.TranscriptSearch(ctx, transcript.SearchQuery{Query: "Playwright suite flaky"})
+		if err != nil || len(literal.Matches) != 1 {
+			t.Fatalf("literal search = %+v, %v, want one match", literal, err)
+		}
+		encoded, err := json.Marshal(literal.Matches[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if literal.Matches[0].Segments != nil || strings.Contains(string(encoded), "segments") {
+			t.Fatalf("literal match = %s, want its older shape", encoded)
+		}
+	})
+
+	t.Run("Should page finished messages after a cursor", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-finished")
+		at := time.Date(2026, 9, 1, 13, 40, 2, 0, time.UTC)
+		record := func(turn string, events ...acp.AgentEvent) {
+			t.Helper()
+			input := make([]SessionEvent, 0, len(events))
+			for _, event := range events {
+				event.SessionID, event.TurnID, event.Timestamp = "sess-finished", turn, at
+				input = append(input, canonicalStoreEvent(t, event, "coder"))
+			}
+			if _, err := db.RecordPersistedBatch(ctx, input); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func(cursor int64, limit int) (texts []string, next int64) {
+			t.Helper()
+			for {
+				page, err := db.TranscriptFinished(ctx, transcript.FinishedQuery{AfterUpdated: cursor, Limit: limit})
+				if err != nil {
+					t.Fatalf("TranscriptFinished() error = %v", err)
+				}
+				for index := range page.Entries {
+					entry := &page.Entries[index]
+					if entry.UpdatedSequence <= cursor || !entry.At.Equal(at) || entry.Message == nil {
+						t.Fatalf("entry after %d = %#v", cursor, entry)
+					}
+					texts = append(texts, transcript.UIMessageText(*entry.Message))
+				}
+				if !page.More {
+					return texts, page.Next
+				}
+				if page.Next <= cursor {
+					t.Fatalf("cursor stays at %d with more pages", cursor)
+				}
+				cursor = page.Next
+			}
+		}
+		done := acp.AgentEvent{Type: acp.EventTypeDone, StopReason: string(acp.PromptStopReasonEndTurn)}
+		for index := range 3 {
+			record(fmt.Sprintf("turn-%d", index),
+				acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: fmt.Sprintf("question %d", index)},
+				acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: fmt.Sprintf("answer %d", index)}, done)
+		}
+		want := []string{"question 0", "answer 0", "question 1", "answer 1", "question 2", "answer 2"}
+		texts, cursor := read(0, 1)
+		slices.Sort(texts)
+		slices.Sort(want)
+		if !slices.Equal(texts, want) {
+			t.Fatalf("finished messages = %q, want %q", texts, want)
+		}
+		record("turn-3", acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "answer 3"})
+		if texts, _ := read(cursor, 0); slices.Contains(texts, "answer 3") {
+			t.Fatalf("finished messages = %q, want no running answer", texts)
+		}
+		record("turn-3", done)
+		if texts, _ := read(cursor, 0); !slices.Contains(texts, "answer 3") || slices.Contains(texts, "answer 2") {
+			t.Fatalf("finished messages after the turn = %q, want only the new answer", texts)
+		}
+		for _, query := range []transcript.FinishedQuery{{AfterUpdated: -1}, {Limit: -1}, {Limit: 1001}} {
+			if _, err := db.TranscriptFinished(ctx, query); err == nil {
+				t.Fatalf("invalid query accepted: %#v", query)
+			}
+		}
+	})
 	t.Run("Should search and outline all retained projected messages with bounded matches", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -4825,6 +5843,105 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			}
 		}
 		assertTranscriptEntriesEqual(t, page.Entries, want)
+	})
+}
+
+// The test is serial because it compares the bytes that two reads allocate.
+func TestSessionDBTraceSkipsToolBodies(t *testing.T) {
+	const calls = 200
+	read := func(t *testing.T, bodyBytes int) (transcript.TracePage, uint64) {
+		t.Helper()
+		db := openTestSessionDB(t, fmt.Sprintf("sess-trace-%d", bodyBytes))
+		body := strings.Repeat("private ", bodyBytes/8)
+		at := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+		for start := 0; start < calls; start += 20 {
+			batch := make([]SessionEvent, 0, 40)
+			for index := start; index < start+20; index++ {
+				id := fmt.Sprintf("call-%03d", index)
+				batch = append(batch, SessionEvent{
+					TurnID: "turn", Type: acp.EventTypeToolCall, AgentName: "coder", Timestamp: at,
+					Content: fmt.Sprintf(`{"schema":%q,"type":"tool_call","turn_id":"turn","tool_call_id":%q,`+
+						`"tool_name":"Read","canonical_tool_id":"Read","tool_category":"read","tool_identity_strength":3,`+
+						`"tool_target":"docs/%s.md"}`, transcript.CanonicalSchema, id, id),
+				}, SessionEvent{
+					TurnID: "turn", Type: acp.EventTypeToolResult, AgentName: "coder", Timestamp: at.Add(time.Second),
+					Content: fmt.Sprintf(`{"schema":%q,"type":"tool_result","turn_id":"turn","tool_call_id":%q,`+
+						`"tool_result":{"content":%q}}`, transcript.CanonicalSchema, id, body),
+				})
+			}
+			if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		request := transcript.TraceRequest{Query: transcript.TraceQuery{SessionID: "sess-trace", Limit: calls}}
+		page, err := db.SessionTrace(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const reads = 5
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		for range reads {
+			if _, err := db.SessionTrace(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runtime.ReadMemStats(&after)
+		return page, (after.TotalAlloc - before.TotalAlloc) / reads
+	}
+
+	t.Run("Should read the labels of large results and allocate no body [IT-011]", func(t *testing.T) {
+		_, small := read(t, 1_000)
+		page, large := read(t, 100_000)
+		if len(page.Turns) != 1 || len(page.Turns[0].Calls) != calls {
+			t.Fatalf("trace = %d turns, want one turn with %d calls", len(page.Turns), calls)
+		}
+		for index, call := range page.Turns[0].Calls {
+			id := fmt.Sprintf("call-%03d", index)
+			if call.ID != id || call.Tool != "Read" || call.Kind != "read" || call.Target != "docs/"+id+".md" ||
+				call.Status != transcript.TraceStatusDone || call.Error != "" || call.EndedAt == nil ||
+				call.EndedAt.Sub(call.StartedAt) != time.Second {
+				t.Fatalf("call %d = %+v", index, call)
+			}
+		}
+		raw, err := json.Marshal(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte("private")) {
+			t.Fatal("the trace has a tool body")
+		}
+		if diff := max(small, large) - min(small, large); diff*10 >= small {
+			t.Fatalf("allocated bytes = %d with 1 KB bodies and %d with 100 KB bodies, want less than 10%% apart",
+				small, large)
+		}
+	})
+}
+
+// Invariant: a page of calls searches the tool index once for each call. A plan that searches by the
+// transcript entry only reads every result body of the turn, so its cost follows the turn.
+func TestSessionDBTraceSearchesCallsByIndex(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should search each wanted call through the tool index", func(t *testing.T) {
+		t.Parallel()
+
+		db := openTestSessionDB(t, "sess-trace-plan")
+		explain := &explainQueries{DBTX: db.db}
+		rows, err := explain.QueryContext(t.Context(), traceToolRows, `[["turn","call"]]`, 0, traceResultType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		plan := strings.Join(explain.plan, "; ")
+		want := "SEARCH e USING INDEX idx_events_tool_call " +
+			"(transcript_entry_key=? AND <expr>=? AND type=? AND sequence>?)"
+		if !strings.Contains(plan, want) {
+			t.Fatalf("trace call plan = %q, want %q", plan, want)
+		}
 	})
 }
 

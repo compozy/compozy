@@ -4,6 +4,61 @@ package contracts
 
 import "time"
 
+type Visibility string
+
+type Weekday string
+
+type WindowManagerActor struct {
+	Kind string `json:"kind,omitempty"`
+	ID   string `json:"id,omitempty"`
+}
+
+type WindowManagerChanges struct {
+	TabIDs         []string `json:"tab_ids,omitempty"`
+	TabSplit       []string `json:"tab_split,omitempty"`
+	TabUnsplit     []string `json:"tab_unsplit,omitempty"`
+	DesktopIDs     []string `json:"desktop_ids,omitempty"`
+	WindowIDs      []string `json:"window_ids,omitempty"`
+	GroupIDs       []string `json:"group_ids,omitempty"`
+	NodeIDs        []string `json:"node_ids,omitempty"`
+	ClientIDs      []string `json:"client_ids,omitempty"`
+	StackGrouped   []string `json:"stack_grouped,omitempty"`
+	StackUngrouped []string `json:"stack_ungrouped,omitempty"`
+}
+
+type WindowManagerDesktopCreatedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+type WindowManagerDesktopDeletedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+type WindowManagerLayoutAppliedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
 type WindowManagerObservationPatch struct{}
 
 type WindowManagerStackActivatedPayload struct {
@@ -158,47 +213,4 @@ type WorktreePreCreatePayload struct {
 	RunID         string    `json:"run_id,omitempty"`
 	Denied        bool      `json:"denied,omitempty"`
 	DenyReason    string    `json:"deny_reason,omitempty"`
-}
-
-type WorktreePreRemovePayload struct {
-	Event      HookEvent       `json:"event"`
-	Timestamp  time.Time       `json:"timestamp"`
-	Worktree   WorktreeContext `json:"worktree"`
-	Force      bool            `json:"force"`
-	Risk       WorktreeRisk    `json:"risk"`
-	Denied     bool            `json:"denied,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-}
-
-type WorktreeRisk struct {
-	ChangedFiles    int  `json:"changed_files"`
-	Insertions      int  `json:"insertions"`
-	Deletions       int  `json:"deletions"`
-	UnpushedCommits int  `json:"unpushed_commits"`
-	ExistsOnRemote  bool `json:"exists_on_remote"`
-}
-
-type WorktreesGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	WorktreeID  string `json:"worktree_id"`
-}
-
-type WorktreesGetResult struct {
-	ID             string `json:"id"`
-	Path           string `json:"path"`
-	Branch         string `json:"branch"`
-	BaseCommit     string `json:"base_commit"`
-	Ahead          int    `json:"ahead"`
-	ChangedFiles   int    `json:"changed_files"`
-	ExistsOnRemote bool   `json:"exists_on_remote"`
-}
-
-type WorktreesRemoveParams struct {
-	WorkspaceID string            `json:"workspace_id"`
-	WorktreeID  string            `json:"worktree_id"`
-	LandedIn    *WorktreeLandedIn `json:"landed_in,omitempty"`
-}
-
-type WorktreesRemoveResult struct {
-	Removed bool `json:"removed"`
 }

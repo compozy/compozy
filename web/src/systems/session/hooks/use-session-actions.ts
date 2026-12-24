@@ -31,6 +31,7 @@ import {
   invalidateSessionMutationQueries,
   invalidateWorkspaceSessionCatalog,
 } from "../lib/session-query-invalidation";
+import { withdrawSessionSearches } from "../lib/session-search-removal";
 import type { SessionPayload } from "../types";
 import {
   useActiveWorkspace,
@@ -334,6 +335,7 @@ export function useDeleteSession(
       ]);
     },
     onSuccess: async (_data, session) => {
+      withdrawSessionSearches(queryClient, session.computerId);
       const successWorkspaceId = sessionOwnerWorkspace(session.workspace_id, locale);
       const keys = sessionKeys.forComputer(session.computerId);
       const targets: SessionActionTarget[] = [
@@ -367,6 +369,7 @@ export function useDeleteSession(
       });
       if (error) {
         // A failed tree delete can still have removed some of it.
+        withdrawSessionSearches(queryClient, computerId);
         for (const target of [{ id }, ...(descendants ?? [])]) {
           void invalidateSessionMutationQueries(
             queryClient,

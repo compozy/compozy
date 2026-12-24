@@ -20,6 +20,9 @@ const (
 	shutdownMCPAuthRenewalBudget = mcpauth.DefaultRefreshTimeout + time.Second
 	// shutdownSessionDependenciesBudget bounds closing what stopping sessions were still using.
 	shutdownSessionDependenciesBudget = 3 * time.Second
+	// shutdownSessionSearchBudget bounds the join of the search indexer. The next start reads again
+	// what it could not save.
+	shutdownSessionSearchBudget = 2 * time.Second
 	// shutdownPersistBudget bounds the final persistence phase, including the checkpointed database
 	// close. It is granted even when the earlier phases spent the whole teardown budget.
 	shutdownPersistBudget = 4 * time.Second

@@ -48,6 +48,30 @@ export function sessionListShelfFilters(
   return showAutomation ? {} : { exclude_automation: true };
 }
 
+/**
+ * What a text adds to the shelf's population. The active list then also finds archived sessions
+ * and sessions in Later, in their own groups. A search on a shelf stays on that shelf.
+ */
+export function sessionListSearchPopulation(
+  shelf: SessionListShelf,
+  search: string | undefined
+): Pick<SessionListFilters, "archive" | "later"> {
+  return shelf === "active" && search?.trim() ? { archive: "include", later: "include" } : {};
+}
+
+/** The window's worktree narrows the list only while no text searches the whole scope. */
+export function sessionListWorktree(
+  worktreeId: string | undefined,
+  search: string | undefined
+): string | undefined {
+  return search?.trim() ? undefined : worktreeId;
+}
+
+/** A search on the Archived or the Later shelf can go on to every session. */
+export function sessionListSearchesShelf(shelf: SessionListShelf, search: string): boolean {
+  return (shelf === "archive" || shelf === "later") && search.trim() !== "";
+}
+
 /** The Pinned and Always-on shelves show their read alone: the groups and rows are not read. */
 export function sessionListShelfReadsRows(enabled: boolean, shelf: SessionListShelf): boolean {
   return enabled && !sessionListShelfListsAlone(shelf);
@@ -60,6 +84,18 @@ export function sessionListShelfNoun(shelf: SessionListShelf, locale: Locale): s
   if (shelf === "pinned") return m.session_list_pinned_sessions({}, { locale });
   if (shelf === "always_on") return m.session_list_always_on_agents({}, { locale });
   return m.session_list_sessions({}, { locale });
+}
+
+/** What a search with no result says: it names the text, and the shelf when the search stays on it. */
+export function sessionListNoMatchMessage(
+  shelf: SessionListShelf,
+  search: string,
+  locale: Locale
+): string {
+  const query = search.trim();
+  if (shelf === "archive") return m.session_list_no_archived_sessions_match({ query }, { locale });
+  if (shelf === "later") return m.session_list_no_later_sessions_match({ query }, { locale });
+  return m.session_list_no_sessions_match({ query }, { locale });
 }
 
 /**

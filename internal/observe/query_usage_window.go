@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -44,6 +45,23 @@ func WithUsageLedgerLender(lender UsageLedgerLender) Option {
 	return func(observer *Observer) {
 		observer.borrowUsageLedger = lender
 	}
+}
+
+// QueryTurnTokens returns the usage receipts of the given turns that have a token report.
+func (o *Observer) QueryTurnTokens(
+	ctx context.Context, sessionID, profileID string, turnIDs []string,
+) ([]store.TokenUsageReceipt, error) {
+	source, ok := o.registry.(sessionUsageReceipts)
+	if !ok {
+		return nil, errors.New("observe: usage receipts are not available")
+	}
+	receipts, err := source.ListSessionUsageReceipts(ctx, sessionID, profileID, turnIDs)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(receipts, func(receipt store.TokenUsageReceipt) bool {
+		return !receipt.HasTokenTelemetry
+	}), nil
 }
 
 // The durable Done timestamp defines both membership and coverage. Receipts are

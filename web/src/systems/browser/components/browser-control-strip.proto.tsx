@@ -43,8 +43,8 @@ export default function Prototype({ state }: PrototypeProps) {
       />
     );
   return (
-    <div className="@container/browser-bar flex h-10 w-full items-center px-3">
+    <Surface size="flush" className="@container/browser-bar flex h-10 w-full items-center px-3">
       <BrowserControlChip chip={chipFixtures[state as keyof typeof chipFixtures]} />
-    </div>
+    </Surface>
   );
 }

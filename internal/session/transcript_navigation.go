@@ -47,3 +47,25 @@ func (m *Manager) TranscriptOutline(ctx context.Context, id string) (transcript.
 	}
 	return result, nil
 }
+
+// TranscriptFinished returns finished messages that changed after a cursor.
+func (m *Manager) TranscriptFinished(
+	ctx context.Context,
+	id string,
+	query transcript.FinishedQuery,
+) (transcript.FinishedPage, error) {
+	var page transcript.FinishedPage
+	err := m.withTranscriptReader(ctx, strings.TrimSpace(id), func(reader transcript.Reader) error {
+		finished, ok := reader.(transcript.FinishedReader)
+		if !ok {
+			return fmt.Errorf("%w: finished message reads", errTranscriptProjectionUnavailable)
+		}
+		var readErr error
+		page, readErr = finished.TranscriptFinished(ctx, query)
+		return readErr
+	})
+	if err != nil {
+		return transcript.FinishedPage{}, err
+	}
+	return page, nil
+}

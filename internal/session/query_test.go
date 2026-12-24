@@ -1547,7 +1547,7 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 			}
 			query.Cursor = ""
 			query.WorkspaceID, query.AllWorkspaces = "", true
-			query.SearchFields, query.Search = "title_agent", "ALPHA"
+			query.SearchTitleAgent, query.Search = true, "ALPHA"
 			query.Limit = 100
 			page, err := h.manager.ListPage(ctx, query)
 			if err != nil || page.Total != 3 || len(page.Sessions) != 3 || page.Sessions[0].ID != "zzz-alpha" {
@@ -1568,7 +1568,7 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		if _, err := h.manager.ListPage(testutil.Context(t), query); err != nil {
 			t.Fatalf("legacy public cursor error=%v", err)
 		}
-		query.SearchFields = "title_agent"
+		query.SearchTitleAgent = true
 		if _, err := h.manager.ListPage(testutil.Context(t), query); !errors.Is(err, ErrListCursorInvalid) {
 			t.Fatalf("changed search mode error=%v, want invalid cursor", err)
 		}
@@ -2393,10 +2393,10 @@ func TestSessionMatchesListQuery(t *testing.T) {
 			info.AgentName = match.agent
 			query, err := normalizeListQuery(
 				ListQuery{
-					ReadScope:     store.ReadScope{AllProfiles: true},
-					AllWorkspaces: true,
-					SearchFields:  "title_agent",
-					Search:        match.query,
+					ReadScope:        store.ReadScope{AllProfiles: true},
+					AllWorkspaces:    true,
+					SearchTitleAgent: true,
+					Search:           match.query,
 				},
 			)
 			if err != nil {
@@ -6165,14 +6165,14 @@ func TestManagerBoardCatalog(t *testing.T) {
 					UpdatedAt:   benchmarkSessionTime,
 				}
 			}
-			for _, fields := range []string{"", sessionCatalogSearchTitleAgent} {
+			for _, titleAgent := range []bool{false, true} {
 				for _, search := range []string{"#42", "42", "feature-find"} {
 					q := ListQuery{
-						ReadScope:    store.ReadScope{ProfileID: store.DefaultProfileID},
-						WorkspaceID:  "ws-read-00",
-						SearchFields: fields,
-						Search:       search,
-						Limit:        1,
+						ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+						WorkspaceID:      "ws-read-00",
+						SearchTitleAgent: titleAgent,
+						Search:           search,
+						Limit:            1,
 					}
 					page, err := manager.ListPage(t.Context(), q)
 					if err != nil || page.Total != 2 || len(page.Sessions) != 1 || !page.HasMore {
@@ -6228,6 +6228,84 @@ func TestManagerBoardCatalog(t *testing.T) {
 				})
 				if err != nil || page.Total != want {
 					t.Fatalf("active=%v search=%q total=%d want=%d err=%v", active, search, page.Total, want, err)
+				}
+			}
+		}
+	})
+
+	// Invariant: the same words find the same sessions whether a row is live or stored.
+	t.Run("Should match search words equally in active and durable rows", func(t *testing.T) {
+		t.Parallel()
+		const (
+			repo     = "example.com/a/b"
+			flaky    = "sess-search-flaky"
+			composed = "sess-search-composed"
+			split    = "sess-search-split"
+			untitled = "sess-search-untitled"
+		)
+		for _, active := range []bool{false, true} {
+			manager := newWorkspaceSessionReadFixture(t, 0, 1)
+			catalog := manager.sessionCatalog.(*globaldb.GlobalDB)
+			manager.ConfigurePullRequests(
+				&pullRequestQueryReader{repositories: map[string]string{"ws-read-00": repo}},
+				catalog,
+			)
+			for _, row := range []struct{ id, name, agent string }{
+				{flaky, "Playwright flaky no CI", "Opus"},
+				{composed, "Migração do banco SQLite", "Opus"},
+				{split, "Migrac\u0327a\u0303o 100% a_b", "Équipe"},
+				{untitled, "", "maestro"},
+			} {
+				target := &Session{
+					ID: row.id, Name: row.name, AgentName: row.agent, Provider: "claude",
+					ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+					State: StateStopped, RuntimeStatus: store.SessionRuntimeReady, stopReason: store.StopCompleted,
+					CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+				}
+				registerWorkspaceReadSession(t, manager, target)
+				if active {
+					target.State, target.stopReason = StateActive, ""
+					manager.sessions[row.id] = target
+				}
+			}
+			if err := catalog.SaveSessionWorkLink(t.Context(), store.SessionWorkLink{
+				SessionID: flaky, WorkspaceID: "ws-read-00", Repository: repo,
+				Branch: "fix/Árvore", PRNumber: 731, Provenance: "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+			for _, titleAgent := range []bool{false, true} {
+				for _, tc := range []struct {
+					search string
+					want   []string
+				}{
+					{"flaky playwright", []string{flaky}},
+					{"ci arvore #731 opus", []string{flaky}},
+					{"#731 migracao", nil},
+					{`"flaky no ci"`, []string{flaky}},
+					{`"no flaky ci"`, nil},
+					{"migracao", []string{composed, split}},
+					{"MIGRAÇÃO", []string{composed, split}},
+					{"opus sqlite", []string{composed}},
+					{"equipe 100%", []string{split}},
+					{"a%b", nil},
+					{"a_b", []string{split}},
+					{"new maestro", map[bool][]string{true: {untitled}}[titleAgent]},
+				} {
+					page, err := manager.ListPage(t.Context(), ListQuery{
+						ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+						WorkspaceID:      "ws-read-00",
+						SearchTitleAgent: titleAgent,
+						Search:           tc.search,
+					})
+					if err != nil {
+						t.Fatalf("active=%v title_agent=%v search=%q error=%v", active, titleAgent, tc.search, err)
+					}
+					if got := sessionListFixtureIDs(page.Sessions); !slices.Equal(got, tc.want) ||
+						page.Total != len(tc.want) {
+						t.Errorf("active=%v title_agent=%v search=%q found %v total=%d, want %v",
+							active, titleAgent, tc.search, got, page.Total, tc.want)
+					}
 				}
 			}
 		}

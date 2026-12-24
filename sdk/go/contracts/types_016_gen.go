@@ -109,12 +109,16 @@ type Pagination struct {
 }
 
 type Panel struct {
-	ProtocolVersion int          `json:"protocol_version,omitzero"`
-	Requires        []string     `json:"requires,omitempty"`
-	Header          *PanelBlock  `json:"header,omitempty"`
-	Tabs            []PanelTab   `json:"tabs,omitempty"`
-	Blocks          []PanelBlock `json:"blocks,omitempty"`
-	Focus           *PanelFocus  `json:"focus,omitempty"`
+	ProtocolVersion int               `json:"protocol_version,omitzero"`
+	Requires        []string          `json:"requires,omitempty"`
+	Header          *PanelBlock       `json:"header,omitempty"`
+	Tabs            []PanelTab        `json:"tabs,omitempty"`
+	Blocks          []PanelBlock      `json:"blocks,omitempty"`
+	Focus           *PanelFocus       `json:"focus,omitempty"`
+	Presentation    PanelPresentation `json:"presentation,omitempty"`
+	Warnings        []string          `json:"warnings,omitempty"`
+	Detail          *PanelPart        `json:"detail,omitempty"`
+	Part            *PanelPart        `json:"part,omitempty"`
 }
 
 type PanelAction struct {
@@ -249,6 +253,21 @@ type PanelBlock struct {
 	Badge           string                     `json:"badge,omitempty"`
 	Meta            string                     `json:"meta,omitempty"`
 	Link            *PanelLink                 `json:"link,omitempty"`
+	Role            string                     `json:"role,omitempty"`
+	Outcome         string                     `json:"outcome,omitempty"`
+	Proof           string                     `json:"proof,omitempty"`
+	Links           []PanelLink                `json:"links,omitempty"`
+	StartedAt       string                     `json:"started_at,omitempty"`
+	EndedAt         string                     `json:"ended_at,omitempty"`
+	Truncated       bool                       `json:"truncated,omitzero"`
+	Part            string                     `json:"part,omitempty"`
+	Next            string                     `json:"next,omitempty"`
+}
+
+type PanelCause struct {
+	Code   string `json:"code"`
+	Until  string `json:"until,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type PanelCommit struct {
@@ -277,11 +296,4 @@ type PanelConfirmation struct {
 	Title       string `json:"title"`
 	Body        string `json:"body"`
 	ActionLabel string `json:"action_label"`
-}
-
-type PanelEdge struct {
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Weight   float64 `json:"weight"`
-	Critical bool    `json:"critical,omitzero"`
 }

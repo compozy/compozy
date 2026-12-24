@@ -40,6 +40,7 @@ export function SessionRowTarget({
   session,
   title,
   meta,
+  groupText,
   location,
   computer,
   emphasized,
@@ -55,6 +56,8 @@ export function SessionRowTarget({
   session: SessionPayload;
   title: string;
   meta: RowMeta;
+  /** A group head's summary line in words. */
+  groupText?: string;
   /** The row's location: its full path leads the tooltip and joins the name. */
   location?: SessionRowLocation;
   computer?: SessionRowComputerInfo;
@@ -125,6 +128,7 @@ export function SessionRowTarget({
           {m.session_sidebar_on({}, { locale })} {host}
         </span>
       ) : null}
+      {groupText ? <span className="sr-only">, {groupText}</span> : null}
       <span className="sr-only">{meta.spoken}</span>
     </button>
   );

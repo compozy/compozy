@@ -17,6 +17,7 @@ import {
 import { sessionKeys } from "../lib/query-keys";
 import { runSessionBatch, type SessionBatchResult } from "../lib/session-batch";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
+import { withdrawSessionSearches } from "../lib/session-search-removal";
 import { applySubagentRemoved, type SubagentRoster } from "../lib/subagent-roster";
 import {
   getSubagentParentArchivedSkip,
@@ -76,6 +77,10 @@ export function refreshSubagentParents(
       JSON.stringify([scope.computerId ?? "", scope.workspaceId, scope.sessionId]),
       scope
     );
+  }
+  if (removedIds.size > 0) {
+    const computers = new Set([...parents.values()].map(({ computerId }) => computerId));
+    for (const computerId of computers) withdrawSessionSearches(queryClient, computerId);
   }
   for (const { workspaceId, sessionId, computerId } of parents.values()) {
     const keys = sessionKeys.forComputer(computerId);

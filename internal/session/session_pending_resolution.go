@@ -223,7 +223,8 @@ func (m *Manager) ResolveOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
 	if !scope.Operator ||
-		(strings.TrimSpace(scope.WorkspaceID) != "" && strings.TrimSpace(scope.WorkspaceID) != meta.WorkspaceID) ||
+		// An empty WorkspaceID is the User scope, so it matches exactly, never as a wildcard.
+		strings.TrimSpace(scope.WorkspaceID) != strings.TrimSpace(meta.WorkspaceID) ||
 		(strings.TrimSpace(scope.AgentName) != "" && strings.TrimSpace(scope.AgentName) != meta.AgentName) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}

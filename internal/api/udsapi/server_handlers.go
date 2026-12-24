@@ -108,6 +108,7 @@ func configureCoreSessionHandlers(cfg *handlerConfig, base *core.BaseHandlerConf
 	base.SessionMonitors = cfg.sessionMonitors
 	base.SessionProcesses = cfg.sessionProcesses
 	base.SessionComponents = cfg.sessionComponents
+	base.SessionSearchIndex = cfg.sessionSearchIndex
 	base.SessionCatalog = cfg.sessionCatalog
 }
 

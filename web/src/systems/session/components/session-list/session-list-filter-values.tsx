@@ -43,18 +43,24 @@ export function SessionListFilterChipValues({
   );
   const shown = picked.slice(0, 2);
   const rest = picked.length - shown.length;
+  // An option without a mark reserves no place for one, so its label starts the chip.
+  const marked = shown.flatMap(option =>
+    "icon" in option && option.icon ? [{ value: option.value, icon: option.icon }] : []
+  );
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="flex shrink-0 items-center gap-0.5">
-        {shown.map(option => (
-          <span
-            className="grid size-3 shrink-0 place-items-center overflow-hidden *:size-3!"
-            key={option.value}
-          >
-            {"icon" in option ? option.icon : null}
-          </span>
-        ))}
-      </span>
+      {marked.length > 0 ? (
+        <span className="flex shrink-0 items-center gap-0.5">
+          {marked.map(({ value, icon }) => (
+            <span
+              className="grid size-3 shrink-0 place-items-center overflow-hidden *:size-3!"
+              key={value}
+            >
+              {icon}
+            </span>
+          ))}
+        </span>
+      ) : null}
       <span className="max-w-36 truncate">
         {shown.length === 0
           ? m.session_sidebar_select({}, { locale })

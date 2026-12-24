@@ -159,7 +159,7 @@ func extensionHumanDetail(item *ExtensionRecord, includeFormat bool) string {
 		keyValue{Label: "Consecutive Failures", Value: humanNumber(int64(item.ConsecutiveFailures))},
 		keyValue{Label: "Restart Backoff", Value: OutputHuman.extensionBackoff(item.RestartBackoffMS)},
 		keyValue{Label: "Summary", Value: extensionRuntimeSummary(item, OutputHuman)},
-		keyValue{Label: "Last Error", Value: stringOrDash(item.LastError)},
+		keyValue{Label: cliLastErrorValue, Value: stringOrDash(item.LastError)},
 	)
 	if len(item.UnmetDependencies) > 0 {
 		rows = append(rows, keyValue{

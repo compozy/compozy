@@ -108,5 +108,6 @@ func (s *Server) applySessionHandlerDependencies(config *handlerConfig) {
 	config.sessionMonitors = s.sessionMonitors
 	config.sessionProcesses = s.sessionProcesses
 	config.sessionComponents = s.sessionComponents
+	config.sessionSearchIndex = s.sessionSearchIndex
 	config.sessionCatalog = s.sessionCatalog
 }

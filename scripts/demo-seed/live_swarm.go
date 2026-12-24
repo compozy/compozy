@@ -124,7 +124,7 @@ func pixDecision(compozyPath, name, prompt, summary string) map[string]any {
 			fieldKind:           stepCommand,
 			fieldToolCallID:     "verify-assignments",
 			fieldTitle:          "Check outstanding Swarm assignments",
-			fieldCommand:        "bun",
+			fieldCommand:        commandBun,
 			fieldArgs:           args,
 			fieldExpectExitCode: 0,
 			fieldEmitOutput:     true,
@@ -208,8 +208,7 @@ func pixInvestigationTurns() []map[string]any {
 			"inspect-routes",
 			trafficBrief,
 			pixEvidence("route-windows", "Inspect five-minute route windows", "09:15,Serra,2000,96,2410"),
-			pixDone(pixTraffic, "Serra p95 rose to 2,410 ms. Keep its weight at zero. Costa stayed below the 1% stop "+
-				"line in all four windows.",
+			pixDone(pixTraffic, pixTrafficReport,
 				pixCapture(
 					"route-incident",
 					pixRouteSeries,
@@ -290,7 +289,7 @@ func pixRecoveryTurns() []map[string]any {
 				),
 			}, pixRecoveryTeam,
 			textStep(
-				"Inspect the release gate in Progress. Reply “"+pixApprove+"” or “"+pixHold+"”",
+				"Inspect the release gate in Overview. Reply “"+pixApprove+"” or “"+pixHold+"”",
 			),
 		),
 		pixTurn(
@@ -301,7 +300,7 @@ func pixRecoveryTurns() []map[string]any {
 				fieldKind:                stepCommand,
 				fieldToolCallID:          "execute-replay",
 				fieldTitle:               "Replay 8,080 Pix callbacks",
-				fieldCommand:             "bun",
+				fieldCommand:             commandBun,
 				fieldArgs:                []string{"evidence/replay-pix.mjs"},
 				fieldExpectExitCode:      0,
 				"expect_output_contains": "8000 intents, 8080 callbacks, 8000 journal rows",

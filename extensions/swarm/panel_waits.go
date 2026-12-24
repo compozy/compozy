@@ -2,57 +2,61 @@ package swarm
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-const waitingChainID = "waiting-chain"
+const (
+	roleWaits = "waits"
+	waitsMap  = "waits"
+)
 
-func waitEvidence(m memberSummary, cycle []string, locale panelLanguage) []contracts.PanelBlock {
-	if m.blockedSeq == 0 || m.blockedAt == "" {
-		return nil
-	}
-	details := []contracts.PanelBlock{
-		waitMentions("wait-targets-"+m.Name, locale.text("swarm_waiting_on"), m.BlockedOn),
-		panel.Text(contracts.PanelBlock{
-			ID: "wait-report-" + m.Name,
-			Spans: []contracts.PanelSpan{
-				messageLink(m.blockedSeq),
-				{Type: panelText, Text: " " + feedExcerpt(messageLine(m.blockedText), 160)},
-			},
-		}),
-		panel.Text(contracts.PanelBlock{ID: "wait-time-" + m.Name, Text: m.blockedAt}),
-	}
-	if len(cycle) > 0 {
-		details = append(
-			details,
-			waitMentions(
-				"wait-cycle-"+m.Name,
-				locale.text("swarm_circular_reports"),
-				cycle,
-			),
-		)
-	}
-	return details
-}
-
-func waitMentions(id, label string, names []string) contracts.PanelBlock {
-	spans := []contracts.PanelSpan{{Type: panelText, Text: label}}
-	for i, name := range names {
-		if i > 0 {
-			spans = append(spans, contracts.PanelSpan{Type: panelText, Text: ", "})
+// waitsBlock draws who waits for whom. It has one edge for each pair, from the first active wait.
+func waitsBlock(r *statusResult, id string) (contracts.PanelBlock, bool) {
+	var edges []contracts.PanelEdge
+	var lines []string
+	for _, wait := range r.waits {
+		if slices.ContainsFunc(edges, func(edge contracts.PanelEdge) bool {
+			return edge.From == wait.Member && edge.To == wait.Target
+		}) {
+			continue
 		}
-		spans = append(spans, contracts.PanelSpan{Type: panelSpanMention, Name: name})
+		edges = append(edges, contracts.PanelEdge{
+			From: wait.Member, To: wait.Target, Weight: 1, Since: wait.Since, Ref: strconv.Itoa(wait.Seq),
+		})
+		lines = append(lines, r.locale.format("swarm_waits_for",
+			map[string]any{paramMember: wait.Member, "target": wait.Target}))
 	}
-	return panel.Text(contracts.PanelBlock{ID: id, Spans: spans})
+	if len(edges) == 0 {
+		return contracts.PanelBlock{}, false
+	}
+	block := contracts.PanelBlock{
+		ID: id, Role: roleWaits, Edges: edges, Text: strings.Join(lines, "\n"),
+		TableLabel: r.locale.text("swarm_waits_table"),
+	}
+	for _, member := range r.Members {
+		if slices.ContainsFunc(edges, func(edge contracts.PanelEdge) bool {
+			return edge.From == member.Name || edge.To == member.Name
+		}) {
+			block.Nodes = append(block.Nodes, contracts.PanelNode{
+				ID: member.Name, Title: member.Name, SessionID: member.SessionID, Group: member.Group,
+			})
+		}
+	}
+	return panel.Graph(block), true
 }
 
+// waitCycles maps each member of a deadlock to all its members: they wait only for each other and none works.
 // Kosaraju's two passes exclude reporters who point into a cycle but cannot be reached from it.
 func waitCycles(members []memberSummary) map[string][]string {
+	working := make(map[string]bool)
 	targets := make(map[string][]string)
 	reporters := make(map[string][]string)
 	for _, m := range members {
+		working[m.Name] = m.Activity == activityWorking
 		if len(m.BlockedOn) == 0 {
 			continue
 		}
@@ -71,7 +75,11 @@ func waitCycles(members []memberSummary) map[string][]string {
 	for _, name := range slices.Backward(order) {
 		var component []string
 		visitWaits(reporters, seen, name, &component)
-		if len(component) > 1 {
+		if len(component) > 1 && !slices.ContainsFunc(component, func(name string) bool {
+			return working[name] || slices.ContainsFunc(targets[name], func(target string) bool {
+				return !slices.Contains(component, target)
+			})
+		}) {
 			slices.Sort(component)
 			for _, participant := range component {
 				cycles[participant] = component
@@ -90,28 +98,4 @@ func visitWaits(edges map[string][]string, seen map[string]bool, name string, or
 		visitWaits(edges, seen, next, order)
 	}
 	*order = append(*order, name)
-}
-
-// Remove the optional evidence together so a partial cycle never replaces the original list.
-func stripWaitEvidence(tabs []contracts.PanelTab) bool {
-	i := slices.IndexFunc(tabs, func(tab contracts.PanelTab) bool { return tab.ID == overviewTab })
-	if i < 0 {
-		return false
-	}
-	blocks := tabs[i].Blocks
-	j := slices.IndexFunc(blocks, func(block contracts.PanelBlock) bool { return block.ID == waitingChainID })
-	if j < 0 {
-		return false
-	}
-	groups := slices.Clone(blocks[j].Groups)
-	for k, group := range groups {
-		rows := slices.Clone(group.Rows)
-		for n := range rows {
-			rows[n].Detail = nil
-		}
-		groups[k].Rows = rows
-	}
-	tabs[i].Blocks = slices.Clone(blocks)
-	tabs[i].Blocks[j].Groups = groups
-	return true
 }

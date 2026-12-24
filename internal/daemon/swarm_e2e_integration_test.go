@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,6 +22,7 @@ import (
 	"github.com/compozy/compozy/extensions/swarm"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
@@ -128,9 +130,163 @@ func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarne
 	}
 	fromSource, fromProgram := read.Tree.Header, open.FirstFrame.Payload.Panel.Header
 	if fromSource.ID != swarmID || fromProgram.ID != swarmID || fromSource.Title != fromProgram.Title ||
-		len(fromProgram.Menu) != 1 || fromProgram.Menu[0].Tool != "ext__swarm__stop" ||
-		fromProgram.Menu[0].Confirm == nil {
+		len(fromProgram.Menu) != 2 || fromProgram.Menu[0].Tool != "ext__swarm__stop" ||
+		fromProgram.Menu[0].Confirm == nil || fromProgram.Menu[1].Tool != "ext__swarm__finish" ||
+		fromProgram.Menu[1].Confirm == nil {
 		t.Fatalf("Swarm panel headers: source = %+v; program = %+v", fromSource, fromProgram)
+	}
+	assertSwarmPanelView(t, ctx, h, &open, client.AttachmentToken, "member:"+swarmID+":api")
+	assertSwarmPanelReads(t, ctx, h, path, lead, swarmID)
+}
+
+// assertSwarmPanelView drives one live view through the event route and the stream [IT-009, IT-021].
+func assertSwarmPanelView(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, open *sessionpanel.PanelOpenResponse,
+	token, member string,
+) {
+	t.Helper()
+	shows := func(want string) func(*protocol.Panel) bool {
+		return func(tree *protocol.Panel) bool {
+			return len(tree.Tabs) == 4 && !slices.ContainsFunc(tree.Tabs, func(tab protocol.PanelTab) bool {
+				return tab.Deferred == (tab.ID == want) || (len(tab.Blocks) > 0) != (tab.ID == want)
+			})
+		}
+	}
+	if tree := open.FirstFrame.Payload.Panel; !shows("overview")(tree) {
+		t.Fatalf("first frame tabs = %+v", tree.Tabs)
+	}
+	view := contract.CmdPaletteViewSessionOpenResponse{ViewSession: open.ViewSession, StreamToken: open.StreamToken}
+	seq := open.LastEventSeq
+	// A new stream starts with the full tree, so each step is also a reconnect.
+	follow := func(handler string, arg any, done func(*protocol.Panel) bool) {
+		t.Helper()
+		sent := false
+		testutil.Eventually(t, "the live panel answers "+handler, 20*time.Second, func() bool {
+			response, reader := openViewProgramStream(t, ctx, h, view)
+			frame := readViewProgramFrame(t, reader)
+			closeViewProgramBody(t, response.Body)
+			if frame.Payload == nil || frame.Payload.Panel == nil {
+				return false
+			}
+			if done(frame.Payload.Panel) {
+				return true
+			}
+			if !sent {
+				seq++
+				sent = sendSwarmPanelEvent(
+					t,
+					ctx,
+					h,
+					view.ViewSession,
+					token,
+					contract.CmdPaletteViewSessionEventRequest{
+						Handler: handler, Args: []any{arg}, Revision: frame.Revision, Seq: seq,
+					},
+				)
+			}
+			return false
+		})
+	}
+	hasMember := func(tree *protocol.Panel) bool {
+		return tree.Detail != nil && tree.Detail.Ref == member && tree.Detail.Error == nil &&
+			len(tree.Detail.Blocks) > 0 && shows("")(tree)
+	}
+	for _, tab := range []string{"activity", "messages", "overview"} {
+		follow("tab.select", tab, shows(tab))
+		follow("part", map[string]any{"ref": member}, hasMember)
+		follow("part", map[string]any{"ref": member, "close": true}, shows(tab))
+	}
+	follow("part", map[string]any{"ref": member + "-unknown"}, func(tree *protocol.Panel) bool {
+		return tree.Detail != nil && tree.Detail.Error != nil && len(tree.Detail.Blocks) == 0
+	})
+	follow("part", map[string]any{"ref": member}, hasMember)
+}
+
+// sendSwarmPanelEvent returns false when the daemon refuses the event, for example after a newer frame.
+func sendSwarmPanelEvent(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, view, token string,
+	event contract.CmdPaletteViewSessionEventRequest,
+) bool {
+	t.Helper()
+	body, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/cmd-palette/view-sessions/" + url.PathEscape(view) + "/events"
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, h.HTTPURL(path), bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Compozy-Client-Token", token)
+	response, err := h.HTTPClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeViewProgramBody(t, response.Body)
+	return response.StatusCode == http.StatusAccepted
+}
+
+// assertSwarmPanelReads compares the host read and the direct tool read of the same parts [IT-021].
+func assertSwarmPanelReads(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, path, lead, swarmID string,
+) {
+	t.Helper()
+	const seq = 900
+	// Each character takes six bytes in JSON, so the text needs more than one chunk.
+	long := strings.Repeat("<", 30<<10)
+	stageSwarmRecovery(t, h, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, ?, 'api', 'member', 'note', ?)`, swarmID, seq, long)
+	host := func(query url.Values) *protocol.Panel {
+		t.Helper()
+		var read sessionpanel.PanelReadResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &read); err != nil {
+			t.Fatal(err)
+		}
+		return read.Tree
+	}
+	direct := func(query url.Values) *protocol.Panel {
+		t.Helper()
+		input := map[string]string{"session_id": lead}
+		for key := range query {
+			input[key] = query.Get(key)
+		}
+		wire, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read protocol.PanelSourceResult
+		invokeSwarmControl(t, ctx, h, lead, "panel_read", string(wire), &read)
+		return read.Tree
+	}
+	for name, read := range map[string]func(url.Values) *protocol.Panel{"host": host, "direct tool": direct} {
+		var text strings.Builder
+		chunks := 0
+		for cursor, more := "", true; more && chunks < 16; chunks++ {
+			query := url.Values{"part": {"text:" + swarmID + ":message:" + strconv.Itoa(seq)}}
+			if cursor != "" {
+				query.Set("cursor", cursor)
+			}
+			tree := read(query)
+			if tree == nil || tree.Part == nil {
+				t.Fatalf("%s read of a text = %+v", name, tree)
+			}
+			text.WriteString(tree.Part.Text)
+			cursor, more = tree.Part.Next, tree.Part.Next != ""
+		}
+		if chunks < 2 || text.String() != long {
+			t.Fatalf("%s read gave %d chunks and %d bytes, want %d bytes", name, chunks, text.Len(), len(long))
+		}
+		if tree := read(url.Values{"part": {"member:" + swarmID + ":api"}}); tree == nil || tree.Detail == nil ||
+			len(tree.Detail.Blocks) == 0 {
+			t.Fatalf("%s read of a member = %+v", name, tree)
+		}
+		if tree := read(
+			url.Values{"tab": {"progress"}},
+		); tree == nil || len(tree.Tabs) != 5 ||
+			len(tree.Warnings) != 1 {
+			t.Fatalf("%s read of Progress = %+v", name, tree)
+		}
 	}
 }
 

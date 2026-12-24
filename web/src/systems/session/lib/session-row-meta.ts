@@ -38,6 +38,7 @@ export function rowMeta(
     signal,
     orphanedSubagent,
     archiveShelf = false,
+    laterShelf = false,
   }: {
     /** What the row calls the agent; `agent_name` stays its id. */
     agentLabel?: string;
@@ -47,6 +48,8 @@ export function rowMeta(
     orphanedSubagent: boolean;
     /** In the Archived list only a row that is not archived carries a note about it. */
     archiveShelf?: boolean;
+    /** The Later list says that a row is in Later by itself; every other list says it on the row. */
+    laterShelf?: boolean;
   },
   locale: Locale = getLocale()
 ): RowMeta {
@@ -66,7 +69,11 @@ export function rowMeta(
   else if (archiveShelf) {
     if (session.archived_at === null) notes.push(m.session_status_not_archived({}, { locale }));
   } else if (session.archived_at !== null) notes.push(m.session_status_archived({}, { locale }));
-  const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale);
+  const details = sessionLaterDetails(session);
+  const later = sessionLaterSpoken(details, formatAbsoluteTime, locale);
+  // The spoken details already open with "In Later", so this note is for the eye alone.
+  const shownNotes =
+    details !== null && !laterShelf ? [...notes, m.session_status_later({}, { locale })] : notes;
   const spoken = [
     runtime?.next
       ? m.session_status_label_next_message_label1(
@@ -87,7 +94,7 @@ export function rowMeta(
     attention,
     shown: signal.attention === "needs-you" ? attention : [],
     reason,
-    notes,
+    notes: shownNotes,
     spoken,
   };
 }

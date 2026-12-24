@@ -40,6 +40,7 @@ type handlerConfig struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -173,6 +174,7 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 
 func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerConfig {
 	config := coreHandlerDependencies(cfg)
+	applySessionServices(config, cfg)
 
 	coreConfig := cfg.config
 	coreConfig.HTTP.Host = boundHost
@@ -207,10 +209,6 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Sessions:               cfg.sessions,
 		SessionAcceptance:      sessionAcceptanceManager(cfg.sessions),
 		DrainController:        cfg.drainController,
-		Subagents:              cfg.subagents,
-		SessionMonitors:        cfg.sessionMonitors,
-		SessionProcesses:       cfg.sessionProcesses,
-		SessionComponents:      cfg.sessionComponents,
 		SessionCatalog:         cfg.sessionCatalog,
 		Scheduler:              cfg.scheduler,
 		FinishedSessions:       cfg.finishedSessions,
@@ -229,13 +227,11 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		SessionAttachments:     cfg.sessionAttachments,
 		SessionFiles:           cfg.sessionFiles,
 		FileTree:               cfg.fileTree,
-		SessionChanges:         cfg.sessionChanges,
 		Toolsets:               cfg.toolsets,
 		ToolApprovals:          cfg.toolApprovals,
 		ApprovalGrants:         cfg.approvalGrants,
 		ApprovalCoordinator:    cfg.approvalCoordinator,
 		CmdPalette:             cfg.cmdPalette,
-		SessionPanels:          cfg.sessionPanels,
 		Clarify:                cfg.clarify,
 		OnProviderAuthSuccess:  cfg.onProviderAuthSuccess,
 		ProviderAuthVerdicts:   cfg.providerAuthVerdicts,
@@ -273,6 +269,17 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		HomePaths:              cfg.homePaths,
 		AgentLoader:            cfg.agentLoader,
 	}
+}
+
+// applySessionServices connects the services that read or control sessions beside the session manager.
+func applySessionServices(config *core.BaseHandlerConfig, cfg *handlerConfig) {
+	config.Subagents = cfg.subagents
+	config.SessionMonitors = cfg.sessionMonitors
+	config.SessionProcesses = cfg.sessionProcesses
+	config.SessionComponents = cfg.sessionComponents
+	config.SessionSearchIndex = cfg.sessionSearchIndex
+	config.SessionPanels = cfg.sessionPanels
+	config.SessionChanges = cfg.sessionChanges
 }
 
 func sessionAcceptanceManager(manager core.SessionManager) core.SessionAcceptanceManager {

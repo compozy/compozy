@@ -201,9 +201,18 @@ func TestHostAPIIntegrationSessionAnnotationCAS(t *testing.T) {
 		mustAnnotateHostTestSession(t, env, target, extensioncontract.SessionsAnnotateParams{
 			InvocationID: childInvocation(t, env, t.Context(), target), Annotation: annotation,
 		})
+		finished := *annotation
+		finished.Outcome, finished.Left = store.SessionAnnotationOutcomeDelivered, 2
+		params.Annotation, params.ExpectKey = &finished, &annotation.Key
+		if _, err := callChildHost(t, env, ctx, childTestExtension, "sessions/annotate", params); err != nil {
+			t.Fatalf("add the outcome to an owned annotation: %v", err)
+		}
+		info, err = env.sessions.Status(ctx, target)
+		if err != nil || info.Annotation == nil || *info.Annotation != store.SessionAnnotation(finished) {
+			t.Fatalf("annotation with an outcome = %#v, %v", info, err)
+		}
 		params.Annotation = nil
 		params.Clear = true
-		params.ExpectKey = &annotation.Key
 		if _, err := callChildHost(t, env, ctx, childTestExtension, "sessions/annotate", params); err != nil {
 			t.Fatalf("clear owned annotation: %v", err)
 		}

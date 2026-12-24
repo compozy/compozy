@@ -216,7 +216,9 @@ func TestDaemonE2ENativeResultViews(t *testing.T) {
 					t.Fatal(err)
 				}
 				// These fields are added by the session API, not by the pre-view native handler.
-				for _, key := range []string{"worktree_binding", "working_dir", "process_summary"} {
+				for _, key := range []string{
+					"worktree_binding", "working_dir", "process_summary", "instance_thread_main_session_id",
+				} {
 					delete(previousRecord, key)
 				}
 				if !reflect.DeepEqual(previousRecord, session) {

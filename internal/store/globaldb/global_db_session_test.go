@@ -109,7 +109,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			0,
 			NULL,
 			NULL,
-			NULL, NULL, NULL, NULL, 0, NULL,
+			NULL, NULL, NULL, NULL, 0, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -382,7 +382,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
-			NULL, NULL, NULL, NULL, 0, NULL,
+			NULL, NULL, NULL, NULL, 0, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -513,7 +513,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
-			NULL, NULL, NULL, NULL, 0, NULL,
+			NULL, NULL, NULL, NULL, 0, NULL, 0, NULL,
 			?,
 			?,
 			false`,
@@ -1725,6 +1725,54 @@ func TestGlobalDBUserSessionOwner(t *testing.T) {
 		}
 	})
 }
+
+// Invariant: the search index covers every session, so its reads include archived sessions.
+func TestGlobalDBSessionSearchIndexReads(t *testing.T) {
+	t.Parallel()
+	t.Run("Should list and count every session from newest to oldest", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		for _, id := range []string{"sess-older", "sess-newer", "sess-archived"} {
+			registerSessionForGlobalTests(t, db, id)
+		}
+		base := time.Date(2026, 4, 3, 13, 0, 0, 0, time.UTC)
+		for id, updatedAt := range map[string]time.Time{
+			"sess-older": base, "sess-newer": base.Add(2 * time.Hour), "sess-archived": base.Add(time.Hour),
+		} {
+			if _, err := db.DB().ExecContext(ctx,
+				`UPDATE sessions SET updated_at = ? WHERE id = ?`, store.FormatTimestamp(updatedAt), id); err != nil {
+				t.Fatalf("set update time: %v", err)
+			}
+		}
+		if _, err := db.DB().ExecContext(ctx,
+			`UPDATE sessions SET state = 'stopped', archived_at = ? WHERE id = 'sess-archived'`,
+			store.FormatTimestamp(base)); err != nil {
+			t.Fatalf("archive session: %v", err)
+		}
+		sessions, err := db.SessionUpdateTimes(ctx)
+		if err != nil || len(sessions) != 3 {
+			t.Fatalf("SessionUpdateTimes() = %+v, %v, want three sessions", sessions, err)
+		}
+		for index, want := range []string{"sess-newer", "sess-archived", "sess-older"} {
+			if sessions[index].ID != want {
+				t.Fatalf("session %d = %q, want %q", index, sessions[index].ID, want)
+			}
+		}
+		if !sessions[2].UpdatedAt.Equal(base) {
+			t.Fatalf("update time = %s, want %s", sessions[2].UpdatedAt, base)
+		}
+		if count, err := db.CountSessions(ctx); err != nil || count != 3 {
+			t.Fatalf("CountSessions() = %d, %v, want 3", count, err)
+		}
+		for id, want := range map[string]bool{"sess-archived": true, "sess-missing": false} {
+			if found, err := db.SessionExists(ctx, id); err != nil || found != want {
+				t.Fatalf("SessionExists(%q) = %t, %v, want %t", id, found, err, want)
+			}
+		}
+	})
+}
+
 func TestGlobalDBSessionWorkspaceSelection(t *testing.T) {
 	t.Run("Should page selected projects and User rows with independent profile facets", func(t *testing.T) {
 		t.Parallel()

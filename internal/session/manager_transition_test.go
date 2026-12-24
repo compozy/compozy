@@ -1112,7 +1112,7 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Run("Should expire a late orphaned questionnaire without storing or queuing its answer", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
 			t, store.PendingInteractionKindClarify, store.PendingInteractionPayload{},
 		)
 		expires := restarted.now().Add(-time.Minute)
@@ -1132,7 +1132,9 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := restarted.ResolveOrphanedClarification(ctx, toolspkg.Scope{SessionID: sessionID, Operator: true},
+		_, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			toolspkg.Scope{WorkspaceID: h.workspaceID, SessionID: sessionID, Operator: true},
 			id, toolspkg.ClarifyAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{{Text: "Preview"}}})
 		if !errors.Is(err, toolspkg.ErrClarifyCanceled) {
 			t.Fatalf("late answer = %v, want a terminal conflict", err)
@@ -1545,6 +1547,59 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		if result.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
 			result.ResolvedDecision != "reject-once" {
 			t.Fatalf("ApprovePermission(race) = %#v, want durable winner", result)
+		}
+	})
+
+	t.Run("Should resolve a User-scope orphaned clarification only through the User scope", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, _, sessionID := newScopedOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+			true,
+		)
+		ctx := testutil.Context(t)
+		choice := 1
+		answer := toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice}
+		project := toolspkg.Scope{WorkspaceID: h.workspaceID, SessionID: sessionID, AgentName: "coder", Operator: true}
+		if _, err := restarted.ResolveOrphanedClarification(ctx, project, "request-orphan", answer); !errors.Is(
+			err,
+			toolspkg.ErrClarifyNotFound,
+		) {
+			t.Fatalf(
+				"ResolveOrphanedClarification(project scope) error = %v, want %v",
+				err,
+				toolspkg.ErrClarifyNotFound,
+			)
+		}
+		user := project
+		user.WorkspaceID = ""
+		result, err := restarted.ResolveOrphanedClarification(ctx, user, "request-orphan", answer)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(User scope) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart || result.ResolvedAnswer != "Safe" {
+			t.Fatalf("ResolveOrphanedClarification(User scope) = %#v, want Safe resolved after restart", result)
+		}
+	})
+
+	t.Run("Should refuse a User-scope caller for a project orphaned clarification", func(t *testing.T) {
+		t.Parallel()
+
+		_, restarted, _, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"Fast", "Safe"}},
+		)
+		choice := 1
+		if _, err := restarted.ResolveOrphanedClarification(
+			testutil.Context(t),
+			toolspkg.Scope{SessionID: sessionID, AgentName: "coder", Operator: true},
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice},
+		); !errors.Is(err, toolspkg.ErrClarifyNotFound) {
+			t.Fatalf("ResolveOrphanedClarification(User scope) error = %v, want %v", err, toolspkg.ErrClarifyNotFound)
 		}
 	})
 
@@ -3494,17 +3549,57 @@ func newOrphanResolutionHarness(
 	payload store.PendingInteractionPayload,
 ) (*harness, *Manager, *globaldb.GlobalDB, string) {
 	t.Helper()
+	return newScopedOrphanResolutionHarness(t, kind, payload, false)
+}
+
+// newScopedOrphanResolutionHarness orphans one interaction of a project session, or of a
+// User-scope session (empty workspace in metadata and catalog) when userScope is set.
+func newScopedOrphanResolutionHarness(
+	t *testing.T,
+	kind string,
+	payload store.PendingInteractionPayload,
+	userScope bool,
+) (*harness, *Manager, *globaldb.GlobalDB, string) {
+	t.Helper()
 
 	ctx := testutil.Context(t)
 	h := newHarness(t)
 	cleanupTestManager(t, h.manager)
-	target := createSession(t, h)
-	if err := h.manager.Stop(ctx, target.ID); err != nil {
-		t.Fatalf("Stop() error = %v", err)
-	}
 	catalog := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, catalog, h)
-	registerManagerInputQueueSession(t, catalog, h, target)
+	var (
+		target      *Session
+		restartOpts []Option
+	)
+	if userScope {
+		resolved, err := h.resolver.Resolve(ctx, h.workspaceID)
+		if err != nil {
+			t.Fatalf("Resolve() error = %v", err)
+		}
+		resolved.ID, resolved.WorkspaceID, resolved.Scope = "", "", workspacepkg.ScopeUser
+		restartOpts = append(restartOpts, WithWorkspaceResolver(
+			&userLifecycleResolver{WorkspaceResolver: h.resolver, resolved: resolved},
+		))
+		// The owner records the User session and its creation witness in the shared catalog,
+		// which Global ownership requires on restart.
+		owner := newManagerWithHarness(t, h, append(restartOpts,
+			WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
+		)...)
+		cleanupTestManager(t, owner)
+		target, err = owner.Create(ctx, &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"})
+		if err != nil {
+			t.Fatalf("Create(User scope) error = %v", err)
+		}
+		if err := owner.Stop(ctx, target.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+	} else {
+		target = createSession(t, h)
+		if err := h.manager.Stop(ctx, target.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		registerManagerInputQueueSession(t, catalog, h, target)
+	}
 	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 		InteractionID:     "interaction-orphan",
 		SessionID:         target.ID,
@@ -3520,8 +3615,7 @@ func newOrphanResolutionHarness(
 	restarted := newManagerWithHarness(
 		t,
 		h,
-		WithSessionCatalog(catalog),
-		WithSessionInputQueueStore(catalog),
+		append(restartOpts, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))...,
 	)
 	cleanupTestManager(t, restarted)
 	orphaned, err := restarted.RecoverPendingInteractions(ctx, target.ID)

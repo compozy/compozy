@@ -42,8 +42,8 @@ var captureSchema = `{"type":"array","description":"Optional image captures atta
 	`(up to 10 MiB). A member in an own working copy may pass paths in that working copy or ` +
 	`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
 	`Swarm rejects them with outside_root."},` +
-	`"caption":{"type":"string","description":"Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."},` +
-	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
+	`"caption":{"type":"string","description":"Short caption shown with the image in the Swarm panel. Captions longer than 500 bytes will be rejected from v0.9.0."},` +
+	`"series":{"type":"string","description":"Groups captures of the same screen in the Swarm panel. Defaults to the caption, cut to at most 64 bytes. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
 
 type captureInput struct {
 	Path    string `json:"path"`

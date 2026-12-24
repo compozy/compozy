@@ -120,14 +120,17 @@ func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly 
 	return nil
 }
 
+// readSwarmUsage needs one answer of the host, which has the usage of all the sessions. The older turns do not
+// change the total, so readOlderTurns asks for them after the spend decision.
 func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
 	defer cancel()
-	var summary contracts.SessionsUsageSummaryResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
-		WorkspaceID: c.workspace, Annotation: contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
-	}, &summary)
+	turns, err := unreportedTurns(ctx, c.db, id)
+	if err != nil {
+		return usageCheck{started: started}, err
+	}
+	summary, err := requestUsage(ctx, c, id, nil, turns)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
@@ -263,7 +266,7 @@ func allowSpendResume(ctx context.Context, c call, id, state string, limit *int6
 		return err
 	}
 	if state == stateOpen {
-		if err := pauseSwarm(ctx, c, id, spendLimitCause, nil); err != nil {
+		if err := pauseSwarm(ctx, c, id, spendLimitCause); err != nil {
 			return err
 		}
 	}

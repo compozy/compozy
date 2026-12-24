@@ -11,6 +11,7 @@ import (
 const (
 	activityWorking    = "working"
 	activityStandingBy = "standing_by"
+	activityIdle       = "idle"
 	activityFailed     = "failed"
 	activityStopped    = "stopped"
 )
@@ -54,16 +55,25 @@ type statusResult struct {
 	Limits        limits           `json:"limits"`
 	Members       []memberSummary  `json:"members"`
 	Assignments   assignmentCounts `json:"assignments"`
+	Result        *runResult       `json:"result,omitempty"`
 	Wakes         wakeCounts       `json:"wakes"`
 	Usage         usage            `json:"usage"`
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
 	locale        panelLanguage    // Set only on a view-local copy of the status.
 	createdAt     string
+	finishedAt    string
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage
+	usageUnknown  bool // The last usage read failed, so Usage has the stored total.
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string
+	waits         []waitEdge
+	questions     []feedQuestion
+	stops         map[string]stopFacts
+	undelivered   []undeliveredMessage
+	lead          *leadPresence
+	run           runFacts
 }
 
 type listResult struct {
@@ -73,8 +83,10 @@ type listResult struct {
 }
 
 type assignment struct {
-	Title string `json:"title"`
-	State string `json:"state"`
+	Title string     `json:"title"`
+	State taskStatus `json:"state"`
+	// Headline is the result in the words of the member.
+	Headline string `json:"headline,omitempty"`
 	// ReportedBy is "operator" when the CLI filed the report that finished the assignment.
 	ReportedBy string `json:"reported_by,omitempty"`
 }
@@ -82,6 +94,8 @@ type assignment struct {
 type assignmentCounts struct {
 	Total    int `json:"total"`
 	Finished int `json:"finished"`
+	// Closed counts the tasks that ended without a report.
+	Closed int `json:"closed"`
 }
 
 type wakeCounts struct {
@@ -120,16 +134,17 @@ type memberSummary struct {
 	Activity        string   `json:"activity,omitempty"`
 	BlockedOn       []string `json:"blocked_on,omitempty"`
 	OperatorStopped bool     `json:"operator_stopped,omitempty"`
-	blockedText     string
-	blockedSeq      int64
+	causeDetail     string   // The raw provider report.
 	blockedAt       string
 	pending         int
-	RateLimit       string `json:"rate_limit,omitempty"`
-	ProviderError   string `json:"provider_error,omitempty"`
-	LastTurnAt      string `json:"last_turn_at,omitempty"`
+	RateLimit       string     `json:"rate_limit,omitempty"`
+	Cause           *stopCause `json:"cause,omitempty"`
+	ProviderError   string     `json:"provider_error,omitempty"`
+	LastTurnAt      string     `json:"last_turn_at,omitempty"`
 	addStartedMS    int64
 	retiredAt       *string
 	briefSeq        int64
+	reportSeq       int64 // The report of a finished task.
 	worktreeID      string
 	branch          string
 	LastMessageSeq  int64  `json:"last_message_seq,omitempty"`
@@ -190,7 +205,7 @@ func (r *statusResult) compact() {
 }
 
 func readOnlySwarmStatus(id string) statusResult {
-	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}
+	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: stateReadOnly, ReadOnly: true}
 	return statusResult{swarmSummary: summary, Objective: new("")}
 }
 
@@ -213,24 +228,8 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 			r.Counts.countActivity(m.Activity)
 		}
 	}
-}
-
-func loadBlockedOn(members []memberSummary) {
-	roster := make([]wakeTarget, 0, len(members))
-	for _, m := range members {
-		if m.State == stateLive {
-			roster = append(roster, wakeTarget{name: m.Name, group: m.Group, state: m.State})
-		}
-	}
-	for i := range members {
-		m := &members[i]
-		if m.blockedText != "" && m.State == stateLive {
-			refs := parseReferences(m.blockedText, actor{name: m.Name, role: m.Kind}, roster, false)
-			for _, target := range refs.targets {
-				m.BlockedOn = append(m.BlockedOn, target.name)
-			}
-		}
-	}
+	r.applyLeadPresence(catalog)
+	r.applyStopCauses()
 }
 
 func (c *counts) countActivity(current string) {
@@ -246,7 +245,7 @@ func activity(row contracts.AnnotatedSessionSummary) string {
 	if row.Pending.Questions+row.Pending.Approvals > 0 {
 		return "needs_operator"
 	}
-	if row.Activity == "idle" {
+	if row.Activity == activityIdle {
 		return activityStandingBy
 	}
 	return row.Activity

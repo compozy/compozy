@@ -146,7 +146,7 @@ func MissingWorkspaceDiagnostics(workspaceID string) []contract.DiagnosticItem {
 		Severity: "warn", Category: events.ComponentSession, DataFreshness: "live",
 		Title:    "Workspace folder is missing",
 		Message:  "The workspace folder is missing. Session state is retained; stop and archive remain available.",
-		Evidence: map[string]any{"workspace_id": workspaceID},
+		Evidence: map[string]any{workspaceIDKey: workspaceID},
 	}}
 }
 

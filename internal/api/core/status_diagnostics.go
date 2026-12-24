@@ -61,7 +61,7 @@ func configLayerDiagnosticItems(values []contract.ConfigLayerDiagnosticPayload) 
 			Severity:      contract.SeverityWarn,
 			DataFreshness: contract.FreshnessLive,
 		}, diagnostics.WithEvidence(map[string]any{
-			"layer": value.Layer, "profile": value.Profile, "path": value.Path,
+			"layer": value.Layer, profileKey: value.Profile, "path": value.Path,
 		}), diagnostics.WithSuggestedCommand("compozy profile create "+value.Profile)))
 	}
 	return items

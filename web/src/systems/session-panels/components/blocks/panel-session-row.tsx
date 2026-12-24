@@ -143,10 +143,8 @@ function SessionRowMetadata({ facts, tags }: { facts: PanelSessionFacts; tags: P
 export function PanelSessionRowText({
   row,
   bound,
-  compact = false,
 }: {
   row: PanelRow;
-  compact?: boolean;
   bound: Extract<PanelBoundSession, { kind: "live" | "loading" }>;
 }) {
   const locale = useLocale();
@@ -179,16 +177,13 @@ export function PanelSessionRowText({
       </span>
       {row.subtitle ? (
         <span
-          className={cn(
-            "text-small-body text-fg [overflow-wrap:anywhere]",
-            compact ? "truncate text-muted-foreground" : "line-clamp-2 leading-relaxed"
-          )}
+          className="line-clamp-2 text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]"
           title={row.subtitle}
         >
           {row.subtitle}
         </span>
       ) : null}
-      {!compact && facts ? <SessionRowMetadata facts={facts} tags={row.tags} /> : null}
+      {facts ? <SessionRowMetadata facts={facts} tags={row.tags} /> : null}
     </span>
   );
 }

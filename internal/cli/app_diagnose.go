@@ -268,7 +268,7 @@ func appDiagnosticBundleOutput(result appDiagnosticBundleResult) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Desktop diagnostic bundle", []keyValue{
 				{Label: automationPathValue, Value: result.Bundle.Path},
-				{Label: "Size", Value: humanNumber(result.Bundle.Bytes)},
+				{Label: cliSizeValue, Value: humanNumber(result.Bundle.Bytes)},
 			}), nil
 		},
 		toon: func() (string, error) {

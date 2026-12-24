@@ -7,6 +7,41 @@ import (
 	"time"
 )
 
+type SessionInputOrigin struct {
+	Kind       string `json:"kind"`
+	Provenance string `json:"provenance,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+}
+
+type SessionInputPromoteParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	ExpectedTurnID string `json:"expected_turn_id"`
+}
+
+type SessionInputReplaceParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type SessionInputResult struct {
+	Input SessionInput `json:"input"`
+}
+
+type SessionInputTargetParams struct {
+	WorkspaceID  string `json:"workspace_id"`
+	SessionID    string `json:"session_id"`
+	QueueEntryID string `json:"queue_entry_id"`
+}
+
 type SessionInputsListParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	SessionID   string `json:"session_id"`
@@ -299,38 +334,4 @@ type SessionPromptStatusParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
 	IdempotencyKey string `json:"idempotency_key"`
-}
-
-type SessionPromptStatusResult struct {
-	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
-	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
-	State                PromptAdmissionState `json:"state"`
-	TurnID               string               `json:"turn_id,omitempty"`
-	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
-}
-
-type SessionQueueSummaryPayload struct {
-	Entries int `json:"entries"`
-	Cap     int `json:"cap"`
-}
-
-type SessionReadMessage struct {
-	Origin *SessionInputOrigin `json:"origin,omitempty"`
-	Role   string              `json:"role"`
-	Text   string              `json:"text"`
-}
-
-type SessionReadParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id"`
-}
-
-type SessionReadResult struct {
-	SessionID    string               `json:"session_id"`
-	Title        string               `json:"title"`
-	StartedAt    time.Time            `json:"started_at"`
-	UpdatedAt    time.Time            `json:"updated_at"`
-	MessageCount int                  `json:"message_count"`
-	Messages     []SessionReadMessage `json:"messages"`
-	HasOlder     bool                 `json:"has_older"`
 }

@@ -158,6 +158,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
       <div className={containerClass}>
         {pinnedSection}
         <SessionListSkeleton />
+        {props.searchAll}
       </div>
     );
   }
@@ -173,6 +174,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
           {m.session_sidebar_access_to_sessions_in({}, { locale })} {sourceCatalog.profileName}{" "}
           {m.session_sidebar_was_denied({}, { locale })}
         </SessionListComputerNote>
+        {props.searchAll}
       </div>
     );
   }
@@ -184,6 +186,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
           retryTestId={`${testIdPrefix}-label-groups-retry`}
           onRetry={view.catalog ? view.catalog.retry : retryBucketHead}
         />
+        {props.searchAll}
       </div>
     );
   }
@@ -232,6 +235,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
           />
         ))
       )}
+      {props.searchAll}
     </div>
   );
 }
@@ -308,6 +312,7 @@ function SingleProfileLabelSectionsBody({
         {sourceCatalog?.status === "loading" || labelSources.isLoading ? (
           <SessionListSkeleton />
         ) : null}
+        {props.searchAll}
       </div>
     );
   }
@@ -335,7 +340,12 @@ function SingleProfileLabelSectionsBody({
     );
   }
   if (sourceCatalog.status !== "ok") {
-    return <div className={containerClass}>{pinnedSection}</div>;
+    return (
+      <div className={containerClass}>
+        {pinnedSection}
+        {props.searchAll}
+      </div>
+    );
   }
 
   return (
@@ -361,12 +371,14 @@ function SingleProfileLabelSectionsBody({
 function InvalidLabelGroupNotice({
   embedded,
   pinnedSection,
+  searchAll,
   testIdPrefix,
   reason,
   onRestore,
 }: {
   embedded: boolean;
   pinnedSection: SessionListSingleBodyProps["pinnedSection"];
+  searchAll: SessionListSingleBodyProps["searchAll"];
   testIdPrefix: string;
   reason?: string;
   onRestore: () => void;
@@ -394,6 +406,7 @@ function InvalidLabelGroupNotice({
           {m.session_sidebar_restore_grouping({}, { locale })}
         </Button>
       </div>
+      {searchAll}
     </div>
   );
 }
@@ -418,6 +431,7 @@ export function SessionListLabelSectionsBody(props: SessionListSingleBodyProps) 
         onRestore={() => view.setLabelView?.({ ...view.labelView!, groupBy: null })}
         pinnedSection={pinnedSection}
         reason={invalidation.reason}
+        searchAll={props.searchAll}
         testIdPrefix={testIdPrefix}
       />
     );

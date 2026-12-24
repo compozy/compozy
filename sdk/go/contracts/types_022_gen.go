@@ -4,6 +4,62 @@ package contracts
 
 import "time"
 
+type SessionAttentionChangedPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	From            string    `json:"from"`
+	To              string    `json:"to"`
+	Class           string    `json:"class"`
+	At              time.Time `json:"at"`
+}
+
+type SessionAttentionObservationPatch struct{}
+
+type SessionChangePending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}
+
+type SessionChangedNotification struct {
+	SessionID         string                   `json:"session_id"`
+	WorkspaceID       string                   `json:"workspace_id,omitempty"`
+	Revision          int64                    `json:"revision"`
+	Annotation        SessionAnnotationPayload `json:"annotation"`
+	Runtime           SessionRuntimePayload    `json:"runtime"`
+	Activity          string                   `json:"activity"`
+	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy         string                   `json:"stopped_by,omitempty"`
+	StopSeq           int64                    `json:"stop_seq"`
+	Released          bool                     `json:"released"`
+	Archived          bool                     `json:"archived"`
+	Deleted           bool                     `json:"deleted"`
+	Pending           SessionChangePending     `json:"pending"`
+	LastProviderError string                   `json:"last_provider_error,omitempty"`
+}
+
+type SessionChildWorktree struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+}
+
 type SessionChildWorktreeInfo struct {
 	ID         string `json:"id"`
 	Path       string `json:"path"`
@@ -198,39 +254,4 @@ type SessionInput struct {
 
 type SessionInputListResult struct {
 	Inputs []SessionInput `json:"inputs"`
-}
-
-type SessionInputOrigin struct {
-	Kind       string `json:"kind"`
-	Provenance string `json:"provenance,omitempty"`
-	SessionID  string `json:"session_id,omitempty"`
-}
-
-type SessionInputPromoteParams struct {
-	WorkspaceID    string `json:"workspace_id"`
-	SessionID      string `json:"session_id"`
-	QueueEntryID   string `json:"queue_entry_id"`
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	ExpectedTurnID string `json:"expected_turn_id"`
-}
-
-type SessionInputReplaceParams struct {
-	WorkspaceID    string `json:"workspace_id"`
-	SessionID      string `json:"session_id"`
-	QueueEntryID   string `json:"queue_entry_id"`
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-}
-
-type SessionInputResult struct {
-	Input SessionInput `json:"input"`
-}
-
-type SessionInputTargetParams struct {
-	WorkspaceID  string `json:"workspace_id"`
-	SessionID    string `json:"session_id"`
-	QueueEntryID string `json:"queue_entry_id"`
 }

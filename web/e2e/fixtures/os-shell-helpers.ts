@@ -286,7 +286,7 @@ export async function openSessionsCatalog(page: Page): Promise<void> {
 
 export async function openSessionsCatalogFromPalette(page: Page): Promise<void> {
   const palette = await openCommandPalette(page);
-  const search = palette.getByPlaceholder("Search apps, sessions, and actions…");
+  const search = palette.getByPlaceholder("Search apps, sessions, messages, and actions…");
   await search.fill("Toggle sessions");
   await palette.getByTestId("os-palette-command-shell.sessions.toggle").click();
   await expect(page.getByTestId("os-sessions-modal")).toBeVisible();
