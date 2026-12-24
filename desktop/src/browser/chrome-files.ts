@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, type Dirent } from "node:fs";
 import { type FileHandle, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
@@ -107,11 +107,23 @@ async function storeVersion(root: string, folder: string): Promise<string> {
   return version;
 }
 
+/** A link counts if it leads to a folder inside the Chrome folder. */
+async function isFolder(root: string, entry: Dirent): Promise<boolean> {
+  if (!entry.isSymbolicLink()) return entry.isDirectory();
+  try {
+    return (await stat(await inside(root, join(root, entry.name)))).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function profiles(root: string): Promise<ChromeFilesAnswer> {
   const data = await readBounded(await inside(root, join(root, localState)), maxBytes);
-  const entries = await readdir(root, { withFileTypes: true });
+  const folders: string[] = [];
+  for (const entry of await readdir(root, { withFileTypes: true }))
+    if (await isFolder(root, entry)) folders.push(entry.name);
   return {
-    folders: entries.filter(entry => entry.isDirectory()).map(entry => entry.name),
+    folders,
     files: { [localState]: data.toString("base64") },
   };
 }

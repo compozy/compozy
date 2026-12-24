@@ -163,11 +163,14 @@ describe.skipIf(process.platform === "win32")("Chrome files", () => {
     await mkdir(outside);
     await writeFile(join(outside, "Cookies"), "private");
     await symlink(outside, join(root, "Linked"));
+    await symlink(join(root, "Default"), join(root, "Inside"));
     await symlink(join(outside, "Cookies"), join(root, "Default", "Cookies"));
     const f = fixture(["chrome_files"]);
     for (const profile of ["Linked", "Default"])
       for (const operation of ["copy", "version"])
         expect(await ask(f, { operation, profile })).toEqual({ failure: "missing" });
+    const { folders } = (await ask(f, { operation: "profiles" })) as { folders: string[] };
+    expect(folders.toSorted()).toEqual(["Default", "Inside"]);
     await rename(join(root, "Local State"), join(outside, "Local State"));
     await symlink(join(outside, "Local State"), join(root, "Local State"));
     expect(await ask(f, { operation: "profiles" })).toEqual({ failure: "missing" });

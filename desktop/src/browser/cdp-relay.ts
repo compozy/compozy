@@ -456,6 +456,7 @@ export class CdpRelay {
   /** Two answers together can exceed the frame limit, so each one waits until the stream is free. */
   #answerChrome({ request_id, chrome_files }: Envelope): void {
     this.#chromeAnswers = this.#chromeAnswers.then(async () => {
+      if (this.#closed) return;
       const answer = await readChromeFiles(chrome_files);
       while (this.#stream.writableNeedDrain) await drained(this.#stream);
       this.#send({ type: "chrome_files_res", request_id, chrome_files: answer });
