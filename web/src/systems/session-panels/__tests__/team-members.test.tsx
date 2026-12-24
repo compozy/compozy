@@ -17,13 +17,14 @@ import type {
   SessionPendingInteraction,
 } from "@/systems/session/types";
 
-import { fetchSessionTrace } from "../adapters/session-trace-api";
+import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
 import type { SessionTraceCall, SessionTraceTurn } from "../lib/session-trace";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
+import { withActivity } from "../mocks/team-run/activity";
 import { CLOSED_RUN } from "../mocks/team-run/closed-run";
 import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
 import { fixtureHost } from "../mocks/team-run/host";
@@ -81,7 +82,11 @@ function seedSession(run: TeamRun, name: string, asks: SessionPendingInteraction
 const isoOf = (at: number) => new Date(at).toISOString();
 
 /** A complete turn of one minute with one command. */
-function tracedTurn(id: string, at: number, call: Partial<SessionTraceCall>): SessionTraceTurn {
+function tracedTurn(
+  id: string,
+  at: number,
+  call: Partial<SessionTraceCall> = {}
+): SessionTraceTurn {
   return {
     turn_id: id,
     sequence: at,
@@ -108,8 +113,14 @@ function tracedTurn(id: string, at: number, call: Partial<SessionTraceCall>): Se
 
 type SelectTab = (tab: TeamTabId, item?: number) => void;
 
-function Panel({ run, onSelectTab }: { run: TeamRun; onSelectTab: SelectTab }) {
-  const [tab, setTab] = useState<TeamTabId>("members");
+interface PanelProps {
+  run: TeamRun;
+  onSelectTab: SelectTab;
+  firstTab: TeamTabId;
+}
+
+function Panel({ run, onSelectTab, firstTab }: PanelProps) {
+  const [tab, setTab] = useState(firstTab);
   const { nav, member, focus, closeMember } = useTeamNav({
     selectTab: (next, item) => {
       setTab(next);
@@ -130,7 +141,7 @@ function Panel({ run, onSelectTab }: { run: TeamRun; onSelectTab: SelectTab }) {
   );
 }
 
-function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
+function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides: Partial<PanelBlockHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const parts = teamPartsLogic.createStore(undefined);
   const selectTab = vi.fn<SelectTab>();
@@ -141,14 +152,18 @@ function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
           value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
         >
           <TeamPartsContext value={parts}>
-            <Panel onSelectTab={selectTab} run={run} />
+            <Panel firstTab={firstTab} onSelectTab={selectTab} run={run} />
           </TeamPartsContext>
         </PanelBlockHostContext>
       </UIProvider>
     </QueryClientProvider>
   );
-  const groups = within(screen.getByRole("list", { name: "Team by group" }));
-  return { user: userEvent.setup(), groups, parts, selectTab };
+  return { user: userEvent.setup(), parts, selectTab };
+}
+
+function renderTeam(run: TeamRun, overrides?: Partial<PanelBlockHost>) {
+  const panel = renderPanel(run, "members", overrides);
+  return { ...panel, groups: within(screen.getByRole("list", { name: "Team by group" })) };
 }
 
 /** The run with a conversation that has no message yet, and with the field that writes to it. */
@@ -416,5 +431,37 @@ describe("member view [UT-054]", () => {
     expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
     expect(opener).toBeVisible();
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+
+describe("traces of the member sessions [UT-056]", () => {
+  function pageOf(
+    turns: SessionTraceTurn[],
+    fields: Partial<SessionTracePage> = {}
+  ): SessionTracePage {
+    return { session_id: "", turns, has_more: false, next_after: "after-1", ...fields };
+  }
+
+  it("Should load an earlier page again when the reader asks after a failure", async () => {
+    const run = withActivity(WORKING_RUN);
+    seedSession(run, "s1-stream");
+    const older = vi.fn(async (): Promise<SessionTracePage> => {
+      throw new TypeError("Network error");
+    });
+    vi.mocked(fetchSessionTrace).mockImplementation(async (_workspace, _session, query) =>
+      query?.before
+        ? older()
+        : pageOf([tracedTurn("s1-stream:1", TEAM_NOW - 10 * MINUTE)], { next_before: "before-1" })
+    );
+    const { user } = renderPanel(run, "activity");
+    await user.click(screen.getByRole("button", { name: "Trace" }));
+
+    const retry = await screen.findByRole("button", { name: "Load the earlier calls" });
+    expect(older).toHaveBeenCalledTimes(1);
+    older.mockResolvedValueOnce(pageOf([tracedTurn("s1-stream:0", TEAM_NOW - 100 * MINUTE)]));
+    await user.click(retry);
+
+    await waitFor(() => expect(older).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
   });
 });

@@ -269,4 +269,26 @@ describe("session trace cache", () => {
     close();
     await waitFor(() => expect(second?.aborted).toBe(true));
   });
+
+  it("Should abort the earlier page of a reader that closed [UT-056]", async () => {
+    read.mockResolvedValueOnce(
+      page([turn("turn-2", 20, [call("late", 21)])], { next_before: "before-1" })
+    );
+    read.mockImplementation(
+      (_workspace, _session, _query, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        })
+    );
+    const { result, close } = renderTrace();
+    await waitFor(() => expect(result.current.hasOlder).toBe(true));
+    act(() => result.current.loadOlder());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const [, , query, signal] = read.mock.calls[1] ?? [];
+    expect(query).toMatchObject({ before: "before-1" });
+    expect(signal?.aborted).toBe(false);
+
+    close();
+    await waitFor(() => expect(signal?.aborted).toBe(true));
+  });
 });

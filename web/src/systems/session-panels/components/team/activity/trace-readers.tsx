@@ -35,12 +35,13 @@ function LaneTraceReader({
   const locale = useLocale();
   const target = useSelector(store, ({ context }) => context.callTargets[lane] ?? CALL_STEP);
   const read = useSessionTrace(session, { since, visible });
-  const { trace, unavailable, error, hasOlder, loadingOlder, loadOlder } = read;
-  const wantsOlder = visible && hasOlder && !error && callCount(trace) < target;
+  const { trace, unavailable, error, hasOlder, loadingOlder, failedRequest, loadOlder } = read;
+  // The target names the request. After a failure, only a new target asks for the page again.
+  const wantsOlder = visible && hasOlder && failedRequest !== target && callCount(trace) < target;
 
   useEffect(() => {
-    if (wantsOlder && !loadingOlder) loadOlder();
-  }, [wantsOlder, loadingOlder, loadOlder]);
+    if (wantsOlder && !loadingOlder) loadOlder(target);
+  }, [wantsOlder, loadingOlder, loadOlder, target]);
 
   useEffect(() => {
     store.trigger.traceArrived({

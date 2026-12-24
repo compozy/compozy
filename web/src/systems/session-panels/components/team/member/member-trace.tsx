@@ -98,7 +98,7 @@ export function MemberTrace(props: MemberTraceProps) {
           view.hasOlder ? (
             <Button
               disabled={view.loadingOlder}
-              onClick={view.loadOlder}
+              onClick={() => view.loadOlder()}
               size="sm"
               type="button"
               variant="quiet"

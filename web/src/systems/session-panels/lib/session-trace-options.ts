@@ -3,7 +3,7 @@ import { queryOptions, skipToken, type QueryClient, type QueryKey } from "@tanst
 import type { ComputerId } from "@/lib/computer-scope";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionPayload } from "@/systems/session/types";
-import { fetchSessionTrace } from "../adapters/session-trace-api";
+import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
 import { memberReadAdmitted, type MemberReadScope } from "./query-options";
 import {
   mergeOlderTracePage,
@@ -129,18 +129,29 @@ async function readTrace(
   }
 }
 
-/** Reads the next older page into the cache. It does nothing when no older page exists. */
+/**
+ * Reads the next older page into the cache. It does nothing when no older page exists, and an abort
+ * is not a failure.
+ */
 export async function loadOlderSessionTrace(
   client: QueryClient,
   session: SessionPayload,
   scope: MemberReadScope,
-  range: SessionTraceRange
+  range: SessionTraceRange,
+  signal: AbortSignal
 ): Promise<void> {
   const { queryKey } = sessionTraceOptions(session, scope, range);
   const before = client.getQueryData<CachedSessionTrace>(queryKey)?.trace.nextBefore;
   if (!before || !memberReadAdmitted(session, scope)) return;
   const workspace = session.workspace_id?.trim() ?? "";
-  const page = await readPage({ computer: scope.computer, range, session, workspace }, { before });
+  const target = { computer: scope.computer, range, session, workspace };
+  let page: SessionTracePage;
+  try {
+    page = await readPage(target, { before }, signal);
+  } catch (error) {
+    if (signal.aborted) return;
+    throw error;
+  }
   // The entry is absent when the view closed during the read. Do not make it again.
   client.setQueryData<CachedSessionTrace>(
     queryKey,
