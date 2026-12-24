@@ -2160,7 +2160,7 @@ it("keeps Block bound to the registered child when the opener changes its fragme
 });
 
 it("keeps a failed popup close available for retry and waits for the child to close", async () => {
-  const pending = createDeferred<void>();
+  const pending = createDeferred<undefined>();
   const close = vi
     .spyOn(browserApi, "closeTab")
     .mockRejectedValueOnce(new BrowserApiError("Unavailable", 500, "internal_error"))
@@ -2173,7 +2173,7 @@ it("keeps a failed popup close available for retry and waits for the child to cl
   await userEvent.click(block);
   await waitFor(() => expect(block).toBeDisabled());
   expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
-  pending.resolve();
+  pending.resolve(undefined);
   await waitFor(() => expect(block).not.toBeInTheDocument());
   expect(close.mock.calls.map(([, child]) => child.tab_id)).toEqual(["brw_2", "brw_2"]);
   expect(onOpenTab).not.toHaveBeenCalled();

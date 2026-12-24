@@ -1185,6 +1185,8 @@ describe("the keyboard during an agent action", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       press(product, "a");
     }
+    // The refusal is a new timer at the deadline.
+    await vi.advanceTimersByTimeAsync(10);
     expect(emit).toHaveBeenCalledExactlyOnceWith(...refused("action", "operator_typing"));
     expect(send).not.toHaveBeenCalled();
     expect(keyboard()).toBe(product.id);
