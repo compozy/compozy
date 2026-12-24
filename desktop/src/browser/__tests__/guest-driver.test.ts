@@ -71,6 +71,28 @@ it("releases held keys before fence acknowledgement and rejects stale commands",
   );
 });
 
+it.each([
+  { message: "Not attached to an active page", error: "browser_page_inactive" },
+  {
+    message: "Not attached to an active page: https://a.invalid",
+    error: "Browser command failed.",
+  },
+  { message: "No entry with passed id", error: "Browser command failed." },
+])("reports $message as $error", async ({ message, error }) => {
+  const { contents, driver, emit } = makeGuest(vi.fn().mockRejectedValue(new Error(message)));
+  const history = { ...command, method: "Page.getNavigationHistory", expected_epoch: 0 };
+  await driver.call(history);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", error });
+
+  // DevTools has the debugger, so a new try cannot succeed.
+  contents.emit("devtools-opened");
+  await driver.call(history);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "browser_devtools_open",
+  });
+});
+
 it("keeps a stalled guest and acknowledges only after the last command settles", async () => {
   vi.useFakeTimers();
   try {
