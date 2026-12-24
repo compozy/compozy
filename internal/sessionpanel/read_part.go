@@ -1,6 +1,7 @@
 package sessionpanel
 
 import (
+	"cmp"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -99,6 +100,24 @@ func itemHeadline(item *extensionprotocol.PanelItem) string {
 	}
 	text.WriteString(": " + item.Headline)
 	return text.String()
+}
+
+// renderEdgeParts prints the two ends and the command of each part. Both directions of a pair can have one part.
+func (f TextFormat) renderEdgeParts(block *extensionprotocol.PanelBlock, line func(string)) {
+	titles := make(map[string]string, len(block.Nodes))
+	for _, node := range block.Nodes {
+		titles[node.ID] = node.Title
+	}
+	printed := make(map[string]bool)
+	for i := range block.Edges {
+		edge := &block.Edges[i]
+		if edge.Part == "" || printed[edge.Part] {
+			continue
+		}
+		printed[edge.Part] = true
+		line(cmp.Or(titles[edge.From], edge.From) + " – " + cmp.Or(titles[edge.To], edge.To))
+		f.renderMore(edge.Part, "", line)
+	}
 }
 
 func (f TextFormat) renderPart(part *extensionprotocol.PanelPart, line func(string)) {

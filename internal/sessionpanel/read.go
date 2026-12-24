@@ -266,6 +266,7 @@ func (f TextFormat) renderBlockLabels(block *extensionprotocol.PanelBlock, line 
 	for _, node := range block.Nodes {
 		line(node.Title)
 	}
+	f.renderEdgeParts(block, line)
 	for _, lane := range block.Lanes {
 		line(lane.Title)
 	}
