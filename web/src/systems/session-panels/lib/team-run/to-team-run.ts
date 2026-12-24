@@ -29,11 +29,12 @@ import {
 } from "./wire";
 import { wireConversation, wireImages } from "./wire-feed";
 import {
-  membersOfLanes,
   wireAskSessions,
   wireAttention,
   wireTeam,
   wireTokens,
+  withActivityMembers,
+  type WireTeam,
 } from "./wire-members";
 import { wireRun, wireTimeSplit, wireWaits } from "./wire-timeline";
 
@@ -98,13 +99,13 @@ function wireTabs(tree: PanelTree, cached: ToTeamRunOptions["cached"]): WireTabs
   return { tabs, blocks, fresh: held.map(tab => tab.id) };
 }
 
-function wireMembers({ blocks, fresh }: WireTabs, context: WireContext) {
-  for (const id of fresh) {
-    const team = wireTeam(blocks[id], context);
-    if (team) return team;
-  }
-  const lanes = blockOf(blocks.activity, "entries", "timeline")?.lanes ?? [];
-  return { groups: [], members: membersOfLanes(lanes) };
+/** The freshest roster. Activity adds the members that joined after it, or all members without one. */
+function wireMembers({ blocks, fresh }: WireTabs, context: WireContext): WireTeam {
+  let team: WireTeam | undefined;
+  for (const id of fresh) team ??= wireTeam(blocks[id], context);
+  if (team && fresh[0] !== "activity") return team;
+  const members = withActivityMembers(team?.members ?? [], blocks.activity, context);
+  return { groups: team?.groups ?? [], members };
 }
 
 function wireTasks(

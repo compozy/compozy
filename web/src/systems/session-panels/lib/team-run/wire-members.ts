@@ -9,6 +9,7 @@ import type {
   TeamOverview,
 } from "./types";
 import {
+  blockOf,
   blocksOf,
   causeOf,
   groupKindOf,
@@ -95,8 +96,7 @@ function laneState(status: string | undefined): TeamMember["state"] {
   return status === "left" ? "closed" : workStateOf(status);
 }
 
-/** The names of a timeline stand in for the roster until a tab with the team loads. */
-export function membersOfLanes(lanes: readonly PanelNode[]): readonly TeamMember[] {
+function membersOfLanes(lanes: readonly PanelNode[]): readonly TeamMember[] {
   return lanes.map(lane => {
     const lead = lane.id === LEAD_GROUP_ID || lane.group === LEAD_GROUP_ID;
     return {
@@ -109,6 +109,31 @@ export function membersOfLanes(lanes: readonly PanelNode[]): readonly TeamMember
       actions: [],
     };
   });
+}
+
+/**
+ * The roster with the members that only Activity has. That tab sends no roster: its lanes name the
+ * members, and its token rows have the reference that opens a member.
+ */
+export function withActivityMembers(
+  roster: readonly TeamMember[],
+  blocks: readonly PanelBlock[] | undefined,
+  context: WireContext
+): readonly TeamMember[] {
+  const members = new Map(roster.map(member => [member.name, member]));
+  for (const member of membersOfLanes(blockOf(blocks, "entries", "timeline")?.lanes ?? [])) {
+    if (!members.has(member.name)) members.set(member.name, member);
+  }
+  for (const row of (blockOf(blocks, "tokens", "list")?.groups ?? []).flatMap(({ rows }) => rows)) {
+    const known = members.get(row.title);
+    if (known?.part) continue;
+    // The row describes the use of one model, so only its identity and its state are of the member.
+    const { title, status, session_id, part } = row;
+    const member =
+      known ?? memberOfRow({ id: title, title, status, session_id }, row.group, context);
+    members.set(title, { ...member, part: partRef(part, context) });
+  }
+  return [...members.values()];
 }
 
 const ATTENTION_CODES: ReadonlySet<string> = new Set<TeamAttentionCode>([

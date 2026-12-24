@@ -100,6 +100,8 @@ func (r *panelRoster) tokenRows(m *memberSummary, models []modelTokens, worked b
 		return contracts.PanelRow{
 			ID: m.Name + ":" + id, Title: m.Name, Subtitle: subtitle, SessionID: m.SessionID,
 			Group: m.Group, Status: r.memberStatus(*m), Model: model,
+			// Activity sends no roster, so this row opens a member that joined after the last roster.
+			Part: panelPartRef(partKindMember, r.SwarmID, m.Name),
 		}
 	}
 	var rows []contracts.PanelRow

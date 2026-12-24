@@ -357,6 +357,63 @@ describe("team run selector", () => {
     expect(run.activity?.timeline.lanes.map(lane => lane.left)).toEqual([true, true, false]);
   });
 
+  it("Should open a member that joined after the last roster or that has no roster [UT-062]", () => {
+    const [entries, tokens] = sentActivity();
+    const part = (name: string) => `member:sw_1:${name}`;
+    const activity: PanelBlock[] = [
+      entries!,
+      {
+        ...tokens!,
+        groups: tokens!.groups?.map(group => ({
+          ...group,
+          rows: group.rows.map(row => ({ ...row, part: part(row.title) })),
+        })),
+      },
+    ];
+    const tree = teamTree({
+      deferred: ["overview", "messages", "members"],
+      blocks: { activity },
+    });
+    const roster = [
+      teamTasks(1),
+      teamList(
+        teamGroupOf("build", [
+          {
+            id: "api",
+            title: "api",
+            subtitle: "Build the API",
+            status: "working",
+            part: part("api"),
+          },
+        ])
+      ),
+    ];
+    const opened = (options: Parameters<typeof toTeamRun>[1]) =>
+      runOf(tree, options).members.map(member => [member.name, member.task, member.part]);
+
+    expect(opened({ handlers: ["part"], cached: new Map([["overview", roster]]) })).toEqual([
+      ["api", "Build the API", part("api")],
+      ["lead", "", undefined],
+      ["web", "", part("web")],
+    ]);
+    expect(opened({ handlers: ["part"] })).toEqual([
+      ["lead", "", undefined],
+      ["api", "", part("api")],
+      ["web", "", part("web")],
+    ]);
+    expect(opened({}).every(([, , ref]) => ref === undefined)).toBe(true);
+
+    // A new session with the name of an earlier member opens the same view.
+    const lanes = [{ id: "web", title: "web", left: false, sessionId: "sess-new" }];
+    const run = runOf(tree, { handlers: ["part"] });
+    const members = run.members.map(member => ({ ...member, sessionId: "sess-old" }));
+    const renamed = withCurrentMembers({ ...run, members }, { lanes, spans: [] });
+    expect(renamed.members.find(member => member.name === "web")).toMatchObject({
+      sessionId: "sess-new",
+      part: part("web"),
+    });
+  });
+
   it("Should end the trace of a member when it left or when the run ended [UT-062]", () => {
     const since = new Date(60_000).toISOString();
     const rows = [

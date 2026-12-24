@@ -454,6 +454,9 @@ func testPanelTurnTokens(t *testing.T) {
 	}
 	var rows []string
 	for _, row := range findSwarmPanelBlock(view.tree.Tabs, activityTokens).Groups[0].Rows {
+		if want := panelPartRef(partKindMember, id, row.Title); row.Part != want {
+			t.Fatalf("the token row of %s opens %q, want %q", row.Title, row.Part, want)
+		}
 		rows = append(rows, fmt.Sprintf("%s %s %d", row.Title, row.Subtitle, *row.Tokens))
 	}
 	if want := []string{

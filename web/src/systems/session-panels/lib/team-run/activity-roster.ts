@@ -34,7 +34,7 @@ function isSame(member: TeamMember, lane: TeamLane): boolean {
   return !member.sessionId || !lane.sessionId || member.sessionId === lane.sessionId;
 }
 
-function memberOf(lane: TeamLane, state: WorkState): TeamMember {
+function memberOf(lane: TeamLane, state: WorkState, part: string | undefined): TeamMember {
   const lead = lane.id === LEAD_GROUP_ID || lane.groupId === LEAD_GROUP_ID;
   return {
     name: lane.id,
@@ -43,6 +43,7 @@ function memberOf(lane: TeamLane, state: WorkState): TeamMember {
     state,
     task: "",
     sessionId: lane.sessionId,
+    part,
     actions: [],
   };
 }
@@ -66,7 +67,8 @@ export function withCurrentMembers(run: TeamRun, { lanes, spans }: Entries): Tea
     const held = known && isSame(known, lane) ? known : undefined;
     const turn = turns.get(lane.id);
     const state = stateOf(lane, held?.state, rows.get(lane.id), turn);
-    const member = held ? withState(held, state, turn) : memberOf(lane, state);
+    // The reference of the member view has only the name, so a new session keeps it.
+    const member = held ? withState(held, state, turn) : memberOf(lane, state, known?.part);
     // Without the roster, the end of the last turn is the last known moment of a member that left.
     const leftAt = member.leftAt ?? (lane.left ? (turn?.to ?? undefined) : undefined);
     members.set(lane.id, { ...member, leftAt });
