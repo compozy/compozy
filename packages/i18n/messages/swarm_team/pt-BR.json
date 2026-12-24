@@ -47,7 +47,7 @@
     "swarm_team_trace_empty": "Ainda sem turnos.",
     "swarm_team_earlier_work": "Mostrar trabalho anterior",
     "swarm_team_open_in_activity": "Mostrar em Atividade",
-    "swarm_team_turn": "Turno",
+    "swarm_team_turn": "Turno das {time}",
     "swarm_team_said": "O que {member} disse",
     "swarm_team_see_conversation": "Ver na Conversa",
     "swarm_team_instructions": "Instruções",
