@@ -74,12 +74,12 @@ func (t *liveTab) endServerWaitLocked(outcome string) {
 }
 
 func (t *liveTab) updateServerWaitLocked() {
-	if t.nav.wait != nil &&
-		(t.nav.wait.revision != t.info.NavigationID || t.info.LoadError == nil || t.nav.wait.target != t.nav.retryURL || t.info.LoadError.Code != "net::ERR_CONNECTION_REFUSED") {
+	refused := t.info.LoadError != nil && t.info.LoadError.Code == "net::ERR_CONNECTION_REFUSED"
+	if w := t.nav.wait; w != nil && (!refused || w.revision != t.info.NavigationID || w.target != t.nav.retryURL) {
 		t.endServerWaitLocked("replaced")
 	}
-	if t.nav.wait != nil || t.info.LoadError == nil || t.info.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
-		t.nav.waited == t.info.NavigationID || t.manager == nil || t.media.life == nil || t.media.life.Err() != nil || t.info.VaultTainted {
+	if t.nav.wait != nil || !refused || t.nav.waited == t.info.NavigationID ||
+		t.manager == nil || t.media.life == nil || t.media.life.Err() != nil || t.info.VaultTainted {
 		return
 	}
 	target := t.nav.retryURL

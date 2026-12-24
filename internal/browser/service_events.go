@@ -393,20 +393,7 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case cdpNetworkRequestWillBeSent:
 		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
-		entry := t.requests[key]
-		entry.Kind = logNetwork
-		entry.Status = p.Response.Status
-		entry.URL = p.Response.URL
-		if p.Type == resourceDocument && p.FrameID != "" {
-			entry.documentFrame = p.FrameID
-		}
-		t.requests[key] = entry
-		if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
-			if entry.Status == 204 {
-				t.settleLocked(p.LoaderID, true)
-			}
-			t.status = entry.Status
-		}
+		t.receiveResponseLocked(sid, key, p)
 	case cdpNetworkLoadingFailed, "Network.loadingFinished":
 		t.networkAt = time.Now()
 		entry, ok := t.requests[key]
@@ -421,6 +408,23 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		return t.logs.Append(entry.LogEntry)
 	}
 	return nil
+}
+
+func (t *liveTab) receiveResponseLocked(sid, key string, p pageEvent) {
+	entry := t.requests[key]
+	entry.Kind = logNetwork
+	entry.Status = p.Response.Status
+	entry.URL = p.Response.URL
+	if p.Type == resourceDocument && p.FrameID != "" {
+		entry.documentFrame = p.FrameID
+	}
+	t.requests[key] = entry
+	if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
+		if entry.Status == 204 {
+			t.settleLocked(p.LoaderID, true)
+		}
+		t.status = entry.Status
+	}
 }
 
 // Page errors can include URLs and script output. Log only known codes,

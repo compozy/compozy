@@ -17,7 +17,11 @@ type paintFence struct {
 func (t *liveTab) streamStamp() (generation uint64, ready bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.nav.document, t.nav.paint == nil && !t.nav.awaitingStart
+	return t.streamStampLocked()
+}
+
+func (t *liveTab) streamStampLocked() (generation uint64, ready bool) {
+	return t.nav.document, t.info.Runtime == RuntimeDesktop || t.nav.paint == nil && !t.nav.awaitingStart
 }
 
 func (t *liveTab) commitStreamLocked(p pageEvent) {
@@ -136,7 +140,7 @@ func (t *liveTab) finishUnpainted() {
 			"awaitPromise":     true,
 			fieldReturnByValue: true,
 			fieldSilent:        true,
-			fieldExpression:    "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+			fieldExpression:    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
 		}
 		if err := t.driver.Call(
 			ctx,

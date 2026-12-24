@@ -99,7 +99,7 @@ func (t *liveTab) navigate(
 	guard NavGuard,
 ) (NavigateResult, error) {
 	result := NavigateResult{TabID: t.id}
-	if r.TimeoutMS < 0 {
+	if !r.validNavigation() {
 		return result, invalidAction()
 	}
 	if r.TimeoutMS == 0 {
@@ -108,37 +108,42 @@ func (t *liveTab) navigate(
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
 	before := t.blockedCount()
-	var revision uint64
-	var err error
-	switch {
-	case r.Reload && r.URL == "" && r.Direction == "":
-		revision, err = t.beginNavigation(ctx)
+	var target historyTarget
+	if r.Direction != "" {
+		var err error
+		target, err = t.historyEntry(ctx, epoch, r.Direction, guard)
 		if err != nil {
-			return result, driverError(err)
+			return result, err
 		}
-		err = t.driver.Call(ctx, "", epoch, "Page.reload", nil, nil)
-	case (r.Direction == "back" || r.Direction == directionForward) && r.URL == "" && !r.Reload:
-		entryID, historyErr := t.historyEntry(ctx, epoch, r.Direction, guard)
-		if historyErr != nil {
-			return result, historyErr
+		if target.dismissed {
+			return t.currentNavigation(), nil
 		}
-		revision, err = t.beginNavigation(ctx)
-		if err != nil {
-			return result, driverError(err)
-		}
-		err = t.navigateHistory(ctx, epoch, entryID)
-	case r.URL != "" && !r.Reload && r.Direction == "":
+	} else if r.URL != "" {
 		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
 			return result, err
 		}
-		revision, err = t.beginNavigation(ctx)
-		if err != nil {
-			return result, driverError(err)
-		}
-		err = t.navigateURL(ctx, epoch, r.URL)
-	default:
-		return result, invalidAction()
 	}
+	revision, err := t.beginNavigation(ctx)
+	if err != nil {
+		return result, driverError(err)
+	}
+	switch {
+	case r.Reload:
+		err = t.driver.Call(ctx, "", epoch, "Page.reload", nil, nil)
+	case r.Direction != "":
+		err = t.navigateHistory(ctx, epoch, target)
+	default:
+		err = t.navigateURL(ctx, epoch, r.URL)
+	}
+	return t.completeNavigation(ctx, r, before, revision, err)
+}
+
+func (t *liveTab) completeNavigation(
+	ctx context.Context,
+	r NavigateRequest,
+	before, revision uint64,
+	err error,
+) (NavigateResult, error) {
 	if err == nil && r.URL == "" && before == t.blockedCount() {
 		err = t.waitCommit(ctx, "")
 	}
@@ -154,7 +159,7 @@ func (t *liveTab) navigate(
 		}
 		return t.currentNavigation(), nil
 	}
-	return t.navigationResult(ctx, r, result, before, revision, err)
+	return t.navigationResult(ctx, r, NavigateResult{TabID: t.id}, before, revision, err)
 }
 
 func navigationErrorCode(err error) string {
