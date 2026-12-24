@@ -1758,6 +1758,9 @@ func TestBrowserStreamReport(t *testing.T) {
 						time.Since(start),
 					)
 					requireOK(t, live.driver.Call(work, "", 0, "Page.stopScreencast", nil, nil))
+					if quality == DefaultStreamQuality {
+						reportMotionJPEG(t, raw, cfg.Width)
+					}
 				case <-work.Done():
 					stop()
 					t.Fatal(work.Err())
@@ -1793,6 +1796,36 @@ func TestBrowserStreamReport(t *testing.T) {
 		)
 		reportStreamPhase(t, ctx, s, "scroll", 10*time.Second)
 		reportStreamPhase(t, ctx, s, "static", 30*time.Second)
+	}
+}
+
+// Exercise the same writer as a late viewer. Only the call that reduces the image is timed.
+func reportMotionJPEG(t *testing.T, raw []byte, width int) {
+	t.Helper()
+	w := wire.NewFrameWindow(nil)
+	before := time.Now().Add(-time.Second)
+	for range 6 {
+		requireOK(t, w.Probe())
+	}
+	probes, err := w.Flush(before)
+	requireOK(t, err)
+	w.Picture(before)
+	for range probes {
+		w.Ack(time.Now())
+	}
+	w.TakePicture(time.Now())
+	meta := wire.FrameMeta{MotionWidth: width / 2}
+	requireOK(t, w.OfferFrame(raw, true, time.Now(), meta, w.CaptureVersion()))
+	start := time.Now()
+	messages, err := w.Next(start)
+	elapsed := time.Since(start)
+	requireOK(t, err)
+	for _, msg := range messages {
+		if msg.Binary && len(msg.Data) != 0 {
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(msg.Data))
+			requireOK(t, err)
+			t.Logf("motionJPEG source_width=%d width=%d bytes=%d duration=%s", width, cfg.Width, len(msg.Data), elapsed)
+		}
 	}
 }
 

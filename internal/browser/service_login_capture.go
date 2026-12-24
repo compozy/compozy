@@ -235,6 +235,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	tainted := v.Tainted(t.id) || info.VaultTainted
 	width, height := s.frameSize(display, &info, limits.width, tainted, &meta)
 	var err error
+	var motionWidth int
 	if tainted {
 		masked, err = s.maskedJPEG(width, height, quality)
 		if err != nil || masked == nil {
@@ -250,8 +251,9 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		}
 		if latest != nil {
 			now = latest.received
+			motionWidth = latest.motionWidth(&info, width, meta.MotionWidth)
 		}
-		raw, err = s.unmaskedJPEG(ctx, &info, latest, width, height, quality)
+		raw, err = s.unmaskedJPEG(ctx, &info, latest, width, height, quality, motionWidth)
 		if err != nil || raw == nil {
 			return err
 		}
@@ -273,7 +275,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		s.recovery = time.Time{}
-		motion := len(raw) > 0
+		motion := len(raw) > 0 && motionWidth == 0
 		s.metrics.offered(now, info.pageViewport().Width)
 		return s.window.OfferFrame(data, motion, time.Now(), meta, version)
 	})
@@ -290,14 +292,14 @@ func (s *Stream) currentFrameLocked(display displayRequest, meta wire.FrameMeta)
 }
 
 func (s *Stream) unmaskedJPEG(
-	ctx context.Context, info *TabSnapshot, latest *castFrame, width, height, quality int,
+	ctx context.Context, info *TabSnapshot, latest *castFrame, width, height, quality, motionWidth int,
 ) ([]byte, error) {
 	if latest != nil {
 		if s.lastCast == latest.data && !s.window.NeedsFrame() {
 			return nil, nil
 		}
 		s.lastCast = latest.data
-		return s.castJPEG(info, latest, width, height, quality)
+		return s.castJPEG(info, latest, width, height, quality, motionWidth)
 	}
 	if !s.tab.hub.still.begin() {
 		return nil, nil
@@ -320,6 +322,7 @@ func (s *Stream) frameSize(
 ) (int, int) {
 	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
 		// Legacy clients request the original capture.
+		meta.MotionWidth = wire.MotionWidth(info.pageViewport().Width, 0)
 		return 0, 0
 	}
 	vp := info.pageViewport()
@@ -331,7 +334,9 @@ func (s *Stream) frameSize(
 		motion.DPR = 1
 		meta.MotionWidth, _ = motion.frameSize(vp, capWidth, info.Zoom)
 	}
-	return d.frameSize(vp, capWidth, info.Zoom)
+	width, height := d.frameSize(vp, capWidth, info.Zoom)
+	meta.MotionWidth = wire.MotionWidth(width, meta.MotionWidth)
+	return width, height
 }
 
 func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
@@ -370,7 +375,20 @@ func (s *Stream) takePicture(now time.Time) *castFrame {
 	return latest
 }
 
-func (s *Stream) castJPEG(info *TabSnapshot, frame *castFrame, width, height, quality int) ([]byte, error) {
+// A full cast keeps the original JPEG for the still. A smaller source must recover it from Chromium.
+func (f *castFrame) motionWidth(info *TabSnapshot, width, target int) int {
+	if width == 0 {
+		width = info.pageViewport().Width
+	}
+	if f.maxWidth > 0 && f.maxWidth < width {
+		return target
+	}
+	return 0
+}
+
+func (s *Stream) castJPEG(
+	info *TabSnapshot, frame *castFrame, width, height, quality, motionWidth int,
+) ([]byte, error) {
 	data, err := base64.StdEncoding.DecodeString(frame.data)
 	if err != nil {
 		return nil, err
@@ -378,6 +396,14 @@ func (s *Stream) castJPEG(info *TabSnapshot, frame *castFrame, width, height, qu
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
+	}
+	if motionWidth > 0 {
+		// The cast already serves a late viewer. A larger peer can still require a local reduction.
+		s.needsStill = false
+		quality = min(quality, jpeg.DefaultQuality)
+		width = min(motionWidth, cfg.Width)
+		height = max(1, cfg.Height*width/cfg.Width)
+		return wire.FitJPEG(data, width, height, quality, quality < frame.quality)
 	}
 	s.needsStill = info.Zoom > 1
 	if width > 0 && (cfg.Width < width || cfg.Height < height) {

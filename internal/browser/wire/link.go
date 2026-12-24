@@ -73,19 +73,44 @@ func (w *FrameWindow) TakePicture(now time.Time) {
 	w.link.wait = time.Time{}
 }
 
-func (w *FrameWindow) CastAck(now time.Time) {
+// CastRestart retires the cancelled CDP slot. Keep the credit history and the late viewer's deadline.
+func (w *FrameWindow) CastRestart(now time.Time, restore bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.link.held || w.link.pending {
+		w.link.ack = now
+		w.stillAt = now.Add(stillDelay())
+	}
+	w.link.held, w.link.pending, w.link.wait = false, false, time.Time{}
+	if restore {
+		// Request normal first-picture recovery if the larger cast sends nothing.
+		w.pending, w.crisp, w.last = nil, nil, nil
+		w.version++
+	}
+	w.wakeWriter()
+}
+
+func (w *FrameWindow) CastAck(now time.Time, initial bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.link.held = false
-	w.link.ack = now
-	w.stillAt = now.Add(stillDelay())
+	// Chromium repeats the current surface after a start, even when the page is still.
+	if !initial || w.link.ack.IsZero() {
+		w.link.ack = now
+		w.stillAt = now.Add(stillDelay())
+	}
 	w.wakeWriter()
 }
 
 func (w *FrameWindow) Backlogged(now time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.link.backlogged(now)
+	wasLate := !w.link.late.IsZero()
+	late := w.link.backlogged(now)
+	if wasLate && w.link.late.IsZero() {
+		w.wakeWriter()
+	}
+	return late
 }
 
 func (w *FrameWindow) IdleDeadline() (time.Time, bool) {

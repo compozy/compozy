@@ -27,6 +27,10 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
 8. Check that text stays sharp during scrolling at 100% zoom with available credit.
 9. Withhold credit for 150 ms during motion. Check that only this viewer loses quality. Restore credit and stop. Check for a sharp picture after 200 ms.
+   - Scroll on one 2× viewer at 120 ms round trip and 20 Mbit/s. Expect at least 20 fps.
+   - Check that the decode queue stays below 100 ms. Stop scrolling. Check for one sharp picture and no repeated updates.
+   - Repeat with a second 2× viewer on a fast link. Its pictures must stay sharp throughout the scroll.
+   - On the slow link, check the pointer, cursor, select menu and annotation positions. Save a full-size screenshot.
 10. Revoke the remote session. Confirm immediate disconnection and no further input.
 11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
 12. Attach a 1× viewer and a 2× viewer. Check each canvas against its CSS size times its display density.

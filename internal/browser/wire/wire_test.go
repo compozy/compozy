@@ -6,6 +6,7 @@ import (
 	"image/jpeg"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -82,7 +83,7 @@ func TestFrameWindow(t *testing.T) {
 		if !w.Backlogged(now.Add(time.Second)) {
 			t.Fatal("A held ACK started the still clock.")
 		}
-		w.CastAck(now.Add(time.Second))
+		w.CastAck(now.Add(time.Second), false)
 		if w.Backlogged(now.Add(1200 * time.Millisecond)) {
 			t.Fatal("The still was not sharp.")
 		}
@@ -92,7 +93,7 @@ func TestFrameWindow(t *testing.T) {
 			at := now.Add(time.Duration(i) * 500 * time.Millisecond)
 			w.Picture(at)
 			w.TakePicture(at)
-			w.CastAck(at)
+			w.CastAck(at, false)
 		}
 		if w.Backlogged(now.Add(5 * time.Second)) {
 			t.Fatal("A blinking caret reduced quality.")
@@ -271,13 +272,52 @@ func TestFrameWindow(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should preserve JPEG bytes at or below the requested motion width", func(t *testing.T) {
+		t.Parallel()
+		for _, width := range []int{12, 11} {
+			data := sampleJPEG(t, width)
+			got, err := motionJPEG(data, 60, 12)
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatalf("Changed a %d-pixel motion picture, err=%v", width, err)
+			}
+		}
+		if MotionWidth(24, 24) != 12 || MotionWidth(24, 18) != 18 {
+			t.Fatal("The motion width did not use the full viewer size.")
+		}
+	})
+	t.Run("Should exclude local reduction time from the network window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			w := NewFrameWindow(nil)
+			start := time.Now()
+			w.link.late = start
+			w.roundTrips.record(start, 120*time.Millisecond)
+			for i := range 2 {
+				if err := w.Offer(sampleJPEG(t, 24+2*i), true, start); err != nil {
+					t.Fatal(err)
+				}
+				// The writer started this capture before the reduced JPEG was ready.
+				time.Sleep(80 * time.Millisecond)
+				if _, err := w.Next(start); err != nil {
+					t.Fatal(err)
+				}
+				start = time.Now()
+			}
+			if w.inFlight() != 2 || !w.CanCapture(start.Add(70*time.Millisecond)) {
+				t.Fatal("Local work closed the window before the round trip allowance expired.")
+			}
+			if w.CanCapture(start.Add(141 * time.Millisecond)) {
+				t.Fatal("The window ignored the oldest transmission.")
+			}
+		})
+	})
 	t.Run("Should shed stale frames and retain the latest control and crisp still", func(t *testing.T) {
 		t.Parallel()
 		w := NewFrameWindow(func() { t.Error("socket closed") })
 		now := time.Unix(10, 0)
 		data := sampleJPEG(t, 24)
 		w.link.late = now
-		w.CastAck(now)
+		w.CastAck(now, false)
 		if err := w.Offer(sampleJPEG(t, 12), false, now); err != nil {
 			t.Fatal(err)
 		}
@@ -341,7 +381,7 @@ func TestFrameWindow(t *testing.T) {
 		offer(first, 50*time.Millisecond)
 		expect(50*time.Millisecond, 0)
 		w.link.late = now
-		w.CastAck(now.Add(100 * time.Millisecond))
+		w.CastAck(now.Add(100*time.Millisecond), false)
 		offer(changed, 100*time.Millisecond)
 		expect(100*time.Millisecond, 12)
 		offer(changed, 250*time.Millisecond)
