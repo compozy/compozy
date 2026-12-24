@@ -1,4 +1,4 @@
-import { markdownText, parseMarkdown } from "../markdown-model";
+import { growMarkdown, markdownText, parseMarkdown, type MarkdownParse } from "../markdown-model";
 
 const text = (value: string) => ({ type: "text", text: value });
 
@@ -70,6 +70,125 @@ describe("parseMarkdown", () => {
     expect(parseMarkdown("```ts\nconst a = 1;")).toEqual([
       { type: "code", code: "const a = 1;", language: "ts" },
     ]);
+  });
+});
+
+describe("growMarkdown", () => {
+  const REPLY = `
+# Result
+
+The replay **fails** for [three] partners.
+It joins this line.
+
+Setext title
+---
+
+1. First
+
+2. Second
+   - nested *item*
+
+     with a paragraph
+
+   - [x] done
+10. Tenth
+
+* star
+
+**bold** and not a star item
+
+- a list
+
+    continued text
+
+plain text ends the list
+- a new list
+---
+
+\`\`\`tsx
+- not a list
+
+const a = <b>one</b>;
+
+# not a title
+\`\`\`
+
+~~~
+<pre>
+
+| no | table |
+~~~
+
+| Name | Count |
+| --- | --: |
+| a | 1 |
+| b | 2 |
+
+> quote
+lazy line
+>
+> - inside
+>
+> \`\`\`
+> code
+
+> second quote
+
+    indented code
+
+    more code
+
+2) other marker
+
+3) next
+   \t
+3
+
+***
+
+| not | a table |
+
+The end with <kbd>K</kbd> and https://compozy.com
+`;
+  const LINKED =
+    "See [docs] first.\n\nThen **wait**.\n\n- item\n\n[docs]: https://compozy.com\n\nEnd.\n";
+  const HTML =
+    "Intro.\n\n<!-- a\n\nb -->\n\nText.\n\n<div>\n\n- item\n\n</div>\n\n<pre>\n\n# raw\n\n</pre>\n\nEnd.\n";
+  const LINK_TAG =
+    "Go <a href=x> here.\n\nThen https://compozy.com now.\n\nThe </a> end.\n\nLast.\n";
+  const LINE_ENDS = "One\r\n\r\n- a\r\n\r\n- b\r\rtwo\r\n\r\nthree\r\n";
+
+  it.each([
+    ["a long reply", 1, REPLY],
+    ["a long reply that comes in pieces", 7, REPLY],
+    ["link definitions", 1, LINKED],
+    ["raw HTML", 1, HTML],
+    ["an open link tag", 1, LINK_TAG],
+    ["other line ends", 1, LINE_ENDS],
+    ["all of them", 5, [REPLY, HTML, LINK_TAG, LINKED].join("\n")],
+  ])("Should equal the full parse at each length of %s", (_name, step, text) => {
+    let parse: MarkdownParse | null = null;
+    for (let end = 0; end <= text.length; end += step) {
+      const source = text.slice(0, end);
+      parse = growMarkdown(parse, source);
+      expect({ source, blocks: parse.blocks }).toEqual({ source, blocks: parseMarkdown(source) });
+    }
+  });
+
+  it("Should keep the finished blocks while the last block grows", () => {
+    const before = growMarkdown(null, "# Title\n\n- one\n- two\n\nThe answer\nis");
+    const after = growMarkdown(before, `${before.source} long.\n\nNext`);
+    expect(after.blocks).toHaveLength(4);
+    expect(after.blocks[0]).toBe(before.blocks[0]);
+    expect(after.blocks[1]).toBe(before.blocks[1]);
+    expect(after.blocks[2]).not.toBe(before.blocks[2]);
+  });
+
+  it("Should parse a text that does not extend the last one", () => {
+    const before = growMarkdown(null, "One\n\nTwo\n\nThree\n");
+    for (const source of ["One\n\nTwo", "Other\n\nTwo\n\nThree\n", ""]) {
+      expect(growMarkdown(before, source).blocks).toEqual(parseMarkdown(source));
+    }
   });
 });
 
