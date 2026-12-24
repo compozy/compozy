@@ -50,6 +50,18 @@ func browserLoginImportRoutes() []browserRoute {
 	}
 }
 
+func browserLoginParameters(operationID string) []ParameterSpec {
+	switch operationID {
+	case browserLoginSitesID:
+		return []ParameterSpec{queryParam("source_profile", "Chrome profile identifier", true)}
+	case browserLoginRemoveID:
+		return []ParameterSpec{boolQueryParam("outstanding", "Finish only the open removals. The import stays.")}
+	case "browserLoginList":
+		return []ParameterSpec{queryParam(specSessionIDKey, "Requester home session", true)}
+	}
+	return nil
+}
+
 // The minor release after the browser login import deletes these routes.
 func browserDeprecatedImportRoutes() []browserRoute {
 	const profile = browserWorkspacePath + "/browser-profiles/{id}"
