@@ -56,7 +56,8 @@ func countToolResultCopies(
 		}) {
 			continue
 		}
-		// A type filter makes SQLite select the type index and visit every tool event for each page.
+		// This read has no type filter on purpose. With one, SQLite selects the type index and visits
+		// every tool event of the ledger for each page.
 		rows, err := recorder.Query(ctx, store.EventQuery{
 			Archive: store.EventArchiveUnarchived, Forward: true,
 			AfterSequence: page[0].Sequence - 1, BeforeSequence: page[len(page)-1].Sequence + 1,

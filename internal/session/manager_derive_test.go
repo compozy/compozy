@@ -2773,7 +2773,12 @@ func TestReplayWindowMatchesFullRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newDeriveHarness(t)
+			// The note of an open turn carries the current time.
+			now := time.Now().UTC()
+			h := newDeriveHarness(
+				t,
+				func(*globaldb.GlobalDB) Option { return WithNow(func() time.Time { return now }) },
+			)
 			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
 			if err != nil {
 				t.Fatal(err)
@@ -2840,17 +2845,19 @@ func TestReplayWindowMatchesFullRead(t *testing.T) {
 			}
 
 			spec := deriveSpec{kind: store.LineageKindSide, workspaceID: h.workspaceID, sourceID: source.ID}
+			observed.richRows.Store(0)
 			snapshot, release, err := h.manager.readDeriveSnapshot(t.Context(), spec, &deriveTiming{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			release()
+			if rows := observed.richRows.Load(); rows == 0 || (tc.maxRichRows > 0 && rows > tc.maxRichRows) {
+				t.Fatalf("side read %d payload rows of %d events, want at most %d", rows, len(events), tc.maxRichRows)
+			}
 			if snapshot.bodyStart == 0 || !snapshot.sourceTurnInProgress {
 				t.Fatalf("side snapshot start=%d open=%t, want a window with an open turn",
 					snapshot.bodyStart, snapshot.sourceTurnInProgress)
 			}
-			// The note of an open turn carries the current time.
-			snapshot.sourceTurnInProgress = false
 			reference := snapshot
 			reference.messages, reference.bodyStart = full, 0
 			side, err := h.manager.buildImportedContext(t.Context(), &snapshot, spec, snapshot.budget)
@@ -2861,8 +2868,7 @@ func TestReplayWindowMatchesFullRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			side.CreatedAt = wantSide.CreatedAt
-			if !reflect.DeepEqual(side, wantSide) {
+			if !strings.Contains(side.MessagesJSON, "compozy_turn_in_progress") || !reflect.DeepEqual(side, wantSide) {
 				t.Fatalf("side context = %+v\nwant %+v", side, wantSide)
 			}
 		})
@@ -2870,7 +2876,8 @@ func TestReplayWindowMatchesFullRead(t *testing.T) {
 }
 
 // recordReplayWindowHistory records turns with streamed text, a tool whose output is replaced, a tool
-// that ends many turns later, archived events, and one open turn at the end.
+// that ends many turns later, archived events, and one open turn at the end. The final outputs use the
+// canonical, the legacy, and the loose event form in turn.
 func recordReplayWindowHistory(t *testing.T, db *sessiondb.SessionDB, turns int, output func(int) string) {
 	t.Helper()
 	sequence := 0
@@ -2891,6 +2898,29 @@ func recordReplayWindowHistory(t *testing.T, db *sessiondb.SessionDB, turns int,
 			"tool_call_id": id, "tool_name": "read", "tool_result": map[string]any{"content": body},
 		})
 	}
+	finalResult := func(turn int, id, body string) store.SessionEvent {
+		stored := result(turn, id, body)
+		var fields map[string]any
+		switch turn % 3 {
+		case 0:
+			return stored
+		case 1:
+			fields = map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed", "title": "read",
+				"content": []any{map[string]any{
+					"type": "content", "content": map[string]any{"type": "text", "text": body},
+				}},
+			}
+		default:
+			fields = map[string]any{"toolCallId": id, "title": "read", "raw_output": map[string]any{"content": body}}
+		}
+		content, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored.Content = string(content)
+		return stored
+	}
 	for turn := range turns {
 		call, slow := fmt.Sprintf("call-%d", turn), fmt.Sprintf("slow-%d", turn)
 		batch := []store.SessionEvent{
@@ -2906,7 +2936,7 @@ func recordReplayWindowHistory(t *testing.T, db *sessiondb.SessionDB, turns int,
 			}),
 			event(turn, acp.EventTypeToolCall, map[string]any{"tool_call_id": slow, "tool_name": "wait"}),
 			result(turn, call, fmt.Sprintf("partial %d", turn)),
-			result(turn, call, output(turn)),
+			finalResult(turn, call, output(turn)),
 		}
 		if turn >= 100 {
 			batch = append(batch, result(turn, fmt.Sprintf("slow-%d", turn-100), output(turn-100)))
@@ -4662,6 +4692,28 @@ func TestOpenSideContext(t *testing.T) {
 			!strings.Contains(context.MessagesJSON, "partial source result before crash") ||
 			strings.Contains(context.MessagesJSON, "compozy_turn_in_progress") {
 			t.Fatalf("stopped snapshot = %+v context=%+v", opened, context)
+		}
+	})
+	t.Run("Should refuse a side when the workspace that bounds its snapshot did not resolve", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		unavailable := errors.New("workspace is unavailable")
+		setResolveErr := func(err error) {
+			h.resolver.mu.Lock()
+			defer h.resolver.mu.Unlock()
+			h.resolver.resolveErr = err
+		}
+		spec := deriveSpec{kind: store.LineageKindSide, workspaceID: h.workspaceID, sourceID: source.ID}
+		setResolveErr(unavailable)
+		snapshot, release, err := h.manager.readDeriveSnapshot(t.Context(), spec, &deriveTiming{})
+		setResolveErr(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if _, err := h.manager.prepareDerive(t.Context(), spec, &snapshot); !errors.Is(err, unavailable) {
+			t.Fatalf("prepareDerive() error = %v, want the resolution error of the snapshot", err)
 		}
 	})
 	for _, native := range []bool{false, true} {

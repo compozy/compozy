@@ -34,7 +34,7 @@ func (m *Manager) prepareDerive(
 	}
 	meta := &snapshot.meta
 	agentName := firstTrimmedNonEmpty(spec.agentName, meta.AgentName)
-	agentDef, workspace, err := m.resolveDeriveTargetAgent(ctx, deriveResolutionMeta(spec, meta), agentName)
+	agentDef, workspace, err := m.resolveSnapshotTargetAgent(ctx, spec, snapshot, agentName)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -102,6 +102,20 @@ func (m *Manager) prepareDerive(
 	applyDeriveRuntime(&opts, runtime, routeSelection, agentDef.SpeedValue())
 	applyDerivedSideLineage(&opts, meta, spec)
 	return preparedDerive{createOpts: opts, receipt: receipt}, nil
+}
+
+// resolveSnapshotTargetAgent resolves the child's agent in the workspace that bounded the snapshot.
+func (m *Manager) resolveSnapshotTargetAgent(
+	ctx context.Context, spec deriveSpec, snapshot *deriveSnapshot, agentName string,
+) (compozyconfig.AgentDef, workspacepkg.ResolvedWorkspace, error) {
+	if snapshot.workspace == nil {
+		return m.resolveDeriveTargetAgent(ctx, deriveResolutionMeta(spec, &snapshot.meta), agentName)
+	}
+	if snapshot.workspaceErr != nil {
+		return compozyconfig.AgentDef{}, workspacepkg.ResolvedWorkspace{}, snapshot.workspaceErr
+	}
+	agentDef, err := m.deriveTargetAgent(snapshot.workspace, agentName)
+	return agentDef, *snapshot.workspace, err
 }
 
 func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec deriveSpec) {
