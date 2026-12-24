@@ -162,8 +162,7 @@ func (s *SessionDB) findIdenticalEvent(
 			return store.SessionEvent{}, false, err
 		}
 	}
-	queries := sqlcgen.New(db)
-	row, err := queries.GetEventByID(ctx, event.ID)
+	row, err := sqlcgen.New(db).GetEventByID(ctx, event.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionEvent{}, false, nil
 	}
@@ -175,18 +174,12 @@ func (s *SessionDB) findIdenticalEvent(
 	if err != nil {
 		return store.SessionEvent{}, false, err
 	}
-	restored := []store.SessionEvent{existing}
-	var referenced referencedSequences
-	if err := referenced.add(row.Sequence, row.ContentEncoding); err != nil {
-		return store.SessionEvent{}, false, err
-	}
-	if err := referenced.hydrate(ctx, queries, restored); err != nil {
-		return store.SessionEvent{}, false, err
-	}
 	if !isStoredEvent(row.ContentEncoding, existing, event) {
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
-	return restored[0], true, nil
+	// An equal identity proves the original bytes, also when the blob of the row is lost.
+	existing.Content = event.Content
+	return existing, true, nil
 }
 
 // isStoredEvent compares an event with the stored form of a row. The references of a row identify
