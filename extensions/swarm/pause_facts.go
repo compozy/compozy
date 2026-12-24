@@ -27,6 +27,7 @@ type pauseFacts struct {
 	leadArchived  bool
 	leadAvailable bool
 	limitReached  bool
+	limitUnknown  bool // A failed usage read cannot tell if the use is below the limit.
 }
 
 // pauseState has all that the panel shows about a pause, so its parts do not disagree.
@@ -51,6 +52,8 @@ func currentPause(f pauseFacts) pauseState {
 			[]recoveryAction{recoverClose}}
 	case f.limitReached:
 		return pauseState{pauseLimit, "swarm_paused_spend", "swarm_pause_limit", []recoveryAction{recoverRaiseLimit}}
+	case f.limitUnknown:
+		return pauseState{pauseReady, "swarm_paused", "swarm_pause_usage_unknown", nil}
 	}
 	word, text := "swarm_paused", "swarm_pause_manual"
 	switch f.storedCause {
@@ -85,11 +88,13 @@ func (r *statusResult) currentPause() pauseState {
 			archived: r.PauseCause == leadArchivedCause, available: r.PauseCause != leadUnavailableCause,
 		}
 	}
+	limited := r.Limits.SpendTokens != nil
 	return currentPause(pauseFacts{
 		storedCause:   r.PauseCause,
 		closing:       r.finalSummary != "",
 		leadArchived:  lead.archived,
 		leadAvailable: lead.available,
-		limitReached:  r.Limits.SpendTokens != nil && r.Usage.TotalTokens >= *r.Limits.SpendTokens,
+		limitReached:  limited && r.Usage.TotalTokens >= *r.Limits.SpendTokens,
+		limitUnknown:  limited && r.usageUnknown,
 	})
 }

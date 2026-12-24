@@ -988,6 +988,51 @@ func TestPauseRecovery(t *testing.T) {
 		})
 	}
 	t.Run("Should recover an archived lead and then a used limit [IT-023]", testArchivedLeadRecovery)
+	t.Run("Should keep the known use and hold resume while the usage read fails", testUnknownUsageRecovery)
+}
+
+func testUnknownUsageRecovery(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'paused', pause_cause = 'manual', limit_spend_tokens = 100")
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+	used := int64(100)
+	sample := usageCheck{totalTokens: used, complete: true, reported: map[string]contracts.SessionUsage{
+		"sess-lead": {TotalTokens: &used},
+	}}
+	if err := storeUsageSample(t.Context(), c.db, id, sample, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	failed := true
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if failed && method == sdk.HostAPIMethodSessionsUsageSummary {
+			return true, errInterrupted
+		}
+		return leadUsage(&used)(method, in, out)
+	}
+
+	header, row := pausedPanel(t, c)
+	if label := headerBlock(
+		t,
+		&contracts.Panel{Header: header},
+		roleUsage,
+	).Label; row == nil || row.Code != pauseLimit ||
+		offersResume(header) ||
+		label != "100 of 100 tokens · Partial" {
+		t.Fatalf("known use at the limit: usage %q, header actions %+v, row %+v", label, header.Actions, row)
+	}
+
+	applySQL(t, c.db, "UPDATE swarms SET limit_spend_tokens = 200")
+	header, row = pausedPanel(t, c)
+	if row != nil || offersResume(header) ||
+		header.Text != "The swarm is paused. It can resume when its token use is available again." {
+		t.Fatalf("unknown use below the limit: text %q, header actions %+v, row %+v", header.Text, header.Actions, row)
+	}
+
+	failed = false
+	if header, row = pausedPanel(t, c); row != nil || !offersResume(header) {
+		t.Fatalf("use after a good read: header actions %+v, row %+v", header.Actions, row)
+	}
 }
 
 func testArchivedLeadRecovery(t *testing.T) {
