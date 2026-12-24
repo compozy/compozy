@@ -472,7 +472,7 @@ describe("incremental highlighting", () => {
     await highlight(opened, "markdown", stream);
     await highlight("x = 1", "python");
 
-    const code = `${opened}    return \"\"\"text\n    more\"\"\"\n\`\`\`\n\n**done**`;
+    const code = `${opened}    return """text\n    more"""\n\`\`\`\n\n**done**`;
     expect(await highlight(code, "markdown", stream)).toEqual(await highlight(code, "markdown"));
   });
 
