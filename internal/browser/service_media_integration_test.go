@@ -641,17 +641,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 				requireOK(t, stream.Handle(ctx, []byte(`{"type":"frame_cap","max_width":2758}`)))
 				requireOK(t, stream.Handle(ctx, []byte(`{"type":"display","css_width":1379,"css_height":728,"dpr":2}`)))
 				requireOK(t, stream.Handle(ctx, []byte(`{"type":"resume"}`)))
-				_, active, err = stream.CaptureDelay(ctx)
-				requireOK(t, err)
-				if !active {
-					t.Fatal("The stream did not schedule the first frame.")
-				}
-				messages, err := stream.Next(ctx, time.Now())
-				requireOK(t, err)
-				if len(messages) == 0 || !messages[len(messages)-1].Binary {
-					t.Fatal("The stream did not send a frame.")
-				}
-				cfg, err := jpeg.DecodeConfig(bytes.NewReader(messages[len(messages)-1].Data))
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(firstStreamPicture(t, ctx, stream)))
 				requireOK(t, err)
 				if cfg.Width != 2758 || cfg.Height != 1456 {
 					t.Fatalf("First frame on %s = %d × %d", path, cfg.Width, cfg.Height)
@@ -994,17 +984,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		retina := attach("retina", 2)
 		check("2")
 		for stream, width := range map[*Stream]int{standard: 640, retina: 1280} {
-			_, active, err := stream.CaptureDelay(ctx)
-			requireOK(t, err)
-			if !active {
-				t.Fatal("first frame was not scheduled")
-			}
-			messages, err := stream.Next(ctx, time.Now())
-			requireOK(t, err)
-			if len(messages) == 0 {
-				t.Fatal("no first frame")
-			}
-			cfg, err := jpeg.DecodeConfig(bytes.NewReader(messages[len(messages)-1].Data))
+			cfg, err := jpeg.DecodeConfig(bytes.NewReader(firstStreamPicture(t, ctx, stream)))
 			requireOK(t, err)
 			if cfg.Width != width {
 				t.Fatalf("frame width %d, want %d", cfg.Width, width)
@@ -1017,7 +997,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 				_, err = stream.window.Flush(time.Now())
 				requireOK(t, err)
 			}
-			_, active, err = stream.CaptureDelay(ctx)
+			_, active, err := stream.CaptureDelay(ctx)
 			requireOK(t, err)
 			if active {
 				t.Fatal("A capture was scheduled without viewer credit.")
@@ -1915,6 +1895,37 @@ func readStreamPhase(
 				}
 				s.window.Ack(time.Now())
 			}
+		}
+	}
+}
+
+// Resume can precede first paint. Wait for the writer schedule and leave the picture unacknowledged.
+func firstStreamPicture(t *testing.T, ctx context.Context, s *Stream) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		delay, active, err := s.CaptureDelay(ctx)
+		requireOK(t, err)
+		if active {
+			timer.Reset(delay)
+		} else {
+			timer.Stop()
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("The stream did not schedule the first frame.", ctx.Err())
+		case <-s.window.WriterReady():
+			continue
+		case <-timer.C:
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if len(messages) == 0 || !messages[len(messages)-1].Binary {
+				t.Fatal("The stream did not send a frame.")
+			}
+			return messages[len(messages)-1].Data
 		}
 	}
 }
