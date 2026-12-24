@@ -940,6 +940,7 @@ export type {
   CheckComputerMoveTargetErrors,
   CheckComputerMoveTargetResponse,
   CheckComputerMoveTargetResponses,
+  CheckInCase,
   CheckInProposalSummary,
   CheckInSource,
   CheckInsPolicy,

@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// PushTestOutcome is a daemon API value.
+type PushTestOutcome struct {
+	DeviceID      DeviceID `json:"device_id"`
+	Name          string   `json:"name,omitempty"`
+	Stage         string   `json:"stage"`
+	Reason        string   `json:"reason,omitempty"`
+	ProviderCode  string   `json:"provider_code,omitempty"`
+	Platform      string   `json:"platform,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	PreviewReason string   `json:"preview_reason,omitempty"`
+}
+
+// PutLoopAnnotationsRequest is a daemon API value.
+type PutLoopAnnotationsRequest struct {
+	Annotations []LoopAnnotationPayload `json:"annotations"`
+}
+
 // PutLoopConfigRequest is a daemon API value.
 type PutLoopConfigRequest struct {
 	Config LoopConfig `json:"config"`
@@ -425,26 +442,4 @@ type RenameProfileRequest struct {
 	NewName      string   `json:"new_name"`
 	Repos        []string `json:"repos,omitempty"`
 	PlanRevision string   `json:"plan_revision"`
-}
-
-// RenameProfileResponse is a daemon API value.
-type RenameProfileResponse struct {
-	Renamed           bool                       `json:"renamed"`
-	RepoResults       []ProfileRepoRenameOutcome `json:"repo_results"`
-	DormantPlacements []ProfilePlacement         `json:"dormant_placements"`
-}
-
-// RenameSessionFolderRequest is a daemon API value.
-type RenameSessionFolderRequest struct {
-	Name string `json:"name"`
-}
-
-// RenameSessionRequest is a daemon API value.
-type RenameSessionRequest struct {
-	Name string `json:"name"`
-}
-
-// RenameWorkspaceFolderRequest is a daemon API value.
-type RenameWorkspaceFolderRequest struct {
-	Name string `json:"name"`
 }

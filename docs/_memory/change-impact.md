@@ -8620,6 +8620,9 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   cannot call the case routes.
 - **CLI.** `compozy case list|show|attempts|events|conclude` and `compozy agent instance quiet` are new. `compozy doctor` reports the backfill,
   repairs and key conflicts of cases.
+- **Ways in.** The palette gains the commands `cases.open` and `cases.quiet_heartbeats` and a search of cases by key, title or URL. The
+  Dashboard and session headers link to cases, and the Heartbeat page opens the case of a picked proposal. For that link, `proposals.cases` of
+  a check-in is a new optional field on HTTP, UDS, CLI and the native tool.
 - **Native tools.** Reads: `compozy__case_list`, `case_get`, `case_events` and `agent_instance_quiet_check_ins`. Write: `compozy__case_conclude`
   (experimental). `compozy__subagent_delegate` accepts `signal_keys` and returns `warnings`. Compact views have closed schemas.
 - **Extensibility and hooks.** `heartbeat.source` items accept optional `case_key` and `status`. The request lists them in `features`, in both

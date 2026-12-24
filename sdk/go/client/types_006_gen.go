@@ -314,8 +314,17 @@ type ChangeTotalsPayload struct {
 	Partial   bool `json:"partial,omitzero"`
 }
 
+// CheckInCase is a daemon API value.
+type CheckInCase struct {
+	ID            string `json:"id"`
+	AttemptID     string `json:"attempt_id"`
+	ProposalIndex int    `json:"proposal_index"`
+	ProposalTitle string `json:"proposal_title"`
+}
+
 // CheckInProposalSummary is a daemon API value.
 type CheckInProposalSummary struct {
+	Cases        []CheckInCase         `json:"cases,omitempty"`
 	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
 	AutoAccepted int64                 `json:"auto_accepted"`
 	Waiting      int64                 `json:"waiting"`
@@ -427,23 +436,4 @@ type ClarificationAnswerRequest struct {
 	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
 	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
 	Text          string                     `json:"text,omitempty"`
-}
-
-// ClarificationPendingPayload is a daemon API value.
-type ClarificationPendingPayload struct {
-	Mode               string        `json:"mode,omitempty"`
-	Description        string        `json:"description,omitempty"`
-	Recommended        *int          `json:"recommended,omitzero"`
-	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
-	Questions          []ClarifyItem `json:"questions,omitempty"`
-	RequestID          string        `json:"request_id"`
-	SessionID          string        `json:"session_id"`
-	AgentName          string        `json:"agent_name"`
-	Question           string        `json:"question"`
-	Choices            []string      `json:"choices,omitempty"`
-	Multiple           bool          `json:"multiple"`
-	ChoicesOnly        bool          `json:"choices_only"`
-	TruncatedChoices   int           `json:"truncated_choices"`
-	AskedAt            time.Time     `json:"asked_at"`
-	Deadline           *time.Time    `json:"deadline"`
 }

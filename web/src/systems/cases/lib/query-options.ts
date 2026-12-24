@@ -82,6 +82,17 @@ export function casesCountOptions(query: Omit<CaseFilters, "cursor" | "limit"> &
   });
 }
 
+/** Cases of any stage that match a key, a title or a URL. The daemon matches; this is one short page. */
+export function caseSearchOptions(q: string, scope: CaseScope, limit: number) {
+  const query = { ...scope, q, stage: "all", limit } as const;
+  return queryOptions({
+    queryKey: [...caseKeys.all, "search", query] as const,
+    queryFn: ({ signal }) => fetchCases(query, signal),
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
 /** The cases one session worked on. Two rows tell one case from several; the total says how many. */
 export function sessionCasesOptions(sessionId: string, scope: CaseScope) {
   const query = { ...scope, session_id: sessionId, stage: "all", limit: 2 } as const;

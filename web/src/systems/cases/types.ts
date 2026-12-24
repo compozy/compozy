@@ -4,6 +4,8 @@ type Schemas = components["schemas"];
 
 export type Case = Schemas["Case"];
 export type CaseSummary = Schemas["CaseSummary"];
+/** A case that a picked proposal of a heartbeat works on. */
+export type ProposalCase = Schemas["CheckInCase"];
 export type CasesPage = Schemas["CasePage"];
 export type CaseOrigin = Schemas["CaseOrigin"];
 export type CaseCounts = Schemas["CaseCounts"];

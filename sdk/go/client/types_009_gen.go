@@ -4,6 +4,38 @@ package client
 
 import "time"
 
+// CreateAgentPayload is a daemon API value.
+type CreateAgentPayload struct {
+	MCPServers         []AgentMCPServerInput               `json:"mcp_servers,omitempty"`
+	DisplayName        *string                             `json:"display_name,omitempty"`
+	Description        *string                             `json:"description,omitempty"`
+	Kind               string                              `json:"kind,omitempty"`
+	Appearance         map[string]any                      `json:"appearance,omitempty"`
+	Label              string                              `json:"label,omitempty"`
+	ResolvedAppearance map[string]any                      `json:"resolved_appearance,omitempty"`
+	SessionEnv         map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
+	AutoCompactWindow  *int                                `json:"auto_compact_window,omitempty"`
+	LeanEnvironment    *bool                               `json:"lean_environment,omitempty"`
+	Name               string                              `json:"name"`
+	Provider           string                              `json:"provider,omitempty"`
+	Command            string                              `json:"command,omitempty"`
+	Model              string                              `json:"model,omitempty"`
+	ReasoningEffort    Effort                              `json:"reasoning_effort,omitempty"`
+	Speed              Speed                               `json:"speed,omitempty"`
+	ACPOptions         []AgentACPOptionSelection           `json:"acp_options,omitempty"`
+	Tools              []string                            `json:"tools,omitempty"`
+	Toolsets           []string                            `json:"toolsets,omitempty"`
+	DenyTools          []string                            `json:"deny_tools,omitempty"`
+	SessionApproval    string                              `json:"session_approval,omitempty"`
+	PermissionRules    []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
+	WorkspaceAccess    string                              `json:"workspace_access,omitempty"`
+	Permissions        SettingsPermissionMode              `json:"permissions,omitempty"`
+	CategoryPath       []string                            `json:"category_path,omitempty"`
+	Skills             *CreateAgentSkillsConfig            `json:"skills,omitzero"`
+	FallbackChain      []AgentFallbackRoutePayload         `json:"fallback_chain,omitempty"`
+	Prompt             string                              `json:"prompt"`
+}
+
 // CreateAgentRequest is a daemon API value.
 type CreateAgentRequest struct {
 	Scope     AgentCreateScope   `json:"scope"`
@@ -413,36 +445,3 @@ type DoctorPayload struct {
 	Summary       DoctorSummaryPayload `json:"summary"`
 	Items         []DiagnosticItem     `json:"items"`
 }
-
-// DoctorSummaryPayload is a daemon API value.
-type DoctorSummaryPayload struct {
-	Total            int            `json:"total"`
-	CountsBySeverity map[string]int `json:"counts_by_severity"`
-}
-
-// DownloadInfo is a daemon API value.
-type DownloadInfo struct {
-	DownloadID string `json:"download_id"`
-	Filename   string `json:"filename"`
-	Size       int64  `json:"size"`
-	State      string `json:"state"`
-}
-
-// DownloadList is a daemon API value.
-type DownloadList struct {
-	Downloads []DownloadInfo `json:"downloads"`
-}
-
-// DraftAgentInstructionsRequest is a daemon API value.
-type DraftAgentInstructionsRequest struct {
-	Goal    string            `json:"goal"`
-	Runtime AgentDraftRuntime `json:"runtime"`
-}
-
-// DraftAgentInstructionsResponse is a daemon API value.
-type DraftAgentInstructionsResponse struct {
-	Instructions string `json:"instructions"`
-}
-
-// DragAwayPolicy is a daemon API value.
-type DragAwayPolicy string

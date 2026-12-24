@@ -637,7 +637,8 @@ The daemon includes the 20 most recent dismissals from the last seven days and a
    Read the result in this order:
 
    - `compozy agent instance check-ins <agent> --workspace <ref> -o json` lists `check_ins`. Each
-     entry gives `result`, `reason`, `proposals`, and `tool_calls`.
+     entry gives `result`, `reason`, `proposals`, and `tool_calls`. `proposals.cases` names the
+     case (`id`, `attempt_id`) of each picked proposal.
    - `compozy agent instance reports <agent> --workspace <ref> -o json` lists `reports`. Read
      `action`, `item_keys`, `sources`, and `auto_accept_status` for each entry in `proposals`.
    - `auto_accept_status: picked` means the daemon sent the action to the main session. `none` means

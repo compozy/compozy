@@ -4,16 +4,12 @@
  */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { isRemoteComputerId } from "@/lib/computer-scope";
-import { useProfileReadScope } from "@/systems/profiles";
 import { SessionInspectorSection, SessionInspectorSectionHead } from "@/systems/session";
 
+import { useSessionCases } from "../hooks/use-session-cases";
 import { plural } from "../lib/format";
-import { sessionCasesOptions } from "../lib/query-options";
 import { CaseStateLabel } from "./outcome-mark";
 import { UntrustedText } from "./untrusted-text";
 
@@ -22,13 +18,10 @@ const LINK =
 
 export function SessionCaseSection({ sessionId }: { sessionId: string }) {
   const locale = useLocale();
-  const { params } = useProfileReadScope();
-  // The case screens read this computer only, so a session of another one has no case to open here.
-  const remote = isRemoteComputerId(useCurrentComputerId());
-  const { data } = useQuery({ ...sessionCasesOptions(sessionId, params), enabled: !remote });
-  const first = data?.cases[0];
-  if (remote || !data || data.total === 0 || !first) return null;
-  const one = data.total === 1;
+  const cases = useSessionCases(sessionId);
+  if (!cases) return null;
+  const { first, total } = cases;
+  const one = total === 1;
   return (
     <SessionInspectorSection data-testid="session-inspector-case">
       <SessionInspectorSectionHead>
@@ -52,7 +45,7 @@ export function SessionCaseSection({ sessionId }: { sessionId: string }) {
         </div>
       ) : (
         <Link className={LINK} search={{ session: sessionId }} to="/cases">
-          {plural(data.total, m.cases_list_total_one, m.cases_list_total_other, locale)}
+          {plural(total, m.cases_list_total_one, m.cases_list_total_other, locale)}
         </Link>
       )}
     </SessionInspectorSection>

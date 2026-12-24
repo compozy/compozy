@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// PromptAttachmentRef is a daemon API value.
+type PromptAttachmentRef struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MIMEType string `json:"mime_type"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Kind     string `json:"kind"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
 // PromptBrowserAnnotation is a daemon API value.
 type PromptBrowserAnnotation struct {
 	ID            string                           `json:"id"`
@@ -426,21 +438,4 @@ type PushStatus struct {
 	LastError    *PushError `json:"last_error"`
 	LastStage    string     `json:"last_stage,omitempty"`
 	LastPlatform string     `json:"last_platform,omitempty"`
-}
-
-// PushTestOutcome is a daemon API value.
-type PushTestOutcome struct {
-	DeviceID      DeviceID `json:"device_id"`
-	Name          string   `json:"name,omitempty"`
-	Stage         string   `json:"stage"`
-	Reason        string   `json:"reason,omitempty"`
-	ProviderCode  string   `json:"provider_code,omitempty"`
-	Platform      string   `json:"platform,omitempty"`
-	Preview       string   `json:"preview,omitempty"`
-	PreviewReason string   `json:"preview_reason,omitempty"`
-}
-
-// PutLoopAnnotationsRequest is a daemon API value.
-type PutLoopAnnotationsRequest struct {
-	Annotations []LoopAnnotationPayload `json:"annotations"`
 }

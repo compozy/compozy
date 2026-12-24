@@ -13,6 +13,7 @@ import {
   agentRefText,
   caseDuration,
   caseStateText,
+  caseTitle,
   isUntouched,
   outcomeCount,
   seenAgainText,
@@ -45,9 +46,6 @@ function failuresOf({ counts }: CaseSummary, locale: Locale) {
   } as const;
 }
 
-const titleOf = (data: CaseSummary, locale: Locale) =>
-  data.origin.accessible ? data.title : m.cases_origin_denied({}, { locale });
-
 function rowName(
   data: CaseSummary,
   owner: ProfileOwner | null,
@@ -57,7 +55,7 @@ function rowName(
   const failures = failuresOf(data, locale);
   return list(
     [
-      m.cases_row_open({ title: titleOf(data, locale) }, { locale }),
+      m.cases_row_open({ title: caseTitle(data, locale) }, { locale }),
       ...(owner ? [owner.name] : []),
       caseStateText(data, locale),
       ...(failures ? [failures.text] : []),

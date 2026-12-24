@@ -123,15 +123,39 @@ func (r *InstanceRepo) checkInProposals(
 		return agentinstance.CheckInProposalSummary{}, err
 	}
 	var dispositions []agentinstance.ProposalDisposition
+	var worked []agentinstance.CheckInCase
 	if proposals.ReportID != "" {
+		worked, err = r.checkInCases(ctx, proposals.ReportID)
+		if err != nil {
+			return agentinstance.CheckInProposalSummary{}, err
+		}
 		dispositions, err = r.ListProposalDispositions(ctx, proposals.ReportID)
 		if err != nil {
 			return agentinstance.CheckInProposalSummary{}, err
 		}
 	}
 	return agentinstance.CheckInProposalSummary{
+		Cases:        worked,
 		Dispositions: dispositions,
 		AutoAccepted: proposals.AutoAccepted,
 		Waiting:      proposals.Waiting - int64(len(dispositions)),
 	}, nil
+}
+
+// checkInCases lists the cases that the picked proposals of a report work on.
+func (r *InstanceRepo) checkInCases(ctx context.Context, reportID string) ([]agentinstance.CheckInCase, error) {
+	rows, err := r.readQueries.ListCheckInCases(ctx, reportID)
+	if err != nil {
+		return nil, err
+	}
+	var worked []agentinstance.CheckInCase
+	for _, row := range rows {
+		worked = append(worked, agentinstance.CheckInCase{
+			ID:            row.CaseID,
+			AttemptID:     row.AttemptID,
+			ProposalIndex: int(row.ProposalIndex),
+			ProposalTitle: row.ProposalTitle,
+		})
+	}
+	return worked, nil
 }

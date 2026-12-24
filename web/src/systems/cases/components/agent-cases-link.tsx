@@ -1,4 +1,7 @@
-/** How many cases an always-on agent worked on, as a link to them. Absent when there are none. */
+/**
+ * How many cases an always-on agent worked on, as a link to them. Absent when there are none. It
+ * reads its own count, so it does not wait for the activity of the agent.
+ */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";

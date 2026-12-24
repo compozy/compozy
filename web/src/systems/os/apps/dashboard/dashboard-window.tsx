@@ -1,9 +1,10 @@
+import * as cases from "@compozy/i18n/messages/cases";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Home, ServerOff } from "@compozy/ui/icons";
 
-import { ConnectionIndicator, Empty, useTopbarSlot } from "@compozy/ui";
+import { Button, ConnectionIndicator, Empty, useTopbarSlot } from "@compozy/ui";
 
 import { OsNewSessionButton } from "../../components/os-new-session-button";
 import { useDesktop } from "../../hooks/use-desktop";
@@ -87,11 +88,16 @@ function DashboardHome({ windowId }: { windowId: string }) {
       <ConnectionIndicator data-testid="home-connection-indicator" status={connectionStatus} />
     ),
     actions: (
-      <OsNewSessionButton
-        canStart={hasActiveWorkspace}
-        busy={isCreating}
-        onNewSession={() => openForAgent("")}
-      />
+      <>
+        <Button onClick={() => void navigate({ to: CASES_PATH })} size="sm" variant="secondary">
+          {cases.cases_activity_cases({}, { locale })}
+        </Button>
+        <OsNewSessionButton
+          canStart={hasActiveWorkspace}
+          busy={isCreating}
+          onNewSession={() => openForAgent("")}
+        />
+      </>
     ),
   });
 

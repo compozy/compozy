@@ -2247,8 +2247,16 @@ export type ChangeTotalsPayload = {
   partial?: boolean;
 };
 
+export type CheckInCase = {
+  attempt_id: string;
+  id: string;
+  proposal_index: number;
+  proposal_title: string;
+};
+
 export type CheckInProposalSummary = {
   auto_accepted: number;
+  cases?: Array<CheckInCase>;
   dispositions?: Array<AgentInstanceProposalDisposition>;
   waiting: number;
 };

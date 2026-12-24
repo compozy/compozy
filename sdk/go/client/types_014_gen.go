@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// InspectRequest is a daemon API value.
+type InspectRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id"`
+	RequestID    string `json:"request_id,omitempty"`
+}
+
+// Inspection is a daemon API value.
+type Inspection struct {
+	ChainRoot     MoveIdentity
+	Session       MoveSessionSummary
+	RepositoryKey string
+	OriginURL     string
+	Checkout      Worktree
+	Git           MoveEstimate
+	Ignored       *IgnoredMoveInventory
+	Writers       []MoveWriter
+	Monitors      []MoveMonitor
+	Request       *SessionMoveRequest
+	SigningKID    string `json:"source_signing_kid"`
+}
+
 // InstallExtensionRequest is a daemon API value.
 type InstallExtensionRequest struct {
 	Enable           bool                                  `json:"enable,omitzero"`
@@ -421,26 +444,4 @@ type LoopCatalogFacetsPayload struct {
 	Kinds      map[string]int `json:"kinds"`
 	Categories map[string]int `json:"categories"`
 	Statuses   map[string]int `json:"statuses"`
-}
-
-// LoopCatalogLastRunPayload is a daemon API value.
-type LoopCatalogLastRunPayload struct {
-	ID             string        `json:"id"`
-	Status         LoopRunStatus `json:"status"`
-	BestGeneration *int64        `json:"best_generation,omitzero"`
-	BestScore      *float64      `json:"best_score,omitzero"`
-	CreatedAt      time.Time     `json:"created_at"`
-}
-
-// LoopCatalogResourceSpec is a daemon API value.
-type LoopCatalogResourceSpec struct {
-	UseWhen  string   `json:"use_when,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Category string   `json:"category,omitempty"`
-}
-
-// LoopCatalogSourcePayload is a daemon API value.
-type LoopCatalogSourcePayload struct {
-	Kind  LoopSource `json:"kind"`
-	Layer string     `json:"layer"`
 }

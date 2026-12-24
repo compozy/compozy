@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// PanelRange is a daemon API value.
+type PanelRange struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
+// PanelReadResponse is a daemon API value.
+type PanelReadResponse struct {
+	Panel    string `json:"panel"`
+	Revision string `json:"revision"`
+	Tree     *Panel `json:"tree"`
+	Text     string `json:"text"`
+	More     bool   `json:"more"`
+}
+
+// PanelReceipt is a daemon API value.
+type PanelReceipt struct {
+	Name  string      `json:"name"`
+	State string      `json:"state"`
+	Cause *PanelCause `json:"cause,omitempty"`
+}
+
 // PanelRow is a daemon API value.
 type PanelRow struct {
 	ID             string           `json:"id"`
@@ -425,16 +447,4 @@ type PromoteSessionInputRequest struct {
 type PromoteSessionSideResponse struct {
 	Session               SessionPayload `json:"session"`
 	FormerParentSessionID string         `json:"former_parent_session_id"`
-}
-
-// PromptAttachmentRef is a daemon API value.
-type PromptAttachmentRef struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	MIMEType string `json:"mime_type"`
-	Bytes    int64  `json:"bytes"`
-	SHA256   string `json:"sha256"`
-	Kind     string `json:"kind"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
 }

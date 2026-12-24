@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// SessionOwner is a daemon API value.
+type SessionOwner struct {
+	SessionID     string `json:"session_id"`
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace_name"`
+}
+
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
 	InstanceSummary             *SessionInstanceSummary          `json:"instance_summary,omitempty"`

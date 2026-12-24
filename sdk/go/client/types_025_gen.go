@@ -4,6 +4,27 @@ package client
 
 import "time"
 
+// RouteSpec is a daemon API value.
+type RouteSpec struct {
+	When string `json:"when"`
+	To   NodeID `json:"to"`
+}
+
+// Row is a daemon API value.
+type Row struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Subtitle    string            `json:"subtitle,omitempty"`
+	Icon        string            `json:"icon,omitempty"`
+	Badge       *ViewBadge        `json:"badge,omitempty"`
+	Keywords    []string          `json:"keywords,omitempty"`
+	Accessories []string          `json:"accessories,omitempty"`
+	Detail      *DetailBody       `json:"detail,omitempty"`
+	Actions     []RowAction       `json:"actions,omitempty"`
+	Requires    map[string]string `json:"requires,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+}
+
 // RowAction is a daemon API value.
 type RowAction struct {
 	Title        string            `json:"title"`
@@ -424,9 +445,4 @@ type SendPromptResultPayload struct {
 	Side                  *SessionSideCommandResult `json:"side,omitzero"`
 	Goal                  *GoalCommandResult        `json:"goal,omitzero"`
 	ToolGrant             *SessionToolGrantResult   `json:"tool_grant,omitempty"`
-}
-
-// SendPromptResultResponse is a daemon API value.
-type SendPromptResultResponse struct {
-	Prompt SendPromptResultPayload `json:"prompt"`
 }

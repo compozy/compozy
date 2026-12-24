@@ -562,6 +562,29 @@ describe("check-in activity", () => {
       ...item,
     }));
 
+  it("Should carry the cases of its picked proposals on a heartbeat", () => {
+    const picked = {
+      id: "case-1",
+      attempt_id: "attempt-1",
+      proposal_index: 0,
+      proposal_title: "Look",
+    };
+    const told = { result: "reported", reason: "reported" } as const;
+    const { recent } = checkInActivity(
+      rows([
+        { ...told, id: "c1", created_at: at(9) },
+        {
+          ...told,
+          id: "c2",
+          created_at: at(10),
+          proposals: { auto_accepted: 0, waiting: 0, cases: [picked] },
+        },
+      ]),
+      now
+    );
+    expect(recent.map(item => item.cases)).toEqual([[picked], undefined]);
+  });
+
   it("Should not call a skipped heartbeat quiet", () => {
     const { recent } = checkInActivity(
       rows([{ id: "c1", result: "skipped", reason: "heartbeat_invalid", created_at: at(9) }]),

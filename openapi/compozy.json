@@ -8391,11 +8391,40 @@
         ],
         "type": "object"
       },
+      "CheckInCase": {
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "proposal_index": {
+            "type": "integer"
+          },
+          "proposal_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "id",
+          "proposal_index",
+          "proposal_title"
+        ],
+        "type": "object"
+      },
       "CheckInProposalSummary": {
         "properties": {
           "auto_accepted": {
             "format": "int64",
             "type": "integer"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInCase"
+            },
+            "type": "array"
           },
           "dispositions": {
             "items": {

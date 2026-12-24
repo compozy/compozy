@@ -7,6 +7,39 @@ import (
 	"time"
 )
 
+// DoctorSummaryPayload is a daemon API value.
+type DoctorSummaryPayload struct {
+	Total            int            `json:"total"`
+	CountsBySeverity map[string]int `json:"counts_by_severity"`
+}
+
+// DownloadInfo is a daemon API value.
+type DownloadInfo struct {
+	DownloadID string `json:"download_id"`
+	Filename   string `json:"filename"`
+	Size       int64  `json:"size"`
+	State      string `json:"state"`
+}
+
+// DownloadList is a daemon API value.
+type DownloadList struct {
+	Downloads []DownloadInfo `json:"downloads"`
+}
+
+// DraftAgentInstructionsRequest is a daemon API value.
+type DraftAgentInstructionsRequest struct {
+	Goal    string            `json:"goal"`
+	Runtime AgentDraftRuntime `json:"runtime"`
+}
+
+// DraftAgentInstructionsResponse is a daemon API value.
+type DraftAgentInstructionsResponse struct {
+	Instructions string `json:"instructions"`
+}
+
+// DragAwayPolicy is a daemon API value.
+type DragAwayPolicy string
+
 // DrainState is a daemon API value.
 type DrainState string
 
@@ -413,31 +446,4 @@ type ExtensionEnablePreviewPayload struct {
 	AgentConflicts     []string                    `json:"agent_conflicts"`
 	MissingEnv         []string                    `json:"missing_env"`
 	AutomationStarting []string                    `json:"automation_starting"`
-}
-
-// ExtensionEnablementPayload is a daemon API value.
-type ExtensionEnablementPayload struct {
-	Profile string `json:"profile"`
-	Enabled bool   `json:"enabled"`
-}
-
-// ExtensionInputStatePayload is a daemon API value.
-type ExtensionInputStatePayload struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Set    bool   `json:"set"`
-	Active bool   `json:"active"`
-	State  string `json:"state,omitempty"`
-}
-
-// ExtensionInputStatusPayload is a daemon API value.
-type ExtensionInputStatusPayload struct {
-	ID       string                         `json:"id"`
-	Prompt   string                         `json:"prompt"`
-	Type     string                         `json:"type"`
-	Required bool                           `json:"required"`
-	Binding  MarketplaceInputBindingPayload `json:"binding"`
-	Default  json.RawMessage                `json:"default,omitempty"`
-	Targets  []string                       `json:"targets"`
-	State    string                         `json:"state"`
 }

@@ -21,7 +21,7 @@ import {
   TimelineEvent,
 } from "@compozy/ui";
 
-import { FailedSources, QuietError, QuietGroupRow } from "@/systems/cases";
+import { FailedSources, ProposalCaseLinks, QuietError, QuietGroupRow } from "@/systems/cases";
 
 import type { CheckInsEditorModel } from "../../hooks/use-check-ins-editor";
 import type { TryCheck } from "../../hooks/use-agent-instance-checks";
@@ -437,8 +437,9 @@ export function RecentCard({
               icon={item.failed ? TriangleAlert : item.told ? MessageCircle : undefined}
               key={item.key}
               meta={
-                item.toolCalls || item.tools ? (
+                item.toolCalls || item.tools || item.cases ? (
                   <>
+                    {item.cases ? <ProposalCaseLinks cases={item.cases} /> : null}
                     {item.tools ? <Pill size="xs">{item.tools}</Pill> : null}
                     {item.toolCalls ? <CheckInHistoryToolCalls calls={item.toolCalls} /> : null}
                   </>

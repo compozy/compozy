@@ -17,6 +17,8 @@ export interface RecentCheckIn {
   title: string;
   description?: string;
   told?: boolean;
+  /** The cases its picked proposals work on. */
+  cases?: AgentInstanceCheckIn["proposals"]["cases"];
   failed?: boolean;
   /** The audited calls its tools made, for the tools badge and list. */
   toolCalls?: AgentInstanceCheckIn["tool_calls"];
@@ -203,6 +205,7 @@ function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): Re
   const base = {
     key: checkIn.id,
     time: clockAt(checkIn.created_at),
+    ...(checkIn.proposals.cases?.length ? { cases: checkIn.proposals.cases } : {}),
     ...facts,
   };
   const sentence = checkInReason(checkIn.reason, locale);

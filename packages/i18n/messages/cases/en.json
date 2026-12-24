@@ -1,5 +1,8 @@
 {
     "cases_title_case": "Case",
+    "cases_open_case": "Open case",
+    "cases_open_case_named": "Open case: {title}",
+    "cases_chip_name": "Case: {title}",
     "cases_title_activity": "Activity",
     "cases_activity_view": "Activity view",
     "cases_activity_actions": "Actions",

@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// LoopCatalogLastRunPayload is a daemon API value.
+type LoopCatalogLastRunPayload struct {
+	ID             string        `json:"id"`
+	Status         LoopRunStatus `json:"status"`
+	BestGeneration *int64        `json:"best_generation,omitzero"`
+	BestScore      *float64      `json:"best_score,omitzero"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
+// LoopCatalogResourceSpec is a daemon API value.
+type LoopCatalogResourceSpec struct {
+	UseWhen  string   `json:"use_when,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Category string   `json:"category,omitempty"`
+}
+
+// LoopCatalogSourcePayload is a daemon API value.
+type LoopCatalogSourcePayload struct {
+	Kind  LoopSource `json:"kind"`
+	Layer string     `json:"layer"`
+}
+
 // LoopCatalogWorkspaceError is a daemon API value.
 type LoopCatalogWorkspaceError struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -424,25 +446,4 @@ type LoopMutationResponse struct {
 	Status     string                        `json:"status,omitempty"`
 	Provenance *LoopControlProvenancePayload `json:"provenance,omitzero"`
 	Control    *LoopNodeControlPayload       `json:"control,omitzero"`
-}
-
-// LoopNoProgress is a daemon API value.
-type LoopNoProgress struct {
-	Window int `json:"window"`
-}
-
-// LoopNodeAmendRequest is a daemon API value.
-type LoopNodeAmendRequest struct {
-	Generation int                      `json:"generation,omitzero"`
-	ItemIndex  int                      `json:"item_index,omitzero"`
-	Payload    json.RawMessage          `json:"payload,omitempty"`
-	Events     []LoopWatchEventOverride `json:"events,omitempty"`
-	Reason     string                   `json:"reason,omitempty"`
-}
-
-// LoopNodeAmendResponse is a daemon API value.
-type LoopNodeAmendResponse struct {
-	OK        bool                     `json:"ok"`
-	Amendment LoopNodeAmendmentPayload `json:"amendment"`
-	Control   *LoopNodeControlPayload  `json:"control,omitzero"`
 }

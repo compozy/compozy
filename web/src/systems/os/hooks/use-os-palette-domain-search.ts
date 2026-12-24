@@ -10,6 +10,7 @@ import {
   isPaletteDomainSearchEnabled,
   type OsPaletteDomainSection,
 } from "../lib/os-palette-domain-search";
+import { useOsPaletteCaseSection } from "./use-os-palette-case-search";
 import { useOsPaletteEntitySections } from "./use-os-palette-entity-sections";
 import { useOsPaletteResourceSections } from "./use-os-palette-resource-sections";
 import { useOsPaletteTerminalSection } from "./use-os-palette-terminal-search";
@@ -87,6 +88,7 @@ export function useOsPaletteDomainSearch(
   const sections = [
     ...useOsPaletteEntitySections(context, catalogs),
     ...useOsPaletteResourceSections(context, catalogs),
+    useOsPaletteCaseSection(context),
     useOsPaletteTerminalSection({
       enabled: paletteDomainEnabled(context, "Terminals"),
       workspaceId: context.scopedWorkspace,

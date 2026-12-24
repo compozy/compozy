@@ -13041,9 +13041,16 @@ export interface components {
       files: number;
       partial?: boolean;
     };
+    CheckInCase: {
+      attempt_id: string;
+      id: string;
+      proposal_index: number;
+      proposal_title: string;
+    };
     CheckInProposalSummary: {
       /** Format: int64 */
       auto_accepted: number;
+      cases?: components["schemas"]["CheckInCase"][];
       dispositions?: components["schemas"]["AgentInstanceProposalDisposition"][];
       /** Format: int64 */
       waiting: number;

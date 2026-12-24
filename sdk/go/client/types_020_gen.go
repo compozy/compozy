@@ -4,6 +4,33 @@ package client
 
 import "encoding/json"
 
+// PanelActor is a daemon API value.
+type PanelActor struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Done      int    `json:"done"`
+	Total     int    `json:"total"`
+	Role      string `json:"role,omitempty"`
+	Step      string `json:"step,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// PanelAttention is a daemon API value.
+type PanelAttention struct {
+	Pending             []PanelAttentionItem `json:"pending,omitempty"`
+	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+}
+
+// PanelAttentionItem is a daemon API value.
+type PanelAttentionItem struct {
+	SessionID     string   `json:"session_id"`
+	InteractionID string   `json:"interaction_id"`
+	Kind          string   `json:"kind"`
+	Text          string   `json:"text,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
+}
+
 // PanelBadge is a daemon API value.
 type PanelBadge struct {
 	Count    int    `json:"count"`
@@ -417,25 +444,3 @@ type PanelPresentation string
 const (
 	PanelPresentationTeam PanelPresentation = "team"
 )
-
-// PanelRange is a daemon API value.
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
-}
-
-// PanelReadResponse is a daemon API value.
-type PanelReadResponse struct {
-	Panel    string `json:"panel"`
-	Revision string `json:"revision"`
-	Tree     *Panel `json:"tree"`
-	Text     string `json:"text"`
-	More     bool   `json:"more"`
-}
-
-// PanelReceipt is a daemon API value.
-type PanelReceipt struct {
-	Name  string      `json:"name"`
-	State string      `json:"state"`
-	Cause *PanelCause `json:"cause,omitempty"`
-}

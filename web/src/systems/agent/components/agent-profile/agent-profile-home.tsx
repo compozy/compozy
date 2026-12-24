@@ -113,7 +113,6 @@ function Going({ page }: { page: UseAgentProfile }) {
         label={identity.label}
         onDemand={!identity.alwaysOn}
       />
-      {identity.alwaysOn ? <AgentCasesLink agentName={identity.name} /> : null}
       <AgentRhythmSection activity={activity} />
     </>
   );
@@ -153,6 +152,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
             />
           ) : null}
           <Going page={page} />
+          {identity.alwaysOn ? <AgentCasesLink agentName={identity.name} /> : null}
         </div>
         <aside className="flex min-w-0 flex-col gap-6">
           <AgentFindingsPanel findings={page.findings} onOpen={page.onOpenFinding} />

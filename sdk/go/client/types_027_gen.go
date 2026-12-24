@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// SessionComponentActionToolCall is a daemon API value.
+type SessionComponentActionToolCall struct {
+	Status string `json:"status"`
+}
+
 // SessionComponentActionsResponse is a daemon API value.
 type SessionComponentActionsResponse struct {
 	AvailableActionIDs []string `json:"available_action_ids"`
@@ -441,10 +446,3 @@ type SessionHealthState string
 
 // SessionHealthStatus is a daemon API value.
 type SessionHealthStatus string
-
-// SessionHistoryCleanupChoices is a daemon API value.
-type SessionHistoryCleanupChoices struct {
-	Everything int `json:"everything"`
-	Children   int `json:"children"`
-	Subagents  int `json:"subagents"`
-}

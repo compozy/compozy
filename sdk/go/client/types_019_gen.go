@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// NodeType is a daemon API value.
+type NodeType string
+
+const (
+	NodeTypeCard      NodeType = "card"
+	NodeTypeStack     NodeType = "stack"
+	NodeTypeText      NodeType = "text"
+	NodeTypeMarkdown  NodeType = "markdown"
+	NodeTypeBadge     NodeType = "badge"
+	NodeTypeMetadata  NodeType = "metadata"
+	NodeTypeTable     NodeType = "table"
+	NodeTypeStat      NodeType = "stat"
+	NodeTypeProgress  NodeType = "progress"
+	NodeTypeImage     NodeType = "image"
+	NodeTypeActions   NodeType = "actions"
+	NodeTypeChart     NodeType = "chart"
+	NodeTypeBreakdown NodeType = "breakdown"
+	NodeTypeList      NodeType = "list"
+	NodeTypeTimeline  NodeType = "timeline"
+	NodeTypeGallery   NodeType = "gallery"
+	NodeTypeDraft     NodeType = "draft"
+	NodeTypeSources   NodeType = "sources"
+	NodeTypeChoice    NodeType = "choice"
+)
+
 // NodeUsage is a daemon API value.
 type NodeUsage struct {
 	Tokens int64 `json:"tokens"`
@@ -415,31 +440,4 @@ type PanelActionRequest struct {
 // PanelActionResponse is a daemon API value.
 type PanelActionResponse struct {
 	Result ToolResult `json:"result"`
-}
-
-// PanelActor is a daemon API value.
-type PanelActor struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	Done      int    `json:"done"`
-	Total     int    `json:"total"`
-	Role      string `json:"role,omitempty"`
-	Step      string `json:"step,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// PanelAttention is a daemon API value.
-type PanelAttention struct {
-	Pending             []PanelAttentionItem `json:"pending,omitempty"`
-	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
-}
-
-// PanelAttentionItem is a daemon API value.
-type PanelAttentionItem struct {
-	SessionID     string   `json:"session_id"`
-	InteractionID string   `json:"interaction_id"`
-	Kind          string   `json:"kind"`
-	Text          string   `json:"text,omitempty"`
-	Choices       []string `json:"choices,omitempty"`
 }

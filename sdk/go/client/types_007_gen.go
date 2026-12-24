@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// ClarificationPendingPayload is a daemon API value.
+type ClarificationPendingPayload struct {
+	Mode               string        `json:"mode,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
+	RequestID          string        `json:"request_id"`
+	SessionID          string        `json:"session_id"`
+	AgentName          string        `json:"agent_name"`
+	Question           string        `json:"question"`
+	Choices            []string      `json:"choices,omitempty"`
+	Multiple           bool          `json:"multiple"`
+	ChoicesOnly        bool          `json:"choices_only"`
+	TruncatedChoices   int           `json:"truncated_choices"`
+	AskedAt            time.Time     `json:"asked_at"`
+	Deadline           *time.Time    `json:"deadline"`
+}
+
 // ClarificationsResponse is a daemon API value.
 type ClarificationsResponse struct {
 	Clarifications []ClarificationPendingPayload `json:"clarifications"`
@@ -425,24 +444,4 @@ type ComputerMovePayload struct {
 	RetainedUntil *time.Time                   `json:"retained_until,omitempty"`
 	Error         *ComputerMoveErrorPayload    `json:"error,omitempty"`
 	UpdatedAt     time.Time                    `json:"updated_at"`
-}
-
-// ComputerMovePhaseEntry is a daemon API value.
-type ComputerMovePhaseEntry struct {
-	Phase   string    `json:"phase"`
-	Attempt int64     `json:"attempt"`
-	At      time.Time `json:"at"`
-	Error   string    `json:"error,omitempty"`
-}
-
-// ComputerMovePreflightResponse is a daemon API value.
-type ComputerMovePreflightResponse struct {
-	Eligible   bool                          `json:"eligible"`
-	Title      string                        `json:"title,omitempty"`
-	SourceName string                        `json:"source_name,omitempty"`
-	Targets    []ComputerMovePreflightTarget `json:"targets"`
-	Capture    *ComputerMoveCapture          `json:"capture,omitempty"`
-	Writers    []ComputerMoveWriterPayload   `json:"writers"`
-	Monitors   []ComputerMoveMonitor         `json:"monitors"`
-	Refusal    *ComputerMoveRefusal          `json:"refusal"`
 }

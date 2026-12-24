@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// SendPromptResultResponse is a daemon API value.
+type SendPromptResultResponse struct {
+	Prompt SendPromptResultPayload `json:"prompt"`
+}
+
 // Server is a daemon API value.
 type Server struct {
 	Runtime           string   `json:"runtime"`
@@ -442,9 +447,4 @@ type SessionComponentActionResult struct {
 	ApprovalID string                          `json:"approval_id,omitempty"`
 	InputID    string                          `json:"input_id,omitempty"`
 	App        string                          `json:"app,omitempty"`
-}
-
-// SessionComponentActionToolCall is a daemon API value.
-type SessionComponentActionToolCall struct {
-	Status string `json:"status"`
 }

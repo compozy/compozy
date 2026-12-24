@@ -123,6 +123,10 @@ export function terminalRoute(id: string): OsWindowRoute {
   return { pathname: `/terminal/${encodedSegment(id)}`, search: {} };
 }
 
+export function caseRoute(id: string): OsWindowRoute {
+  return { pathname: `/cases/${encodedSegment(id)}`, search: {} };
+}
+
 export function marketplaceEntryRoute(input: {
   source?: string;
   profileName?: string;

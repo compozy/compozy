@@ -390,3 +390,9 @@ export function attemptTime(attempt: Attempt, locale: Locale): string | null {
     ? m.cases_time_no_end({ from }, { locale })
     : m.cases_time_live({ from }, { locale });
 }
+
+/** The title of a case, or why there is none: a source that the reader can't open withholds it. */
+export const caseTitle = (
+  data: { origin: { accessible: boolean }; title: string },
+  locale: Locale
+): string => (data.origin.accessible ? data.title : m.cases_origin_denied({}, { locale }));

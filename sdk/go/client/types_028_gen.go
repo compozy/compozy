@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// SessionHistoryCleanupChoices is a daemon API value.
+type SessionHistoryCleanupChoices struct {
+	Everything int `json:"everything"`
+	Children   int `json:"children"`
+	Subagents  int `json:"subagents"`
+}
+
 // SessionHistoryCleanupCounts is a daemon API value.
 type SessionHistoryCleanupCounts struct {
 	Sessions  int `json:"sessions"`
@@ -439,11 +446,4 @@ type SessionMoveRequest struct {
 	ErrorCode          string
 	CreatedAt          time.Time
 	ResolvedAt         time.Time
-}
-
-// SessionOwner is a daemon API value.
-type SessionOwner struct {
-	SessionID     string `json:"session_id"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace_name"`
 }

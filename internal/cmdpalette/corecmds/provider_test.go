@@ -180,6 +180,31 @@ func TestProviderAbsorption(t *testing.T) {
 		}
 	})
 
+	t.Run("Should open the case screens in the dashboard window", func(t *testing.T) {
+		t.Parallel()
+		commands := mustCommands(t)
+		byID := make(map[cmdpalette.CommandID]cmdpalette.Descriptor, len(commands))
+		for _, command := range commands {
+			byID[command.ID] = command
+		}
+		expected := map[cmdpalette.CommandID][2]string{
+			"cases.open":             {"Cases", "/cases"},
+			"cases.quiet_heartbeats": {"Quiet heartbeats", "/quiet-heartbeats"},
+		}
+		for id, want := range expected {
+			command, found := byID[id]
+			if !found {
+				t.Errorf("command %q is missing", id)
+				continue
+			}
+			action := command.Action
+			if command.Title != want[0] || action.Kind != cmdpalette.ActionKindNavigate ||
+				action.App != "dashboard" || action.Args["pathname"] != want[1] {
+				t.Errorf("command %q = %#v, want %q opening %s", id, command, want[0], want[1])
+			}
+		}
+	})
+
 	t.Run("Should give every shell-only palette row a bindable id [UT-002]", func(t *testing.T) {
 		t.Parallel()
 		commands := mustCommands(t)

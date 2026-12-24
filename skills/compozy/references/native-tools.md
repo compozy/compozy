@@ -1745,7 +1745,9 @@ status, `scripts_enabled`, and effective `limits`. The full view returns the sam
 ### Check-in call audit
 
 `agent_instance_check_ins` includes `occurrence_id`, `tools_status`
-(`enabled`, `disabled`, `unavailable`) and `tool_calls`. `agent_instance_reports`
+(`enabled`, `disabled`, `unavailable`) and `tool_calls`. `proposals.cases` lists the case `id`,
+`attempt_id`, `proposal_index` and `proposal_title` of each picked proposal; read the case with
+`compozy__case_get`. `agent_instance_reports`
 projects `tool_calls` counts from the durable audit. Tool descriptors expose `access`
 (`read` or `write`) and `check_in_writable` (whether it belongs in the check-in
 write selector). Each attempt records decision, outcome, redacted argument

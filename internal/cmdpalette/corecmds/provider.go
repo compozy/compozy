@@ -19,7 +19,7 @@ type Provider struct {
 func New() (*Provider, error) {
 	commands := slices.Concat(
 		shellCommands(), windowManagerCommands(), appCommands(), browserCommands(),
-		automationCommands(), settingsCommands(), viewCommands(), profileCommands(),
+		automationCommands(), caseCommands(), settingsCommands(), viewCommands(), profileCommands(),
 	)
 	slices.SortFunc(commands, func(a, b cmdpalette.Descriptor) int {
 		return cmp.Compare(a.ID, b.ID)

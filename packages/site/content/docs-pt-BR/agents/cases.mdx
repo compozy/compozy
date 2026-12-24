@@ -31,10 +31,16 @@ ainda guarda. Inícios mais antigos aparecem como registros ausentes.
 
 ## Encontre um caso
 
-No app, abra Atividade e escolha **Casos**. O inspetor da sessão lista os casos dela, e a página de um
-agente sempre ativo tem um link para os casos dele.
+No app, escolha **Casos** no Início ou em Atividade. Na paleta de comandos, execute **Casos** ou
+**Heartbeats silenciosos**, ou digite uma chave de sinal, uma URL ou parte de um título para abrir um caso.
 
-A lista mostra primeiro os casos que requerem atenção e depois a atualização mais recente. Não há
+Outras telas abrem o caso que mostram:
+
+- Uma sessão que trabalhou em um caso tem **Caso** no cabeçalho e no inspetor.
+- A página de um agente sempre ativo tem um link para os casos dele.
+- **Abrir caso** acompanha um heartbeat na página Heartbeat do agente quando você escolheu a proposta dele.
+
+A lista mostra primeiro os casos que precisam de você e depois a atualização mais recente. Não há
 outra ordem nem opção de agrupamento. Busque por chave do sinal, URL ou parte do título e filtre por
 estado, origem, agente, projeto ou período. Os sinais em que nenhum agente trabalhou são contados
 abaixo da lista em vez de listados.
@@ -54,7 +60,7 @@ sessão, o estágio é `worked`. Consulte a referência de [`compozy case`](/doc
 
 | Estado                             | Significado                                                                                                 |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Requer atenção                     | Uma sessão aguarda a sua resposta ou permissão.                                                             |
+| Precisa de você                    | Uma sessão aguarda a sua resposta ou permissão.                                                             |
 | Em andamento                       | Há trabalho na fila, em execução ou aguardando.                                                             |
 | Travado                            | Uma sessão parou de avançar.                                                                                |
 | Voltou a ocorrer                   | A fonte devolveu o sinal depois de um resultado confirmado.                                                 |
@@ -137,7 +143,7 @@ janela com menos de 480 px, listas de agentes e conexões substituem o desenho.
 
 Todos os eventos em ordem de tempo. Filtre por tipo e use **Opções de visualização** para dobrar
 sinais repetidos e mensagens entre sessões. A dobra é uma linha com contagem que pode ser aberta. Uma
-falha, "Requer atenção", um resultado e um registro ausente nunca são dobrados.
+falha, "Precisa de você", um resultado e um registro ausente nunca são dobrados.
 
 ```bash
 compozy case events <case-id> --kind failed --kind retried

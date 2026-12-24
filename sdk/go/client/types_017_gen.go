@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// LoopsResponse is a daemon API value.
+type LoopsResponse struct {
+	Loops  []LoopCatalogEntryPayload `json:"loops"`
+	Facets LoopCatalogFacetsPayload  `json:"facets"`
+	Page   CountedCursorPagePayload  `json:"page"`
+}
+
+// MCP is a daemon API value.
+type MCP struct {
+	SessionID          string           `json:"session_id"`
+	Runtime            string           `json:"runtime"`
+	RuntimeDisplayName string           `json:"runtime_display_name"`
+	Usable             int              `json:"usable"`
+	Attention          int              `json:"attention"`
+	PendingReload      bool             `json:"pending_reload"`
+	LastReload         *MCPReloadRecord `json:"last_reload,omitempty"`
+	CompozyServers     []MCPServerRow   `json:"compozy_servers"`
+	RuntimeServers     RuntimeMCP       `json:"runtime_servers"`
+}
+
 // MCPAuthGrantRejectedEventPayload is a daemon API value.
 type MCPAuthGrantRejectedEventPayload struct {
 	OccurrenceID string               `json:"occurrence_id"`
@@ -426,21 +446,3 @@ type MetaField struct {
 
 // MetricDirection is a daemon API value.
 type MetricDirection string
-
-// MetricSpec is a daemon API value.
-type MetricSpec struct {
-	Direction MetricDirection `json:"direction"`
-	MinDelta  *float64        `json:"min_delta,omitzero"`
-}
-
-// MigrationNoticePayload is a daemon API value.
-type MigrationNoticePayload struct {
-	Key       string                      `json:"key"`
-	Payload   GatewayRemovalNoticePayload `json:"payload"`
-	CreatedAt time.Time                   `json:"created_at"`
-}
-
-// MigrationNoticesResponse is a daemon API value.
-type MigrationNoticesResponse struct {
-	Notices []MigrationNoticePayload `json:"notices"`
-}

@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// ComputerMovePhaseEntry is a daemon API value.
+type ComputerMovePhaseEntry struct {
+	Phase   string    `json:"phase"`
+	Attempt int64     `json:"attempt"`
+	At      time.Time `json:"at"`
+	Error   string    `json:"error,omitempty"`
+}
+
+// ComputerMovePreflightResponse is a daemon API value.
+type ComputerMovePreflightResponse struct {
+	Eligible   bool                          `json:"eligible"`
+	Title      string                        `json:"title,omitempty"`
+	SourceName string                        `json:"source_name,omitempty"`
+	Targets    []ComputerMovePreflightTarget `json:"targets"`
+	Capture    *ComputerMoveCapture          `json:"capture,omitempty"`
+	Writers    []ComputerMoveWriterPayload   `json:"writers"`
+	Monitors   []ComputerMoveMonitor         `json:"monitors"`
+	Refusal    *ComputerMoveRefusal          `json:"refusal"`
+}
+
 // ComputerMovePreflightTarget is a daemon API value.
 type ComputerMovePreflightTarget struct {
 	ComputerID     string                  `json:"computer_id"`
@@ -410,36 +430,4 @@ type CountedCursorPagePayload struct {
 	HasMore    bool   `json:"has_more"`
 	Total      int    `json:"total"`
 	Limit      int    `json:"limit"`
-}
-
-// CreateAgentPayload is a daemon API value.
-type CreateAgentPayload struct {
-	MCPServers         []AgentMCPServerInput               `json:"mcp_servers,omitempty"`
-	DisplayName        *string                             `json:"display_name,omitempty"`
-	Description        *string                             `json:"description,omitempty"`
-	Kind               string                              `json:"kind,omitempty"`
-	Appearance         map[string]any                      `json:"appearance,omitempty"`
-	Label              string                              `json:"label,omitempty"`
-	ResolvedAppearance map[string]any                      `json:"resolved_appearance,omitempty"`
-	SessionEnv         map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
-	AutoCompactWindow  *int                                `json:"auto_compact_window,omitempty"`
-	LeanEnvironment    *bool                               `json:"lean_environment,omitempty"`
-	Name               string                              `json:"name"`
-	Provider           string                              `json:"provider,omitempty"`
-	Command            string                              `json:"command,omitempty"`
-	Model              string                              `json:"model,omitempty"`
-	ReasoningEffort    Effort                              `json:"reasoning_effort,omitempty"`
-	Speed              Speed                               `json:"speed,omitempty"`
-	ACPOptions         []AgentACPOptionSelection           `json:"acp_options,omitempty"`
-	Tools              []string                            `json:"tools,omitempty"`
-	Toolsets           []string                            `json:"toolsets,omitempty"`
-	DenyTools          []string                            `json:"deny_tools,omitempty"`
-	SessionApproval    string                              `json:"session_approval,omitempty"`
-	PermissionRules    []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
-	WorkspaceAccess    string                              `json:"workspace_access,omitempty"`
-	Permissions        SettingsPermissionMode              `json:"permissions,omitempty"`
-	CategoryPath       []string                            `json:"category_path,omitempty"`
-	Skills             *CreateAgentSkillsConfig            `json:"skills,omitzero"`
-	FallbackChain      []AgentFallbackRoutePayload         `json:"fallback_chain,omitempty"`
-	Prompt             string                              `json:"prompt"`
 }
