@@ -5,7 +5,7 @@ import type { PageSize } from "./window-moves";
 interface DisplayHost {
   closed: () => boolean;
   devTools: () => boolean;
-  report: (size: PageSize) => void;
+  report: (size: { width: number; height: number }) => void;
 }
 
 /** The size and the zoom of a page. In Fill, the page has the size of its place in the window. */
