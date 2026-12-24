@@ -34,6 +34,8 @@ export interface ReplayClock {
 export interface TalkPairEnds {
   a: string;
   b: string;
+  /** The author of the direction that the reader picked in the table. */
+  from?: string;
 }
 
 interface TeamActivityContext {

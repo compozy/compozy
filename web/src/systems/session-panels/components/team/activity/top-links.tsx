@@ -156,6 +156,8 @@ export function TopLinks({
   const isOpen = ({ a, b }: TalkPair) => selected?.a === a && selected.b === b;
   const listed = all ? ranked : ranked.filter((pair, index) => index < TOP || isOpen(pair));
   const open = selected ? ranked.find(isOpen) : undefined;
+  // A pair from the map or from the bars has no direction, so the table marks one that has messages.
+  const from = open && (selected?.from ?? (open.ab > 0 ? open.a : open.b));
   const title = m.swarm_activity_pairs_title({}, { locale });
   const talk = (pair: TalkPair) => (
     <PairMessages
@@ -194,12 +196,13 @@ export function TopLinks({
                 pair:
                   next &&
                   (next.from < next.to
-                    ? { a: next.from, b: next.to }
-                    : { a: next.to, b: next.from }),
+                    ? { a: next.from, b: next.to, from: next.from }
+                    : { a: next.to, b: next.from, from: next.from }),
               })
             }
             pairs={pairs}
             renderMark={(id, size) => <ActivityMark id={id} people={people} size={size} />}
+            selected={open && from ? { from, to: from === open.a ? open.b : open.a } : null}
           />
           {open ? talk(open) : null}
         </>

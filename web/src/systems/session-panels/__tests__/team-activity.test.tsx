@@ -336,6 +336,38 @@ describe("one clock over the loaded entries [UT-058]", () => {
   });
 });
 
+describe("pairs of the map [US-009]", () => {
+  const talk = new Map([
+    [10, FIRST],
+    [20, SECOND],
+  ]);
+
+  it("Should keep one selection in the bars and in the table, and clear it from both", () => {
+    renderTab(frame(0, 100, talk), 100);
+    show("Table");
+    const cell = (from: string, to: string) =>
+      screen.getByRole("button", { name: `${from} to ${to}, 1 message` });
+
+    fireEvent.click(cell(SECOND, FIRST));
+    expect(cell(SECOND, FIRST)).toHaveAttribute("aria-pressed", "true");
+    expect(cell(FIRST, SECOND)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("team-pair-messages")).toBeVisible();
+    fireEvent.click(cell(SECOND, FIRST));
+    expect(cell(SECOND, FIRST)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("team-pair-messages")).not.toBeInTheDocument();
+
+    show("Bars");
+    const pairs = within(screen.getByTestId("team-pairs"));
+    fireEvent.click(pairs.getByRole("button", { expanded: false }));
+    show("Table");
+    expect(cell(FIRST, SECOND)).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(cell(FIRST, SECOND), { key: "Escape" });
+    expect(cell(FIRST, SECOND)).toHaveAttribute("aria-pressed", "false");
+    show("Bars");
+    expect(pairs.queryByRole("button", { expanded: true })).not.toBeInTheDocument();
+  });
+});
+
 describe("timeline of the run [US-007]", () => {
   it("Should give a lane and its messages to a participant without a loaded turn", () => {
     // Only the lead has turns. Each of the two members has a message, and one of them left.
