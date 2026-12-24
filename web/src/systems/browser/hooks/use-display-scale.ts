@@ -8,19 +8,15 @@ export interface BrowserDisplay {
   dpr: number;
 }
 
-function measure(element: HTMLElement, entry?: ResizeObserverEntry): BrowserDisplay {
+/** `devicePixelContentBoxSize` ignores an emulated density, so it would halve the picture there. */
+function measure(element: HTMLElement): BrowserDisplay {
   const { width, height } = element.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  // A transformed device preview occupies fewer pixels than its layout box.
-  const pixels =
-    entry && entry.contentRect.width === width && entry.contentRect.height === height
-      ? entry.devicePixelContentBoxSize?.[0]
-      : undefined;
   return {
     cssWidth: width,
     cssHeight: height,
-    deviceWidth: pixels?.inlineSize ?? Math.round(width * dpr),
-    deviceHeight: pixels?.blockSize ?? Math.round(height * dpr),
+    deviceWidth: Math.round(width * dpr),
+    deviceHeight: Math.round(height * dpr),
     dpr,
   };
 }
@@ -43,8 +39,8 @@ function subscribeToDisplay(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let media: MediaQueryList | undefined;
   let current: BrowserDisplay | undefined;
-  const update = (entry?: ResizeObserverEntry) => {
-    const next = measure(element, entry);
+  const update = () => {
+    const next = measure(element);
     clearTimeout(timer);
     if (!next.deviceWidth || !next.deviceHeight) return;
     onMeasure(next);
@@ -62,16 +58,15 @@ function subscribeToDisplay(
     media?.addEventListener("change", resolutionChanged);
     update();
   };
-  const resized = () => update();
-  const observer = new ResizeObserver(entries => update(entries[0]));
+  const observer = new ResizeObserver(update);
   observer.observe(element);
-  window.addEventListener("resize", resized);
+  window.addEventListener("resize", update);
   resolutionChanged();
   return () => {
     clearTimeout(timer);
     observer.disconnect();
     media?.removeEventListener("change", resolutionChanged);
-    window.removeEventListener("resize", resized);
+    window.removeEventListener("resize", update);
   };
 }
 
