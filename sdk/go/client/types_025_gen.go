@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SessionAttachPayload is a daemon API value.
+type SessionAttachPayload struct {
+	SessionID       string    `json:"session_id"`
+	AttachedTo      string    `json:"attached_to"`
+	AttachExpiresAt time.Time `json:"attach_expires_at"`
+	AttachedAt      time.Time `json:"attached_at"`
+}
+
 // SessionAttachResponse is a daemon API value.
 type SessionAttachResponse struct {
 	Session SessionPayload       `json:"session"`

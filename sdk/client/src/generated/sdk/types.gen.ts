@@ -1789,6 +1789,15 @@ export type CatalogMeta = {
   use_when?: string;
 };
 
+export type CertificateDetails = {
+  challenge_id?: string;
+  expires_at: string;
+  fingerprint: string;
+  issuer: string;
+  subject: string;
+  trustable: boolean;
+};
+
 export type ChainLocation = {
   next?: ComputerMoveParty | null;
 };
@@ -9979,6 +9988,11 @@ export type Server = {
   transport: string;
 };
 
+export type ServerWait = {
+  address: string;
+  since: string;
+};
+
 export type SessionActivityHealthPayload = {
   current_tool?: string;
   deadline_at?: string | null;
@@ -14137,6 +14151,7 @@ export type TabLife = {
 };
 
 export type TabLoadError = {
+  certificate?: CertificateDetails | null;
   /**
    * Both browser runtimes report the same network codes. Other failures use load_failed.
    */
@@ -14224,6 +14239,7 @@ export type TabSnapshot = {
   vault_tainted: boolean;
   viewer?: TabViewer | null;
   viewport: Viewport;
+  waiting_for_server?: ServerWait | null;
   workspace_id?: string;
   zoom?: number;
 };
@@ -15600,6 +15616,17 @@ export type TriggerResponse = {
 export type TriggersResponse = {
   page: CountedCursorPagePayload;
   triggers: Array<TriggerPayload>;
+};
+
+export type TrustCertificateRequest = {
+  challenge_id: string;
+};
+
+export type TrustedCertificate = {
+  error_code: string;
+  fingerprint: string;
+  origin: string;
+  tab_id: string;
 };
 
 export type TurnHistoryPayload = {
@@ -44205,6 +44232,82 @@ export type BrowserAttachTicketResponses = {
 
 export type BrowserAttachTicketResponse =
   BrowserAttachTicketResponses[keyof BrowserAttachTicketResponses];
+
+export type BrowserTrustCertificateData = {
+  /**
+   * JSON request body
+   */
+  body: TrustCertificateRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust";
+};
+
+export type BrowserTrustCertificateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserTrustCertificateError =
+  BrowserTrustCertificateErrors[keyof BrowserTrustCertificateErrors];
+
+export type BrowserTrustCertificateResponses = {
+  /**
+   * OK
+   */
+  200: TrustedCertificate;
+};
+
+export type BrowserTrustCertificateResponse =
+  BrowserTrustCertificateResponses[keyof BrowserTrustCertificateResponses];
 
 export type BrowserControlData = {
   /**

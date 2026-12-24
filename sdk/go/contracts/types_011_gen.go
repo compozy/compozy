@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type HeartbeatContextProjectionPayload struct {
+	Sources []Ref    `json:"sources,omitempty"`
+	Include []string `json:"include,omitzero"`
+}
+
 type HeartbeatDeleteRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	AgentName      string `json:"agent_name"`
@@ -217,5 +222,3 @@ type HeartbeatWakeRequest struct {
 type HeartbeatWakeResponse struct {
 	Decision HeartbeatWakeDecisionPayload `json:"decision"`
 }
-
-type HeartbeatWakeResult string

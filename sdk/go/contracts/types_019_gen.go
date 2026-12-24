@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type ProfileLens struct {
+	ID   ProfileLensID `json:"profile_lens_id"`
+	Name string        `json:"profile_name"`
+}
+
 type ProfileLensID string
 
 type PromptAdmissionState string
@@ -153,10 +158,4 @@ type RequiredReadSpec struct {
 	Tool            string            `json:"tool"`
 	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
 	RequireComplete *bool             `json:"require_complete,omitempty"`
-}
-
-type Resolution struct {
-	Requested Speed            `json:"requested"`
-	Status    ResolutionStatus `json:"status"`
-	Reason    ResolutionReason `json:"reason,omitempty"`
 }

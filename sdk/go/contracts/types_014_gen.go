@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type LoopExecutionParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id"`
+	ExecutionID string `json:"execution_id"`
+}
+
 type LoopExecutionPreClaimPatch struct {
 	Deny                    bool     `json:"deny,omitempty"`
 	DenyReason              string   `json:"deny_reason,omitempty"`
@@ -415,12 +421,4 @@ type LoopStartedPayload struct {
 	Cause           string          `json:"cause,omitempty"`
 	ReasonCode      string          `json:"reason_code,omitempty"`
 	Details         json.RawMessage `json:"details,omitempty"`
-}
-
-type LoopTarget struct {
-	WorkspaceID  string            `json:"workspace_id"`
-	LoopName     string            `json:"loop_name"`
-	Inputs       map[string]any    `json:"inputs,omitempty"`
-	InputMapping map[string]string `json:"input_mapping,omitempty"`
-	InputCommand string            `json:"input_command,omitempty"`
 }

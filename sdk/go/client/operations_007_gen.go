@@ -216,6 +216,32 @@ func (c *Client) BrowserStylePreview(ctx context.Context, params BrowserStylePre
 	return &out, nil
 }
 
+// BrowserTrustCertificateParams carries the path, query, and header parameters.
+type BrowserTrustCertificateParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserTrustCertificate Trust the current browser certificate
+func (c *Client) BrowserTrustCertificate(ctx context.Context, params BrowserTrustCertificateParams, body TrustCertificateRequest) (*TrustedCertificate, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TrustedCertificate
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserUpdateParams carries the path, query, and header parameters.
 type BrowserUpdateParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -418,31 +444,5 @@ func (c *Client) BrowserVaultPutForProfile(ctx context.Context, params BrowserVa
 type BrowserWaitParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserWait Browser wait
-func (c *Client) BrowserWait(ctx context.Context, params BrowserWaitParams, body WaitRequest) (*WaitResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/wait"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WaitResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BulkAmendLoopNodesParams carries the path, query, and header parameters.
-type BulkAmendLoopNodesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
 	Profile     *string `url:"profile"`
 }
