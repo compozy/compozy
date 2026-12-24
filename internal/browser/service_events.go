@@ -285,6 +285,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
+			t.nav.document++
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""

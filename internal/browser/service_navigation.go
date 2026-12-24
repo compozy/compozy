@@ -304,6 +304,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	document        uint64
 	retryURL        string
 	published       navigationState
 	documentRequest string
