@@ -53,18 +53,21 @@ describe("app start", () => {
   });
 });
 
-/** The real guards of the app, with screens that draw nothing. `index` does not redirect here. */
-async function renderGuards(first: SessionState, initialUrl: string) {
-  let state = first;
+/**
+ * The real guards of the app, with screens that draw nothing. `index` does not redirect here.
+ * `purchaseOpen` keeps the paywall open while it shows the result of a purchase.
+ */
+async function renderGuards(first: SessionState, initialUrl: string, purchaseOpen = false) {
+  let state = { session: first, purchaseOpen };
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   };
   function Layout() {
-    const current = useSyncExternalStore(subscribe, () => state);
-    const appOpen = current.status === "signed_in" && current.session.plan === "pro";
-    return <RootStack state={current} appOpen={appOpen} />;
+    const { session, purchaseOpen: held } = useSyncExternalStore(subscribe, () => state);
+    const appOpen = session.status === "signed_in" && session.session.plan === "pro" && !held;
+    return <RootStack state={session} appOpen={appOpen} />;
   }
   const empty = () => null;
   const index = jest.fn(empty);
@@ -76,6 +79,7 @@ async function renderGuards(first: SessionState, initialUrl: string) {
       paywall: empty,
       language: empty,
       "(tabs)/_layout": () => <Slot />,
+      "(tabs)/sessions": empty,
       "(tabs)/computers": empty,
       "allow-notifications": empty,
       session: empty,
@@ -97,18 +101,41 @@ async function renderGuards(first: SessionState, initialUrl: string) {
     index,
     change: (next: SessionState) =>
       act(async () => {
-        state = next;
+        state = { session: next, purchaseOpen: false };
         for (const listener of listeners) listener();
       }),
   };
 }
 
-describe("loss of access to the open screen", () => {
+const pro: SessionState = { status: "signed_in", session: fixtureSession };
+const free: SessionState = { status: "signed_in", session: fixtureFreeSession };
+
+describe("entry to the app from an open screen", () => {
   // `renderRouter` starts the fake timers.
   afterEach(() => jest.useRealTimers());
 
-  const pro: SessionState = { status: "signed_in", session: fixtureSession };
-  const free: SessionState = { status: "signed_in", session: fixtureFreeSession };
+  // On Android the empty `index` stayed on the screen after "You have Pro".
+  it.each<[string, SessionState, boolean, string, SessionState, string]>([
+    ["the user closes the purchase result", pro, true, "/paywall", pro, "/computers"],
+    ["another device buys Pro", free, false, "/paywall", pro, "/computers"],
+    ["a Pro account signs in", { status: "signed_out" }, false, "/sign-in", pro, "/computers"],
+    ["a Free account signs in", { status: "signed_out" }, false, "/sign-in", free, "/paywall"],
+  ])("Should open the next screen without index when %s", async (...row) => {
+    const [, first, purchaseOpen, start, next, expected] = row;
+    const { app, index, change } = await renderGuards(first, start, purchaseOpen);
+    expect(app.getPathname()).toBe(start);
+
+    await change(next);
+
+    expect(app.getPathname()).toBe(expected);
+    expect(router.canGoBack()).toBe(false);
+    expect(index).not.toHaveBeenCalled();
+  });
+});
+
+describe("loss of access to the open screen", () => {
+  // `renderRouter` starts the fake timers.
+  afterEach(() => jest.useRealTimers());
 
   // `index` draws nothing, and iOS can keep it on the screen when a sheet closes at the same time.
   it.each<[string, SessionState, string, string | null, SessionState, string]>([

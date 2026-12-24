@@ -15,6 +15,17 @@ const SHEET = {
   sheetCornerRadius: 26,
 } as const;
 
+/** After a sign-in or a purchase the app shows the computers (US-001.AC-1), like `startRoute`. */
+const COMPUTERS = { name: "(tabs)", params: { screen: "computers" } };
+
+/** The first screen of each state, by route name. Undefined while the stored session loads. */
+function replacementRoute(state: SessionState, appOpen: boolean) {
+  if (state.status === "loading") return undefined;
+  if (state.status === "signed_out") return "sign-in";
+  if (!appOpen) return "paywall";
+  return COMPUTERS;
+}
+
 /**
  * The screens of the app and the guards that open them. `appOpen` is true while the account can
  * use the screens behind the paywall.
@@ -29,18 +40,19 @@ export function RootStack({ state, appOpen }: { state: SessionState; appOpen: bo
   // No session at the start of the app. A sign-out has a reason.
   const coldWelcome = signedOut && state.reason === undefined;
   // The screen that replaces a screen the user can no longer see. Without it the stack falls back
-  // to `index`, which draws nothing, and iOS can keep that empty screen when a sheet closes at the
-  // same time. This must be a route name: the router shows the screen of a name in the same render,
-  // but it opens an href only after an empty screen. The guard of this screen is always open here,
-  // so the guards cannot make a loop.
-  const replacement = signedOut ? "sign-in" : signedIn && !appOpen ? "paywall" : undefined;
+  // to `index`, which draws nothing. iOS can keep that empty screen when a sheet closes at the same
+  // time, and the stack can drop the redirect of `index` when nothing renders it again. This must be
+  // a route name: the router shows the screen of a name in the same render, but it opens an href
+  // only after an empty screen. The guard of this screen is always open here, so the guards cannot
+  // make a loop.
+  const replacement = replacementRoute(state, appOpen);
 
   return (
     <Stack screenOptions={{ headerShown: false, ...headerFontOptions }}>
       <Stack.Screen name="index" options={{ animation: "none" }} />
       {/* The welcome screen and Settings open it, so it needs no session. */}
       <Stack.Screen name="language" options={sheet} />
-      <Stack.Protected guard={signedOut}>
+      <Stack.Protected guard={signedOut} redirectTo={replacement}>
         <Stack.Screen name="sign-in" options={{ animation: coldWelcome ? "none" : "fade" }} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn && !appOpen} redirectTo={replacement}>

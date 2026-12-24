@@ -37,7 +37,7 @@ Walk (E2E-002, US-002–US-005, US-010):
 4. Buy the annual plan. The app shows **You have Pro** within 10 seconds,
    or "Finishing your purchase…" first. `compozy account status --json` on a computer with the same
    account shows plan `pro` and subscription `source` `apple`.
-5. The app opens **Set up your computer**. The steps say "Sign in with Apple on your computer".
+5. Select **Continue**. The app opens **Set up your computer** at once, with no empty screen. The steps say "Sign in with Apple on your computer".
    Select **Send setup link**: the share sheet holds `https://compozy.com/download` and the steps.
 6. On a computer signed in with the same account, run `compozy remote cloud-route enable`. The
    guide closes within 10 seconds and the computer shows **Online**.
@@ -61,3 +61,7 @@ QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+QA impact 2026-12-24: step 5 now covers the change from the purchase result to the setup guide. On
+Android build 1.0.0 (4), **Continue** left an empty screen until the app went to the background.
+Walk steps 4, 5 and 10 again on a build with the fix, and repeat a sign-in from the welcome screen.
