@@ -143,7 +143,6 @@ const (
 
 type streamInput struct {
 	received     time.Time
-||||||| 91b0145a3
 	Reload       bool
 	inputSession string
 	menu         *menuRequest
