@@ -146,6 +146,8 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
+import { useSessionReparent } from "../use-session-reparent";
+import { computerQueryKey } from "@/lib/computer-scope";
 import { subagentDeleteWithheld } from "../use-session-delete-subagents";
 import { sessionSameSetupRuntimeFailed, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
@@ -1232,6 +1234,30 @@ describe("session actions", () => {
     });
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true);
+  });
+
+  it("Should reread the always-on owner lookups and session details after a detach", async () => {
+    vi.mocked(clearSessionParent).mockResolvedValue(createdSession);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    // An open descendant's owner walk ran through the session that is about to move (#2471).
+    const ownerKey = computerQueryKey(undefined, "always-on-thread-owner", "sess-open-child");
+    const movedKey = sessionKeys.byId(createdSession.id, "default");
+    // The open descendant's detail carries the daemon-named thread main (R14).
+    const openKey = sessionKeys.byId("sess-open-child", "default");
+    queryClient.setQueryData(ownerKey, "ainst-triage");
+    queryClient.setQueryData(movedKey, createdSession);
+    queryClient.setQueryData(openKey, { ...createdSession, id: "sess-open-child" });
+
+    const { result } = renderHook(() => useSessionReparent(), {
+      wrapper: createWrapper(queryClient),
+    });
+    act(() => result.current.detach(createdSession));
+
+    await waitFor(() => expect(queryClient.getQueryState(ownerKey)?.isInvalidated).toBe(true));
+    expect(queryClient.getQueryState(movedKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(openKey)?.isInvalidated).toBe(true);
   });
 
   it("archive and unarchive use the row owner across workspace and profile selection", async () => {

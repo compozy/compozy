@@ -19,9 +19,10 @@ func TestShellConfig(t *testing.T) {
 		got := DefaultShellConfig()
 		if got.Sessions.Sort != ShellSessionSortCreated || got.Sessions.Scope != ShellSessionScopeWorkspace ||
 			got.Sessions.GroupBy != ShellSessionGroupByProject || got.Sessions.GroupByExplicit ||
-			got.Sessions.Computers != ShellSessionComputersSeparate || got.Sessions.ComputersExplicit {
+			got.Sessions.Computers != ShellSessionComputersSeparate || got.Sessions.ComputersExplicit ||
+			got.Sessions.AlwaysOn != ShellSessionAlwaysOnInline || got.Sessions.AlwaysOnExplicit {
 			t.Fatalf(
-				"DefaultShellConfig() = %#v, want created/workspace/project/separate with implicit grouping and layout",
+				"DefaultShellConfig() = %#v, want created/workspace/project/separate/inline with implicit grouping, layout and placement",
 				got,
 			)
 		}
@@ -76,9 +77,10 @@ func TestShellConfig(t *testing.T) {
 		t.Parallel()
 
 		cases := []struct {
-			name string
-			cfg  ShellConfig
-			path string
+			name    string
+			cfg     ShellConfig
+			path    string
+			message string
 		}{
 			{
 				name: "Should reject an unsupported sort",
@@ -101,6 +103,23 @@ func TestShellConfig(t *testing.T) {
 				}},
 				path: shellSessionsComputersPath,
 			},
+			{
+				name: "Should reject an unsupported always-on placement",
+				cfg: ShellConfig{Sessions: ShellSessionsConfig{
+					Sort: ShellSessionSortCreated, Scope: ShellSessionScopeWorkspace, AlwaysOn: "sideways",
+					AlwaysOnExplicit: true,
+				}},
+				path:    shellSessionsAlwaysOnPath,
+				message: "must be inline, strip or drawer",
+			},
+			{
+				name: "Should reject an explicit empty always-on placement",
+				cfg: ShellConfig{Sessions: ShellSessionsConfig{
+					Sort: ShellSessionSortCreated, Scope: ShellSessionScopeWorkspace, AlwaysOnExplicit: true,
+				}},
+				path:    shellSessionsAlwaysOnPath,
+				message: "must be inline, strip or drawer",
+			},
 		}
 		for _, testCase := range cases {
 			t.Run(testCase.name, func(t *testing.T) {
@@ -111,6 +130,9 @@ func TestShellConfig(t *testing.T) {
 				if !validationErrOK {
 					t.Fatalf("Validate() error = %v, want ValidationError", err)
 				}
+				if testCase.message != "" && validationErr.Message != testCase.message {
+					t.Fatalf("ValidationError.Message = %q, want %q", validationErr.Message, testCase.message)
+				}
 				if validationErr.Code != shellConfigInvalidCode || validationErr.Path != testCase.path {
 					t.Fatalf(
 						"ValidationError = %#v, want %s at %s",
@@ -120,6 +142,21 @@ func TestShellConfig(t *testing.T) {
 					)
 				}
 			})
+		}
+	})
+
+	t.Run("Should accept every always-on placement and an implicit empty one", func(t *testing.T) {
+		t.Parallel()
+
+		for _, placement := range []ShellSessionAlwaysOn{
+			ShellSessionAlwaysOnInline, ShellSessionAlwaysOnStrip, ShellSessionAlwaysOnDrawer, "",
+		} {
+			cfg := DefaultShellConfig()
+			cfg.Sessions.AlwaysOn = placement
+			cfg.Sessions.AlwaysOnExplicit = placement != ""
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("Validate(always_on=%q) error = %v", placement, err)
+			}
 		}
 	})
 
@@ -314,6 +351,27 @@ func TestShellGroupingCompatibility(t *testing.T) {
 		}
 		if cfg.Shell.Sessions.Computers != ShellSessionComputersTogether || !cfg.Shell.Sessions.ComputersExplicit {
 			t.Fatalf("overlay sessions = %#v, want explicit together", cfg.Shell.Sessions)
+		}
+	})
+
+	t.Run("Should retain an explicit always-on placement across overlays that omit it", func(t *testing.T) {
+		t.Parallel()
+		cfg := Config{Shell: DefaultShellConfig()}
+		dir := t.TempDir()
+		placementPath := filepath.Join(dir, "placement.toml")
+		sortPath := filepath.Join(dir, "sort.toml")
+		writeFile(t, placementPath, "[shell.sessions]\nalways_on = \"drawer\"\n")
+		writeFile(t, sortPath, "[shell.sessions]\nsort = \"name\"\n")
+		for _, path := range []string{placementPath, sortPath} {
+			if err := ApplyConfigOverlayFile(path, &cfg); err != nil {
+				t.Fatalf("ApplyConfigOverlayFile(%s) error = %v", path, err)
+			}
+		}
+		if err := cfg.Shell.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Shell.Sessions.AlwaysOn != ShellSessionAlwaysOnDrawer || !cfg.Shell.Sessions.AlwaysOnExplicit {
+			t.Fatalf("overlay sessions = %#v, want explicit drawer", cfg.Shell.Sessions)
 		}
 	})
 

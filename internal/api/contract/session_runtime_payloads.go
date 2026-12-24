@@ -97,55 +97,60 @@ type SessionPayload struct {
 	SupportsSourceReplacement bool `json:"supports_source_replacement,omitempty"`
 	// ReplacedBySessionID names the current successor at the end of the replacement chain.
 	// ReplacedBySessionID names the current session for an earlier part of a conversation.
-	ReplacedBySessionID      string                               `json:"replaced_by_session_id,omitempty"`
-	MCPSummary               *session.MCPSummary                  `json:"mcp_summary,omitempty"`
-	EffectivePermissions     string                               `json:"effective_permissions"`
-	PermissionModeDegraded   bool                                 `json:"permission_mode_degraded"`
-	LinkedWork               *SessionLinkedWorkSummary            `json:"linked_work,omitempty"`
-	InstanceID               string                               `json:"instance_id,omitempty"`
-	Diagnostics              []DiagnosticItem                     `json:"diagnostics,omitempty"`
-	WorktreeBinding          *session.WorktreeBindingAvailability `json:"worktree_binding,omitempty"`
-	Branch                   string                               `json:"branch,omitempty"`
-	PullRequest              *SessionPullRequestPayload           `json:"pull_request"`
-	PullRequestLookup        *SessionPullRequestLookupPayload     `json:"pull_request_lookup"`
-	BoardColumn              session.BoardColumn                  `json:"board_column"`
-	ParentTitle              string                               `json:"parent_title,omitempty"`
-	TreeParentSessionID      string                               `json:"tree_parent_session_id,omitempty"`
-	WaitingOn                session.WaitingOn                    `json:"waiting_on,omitempty"`
-	Children                 *SessionChildrenPayload              `json:"children,omitzero"`
-	EffectiveWorkspaceAccess string                               `json:"effective_workspace_access"`
-	Scope                    string                               `json:"scope"`
-	ReplyWatches             []ReplyWatchPayload                  `json:"reply_watches,omitempty"`
-	SubagentSummary          *SubagentSummaryPayload              `json:"subagent_summary,omitzero"`
-	ProcessSummary           *SessionProcessSummaryPayload        `json:"process_summary,omitzero"`
-	MonitorSummary           *SessionMonitorSummaryPayload        `json:"monitor_summary,omitzero"`
-	Queue                    *SessionQueueSummaryPayload          `json:"queue,omitzero"`
-	Supervision              *session.SupervisionState            `json:"supervision"`
-	BusyInput                *session.BusyInputState              `json:"busy_input,omitzero"`
-	ID                       string                               `json:"id"`
-	ProfileID                string                               `json:"profile_id"`
-	ProfileName              string                               `json:"profile_name"`
-	ProfileColor             string                               `json:"profile_color,omitempty"`
-	ProfileIcon              string                               `json:"profile_icon,omitempty"`
-	ProfileEmoji             string                               `json:"profile_emoji,omitempty"`
-	ProfileArchived          bool                                 `json:"profile_archived,omitzero"`
-	Name                     string                               `json:"name,omitempty"`
-	AgentName                string                               `json:"agent_name"`
-	Runtime                  SessionRuntimePayload                `json:"runtime"`
-	WorkspaceID              string                               `json:"workspace_id,omitempty"`
-	WorkspacePath            string                               `json:"workspace_path,omitempty"`
-	WorktreeID               string                               `json:"worktree_id,omitempty"`
-	WorkingDir               string                               `json:"working_dir,omitempty"`
-	Type                     session.Type                         `json:"type,omitempty"`
-	State                    session.State                        `json:"state"`
-	Badge                    session.Badge                        `json:"badge"`
-	Attachable               bool                                 `json:"attachable"`
-	AttachedTo               string                               `json:"attached_to,omitempty"`
-	AttachExpiresAt          *time.Time                           `json:"attach_expires_at,omitempty"`
-	TranscriptEpoch          int64                                `json:"transcript_epoch,omitzero"`
-	AttentionChangedAt       *time.Time                           `json:"attention_changed_at,omitempty"`
-	PendingInteractions      []PendingInteractionPayload          `json:"pending_interactions"`
-	ArchivedAt               *time.Time                           `json:"archived_at"`
+	ReplacedBySessionID    string                    `json:"replaced_by_session_id,omitempty"`
+	MCPSummary             *session.MCPSummary       `json:"mcp_summary,omitempty"`
+	EffectivePermissions   string                    `json:"effective_permissions"`
+	PermissionModeDegraded bool                      `json:"permission_mode_degraded"`
+	LinkedWork             *SessionLinkedWorkSummary `json:"linked_work,omitempty"`
+	InstanceID             string                    `json:"instance_id,omitempty"`
+	// InstanceThreadMainSessionID names the main session of the always-on thread
+	// that holds this session, the main itself included, by the catalog's
+	// instance_threads membership. The session detail read sets it, empty outside
+	// every thread; list rows and daemons that predate it omit it.
+	InstanceThreadMainSessionID *string                              `json:"instance_thread_main_session_id,omitempty"`
+	Diagnostics                 []DiagnosticItem                     `json:"diagnostics,omitempty"`
+	WorktreeBinding             *session.WorktreeBindingAvailability `json:"worktree_binding,omitempty"`
+	Branch                      string                               `json:"branch,omitempty"`
+	PullRequest                 *SessionPullRequestPayload           `json:"pull_request"`
+	PullRequestLookup           *SessionPullRequestLookupPayload     `json:"pull_request_lookup"`
+	BoardColumn                 session.BoardColumn                  `json:"board_column"`
+	ParentTitle                 string                               `json:"parent_title,omitempty"`
+	TreeParentSessionID         string                               `json:"tree_parent_session_id,omitempty"`
+	WaitingOn                   session.WaitingOn                    `json:"waiting_on,omitempty"`
+	Children                    *SessionChildrenPayload              `json:"children,omitzero"`
+	EffectiveWorkspaceAccess    string                               `json:"effective_workspace_access"`
+	Scope                       string                               `json:"scope"`
+	ReplyWatches                []ReplyWatchPayload                  `json:"reply_watches,omitempty"`
+	SubagentSummary             *SubagentSummaryPayload              `json:"subagent_summary,omitzero"`
+	ProcessSummary              *SessionProcessSummaryPayload        `json:"process_summary,omitzero"`
+	MonitorSummary              *SessionMonitorSummaryPayload        `json:"monitor_summary,omitzero"`
+	Queue                       *SessionQueueSummaryPayload          `json:"queue,omitzero"`
+	Supervision                 *session.SupervisionState            `json:"supervision"`
+	BusyInput                   *session.BusyInputState              `json:"busy_input,omitzero"`
+	ID                          string                               `json:"id"`
+	ProfileID                   string                               `json:"profile_id"`
+	ProfileName                 string                               `json:"profile_name"`
+	ProfileColor                string                               `json:"profile_color,omitempty"`
+	ProfileIcon                 string                               `json:"profile_icon,omitempty"`
+	ProfileEmoji                string                               `json:"profile_emoji,omitempty"`
+	ProfileArchived             bool                                 `json:"profile_archived,omitzero"`
+	Name                        string                               `json:"name,omitempty"`
+	AgentName                   string                               `json:"agent_name"`
+	Runtime                     SessionRuntimePayload                `json:"runtime"`
+	WorkspaceID                 string                               `json:"workspace_id,omitempty"`
+	WorkspacePath               string                               `json:"workspace_path,omitempty"`
+	WorktreeID                  string                               `json:"worktree_id,omitempty"`
+	WorkingDir                  string                               `json:"working_dir,omitempty"`
+	Type                        session.Type                         `json:"type,omitempty"`
+	State                       session.State                        `json:"state"`
+	Badge                       session.Badge                        `json:"badge"`
+	Attachable                  bool                                 `json:"attachable"`
+	AttachedTo                  string                               `json:"attached_to,omitempty"`
+	AttachExpiresAt             *time.Time                           `json:"attach_expires_at,omitempty"`
+	TranscriptEpoch             int64                                `json:"transcript_epoch,omitzero"`
+	AttentionChangedAt          *time.Time                           `json:"attention_changed_at,omitempty"`
+	PendingInteractions         []PendingInteractionPayload          `json:"pending_interactions"`
+	ArchivedAt                  *time.Time                           `json:"archived_at"`
 	// PinnedAt is when the operator pinned the session above the session list; omitted when unpinned.
 	PinnedAt            *time.Time           `json:"pinned_at,omitempty"`
 	Later               *SessionLaterPayload `json:"later,omitempty"`

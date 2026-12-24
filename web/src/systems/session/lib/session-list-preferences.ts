@@ -22,15 +22,19 @@ export const SESSION_LIST_SORTS = [
 export const SESSION_LIST_GROUP_BYS = ["none", "project", "profile"] as const;
 /** With remote computers in view: one merged list, or one section per computer. */
 export const SESSION_LIST_COMPUTER_LAYOUTS = ["together", "separate"] as const;
+/** Where always-on agents render: rows among sessions, an avatar strip, or a header drawer. */
+export const SESSION_LIST_ALWAYS_ON_PLACEMENTS = ["inline", "strip", "drawer"] as const;
 
 export type SessionListSort = (typeof SESSION_LIST_SORTS)[number];
 export type SessionListGroupBy = (typeof SESSION_LIST_GROUP_BYS)[number];
 export type SessionListComputerLayout = (typeof SESSION_LIST_COMPUTER_LAYOUTS)[number];
+export type SessionListAlwaysOnPlacement = (typeof SESSION_LIST_ALWAYS_ON_PLACEMENTS)[number];
 
 export interface SessionListPreferences {
   sort: SessionListSort;
   groupBy: SessionListGroupBy;
   computers: SessionListComputerLayout;
+  alwaysOn: SessionListAlwaysOnPlacement;
 }
 
 /**
@@ -42,11 +46,13 @@ export const DEFAULT_SESSION_LIST_PREFERENCES: SessionListPreferences = {
   sort: "created",
   groupBy: "project",
   computers: "separate",
+  alwaysOn: "inline",
 };
 
 const SORTS: ReadonlySet<string> = new Set(SESSION_LIST_SORTS);
 const GROUP_BYS: ReadonlySet<string> = new Set(SESSION_LIST_GROUP_BYS);
 const COMPUTER_LAYOUTS: ReadonlySet<string> = new Set(SESSION_LIST_COMPUTER_LAYOUTS);
+const ALWAYS_ON_PLACEMENTS: ReadonlySet<string> = new Set(SESSION_LIST_ALWAYS_ON_PLACEMENTS);
 
 export function toSessionListSort(value: string | null | undefined): SessionListSort {
   return value !== null && value !== undefined && SORTS.has(value)
@@ -66,6 +72,14 @@ export function toSessionListComputerLayout(
   return value !== null && value !== undefined && COMPUTER_LAYOUTS.has(value)
     ? (value as SessionListComputerLayout)
     : DEFAULT_SESSION_LIST_PREFERENCES.computers;
+}
+
+export function toSessionListAlwaysOnPlacement(
+  value: string | null | undefined
+): SessionListAlwaysOnPlacement {
+  return value !== null && value !== undefined && ALWAYS_ON_PLACEMENTS.has(value)
+    ? (value as SessionListAlwaysOnPlacement)
+    : DEFAULT_SESSION_LIST_PREFERENCES.alwaysOn;
 }
 
 /** Which aggregate axes the list is reading; each one unlocks its own grouping. */

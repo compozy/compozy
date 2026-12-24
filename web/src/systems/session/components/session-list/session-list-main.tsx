@@ -15,6 +15,7 @@ import type { useSessionListComputers } from "../../hooks/use-session-list-compu
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
+import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import type { WorkspaceFolderPayload } from "../../types";
 import { ArchivedCleanup } from "./archived-cleanup";
@@ -79,8 +80,9 @@ export function SessionListMain({
       />
     );
   }
-  if (view.shelf === "pinned") {
-    // The Pinned shelf lists the pins alone, on every computer in scope (#2136).
+  if (sessionListShelfListsAlone(view.shelf)) {
+    // The Pinned shelf lists the pins alone, on every computer in scope (#2136); the Always-on
+    // shelf lists the agents the same way (#2471).
     return (
       <div
         className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"

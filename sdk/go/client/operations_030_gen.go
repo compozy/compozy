@@ -122,6 +122,7 @@ func (c *Client) ListSessionEvents(ctx context.Context, params ListSessionEvents
 // ListSessionFacetsParams carries the path, query, and header parameters.
 type ListSessionFacetsParams struct {
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
 	ExcludeAutomation         *bool     `url:"exclude_automation"`
 	WorkspaceID               *string   `url:"workspace_id"`
@@ -177,6 +178,9 @@ func (c *Client) ListSessionFacets(ctx context.Context, params ListSessionFacets
 	query := url.Values{}
 	if params.ExcludeInstanceMain != nil {
 		query.Set("exclude_instance_main", strconv.FormatBool(*params.ExcludeInstanceMain))
+	}
+	if params.InstanceThreads != nil {
+		query.Set("instance_threads", *params.InstanceThreads)
 	}
 	if params.ExcludeFinishedAutomation != nil {
 		query.Set("exclude_finished_automation", strconv.FormatBool(*params.ExcludeFinishedAutomation))
@@ -437,14 +441,4 @@ func (c *Client) ListSessionInputs(ctx context.Context, params ListSessionInputs
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListSessionInteractionsParams carries the path, query, and header parameters.
-type ListSessionInteractionsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Descendants *bool   `url:"descendants"`
-	Status      *string `url:"status"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

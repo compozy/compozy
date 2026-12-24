@@ -17,6 +17,7 @@ import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
+import { togetherSourceView } from "../../lib/session-list-together-view";
 import { threadVisibleOrder } from "../../lib/session-list-threads";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import {
@@ -26,6 +27,10 @@ import {
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
+import {
+  SessionListAlwaysOnReadFallback,
+  SessionListAlwaysOnTop,
+} from "./session-list-always-on-placement";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import type { GroupRowProps } from "./session-list-group-body";
 import { SessionListGroupSection } from "./session-list-groups";
@@ -43,6 +48,7 @@ function TogetherGroupList({
   sources: readonly ComputerSessionsSource[];
   emptyMessage: string | null;
 }) {
+  const locale = useLocale();
   const { view } = props;
   const sourcesById = new Map(sources.map(source => [source.key, source]));
   const connecting = sources.filter(source => source.read === "connecting");
@@ -56,17 +62,15 @@ function TogetherGroupList({
 
   return (
     <div className="flex flex-col gap-1" data-testid={`${props.testIdPrefix}-together-groups`}>
+      <TogetherAlwaysOnReadFallbacks
+        groups={groups}
+        sources={sources}
+        testIdPrefix={props.testIdPrefix}
+        view={view}
+      />
       {groups.map((group, index) => {
         const source = sourcesById.get(group.computerId ?? LOCAL_COMPUTER_ID);
-        const groupView = source
-          ? {
-              ...view,
-              computerId: source.key,
-              workspaces: source.workspaces,
-              matchedWorkspaceIds: source.matchedWorkspaceIds,
-              readOnly: !source.canOperate,
-            }
-          : view;
+        const groupView = source ? togetherSourceView(view, source, locale) : view;
         return (
           <SessionListGroupSection
             key={group.key}
@@ -92,6 +96,34 @@ function TogetherGroupList({
         testIdPrefix={props.testIdPrefix}
       />
     </div>
+  );
+}
+
+/**
+ * One list-level always-on read notice per answered computer (#2471), over that computer's own
+ * read and groups, so a computer never reports another's state.
+ */
+function TogetherAlwaysOnReadFallbacks({
+  groups,
+  sources,
+  testIdPrefix,
+  view,
+}: {
+  groups: readonly SessionListGroupSpec[];
+  sources: readonly ComputerSessionsSource[];
+  testIdPrefix: string;
+  view: GroupRowProps["view"];
+}) {
+  const locale = useLocale();
+  return sources.map(source =>
+    source.read === "ok" ? (
+      <SessionListAlwaysOnReadFallback
+        key={source.key}
+        view={togetherSourceView(view, source, locale)}
+        groups={groups.filter(group => (group.computerId ?? LOCAL_COMPUTER_ID) === source.key)}
+        testId={`${testIdPrefix}-${source.key}-always-on-read`}
+      />
+    ) : null
   );
 }
 
@@ -202,6 +234,15 @@ export function SessionListTogetherFlatBody({
 
   return (
     <div className="flex flex-col gap-1" data-testid={`${rows.testIdPrefix}-together-flat`}>
+      {sources.map(source =>
+        source.read === "ok" ? (
+          <SessionListAlwaysOnTop
+            key={source.key}
+            computerName={sources.length > 1 ? source.name : undefined}
+            rows={{ ...rows, view: togetherSourceView(view, source, locale) }}
+          />
+        ) : null
+      )}
       <SessionListComputerContext value={computerMap}>
         <SessionListBadgeContext value={badgeOf}>
           <SessionListThreadList

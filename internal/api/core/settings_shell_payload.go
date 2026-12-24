@@ -40,6 +40,9 @@ func settingsShellPayload(cfg compozyconfig.ShellConfig) contract.SettingsShellP
 	if cfg.Sessions.ComputersExplicit {
 		sessions.Computers = new(contract.SettingsShellSessionComputers(cfg.Sessions.Computers))
 	}
+	if cfg.Sessions.AlwaysOnExplicit {
+		sessions.AlwaysOn = new(contract.SettingsShellSessionAlwaysOn(cfg.Sessions.AlwaysOn))
+	}
 	return contract.SettingsShellPayload{
 		Sessions: sessions,
 		Appearance: &contract.SettingsShellAppearancePayload{
@@ -62,6 +65,10 @@ func shellConfigFromPayload(payload contract.SettingsShellPayload) (compozyconfi
 	if payload.Sessions.Computers != nil {
 		value.Sessions.Computers = compozyconfig.ShellSessionComputers(*payload.Sessions.Computers)
 		value.Sessions.ComputersExplicit = true
+	}
+	if payload.Sessions.AlwaysOn != nil {
+		value.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOn(*payload.Sessions.AlwaysOn)
+		value.Sessions.AlwaysOnExplicit = true
 	}
 	if appearance := payload.Appearance; appearance != nil {
 		if appearance.UIFont != nil {

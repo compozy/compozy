@@ -15,16 +15,19 @@ import {
   computerFilterParams,
   computerReadFilters,
   effectiveSessionListFilters,
+  renderedAlwaysOnPlacement,
   sessionListAncestorParams,
   sessionListFacetParams,
   sessionListFilterChips,
   sessionListFilterCount,
   sessionListFiltering,
   sessionListFiltersFromChips,
+  sessionListPlacementParams,
+  sessionListPlacementSuspended,
   type SessionListFilterState,
 } from "../session-list-filter";
 import { normalizeSessionListFilters } from "../session-list-query";
-import { sessionListGroupFiltersFor } from "../session-list-view-helpers";
+import { hiddenProjectGroupKeys, sessionListGroupFiltersFor } from "../session-list-view-helpers";
 
 const filters = (patch: Partial<SessionListFilterState>): SessionListFilterState => ({
   ...DEFAULT_SESSION_LIST_FILTERS,
@@ -129,6 +132,9 @@ describe("session list Filter", () => {
     { shelf: "later", filtering: false, expected: {} },
     // The Pinned shelf lists its pins alone, with no thread around them.
     { shelf: "pinned", filtering: true, expected: {} },
+    // The Always-on shelf lists main sessions flat; a filtered one still reads what holds them.
+    { shelf: "always_on", filtering: false, expected: {} },
+    { shelf: "always_on", filtering: true, expected: { include_ancestors: true } },
   ] as const)(
     "Should read ancestors for the $shelf shelf (filtering: $filtering)",
     ({ shelf, filtering, expected }) => {
@@ -281,5 +287,106 @@ describe("session list Filter", () => {
     expect(boardRead.params.label).toEqual(["l-web"]);
     expect(boardRead.params.label_view).toBe("rows");
     expect(sessionListFacetParams(listOnly)).toMatchObject({ kind: ["root"] });
+  });
+
+  // #2471 Key Decisions: one predicate suspends the placement, one helper names its parameters.
+  describe("always-on placement parameters", () => {
+    const active = { filters: DEFAULT_SESSION_LIST_FILTERS, search: "", shelf: "active" };
+    const ref = (id: string) => ({ computerId: "local" as const, profileId: "default", id });
+
+    it("UT-036: Should exclude instance threads for strip and drawer only while nothing narrows the list", () => {
+      expect(sessionListPlacementParams("drawer", false)).toEqual({ instance_threads: "exclude" });
+      expect(sessionListPlacementParams("strip", false)).toEqual({ instance_threads: "exclude" });
+      expect(sessionListPlacementParams("inline", false)).toEqual({});
+      expect(sessionListPlacementParams("drawer", true)).toEqual({});
+
+      const typed = filters({ type: { match: "is", values: ["always_on"] } });
+      expect(sessionListPlacementSuspended(active)).toBe(false);
+      expect(sessionListPlacementSuspended({ ...active, filters: typed })).toBe(true);
+      expect(sessionListPlacementSuspended({ ...active, search: "  docs " })).toBe(true);
+      expect(sessionListPlacementSuspended({ ...active, search: "   " })).toBe(false);
+      expect(sessionListPlacementSuspended({ ...active, shelf: "archive" })).toBe(true);
+    });
+
+    it("UT-038: Should suspend the placement for a label filter or label sections", () => {
+      expect(
+        sessionListPlacementSuspended({
+          ...active,
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+        })
+      ).toBe(false);
+      expect(
+        sessionListPlacementSuspended({
+          ...active,
+          labelView: {
+            ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+            include: [ref("l-web")],
+          },
+        })
+      ).toBe(true);
+      expect(
+        sessionListPlacementSuspended({
+          ...active,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, unlabeled: true },
+        })
+      ).toBe(true);
+      // Label sections have no group header to hold a drawer.
+      expect(
+        sessionListPlacementSuspended({
+          ...active,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: ref("g-team") },
+        })
+      ).toBe(true);
+    });
+
+    it("UT-039: Should render inline where the daemon did not echo the exclude it was asked for", () => {
+      const params = sessionListPlacementParams("drawer", false);
+      expect(renderedAlwaysOnPlacement("drawer", params, "exclude")).toBe("drawer");
+      // A daemon that predates `instance_threads` returns the agents' rows: they stay inline.
+      expect(renderedAlwaysOnPlacement("drawer", params, undefined)).toBe("inline");
+      expect(renderedAlwaysOnPlacement("strip", {}, "include")).toBe("inline");
+    });
+
+    it("UT-017/UT-037: Should keep instance_threads in the request and key, and in every computer read", () => {
+      const excluded = normalizeSessionListFilters({ instance_threads: "exclude" });
+      const only = normalizeSessionListFilters({ instance_threads: "only" });
+      expect(excluded.instance_threads).toBe("exclude");
+      expect(only.instance_threads).toBe("only");
+      expect(normalizeSessionListFilters({ instance_threads: "include" })).toEqual(
+        normalizeSessionListFilters({})
+      );
+      expect(sessionKeys.list(excluded)).not.toEqual(sessionKeys.list(only));
+      expect(sessionKeys.list(excluded)).not.toEqual(
+        sessionKeys.list(normalizeSessionListFilters({}))
+      );
+
+      const placementParams = sessionListPlacementParams("drawer", false);
+      const view = { listFilters: DEFAULT_SESSION_LIST_FILTERS, placementParams };
+      expect(computerFilterParams(view, true)).toEqual({ instance_threads: "exclude" });
+      expect(computerFilterParams(view, false)).toEqual({ instance_threads: "exclude" });
+      expect(computerFilterParams({ listFilters: DEFAULT_SESSION_LIST_FILTERS }, false)).toEqual(
+        {}
+      );
+    });
+  });
+});
+
+// Invariant (#2471): a collapsed project folder hides its groups under the fold key its header
+// uses, so a remote computer's folder folds on its computer-qualified key, never the bare id.
+describe("hiddenProjectGroupKeys", () => {
+  const tree = {
+    folders: [{ folder: { id: "fold-1" }, groups: [{ key: "project:ws-alpha" }] }],
+    root: [],
+  } as never;
+
+  it("Should hide a local folder's groups under its bare id", () => {
+    expect(hiddenProjectGroupKeys(tree, new Set(["fold-1"]))).toEqual(["project:ws-alpha"]);
+  });
+
+  it("Should hide a remote folder's groups only under its computer-qualified key", () => {
+    expect(hiddenProjectGroupKeys(tree, new Set(["fold-1"]), "cmp_devbox")).toEqual([]);
+    expect(
+      hiddenProjectGroupKeys(tree, new Set(["folder:cmp_devbox:fold-1"]), "cmp_devbox")
+    ).toEqual(["project:ws-alpha"]);
   });
 });

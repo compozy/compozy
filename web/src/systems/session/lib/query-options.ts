@@ -44,7 +44,7 @@ import { fetchSessionAcrossProfiles, fetchSessionById } from "../adapters/sessio
 import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "./session-detail-sync";
 import { withSessionComputer, withSessionsComputer } from "./session-row-ref";
 
-const SESSION_DETAIL_STALE_TIME_MS = 2_000;
+export const SESSION_DETAIL_STALE_TIME_MS = 2_000;
 export const SESSION_OWNER_STALE_TIME_MS = 30_000;
 
 /**

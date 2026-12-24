@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// SessionCompactionContextAfterPayload is a daemon API value.
+type SessionCompactionContextAfterPayload struct {
+	Used     int64  `json:"used"`
+	Size     *int64 `json:"size,omitzero"`
+	Sequence int64  `json:"sequence"`
+}
+
 // SessionCompactionPayload is a daemon API value.
 type SessionCompactionPayload struct {
 	ContextAfter *SessionCompactionContextAfterPayload `json:"context_after,omitzero"`

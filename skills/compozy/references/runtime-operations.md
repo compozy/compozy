@@ -1344,6 +1344,11 @@ their archive, Later, pinned, or filter state differs from the page. The default
 applies the list filters to ancestors. Ancestors are outside the ranked rows, total, and cursor.
 Both scopes honor project selections and `exclude_instance_main`.
 
+`instance_threads=include|exclude|only` on `GET /api/sessions` and `/api/sessions/facets` keeps,
+removes, or isolates always-on threads (a main plus the sessions nested under it; forks and
+continuations of a main stay outside). `exclude` wins over `exclude_instance_main`; `only` ignores it.
+Responses echo `instance_threads`; its absence means the daemon predates the parameter.
+
 For document-wide subscriptions, the session catalog, worktree catalog, and `/api/logs/stream`
 also accept WebSocket upgrades. Each text message is one complete SSE frame, preserving named
 events and redaction while leaving HTTP/1.1 connections free for commands across browser tabs.

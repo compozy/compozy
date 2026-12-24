@@ -37407,6 +37407,14 @@
           "facets": {
             "$ref": "#/components/schemas/SessionCatalogFacetsPayload"
           },
+          "instance_threads": {
+            "enum": [
+              "include",
+              "exclude",
+              "only"
+            ],
+            "type": "string"
+          },
           "label_buckets": {
             "items": {
               "$ref": "#/components/schemas/SessionLabelBucket"
@@ -37467,6 +37475,14 @@
               "$ref": "#/components/schemas/SessionPayload"
             },
             "type": "array"
+          },
+          "instance_threads": {
+            "enum": [
+              "include",
+              "exclude",
+              "only"
+            ],
+            "type": "string"
           },
           "label_buckets": {
             "items": {
@@ -41413,6 +41429,10 @@
                 "nullable": true
               }
             ]
+          },
+          "instance_thread_main_session_id": {
+            "nullable": true,
+            "type": "string"
           },
           "label_last_activity_at": {
             "format": "date-time",
@@ -47737,6 +47757,15 @@
       "SettingsShellSessionsPayload": {
         "additionalProperties": false,
         "properties": {
+          "always_on": {
+            "enum": [
+              "inline",
+              "strip",
+              "drawer"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
           "computers": {
             "enum": [
               "together",
@@ -98244,6 +98273,19 @@
             }
           },
           {
+            "description": "Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+            "in": "query",
+            "name": "instance_threads",
+            "schema": {
+              "enum": [
+                "include",
+                "exclude",
+                "only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it",
             "in": "query",
             "name": "exclude_finished_automation",
@@ -99186,6 +99228,19 @@
             "name": "exclude_instance_main",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+            "in": "query",
+            "name": "instance_threads",
+            "schema": {
+              "enum": [
+                "include",
+                "exclude",
+                "only"
+              ],
+              "type": "string"
             }
           },
           {
@@ -128773,6 +128828,19 @@
             "name": "exclude_instance_main",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+            "in": "query",
+            "name": "instance_threads",
+            "schema": {
+              "enum": [
+                "include",
+                "exclude",
+                "only"
+              ],
+              "type": "string"
             }
           },
           {

@@ -4,3 +4,6 @@
  */
 export const SESSION_MENU_CHOICE_ITEM =
   "text-muted-foreground *:[svg]:text-subtle focus:*:[svg]:text-fg data-checked:font-medium data-checked:text-fg data-checked:*:[svg]:text-fg";
+
+/** Sections read as blocks: the rule is the line token, not the softer one between rows. */
+export const SECTION_DIVIDER = "my-1.5 bg-line";

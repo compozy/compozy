@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 import { useId } from "react";
@@ -150,6 +151,19 @@ function SessionListPinnedShelf(
   );
 }
 
+/**
+ * A section's threads: nested by the list's hierarchy, or one row per session, whatever parent it
+ * keeps, where each row stands alone.
+ */
+function pinnedSectionThreads(
+  sessions: readonly SessionPayload[],
+  flat: boolean | undefined,
+  locale: Locale
+) {
+  if (!flat) return buildSessionListThreads(sessions, "", undefined, locale);
+  return sessions.flatMap(session => buildSessionListThreads([session], "", undefined, locale));
+}
+
 export function SessionListPinnedRows({
   view,
   pinned,
@@ -161,10 +175,18 @@ export function SessionListPinnedRows({
   sessionActions,
   testIdPrefix,
   filtering,
-}: SessionListPinnedProps & { pinned: MultiComputerPinnedRead }) {
+  pinnedSection = true,
+  flat,
+}: SessionListPinnedProps & {
+  pinned: MultiComputerPinnedRead;
+  /** False where the rows are not pins (the Always-on shelf): a pinned row keeps its pin mark. */
+  pinnedSection?: boolean;
+  /** Every row stands alone (the Always-on shelf): a main nested under another stays its own agent. */
+  flat?: boolean;
+}) {
   const locale = useLocale();
 
-  const threads = buildSessionListThreads(pinned.sessions, "", undefined, locale);
+  const threads = pinnedSectionThreads(pinned.sessions, flat, locale);
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const paged = pinned.more || pinned.failed;
   // A search can list a carried row as a root, so pins reorder only over the unfiltered section.
@@ -233,7 +255,7 @@ export function SessionListPinnedRows({
     </SessionListLocationContext>
   );
   return (
-    <SessionListPinnedSectionContext value>
+    <SessionListPinnedSectionContext value={pinnedSection}>
       {pinned.computerBySessionId ? (
         <SessionListComputerContext value={pinned.computerBySessionId}>
           {listContent}
