@@ -27,6 +27,7 @@
     "Match any selected state": "Corresponder a qualquer estado selecionado",
     "Match any selected source": "Corresponder a qualquer origem selecionada",
     "Match any selected agent": "Corresponder a qualquer agente selecionado",
+    "Match any selected workspace": "Corresponder a qualquer workspace selecionado",
     "Match any selected workspace_ids": "Corresponder a qualquer workspace selecionado",
     "Case page with filtered totals": "Página de casos com totais filtrados",
     "Case is absent or inaccessible": "Caso ausente ou inacessível",

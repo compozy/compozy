@@ -88,7 +88,7 @@ func (h *BaseHandlers) ListCases(c *gin.Context) {
 	if raw := c.Query("limit"); raw != "" {
 		q.Limit, err = strconv.Atoi(raw)
 		if err != nil || q.Limit < 1 {
-			h.caseError(c, &cases.FilterError{Field: "limit"})
+			h.caseError(c, &cases.FilterError{Field: limitKey})
 			return
 		}
 	}

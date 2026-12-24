@@ -321,7 +321,7 @@ func loopBulkNodeOutputBundle(response contract.LoopBulkNodeResponse) outputBund
 		}
 		table := renderHumanTable(
 			"Loop node bulk action",
-			[]string{loopNodeHeader, "ITEM", "OUTCOME", "CODE", cliMessageHeader},
+			[]string{loopNodeHeader, cliItemHeader, "OUTCOME", "CODE", cliMessageHeader},
 			rows,
 		)
 		return renderHumanBlocks(table, summary), nil

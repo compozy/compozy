@@ -69,7 +69,7 @@ func parseSessionTraceQuery(c *gin.Context) (transcript.TraceQuery, error) {
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		limit, err := ParseOptionalInt(raw)
 		if err != nil {
-			return query, &transcript.TraceInputError{Field: "limit", Message: "limit must be an integer"}
+			return query, &transcript.TraceInputError{Field: limitKey, Message: "limit must be an integer"}
 		}
 		query.Limit = limit
 	}
