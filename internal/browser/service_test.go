@@ -5373,7 +5373,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed}, request))
 		failure := tab.info.LoadError
 		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
-			failure.Certificate == nil || failure.Certificate.Trustable {
+			failure.Certificate != nil {
 			t.Fatalf("Denied certificate = %+v", failure)
 		}
 	})

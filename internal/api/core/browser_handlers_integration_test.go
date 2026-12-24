@@ -765,8 +765,8 @@ func TestBrowserTrustCertificate(t *testing.T) {
 				send(local, "POST", path+"/navigate", fmt.Sprintf(`{"url":%q,"readiness":"none"}`, target), 200, &nav)
 				var v browser.TabSnapshot
 				send(local, "GET", path, "", 200, &v)
-				if v.LoadError == nil || v.LoadError.Certificate == nil {
-					t.Fatalf("missing certificate for %s: %+v", target, v)
+				if v.LoadError == nil || v.LoadError.Code != "net::ERR_CERT_AUTHORITY_INVALID" {
+					t.Fatalf("missing certificate error for %s: %+v", target, v)
 				}
 				if nav.LoadError != v.LoadError.Code || nav.URL != v.LoadError.URL || nav.HTTPStatus != 0 {
 					t.Fatalf("Navigate = %+v, tab failure = %+v", nav, v.LoadError)
@@ -776,7 +776,7 @@ func TestBrowserTrustCertificate(t *testing.T) {
 			challenge := func(target string) string {
 				t.Helper()
 				v := navigate(target)
-				if !v.LoadError.Certificate.Trustable {
+				if v.LoadError.Certificate == nil || !v.LoadError.Certificate.Trustable {
 					t.Fatal(v.LoadError)
 				}
 				return fmt.Sprintf(`{"challenge_id":%q}`, v.LoadError.Certificate.ChallengeID)
@@ -793,7 +793,9 @@ func TestBrowserTrustCertificate(t *testing.T) {
 				}
 				first = current
 			}
-			navigate("https://example.org/")
+			if remote := navigate("https://example.org/"); remote.LoadError.Certificate != nil {
+				t.Fatalf("Unexpected certificate details for a remote host: %+v", remote.LoadError.Certificate)
+			}
 			send(local, "POST", route, first, 400, &failure)
 			body := challenge(site.URL + "/")
 			base, client := host, http.DefaultClient
