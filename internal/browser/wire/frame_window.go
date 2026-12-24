@@ -141,7 +141,15 @@ func (w *FrameWindow) PageNotice(tabID string, logger *slog.Logger) error {
 		return w.Control([]byte(`{"type":"page_info"}`))
 	}
 	if warn {
-		logger.Warn("browser.stream.legacy_client", "tab_id", tabID, "missing_feature", "page_info", "replacement", "display.features: page_info")
+		logger.Warn(
+			"browser.stream.legacy_client",
+			"tab_id",
+			tabID,
+			"missing_feature",
+			"page_info",
+			"replacement",
+			"display.features: page_info",
+		)
 	}
 	return w.Control([]byte(`{"type":"navigation"}`))
 }
