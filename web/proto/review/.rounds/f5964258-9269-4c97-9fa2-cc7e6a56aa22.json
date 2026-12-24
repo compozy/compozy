@@ -1,0 +1,35 @@
+{
+    "format": 1,
+    "id": "f5964258-9269-4c97-9fa2-cc7e6a56aa22",
+    "createdAt": "2026-12-23T22:08:07.786Z",
+    "commit": "1403e2b0a8bbcda54bbebd63bab613d716c9a6de",
+    "digest": "63f871bc6d290591705010fcd7fcfcf2ba8ce6af44dc2c1b0628a231d4537ae7",
+    "creator": "agent",
+    "counts": {
+        "items": 1,
+        "screens": 1,
+        "views": 1,
+        "flows": 0,
+        "stories": 0,
+        "affected": 2
+    },
+    "affected": [
+        {
+            "slug": "session-search-01-palette",
+            "reason": "Uses the same result rows, spacing and type scale."
+        },
+        {
+            "slug": "session-search-03-list",
+            "reason": "Uses the same message row in its narrow size."
+        }
+    ],
+    "items": [
+        {
+            "commentId": "session-search-02-sessions-view-1",
+            "requestId": "1be6b80c-9c03-4fd4-b970-323a35a978d8",
+            "replyId": "fe193387-7b83-4c21-a691-3a7702410a11",
+            "group": 1,
+            "resolvedAt": "2026-12-23T22:08:01.687Z"
+        }
+    ]
+}

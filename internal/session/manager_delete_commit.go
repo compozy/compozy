@@ -34,10 +34,13 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 
 	var commitErr error
 	if entry.phase == deleteCommitStaged {
+		m.removeFromSearch(ctx, entry.owner.SessionID)
 		if err := m.ensureSessionDeleteCapabilities(ctx, entry, entry.stagedPath); err != nil {
+			m.markSearchPending(ctx, entry.owner.SessionID)
 			return err
 		}
 		if err := verifyStagedSessionDelete(ctx, *entry); err != nil {
+			m.markSearchPending(ctx, entry.owner.SessionID)
 			return errors.Join(err, releaseSessionDeleteCapabilities(entry))
 		}
 		result, moveErr := entry.capabilities.database.MoveParentDirectory(
@@ -48,6 +51,7 @@ func (m *Manager) commitStagedSessionDelete(ctx context.Context, entry *stagedSe
 		}
 		commitErr = errors.Join(moveErr, result.PostCommitErr, releaseSessionDeleteCapabilities(entry))
 		if !result.Committed() {
+			m.markSearchPending(ctx, entry.owner.SessionID)
 			return commitErr
 		}
 	}
@@ -111,6 +115,8 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	if entry == nil || entry.logicalRemovalPublished || entry.info == nil {
 		return
 	}
+	// A session without a directory comes here without the removal of the staged commit.
+	m.removeFromSearch(ctx, entry.info.ID)
 	m.forgetCheckpoints(ctx, entry.info.ID, entry.checkpointRefs)
 	m.publishWaitSessionGone(entry.info)
 	m.remove(entry.info.ID)

@@ -12,9 +12,7 @@ import * as m from "@compozy/i18n/messages/shell_commands";
  * the `idle` badge and everything else in the band stays reachable under All —
  * the same deal Herdr's `i` filter makes.
  */
-import { getSessionDisplayTitle, toSessionBadge, type SessionPayload } from "@/systems/session";
-
-import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
+import { toSessionBadge, type SessionPayload } from "@/systems/session";
 
 import { attentionBand } from "./attention-order";
 
@@ -28,12 +26,15 @@ export const PALETTE_SESSION_FILTER_IDS = [
 
 export type PaletteSessionFilterId = (typeof PALETTE_SESSION_FILTER_IDS)[number];
 
+/** What a state filter reads. A session with a state that is not known has no badge. */
+export type PaletteSessionState = Partial<Pick<SessionPayload, "badge">>;
+
 export interface PaletteSessionFilter {
   readonly id: PaletteSessionFilterId;
   readonly label: (locale: Locale) => string;
   /** Names the filter in the empty state, so a zero match says what it means. */
   readonly emptyMessage: (locale: Locale) => string;
-  matches(session: SessionPayload, locale: Locale): boolean;
+  matches(session: PaletteSessionState, locale: Locale): boolean;
 }
 
 export const PALETTE_SESSION_FILTERS = {
@@ -85,7 +86,7 @@ export type PaletteSessionFilterCounts = Record<PaletteSessionFilterId, number>;
  * sessions the chip already promised.
  */
 export function paletteSessionFilterCounts(
-  sessions: readonly SessionPayload[],
+  sessions: readonly PaletteSessionState[],
   locale: Locale = getLocale()
 ): PaletteSessionFilterCounts {
   const counts = { all: 0, "needs-you": 0, working: 0, finished: 0, idle: 0 };
@@ -97,58 +98,17 @@ export function paletteSessionFilterCounts(
   return counts;
 }
 
-/** Typing narrows by what the row shows: its title and its agent. */
-export function matchesPaletteSessionQuery(
-  session: SessionPayload,
-  query: string,
-  locale: Locale = getLocale()
-): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
-  const title = getSessionDisplayTitle(session, undefined, locale).toLowerCase();
-  const agent = (session.agent_name ?? "").toLowerCase();
-  return title.includes(needle) || agent.includes(needle);
-}
-
-export function filterPaletteSessions(
-  sessions: readonly SessionPayload[],
-  filterId: PaletteSessionFilterId,
-  query: string,
-  locale: Locale = getLocale()
-): SessionPayload[] {
-  const filter = paletteSessionFilter(filterId);
-  return sessions.filter(
-    session => filter.matches(session, locale) && matchesPaletteSessionQuery(session, query, locale)
-  );
-}
-
-/** Retain the previous session page while its replacement query is pending. */
 /**
- * The server searched facts the ranker can't see, such as a linked PR number or branch. Ranking
- * orders the rows it can read; every other row the server returned follows it, never dropped.
+ * The filters that a list can offer: All, and each state that it has. One state alone gives
+ * nothing to choose, so the list offers no filter. The active one stays, so that it can be left.
  */
-export function keepServerSessions(
-  ranked: { rows: readonly OsPaletteSessionResult[]; total: number },
-  rows: readonly OsPaletteSessionResult[],
-  /** Absent without ranking signals. */
-  cap: number | undefined
-): { rows: readonly OsPaletteSessionResult[]; total: number } {
-  const seen = new Set(ranked.rows.map(row => row.sessionId));
-  const rest = rows.filter(row => !seen.has(row.sessionId));
-  // Rows ranking cut for the cap are back in `rest`, so `ranked.total` would count them twice.
-  return { rows: [...ranked.rows, ...rest].slice(0, cap), total: ranked.rows.length + rest.length };
-}
-
-export function composePaletteSessionPage(
-  previousRows: readonly OsPaletteSessionResult[],
-  ranked: { rows: readonly OsPaletteSessionResult[]; total: number },
-  searchPending: boolean,
-  paging: boolean
-) {
-  const busy = searchPending || paging;
-  const rows = busy ? previousRows : ranked.rows;
-  return {
-    sessions: rows.map(session => ({ ...session, busy })),
-    sessionTotal: busy ? previousRows.length : ranked.total,
-  };
+export function paletteSessionFilterChoices(
+  counts: PaletteSessionFilterCounts | undefined,
+  active: PaletteSessionFilterId
+): readonly PaletteSessionFilter[] {
+  if (counts === undefined) return [];
+  const choices = PALETTE_SESSION_FILTER_LIST.filter(
+    ({ id }) => id === "all" || id === active || counts[id] > 0
+  );
+  return choices.length > 2 || active !== "all" ? choices : [];
 }

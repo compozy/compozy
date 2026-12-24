@@ -30,8 +30,17 @@ func (api *AgentInstanceAPI) CatalogPage(
 	ctx context.Context, pager SessionPageManager, query *session.ListQuery,
 ) (session.ListPage, error) {
 	page, err := pager.ListPage(ctx, *query)
-	if err != nil || len(query.InstanceSignals) == 0 {
+	if err != nil {
 		return page, err
+	}
+	return api.hydratePage(ctx, query, page)
+}
+
+func (api *AgentInstanceAPI) hydratePage(
+	ctx context.Context, query *session.ListQuery, page session.ListPage,
+) (session.ListPage, error) {
+	if len(query.InstanceSignals) == 0 {
+		return page, nil
 	}
 	mains := make(map[string][]*session.Info)
 	for _, rows := range [][]*session.Info{page.Sessions, page.Ancestors} {

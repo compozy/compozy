@@ -1552,6 +1552,141 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  // Invariant: a rewind, a clear or a delete from another client arrives only as a catalog event.
+  // The search that shows the session rereads, and an answer that no screen shows is not kept.
+  it("Should reread the shown search of a changed session and forget the other ones", async () => {
+    const queryClient = createQueryClient();
+    const answerWith = (id: string) => ({
+      sessions: [],
+      messages: [{ session: { id: "root" }, match: { session_id: id } }],
+      targets: [],
+    });
+    const shownKey = sessionKeys.search({ q: "shown" });
+    const unseenKey = sessionKeys.search({ q: "unseen" });
+    const titleKey = sessionKeys.search({ q: "title" });
+    const otherKey = sessionKeys.search({ q: "other" });
+    queryClient.setQueryData(unseenKey, answerWith(SESSION_ID));
+    queryClient.setQueryData(titleKey, {
+      sessions: [{ session: { id: "root" }, match: { session_id: SESSION_ID } }],
+      messages: [],
+      targets: [],
+    });
+    queryClient.setQueryData(otherKey, answerWith("sess-other"));
+    const answers: Array<(value: ReturnType<typeof answerWith>) => void> = [];
+    const read = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof answerWith>>(resolve => {
+          answers.push(resolve);
+        })
+    );
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({ queryKey: shownKey, queryFn: read, staleTime: Infinity });
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    const change = (kind: "upserted" | "deleted") =>
+      source.emit("session_catalog_changed", {
+        kind,
+        workspace_id: WORKSPACE_ID,
+        session_id: SESSION_ID,
+      });
+
+    // The first answer started before the change, so it rereads once after it comes.
+    act(() => change("upserted"));
+    expect(queryClient.getQueryData(unseenKey)).toBeUndefined();
+    expect(queryClient.getQueryData(titleKey)).toBeUndefined();
+    expect(queryClient.getQueryData(otherKey)).toBeDefined();
+    await act(async () => answers[0]?.(answerWith(SESSION_ID)));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await act(async () => answers[1]?.(answerWith(SESSION_ID)));
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: shownKey })).toBe(0));
+
+    // A deleted session leaves the screen before the new answer.
+    act(() => change("deleted"));
+    await waitFor(() => expect(queryClient.getQueryData(shownKey)).toBeUndefined());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    unmount();
+    queryClient.clear();
+  });
+
+  // Invariant: a changed session keeps its rows during the new read. When that read fails, the rows
+  // can have text that is gone, so they do not stay. Lost events of a reconnection are the same.
+  it.each([
+    ["a change", "session_catalog_changed"],
+    ["a reconnection", "open"],
+  ])("Should drop the rows of a search when the read after %s fails", async (_cause, event) => {
+    const queryClient = createQueryClient();
+    const answer = {
+      sessions: [],
+      messages: [{ session: { id: "root" }, match: { session_id: SESSION_ID } }],
+      targets: [],
+    };
+    const second = createDeferred<typeof answer>();
+    const read = vi.fn(() => second.promise).mockResolvedValueOnce(answer);
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        const { data, isError } = useQuery({
+          queryKey: sessionKeys.search({ q: "shown" }),
+          queryFn: read,
+          staleTime: Infinity,
+        });
+        return { data, isError };
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    await waitFor(() => expect(result.current.data).toEqual(answer));
+
+    act(() =>
+      source.emit(
+        event,
+        event === "open"
+          ? undefined
+          : { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: SESSION_ID }
+      )
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(result.current).toEqual({ data: answer, isError: false });
+
+    await act(async () => second.reject(new Error("search unavailable")));
+    await waitFor(() => expect(result.current).toEqual({ data: undefined, isError: true }));
+    unmount();
+    queryClient.clear();
+  });
+
+  it("Should start the first read of a search again after a reconnection", async () => {
+    const queryClient = createQueryClient();
+    const beforeRemoval = createDeferred<string>();
+    const read = vi.fn(async () => "after the removal").mockReturnValueOnce(beforeRemoval.promise);
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        return useQuery({
+          queryKey: sessionKeys.search({ q: "shown" }),
+          queryFn: read,
+          staleTime: Infinity,
+        }).data;
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    act(() => source.emit("open"));
+    await act(async () => beforeRemoval.resolve("removed text"));
+    await waitFor(() => expect(result.current).toBe("after the removal"));
+    expect(read).toHaveBeenCalledTimes(2);
+    unmount();
+    queryClient.clear();
+  });
+
   it("Should preserve a final catalog wake after an in-flight snapshot finishes", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();

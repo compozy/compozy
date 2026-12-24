@@ -14,7 +14,12 @@ import {
   sessionListSubagentsParam,
   type SessionListGroupBy,
 } from "./session-list-preferences";
-import { sessionListShelfFilters, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListSearchPopulation,
+  sessionListShelfFilters,
+  sessionListWorktree,
+  type SessionListShelf,
+} from "./session-list-shelf";
 import {
   sessionListAncestorParams,
   sessionListFacetParams,
@@ -98,8 +103,9 @@ export function sessionListGroupFiltersFor(
     q: search,
     search_fields: "title_agent",
     subagents: sessionListSubagentsParam(search, shelf),
-    worktree: worktreeId,
+    worktree: sessionListWorktree(worktreeId, search),
     ...sessionListShelfFilters(shelf, filters.automation),
+    ...sessionListSearchPopulation(shelf, search),
     ...sessionListPinnedExclusion(shelf),
     ...sessionListFacetParams(filters),
   };

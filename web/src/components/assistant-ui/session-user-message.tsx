@@ -40,6 +40,7 @@ import { MessageActions } from "./message-actions";
 import { MessageClampToggle } from "./message-clamp-toggle";
 import { MESSAGE_CLAMPED_CLASS, useMessageClamp } from "./use-message-clamp";
 import { SessionDataEventMarker } from "./session-message-parts";
+import { USER_MESSAGE_BUBBLE_CLASS } from "./user-message-bubble-class";
 
 function SessionTextPart({
   text,
@@ -89,8 +90,7 @@ export function UserMessageBubble({
         data-clamped={clamped || undefined}
         data-subdued={subdued || undefined}
         className={cn(
-          "w-fit max-w-full min-w-0 rounded-xl bg-chat-fill-user px-3.5 py-2",
-          "text-transcript-message leading-relaxed [overflow-wrap:anywhere]",
+          USER_MESSAGE_BUBBLE_CLASS,
           subdued ? "text-subtle" : "text-fg",
           clamped ? MESSAGE_CLAMPED_CLASS : null
         )}

@@ -11,12 +11,30 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/searchtext"
 )
 
-// SearchQuery selects literal, case-insensitive matches across retained history.
+// SearchMatchMode selects how a transcript search reads its text.
+type SearchMatchMode string
+
+const (
+	// SearchMatchLiteral finds the text as typed in every field of a message.
+	SearchMatchLiteral SearchMatchMode = "literal"
+	// SearchMatchWords finds messages that have every word and phrase, in any order.
+	SearchMatchWords SearchMatchMode = "words"
+)
+
+// SearchMatchModeValues lists every mode for the published schemas.
+func SearchMatchModeValues() []string {
+	return []string{string(SearchMatchLiteral), string(SearchMatchWords)}
+}
+
+// SearchQuery selects case-insensitive matches across retained history.
 type SearchQuery struct {
 	Query string
 	Limit int
+	// Match is literal when it is empty.
+	Match SearchMatchMode
 }
 
 // Normalize applies the same bounded result limit as other transcript reads.
@@ -34,6 +52,17 @@ func (q SearchQuery) Normalize() (SearchQuery, error) {
 	if q.Limit == 0 {
 		q.Limit = defaultPageLimit
 	}
+	switch q.Match {
+	case "":
+		q.Match = SearchMatchLiteral
+	case SearchMatchLiteral:
+	case SearchMatchWords:
+		if len(searchtext.Words(q.Query)) == 0 {
+			return SearchQuery{}, errors.New("transcript: search query is required")
+		}
+	default:
+		return SearchQuery{}, fmt.Errorf("transcript: search match %q must be literal or words", q.Match)
+	}
 	return q, nil
 }
 
@@ -47,6 +76,15 @@ type SearchMatch struct {
 	// They are additive navigation hints; older readers can continue using the entry cursor.
 	PartIndex *int   `json:"part_index,omitzero"`
 	Field     string `json:"field,omitempty"`
+	// Segments is the snippet with its matches. Only a words search has it.
+	Segments []SearchSegment `json:"segments,omitempty"`
+}
+
+// SearchSegment is a part of a text. The joined segments are the complete text.
+type SearchSegment struct {
+	Text string `json:"text"`
+	// Hit is true for a part that a word of the search matches.
+	Hit bool `json:"hit,omitzero"`
 }
 
 // SearchResult reports whether additional matching messages were omitted.

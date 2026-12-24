@@ -3,7 +3,8 @@ import type { SessionMessage } from "../types";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
 
-interface PartMetadata extends ToolMetadata {
+/** What CompozyOS adds to a part and the AI SDK type does not name. */
+export interface PartMetadata extends ToolMetadata {
   turnId?: string;
   timestamp?: string;
   bytes?: number;

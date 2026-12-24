@@ -20,6 +20,7 @@ import { HANDOFF_SESSION_ID } from "./handoff-fixtures";
 const ENTITIES: OsPaletteEntities = {
   sessions: [],
   sessionTotal: 0,
+  messages: [],
   tabs: [],
   tabTotal: 0,
   worktrees: [],

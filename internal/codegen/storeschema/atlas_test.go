@@ -415,6 +415,68 @@ BEGIN SELECT RAISE(ABORT, 'owner_immutable'); END;
 			t.Fatalf("trigger-only plan = %#v, want one CREATE TRIGGER", plan.migration.Changes)
 		}
 	})
+
+	t.Run("Should create a virtual table before its triggers and without its shadow tables", func(t *testing.T) {
+		t.Parallel()
+		const source = `CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+`
+		const search = `CREATE VIRTUAL TABLE notes_fts USING fts5(body, content='notes', content_rowid='id');
+`
+		const trigger = `CREATE TRIGGER notes_fts_insert AFTER INSERT ON notes BEGIN
+	INSERT INTO notes_fts(rowid, body) VALUES (NEW.id, NEW.body);
+END;
+`
+		created := planVirtualTableChanges(t, source, source+search+trigger)
+		if len(created) != 2 || !strings.HasPrefix(created[0], "CREATE VIRTUAL TABLE notes_fts") ||
+			!strings.HasPrefix(created[1], "CREATE TRIGGER notes_fts_insert") {
+			t.Fatalf("plan = %q, want the virtual table and then its trigger", created)
+		}
+		// Goose reads a trigger body as one statement only inside these marks.
+		history := source + search + "-- +goose StatementBegin\n" + trigger + "-- +goose StatementEnd\n"
+		if unchanged := planVirtualTableChanges(t, history, source+search+trigger); len(unchanged) != 0 {
+			t.Fatalf("plan = %q, want no change for the same virtual table", unchanged)
+		}
+	})
+}
+
+// planVirtualTableChanges returns the statements that take a migration history to a desired schema.
+func planVirtualTableChanges(t *testing.T, history, desired string) []string {
+	t.Helper()
+	root := t.TempDir()
+	migrationsDir := filepath.Join(root, "migrations")
+	if err := os.MkdirAll(migrationsDir, 0o700); err != nil {
+		t.Fatalf("create migrations directory: %v", err)
+	}
+	writeSchemaTestFile(t, migrationsDir, "00001_schema.sql", "-- +goose Up\n"+history)
+	dir, err := sqltool.NewGooseDir(migrationsDir)
+	if err != nil {
+		t.Fatalf("open migration directory: %v", err)
+	}
+	if err := writeAtlasSum(dir, "test"); err != nil {
+		t.Fatalf("write migration checksum: %v", err)
+	}
+	writeSchemaTestFile(t, root, "schema.sql", desired)
+	plan, _, closeDev, err := planAtlasStream(testutil.Context(t), stream{
+		name:          "test",
+		schemaSource:  schemaSource{path: filepath.Join(root, "schema.sql")},
+		migrationsDir: migrationsDir,
+	}, dir)
+	if errors.Is(err, migrate.ErrNoPlan) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("planAtlasStream() error = %v", err)
+	}
+	defer func() {
+		if err := closeDev(); err != nil {
+			t.Errorf("close Atlas database: %v", err)
+		}
+	}()
+	statements := make([]string, len(plan.migration.Changes))
+	for index, change := range plan.migration.Changes {
+		statements[index] = change.Cmd
+	}
+	return statements
 }
 
 func writeSchemaTestFile(t *testing.T, directory, name, contents string) {

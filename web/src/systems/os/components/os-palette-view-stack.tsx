@@ -9,17 +9,17 @@ import { useCmdPaletteDeclarativeView } from "../hooks/use-cmd-palette-declarati
 import { useCmdPaletteProgramView } from "../hooks/use-cmd-palette-program-view";
 import type { CmdPaletteDispatch } from "../hooks/use-cmd-palette-dispatch";
 import { useOsPaletteDomainView } from "../hooks/use-os-palette-domain-view";
-import { useOsPaletteSessionsView } from "../hooks/use-os-palette-sessions-view";
 import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
 import {
   parseExtensionName,
   paletteViewDefinition,
   type PaletteViewId,
 } from "../lib/palette-view-registry";
-import type { PaletteBreadcrumb } from "../lib/palette-view-stack";
+import type { PaletteBreadcrumb, PaletteViewSearch } from "../lib/palette-view-stack";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { useProfilesPaletteView } from "@/systems/profiles";
 
+import { OsPaletteSessionsView } from "./os-palette-sessions-view";
 import { OsPaletteViewShell } from "./os-palette-view-shell";
 import type { OsPaletteDomainRow } from "../lib/os-palette-domain-search";
 
@@ -36,23 +36,8 @@ interface PaletteViewFrameProps {
 /**
  * One registration = one frame: it names the view's controller and hands its
  * content to the shared shell. Everything visible and every keystroke belong to
- * the shell, so a second view is this file plus a controller — not a second
- * palette.
- */
-function SessionsPaletteViewFrame({
-  client: _client,
-  dispatch: _dispatch,
-  onDismiss,
-  ...shell
-}: PaletteViewFrameProps) {
-  const locale = useLocale();
-  const content = useOsPaletteSessionsView({ query: shell.query, onDismiss });
-  const definition = paletteViewDefinition("sessions", locale);
-  if (definition === null) return null;
-  return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
-}
-
-/**
+ * the shell, so another list is one more controller, not a second palette.
+ *
  * Profiles renders identities, not catalog entries, so it names its own
  * controller. Switching happens inline; every mutation hands off to the shared
  * lifecycle dialogs, which is why nothing here touches a plan.
@@ -159,46 +144,60 @@ export interface OsPaletteViewStackProps {
   client: WindowManagerRegisteredClientView | null;
   dispatch: CmdPaletteDispatch;
   viewId: PaletteViewId;
+  /** The search that the view continues. Absent, the field starts empty. */
+  initialSearch?: PaletteViewSearch;
   breadcrumb: PaletteBreadcrumb;
   onPop: () => void;
   onDismiss: () => void;
   openDomainRow: (row: OsPaletteDomainRow) => void;
 }
 
+const EMPTY_SEARCH: PaletteViewSearch = { query: "", searchAllProjects: false };
+
 /**
  * The palette while it is showing a pushed view.
  *
  * The query lives here rather than in the shell so that entering or leaving a
  * level starts the new level's search clean — the level owns the question being
- * asked, and a stale query would ask it of the wrong list.
+ * asked, and a stale query would ask it of the wrong list. The Sessions view
+ * keeps its own search: it has filters, and it can continue the one of the root.
  */
 export function OsPaletteViewStack({
   client,
   dispatch,
   viewId,
+  initialSearch = EMPTY_SEARCH,
   breadcrumb,
   onPop,
   onDismiss,
   openDomainRow,
 }: OsPaletteViewStackProps) {
   const locale = useLocale();
-  const [ownedQuery, setOwnedQuery] = useState({ viewId, value: "" });
-  if (ownedQuery.viewId !== viewId) {
-    setOwnedQuery({ viewId, value: "" });
+  const [owned, setOwned] = useState({ viewId, query: initialSearch.query });
+  if (owned.viewId !== viewId) {
+    setOwned({ viewId, query: initialSearch.query });
   }
   const definition = paletteViewDefinition(viewId, locale);
+  if (viewId === "sessions" && definition !== null) {
+    return (
+      <OsPaletteSessionsView
+        breadcrumb={breadcrumb}
+        definition={definition}
+        initialSearch={initialSearch}
+        onDismiss={onDismiss}
+        onPop={onPop}
+      />
+    );
+  }
   const shell = {
     breadcrumb,
     client,
     dispatch,
-    query: ownedQuery.value,
-    onQueryChange: (value: string) => setOwnedQuery({ viewId, value }),
+    query: owned.query,
+    onQueryChange: (query: string) => setOwned({ viewId, query }),
     onPop,
     onDismiss,
   };
-  if (viewId === "sessions") {
-    return <SessionsPaletteViewFrame {...shell} />;
-  }
   if (viewId === "profiles") {
     return <ProfilesPaletteViewFrame {...shell} />;
   }

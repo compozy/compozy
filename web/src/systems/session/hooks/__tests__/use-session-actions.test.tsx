@@ -764,6 +764,75 @@ describe("session actions", () => {
     }
   );
 
+  // Invariant: message text that a rewind, a clear or a delete removes leaves the cached searches of
+  // its computer, so an immediate repeat asks the daemon. The other computers keep their answers.
+  it.each([
+    [
+      "rewind",
+      () => {
+        const { mutateAsync } = useSessionRewind(WORKSPACE_ID);
+        return (): Promise<unknown> =>
+          mutateAsync({
+            idempotencyKey: "rewind-search",
+            messageId: "message-001",
+            sessionId: createdSession.id,
+            signal: new AbortController().signal,
+          });
+      },
+    ],
+    [
+      "clear",
+      () => {
+        const { mutateAsync } = useClearSessionConversation();
+        return (): Promise<unknown> => mutateAsync(createdSession.id);
+      },
+    ],
+    [
+      "delete",
+      () => {
+        const { mutateAsync } = useDeleteSession();
+        return (): Promise<unknown> => mutateAsync(createdSession);
+      },
+    ],
+  ] as const)(
+    "Should forget the cached searches of its computer after a %s",
+    async (_name, removal) => {
+      vi.mocked(fetchSession).mockResolvedValue(createdSession);
+      vi.mocked(clearSessionConversation).mockResolvedValue(createdSession);
+      vi.mocked(deleteSession).mockResolvedValue(undefined);
+      vi.mocked(rewindSession).mockResolvedValue({
+        rewind: { draft_text: "" },
+        session: createdSession,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue(transcriptCache());
+      queryClient.setQueryData(
+        sessionKeys.transcript(WORKSPACE_ID, createdSession.id),
+        transcriptCache("message-001")
+      );
+      const readsOf = (keys: ReturnType<typeof sessionKeys.forComputer>) => [
+        keys.search({ q: "existing" }),
+        keys.searchPreview({ session_id: createdSession.id, q: "existing" }),
+      ];
+      const own = readsOf(sessionKeys.forComputer());
+      const linked = readsOf(sessionKeys.forComputer("cmp_studio"));
+      for (const key of [...own, ...linked]) queryClient.setQueryData(key, { messages: [] });
+
+      const { result } = renderHook(removal, { wrapper: createWrapper(queryClient) });
+      await act(async () => {
+        await result.current();
+      });
+
+      expect(own.map(key => queryClient.getQueryData(key))).toEqual([undefined, undefined]);
+      expect(linked.map(key => queryClient.getQueryData(key))).toEqual([
+        { messages: [] },
+        { messages: [] },
+      ]);
+    }
+  );
+
   // Invariant: a definite rewind refusal releases its stale fence, so the retry reads the current
   // transcript; an unknown outcome replays the exact request.
   it.each([

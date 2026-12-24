@@ -297,11 +297,30 @@ export interface UIMessage extends ToolMetadata {
 export type SessionTranscriptSearchResponse = OperationResponse<"searchSessionTranscript", 200>;
 export type SessionTranscriptSearchMatch = SessionTranscriptSearchResponse["matches"][number];
 export type SessionTranscriptSearchQuery = OperationQuery<"searchSessionTranscript">;
+/** How a transcript search reads its text: as one literal, or as words in any order. */
+export type SessionTranscriptSearchMode = NonNullable<
+  NonNullable<SessionTranscriptSearchQuery>["match"]
+>;
 export type SessionTranscriptOutlineResponse = OperationResponse<
   "getSessionTranscriptOutline",
   200
 >;
 export type SessionTranscriptOutlineEntry = SessionTranscriptOutlineResponse["entries"][number];
+
+/* The search across sessions: one group by title, one by what was said. */
+export type SessionSearchResponse = OperationResponse<"searchSessions", 200>;
+export type SessionSearchRequest = NonNullable<OperationQuery<"searchSessions">>;
+export type SessionSearchSessionResult = SessionSearchResponse["sessions"][number];
+export type SessionSearchMessageResult = SessionSearchResponse["messages"][number];
+export type SessionSearchMatch = SessionSearchMessageResult["match"];
+export type SessionSearchSegment = SessionSearchMatch["segments"][number];
+export type SessionSearchIndexSummary = SessionSearchResponse["index"];
+export type SessionSearchTargetResult = SessionSearchResponse["targets"][number];
+export type SessionSearchTargetMatch = SessionSearchTargetResult["match"];
+export type SessionSearchQueryFilter = SessionSearchResponse["query"]["filters"][number];
+export type SessionSearchPreviewRequest = NonNullable<OperationQuery<"previewSessionSearch">>;
+export type SessionSearchPreviewResponse = OperationResponse<"previewSessionSearch", 200>;
+export type SessionSearchPreviewMessage = SessionSearchPreviewResponse["messages"][number];
 
 /* Session folders and manual order (issue #781): daemon-owned sidebar layout. */
 export type SessionFoldersResponse = OperationResponse<"listSessionFolders", 200>;

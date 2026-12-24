@@ -95,3 +95,8 @@ func WithSessionProcessService(service core.SessionProcessService) Option {
 func WithSessionComponentService(service core.SessionComponentService) Option {
 	return func(server *Server) { server.sessionComponents = service }
 }
+
+// WithSessionSearchIndex exposes the text index of the daemon.
+func WithSessionSearchIndex(service core.SessionSearchIndexService) Option {
+	return func(server *Server) { server.sessionSearchIndex = service }
+}

@@ -20,6 +20,9 @@ func (m *Manager) resumeCommittedConversationRewind(
 	sessionID string,
 	stored store.ConversationRewindResult,
 ) (ConversationRewindResult, error) {
+	// The rewind is committed, so the next read gives only the retained messages.
+	m.removeFromSearch(ctx, sessionID)
+	m.markSearchPending(ctx, sessionID)
 	resumed, active := m.Get(sessionID)
 	if !active || resumed.Info().State != StateActive {
 		meta, err := m.readMetaWithContext(ctx, sessionID)

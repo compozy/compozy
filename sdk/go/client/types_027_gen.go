@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// SessionInputMentionPayload is a daemon API value.
+type SessionInputMentionPayload struct {
+	Kind   SessionMentionKind `json:"kind"`
+	Token  string             `json:"token"`
+	Target string             `json:"target"`
+	Label  string             `json:"label"`
+	Start  int                `json:"start"`
+	End    int                `json:"end"`
+}
+
 // SessionInputPayload is a daemon API value.
 type SessionInputPayload struct {
 	BrowserAnnotations []PromptBrowserAnnotation       `json:"browser_annotations,omitempty"`
@@ -435,11 +445,3 @@ type SessionPresenceRequest struct {
 	Visible bool   `json:"visible"`
 	LeaseID string `json:"lease_id,omitempty"`
 }
-
-// SessionPresenceResponse is a daemon API value.
-type SessionPresenceResponse struct {
-	LeaseID string `json:"lease_id"`
-}
-
-// SessionProcessAttribution is a daemon API value.
-type SessionProcessAttribution string

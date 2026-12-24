@@ -188,6 +188,36 @@ func TestCompletionIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should complete a session ID for a search only when the first argument is an ID", func(t *testing.T) {
+		t.Parallel()
+
+		stub := &stubClient{
+			listSessionsFn: func(context.Context, SessionListQuery) ([]SessionRecord, error) {
+				return []SessionRecord{{ID: "sess-123", Name: "Search task"}}, nil
+			},
+		}
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{args: []string{"session", "search", ""}, want: "sess-123\tSearch task\n:4\n"},
+			{args: []string{"session", "search", "--all=false", ""}, want: "sess-123\tSearch task\n:4\n"},
+			{args: []string{"session", "search", "--all", ""}, want: ":4\n"},
+			{args: []string{"session", "search", "--all", "sess-"}, want: ":4\n"},
+		} {
+			code, stdout, stderr := executeRootCommandWithExit(
+				t, newTestDeps(t, stub), append([]string{"__complete"}, tc.args...)...,
+			)
+			if code != 0 {
+				t.Fatalf("exit code of %q = %d, want 0 (stderr=%q)", tc.args, code, stderr)
+			}
+			assertCompletionStderrClean(t, stderr)
+			if stdout != tc.want {
+				t.Fatalf("completion of %q = %q, want %q", tc.args, stdout, tc.want)
+			}
+		}
+	})
+
 	t.Run(
 		"Should return no candidates, exit 0, and keep stderr clean on client failure",
 		func(t *testing.T) {

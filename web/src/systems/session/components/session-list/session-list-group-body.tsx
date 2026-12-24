@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
@@ -13,6 +14,7 @@ import { useActiveWorkspace } from "@/systems/workspace";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import { useSessionCatalog } from "../../hooks/use-session-catalog";
 import type { SessionListPartitions } from "../../hooks/use-session-list-partitions";
+import { useSessionListGroupMatches } from "../../hooks/use-session-list-group-matches";
 import { useSessionListGroupThreads } from "../../hooks/use-session-list-group-catalog";
 import { useSessionFolders } from "../../hooks/use-session-folders";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
@@ -21,6 +23,7 @@ import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-gro
 import { useSessionListGroups } from "../../hooks/use-session-list-groups";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import { matchedSessionListGroups } from "../../lib/session-list-group-matches";
 import { sessionListGroupRank, sessionListPairKey } from "../../lib/session-list-group-rows";
 import {
   sessionListGroupEmptyMessage,
@@ -83,7 +86,7 @@ export function SessionListGroupBody(
   if (props.group.total === 0 && !props.group.pair) {
     return (
       <div className="pl-2.5">
-        <GroupNote>{sessionListGroupEmptyMessage(props.group, props.view.shelf, locale)}</GroupNote>
+        <GroupNote>{groupEmptyMessage(props.group, props.view, locale)}</GroupNote>
       </div>
     );
   }
@@ -164,6 +167,7 @@ function SessionListGroupSplit({
     computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds ?? view.matchedWorkspaceIds,
   });
+  const { matches } = useSessionListGroupMatches(split.groups, view);
   if (split.error) {
     return (
       <GroupLoadFailure
@@ -173,7 +177,7 @@ function SessionListGroupSplit({
     );
   }
   if (split.loading) return <SessionGroupRowsSkeleton />;
-  const subgroups = split.groups.map(subgroup => ({
+  const subgroups = matchedSessionListGroups(split.groups, matches).map(subgroup => ({
     ...subgroup,
     key: `${group.key}/${subgroup.key}`,
   }));
@@ -190,7 +194,7 @@ function SessionListGroupSplit({
     );
   }
   if (subgroups.length === 0) {
-    return <GroupNote>{sessionListGroupEmptyMessage(group, view.shelf, locale)}</GroupNote>;
+    return <GroupNote>{groupEmptyMessage(group, view, locale)}</GroupNote>;
   }
   return (
     <div
@@ -200,6 +204,15 @@ function SessionListGroupSplit({
       {subgroups.map((subgroup, index) => renderSubgroup(subgroup, [...path, index]))}
     </div>
   );
+}
+
+/** The words of a group with no row: with a text, that nothing in it matches. */
+function groupEmptyMessage(
+  group: SessionListGroupSpec,
+  view: SessionListViewModel,
+  locale: Locale
+): string {
+  return sessionListGroupEmptyMessage(group, view.shelf, locale, view.groupFilters.q);
 }
 
 function pairGroupReadTarget(group: SessionListGroupSpec, view: SessionListViewModel) {
@@ -315,7 +328,7 @@ function SessionListPairGroupContent({
   const drag = groupSelection?.drag;
   // A dragged selection moves inside one pair's layout; other groups never take its drop.
   const selectionDrag = selectionDragForPair(drag, pair);
-  const empty = sessionListGroupEmptyMessage(group, view.shelf, locale);
+  const empty = groupEmptyMessage(group, view, locale);
   // The grouped dimension is the header: a profile group repeats no owner tag.
   // A split subgroup's own header and its parent's name both axes already.
   const ownerOf = !nested && group.kind === "project" && view.aggregate ? view.ownerOf : undefined;

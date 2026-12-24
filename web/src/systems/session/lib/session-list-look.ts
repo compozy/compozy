@@ -9,12 +9,15 @@ import type { SessionPayload } from "../types";
 export interface SessionListLook {
   /** The Archived shelf: threads fold by default, and only a row that is not archived says so. */
   archive: boolean;
+  /** The Later shelf: every row is in Later, so no row says so. */
+  later: boolean;
   /** A Filter facet narrows the list: a context thread opens on its matches. */
   filtering: boolean;
 }
 
 export const SessionListLookContext = createContext<SessionListLook>({
   archive: false,
+  later: false,
   filtering: false,
 });
 

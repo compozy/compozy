@@ -128,6 +128,7 @@ func (m *Manager) recordPromptInputEvent(
 				m.notifyAgentEvent(ctx, session, event)
 			}
 			req.inputRecorded = true
+			m.markSearchPending(ctx, req.target)
 			return nil
 		} else if !errors.Is(err, store.ErrClosed) {
 			return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
@@ -143,6 +144,7 @@ func (m *Manager) recordPromptInputEvent(
 		return fmt.Errorf("session: persist prompt message for %q: %w", req.target, err)
 	}
 	req.inputRecorded = true
+	m.markSearchPending(ctx, req.target)
 	return nil
 }
 

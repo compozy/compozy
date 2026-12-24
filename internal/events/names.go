@@ -42,6 +42,8 @@ const (
 	SessionMoveCommitted              = "session.move.committed"
 	SessionMoved                      = "session.moved"
 	SessionMoveFailed                 = "session.move.failed"
+	SessionSearchIndexReset           = "session.search.index_reset"
+	SessionSearchIndexReady           = "session.search.index_ready"
 
 	TaskCreated                          = "task.created"
 	TaskUpdated                          = "task.updated"

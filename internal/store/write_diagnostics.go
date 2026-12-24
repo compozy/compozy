@@ -107,6 +107,8 @@ func writeDatabaseKind(db *sql.DB) string {
 	switch {
 	case strings.HasSuffix(name, ".telemetry.db"):
 		return "telemetry"
+	case strings.HasSuffix(name, ".search.db"):
+		return "search"
 	case name == "compozy.db":
 		return "core"
 	case name == "events.db":

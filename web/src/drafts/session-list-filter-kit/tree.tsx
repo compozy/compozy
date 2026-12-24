@@ -126,9 +126,16 @@ function ThreadView({ thread }: { thread: SessionThreadModel }) {
   );
 }
 
-export function Threads({ threads }: { threads: readonly SessionThreadModel[] }) {
+export function Threads({
+  threads,
+  grouped = false,
+}: {
+  threads: readonly SessionThreadModel[];
+  /** The rows sit under a project header, which already names it. */
+  grouped?: boolean;
+}) {
   return (
-    <SessionListBadgeContext value={projectBadge}>
+    <SessionListBadgeContext value={grouped ? undefined : projectBadge}>
       {threads.map(thread => (
         <ThreadView key={thread.session.id} thread={thread} />
       ))}

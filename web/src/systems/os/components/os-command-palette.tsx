@@ -1,9 +1,11 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
-import { useLayoutEffect, useRef } from "react";
 import { useSelector } from "@xstate/store-react";
 
 import { CommandDialog, ConfirmDialog, SkeletonRegion, SkeletonText } from "@compozy/ui";
+
+import { cn } from "@/lib/utils";
 
 import type { useCmdPaletteDispatch } from "../hooks/use-cmd-palette-dispatch";
 import { useCmdPaletteApproval } from "../hooks/use-cmd-palette-approval";
@@ -12,16 +14,10 @@ import {
   type CmdPaletteApprovalIntent,
 } from "../stores/cmd-palette-execution-store";
 import { useOsPaletteSurface } from "../hooks/use-os-palette-surface";
-import { paletteViewDefinition } from "../lib/palette-view-registry";
-import { paletteBreadcrumb } from "../lib/palette-view-stack";
+import type { OsPaletteRootModel } from "../hooks/use-os-palette-root";
+import { paletteViewDefinition, type PaletteViewDefinition } from "../lib/palette-view-registry";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
-import { PaletteActionPanel } from "./os-palette-action-panel";
-import { PaletteArgsBar } from "./os-palette-args-bar";
-import { PaletteConfirmation } from "./os-palette-confirmation";
-import { focusActivePaletteFrame } from "./os-command-palette-focus";
-import { OsPaletteFooter } from "./os-palette-footer";
-import { OsPaletteRootFrame } from "./os-palette-root-frame";
-import { OsPaletteViewStack } from "./os-palette-view-stack";
+import { OsPaletteSurfaceBody } from "./os-palette-surface-body";
 
 export interface OsCommandPaletteProps {
   open: boolean;
@@ -32,10 +28,36 @@ export interface OsCommandPaletteProps {
   client?: WindowManagerRegisteredClientView | null;
 }
 
+const DIALOG_CLASS = "top-[9dvh] shell-wide:top-[12dvh] sm:max-w-(--width-modal-md)";
+const WIDE_DIALOG_CLASS =
+  "top-[7dvh] shell-wide:top-[14dvh] sm:max-w-[min(var(--width-modal-xl),calc(100vw-4rem))]";
+
 /** Base UI reports the dismissal with its reason and lets a listener cancel it. */
 interface DismissDetails {
   reason?: string;
   cancel?: () => void;
+}
+
+/** What the dialog says to a screen reader: the view on screen, or what the root picks. */
+function paletteDialogCopy(
+  root: OsPaletteRootModel,
+  activeView: PaletteViewDefinition | null,
+  locale: Locale
+): { title: string; description: string } {
+  if (activeView !== null) return { title: activeView.title, description: activeView.description };
+  if (!root.destination) {
+    return {
+      title: m.shell_command_palette({}, { locale }),
+      description: m.shell_search_apps_sessions_and_actions({}, { locale }),
+    };
+  }
+  return {
+    title: m.shell_choose_a_destination({}, { locale }),
+    description:
+      root.destinationWindowId === null
+        ? m.shell_choose_what_to_open_on_this_desktop({}, { locale })
+        : m.shell_choose_what_to_open_in_this_tab({}, { locale }),
+  };
 }
 
 /**
@@ -65,14 +87,8 @@ export function OsCommandPalette({
     dispatch,
   });
   const { root, execution, viewStack } = surface;
-  const activeFrameRef = useRef<HTMLDivElement | null>(null);
   const activeView =
     viewStack.activeViewId === null ? null : paletteViewDefinition(viewStack.activeViewId, locale);
-
-  useLayoutEffect(() => {
-    if (viewStack.activeViewId === null) return;
-    focusActivePaletteFrame(activeFrameRef.current);
-  }, [viewStack.activeViewId, viewStack.stack.length]);
 
   const handleOpenChange = (next: boolean, details?: DismissDetails) => {
     if (!next && details?.reason === "escape-key" && execution.escape()) {
@@ -82,88 +98,9 @@ export function OsCommandPalette({
     onOpenChange(next);
   };
 
-  const body = () => {
-    if (execution.mode === "confirm" && execution.confirm !== null) {
-      return (
-        <PaletteConfirmation
-          confirmation={execution.confirm.confirmation}
-          destructive={execution.confirm.destructive}
-          invalidatedReason={execution.confirm.invalidatedReason}
-          onCancel={execution.cancel}
-          onConfirm={execution.confirmNow}
-        />
-      );
-    }
-    if (execution.mode === "args" && execution.args !== null) {
-      return (
-        <>
-          <PaletteArgsBar
-            state={execution.args}
-            onChange={execution.changeArg}
-            onSubmit={execution.submit}
-          />
-          <OsPaletteFooter enterHint="run" />
-        </>
-      );
-    }
-    if (viewStack.activeViewId !== null) {
-      const activeFrame = viewStack.stack.at(-1);
-      let framePath = "";
-      const mountedFrames = viewStack.stack.map(frame => {
-        framePath = `${framePath}/${frame.viewId}`;
-        return { frame, key: framePath };
-      });
-      return (
-        <>
-          {mountedFrames.map(({ frame, key }) => (
-            <div
-              key={key}
-              hidden={frame !== activeFrame}
-              ref={node => {
-                if (frame === activeFrame) activeFrameRef.current = node;
-              }}
-            >
-              <OsPaletteViewStack
-                breadcrumb={paletteBreadcrumb(
-                  key
-                    .slice(1)
-                    .split("/")
-                    .map(id => paletteViewDefinition(id, locale)?.title ?? id)
-                )}
-                client={client}
-                dispatch={dispatch}
-                viewId={frame.viewId}
-                onDismiss={() => onOpenChange(false)}
-                onPop={viewStack.pop}
-                openDomainRow={root.openDomainRow}
-              />
-            </div>
-          ))}
-        </>
-      );
-    }
-    return (
-      <>
-        <OsPaletteRootFrame
-          contentRef={surface.contentRef}
-          model={root}
-          pending={surface.pending}
-          selected={surface.selected}
-          values={surface.values}
-          onSelectionChange={surface.onSelectionChange}
-        />
-        <PaletteActionPanel
-          anchor={execution.panel.anchor}
-          filter={execution.panel.filter}
-          model={execution.panel.model}
-          open={execution.panel.open}
-          onFilterChange={execution.setPanelFilter}
-          onOpenChange={execution.setPanelOpen}
-          onRun={execution.runAction}
-        />
-      </>
-    );
-  };
+  const wide = execution.mode === "search" && activeView?.wide === true;
+  // The root and a wide view scroll their results only, so nothing around them scrolls.
+  const fixedFrame = wide || (execution.mode === "search" && viewStack.activeViewId === null);
 
   if (entry?.kind === "approval" && entry.approval && entry.confirmation) {
     return (
@@ -181,25 +118,21 @@ export function OsCommandPalette({
 
   return (
     <CommandDialog
-      className="top-[9dvh] shell-wide:top-[16dvh] sm:max-w-(--width-modal-sm)"
-      description={
-        activeView?.description ??
-        (!root.destination
-          ? m.shell_search_apps_sessions_and_actions({}, { locale })
-          : root.destinationWindowId === null
-            ? m.shell_choose_what_to_open_on_this_desktop({}, { locale })
-            : m.shell_choose_what_to_open_in_this_tab({}, { locale }))
-      }
+      className={wide ? WIDE_DIALOG_CLASS : DIALOG_CLASS}
+      {...paletteDialogCopy(root, activeView, locale)}
       open={open}
-      title={
-        activeView?.title ??
-        (root.destination
-          ? m.shell_choose_a_destination({}, { locale })
-          : m.shell_command_palette({}, { locale }))
-      }
       onOpenChange={handleOpenChange}
     >
-      <div className="min-w-0 max-h-[80dvh] overflow-y-auto overscroll-contain">{body()}</div>
+      <div
+        className={cn("min-w-0", !fixedFrame && "max-h-[82dvh] overflow-y-auto overscroll-contain")}
+      >
+        <OsPaletteSurfaceBody
+          client={client}
+          dispatch={dispatch}
+          surface={surface}
+          onOpenChange={onOpenChange}
+        />
+      </div>
     </CommandDialog>
   );
 }

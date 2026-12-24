@@ -1,9 +1,10 @@
 import { findFoldedOccurrences } from "@/systems/session/lib/session-find-text";
 
 /*
- * DOM ranges for find (S8): every occurrence of the committed query inside the
+ * DOM ranges for find (S8): every occurrence of the searched texts inside the
  * rendered rows, cut in the original text with the daemon's folding, plus the
- * one range a jump lands on. Pure DOM reads; nothing here mutates React's tree.
+ * one range a jump lands on. A literal search has one text, a word search has
+ * one or more for each word. Pure DOM reads; nothing here mutates React's tree.
  */
 
 function textNodeRanges(node: Text, needle: string): Range[] {
@@ -13,6 +14,16 @@ function textNodeRanges(node: Text, needle: string): Range[] {
     range.setEnd(node, span.end);
     return range;
   });
+}
+
+/** The range that starts first in one text node, whatever the needle. */
+function earliestRange(node: Text, needles: readonly string[]): Range | null {
+  let earliest: Range | null = null;
+  for (const needle of needles) {
+    const range = textNodeRanges(node, needle)[0];
+    if (range && (earliest === null || range.startOffset < earliest.startOffset)) earliest = range;
+  }
+  return earliest;
 }
 
 /**
@@ -38,34 +49,39 @@ function* textNodes(scope: Node): Generator<Text> {
 
 export interface FindRanges {
   matches: Range[];
-  active: Range | null;
+  active: Range[];
 }
 
-/** All occurrences under `root`'s message rows; the first inside the active row is the active mark. */
+/**
+ * All occurrences under `root`'s message rows. In the active row, the first occurrence of each
+ * searched text is the active mark: the words of one match can be apart.
+ */
 export function collectFindRanges(
   root: ParentNode,
-  needle: string,
+  needles: readonly string[],
   activeMessageId: string | null
 ): FindRanges {
   const matches: Range[] = [];
-  let active: Range | null = null;
+  const active = new Map<string, Range>();
   for (const row of root.querySelectorAll<HTMLElement>("[data-message-id]")) {
     const isActiveRow = activeMessageId !== null && row.dataset.messageId === activeMessageId;
     for (const node of textNodes(row)) {
-      const ranges = textNodeRanges(node, needle);
-      if (isActiveRow && active === null && ranges.length > 0) active = ranges[0]!;
-      matches.push(...ranges);
+      for (const needle of needles) {
+        const ranges = textNodeRanges(node, needle);
+        const first = ranges[0];
+        if (isActiveRow && first && !active.has(needle)) active.set(needle, first);
+        matches.push(...ranges);
+      }
     }
   }
-  return { active, matches };
+  return { active: [...active.values()], matches };
 }
 
-/** The first occurrence of `needle` under `scope`, or `null`. */
-export function firstFindRange(scope: Node, needle: string): Range | null {
-  if (needle.length === 0) return null;
+/** The first occurrence of any needle under `scope`, or `null`. */
+export function firstFindRange(scope: Node, needles: readonly string[]): Range | null {
   for (const node of textNodes(scope)) {
-    const ranges = textNodeRanges(node, needle);
-    if (ranges.length > 0) return ranges[0]!;
+    const range = earliestRange(node, needles);
+    if (range) return range;
   }
   return null;
 }
@@ -78,7 +94,7 @@ export function firstFindRange(scope: Node, needle: string): Range | null {
 export function locateFindTarget(
   row: HTMLElement,
   partIndex: number | null,
-  needle: string
+  needles: readonly string[]
 ): Range | null {
   const part =
     partIndex === null
@@ -89,11 +105,11 @@ export function locateFindTarget(
           )
         ).find(candidate => !insideSkipped(candidate)) ?? null);
   if (part) {
-    const inPart = firstFindRange(part, needle);
+    const inPart = firstFindRange(part, needles);
     if (inPart) return inPart;
     const whole = new Range();
     whole.selectNodeContents(part);
     return whole;
   }
-  return firstFindRange(row, needle);
+  return firstFindRange(row, needles);
 }
