@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -12,7 +13,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/cmdpalette"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
+	hoststore "github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -25,6 +32,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
 	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
+	t.Run("Should give the host one ID for each action, for each valid member name", testPanelActionIDs)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
 	t.Run("Should keep the groups of the plan and nest the helpers of one group", testPanelRosterGroups)
@@ -537,6 +545,78 @@ func testPanelAttention(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPanelAttention(t, open, &status, badges[lead.ID])
+}
+
+// A question, a retry and a message to a member all call the post tool. A complete read has all of them.
+func testPanelActionIDs(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "retry-api")
+	question := requirePost(t, memberCall(c, "retry-api"), postInput{
+		Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask",
+	})
+	answer := "answer-" + strconv.Itoa(question.Seq)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, ?, 'member', 'live', ?)`, id, answer, "sess-"+answer)
+	applySQL(t, c.db, "UPDATE members SET assignment_title = 'Check the API' WHERE name = 'api'")
+	setReconcileCatalog(t, host,
+		snapshot(id, "sess-lead", roleLead, roleLead, activityWorking),
+		snapshot(id, "sess-api", roleMember, "api", activityStopped),
+		snapshot(id, "sess-retry-api", roleMember, "retry-api", activityWorking),
+		snapshot(id, "sess-"+answer, roleMember, answer, activityWorking))
+
+	tree := readPanelTree(t, c, id)
+	needs := findSwarmPanelBlock(tree.Tabs, needsList)
+	if needs == nil || len(needs.Groups[0].Rows) != 2 || len(needs.Groups[0].Rows[0].Detail) != 1 ||
+		len(needs.Groups[0].Rows[1].Actions) != 1 {
+		t.Fatalf("the question and the stopped member = %+v", needs)
+	}
+	if err := hostPanelRead(t, tree); err != nil {
+		t.Fatalf("the host refused the panel: %v", err)
+	}
+}
+
+type panelSource struct {
+	tools.Registry
+	wire json.RawMessage
+}
+
+func (s panelSource) Call(context.Context, tools.Scope, tools.CallRequest) (tools.ToolResult, error) {
+	return tools.ToolResult{Structured: s.wire}, nil
+}
+
+// hostPanelRead reads the tree through the host, which validates each block and each action.
+func hostPanelRead(t *testing.T, tree *contracts.Panel) error {
+	t.Helper()
+	source, err := json.Marshal(contracts.PanelSourceResult{Tree: tree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(swarmPanelManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest extensionprotocol.SessionPanelManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	info := &session.Info{
+		ID: "sess-lead", ProfileID: hoststore.DefaultProfileID, WorkspaceID: "workspace",
+		Annotation: &hoststore.SessionAnnotation{Namespace: Name, Kind: roleLead},
+	}
+	service := sessionpanel.New(
+		func(context.Context, string) (*session.Info, error) { return info, nil },
+		func(string, cmdpalette.ProfileLens) ([]sessionpanel.Contribution, error) {
+			return []sessionpanel.Contribution{{Manifest: manifest, Extension: Name, Healthy: true}}, nil
+		},
+		nil, panelSource{wire: source}, nil,
+		func(context.Context, string, []string) ([]hoststore.PendingInteraction, error) { return nil, nil },
+	)
+	scope := sessionpanel.Scope{
+		Profile:   cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(hoststore.DefaultProfileID), "default"),
+		Workspace: info.WorkspaceID, Session: info.ID,
+	}
+	_, err = service.Read(t.Context(), scope, "ext."+Name+"."+manifest.ID, sessionpanel.PanelReadQuery{})
+	return err
 }
 
 func assertPanelAttention(t *testing.T, tree contracts.Panel, status *statusResult, badge contracts.PanelsBadgeParams) {
