@@ -14,25 +14,29 @@ import (
 
 // Each statement selects the messages before one position, which is a time and an ID.
 const (
-	// The full-text table leads this join, so a rare word costs its own rows and not the permitted
-	// sessions. CROSS JOIN keeps the planner from another order.
-	selectPhraseMatches = `SELECT m.id
-FROM messages_fts CROSS JOIN messages AS m ON m.id = messages_fts.rowid
-WHERE messages_fts MATCH ? AND m.session_id IN (SELECT value FROM json_each(?))
+	newestPermitted = `m.session_id IN (SELECT value FROM json_each(?))
 	AND m.author IN (SELECT value FROM json_each(?))
 	AND (m.occurred_at, m.id) < (?, ?) AND m.occurred_at >= ?
 ORDER BY m.occurred_at DESC, m.id DESC
 LIMIT ?`
 
+	// The full-text table leads this join, so a rare word costs its own rows and not the permitted
+	// sessions. CROSS JOIN keeps the planner from another order.
+	selectPhraseMatches = `SELECT m.id
+FROM messages_fts CROSS JOIN messages AS m ON m.id = messages_fts.rowid
+WHERE messages_fts MATCH ? AND ` + newestPermitted
+
 	// The unary plus keeps the index on session_id out, so the time index supplies the order and the
 	// read stops at the limit.
-	selectNewestMessages = `SELECT m.id
-FROM messages AS m
-WHERE +m.session_id IN (SELECT value FROM json_each(?))
-	AND m.author IN (SELECT value FROM json_each(?))
-	AND (m.occurred_at, m.id) < (?, ?) AND m.occurred_at >= ?
-ORDER BY m.occurred_at DESC, m.id DESC
-LIMIT ?`
+	selectNewestMessages = `SELECT m.id FROM messages AS m WHERE +` + newestPermitted
+
+	// Without the name of the index, the planner can read every session in the order of time.
+	selectSessionMessages = `SELECT m.id FROM messages AS m INDEXED BY messages_by_session WHERE ` + newestPermitted
+
+	// The limit stops the count, and the join reads no session after it.
+	countSessionMessages = `SELECT COUNT(*) FROM (
+	SELECT 1 FROM json_each(?) AS scope CROSS JOIN messages AS m ON m.session_id = scope.value LIMIT ?
+)`
 
 	selectPickedMessages = `SELECT m.id, m.session_id, m.author, m.occurred_at, m.content
 FROM json_each(?) AS pick CROSS JOIN messages AS m ON m.id = pick.value`
@@ -45,8 +49,8 @@ LIMIT ?`
 )
 
 const (
-	// timeBlock is the number of messages that a read by time takes before it compares the costs again.
-	timeBlock = 500
+	// readBlock is the number of messages that a read takes before it decides again if it continues.
+	readBlock = 500
 	// messageCost is the cost to read and fold one message, in matches that the full-text index finds,
 	// checks and sorts.
 	messageCost = 3
@@ -96,10 +100,14 @@ func (s *Store) SearchMessages(ctx context.Context, query TextQuery, visit func(
 	reader.from, reader.at = query.Period.bounds()
 	reader.id = math.MinInt64
 	err = s.snapshot(ctx, func(tx *sql.Tx) error {
-		if len(query.Phrases) > 0 {
-			if done, err := reader.readByTime(ctx, tx); done || err != nil {
-				return err
-			}
+		if len(query.Phrases) == 0 {
+			return reader.readPicked(ctx, tx)
+		}
+		if done, err := reader.readByTime(ctx, tx); done || err != nil {
+			return err
+		}
+		if done, err := reader.readBySession(ctx, tx); done || err != nil {
+			return err
 		}
 		return reader.readPicked(ctx, tx)
 	})
@@ -110,16 +118,20 @@ func (s *Store) SearchMessages(ctx context.Context, query TextQuery, visit func(
 type messageReader struct {
 	query *TextQuery
 	visit func(*Candidate)
+	// phrases are the phrases of the query in the form of the full-text index.
+	phrases []string
 	// from is the first time of the period. The next message is before the position of at and id.
 	from, at, id int64
 	// left is the number of candidates that the limit still permits.
 	left int
 	more bool
+	// indexCost is the cost of the full-text index for the candidates that are left.
+	indexCost int64
 }
 
 // readByTime reads each message in the order of time and stops at the limit. The full-text index finds and
 // sorts every match before it knows the newest ones, so a common word costs less here. It returns false
-// when the index must find the other candidates.
+// when another read must find the other candidates.
 func (r *messageReader) readByTime(ctx context.Context, tx *sql.Tx) (done bool, err error) {
 	// The last ID is near the number of messages, and a count reads all of them.
 	stored, err := sqlcgen.New(tx).GetLastMessageID(ctx)
@@ -127,60 +139,97 @@ func (r *messageReader) readByTime(ctx context.Context, tx *sql.Tx) (done bool, 
 		return false, fmt.Errorf("store: read the last message: %w", err)
 	}
 	permitted := idSet(r.query.SessionIDs)
-	phrases := make([]string, len(r.query.Phrases))
-	for index, phrase := range r.query.Phrases {
-		phrases[index] = indexedForm.Replace(phrase)
+	for _, phrase := range r.query.Phrases {
+		r.phrases = append(r.phrases, indexedForm.Replace(phrase))
 	}
 	for {
-		var read, matched int64
+		var read, matched, taken int64
+		position := []any{r.at, r.id, r.from, readBlock}
 		// dynamic-sql: sqlc returns complete results, and this read must stream.
-		err := readRows(
-			ctx,
-			tx,
-			selectMessagesBefore,
-			[]any{r.at, r.id, r.from, timeBlock},
-			func(rows *sql.Rows) error {
-				if r.more {
-					return nil
-				}
-				found, err := scanCandidate(rows)
-				if err != nil {
-					return err
-				}
-				read++
-				r.at, r.id = found.OccurredAt, found.ID
-				if _, ok := permitted[found.SessionID]; ok && r.accepts(&found) && hasPhrases(found.Key, phrases) {
-					matched++
-					r.take(&found)
-				}
+		err := readRows(ctx, tx, selectMessagesBefore, position, func(rows *sql.Rows) error {
+			if r.more {
 				return nil
-			},
-		)
+			}
+			found, err := scanCandidate(rows)
+			if err != nil {
+				return err
+			}
+			read++
+			r.at, r.id = found.OccurredAt, found.ID
+			if !hasPhrases(found.Key, r.phrases) {
+				return nil
+			}
+			matched++
+			if _, ok := permitted[found.SessionID]; ok && slices.Contains(r.query.Authors, found.Author) {
+				taken++
+				r.take(&found)
+			}
+			return nil
+		})
 		if err != nil {
 			return false, err
 		}
-		if r.more || read < timeBlock {
+		if r.more || read < readBlock {
 			return true, nil
 		}
-		if !timeCostsLess(matched, int64(r.left)+1, stored) {
+		if !r.timeCostsLess(matched, taken, stored) {
 			return false, nil
 		}
 	}
 }
 
-// timeCostsLess compares the two reads for the candidates that are left, with the share of the messages
-// that matched in the last block.
-func timeCostsLess(matched, left, stored int64) bool {
-	if matched == 0 {
-		return false
+// timeCostsLess compares the read by time with the full-text index for the candidates that are left. The last
+// block gives the share of the messages that match, and the share that the search takes.
+func (r *messageReader) timeCostsLess(matched, taken, stored int64) bool {
+	left := int64(r.left) + 1
+	byTime := stored
+	if taken > 0 {
+		byTime = min(left*readBlock/taken, stored)
 	}
-	byTime := min(left*timeBlock/matched, stored)
-	byIndex := stored * matched / timeBlock
-	return messageCost*byTime <= byIndex+messageCost*min(left, byIndex)
+	r.indexCost = stored*matched/readBlock + messageCost*min(left, stored*taken/readBlock)
+	return messageCost*byTime <= r.indexCost
 }
 
-func (r *messageReader) accepts(found *Candidate) bool {
-	return slices.Contains(r.query.Authors, found.Author)
+// readBySession reads the messages of the permitted sessions only. It returns false when they are too many,
+// because the full-text index then costs less.
+func (r *messageReader) readBySession(ctx context.Context, tx *sql.Tx) (done bool, err error) {
+	most := int(r.indexCost / messageCost)
+	if len(r.query.SessionIDs) > most {
+		return false, nil
+	}
+	args, err := r.permitted()
+	if err != nil {
+		return false, err
+	}
+	var stored int
+	// dynamic-sql: the statement stays beside the reads that it selects, and every value is parameterized.
+	if err := tx.QueryRowContext(ctx, countSessionMessages, args[0], most+1).Scan(&stored); err != nil {
+		return false, fmt.Errorf("store: count the messages of a scope: %w", err)
+	}
+	if stored > most {
+		return false, nil
+	}
+	ids, _, err := pickIDs(ctx, tx, selectSessionMessages, args, stored)
+	if err != nil {
+		return false, err
+	}
+	for block := range slices.Chunk(ids, readBlock) {
+		picked, err := jsonList(block)
+		if err != nil {
+			return false, err
+		}
+		if err := r.readText(ctx, tx, picked, func(found *Candidate) {
+			if hasPhrases(found.Key, r.phrases) {
+				r.take(found)
+			}
+		}); err != nil {
+			return false, err
+		}
+		if r.more {
+			break
+		}
+	}
+	return true, nil
 }
 
 // hasPhrases tells if the full-text index finds the message of key. The index has no text after a zero
@@ -208,17 +257,26 @@ func (r *messageReader) take(found *Candidate) {
 	r.visit(found)
 }
 
-// readPicked selects the candidates first and then reads their text in the same order.
-func (r *messageReader) readPicked(ctx context.Context, tx *sql.Tx) error {
-	permitted, err := jsonList(r.query.SessionIDs)
+// permitted returns the operands of newestPermitted without its limit.
+func (r *messageReader) permitted() ([]any, error) {
+	sessions, err := jsonList(r.query.SessionIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	authors, err := jsonList(r.query.Authors)
 	if err != nil {
+		return nil, err
+	}
+	return []any{sessions, authors, r.at, r.id, r.from}, nil
+}
+
+// readPicked selects the candidates first and then reads their text in the same order.
+func (r *messageReader) readPicked(ctx context.Context, tx *sql.Tx) error {
+	statement := selectNewestMessages
+	args, err := r.permitted()
+	if err != nil {
 		return err
 	}
-	statement, args := selectNewestMessages, []any{permitted, authors, r.at, r.id, r.from}
 	if len(r.query.Phrases) > 0 {
 		statement = selectPhraseMatches
 		args = append([]any{matchExpression(r.query.Phrases, " AND ")}, args...)
@@ -228,13 +286,17 @@ func (r *messageReader) readPicked(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	r.more = more
+	return r.readText(ctx, tx, picked, r.visit)
+}
+
+func (r *messageReader) readText(ctx context.Context, tx *sql.Tx, picked string, visit func(*Candidate)) error {
 	// dynamic-sql: sqlc returns complete results, and this read must stream.
 	return readRows(ctx, tx, selectPickedMessages, []any{picked}, func(rows *sql.Rows) error {
 		found, err := scanCandidate(rows)
 		if err != nil {
 			return err
 		}
-		r.visit(&found)
+		visit(&found)
 		return nil
 	})
 }

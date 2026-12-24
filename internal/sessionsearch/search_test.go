@@ -732,6 +732,7 @@ func assertNoPreview(t *testing.T, x *Indexer, text string) {
 const (
 	benchmarkSessions = 20_000
 	benchmarkMessages = 250_000
+	benchmarkProject  = benchmarkSessions / 100
 )
 
 // BenchmarkSearch measures one search over a large library. The target is 100 ms at p95, which the
@@ -746,17 +747,24 @@ func BenchmarkSearch(b *testing.B) {
 		}
 	})
 	scope := fillBenchmarkIndex(b, x)
-	for _, tc := range []struct{ name, text string }{
-		{"common", "session"},
-		{"frequent", "release"},
-		{"rare", "zanzibar"},
-		{"two-words", "deploy zanzibar"},
+	// The first sessions have the newest message of all, and the last ones have none of the newest.
+	newest, oldest := scope[:benchmarkProject], scope[benchmarkSessions-benchmarkProject:]
+	for _, tc := range []struct {
+		name, text string
+		scope      fixedScope
+	}{
+		{"common", "session", scope},
+		{"common-in-newest-project", "session", newest},
+		{"common-in-oldest-project", "session", oldest},
+		{"frequent", "release", scope},
+		{"rare", "zanzibar", scope},
+		{"two-words", "deploy zanzibar", scope},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			durations := make([]time.Duration, 0, b.N)
 			for b.Loop() {
 				started := time.Now()
-				result, err := x.Search(b.Context(), Request{Text: tc.text, Limit: DefaultLimit, Scope: scope})
+				result, err := x.Search(b.Context(), Request{Text: tc.text, Limit: DefaultLimit, Scope: tc.scope})
 				if err != nil {
 					b.Fatal(err)
 				}

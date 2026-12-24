@@ -65,21 +65,28 @@ func (s *Store) snapshot(ctx context.Context, read func(tx *sql.Tx) error) (err 
 // pick returns the IDs of the first rows that a statement selects, as one operand for json_each. The last
 // operand of the statement is its limit. It reports true when rows are left out.
 func pick(ctx context.Context, tx *sql.Tx, statement string, args []any, limit int) (string, bool, error) {
-	ids := []int64{}
+	ids, more, err := pickIDs(ctx, tx, statement, args, limit)
+	if err != nil {
+		return "", false, err
+	}
+	picked, err := jsonList(ids)
+	return picked, more, err
+}
+
+func pickIDs(
+	ctx context.Context, tx *sql.Tx, statement string, args []any, limit int,
+) (ids []int64, more bool, err error) {
+	ids = []int64{}
 	// dynamic-sql: sqlc cannot parse the MATCH operand of a table that it knows as a virtual table.
-	if err := readRows(ctx, tx, statement, append(args, limit+1), func(rows *sql.Rows) error {
+	err = readRows(ctx, tx, statement, append(args, limit+1), func(rows *sql.Rows) error {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			return err
 		}
 		ids = append(ids, id)
 		return nil
-	}); err != nil {
-		return "", false, err
-	}
-	more := len(ids) > limit
-	picked, err := jsonList(ids[:min(limit, len(ids))])
-	return picked, more, err
+	})
+	return ids[:min(limit, len(ids))], len(ids) > limit, err
 }
 
 // jsonList writes values as one operand for json_each.

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,7 +122,8 @@ func TestSearchDatabaseText(t *testing.T) {
 	t.Run("Should give the candidates of the full-text index for a word of any frequency", func(t *testing.T) {
 		t.Parallel()
 		database, _ := openTestStore(t)
-		const stored = 1300
+		// The old session has no message in the first block of a read by time.
+		const stored, old = 1300, "sess-old"
 		spellings := []string{
 			"session",
 			"\u017fe\u017f\u017fion",
@@ -147,21 +149,24 @@ func TestSearchDatabaseText(t *testing.T) {
 				entry.Author = AuthorAgent
 			}
 			id := fmt.Sprintf("sess-%d", index%7)
+			if index < 600 && index%2 == 0 {
+				id = old
+			}
 			pages[id] = append(pages[id], entry)
 		}
-		var every []string
-		for index := range 7 {
-			id := fmt.Sprintf("sess-%d", index)
-			every = append(every, id)
+		every := slices.Sorted(maps.Keys(pages))
+		for _, id := range every {
 			apply(t, database, id, pages[id]...)
 		}
-		for _, sessions := range [][]string{every, every[:1]} {
+		for _, sessions := range [][]string{
+			every, {"sess-0"}, {old}, {old, "sess-0", "sess-1", "sess-2", "sess-3"},
+		} {
 			for _, authors := range [][]Author{everyAuthor, {AuthorOperator}} {
 				for _, phrases := range [][]string{
 					{"always"}, {"often"}, {"seldom"}, {"recent"}, {"older"}, {"always", "recent"}, {"absent"},
 					{"session"}, {"\u00b5-meter"}, {"\u03bc-meter"},
 				} {
-					for _, limit := range []int{5, 700, 5000} {
+					for _, limit := range []int{5, 100, 700, 5000} {
 						query := TextQuery{
 							SessionIDs: sessions, Phrases: phrases, Authors: authors, Limit: limit,
 							Period: Period{From: time.UnixMilli(10), Before: time.UnixMilli(430)},
