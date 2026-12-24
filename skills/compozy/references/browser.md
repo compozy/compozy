@@ -165,3 +165,11 @@ The HTTP and UDS operation is `POST /api/workspaces/{workspace_id}/browsers/{tab
 A changed challenge returns 409. Read the page again. Never reuse a previous decision.
 A streamed page accepts only loopback origins. The daemon reads a separate TLS connection before each use.
 The desktop app stores native decisions. If the relay loses the answer, read the tab before another attempt.
+
+## Native input and dialogs
+
+A native action waits for a two-second pause in operator input outside the page.
+For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
+Ask the operator to answer HTTP sign-in requests. Never request credentials in chat.
+After **Leave**, wait for navigation if `leave` is `continued`. For `repeat_action`, repeat the original gesture within 30 seconds.
+A protected port always requires a daemon decision. A workspace navigation hook also requires a decision for each resource.

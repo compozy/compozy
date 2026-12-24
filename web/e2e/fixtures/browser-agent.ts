@@ -1,4 +1,5 @@
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -56,11 +57,17 @@ export interface BrowserTestSite {
   close(): Promise<void>;
 }
 
-/** Real pages for the daemon's Chromium. The title of each page is its path. */
-export async function startBrowserTestSite(): Promise<BrowserTestSite> {
+/**
+ * Real pages for the daemon's Chromium. The title of each page is its path. A key and a certificate
+ * make it an HTTPS site.
+ */
+export async function startBrowserTestSite(tls?: {
+  key: string;
+  cert: string;
+}): Promise<BrowserTestSite> {
   const responses = new Map<string, BrowserTestResponse | Promise<BrowserTestResponse>>();
   const requests: string[] = [];
-  const server = createServer((request, response) => {
+  const listener: RequestListener = (request, response) => {
     const pathname = request.url ?? "/";
     requests.push(pathname);
     const title = pathname.replace(/[^a-z]/g, "");
@@ -79,7 +86,8 @@ export async function startBrowserTestSite(): Promise<BrowserTestSite> {
       },
       () => response.destroy()
     );
-  });
+  };
+  const server = tls ? createSecureServer(tls, listener) : createServer(listener);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, loopback, resolve);
@@ -90,7 +98,7 @@ export async function startBrowserTestSite(): Promise<BrowserTestSite> {
     throw new Error("The browser test site has no port.");
   }
   return {
-    url: pathname => `http://${loopback}:${address.port}${pathname}`,
+    url: pathname => `${tls ? "https" : "http"}://${loopback}:${address.port}${pathname}`,
     serve: (pathname, response) => void responses.set(pathname, response),
     requests: () => requests,
     close: () =>

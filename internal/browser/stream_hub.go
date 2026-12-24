@@ -212,6 +212,16 @@ func (v *Viewer) handle(
 	if state.Owner != v.actor.OwnerKey() || state.Draining {
 		return denied()
 	}
+	if kind == actionDialog {
+		return c.dispatchDialog(ctx, v.actor, state.Epoch, func(work context.Context, epoch uint64) error {
+			select {
+			case <-v.replaced:
+				return shownElsewhere()
+			default:
+				return dispatch(work, epoch)
+			}
+		})
+	}
 	return c.mutate(ctx, v.actor, state.Epoch, func(work context.Context, epoch uint64) error {
 		// Check again after the mutation queue. Disconnect can still cancel an active dispatch.
 		if err := v.input.LockContext(work); err != nil {

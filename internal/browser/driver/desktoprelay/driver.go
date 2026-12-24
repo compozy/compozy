@@ -28,6 +28,8 @@ type drain struct {
 
 // All mutable fields belong to relay.mu. The transport runs outside this lock.
 type Driver struct {
+	lease                            *inputLease
+	auth                             string
 	relay                            *Relay
 	binding                          TabBinding
 	guest                            int64
@@ -65,6 +67,7 @@ func (d *Driver) DriverGeneration() uint64 {
 }
 
 func (d *Driver) abortLocked(err error, mutationsOnly bool) {
+	d.loseLeaseLocked(err)
 	for id, p := range d.requests {
 		if mutationsOnly && !p.mutation {
 			continue
@@ -164,6 +167,9 @@ func (d *Driver) send(ctx context.Context, e Envelope) error {
 }
 
 func (d *Driver) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
+	if method == "Fetch.continueWithAuth" {
+		return d.answerAuth(ctx, epoch, params)
+	}
 	return d.call(
 		ctx,
 		Envelope{Type: "cdp_call", Method: method, SessionID: session, ExpectedEpoch: epoch},

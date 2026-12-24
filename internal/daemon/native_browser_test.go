@@ -14,6 +14,31 @@ import (
 
 func TestNativeBrowser(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should distinguish refused input from interrupted input in tool errors", func(t *testing.T) {
+		t.Parallel()
+		for _, effect := range []bool{false, true} {
+			id := toolspkg.ToolIDBrowserAct
+			failure := &browser.Error{
+				Code:                   browser.ErrorCodeOperatorTyping,
+				Retryable:              new(!effect),
+				EffectMayHaveCommitted: &effect,
+			}
+			err := core.NativeToolError(id, browserNativeError(id, "execute", failure))
+			result := core.ToolErrorResponseForError(err, core.StatusForToolError(err), true).Error
+			if result.PartialResult == nil || result.Code != "browser_operator_typing" {
+				t.Fatal(result)
+			}
+			var got browser.Error
+			if err := json.Unmarshal(result.PartialResult.Structured, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Retryable == nil || *got.Retryable == effect || got.EffectMayHaveCommitted == nil ||
+				*got.EffectMayHaveCommitted != effect {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("Should preserve the cover and both action flags in the partial result", func(t *testing.T) {
 		t.Parallel()
 		id := toolspkg.ToolIDBrowserAct

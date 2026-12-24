@@ -9,9 +9,9 @@ import { BrowserAnnotationPanel } from "./browser-annotation-panel";
 import { BrowserDeviceToolbar } from "./browser-device-toolbar";
 import { BrowserFindBar } from "./browser-find-bar";
 import { BrowserInfobar } from "./browser-infobar";
+import { BrowserPageFailure } from "./browser-page-failure";
 import { BrowserPageMenuHost } from "./browser-page-menu-host";
 import { BrowserPagePrompts } from "./browser-page-prompts";
-import { BrowserViewportState } from "./browser-viewport-state";
 import { ElectronBrowserHost } from "./electron-browser-host";
 
 interface PageAreaProps {
@@ -71,14 +71,7 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
         </div>
       )}
       {view.navigationError && (
-        <div role="alert" className="absolute inset-0 z-20 bg-sunken">
-          <BrowserViewportState
-            state="failed"
-            loadCode={view.navigationError}
-            onRetry={view.retryNavigation}
-            pending={view.locked}
-          />
-        </div>
+        <BrowserPageFailure app={app} tab={tab} view={view} code={view.navigationError} />
       )}
       {editor.session && <BrowserAnnotationPanel editor={editor} />}
     </div>

@@ -131,8 +131,24 @@ compozy browser servers
 compozy browser open http://localhost:5173 --reveal
 ```
 
-Se a página não carregar, leia a mensagem acima de **Tentar novamente**.
-Por exemplo, se o servidor recusou a conexão, inicie o servidor e selecione **Tentar novamente**.
+Se um servidor local ainda não estiver em execução, o Navegador mostra **Aguardando** e o endereço do servidor.
+Inicie o servidor, e a página abre. O Navegador aguarda por 10 minutos. Selecione **Parar** para encerrar a espera antes.
+
+Se uma página não carregar, a área da página mostra a causa. Corrija a causa e selecione **Tentar novamente**.
+Se uma regra ou um hook bloquear a página, selecione **Voltar**.
+
+### Confie em um certificado local
+
+Uma página com certificado autoassinado mostra **Este certificado não é confiável**, com o site, o emissor, a validade e a impressão digital.
+
+1. Compare a impressão digital com o certificado do seu servidor.
+2. Selecione **Confiar e abrir**.
+
+A página carrega, e a próxima visita não pergunta. O Navegador pergunta de novo quando o certificado muda ou depois que você limpa o perfil de navegador.
+Em uma aba anônima, a confiança termina com a aba.
+
+Uma página transmitida pode confiar apenas em endereços locais, como `localhost`. Para outro host, selecione **Abrir neste computador**, se estiver disponível.
+Somente o operador pode confiar em um certificado. Um agente recebe `browser_operator_only`.
 
 Use a **Barra de dispositivos** para girar uma predefinição ou definir uma área de visualização personalizada. Pressione Cmd+F ou Ctrl+F para localizar texto.
 Ao restaurar uma aba persistente, o Navegador recupera a última URL, a área de visualização, o zoom e o esquema de cores.

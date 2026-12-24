@@ -108,4 +108,13 @@ Check its address and confirm that the source stays selected. Close the new tab 
     - Right-click a text field and select **Paste**. Verify the text in the field.
 47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
 
+On **This computer**, use an HTTP sign-in fixture and a page with unsaved changes.
+
+1. Enter incorrect credentials. Verify a new prompt. Enter valid credentials. Verify the same tab loads the page.
+2. Cancel a new prompt. Verify the 401 page. Inspect logs and events for credentials.
+3. Submit a form. Select **Leave**. Verify `repeat_action` and one submission after you repeat the gesture within 30 seconds.
+4. Reload the page. Select **Leave**. Verify `continued` and one reload.
+5. Type in the app while an agent starts a fill. Verify that a refused action sends no page input.
+6. Start typing during a fill. Verify that the app receives your first key and the guest receives no further text.
+
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.
