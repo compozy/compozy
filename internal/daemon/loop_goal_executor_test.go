@@ -714,6 +714,30 @@ func TestReadManagedGoalPromptOutputShouldIgnoreOnlyCorrelatedAuxiliaryEvents(t 
 		}
 	})
 
+	t.Run("Should reject a turn that changes between the metadata read and the content read", func(t *testing.T) {
+		t.Parallel()
+
+		promptID := "goal-prompt-changed"
+		events := []store.SessionEvent{
+			managedGoalRecoveryEvent(t, 71, promptID, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "first "}),
+			managedGoalRecoveryEvent(t, 72, promptID, acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "second"}),
+			managedGoalRecoveryEvent(t, 73, promptID, acp.AgentEvent{
+				Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn,
+			}),
+		}
+		// The content read misses a message that the metadata read returned.
+		reader := staticLoopSessionEventReader{events: events, content: []store.SessionEvent{events[0], events[2]}}
+		text, _, err := readManagedGoalPromptOutput(
+			t.Context(),
+			reader,
+			&store.SessionInputQueueEntry{SessionID: "session-recovery", PromptID: promptID},
+			looppkg.ActionPromptResult{PromptID: promptID, EventStartSeq: 71, EventEndSeq: 73},
+		)
+		if !errors.Is(err, looppkg.ErrTransitionConflict) {
+			t.Fatalf("readManagedGoalPromptOutput() = %q, %v, want transition conflict", text, err)
+		}
+	})
+
 	t.Run("Should reject a result-bearing event after the terminal frame", func(t *testing.T) {
 		t.Parallel()
 
@@ -1157,6 +1181,8 @@ func (s *managedLifecycleClaimStore) MarkAmbiguous(
 // It ignores the turn filter, so a test can present a row that belongs to a different prompt.
 type staticLoopSessionEventReader struct {
 	events []store.SessionEvent
+	// content replaces the rows of content reads, for a ledger that changes after a metadata read.
+	content []store.SessionEvent
 	// onContent observes each row whose content leaves the ledger.
 	onContent func(store.SessionEvent)
 }
@@ -1166,6 +1192,9 @@ func (r staticLoopSessionEventReader) Events(
 	_ string,
 	query store.EventQuery,
 ) ([]store.SessionEvent, error) {
+	if r.content != nil {
+		r.events = r.content
+	}
 	rows := r.query(query)
 	if r.onContent != nil {
 		for _, row := range rows {
