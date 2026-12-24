@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -8762,6 +8763,35 @@ func TestBootSessionRepair(t *testing.T) {
 		expect("new session", []string{"sess-new"}, nil)
 		expect("settled again", nil, nil)
 
+		// Storage maintenance keeps the content, so its rewrite carries the proof. A write by other
+		// work during or after the maintenance ends the proof.
+		rewriteDatabase := func(during, after func()) {
+			t.Helper()
+			watermarks := loadBootSessionWatermarks(homePaths, state.logger)
+			if _, err := upgradeBootSessionDatabases(t.Context(), state, manager.infos, nil, watermarks); err != nil {
+				t.Fatal(err)
+			}
+			rewrite := watermarks.rewrite("sess-idle")
+			for _, contents := range []string{"converted", "converted and compact"} {
+				rewrite.began()
+				writeSessionFile("sess-idle", store.SessionDatabaseName, contents)
+				rewrite.ended()
+				during()
+			}
+			after()
+			if unsettled := watermarks.recordRewritten([]*bootSessionRewrite{rewrite}); len(unsettled) != 0 {
+				t.Fatalf("unsettled rewrites = %d, want 0", len(unsettled))
+			}
+			watermarks.save(state.logger)
+		}
+		otherWork := func() { writeSessionFile("sess-idle", store.SessionDatabaseName, "history with other work") }
+		rewriteDatabase(func() {}, func() {})
+		expect("storage maintenance", nil, nil)
+		rewriteDatabase(func() {}, otherWork)
+		expect("write after storage maintenance", []string{"sess-idle"}, nil)
+		rewriteDatabase(otherWork, func() {})
+		expect("write between maintenance steps", []string{"sess-idle"}, nil)
+
 		// Size and modification time are not proof of content. A database replaced by another of
 		// the same size and timestamp is a different file, and one rewritten in place carries a
 		// different header; both are inspected again.
@@ -12371,6 +12401,166 @@ func TestLifecycleStepPublishesReadiness(t *testing.T) {
 		}
 		if after := d.DaemonReadiness(); after == nil || after.Step != "resumeBootInterruptedSessions" {
 			t.Fatalf("DaemonReadiness() after a failed step = %#v, want the failed step retained", after)
+		}
+	})
+}
+
+type storageWorkerFixture struct {
+	mu       sync.Mutex
+	owners   map[string]store.SessionDBOwner
+	dir      string
+	outcomes map[string]store.SessionStorageOutcome
+	order    []string
+	recorded chan string
+}
+
+func (f *storageWorkerFixture) ListUnconvertedSessions(context.Context, int64) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var ids []string
+	for id := range f.owners {
+		if _, done := f.outcomes[id]; !done {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func (f *storageWorkerFixture) RecordSessionStorageConversion(
+	_ context.Context, id string, _ int64, outcome store.SessionStorageOutcome,
+) error {
+	f.mu.Lock()
+	f.outcomes[id] = outcome
+	f.order = append(f.order, id)
+	f.mu.Unlock()
+	f.recorded <- id
+	return nil
+}
+
+func (f *storageWorkerFixture) StoredContentConversion(
+	_ context.Context, id string,
+) (*sessiondb.ContentConversion, error) {
+	return sessiondb.NewContentConversion(f.owners[id], store.SessionDBFile(filepath.Join(f.dir, id)))
+}
+
+// Invariant: the worker finishes each stopped session once, never takes a database from its user,
+// and ends with the daemon. Owner: daemon worker life cycle.
+func TestSessionStorageWorker(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should convert the largest session first and leave one in use for a later pass", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		fixture := &storageWorkerFixture{
+			dir: t.TempDir(), owners: map[string]store.SessionDBOwner{},
+			outcomes: map[string]store.SessionStorageOutcome{}, recorded: make(chan string, 8),
+		}
+		content := func(id string, lines int) string {
+			return fmt.Sprintf(`{"tool_call_id":"call","tool_result":{"content":%q}}`,
+				strings.Repeat("output of "+id+"\n", lines))
+		}
+		open := func(id string) *sessiondb.SessionDB {
+			t.Helper()
+			db, err := sessiondb.OpenSessionDB(ctx, fixture.owners[id], store.SessionDBFile(filepath.Join(fixture.dir, id)))
+			if err != nil {
+				t.Fatalf("OpenSessionDB(%q) error = %v", id, err)
+			}
+			return db
+		}
+		closeDB := func(db *sessiondb.SessionDB) {
+			t.Helper()
+			if err := db.Close(ctx); err != nil {
+				t.Fatalf("Close() error = %v", err)
+			}
+		}
+		lines := map[string]int{"sess-small": 200, "sess-large": 20000, "sess-damaged": 100, "sess-open": 300}
+		for id, count := range lines {
+			if err := os.MkdirAll(filepath.Join(fixture.dir, id), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			fixture.owners[id] = store.SessionDBOwner{SessionID: id, WorkspaceID: "ws-storage"}
+			db := open(id)
+			if err := db.Record(ctx, store.SessionEvent{
+				TurnID: "turn", Type: acp.EventTypeToolResult, AgentName: "coder", Content: content(id, count),
+			}); err != nil {
+				t.Fatalf("Record(%q) error = %v", id, err)
+			}
+			closeDB(db)
+			raw, err := sql.Open("sqlite", store.SessionDBFile(filepath.Join(fixture.dir, id)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = raw.ExecContext(ctx, `UPDATE events SET content = ?, content_encoding = 0`, content(id, count))
+			if err == nil && id == "sess-damaged" {
+				_, err = raw.ExecContext(ctx, `DELETE FROM content_blobs;
+					CREATE TRIGGER damage_blob AFTER INSERT ON content_blobs
+					BEGIN UPDATE content_blobs SET data = x'00' WHERE hash = new.hash; END`)
+			}
+			if err := errors.Join(err, raw.Close()); err != nil {
+				t.Fatalf("prepare %q error = %v", id, err)
+			}
+		}
+		wait := func(want ...string) {
+			t.Helper()
+			for len(want) > 0 {
+				select {
+				case id := <-fixture.recorded:
+					if !slices.Contains(want, id) {
+						t.Fatalf("recorded %q, want one of %v", id, want)
+					}
+					want = slices.DeleteFunc(want, func(candidate string) bool { return candidate == id })
+				case <-ctx.Done():
+					t.Fatalf("sessions without a result: %v", want)
+				}
+			}
+		}
+
+		user := open("sess-open")
+		var draining atomic.Bool
+		draining.Store(true)
+		worker := &sessionStorageWorker{
+			catalog: fixture, sessions: fixture, sessionsDir: fixture.dir, logger: discardLogger(),
+			draining: draining.Load, interval: 5 * time.Millisecond,
+		}
+		workerCtx, cancel := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			worker.run(workerCtx)
+		}()
+		select {
+		case id := <-fixture.recorded:
+			t.Fatalf("converted %q while the daemon drained", id)
+		case <-time.After(50 * time.Millisecond):
+		}
+		draining.Store(false)
+		wait("sess-large", "sess-small", "sess-damaged")
+		closeDB(user)
+		wait("sess-open")
+		cancel()
+		select {
+		case <-stopped:
+		case <-ctx.Done():
+			t.Fatal("worker did not stop")
+		}
+
+		if fixture.order[0] != "sess-large" || len(fixture.order) != len(lines) {
+			t.Fatalf("conversion order = %v, want the largest first and each session once", fixture.order)
+		}
+		for id, count := range lines {
+			want := store.SessionStorageConverted
+			if id == "sess-damaged" {
+				want = store.SessionStorageFailed
+			}
+			if got := fixture.outcomes[id]; got != want {
+				t.Errorf("outcome of %q = %q, want %q", id, got, want)
+			}
+			db := open(id)
+			events, err := db.Query(ctx, store.EventQuery{})
+			if err != nil || len(events) != 1 || events[0].Content != content(id, count) {
+				t.Errorf("events of %q changed: %d, %v", id, len(events), err)
+			}
+			closeDB(db)
 		}
 	})
 }

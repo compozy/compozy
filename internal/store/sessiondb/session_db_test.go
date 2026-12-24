@@ -1537,6 +1537,231 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		assertEvents(t, db, events)
 		assertReplay(t, db, events)
 	})
+
+	convert := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		for done := false; !done; {
+			if done, err = conversion.Step(testutil.Context(t)); err != nil {
+				t.Fatalf("Step() error = %v", err)
+			}
+		}
+	}
+	reopen := func(t *testing.T, db *SessionDB) *SessionDB {
+		t.Helper()
+		reopened, err := OpenSessionDB(testutil.Context(t), db.owner, db.path)
+		if err != nil {
+			t.Fatalf("OpenSessionDB() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(testutil.Context(t)); err != nil {
+				t.Errorf("Close(reopened) error = %v", err)
+			}
+		})
+		return reopened
+	}
+	// oldEvents records several large outputs and gives them the format from before content blobs.
+	oldEvents := func(t *testing.T, db *SessionDB) []SessionEvent {
+		t.Helper()
+		var events []SessionEvent
+		for i := range 8 {
+			content := strings.Repeat(fmt.Sprintf("line %d of \"tool\" output é\n", i), 8000)
+			events = append(events, record(t, db, result(fmt.Sprintf("old-%d", i), content))...)
+		}
+		events = append(events, record(t, db, result("old-binary", encoded))...)
+		storeContentInline(t, db)
+		return events
+	}
+	closeDB := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		if err := db.Close(testutil.Context(t)); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+	}
+	const longInline = `SELECT
+		(SELECT count(*) FROM events WHERE content_encoding = 0 AND length(content) > 1100) +
+		(SELECT count(*) FROM transcript_entries WHERE content_encoding = 0 AND length(message_json) > 1100) +
+		(SELECT count(*) FROM transcript_entry_parts WHERE content_encoding = 0 AND length(content) > 1100)`
+
+	t.Run("Should convert inline rows and return their space to the disk", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-convert")
+		events := oldEvents(t, db)
+		if count(t, db, longInline) == 0 {
+			t.Fatal("fixture has no inline output")
+		}
+		events = append(events, record(t, db, result("new", long))...)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		if _, err := conversion.Step(testutil.Context(t)); !errors.Is(err, ErrSessionDBInUse) {
+			t.Fatalf("Step(open database) error = %v, want %v", err, ErrSessionDBInUse)
+		}
+		closeDB(t, db)
+		before, err := os.Stat(db.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		convert(t, db)
+		after, err := os.Stat(db.path)
+		if err != nil || after.Size() > before.Size()/2 {
+			t.Fatalf("database = %d bytes after %d, %v; want less than half", after.Size(), before.Size(), err)
+		}
+		converted := reopen(t, db)
+		if inline := count(t, converted, longInline); inline != 0 {
+			t.Fatalf("rows with inline output = %d, want 0", inline)
+		}
+		events = append(events, record(t, converted, result("later", long))...)
+		assertEvents(t, converted, events)
+		assertReplay(t, converted, events)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		table int
+	}{
+		{"Should give way to a reader before it converts rows", 0},
+		{"Should give way to a reader before it replaces the file", len(contentTables)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-convert-preempt")
+			events := oldEvents(t, db)
+			closeDB(t, db)
+			key, err := normalizeSessionDBFamilyLeasePath(db.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conversion, err := NewContentConversion(db.owner, db.path)
+			if err != nil {
+				t.Fatalf("NewContentConversion() error = %v", err)
+			}
+			type opened struct {
+				reader *ReadOnlySessionDB
+				err    error
+			}
+			var pending chan opened
+			conversion.Began = func() {
+				if conversion.table != tc.table {
+					return
+				}
+				pending = make(chan opened, 1)
+				go func() {
+					reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+					pending <- opened{reader, err}
+				}()
+				for {
+					sessionDBFamilyLeaseRegistry.Lock()
+					entry := sessionDBFamilyLeaseRegistry.entries[key]
+					wanted := entry.handles > 0 || entry.refs > 1
+					sessionDBFamilyLeaseRegistry.Unlock()
+					if wanted || ctx.Err() != nil {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+			for err = nil; err == nil; {
+				var done bool
+				if done, err = conversion.Step(ctx); done {
+					t.Fatal("conversion finished without giving way")
+				}
+			}
+			if !errors.Is(err, ErrSessionDBInUse) || pending == nil {
+				t.Fatalf("Step() error = %v, want %v", err, ErrSessionDBInUse)
+			}
+			use := <-pending
+			if use.err != nil {
+				t.Fatalf("OpenSessionDBReadOnly() error = %v", use.err)
+			}
+			assertEvents(t, use.reader, events)
+			if err := use.reader.Close(ctx); err != nil {
+				t.Fatalf("Close(reader) error = %v", err)
+			}
+			convert(t, db)
+			names, err := filepath.Glob(filepath.Join(filepath.Dir(db.path), ".*"))
+			if err != nil || len(names) != 0 {
+				t.Fatalf("files left by the conversion = %v, %v", names, err)
+			}
+			converted := reopen(t, db)
+			if inline := count(t, converted, longInline); inline != 0 {
+				t.Fatalf("rows with inline output = %d, want 0", inline)
+			}
+			assertEvents(t, converted, events)
+			assertReplay(t, converted, events)
+		})
+	}
+
+	t.Run("Should keep the original rows when a converted row does not match", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-convert-mismatch")
+		events := oldEvents(t, db)
+		if _, err := db.db.ExecContext(ctx, `CREATE TRIGGER damage_blob AFTER INSERT ON content_blobs
+			BEGIN UPDATE content_blobs SET data = x'00' WHERE hash = new.hash; END`); err != nil {
+			t.Fatalf("create trigger error = %v", err)
+		}
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		if _, err := conversion.Step(ctx); !errors.Is(err, ErrContentConversionMismatch) {
+			t.Fatalf("Step() error = %v, want %v", err, ErrContentConversionMismatch)
+		}
+		original := reopen(t, db)
+		if blobs := count(t, original, `SELECT count(*) FROM content_blobs`); blobs != 0 {
+			t.Fatalf("content blobs after rollback = %d, want 0", blobs)
+		}
+		assertEvents(t, original, events)
+		assertReplay(t, original, events)
+	})
+}
+
+// storeContentInline gives every row the format of a database from before content blobs.
+func storeContentInline(tb testing.TB, db *SessionDB) {
+	tb.Helper()
+	ctx := tb.Context()
+	for _, column := range []struct{ table, name string }{
+		{"events", "content"}, {"transcript_entries", "message_json"}, {"transcript_entry_parts", "content"},
+	} {
+		rows, err := db.db.QueryContext(ctx, fmt.Sprintf(
+			`SELECT DISTINCT %s FROM %s WHERE content_encoding = 1`, column.name, column.table))
+		if err != nil {
+			tb.Fatalf("read referenced %s error = %v", column.table, err)
+		}
+		var stored []string
+		for rows.Next() {
+			var content string
+			if err := rows.Scan(&content); err != nil {
+				tb.Fatalf("scan referenced %s error = %v", column.table, err)
+			}
+			stored = append(stored, content)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			tb.Fatalf("read referenced %s error = %v", column.table, err)
+		}
+		for _, content := range stored {
+			inline := content
+			hydrator := contentHydrator{queries: sqlcgen.New(db.db)}
+			if err := errors.Join(hydrator.add(ctx, &inline), hydrator.flush(ctx)); err != nil {
+				tb.Fatalf("restore %s error = %v", column.table, err)
+			}
+			if _, err := db.db.ExecContext(ctx, fmt.Sprintf(
+				`UPDATE %s SET %s = ?, content_encoding = 0 WHERE content_encoding = 1 AND %s = ?`,
+				column.table, column.name, column.name), inline, content); err != nil {
+				tb.Fatalf("write inline %s error = %v", column.table, err)
+			}
+		}
+	}
+	if _, err := db.db.ExecContext(ctx, `DELETE FROM content_blobs`); err != nil {
+		tb.Fatalf("delete content blobs error = %v", err)
+	}
 }
 
 func TestSessionDBArchivesEventRangesWithoutDeletingHistory(t *testing.T) {

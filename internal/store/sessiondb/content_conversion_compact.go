@@ -1,0 +1,150 @@
+package sessiondb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/store"
+	"modernc.org/sqlite"
+)
+
+// compactCopyName does not start with the database name, so no reader of the family sees it.
+const compactCopyName = ".events-compact.db"
+
+// compact writes a checked copy without free pages and puts it in place of the database.
+// SQLite only reads the database during the copy, so other work can cancel it at any time. An
+// in-place VACUUM cannot stop while it writes the result back.
+func (c *ContentConversion) compact(ctx context.Context, lease *FamilyLease) (err error) {
+	directory := filepath.Dir(c.path)
+	candidate := filepath.Join(directory, compactCopyName)
+	// A stopped process can leave a copy.
+	if err := removeCompactCopy(candidate); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, removeCompactCopy(candidate)) }()
+	if err := c.writeCompactCopy(ctx, lease, candidate); err != nil {
+		return err
+	}
+	if err := checkCompactCopy(ctx, candidate); err != nil {
+		return err
+	}
+	if _, err := verifySessionDBOwnerWithDriver(ctx, &sqlite.Driver{}, candidate, c.owner); err != nil {
+		return err
+	}
+	if err := syncCompactCopy(candidate); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.walBytes() > 0 {
+		return ErrSessionDBInUse
+	}
+	if err := os.Rename(candidate, c.path); err != nil {
+		return fmt.Errorf("store: replace session database with its compact copy: %w", err)
+	}
+	if err := fileutil.SyncDir(directory); err != nil {
+		return fmt.Errorf("store: sync session directory after compaction: %w", err)
+	}
+	return nil
+}
+
+func (c *ContentConversion) writeCompactCopy(ctx context.Context, lease *FamilyLease, candidate string) (err error) {
+	file, err := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("store: create compact session database: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("store: close new compact session database: %w", err)
+	}
+	db, err := c.open(ctx, lease)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			// The next writer also restores this mode. Readers get it sooner here.
+			err = errors.Join(err, setJournalMode(context.WithoutCancel(ctx), db, "wal"))
+		}
+		if closeErr := db.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("store: close session database after its copy: %w", closeErr))
+		}
+	}()
+	// Only a connection that is alone on the file can leave WAL mode. This finds a user of the
+	// file in another process, whose later writes the replacement would lose.
+	if err := setJournalMode(ctx, db, "delete"); err != nil {
+		return err
+	}
+	// dynamic-sql: VACUUM is maintenance outside sqlc's schema query model and cannot run in a transaction.
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", candidate); err != nil {
+		return fmt.Errorf("store: write compact session database: %w", err)
+	}
+	return nil
+}
+
+// checkCompactCopy reads all of the copy before it can replace the only history of a session.
+func checkCompactCopy(ctx context.Context, candidate string) (err error) {
+	connector, err := store.NewSQLiteConnector(sessionSQLiteModeDSN(candidate, "rw"))
+	if err != nil {
+		return err
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("store: close compact session database: %w", closeErr))
+		}
+	}()
+	if err := setJournalMode(ctx, db, "wal"); err != nil {
+		return err
+	}
+	var result string
+	// dynamic-sql: integrity PRAGMAs are outside sqlc's schema query model.
+	if err := db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&result); err != nil {
+		return fmt.Errorf("store: check compact session database: %w", err)
+	}
+	if result != "ok" {
+		return fmt.Errorf("store: compact session database is not valid: %s", result)
+	}
+	return nil
+}
+
+func setJournalMode(ctx context.Context, db *sql.DB, want string) error {
+	var mode string
+	// dynamic-sql: journal PRAGMAs are outside sqlc's schema query model.
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = "+want).Scan(&mode); err != nil {
+		return fmt.Errorf("store: set session journal mode %q: %w", want, err)
+	}
+	if mode != want {
+		return fmt.Errorf("%w: journal mode = %q, want %q", ErrSessionDBInUse, mode, want)
+	}
+	return nil
+}
+
+func syncCompactCopy(candidate string) (err error) {
+	// Windows permits a sync only through a handle that can write.
+	file, err := os.OpenFile(candidate, os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("store: open compact session database for sync: %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("store: sync compact session database: %w", err)
+	}
+	return nil
+}
+
+func removeCompactCopy(candidate string) error {
+	var result error
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := os.Remove(candidate + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, fmt.Errorf("store: remove compact session database copy: %w", err))
+		}
+	}
+	return result
+}

@@ -2329,6 +2329,59 @@ func TestDeleteSessionRemovesDurableCatalogTruth(t *testing.T) {
 	})
 }
 
+// Invariant: a stopped session needs storage conversion until its final result for that format is
+// recorded, and the record goes with its session. Owner: session catalog.
+func TestSessionStorageConversionCatalog(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should list a stopped session until its result is recorded", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, db, "storage", filepath.Join(t.TempDir(), "storage"))
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for id, state := range map[string]string{
+			"sess-a": globalDBSessionStateStopped, "sess-b": globalDBSessionStateStopped,
+			"sess-c": globalDBSessionStateStopped, "sess-live": "active",
+		} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspaceID, state, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatalf("RegisterSession(%q) error = %v", id, err)
+			}
+		}
+		expect := func(step string, format int64, want ...string) {
+			t.Helper()
+			got, err := db.ListUnconvertedSessions(ctx, format)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("%s: unconverted sessions = %v, %v; want %v", step, got, err, want)
+			}
+		}
+		save := func(id string, format int64, outcome store.SessionStorageOutcome) {
+			t.Helper()
+			if err := db.RecordSessionStorageConversion(ctx, id, format, outcome); err != nil {
+				t.Fatalf("RecordSessionStorageConversion(%q) error = %v", id, err)
+			}
+		}
+		expect("new catalog", 1, "sess-a", "sess-b", "sess-c")
+		save("sess-a", 1, store.SessionStorageConverted)
+		save("sess-b", 1, store.SessionStorageFailed)
+		expect("recorded results", 1, "sess-c")
+		expect("later format", 2, "sess-a", "sess-b", "sess-c")
+		save("sess-a", 2, store.SessionStorageConverted)
+		expect("later result", 2, "sess-b", "sess-c")
+
+		if err := db.DeleteSession(ctx, "sess-a"); err != nil {
+			t.Fatalf("DeleteSession() error = %v", err)
+		}
+		save("sess-a", 2, store.SessionStorageConverted)
+		var rows int
+		if err := db.db.QueryRowContext(ctx,
+			`SELECT count(*) FROM session_storage_conversions WHERE session_id = 'sess-a'`).Scan(&rows); err != nil || rows != 0 {
+			t.Fatalf("results of a deleted session = %d, %v; want 0", rows, err)
+		}
+	})
+}
+
 func TestPageSessionsStableKeyset(t *testing.T) {
 	t.Parallel()
 

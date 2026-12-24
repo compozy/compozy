@@ -186,3 +186,59 @@ func (w *bootSessionWatermarks) save(logger *slog.Logger) {
 		logger.Warn("daemon: persist boot session watermarks failed", "error", err)
 	}
 }
+
+// bootSessionRewrite carries the proof of one session across maintenance that rewrites its
+// database without a change of content. The maintenance calls began and ended while no other work
+// in this process can open the database.
+type bootSessionRewrite struct {
+	watermarks *bootSessionWatermarks
+	sessionID  string
+	proof      bootSessionWatermark
+	started    bool
+	valid      bool
+}
+
+func (w *bootSessionWatermarks) rewrite(sessionID string) *bootSessionRewrite {
+	return &bootSessionRewrite{watermarks: w, sessionID: sessionID}
+}
+
+// began keeps the proof only if nothing changed the files since the proof was made.
+func (r *bootSessionRewrite) began() {
+	if !r.started {
+		r.started = true
+		r.proof, r.valid = r.watermarks.current(r.sessionID)
+		return
+	}
+	if r.valid {
+		stamp, found := r.watermarks.stamp(r.sessionID)
+		r.valid = found && r.proof.Files.Equal(stamp)
+	}
+}
+
+func (r *bootSessionRewrite) ended() {
+	if r.valid {
+		r.proof.Files, r.valid = r.watermarks.stamp(r.sessionID)
+	}
+}
+
+// recordRewritten stores the proofs whose files did not change after the maintenance, and returns
+// those whose files are still too recent to be trusted.
+func (w *bootSessionWatermarks) recordRewritten(rewrites []*bootSessionRewrite) (unsettled []*bootSessionRewrite) {
+	if w == nil {
+		return nil
+	}
+	for _, rewrite := range rewrites {
+		stamp, found := w.stamp(rewrite.sessionID)
+		if !rewrite.valid || !found || !rewrite.proof.Files.Equal(stamp) {
+			continue
+		}
+		if !stamp.Settled(time.Now()) {
+			unsettled = append(unsettled, rewrite)
+			continue
+		}
+		w.mu.Lock()
+		w.next[rewrite.sessionID] = rewrite.proof
+		w.mu.Unlock()
+	}
+	return unsettled
+}

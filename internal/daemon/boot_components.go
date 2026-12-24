@@ -66,6 +66,8 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootProviderAuthStartup",
 			run: func() error { return d.bootProviderAuthStartup(ctx, state, cleanup) },
 		},
+		// The worker takes the boot watermarks before rewind recovery releases them.
+		{name: "bootSessionStorage", run: func() error { d.bootSessionStorage(ctx, state, cleanup); return nil }},
 	}
 	steps = append(steps, d.servingBootSteps(ctx, state, cleanup, bootStarted)...)
 	for _, step := range steps {
