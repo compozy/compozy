@@ -63,6 +63,9 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 40. Hide both viewers. Show one again and check that the animation resumes.
 41. Connect an older viewer. Delay acknowledgments and check that the connection stays open.
 
+42. Resize a page while you hover and scroll. Check that the pointer follows the same relative position.
+43. Click before the new picture arrives. Check that the page ignores the click.
+
 ## Profile and All Projects coverage
 
 - Open an address directly from remote All Projects. Verify the stream reconnects with the literal `@user` owner.

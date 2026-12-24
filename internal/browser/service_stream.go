@@ -248,6 +248,11 @@ func (s *Stream) validateFrame(kind string, msg *streamInput) error {
 		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {
 			return nil
 		}
+		hover := kind == inputMouse && msg.Action == cdpMouseMoved && msg.Buttons == 0
+		wheel := kind == inputWheel || kind == inputPassive && msg.Action == inputWheel
+		if older && (hover || wheel) && s.tab.media.viewport.mapInput(msg) {
+			return nil
+		}
 		if older && (kind == fieldKey || kind == fieldText) {
 			return s.validateResizeKey(kind, msg)
 		}
