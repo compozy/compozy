@@ -22,7 +22,16 @@ func TestBrowserStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tab := BrowserTab{ID: "tab", ProfileID: "owner", BrowserProfile: "default", CreatorKind: "human", CreatorID: "operator", LastURL: "https://one.test", ViewportJSON: "{}", TaintedSecretRefsJSON: "[]"}
+		tab := BrowserTab{
+			ID:                    "tab",
+			ProfileID:             "owner",
+			BrowserProfile:        "default",
+			CreatorKind:           "human",
+			CreatorID:             "operator",
+			LastURL:               "https://one.test",
+			ViewportJSON:          "{}",
+			TaintedSecretRefsJSON: "[]",
+		}
 		if err := db.SaveBrowserTab(ctx, tab, true); err != nil {
 			t.Fatal(err)
 		}
