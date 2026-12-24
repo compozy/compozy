@@ -190,6 +190,11 @@ func (t *liveTab) navigationResult(
 		result.URL = t.values.Scrub(r.URL)
 		t.mu.Lock()
 		if t.info.NavigationID == revision {
+			if t.nav.retryURL != "" && t.info.LoadError != nil {
+				result.URL = t.nav.retryURL
+				t.mu.Unlock()
+				return result, nil
+			}
 			if result.URL == "" {
 				result.URL = t.info.URL
 			}
@@ -260,6 +265,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	certificates    tabCertificates
 	wait            *serverRetry
 	waited          uint64
 	retrySince      time.Time
@@ -309,6 +315,12 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.mu.Unlock()
 		return 0, err
 	}
+	if challenge, ok := ctx.Value(certificateRetry{}).(*certificateChallenge); ok &&
+		!challenge.currentLocked(t, challenge.details.ChallengeID) {
+		t.mu.Unlock()
+		return 0, errReplacedNavigation
+	}
+	t.nav.certificates.challenge = nil
 	t.nav.retrySince = time.Time{}
 	if w, ok := ctx.Value(retryKey{}).(*serverRetry); ok {
 		if !w.currentLocked(t) {
@@ -335,6 +347,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 
 func (t *liveTab) startFrameLocked() {
 	if !t.nav.awaitingStart {
+		t.nav.certificates.challenge = nil
 		t.nav.retrySince = time.Time{}
 		t.info.NavigationID++
 	}
@@ -428,6 +441,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			t.info.FaviconURL = ""
 			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
 			if t.nav.pendingVisit {
+				t.nav.certificates.challenge = nil
 				t.info.URL = t.values.Scrub(p.Frame.URL)
 				t.info.LoadError = nil
 				t.nav.retryURL = ""
@@ -446,6 +460,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			}
 			t.info.URL = t.values.Scrub(p.URL)
 			t.nav.trackVisit(true)
+			t.nav.certificates.challenge = nil
 			t.info.LoadError = nil
 			t.nav.retryURL = ""
 			t.queueMetadata()

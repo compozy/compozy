@@ -49,7 +49,7 @@ type serverRetry struct {
 	life     int64
 	revision uint64
 	target   string
-	endpoint localEndpoint
+	probe    func(context.Context) bool
 	since    time.Time
 	cancel   context.CancelFunc
 	actor    Actor
@@ -75,7 +75,8 @@ func (t *liveTab) endServerWaitLocked(outcome string) {
 }
 
 func (t *liveTab) updateServerWaitLocked() {
-	if t.nav.wait != nil && (t.nav.wait.revision != t.info.NavigationID || t.info.LoadError == nil) {
+	if t.nav.wait != nil &&
+		(t.nav.wait.revision != t.info.NavigationID || t.info.LoadError == nil || t.nav.wait.target != t.nav.retryURL || t.info.LoadError.Code != "net::ERR_CONNECTION_REFUSED") {
 		t.endServerWaitLocked("replaced")
 	}
 	if t.nav.wait != nil || t.info.LoadError == nil || t.info.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
@@ -111,7 +112,7 @@ func (t *liveTab) updateServerWaitLocked() {
 		life:     t.info.Life,
 		revision: t.info.NavigationID,
 		target:   target,
-		endpoint: point,
+		probe:    point.available,
 		since:    since,
 		cancel:   cancel,
 		actor:    actor,
@@ -146,7 +147,7 @@ func (w *serverRetry) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !w.endpoint.available(ctx) {
+			if !w.probe(ctx) {
 				continue
 			}
 			t.mu.Lock()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -105,6 +106,32 @@ func runBrowserOperation(
 	}
 	if spec.op == cliListVerb {
 		return browserListOutput(cmd, client, path, query, raw)
+	}
+	if spec.op == browserTrustOp {
+		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
+			var result browser.TrustedCertificate
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return "", err
+			}
+			var tab browser.TabSnapshot
+			tabPath := strings.TrimSuffix(path, "/certificate-trust")
+			if err := client.doJSON(
+				cmd.Context(),
+				http.MethodGet,
+				tabPath,
+				nil,
+				nil,
+				&tab,
+			); err != nil ||
+				tab.BrowserProfile == "" {
+				return fmt.Sprintf(humanLabel("Trusted %s."), result.Origin), nil
+			}
+			return fmt.Sprintf(
+				humanLabel("Trusted %s for the browser profile %q."),
+				result.Origin,
+				tab.BrowserProfile,
+			), nil
+		}})
 	}
 	return browserOperationOutput(cmd, spec.op, raw)
 }

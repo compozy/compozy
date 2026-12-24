@@ -281,6 +281,7 @@ func (t *liveTab) stopPage(ctx context.Context) error {
 		t.stopActivity()
 		t.mu.Lock()
 		t.endServerWaitLocked("closed")
+		t.nav.certificates = tabCertificates{}
 		t.mu.Unlock()
 		if t.cancel != nil {
 			// Serialize the final late-reply notification with worker shutdown.

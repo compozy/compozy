@@ -102,6 +102,7 @@ type navigationState struct {
 // Send only a change notice. Each viewer reads its own authorized snapshot.
 func (t *liveTab) notifyNavigation() {
 	t.mu.Lock()
+	t.attachCertificateLocked()
 	t.updateServerWaitLocked()
 	next := navigationState{
 		waiting:  t.info.WaitingForServer,

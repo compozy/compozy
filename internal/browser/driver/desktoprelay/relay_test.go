@@ -88,6 +88,49 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should require the matching certificate answer and flag a lost reply", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		key := browser.TrustedCertificate{
+			TabID:       "tab",
+			Origin:      "https://localhost",
+			ErrorCode:   "net::ERR_CERT_AUTHORITY_INVALID",
+			Fingerprint: "fixture",
+		}
+		done := make(chan error, 1)
+		for _, lostAnswer := range []bool{false, true} {
+			go func() { done <- d.TrustCertificate(t.Context(), "app-id", key) }()
+			req := <-s.frames
+			if req.Type != CertificateTrustRequest || req.ChallengeID != "app-id" || req.Origin != key.Origin ||
+				req.Fingerprint != key.Fingerprint ||
+				req.ErrorCode != key.ErrorCode {
+				t.Fatal(req)
+			}
+			if lostAnswer {
+				must(t, r.Close())
+				e, ok := errors.AsType[*browser.Error](<-done)
+				if !ok || e.Code != browser.ErrorCodeDesktopUnavailable || e.EffectMayHaveCommitted == nil ||
+					!*e.EffectMayHaveCommitted {
+					t.Fatal(e)
+				}
+				return
+			}
+			reply := Envelope{
+				TabID:     req.TabID,
+				DriverGen: req.DriverGen,
+				RequestID: req.RequestID,
+				Type:      envelopeCDPReply,
+				OK:        new(true),
+			}
+			if err := send(t, r, reply); err == nil {
+				t.Fatal("CDP reply completed a trust decision")
+			}
+			reply.Type = CertificateTrustResponse
+			must(t, send(t, r, reply))
+			must(t, <-done)
+		}
+	})
 	t.Run("Should send saved entries only in a negotiated attach grant", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
