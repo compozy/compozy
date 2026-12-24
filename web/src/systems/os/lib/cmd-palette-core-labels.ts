@@ -129,6 +129,8 @@ const titles = new Map([
   ["settings.extensions", m.shell_core_settings_extensions],
   ["automation.create.schedule", m.shell_core_automation_create_schedule],
   ["automation.create.event", m.shell_core_automation_create_event],
+  ["cases.open", m.shell_core_cases_open],
+  ["cases.quiet_heartbeats", m.shell_core_cases_quiet_heartbeats],
 ]);
 
 const keywords = new Map([
@@ -136,6 +138,8 @@ const keywords = new Map([
   ["palette.view.automations", m.shell_core_automation_terms],
   ["automation.create.schedule", m.shell_core_schedule_terms],
   ["automation.create.event", m.shell_core_event_terms],
+  ["cases.open", m.shell_core_case_terms],
+  ["cases.quiet_heartbeats", m.shell_core_quiet_terms],
   ["profile.use", m.shell_core_profile_terms],
   ["app.open.session", m.shell_core_session_terms],
   ["app.open.browser", m.shell_core_browser_terms],

@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle, Button, type AgentAvatarState } fr
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import { agentCanResume } from "../../lib/agent-profile";
 import { agentPausePlain, type AgentTeamPlace } from "../../lib/agent-team";
+import { AgentCasesLink } from "@/systems/cases";
 import { AgentDiagnosticsBanner } from "../agent-diagnostics-banner";
 import {
   AgentActivitySection,
@@ -151,6 +152,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
             />
           ) : null}
           <Going page={page} />
+          {identity.alwaysOn ? <AgentCasesLink agentName={identity.name} /> : null}
         </div>
         <aside className="flex min-w-0 flex-col gap-6">
           <AgentFindingsPanel findings={page.findings} onOpen={page.onOpenFinding} />

@@ -39,12 +39,12 @@ func (c *daemonClient) ListSessionCheckpoints(
 	if err != nil {
 		return result, err
 	}
-	values := url.Values{"limit": {strconv.Itoa(limit)}}
+	values := url.Values{listLimitField: {strconv.Itoa(limit)}}
 	if query != "" {
 		values.Set("q", query)
 	}
 	if cursor != "" {
-		values.Set("cursor", cursor)
+		values.Set(cliCursorKey, cursor)
 	}
 	err = c.doJSON(ctx, http.MethodGet, path, values, nil, &result)
 	return result, err
@@ -128,8 +128,8 @@ func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&query, "query", "", "Search the full prompt before pagination")
-	cmd.Flags().IntVar(&limit, "limit", 50, "Maximum number of checkpoints (1 to 200)")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "Next cursor from the previous page")
+	cmd.Flags().IntVar(&limit, listLimitField, 50, "Maximum number of checkpoints (1 to 200)")
+	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Next cursor from the previous page")
 	cmd.AddCommand(newCheckpointRecoverCommand(deps))
 	return cmd
 }
@@ -196,7 +196,7 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 			}})
 		},
 	}
-	cmd.Flags().StringVar(&workspace, "workspace", "", "Workspace ID")
+	cmd.Flags().StringVar(&workspace, workspaceSkillSource, "", "Workspace ID")
 	cmd.Flags().StringVar(&req.CheckoutRoot, "checkout-root", "", "Absolute path of the affected checkout")
 	cmd.Flags().
 		StringVar(&req.RecoveryToken, "recovery-token", "", "Recovery token from the inspected preview or error")
@@ -324,7 +324,7 @@ func sessionCheckpointBundle(page contract.SessionCheckpointsResponse) outputBun
 		}
 		return renderToonObject(
 			"session",
-			[]string{"session_id", "next_cursor"},
+			[]string{automationSessionIDKey, "next_cursor"},
 			[]string{page.SessionID, page.NextCursor},
 		) + "\n" +
 			renderToonArray(

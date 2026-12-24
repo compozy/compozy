@@ -27,6 +27,9 @@ type typeGenerator struct {
 	allNamed     bool
 }
 
+// casePackagePath is a literal because this package must not import runtime domains.
+const casePackagePath = "github.com/compozy/compozy/internal/cases"
+
 var dedicatedGeneratedTypes = map[string]struct{}{
 	"HookEvent":     {},
 	"HostAPIMethod": {},
@@ -58,6 +61,14 @@ func (g *typeGenerator) addNamed(named extensioncontract.NamedType) error {
 		g.preferred[typeValue] = name
 	}
 	return nil
+}
+
+// fixedTypeName gives case types their names from the OpenAPI document, so they never take a released name.
+func fixedTypeName(value reflect.Type, name string) string {
+	if value.PkgPath() == casePackagePath && !strings.HasPrefix(name, "Case") {
+		return "Case" + name
+	}
+	return name
 }
 
 func declarationType(value reflect.Type) reflect.Type {
@@ -101,7 +112,7 @@ func (g *typeGenerator) ensureInternalNamed(value reflect.Type) string {
 		(!g.allNamed && !strings.HasPrefix(typeValue.PkgPath(), "github.com/compozy/compozy/internal/")) {
 		return ""
 	}
-	name := typeValue.Name()
+	name := fixedTypeName(typeValue, typeValue.Name())
 	if existing, ok := g.declarations[name]; ok && existing != typeValue {
 		name = g.uniqueGeneratedName(typeValue)
 	}

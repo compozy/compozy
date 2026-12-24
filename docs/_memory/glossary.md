@@ -873,6 +873,57 @@ An operator decision that changes attention without execution. Dismiss permanent
 Snooze defers attention until a future time within 90 days. Unsnooze restores attention immediately.
 Picking a snoozed proposal clears its snooze. Dispositions do not consume the daily auto-accept limit.
 
+## Case tracking
+
+### Case
+
+One problem, followed from its first signal to its result, with every session that worked on it.
+Only check-in sources open cases today. Nobody claims, schedules or runs a case: it is not a Loop run.
+A batch of signals is not a case, and a proposal is not a case.
+
+**UI label:** "Case" / "Caso". The product term. Never "incident" or "trail".
+
+### Signal
+
+One keyed item that a check-in source returned. It is the origin of a case. What an agent told the
+operator is a report, never a signal. A terminal signal (`SIGINT`) is a different concept.
+
+**UI label:** "signal" / "sinal".
+
+### Case step and attempt
+
+A **step** is the work of one agent, in one role, for one caller in a case. An **attempt** is one try at
+a step, in one session. Loops also have steps: say "case step" when both appear.
+
+**UI label:** "step" / "etapa", "attempt" / "tentativa". A link between agents reads "{A} asked {B}",
+never "hand-off": `handoff` belongs to Network.
+
+### Case result
+
+A recorded fact about how the work ended: the source or the operator says the problem is solved
+("resolved"), a pull request is open or merged ("delivered"), or an agent states no action or a move to
+Spec Cycle. A finished turn and the text of a reply are never results. Only the source or the operator
+says "resolved".
+
+**UI label:** "result" / "resultado".
+
+### Case evidence
+
+How a case knows a link: **recorded** (a stored fact joins both ends), **derived** (a fixed rule joins
+them, and the case names the rule) or **missing** (something is known to be absent). The wire value of
+the third kind is `unknown` or a gap.
+
+**UI label:** "Recorded", "Derived", "Missing record" / "Registrado", "Derivado", "Registro ausente".
+Never "gap" on an end-user surface.
+
+### Quiet heartbeat
+
+A heartbeat that called no model. It is grouped as source failed, outside active hours, did not run,
+nothing changed or nothing found. A heartbeat that called a model and found nothing is not quiet.
+**Check-in** stays the canonical noun in code and wire. "Quiet check" is a Heartbeat delivery mode.
+
+**UI label:** "quiet heartbeat" / "heartbeat silencioso".
+
 ## Result view
 
 A native tool result contract selected by `result_view`: `compact` is the default projection

@@ -32,6 +32,7 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
 import { useSessionPanelToggleShortcut } from "@/systems/session-panels/right-region";
+import { SessionCaseChip, useSessionCases } from "@/systems/cases";
 import type { WorktreePayload } from "@/systems/workspace";
 
 function toInspectorUsage(
@@ -241,7 +242,9 @@ export function useSessionWindowController(input: {
     successorId,
   });
 
+  const sessionCases = useSessionCases(sessionId, { enabled: liveDataEnabled });
   useSessionTopbarSlot({
+    caseChip: <SessionCaseChip cases={sessionCases} sessionId={sessionId} />,
     browser,
     terminal,
     session,

@@ -170,7 +170,7 @@ func readAuditPayload(a agentinstance.ReadAudit) agentinstance.ReadAudit {
 // AgentInstanceCheckResponse projects the public check result for every transport.
 func AgentInstanceCheckResponse(result heartbeat.CheckResult) contract.AgentInstanceCheckResponse {
 	response := contract.AgentInstanceCheckResponse{
-		State: result.State, Preview: result.Preview, Sources: result.Sources,
+		State: result.State, Preview: result.Preview, Sources: result.Sources, Cases: result.Cases,
 		Gate:         result.Gate,
 		OccurrenceID: result.OccurrenceID,
 		Digest:       []contract.AgentInstanceCheckDigest{},

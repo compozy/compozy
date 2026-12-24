@@ -456,6 +456,7 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
               : m.session_actions_always_on({}, { locale })}
           </Pill>
         )}
+        {input.caseChip}
         {canUnarchive && <SessionPrimaryAction {...input} {...actions} showStopAction={false} />}
         {input.browser && <SessionBrowserActions {...input.browser} agentName={menu.agent} />}
         {input.terminal && <SessionTerminalActions {...input.terminal} />}

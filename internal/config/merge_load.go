@@ -93,6 +93,9 @@ func applyConfigOverlayTracked(
 		}
 	}
 	overlay.Roles.recordSources(dst, roleSource)
+	if overlay.Cases.Retention != nil && roleSource == RoleFieldSourceGlobal {
+		dst.Cases.Retention = *overlay.Cases.Retention
+	}
 	overlay.Loops.recordInputSources(&dst.Loops, roleSource)
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -30,6 +31,15 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 		return fmt.Errorf("store: session id is required")
 	}
 	deletedAt := g.now()
+	if err := g.withImmediateTransaction(
+		ctx,
+		"repair cases before session deletion",
+		func(exec globalSQLExecutor) error {
+			return repairCaseFacts(ctx, exec, -1, deletedAt, target)
+		},
+	); err != nil {
+		slog.WarnContext(ctx, "case repair before deletion failed", "session_id", target, "error", err)
+	}
 	return g.withImmediateTransaction(ctx, "delete session", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
 		if err := guardSessionReplacement(ctx, queries, target, true); err != nil {
@@ -43,6 +53,7 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 			return store.ErrSessionIsInstanceMain
 		}
 		childID := sql.NullString{String: target, Valid: true}
+		recordCaseSessionDelete(ctx, exec, target, deletedAt)
 		if subagentID != "" {
 			if err := deleteLinkedSubagent(ctx, queries, childID, workspace, subagentID); err != nil {
 				return err

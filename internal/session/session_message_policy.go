@@ -104,9 +104,13 @@ func (m *Manager) SessionMessageOrigin(
 	}
 	origin := acp.PromptOriginMeta{
 		Kind: acp.PromptOriginKindSession, SessionID: sender, WorkspaceID: senderInfo.WorkspaceID,
-		AgentName: strings.TrimSpace(req.AgentName), TitleAtSend: senderInfo.Name, Hop: hop,
+		AgentName: senderInfo.AgentName, TitleAtSend: senderInfo.Name, Hop: hop,
+		SenderTurnID:     senderInfo.ActiveTurnID,
 		NotifyOnComplete: req.NotifyOnComplete, InReplyTo: inReplyTo,
 	}.Normalize()
+	if senderInfo.Liveness != nil && senderInfo.Liveness.Activity != nil && senderInfo.Liveness.Activity.TurnID != "" {
+		origin.SenderTurnID = senderInfo.Liveness.Activity.TurnID
+	}
 	if err := origin.Validate(); err != nil {
 		return nil, err
 	}

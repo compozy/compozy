@@ -13,6 +13,8 @@ export function paletteSectionLabel(group: string, locale: Locale = getLocale())
       return m.shell_commands_automations({}, { locale });
     case "Browser":
       return m.shell_commands_browser({}, { locale });
+    case "Cases":
+      return m.shell_commands_cases({}, { locale });
     case "Commands":
       return m.shell_commands_commands({}, { locale });
     case "Core areas":

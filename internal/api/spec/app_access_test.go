@@ -249,6 +249,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"listCases", "getCase", "getCaseAttempts", "getCaseEvents", "streamCases",
+			"stateCaseOutcome", "withdrawCaseOutcome",
 			"createFilePreview",
 			"createWorktreeFilePreview",
 			"readFilePreview",
@@ -454,6 +456,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getAgentInstanceAway",
 			"markAgentInstanceSeen",
 			"listAgentInstanceCheckIns",
+			"listAgentInstanceQuietCheckIns",
 			"getAgentMemory",
 			"putAgentMemory",
 			"addAgentMemory",

@@ -623,6 +623,31 @@ Cada item exige uma `key` exclusiva e estável que siga o padrão `[A-Za-z0-9][A
 
 Antes de consultar a fonte, o daemon valida `context.sources[].with` com base em `params_schema`. A solicitação contém `version: 1`, `source_id`, o `kind` local, `params`, o `state` confirmado, `limits` (`max_items`, `max_summary_bytes`, `max_state_bytes`), `workspace` (`id`, `root_dir`), `now` e `dry_run`. Retorne `{items: [], state, more: false}`. Cada item tem uma `key` estável, um `title` e os campos opcionais `summary`, `url` e `attributes`. Omita `state` para manter o cursor. Avance o cursor apenas pelos itens retornados. O daemon salva o cursor ao concluir a verificação. Simulações devem preservar o estado do provider. Se atingir o limite de requisições, retorne o erro JSON-RPC com os dados `{code: "rate_limited"}`. Outras falhas do processo resultam em `source_extension_failed`.
 
+Os itens podem levar `case_key` e `status`, que alimentam o
+[acompanhamento de casos](/docs/agents/cases). As regras estão em
+[Campos do caso](/docs/agents/heartbeat#case-fields). Envie-os somente quando a solicitação os
+listar em `features`, porque um daemon antigo rejeita um resultado com campo desconhecido:
+
+```ts
+async poll(request) {
+  const grouped = request.features?.includes("case_key") ?? false;
+  return {
+    items: alerts.map(alert => ({
+      key: alert.id,
+      title: alert.title,
+      ...(grouped ? { case_key: alert.groupId } : {}),
+    })),
+  };
+}
+```
+
+```go
+item := compozysdk.HeartbeatSourceItem{Key: alert.ID, Title: alert.Title}
+if slices.Contains(request.Features, "status") && alert.Fixed {
+	item.Status = "resolved"
+}
+```
+
 O CompozyOS identifica os tipos no workspace e no perfil selecionados. O escopo do usuário usa a instância global do perfil. Uma extensão ativa apenas em outro workspace fica indisponível. Consulte os tipos e limites disponíveis com `compozy agent heartbeat sources <agent> --workspace <workspace> -o json` ou `compozy__agent_heartbeat_sources`.
 
 ## Fonte de novas issues do GitHub

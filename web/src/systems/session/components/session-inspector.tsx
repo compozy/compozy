@@ -1,5 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_inspector";
 import { useLocale } from "@compozy/i18n/react";
+import type { ReactNode } from "react";
 import { DetailInspector, cn } from "@compozy/ui";
 import { deriveSessionContext, type SessionContextView } from "../lib/session-context";
 import { sessionSubagentCounts } from "../lib/session-subagent-summary";
@@ -31,6 +32,8 @@ export interface SessionInspectorProps {
    * an agent advertising `compact`/`compress` gains Compact now.
    */
   session?: SessionPayload;
+  /** The case this session worked on, filled by the window: the cases system owns the row. */
+  caseSection?: ReactNode;
   /** The daemon command catalog; absent until the session window loads it. */
   commands?: SessionCommandsResponse;
   commandsLoading?: boolean;
@@ -51,6 +54,7 @@ export function SessionInspector({
   turnsLoading,
   activity,
   session,
+  caseSection,
   commands,
   commandsLoading,
   onOpenSubagent,
@@ -96,6 +100,7 @@ export function SessionInspector({
           <SessionInspectorSubagents session={session} onOpen={onOpenSubagent} />
         ) : null}
         {session ? <SessionInspectorOriginSection session={session} /> : null}
+        {caseSection}
       </div>
     </DetailInspector>
   );

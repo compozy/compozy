@@ -14,12 +14,18 @@ compozy agent instance check-ins <agent-or-instance-id> [flags]
 ### Opções
 
 ```
-      --cursor string       Continuar a partir de next_cursor
-      --global              Usar o escopo global
-  -h, --help                ajuda para check-ins
-      --limit int           Tamanho da página (1-100) (padrão 50)
-      --occurrence string   Ler uma ocorrência e suas chamadas de ferramentas
-      --workspace string    ID, nome ou caminho do workspace
+      --cursor string          Continuar a partir de next_cursor
+      --evidence string        Filtrar check-ins registrados pela evidência
+      --failed-source string   Filtrar check-ins registrados pela origem com falha
+      --global                 Usar o escopo global
+  -h, --help                   ajuda para check-ins
+      --limit int              Tamanho da página (1-100) (padrão 50)
+      --occurrence string      Ler uma ocorrência e suas chamadas de ferramentas
+      --quiet-reason string    Filtrar check-ins registrados pelo motivo do silêncio
+      --raw-reason string      Filtrar check-ins registrados pelo motivo original
+      --since string           Filtrar check-ins registrados pelo início inclusivo
+      --until string           Filtrar check-ins registrados pelo fim exclusivo
+      --workspace string       ID, nome ou caminho do workspace
 ```
 
 ### Opções herdadas dos comandos superiores

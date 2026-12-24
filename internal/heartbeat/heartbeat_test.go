@@ -1767,6 +1767,7 @@ func TestCheckInSourceDeclarations(t *testing.T) {
 }
 
 func TestSourceDigestGateAndFolding(t *testing.T) {
+	testSourceRecordingBoundary(t)
 	// Invariant: lifecycle notifications do not bypass the check service digest gate
 	// or gain proposal execution authority. Owner: heartbeat; existing digest/check suite.
 	t.Run("Should gate empty and unchanged digests with guidance [UT-030 UT-031]", func(t *testing.T) {

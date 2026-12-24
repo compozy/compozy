@@ -34,7 +34,7 @@ func agentIdentityFlagsChanged(cmd *cobra.Command) bool {
 	for _, name := range []string{
 		"display-name",
 		"description",
-		"kind",
+		cliKindKey,
 		"appearance-avatar",
 		"appearance-seed",
 		"appearance-generation",

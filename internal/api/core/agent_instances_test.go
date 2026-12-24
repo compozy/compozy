@@ -1639,6 +1639,7 @@ func TestAgentInstanceReadFacets(t *testing.T) {
 }
 
 func TestAgentInstanceCheckIns(t *testing.T) {
+	testQuietCheckInReads(t)
 	t.Run("Should return check-ins, a next cursor and one occurrence with proposals", func(t *testing.T) {
 		t.Parallel()
 		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "compozy.db"))

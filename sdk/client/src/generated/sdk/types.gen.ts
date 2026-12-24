@@ -484,15 +484,19 @@ export type AgentInstanceCheckDigest = {
 };
 
 export type AgentInstanceCheckInPayload = {
+  called_model: boolean;
   created_at: string;
   detail?: string;
+  evidence: string;
   id: string;
   occurrence_id: string;
   proposals: CheckInProposalSummary;
+  quiet_reason: string;
   read_evidence: Array<ReadEvidence>;
   read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason: string;
   result: string;
+  sources: Array<CheckInSource>;
   tool_calls: Array<CheckInToolCall>;
   tools_status: string;
   unsatisfied_reads: Array<UnsatisfiedRead>;
@@ -514,6 +518,7 @@ export type AgentInstanceCheckRequest = {
 };
 
 export type AgentInstanceCheckResponse = {
+  cases?: Array<SourceCase>;
   digest: Array<AgentInstanceCheckDigest>;
   gate?: string;
   occurrence_id?: string;
@@ -1780,6 +1785,381 @@ export type CancelWorktreeExitActionRequest = {
   op_id: string;
 };
 
+export type Case = {
+  batch?: CaseBatch | null;
+  case_key: string;
+  closed_at?: string;
+  counts: CaseCounts;
+  current_step_id?: string;
+  events: Array<CaseEvent>;
+  gaps: Array<CaseGap>;
+  graph: CaseGraph;
+  id: string;
+  idle?: Array<CaseIdleStretch>;
+  key_evidence: string;
+  last_agent?: CaseAgentRef | null;
+  links: Array<CaseLink>;
+  main_path: Array<string>;
+  matched_signal?: CaseMatchedSignal | null;
+  needs_operator: boolean;
+  opened_at: string;
+  origin: CaseOrigin;
+  other_outcomes?: Array<CaseOutcome>;
+  outcome?: CaseOutcome | null;
+  path_kind: string;
+  periods?: Array<CasePeriod>;
+  profile_color?: string;
+  profile_emoji?: string;
+  profile_icon?: string;
+  profile_id?: string;
+  profile_name?: string;
+  seen_again?: CaseSeenAgain | null;
+  session_attempt_id?: string;
+  signals_total?: number;
+  state: string;
+  steps: Array<CaseStep>;
+  title: string;
+  updated_at: string;
+  worked: boolean;
+  workspace_ids: Array<string>;
+};
+
+export type CaseAgentRef = {
+  agent_name: string;
+  role?: string;
+};
+
+export type CaseArtifact = {
+  ref: string;
+  state: string;
+};
+
+export type CaseAttempt = {
+  asked?: string;
+  ended_at?: string;
+  error?: CaseAttemptError | null;
+  id: string;
+  idempotency_key?: string;
+  native_subagents?: number;
+  relation?: CaseRelation | null;
+  returned?: string;
+  session: CaseSessionRef | null;
+  shared_with_case_ids?: Array<string>;
+  signal_evidence?: string;
+  signal_keys?: Array<string>;
+  started_at?: string;
+  stated?: CaseStated | null;
+  status: string;
+  step_id: string;
+  title: string;
+  truncated?: boolean;
+  turn_id?: string;
+  waiting_for?: CaseWaitingFor | null;
+  waiting_on?: string;
+};
+
+export type CaseAttemptError = {
+  code?: string;
+  detail: string;
+};
+
+export type CaseAttemptsPage = {
+  attempts: Array<CaseAttempt>;
+  next_cursor: string;
+  total: number;
+};
+
+export type CaseBatch = {
+  cases: Array<CaseBatchCase>;
+  signal_count: number;
+};
+
+export type CaseBatchCase = {
+  case_id: string;
+  state: string;
+  title: string;
+};
+
+export type CaseCounts = {
+  again: number;
+  attempts: number;
+  failures: number;
+  gaps: number;
+  retries: number;
+  sessions: number;
+  stalls: number;
+  waiting_operator: number;
+};
+
+export type CaseEvent = {
+  at?: string;
+  attempt_id?: string;
+  evidence: string;
+  id: string;
+  kind: string;
+  outcome?: CaseOutcome | null;
+  signal_key?: string;
+  stated_by?: string;
+  step_id?: string;
+  summary?: string;
+};
+
+export type CaseEventsPage = {
+  complete_from?: string;
+  events: Array<CaseEvent>;
+  next_cursor: string;
+  total: number;
+  total_unfiltered: number;
+};
+
+export type CaseGap = {
+  at?: string;
+  between?: Array<string>;
+  detail?: string;
+  id: string;
+  kind: string;
+};
+
+export type CaseGraph = {
+  edges: Array<CaseGraphEdge>;
+  nodes: Array<CaseGraphNode>;
+};
+
+export type CaseGraphEdge = {
+  count: number;
+  evidence: string;
+  evidence_counts: {
+    [key: string]: number;
+  };
+  from: string;
+  id: string;
+  kind: string;
+  on_main_path: boolean;
+  rules?: Array<string>;
+  step_ids: Array<string>;
+  to: string;
+};
+
+export type CaseGraphNode = {
+  agent_name?: string;
+  attempts_total: number;
+  id: string;
+  kind: string;
+  label?: string;
+  operator_requests: number;
+  outcome?: CaseOutcome | null;
+  path_positions: Array<number>;
+  role?: string;
+  self_requests: number;
+  status_totals: {
+    [key: string]: number;
+  };
+  step_ids: Array<string>;
+  unknown_callers: number;
+  waiting_operator: number;
+  workspace_id?: string;
+  worst_status?: string;
+};
+
+export type CaseIdleStretch = {
+  complete: boolean;
+  from: string;
+  to?: string;
+};
+
+export type CaseLink = {
+  at?: string;
+  evidence: string;
+  from: string;
+  id: string;
+  kind: string;
+  rule?: string;
+  sender?: CaseSender | null;
+  source_field?: string;
+  to: string;
+};
+
+export type CaseMatchedSignal = {
+  key: string;
+  title: string;
+};
+
+export type CaseOrigin = {
+  accessible: boolean;
+  agent_instance_id?: string;
+  kind: string;
+  label: string;
+  signals: Array<CaseSignal>;
+  source_id: string;
+  source_ref?: string;
+};
+
+export type CaseOutcome = {
+  artifact?: CaseArtifact | null;
+  at?: string;
+  attempt_id?: string;
+  evidence: string;
+  kind: string;
+  label?: string;
+  note?: string;
+  stated_by: string;
+  strength: number;
+  url?: string;
+};
+
+export type CaseOutcomeRequest = {
+  idempotency_key?: string;
+  kind: string;
+  note?: string;
+};
+
+export type CasePage = {
+  backfill_pending?: boolean;
+  cases: Array<CaseSummary>;
+  changed_since: number;
+  next_cursor: string;
+  no_work_total: number;
+  stage: string;
+  total: number;
+};
+
+export type CasePeriod = {
+  ended_at?: string;
+  index: number;
+  outcome_kind?: string;
+  started_at: string;
+};
+
+export type CaseRelation = {
+  evidence: string;
+  kind: string;
+  rule?: string;
+  to: string;
+};
+
+export type CaseSeenAgain = {
+  count: number;
+  last_at: string;
+};
+
+export type CaseSender = {
+  session: CaseSessionRef | null;
+  title: string;
+};
+
+export type CaseSessionRef = {
+  accessible: boolean;
+  agent_name?: string;
+  session_id?: string;
+  title?: string;
+  workspace_id?: string;
+};
+
+export type CaseSignal = {
+  attributes?: unknown;
+  first_seen_at: string;
+  key: string;
+  last_seen_at: string;
+  outcome?: CaseOutcome | null;
+  state?: string;
+  state_evidence?: string;
+  summary?: string;
+  title: string;
+  truncated?: boolean;
+  untrusted: boolean;
+  url?: string;
+};
+
+export type CaseState = {
+  id: string;
+  state: string;
+  working_sessions?: number;
+};
+
+export type CaseStated = {
+  at: string;
+  by: string;
+  kind: string;
+  note?: string;
+};
+
+export type CaseStatedResult = {
+  case: CaseState;
+  created: boolean;
+  outcome: CaseOutcome | null;
+};
+
+export type CaseStep = {
+  accessible?: boolean | null;
+  agent_name?: string;
+  attached_to: string | null;
+  attempts: Array<CaseAttempt>;
+  attempts_total: number;
+  chosen_attempt_id?: string;
+  first_started_at?: string;
+  id: string;
+  kind: string;
+  label: string;
+  last_ended_at?: string;
+  next_cursor?: string;
+  on_main_path: boolean;
+  period?: number;
+  relation_counts?: {
+    [key: string]: number;
+  };
+  role?: string;
+  status_totals: {
+    [key: string]: number;
+  };
+  waiting_operator: number;
+  worst_status: string;
+};
+
+export type CaseSummary = {
+  batch?: CaseBatch | null;
+  case_key: string;
+  closed_at?: string;
+  counts: CaseCounts;
+  current_step_id?: string;
+  id: string;
+  key_evidence: string;
+  last_agent?: CaseAgentRef | null;
+  main_path: Array<string>;
+  matched_signal?: CaseMatchedSignal | null;
+  needs_operator: boolean;
+  opened_at: string;
+  origin: CaseOrigin;
+  other_outcomes?: Array<CaseOutcome>;
+  outcome?: CaseOutcome | null;
+  path_kind: string;
+  periods?: Array<CasePeriod>;
+  profile_color?: string;
+  profile_emoji?: string;
+  profile_icon?: string;
+  profile_id?: string;
+  profile_name?: string;
+  seen_again?: CaseSeenAgain | null;
+  session_attempt_id?: string;
+  signals_total?: number;
+  state: string;
+  title: string;
+  updated_at: string;
+  worked: boolean;
+  workspace_ids: Array<string>;
+};
+
+export type CaseWaitingFor = {
+  kind: string;
+  since: string;
+  title?: string;
+};
+
+export type CaseWithdrawnResult = {
+  case: CaseState;
+  outcome?: CaseOutcome | null;
+  withdrawn: boolean;
+};
+
 export type CatalogCursor = {
   epoch: string;
   seq: number;
@@ -1870,10 +2250,28 @@ export type ChangeTotalsPayload = {
   partial?: boolean;
 };
 
+export type CheckInCase = {
+  attempt_id: string;
+  id: string;
+  proposal_index: number;
+  proposal_title: string;
+};
+
 export type CheckInProposalSummary = {
   auto_accepted: number;
+  cases?: Array<CheckInCase>;
   dispositions?: Array<AgentInstanceProposalDisposition>;
   waiting: number;
+};
+
+export type CheckInSource = {
+  error?: Error | null;
+  items: number;
+  items_missing: number;
+  last_success_at?: string;
+  polled: boolean;
+  result: string;
+  source_id: string;
 };
 
 export type CheckInToolCall = {
@@ -4991,6 +5389,7 @@ export type HeartbeatSourceStatus = {
   script_path?: string;
   script_sha256?: string;
   status: string;
+  warnings?: Array<string>;
 };
 
 export type HeartbeatStatusResponse = {
@@ -9172,6 +9571,58 @@ export type QueryHit = {
   command_id: string;
   query: string;
   weight: number;
+};
+
+export type QuietCheckAgent = {
+  active_hours?: Array<TimeWindow>;
+  agent_instance_id: string;
+  agent_name: string;
+  checks_enabled: boolean;
+  profile_name: string;
+  state: string;
+  workspace_id: string;
+};
+
+export type QuietCheckGroup = {
+  agent_instance_id: string;
+  agent_name: string;
+  count: number;
+  evidence: string;
+  first_at: string;
+  id: string;
+  last_at: string;
+  raw_reason?: string;
+  reason: string;
+  sources: Array<QuietCheckSource>;
+};
+
+export type QuietCheckInsResponse = {
+  agents: Array<QuietCheckAgent>;
+  called_model_total: number;
+  groups: Array<QuietCheckGroup>;
+  history_from: string;
+  recorded_total: number;
+  source_failures: Array<QuietSourceFailure>;
+  unknown_total: number;
+};
+
+export type QuietCheckSource = {
+  error?: Error | null;
+  items: number;
+  last_success_at?: string;
+  source_id: string;
+};
+
+export type QuietSourceFailure = {
+  agent_instance_id: string;
+  agent_name: string;
+  called_model_count: number;
+  count: number;
+  error?: Error | null;
+  first_at: string;
+  last_at: string;
+  last_success_at?: string;
+  source_id: string;
 };
 
 export type QuietWarning = {
@@ -14136,6 +14587,13 @@ export type Source = {
   status: string;
 };
 
+export type SourceCase = {
+  case_id?: string;
+  case_key?: string;
+  item_key: string;
+  source_id: string;
+};
+
 export type SourceOutcome = {
   duration_ms: number;
   error?: Error | null;
@@ -14934,6 +15392,13 @@ export type TicketResult = {
   expires_at: string;
   mode: string;
   ticket: string;
+};
+
+export type TimeWindow = {
+  days?: Array<string>;
+  end: string;
+  start: string;
+  timezone: string;
 };
 
 export type TimelineEntry = {
@@ -18245,6 +18710,90 @@ export type AdoptAgentInstanceResponses = {
 export type AdoptAgentInstanceResponse =
   AdoptAgentInstanceResponses[keyof AdoptAgentInstanceResponses];
 
+export type ListAgentInstanceQuietCheckInsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Instance ID
+     */
+    instance?: string;
+    /**
+     * Workspace selector
+     */
+    workspace?: string;
+    /**
+     * Inclusive RFC3339 start
+     */
+    since?: string;
+    /**
+     * Exclusive RFC3339 end
+     */
+    until?: string;
+    /**
+     * Quiet reason; totals and source failures ignore this filter
+     */
+    reason?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/quiet-check-ins";
+};
+
+export type ListAgentInstanceQuietCheckInsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceQuietCheckInsError =
+  ListAgentInstanceQuietCheckInsErrors[keyof ListAgentInstanceQuietCheckInsErrors];
+
+export type ListAgentInstanceQuietCheckInsResponses = {
+  /**
+   * Recorded check-in groups and source failures
+   */
+  200: QuietCheckInsResponse;
+};
+
+export type ListAgentInstanceQuietCheckInsResponse =
+  ListAgentInstanceQuietCheckInsResponses[keyof ListAgentInstanceQuietCheckInsResponses];
+
 export type ArchiveAgentInstanceData = {
   body?: never;
   path: {
@@ -18658,6 +19207,34 @@ export type ListAgentInstanceCheckInsData = {
     id: string;
   };
   query?: {
+    /**
+     * Filter recorded check-ins by occurrence
+     */
+    occurrence?: string;
+    /**
+     * Filter recorded check-ins by quiet_reason
+     */
+    quiet_reason?: string;
+    /**
+     * Filter recorded check-ins by raw_reason
+     */
+    raw_reason?: string;
+    /**
+     * Filter recorded check-ins by evidence
+     */
+    evidence?: string;
+    /**
+     * Filter recorded check-ins by failed_source
+     */
+    failed_source?: string;
+    /**
+     * Filter recorded check-ins by since
+     */
+    since?: string;
+    /**
+     * Filter recorded check-ins by until
+     */
+    until?: string;
     /**
      * Pagination cursor
      */
@@ -25737,6 +26314,371 @@ export type BrowserListAllResponses = {
 };
 
 export type BrowserListAllResponse = BrowserListAllResponses[keyof BrowserListAllResponses];
+
+export type ListCasesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Signal key, URL or title
+     */
+    q?: string;
+    /**
+     * Session that handled the case
+     */
+    session_id?: string;
+    /**
+     * Work started
+     */
+    stage?: "worked" | "no_work" | "all";
+    /**
+     * Inclusive update time in RFC3339
+     */
+    since?: string;
+    /**
+     * Exclusive update time in RFC3339
+     */
+    until?: string;
+    /**
+     * Snapshot continuation
+     */
+    cursor?: string;
+    /**
+     * Page size, 1 to 100
+     */
+    limit?: number;
+    /**
+     * Match any selected state
+     */
+    state?: Array<string>;
+    /**
+     * Match any selected source
+     */
+    source?: Array<string>;
+    /**
+     * Match any selected agent
+     */
+    agent?: Array<string>;
+    /**
+     * Match any selected workspace
+     */
+    workspace?: Array<string>;
+    /**
+     * Match any selected workspace_ids
+     */
+    workspace_ids?: Array<string>;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases";
+};
+
+export type ListCasesErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListCasesError = ListCasesErrors[keyof ListCasesErrors];
+
+export type ListCasesResponses = {
+  /**
+   * Case page with filtered totals
+   */
+  200: CasePage;
+};
+
+export type ListCasesResponse = ListCasesResponses[keyof ListCasesResponses];
+
+export type GetCaseData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Include an accessible attempt in its first page
+     */
+    attempt_id?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}";
+};
+
+export type GetCaseErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCaseError = GetCaseErrors[keyof GetCaseErrors];
+
+export type GetCaseResponses = {
+  /**
+   * Case detail
+   */
+  200: Case;
+};
+
+export type GetCaseResponse = GetCaseResponses[keyof GetCaseResponses];
+
+export type GetCaseAttemptsData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Snapshot continuation
+     */
+    cursor?: string;
+    /**
+     * Page size, 1 to 100
+     */
+    limit?: number;
+    /**
+     * Step identifier
+     */
+    step_id: string;
+    /**
+     * Include an accessible attempt in its first page
+     */
+    attempt_id?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/attempts";
+};
+
+export type GetCaseAttemptsErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCaseAttemptsError = GetCaseAttemptsErrors[keyof GetCaseAttemptsErrors];
+
+export type GetCaseAttemptsResponses = {
+  /**
+   * Case attempt page
+   */
+  200: CaseAttemptsPage;
+};
+
+export type GetCaseAttemptsResponse = GetCaseAttemptsResponses[keyof GetCaseAttemptsResponses];
+
+export type GetCaseEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Snapshot continuation
+     */
+    cursor?: string;
+    /**
+     * Page size, 1 to 100
+     */
+    limit?: number;
+    /**
+     * Event kinds to include
+     */
+    kind?: Array<string>;
+    /**
+     * Start at the oldest or newest page
+     */
+    from?: "start" | "end";
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/events";
+};
+
+export type GetCaseEventsErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCaseEventsError = GetCaseEventsErrors[keyof GetCaseEventsErrors];
+
+export type GetCaseEventsResponses = {
+  /**
+   * Case event page with filtered totals
+   */
+  200: CaseEventsPage;
+};
+
+export type GetCaseEventsResponse = GetCaseEventsResponses[keyof GetCaseEventsResponses];
+
+export type WithdrawCaseOutcomeData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+    /**
+     * Withdraw only the statement made at this time, as the case gives it
+     */
+    stated_at?: string;
+  };
+  url: "/api/cases/{id}/outcome";
+};
+
+export type WithdrawCaseOutcomeErrors = {
+  /**
+   * The caller cannot state a result for this case
+   */
+  403: ErrorPayload;
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * The idempotency key came with other content
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type WithdrawCaseOutcomeError = WithdrawCaseOutcomeErrors[keyof WithdrawCaseOutcomeErrors];
+
+export type WithdrawCaseOutcomeResponses = {
+  /**
+   * Statement withdrawn
+   */
+  200: CaseWithdrawnResult;
+};
+
+export type WithdrawCaseOutcomeResponse =
+  WithdrawCaseOutcomeResponses[keyof WithdrawCaseOutcomeResponses];
+
+export type StateCaseOutcomeData = {
+  /**
+   * JSON request body
+   */
+  body: CaseOutcomeRequest;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/outcome";
+};
+
+export type StateCaseOutcomeErrors = {
+  /**
+   * The caller cannot state a result for this case
+   */
+  403: ErrorPayload;
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * The idempotency key came with other content
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StateCaseOutcomeError = StateCaseOutcomeErrors[keyof StateCaseOutcomeErrors];
+
+export type StateCaseOutcomeResponses = {
+  /**
+   * The same statement already stands
+   */
+  200: CaseStatedResult;
+  /**
+   * Statement recorded
+   */
+  201: CaseStatedResult;
+};
+
+export type StateCaseOutcomeResponse = StateCaseOutcomeResponses[keyof StateCaseOutcomeResponses];
 
 export type ListCmdPaletteClientsData = {
   body?: never;

@@ -1,19 +1,10 @@
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
-import "@xyflow/react/style.css";
 
-import { Button, Empty, Eyebrow, cn, PillGroup } from "@compozy/ui";
+import { Button, Empty, cn, PillGroup } from "@compozy/ui";
 import { ArrowRight, Network } from "@compozy/ui/icons";
-import {
-  Background,
-  BackgroundVariant,
-  ReactFlow,
-  type EdgeTypes,
-  type NodeTypes,
-} from "@xyflow/react";
-import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
-
-import { useThemePreference } from "@/systems/theme";
+import type { EdgeTypes, NodeTypes } from "@xyflow/react";
+import type { Ref } from "react";
 
 import { usePanelGraphBlock, type PanelGraphView } from "../../hooks/use-panel-graph-block";
 import { formatGraphWeight } from "../../lib/panel-format";
@@ -24,20 +15,12 @@ import {
 } from "../../lib/panel-graph-layout";
 import { panelGraphNodeTitle, type PanelGraphLink } from "../../lib/panel-graph-links";
 import type { PanelBlock, PanelNode } from "../../types";
+import { GraphCanvas } from "../graph/graph-canvas";
+import { GraphLinkEnd, GraphLinkList, GraphLinkRow } from "../graph/graph-link-list";
 import { PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
 import { GraphTable } from "./graph-table";
 import { GraphMessageSheet } from "./graph-message-sheet";
 import { PanelMemberAvatar } from "./panel-member-avatar";
-
-// The Loop editor's token mapping, so both read-only canvases share one look.
-const FLOW_TOKEN_STYLE = {
-  "--xy-background-color-default": "var(--color-canvas)",
-  "--xy-edge-stroke-default": "color-mix(in srgb, var(--color-fg) 20%, var(--color-canvas))",
-  "--xy-edge-stroke-width-default": "1.5",
-  "--xy-handle-background-color-default":
-    "color-mix(in srgb, var(--color-fg) 24%, var(--color-canvas))",
-  "--xy-handle-border-color-default": "var(--color-line)",
-} as CSSProperties;
 
 const NODE_TYPES: NodeTypes = { panelNode: PanelGraphNodeView };
 const EDGE_TYPES: EdgeTypes = { panelEdge: PanelGraphEdgeView };
@@ -61,24 +44,21 @@ function GraphRoutes({
   const ranked = [...links].sort((a, b) => b.weight - a.weight).slice(0, 4);
   const max = Math.max(1, ranked[0]?.weight ?? 0);
   return (
-    <section
-      aria-label={m.panels_top_links({}, { locale })}
-      className="flex min-w-0 flex-col gap-1"
-    >
-      <Eyebrow>
-        {partial
+    <GraphLinkList
+      title={
+        partial
           ? m.panels_top_links_in_this_window({}, { locale })
-          : m.panels_top_links({}, { locale })}
-      </Eyebrow>
+          : m.panels_top_links({}, { locale })
+      }
+    >
       {ranked.map(link => {
         const from = panelGraphNodeTitle(nodes, link.from);
         const to = panelGraphNodeTitle(nodes, link.to);
         const count = formatGraphWeight(link.weight, locale);
         return (
-          <button
-            type="button"
+          <GraphLinkRow
             key={link.key}
-            aria-pressed={selectedKey === link.key}
+            selected={selectedKey === link.key}
             aria-label={m.panels_from_to_to_count_unit(
               {
                 from,
@@ -91,22 +71,12 @@ function GraphRoutes({
               },
               { locale }
             )}
-            className="grid min-w-0 grid-cols-[1fr_auto_1fr_18%_auto] items-center gap-2 rounded-xs py-1.5 text-left text-meta outline-none hover:bg-canvas-soft focus-visible:shadow-focus-ring aria-pressed:bg-surface-2"
+            className="grid grid-cols-[1fr_auto_1fr_18%_auto] items-center gap-2 py-1.5 text-meta"
             onClick={() => onSelect(link)}
           >
-            <span className="flex min-w-0 items-center gap-1.5">
-              <PanelMemberAvatar name={from} size={18} />
-              <span className="truncate" title={from}>
-                {from}
-              </span>
-            </span>
+            <GraphLinkEnd face={<PanelMemberAvatar name={from} size={18} />} name={from} />
             <ArrowRight aria-hidden="true" className="size-3.5 text-subtle" />
-            <span className="flex min-w-0 items-center gap-1.5">
-              <PanelMemberAvatar name={to} size={18} />
-              <span className="truncate" title={to}>
-                {to}
-              </span>
-            </span>
+            <GraphLinkEnd face={<PanelMemberAvatar name={to} size={18} />} name={to} />
             <span aria-hidden="true" className="h-1 rounded-pill bg-surface-2">
               <span
                 className={cn(
@@ -119,10 +89,10 @@ function GraphRoutes({
             <span className="min-w-5 text-right font-mono text-micro text-fg-2 tabular-nums">
               {count}
             </span>
-          </button>
+          </GraphLinkRow>
         );
       })}
-    </section>
+    </GraphLinkList>
   );
 }
 
@@ -209,7 +179,7 @@ function GraphViewBar({
   );
 }
 
-function GraphCanvas({
+function PanelCanvas({
   label,
   layout,
   canvasWidth,
@@ -228,8 +198,6 @@ function GraphCanvas({
   onHoverNode: (id: string | null) => void;
   onClear: () => void;
 }) {
-  const { resolvedTheme } = useThemePreference();
-  const canvasId = useId();
   const radial = layout.nodes[0]?.data.radial === true;
   // React Flow measures the avatar only. Labels extend up to 26px beyond it, and
   // v13 takes numeric padding in whole CSS pixels, not a fraction of the viewport.
@@ -238,77 +206,32 @@ function GraphCanvas({
     minZoom: 0.15,
     maxZoom: 1.05,
   };
-  const refit = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    // fitView handles mount. The flow's own resize observer updates dimensions only.
-    if (canvasWidth > 0) refit.current?.();
-  }, [canvasWidth]);
-  const canvasHeight = radial
-    ? layout.height
-    : Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16));
   return (
-    <figure
-      aria-label={label}
-      className="relative m-0 w-full overflow-hidden border-y border-line-soft bg-canvas"
-      onFocus={event => {
-        const target = event.target;
-        if (target.classList.contains("react-flow__node"))
-          onHoverNode(target.getAttribute("data-id"));
+    <GraphCanvas
+      label={label}
+      nodes={layout.nodes}
+      edges={layout.edges}
+      nodeTypes={NODE_TYPES}
+      edgeTypes={EDGE_TYPES}
+      height={
+        radial
+          ? layout.height
+          : Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16))
+      }
+      fitViewOptions={fitOptions}
+      minZoom={0.15}
+      maxZoom={1.5}
+      canvasWidth={canvasWidth}
+      measureRef={measureRef}
+      dataSlot="panel-graph-canvas"
+      onSelectNode={onSelectNode}
+      onSelectEdge={id => {
+        const link = layout.links.find(entry => entry.key === id);
+        if (link) onSelectLink(link);
       }}
-      onBlur={() => onHoverNode(null)}
-      onKeyDownCapture={event => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        const target = event.target;
-        if (!(target instanceof Element)) return;
-        const id = target.getAttribute("data-id");
-        if (!id) return;
-        // React Flow's default keyboard selection does not call its click handlers.
-        if (target.classList.contains("react-flow__node")) onSelectNode(id);
-        else if (target.classList.contains("react-flow__edge")) {
-          const link = layout.links.find(entry => entry.key === id);
-          if (link) onSelectLink(link);
-        } else return;
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      data-slot="panel-graph-canvas"
-      ref={measureRef}
-      style={{ ...FLOW_TOKEN_STYLE, height: canvasHeight }}
-    >
-      <ReactFlow
-        id={canvasId}
-        deleteKeyCode={null}
-        zoomOnScroll={false}
-        preventScrolling={false}
-        edgeTypes={EDGE_TYPES}
-        edges={layout.edges}
-        edgesReconnectable={false}
-        elementsSelectable
-        fitView
-        fitViewOptions={fitOptions}
-        onInit={flow => {
-          refit.current = () => void flow.fitView(fitOptions);
-        }}
-        forceColorMode={resolvedTheme}
-        maxZoom={1.5}
-        minZoom={0.15}
-        nodeTypes={NODE_TYPES}
-        nodes={layout.nodes}
-        nodesConnectable={false}
-        nodesDraggable={false}
-        onEdgeClick={(_event, edge) => {
-          const link = layout.links.find(entry => entry.key === edge.id);
-          if (link) onSelectLink(link);
-        }}
-        onNodeClick={(_event, node) => onSelectNode(node.id)}
-        onNodeMouseEnter={(_event, node) => onHoverNode(node.id)}
-        onNodeMouseLeave={() => onHoverNode(null)}
-        onPaneClick={onClear}
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background gap={22} size={1} variant={BackgroundVariant.Dots} />
-      </ReactFlow>
-    </figure>
+      onHoverNode={onHoverNode}
+      onClear={onClear}
+    />
   );
 }
 
@@ -363,7 +286,7 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
           selectedKey={selection.edgeKey}
         />
       ) : (
-        <GraphCanvas
+        <PanelCanvas
           key={`${layout.density}-${nodes.length}`}
           label={graph.label}
           layout={layout}

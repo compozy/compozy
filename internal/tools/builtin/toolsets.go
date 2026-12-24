@@ -175,6 +175,11 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstanceAway.String(),
 			toolspkg.ToolIDAgentInstanceSeen.String(),
 			toolspkg.ToolIDAgentInstanceCheckIns.String(),
+			toolspkg.ToolIDAgentInstanceQuietCheckIns.String(),
+			toolspkg.ToolIDCaseList.String(),
+			toolspkg.ToolIDCaseGet.String(),
+			toolspkg.ToolIDCaseEvents.String(),
+			toolspkg.ToolIDCaseConclude.String(),
 		},
 	},
 	{

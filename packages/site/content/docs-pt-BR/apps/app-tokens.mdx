@@ -86,6 +86,8 @@ Use HTTP local sem um cabeçalho `Origin` externo ou use o socket Unix do daemon
 
 Tokens de app não permitem ler os diagnósticos do operador em `/api/status` nem registrar diretórios em `/api/workspaces/resolve`. Use `/api/status/identity` para a troca inicial de informações limitada ao SDK e liste os workspaces que o operador já registrou. O operador mantém as operações de gerenciamento via HTTP local e UDS.
 
+Um token de app não concede a uma origem externa do navegador acesso a `/api/cases` ou `/api/cases/{id}`. Os casos combinam check-ins de agentes sempre ativos e trabalho de vários workspaces. O operador mantém o acesso via HTTP local e UDS.
+
 ## Resolva erros
 
 | Código                     | Significado                                                     |

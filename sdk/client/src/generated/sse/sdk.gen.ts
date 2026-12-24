@@ -21,6 +21,10 @@ import type {
   StreamAccountSignInErrors,
   StreamAccountSignInResponse,
   StreamAccountSignInResponses,
+  StreamCasesData,
+  StreamCasesErrors,
+  StreamCasesResponse,
+  StreamCasesResponses,
   StreamCmdPaletteData,
   StreamCmdPaletteErrors,
   StreamCmdPaletteResponse,
@@ -153,6 +157,23 @@ export const browserCatalogStream = <ThrowOnError extends boolean = true>(
   >({
     responseStyle: "data",
     url: "/api/browsers/catalog-stream",
+    ...options,
+  });
+
+/**
+ * Stream case revision changes
+ */
+export const streamCases = <ThrowOnError extends boolean = true>(
+  options?: Options<StreamCasesData, ThrowOnError, StreamCasesResponse>
+): Promise<ServerSentEventsResult<StreamCasesResponses>> =>
+  (options?.client ?? client).sse.get<
+    StreamCasesResponses,
+    StreamCasesErrors,
+    ThrowOnError,
+    "data"
+  >({
+    responseStyle: "data",
+    url: "/api/cases/stream",
     ...options,
   });
 

@@ -13,6 +13,7 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	skillbundled "github.com/compozy/compozy/skills"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 const (
@@ -186,6 +187,15 @@ func skillProvenanceRecordFromSkill(skill *skills.Skill, shadows skills.SkillSha
 }
 
 func commandWorkspaceFlag(cmd *cobra.Command) (string, error) {
+	// A repeatable flag is a filter. Only a single value also names the workspace of the command.
+	if flag := cmd.Flags().Lookup(workspaceFlagName); flag != nil {
+		if several, ok := flag.Value.(pflag.SliceValue); ok {
+			if values := several.GetSlice(); len(values) == 1 {
+				return strings.TrimSpace(values[0]), nil
+			}
+			return "", nil
+		}
+	}
 	workspace, err := cmd.Flags().GetString(workspaceFlagName)
 	if err != nil {
 		return "", wrapCLIError("read workspace flag", err)

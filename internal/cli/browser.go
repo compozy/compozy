@@ -416,7 +416,7 @@ func addBrowserFlags(cmd *cobra.Command, fields string) {
 		flag := strings.ReplaceAll(name, "_", "-")
 		hint := strings.ReplaceAll(name, "_", " ")
 		switch name {
-		case "limit", "max_bytes", "timeout_ms", "after_seq", "timeout_seconds":
+		case listLimitField, "max_bytes", "timeout_ms", "after_seq", "timeout_seconds":
 			cmd.Flags().Uint64(flag, 0, hint)
 		case "delta_x", "delta_y", "x", "y", "zoom":
 			cmd.Flags().Float64(flag, 0, hint)

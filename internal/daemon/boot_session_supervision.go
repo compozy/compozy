@@ -159,12 +159,13 @@ func (d *Daemon) bootInstanceMaintenance(
 		}
 		now := d.currentTime()
 		var retentionErr error
+		backfilled, caseErr := maintainCases(ctx, state, now)
 		reportRetention := state.currentConfig().Agents.Heartbeat.WakeEventRetention
 		reportCadence := time.Minute
 		if reportRetention > 0 && reportRetention/4 < reportCadence {
 			reportCadence = reportRetention / 4
 		}
-		if lastReportSweep.IsZero() || now.Sub(lastReportSweep) >= reportCadence {
+		if backfilled && (lastReportSweep.IsZero() || now.Sub(lastReportSweep) >= reportCadence) {
 			if provider, ok := state.registry.(instanceReportRepositoryProvider); ok {
 				_, retentionErr = provider.InstanceReports().
 					SweepTerminalReports(ctx, now, reportRetention, 1000)
@@ -183,7 +184,11 @@ func (d *Daemon) bootInstanceMaintenance(
 				}
 			}
 		}
-		return errors.Join(reconcileErr, sweepInstanceReports(ctx, state), retentionErr, auditErr)
+		var reportErr error
+		if backfilled {
+			reportErr = sweepInstanceReports(ctx, state)
+		}
+		return errors.Join(reconcileErr, reportErr, retentionErr, auditErr, caseErr)
 	}, interval, func(err error) { state.logger.Error("instance maintenance failed", "error", err) })
 	if err := worker.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start instance maintenance: %w", err)

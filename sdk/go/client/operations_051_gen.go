@@ -5,8 +5,58 @@ package client
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// WaitForSession Wait for a session state
+func (c *Client) WaitForSession(ctx context.Context, params WaitForSessionParams, body SessionWaitRequest) (*SessionWaitResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/wait"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionWaitResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WaitTerminalParams carries the path, query, and header parameters.
+type WaitTerminalParams struct {
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
+}
+
+// WaitTerminal Wait for one terminal condition
+func (c *Client) WaitTerminal(ctx context.Context, params WaitTerminalParams, body TerminalWaitRequest) (*TerminalWaitResponse, error) {
+	path := "/api/workspaces/{workspace_id}/terminals/{id}/wait"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TerminalWaitResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 
 // WakeAgentHeartbeatParams carries the path, query, and header parameters.
 type WakeAgentHeartbeatParams struct {
@@ -27,6 +77,34 @@ func (c *Client) WakeAgentHeartbeat(ctx context.Context, params WakeAgentHeartbe
 	}
 	var out HeartbeatWakeResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WithdrawCaseOutcomeParams carries the path, query, and header parameters.
+type WithdrawCaseOutcomeParams struct {
+	ID       string  `url:"id"`
+	Profile  *string `url:"profile"`
+	StatedAt *string `url:"stated_at"`
+}
+
+// WithdrawCaseOutcome Withdraw the result that you stated
+func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOutcomeParams) (*CaseWithdrawnResult, error) {
+	path := "/api/cases/{id}/outcome"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.StatedAt != nil {
+		query.Set("stated_at", *params.StatedAt)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CaseWithdrawnResult
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

@@ -6,10 +6,10 @@ persona: Dora
 journey: J-31
 expected: Dora declares an approved script source and the bundled New GitHub issues kind in HEARTBEAT.md. Try it now shows each source's outcome without moving any cursor. Quiet hours start no model turn, even with standing guidance. A new script or an edited one waits for operator approval and never runs before it. A source that keeps failing reaches Dora as one report. A real check during a running poll says a check is already running and starts nothing. The Check-ins page lists, adds, edits, removes and approves sources, and report proposals say which source found the item. Check-ins that reach the model call the agent's read tools, native and MCP, through the gateway: unannotated MCP tools are writes and denied unless an approved operator `read_only_tools` lists them; writes run only from the approved `allow_writes` and only when the main session would not ask; caps, interaction tools and a missing main session deny with stable codes; every attempt is audited per occurrence, and a check-in that wrote always reports. Declared actions tag proposals; approved `auto_accept` actions are picked by the daemon under the daily cap and queue cap, while every other proposal waits for an operator pick (1-based CLI, once, operator credentials only). An agent-edited authority block grants nothing until the operator approves it, and `check_in_tools = "disabled"` restores tool-less check-ins.
 entry_points: compozy agent heartbeat sources|validate|write|authority show|approve|revoke; compozy agent instance check [--dry-run]|show|check-ins [--occurrence]|reports|pick -o json; POST /api/agent-instances/{id}/reports/{report_id}/pick; POST|DELETE /api/agents/:name/heartbeat/authority/approve; compozy__tool_info|tool_list (access); web agent Check-ins page; main session reports
-qa_status: partial
+qa_status: untested
 bug_ids: BUG-20261108-aocit-destructive-index, BUG-20261108-aocit-instance-mcp, BUG-20261108-aocit-occurrence-proposals, BUG-20261108-aocit-policy-actions, BUG-20261108-aocit-cli-pick-agent, BUG-20261108-aocit-selector-workspace
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: 4da259aef, c3e755717, cab3cda15, c15a927c1, ee9ff2851, 32628460c, 2a49860ec
 evidence: .compozy/tasks/always-on-check-in-tools/qa-walk/ (gitignored, aocit/qa worktree; 2026-11-08 §8 walk)
 last_report: docs/qa/reports/2026-11-08-always-on-check-in-tools-qa.md
@@ -436,3 +436,11 @@ workspace registration during real daemon startup. CI is the only execution gate
 
 Split a valid triage response across text chunks. Insert title, usage and MCP updates between chunks.
 Check that triage processes the complete response once. Verify that text before a tool boundary stays outside the final response.
+
+## Case tracking
+
+2026-12-23 impact flag: reset to untested. On the Heartbeat page, confirm that today's quiet heartbeats show as
+groups with the same reasons and counts as `compozy agent instance quiet`, that a failed source raises the warning
+also when another source brought work, and that a heartbeat which called a model and reported nothing keeps its own
+row. Return two items with one `case_key` and one with `status: resolved`: confirm one case for the pair, and that the
+resolved item starts no model turn. See `RT-web-quiet-heartbeats`.

@@ -168,6 +168,17 @@ export const instanceHandlers: HttpHandler[] = [
       report_id: "arpt-7c1e",
     })
   ),
+  http.get("*/api/agent-instances/quiet-check-ins", () =>
+    HttpResponse.json({
+      groups: [],
+      source_failures: [],
+      agents: [],
+      history_from: "",
+      recorded_total: 0,
+      called_model_total: 0,
+      unknown_total: 0,
+    })
+  ),
   http.get("*/api/agent-instances/:id/check-ins", () =>
     HttpResponse.json({ check_ins: checkInsState, next_cursor: "" })
   ),

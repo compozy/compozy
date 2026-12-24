@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/cases"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
@@ -32,6 +34,165 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
+
+func TestGlobalDBCaseLedgerMigration(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should preserve previous-schema reports picks and delegations through upgrade and resumable backfill",
+		func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00271_schema.sql"))
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			stamp := store.FormatTimestamp(at)
+			workspace := registerPrefixWorkspace(t, prior, "case-upgrade", filepath.Join(t.TempDir(), "workspace"))
+			parent := "migration-parent"
+			insertPrefixRow(t, prior, "sessions", map[string]any{
+				"id": parent, "profile_id": store.DefaultProfileID, "agent_name": "coder", "provider": "claude",
+				"workspace_id": workspace, "state": "stopped", "created_at": stamp, "updated_at": stamp,
+			})
+			insertPrefixRow(t, prior, "agent_instances", map[string]any{
+				"id":              "migration-instance",
+				"profile_id":      store.DefaultProfileID,
+				"agent_name":      "coder",
+				"workspace_id":    workspace,
+				"main_session_id": parent,
+				"state":           "active",
+				"created_by_kind": "human",
+				"created_by_id":   "",
+				"created_at":      stamp,
+				"updated_at":      stamp,
+			})
+			payload := `{"proposals":[{"title":"ISSUE-UPGRADE","body":"Inspect","item_keys":["source:issues:ISSUE-UPGRADE"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"ISSUE-UPGRADE"}]}]}`
+			insertPrefixRow(t, prior, "agent_instance_reports", map[string]any{
+				"id":          "migration-report",
+				"instance_id": "migration-instance",
+				"source_key":  "occ:migration",
+				"kind":        "proposal",
+				"payload":     payload,
+				"created_at":  stamp,
+			})
+			insertPrefixRow(t, prior, "session_input_queue", map[string]any{
+				"id":          "migration-queue",
+				"session_id":  parent,
+				"turn_id":     "migration-turn",
+				"status":      "sent",
+				"mode":        "queue",
+				"text":        "Inspect ISSUE-UPGRADE",
+				"enqueued_at": stamp,
+				"updated_at":  stamp,
+				"sent_at":     stamp,
+			})
+			insertPrefixRow(t, prior, "agent_instance_proposal_picks", map[string]any{
+				"report_id":         "migration-report",
+				"proposal_index":    0,
+				"instance_id":       "migration-instance",
+				"actor":             "operator",
+				"target_session_id": parent,
+				"queue_entry_id":    "migration-queue",
+				"picked_at":         stamp,
+			})
+			insertPrefixRow(t, prior, "session_subagents", map[string]any{
+				"id":                  "migration-child",
+				"workspace_id":        workspace,
+				"parent_session_id":   parent,
+				"parent_turn_id":      "migration-turn",
+				"origin":              "delegated",
+				"idempotency_key":     "ISSUE-UPGRADE",
+				"request_fingerprint": "fixture",
+				"title":               "Inspect ISSUE-UPGRADE",
+				"task_chars":          10,
+				"depth":               1,
+				"status":              "completed",
+				"work_state":          "result_available",
+				"wake_policy":         "always",
+				"created_at":          stamp,
+				"updated_at":          stamp,
+				"settled_at":          stamp,
+			})
+			if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+				t.Fatalf("bind telemetry error = %v, want nil", err)
+			}
+			if err := prior.Close(); err != nil {
+				t.Fatalf("prior.Close error = %v, want nil", err)
+			}
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			status, err := store.Status(t.Context(), upgraded.db, MigrationStream())
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			assertCompleteMigrationStream(t, status, MigrationStream())
+			if err := upgraded.Cases().Maintain(t.Context(), 1); err != nil {
+				t.Fatalf("upgraded.Cases error = %v, want nil", err)
+			}
+			if err := upgraded.Close(t.Context()); err != nil {
+				t.Fatalf("upgraded.Close error = %v, want nil", err)
+			}
+			upgraded = openGlobalDBForTest(t, path)
+			for range 10 {
+				if err := upgraded.Cases().Maintain(t.Context(), 1); err != nil {
+					t.Fatalf("upgraded.Cases error = %v, want nil", err)
+				}
+			}
+			page, err := cases.NewService(upgraded.Cases()).
+				List(t.Context(), cases.Query{Search: "ISSUE-UPGRADE"}, cases.AccessFilter{AllProfiles: true, AllWorkspaces: true})
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := len(page.Cases); actual != 1 {
+				t.Fatalf("len(page.Cases) = %d, want %d", actual, 1)
+			}
+			snapshot, err := upgraded.Cases().Load(t.Context(), page.Cases[0].ID)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := len(snapshot.Attempts); actual != 3 {
+				t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 3)
+			}
+			var backfilled int
+			if err := upgraded.readDB.QueryRowContext(t.Context(), "SELECT backfilled FROM cases WHERE id=?", snapshot.Summary.ID).
+				Scan(&backfilled); err != nil {
+				t.Fatalf("upgraded.readDB.QueryRowContext error = %v, want nil", err)
+			}
+			if actual := backfilled; actual != 1 {
+				t.Fatalf("backfilled = %#v, want %#v", actual, 1)
+			}
+			for range 3 {
+				if err := upgraded.Cases().Maintain(t.Context(), 100); err != nil {
+					t.Fatalf("upgraded.Cases error = %v, want nil", err)
+				}
+			}
+			again, err := upgraded.Cases().Load(t.Context(), snapshot.Summary.ID)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := again; !reflect.DeepEqual(actual, snapshot) {
+				t.Fatalf("again = %#v, want %#v", actual, snapshot)
+			}
+			var stored string
+			if err := upgraded.readDB.QueryRowContext(t.Context(), "SELECT payload FROM agent_instance_reports WHERE id='migration-report'").
+				Scan(&stored); err != nil {
+				t.Fatalf("upgraded.readDB.QueryRowContext error = %v, want nil", err)
+			}
+			if actual := stored; actual != payload {
+				t.Fatalf("stored = %#v, want %#v", actual, payload)
+			}
+			complete, err := upgraded.Cases().BackfillComplete(t.Context())
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			if actual := complete; !actual {
+				t.Fatalf("complete = %v, want true", actual)
+			}
+		},
+	)
+}
 
 func TestGlobalDBExtensionProfileFenceMigration(t *testing.T) {
 	t.Parallel()

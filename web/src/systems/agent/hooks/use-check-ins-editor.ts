@@ -32,6 +32,7 @@ import { buildAuthoredFileResourceKey } from "./use-agent-authored-file-editor";
 import { usePutAgentHeartbeat, useValidateAgentHeartbeat } from "./use-agent-heartbeat";
 import {
   useAgentInstanceDayCheckIns,
+  useAgentInstanceQuietDay,
   useReadPreview,
   useSetAgentInstanceChecks,
   useSetAgentInstanceDailyBudget,
@@ -241,6 +242,7 @@ export function useCheckInsEditor(
   const [fresh, setFresh] = useState(false);
   const now = useMinuteClock();
   const checkIns = useAgentInstanceDayCheckIns(instance);
+  const quiet = useAgentInstanceQuietDay(instance, now.getTime());
   const setChecks = useSetAgentInstanceChecks();
   const setDailyBudget = useSetAgentInstanceDailyBudget();
   const { resume } = useAgentInstanceActions();
@@ -294,7 +296,9 @@ export function useCheckInsEditor(
     nowhere: instance === null,
     paused: facts.standing === "paused" || facts.standing === "failed",
     next: scheduled ?? previewNextCheckIn(settings, nowHour, fresh, todayWeekday, locale),
-    activity: checkIns === null ? null : checkInActivity(checkIns, now, locale),
+    activity:
+      checkIns === null ? null : checkInActivity(checkIns, now, locale, quiet.read?.history_from),
+    quiet,
     tryCheck,
     readPreview,
     schedules,

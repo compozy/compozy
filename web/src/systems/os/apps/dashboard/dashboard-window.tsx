@@ -1,28 +1,78 @@
+import * as cases from "@compozy/i18n/messages/cases";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Home, ServerOff } from "@compozy/ui/icons";
 
-import { ConnectionIndicator, Empty, useTopbarSlot } from "@compozy/ui";
+import { Button, ConnectionIndicator, Empty, useTopbarSlot } from "@compozy/ui";
 
 import { OsNewSessionButton } from "../../components/os-new-session-button";
 import { useDesktop } from "../../hooks/use-desktop";
 
 import { useDashboardWindowModel } from "./hooks/use-dashboard-window-model";
+import {
+  CaseDetailPage,
+  CasesPage,
+  QuietPage,
+  validateCaseDetailSearch,
+  validateCaseListSearch,
+  validateQuietSearch,
+} from "@/systems/cases";
 import { ActivityPage, HomeDashboard } from "@/systems/dashboard";
 
 const ACTIVITY_PATH = "/activity";
+const CASES_PATH = "/cases";
+const QUIET_PATH = "/quiet-heartbeats";
+const CASE_PATH = /^\/cases\/([^/]+)$/;
+
+function decodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
 
 /**
  * Thin shell for the home window: identity, the Live pill, and the one primary
- * action live in the window head; the body is the 7-zone home dashboard.
+ * action live in the window head; the body is the 7-zone home dashboard. Activity,
+ * its cases view and its quiet heartbeats share the window, each at its own address.
  */
 export function DashboardWindow({ windowId }: { windowId: string }) {
-  const onActivity = useDesktop(
-    state => state.windows[windowId]?.route?.pathname === ACTIVITY_PATH
-  );
+  const route = useDesktop(state => state.windows[windowId]?.route);
   const navigate = useNavigate();
-  if (onActivity) return <ActivityPage onBack={() => void navigate({ to: "/" })} />;
+  const pathname = route?.pathname ?? "/";
+  if (pathname === ACTIVITY_PATH) {
+    return <ActivityPage onBack={() => void navigate({ to: "/" })} />;
+  }
+  if (pathname === CASES_PATH) {
+    return (
+      <CasesPage
+        onBack={() => void navigate({ to: "/" })}
+        search={validateCaseListSearch(route?.search ?? {})}
+      />
+    );
+  }
+  if (pathname === QUIET_PATH) {
+    return (
+      <QuietPage
+        onBack={() => void navigate({ to: "/" })}
+        search={validateQuietSearch(route?.search ?? {})}
+      />
+    );
+  }
+  const caseMatch = CASE_PATH.exec(pathname);
+  if (caseMatch?.[1]) {
+    const id = decodeSegment(caseMatch[1]);
+    return (
+      <CaseDetailPage
+        id={id}
+        key={id}
+        onBack={list => void navigate({ to: "/cases", search: list })}
+        search={validateCaseDetailSearch(route?.search ?? {})}
+      />
+    );
+  }
   return <DashboardHome windowId={windowId} />;
 }
 
@@ -38,11 +88,16 @@ function DashboardHome({ windowId }: { windowId: string }) {
       <ConnectionIndicator data-testid="home-connection-indicator" status={connectionStatus} />
     ),
     actions: (
-      <OsNewSessionButton
-        canStart={hasActiveWorkspace}
-        busy={isCreating}
-        onNewSession={() => openForAgent("")}
-      />
+      <>
+        <Button onClick={() => void navigate({ to: CASES_PATH })} size="sm" variant="secondary">
+          {cases.cases_activity_cases({}, { locale })}
+        </Button>
+        <OsNewSessionButton
+          canStart={hasActiveWorkspace}
+          busy={isCreating}
+          onNewSession={() => openForAgent("")}
+        />
+      </>
     ),
   });
 

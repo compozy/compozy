@@ -158,7 +158,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 		if row.PendingTask == nil {
 			return s.failRecovered(ctx, row, *row.ChildSessionID)
 		}
-		if err := s.runtime.Admit(ctx, row, subagentFirstPrompt(row, *row.PendingTask), true); err != nil {
+		if err := s.runtime.Admit(ctx, row, s.firstPrompt(ctx, row, *row.PendingTask), true); err != nil {
 			return errors.Join(err, s.failRecovered(ctx, row, *row.ChildSessionID))
 		}
 	}

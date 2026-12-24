@@ -147,6 +147,8 @@ func (s *sanitizer) attribute(kv attribute.KeyValue, provider string) (attribute
 		return s.member(kv, s.agents.has), true
 	case AttrGenAISystem:
 		return s.member(kv, s.reg.Providers), true
+	case AttrCaseTransition:
+		return s.member(kv, caseTransitions.has), true
 	case AttrTool:
 		return s.member(kv, s.reg.ToolIDs), true
 	case AttrGenAIModel:

@@ -8,6 +8,7 @@ import { useStoreBinding } from "@/hooks/use-store-binding";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
+import { caseKeys, quietReadOptions, startOfDay } from "@/systems/cases";
 
 import {
   isAgentInstanceRouteMissing,
@@ -43,6 +44,23 @@ export function useAgentInstanceDayCheckIns(ref: AgentInstanceRef | null) {
   });
   if (isAgentInstanceRouteMissing(error)) return null;
   return data?.check_ins ?? [];
+}
+
+/** Today's quiet heartbeats of one instance, grouped by the daemon. */
+export function useAgentInstanceQuietDay(ref: AgentInstanceRef | null, now: number) {
+  const since = startOfDay(now);
+  const scope = { profile: ref?.profile_name };
+  const read = useQuery({
+    ...quietReadOptions({ ...scope, instance: ref?.id, since }),
+    enabled: ref !== null,
+  });
+  return {
+    read: read.data,
+    failed: read.isError && !isAgentInstanceRouteMissing(read.error),
+    retry: () => void read.refetch(),
+    since,
+    scope,
+  };
 }
 
 export function useSetAgentInstanceChecks() {
@@ -308,6 +326,7 @@ export function useTryCheck(ref: AgentInstanceRef | null) {
       put(failedCheck(error, locale));
     }
     void queryClient.invalidateQueries({ queryKey: agentKeys.instanceCheckIns(ref.id) });
+    void queryClient.invalidateQueries({ queryKey: caseKeys.quiet() });
   };
 
   let state = current.state;

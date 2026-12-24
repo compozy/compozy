@@ -156,6 +156,15 @@ const (
 const MetricMCPProjectionObservations = "compozy.mcp.projection.observations"
 
 const (
+	MetricCaseWriteFailures                  = "compozy.cases.write_failures"
+	MetricCaseSummaryPending                 = "compozy.cases.summary_pending"
+	MetricCaseSummaryAge                     = "compozy.cases.summary_age"
+	MetricCaseAssemblyDuration               = "compozy.cases.assembly_duration"
+	MetricCaseRetentionRemoved               = "compozy.cases.retention_removed"
+	AttrCaseTransition         attribute.Key = "compozy.case.transition"
+)
+
+const (
 	acpSpanPrefix  = "acp "
 	httpSpanPrefix = "HTTP "
 )
@@ -205,6 +214,7 @@ var (
 		OutcomeProjectionDeclinedUnstable, OutcomeProjectionDeclinedError,
 	)
 	mcpProjectionLoops = newValueSet(MCPProjectionHostedStream, MCPProjectionSessionSummary)
+	caseTransitions    = newValueSet(caseTransitionNames...)
 	tokenTypes         = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
 	costStatuses       = newValueSet(CostActual, CostEstimated)
 	// toolRisks mirrors tools.RiskClass; internal/tools is instrumented with this package, so it cannot
@@ -304,4 +314,9 @@ var instruments = map[string]instrument{
 	MetricMCPProjectionObservations: {
 		kind: kindCounter, unit: "{observation}", keys: newKeySet(AttrMCPProjectionLoop, AttrOutcome),
 	},
+	MetricCaseWriteFailures:    {kind: kindCounter, unit: "{failure}", keys: newKeySet(AttrCaseTransition)},
+	MetricCaseSummaryPending:   {kind: kindGauge, unit: "{case}", keys: newKeySet()},
+	MetricCaseSummaryAge:       {kind: kindGauge, unit: "s", keys: newKeySet()},
+	MetricCaseAssemblyDuration: {kind: kindHistogram, unit: "s", keys: newKeySet()},
+	MetricCaseRetentionRemoved: {kind: kindCounter, unit: "{case}", keys: newKeySet()},
 }

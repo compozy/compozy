@@ -299,6 +299,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/quiet-check-ins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read quiet groups and failed sources across recorded check-ins */
+    get: operations["listAgentInstanceQuietCheckIns"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}": {
     parameters: {
       query?: never;
@@ -1869,6 +1886,109 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Find cases by their signals and work */
+    get: operations["listCases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream case revision changes */
+    get: operations["streamCases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a case and its work history */
+    get: operations["getCase"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/attempts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read attempts of a case step */
+    get: operations["getCaseAttempts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read case events in time order */
+    get: operations["getCaseEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/outcome": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** State how a case ended */
+    post: operations["stateCaseOutcome"];
+    /** Withdraw the result that you stated */
+    delete: operations["withdrawCaseOutcome"];
     options?: never;
     head?: never;
     patch?: never;
@@ -11284,17 +11404,21 @@ export interface components {
       summary: string;
     };
     AgentInstanceCheckInPayload: {
+      called_model: boolean;
       /** Format: date-time */
       created_at: string;
       detail?: string;
+      evidence: string;
       id: string;
       occurrence_id: string;
       proposals: components["schemas"]["CheckInProposalSummary"];
+      quiet_reason: string;
       read_evidence: components["schemas"]["ReadEvidence"][];
       /** @enum {string} */
       read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
       reason: string;
       result: string;
+      sources: components["schemas"]["CheckInSource"][];
       tool_calls: components["schemas"]["CheckInToolCall"][];
       tools_status: string;
       unsatisfied_reads: components["schemas"]["UnsatisfiedRead"][];
@@ -11314,6 +11438,7 @@ export interface components {
       required_reads?: components["schemas"]["RequiredReadSpec"][];
     };
     AgentInstanceCheckResponse: {
+      cases?: components["schemas"]["SourceCase"][];
       digest: components["schemas"]["AgentInstanceCheckDigest"][];
       gate?: string;
       occurrence_id?: string;
@@ -12571,6 +12696,351 @@ export interface components {
     CancelWorktreeExitActionRequest: {
       op_id: string;
     };
+    Case: {
+      batch?: components["schemas"]["CaseBatch"] | null;
+      case_key: string;
+      closed_at?: string;
+      counts: components["schemas"]["CaseCounts"];
+      current_step_id?: string;
+      events: components["schemas"]["CaseEvent"][];
+      gaps: components["schemas"]["CaseGap"][];
+      graph: components["schemas"]["CaseGraph"];
+      id: string;
+      idle?: components["schemas"]["CaseIdleStretch"][];
+      key_evidence: string;
+      last_agent?: components["schemas"]["CaseAgentRef"] | null;
+      links: components["schemas"]["CaseLink"][];
+      main_path: string[];
+      matched_signal?: components["schemas"]["CaseMatchedSignal"] | null;
+      needs_operator: boolean;
+      opened_at: string;
+      origin: components["schemas"]["CaseOrigin"];
+      other_outcomes?: components["schemas"]["CaseOutcome"][];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_kind: string;
+      periods?: components["schemas"]["CasePeriod"][];
+      profile_color?: string;
+      profile_emoji?: string;
+      profile_icon?: string;
+      profile_id?: string;
+      profile_name?: string;
+      seen_again?: components["schemas"]["CaseSeenAgain"] | null;
+      session_attempt_id?: string;
+      signals_total?: number;
+      state: string;
+      steps: components["schemas"]["CaseStep"][];
+      title: string;
+      updated_at: string;
+      worked: boolean;
+      workspace_ids: string[];
+    };
+    CaseAgentRef: {
+      agent_name: string;
+      role?: string;
+    };
+    CaseArtifact: {
+      ref: string;
+      state: string;
+    };
+    CaseAttempt: {
+      asked?: string;
+      ended_at?: string;
+      error?: components["schemas"]["CaseAttemptError"] | null;
+      id: string;
+      idempotency_key?: string;
+      native_subagents?: number;
+      relation?: components["schemas"]["CaseRelation"] | null;
+      returned?: string;
+      session: components["schemas"]["CaseSessionRef"] | null;
+      shared_with_case_ids?: string[];
+      signal_evidence?: string;
+      signal_keys?: string[];
+      started_at?: string;
+      stated?: components["schemas"]["CaseStated"] | null;
+      status: string;
+      step_id: string;
+      title: string;
+      truncated?: boolean;
+      turn_id?: string;
+      waiting_for?: components["schemas"]["CaseWaitingFor"] | null;
+      waiting_on?: string;
+    };
+    CaseAttemptError: {
+      code?: string;
+      detail: string;
+    };
+    CaseAttemptsPage: {
+      attempts: components["schemas"]["CaseAttempt"][];
+      next_cursor: string;
+      total: number;
+    };
+    CaseBatch: {
+      cases: components["schemas"]["CaseBatchCase"][];
+      signal_count: number;
+    };
+    CaseBatchCase: {
+      case_id: string;
+      state: string;
+      title: string;
+    };
+    CaseChange: {
+      case_id: string;
+      /** Format: int64 */
+      revision: number;
+    };
+    CaseCounts: {
+      again: number;
+      attempts: number;
+      failures: number;
+      gaps: number;
+      retries: number;
+      sessions: number;
+      stalls: number;
+      waiting_operator: number;
+    };
+    CaseEvent: {
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      id: string;
+      kind: string;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      signal_key?: string;
+      stated_by?: string;
+      step_id?: string;
+      summary?: string;
+    };
+    CaseEventsPage: {
+      complete_from?: string;
+      events: components["schemas"]["CaseEvent"][];
+      next_cursor: string;
+      total: number;
+      total_unfiltered: number;
+    };
+    CaseGap: {
+      at?: string;
+      between?: string[];
+      detail?: string;
+      id: string;
+      kind: string;
+    };
+    CaseGraph: {
+      edges: components["schemas"]["CaseGraphEdge"][];
+      nodes: components["schemas"]["CaseGraphNode"][];
+    };
+    CaseGraphEdge: {
+      count: number;
+      evidence: string;
+      evidence_counts: {
+        [key: string]: number;
+      };
+      from: string;
+      id: string;
+      kind: string;
+      on_main_path: boolean;
+      rules?: string[];
+      step_ids: string[];
+      to: string;
+    };
+    CaseGraphNode: {
+      agent_name?: string;
+      attempts_total: number;
+      id: string;
+      kind: string;
+      label?: string;
+      operator_requests: number;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_positions: number[];
+      role?: string;
+      self_requests: number;
+      status_totals: {
+        [key: string]: number;
+      };
+      step_ids: string[];
+      unknown_callers: number;
+      waiting_operator: number;
+      workspace_id?: string;
+      worst_status?: string;
+    };
+    CaseIdleStretch: {
+      complete: boolean;
+      from: string;
+      to?: string;
+    };
+    CaseLink: {
+      at?: string;
+      evidence: string;
+      from: string;
+      id: string;
+      kind: string;
+      rule?: string;
+      sender?: components["schemas"]["CaseSender"] | null;
+      source_field?: string;
+      to: string;
+    };
+    CaseMatchedSignal: {
+      key: string;
+      title: string;
+    };
+    CaseOrigin: {
+      accessible: boolean;
+      agent_instance_id?: string;
+      kind: string;
+      label: string;
+      signals: components["schemas"]["CaseSignal"][];
+      source_id: string;
+      source_ref?: string;
+    };
+    CaseOutcome: {
+      artifact?: components["schemas"]["CaseArtifact"] | null;
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      kind: string;
+      label?: string;
+      note?: string;
+      stated_by: string;
+      strength: number;
+      url?: string;
+    };
+    CaseOutcomeRequest: {
+      idempotency_key?: string;
+      kind: string;
+      note?: string;
+    };
+    CasePage: {
+      backfill_pending?: boolean;
+      cases: components["schemas"]["CaseSummary"][];
+      changed_since: number;
+      next_cursor: string;
+      no_work_total: number;
+      stage: string;
+      total: number;
+    };
+    CasePeriod: {
+      ended_at?: string;
+      index: number;
+      outcome_kind?: string;
+      started_at: string;
+    };
+    CaseRelation: {
+      evidence: string;
+      kind: string;
+      rule?: string;
+      to: string;
+    };
+    CaseSeenAgain: {
+      count: number;
+      last_at: string;
+    };
+    CaseSender: {
+      session: components["schemas"]["CaseSessionRef"] | null;
+      title: string;
+    };
+    CaseSessionRef: {
+      accessible: boolean;
+      agent_name?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
+    };
+    CaseSignal: {
+      attributes?: unknown;
+      first_seen_at: string;
+      key: string;
+      last_seen_at: string;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      state?: string;
+      state_evidence?: string;
+      summary?: string;
+      title: string;
+      truncated?: boolean;
+      untrusted: boolean;
+      url?: string;
+    };
+    CaseState: {
+      id: string;
+      state: string;
+      working_sessions?: number;
+    };
+    CaseStated: {
+      at: string;
+      by: string;
+      kind: string;
+      note?: string;
+    };
+    CaseStatedResult: {
+      case: components["schemas"]["CaseState"];
+      created: boolean;
+      outcome: components["schemas"]["CaseOutcome"] | null;
+    };
+    CaseStep: {
+      accessible?: boolean | null;
+      agent_name?: string;
+      attached_to: string | null;
+      attempts: components["schemas"]["CaseAttempt"][];
+      attempts_total: number;
+      chosen_attempt_id?: string;
+      first_started_at?: string;
+      id: string;
+      kind: string;
+      label: string;
+      last_ended_at?: string;
+      next_cursor?: string;
+      on_main_path: boolean;
+      period?: number;
+      relation_counts?: {
+        [key: string]: number;
+      };
+      role?: string;
+      status_totals: {
+        [key: string]: number;
+      };
+      waiting_operator: number;
+      worst_status: string;
+    };
+    CaseSummary: {
+      batch?: components["schemas"]["CaseBatch"] | null;
+      case_key: string;
+      closed_at?: string;
+      counts: components["schemas"]["CaseCounts"];
+      current_step_id?: string;
+      id: string;
+      key_evidence: string;
+      last_agent?: components["schemas"]["CaseAgentRef"] | null;
+      main_path: string[];
+      matched_signal?: components["schemas"]["CaseMatchedSignal"] | null;
+      needs_operator: boolean;
+      opened_at: string;
+      origin: components["schemas"]["CaseOrigin"];
+      other_outcomes?: components["schemas"]["CaseOutcome"][];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_kind: string;
+      periods?: components["schemas"]["CasePeriod"][];
+      profile_color?: string;
+      profile_emoji?: string;
+      profile_icon?: string;
+      profile_id?: string;
+      profile_name?: string;
+      seen_again?: components["schemas"]["CaseSeenAgain"] | null;
+      session_attempt_id?: string;
+      signals_total?: number;
+      state: string;
+      title: string;
+      updated_at: string;
+      worked: boolean;
+      workspace_ids: string[];
+    };
+    CaseWaitingFor: {
+      kind: string;
+      since: string;
+      title?: string;
+    };
+    CaseWithdrawnResult: {
+      case: components["schemas"]["CaseState"];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      withdrawn: boolean;
+    };
     CatalogCursor: {
       epoch: string;
       /** Format: uint64 */
@@ -12661,12 +13131,30 @@ export interface components {
       files: number;
       partial?: boolean;
     };
+    CheckInCase: {
+      attempt_id: string;
+      id: string;
+      proposal_index: number;
+      proposal_title: string;
+    };
     CheckInProposalSummary: {
       /** Format: int64 */
       auto_accepted: number;
+      cases?: components["schemas"]["CheckInCase"][];
       dispositions?: components["schemas"]["AgentInstanceProposalDisposition"][];
       /** Format: int64 */
       waiting: number;
+    };
+    CheckInSource: {
+      error?: components["schemas"]["Error"] | null;
+      /** Format: int64 */
+      items: number;
+      /** Format: int64 */
+      items_missing: number;
+      last_success_at?: string;
+      polled: boolean;
+      result: string;
+      source_id: string;
     };
     CheckInToolCall: {
       access: string;
@@ -15793,6 +16281,7 @@ export interface components {
       script_path?: string;
       script_sha256?: string;
       status: string;
+      warnings?: string[];
     };
     HeartbeatStatusResponse: {
       active: boolean;
@@ -20052,6 +20541,60 @@ export interface components {
       query: string;
       /** Format: double */
       weight: number;
+    };
+    QuietCheckAgent: {
+      active_hours?: components["schemas"]["TimeWindow"][];
+      agent_instance_id: string;
+      agent_name: string;
+      checks_enabled: boolean;
+      profile_name: string;
+      state: string;
+      workspace_id: string;
+    };
+    QuietCheckGroup: {
+      agent_instance_id: string;
+      agent_name: string;
+      /** Format: int64 */
+      count: number;
+      evidence: string;
+      first_at: string;
+      id: string;
+      last_at: string;
+      raw_reason?: string;
+      reason: string;
+      sources: components["schemas"]["QuietCheckSource"][];
+    };
+    QuietCheckInsResponse: {
+      agents: components["schemas"]["QuietCheckAgent"][];
+      /** Format: int64 */
+      called_model_total: number;
+      groups: components["schemas"]["QuietCheckGroup"][];
+      history_from: string;
+      /** Format: int64 */
+      recorded_total: number;
+      source_failures: components["schemas"]["QuietSourceFailure"][];
+      /** Format: int64 */
+      unknown_total: number;
+    };
+    QuietCheckSource: {
+      error?: components["schemas"]["Error"] | null;
+      /** Format: int64 */
+      items: number;
+      last_success_at?: string;
+      source_id: string;
+    };
+    QuietSourceFailure: {
+      agent_instance_id: string;
+      agent_name: string;
+      /** Format: int64 */
+      called_model_count: number;
+      /** Format: int64 */
+      count: number;
+      error?: components["schemas"]["Error"] | null;
+      first_at: string;
+      last_at: string;
+      last_success_at?: string;
+      source_id: string;
     };
     QuietWarning: {
       /** Format: date-time */
@@ -25062,6 +25605,12 @@ export interface components {
       profiles: components["schemas"]["SourceProfile"][];
       status: string;
     };
+    SourceCase: {
+      case_id?: string;
+      case_key?: string;
+      item_key: string;
+      source_id: string;
+    };
     SourceOutcome: {
       /** Format: int64 */
       duration_ms: number;
@@ -25870,6 +26419,12 @@ export interface components {
       expires_at: string;
       mode: string;
       ticket: string;
+    };
+    TimeWindow: {
+      days?: string[];
+      end: string;
+      start: string;
+      timezone: string;
     };
     TimelineEntry: {
       /** Format: date-time */
@@ -30598,6 +31153,113 @@ export interface operations {
       };
     };
   };
+  listAgentInstanceQuietCheckIns: {
+    parameters: {
+      query?: {
+        /** @description Instance ID */
+        instance?: string;
+        /** @description Workspace selector */
+        workspace?: string;
+        /** @description Inclusive RFC3339 start */
+        since?: string;
+        /** @description Exclusive RFC3339 end */
+        until?: string;
+        /** @description Quiet reason; totals and source failures ignore this filter */
+        reason?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recorded check-in groups and source failures */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuietCheckInsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getAgentInstance: {
     parameters: {
       query?: {
@@ -31210,6 +31872,20 @@ export interface operations {
   listAgentInstanceCheckIns: {
     parameters: {
       query?: {
+        /** @description Filter recorded check-ins by occurrence */
+        occurrence?: string;
+        /** @description Filter recorded check-ins by quiet_reason */
+        quiet_reason?: string;
+        /** @description Filter recorded check-ins by raw_reason */
+        raw_reason?: string;
+        /** @description Filter recorded check-ins by evidence */
+        evidence?: string;
+        /** @description Filter recorded check-ins by failed_source */
+        failed_source?: string;
+        /** @description Filter recorded check-ins by since */
+        since?: string;
+        /** @description Filter recorded check-ins by until */
+        until?: string;
         /** @description Pagination cursor */
         cursor?: string;
         /** @description Page size from 1 to 100; defaults to 50 */
@@ -41302,6 +41978,465 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  listCases: {
+    parameters: {
+      query?: {
+        /** @description Signal key, URL or title */
+        q?: string;
+        /** @description Session that handled the case */
+        session_id?: string;
+        /** @description Work started */
+        stage?: "worked" | "no_work" | "all";
+        /** @description Inclusive update time in RFC3339 */
+        since?: string;
+        /** @description Exclusive update time in RFC3339 */
+        until?: string;
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Match any selected state */
+        state?: string[];
+        /** @description Match any selected source */
+        source?: string[];
+        /** @description Match any selected agent */
+        agent?: string[];
+        /** @description Match any selected workspace */
+        workspace?: string[];
+        /** @description Match any selected workspace_ids */
+        workspace_ids?: string[];
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case page with filtered totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CasePage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  streamCases: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case identifiers and revisions without content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": components["schemas"]["CaseChange"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCase: {
+    parameters: {
+      query?: {
+        /** @description Include an accessible attempt in its first page */
+        attempt_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case detail */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Case"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCaseAttempts: {
+    parameters: {
+      query: {
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Step identifier */
+        step_id: string;
+        /** @description Include an accessible attempt in its first page */
+        attempt_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case attempt page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseAttemptsPage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCaseEvents: {
+    parameters: {
+      query?: {
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Event kinds to include */
+        kind?: string[];
+        /** @description Start at the oldest or newest page */
+        from?: "start" | "end";
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case event page with filtered totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseEventsPage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  stateCaseOutcome: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CaseOutcomeRequest"];
+      };
+    };
+    responses: {
+      /** @description The same statement already stands */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseStatedResult"];
+        };
+      };
+      /** @description Statement recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseStatedResult"];
+        };
+      };
+      /** @description The caller cannot state a result for this case */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The idempotency key came with other content */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  withdrawCaseOutcome: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+        /** @description Withdraw only the statement made at this time, as the case gives it */
+        stated_at?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Statement withdrawn */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CaseWithdrawnResult"];
+        };
+      };
+      /** @description The caller cannot state a result for this case */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The idempotency key came with other content */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
     };

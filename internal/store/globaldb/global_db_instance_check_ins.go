@@ -23,6 +23,44 @@ func (r *InstanceRepo) ListCheckIns(
 	if err != nil {
 		return nil, err
 	}
+	return r.checkInsFromRows(ctx, id, rows)
+}
+
+func (r *InstanceRepo) ListFilteredCheckIns(
+	ctx context.Context,
+	id, cursor string,
+	limit int,
+	filter agentinstance.CheckInFilter,
+) ([]agentinstance.CheckIn, error) {
+	if err := filter.Normalize(); err != nil {
+		return nil, err
+	}
+	filtered, err := r.readQueries.ListFilteredInstanceCheckIns(ctx, sqlcgen.ListFilteredInstanceCheckInsParams{
+		InstanceID:   id,
+		Cursor:       cursor,
+		PageLimit:    int64(limit),
+		QuietReason:  filter.QuietReason,
+		RawReason:    filter.RawReason,
+		Evidence:     filter.Evidence,
+		FailedSource: filter.FailedSource,
+		Since:        filter.Since,
+		Until:        filter.Until,
+	})
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]sqlcgen.ListInstanceCheckInsRow, 0, len(filtered))
+	for _, row := range filtered {
+		rows = append(rows, sqlcgen.ListInstanceCheckInsRow(row))
+	}
+	return r.checkInsFromRows(ctx, id, rows)
+}
+
+func (r *InstanceRepo) checkInsFromRows(
+	ctx context.Context,
+	id string,
+	rows []sqlcgen.ListInstanceCheckInsRow,
+) ([]agentinstance.CheckIn, error) {
 	result := make([]agentinstance.CheckIn, 0, len(rows))
 	for _, row := range rows {
 		audit, err := decodeReadAudit(row.ReadStatus, row.UnsatisfiedReads, row.ReadEvidence)
@@ -56,6 +94,9 @@ func (r *InstanceRepo) ListCheckIns(
 			},
 		)
 	}
+	if err := r.enrichCheckInSources(ctx, id, result); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
@@ -82,15 +123,39 @@ func (r *InstanceRepo) checkInProposals(
 		return agentinstance.CheckInProposalSummary{}, err
 	}
 	var dispositions []agentinstance.ProposalDisposition
+	var worked []agentinstance.CheckInCase
 	if proposals.ReportID != "" {
+		worked, err = r.checkInCases(ctx, proposals.ReportID)
+		if err != nil {
+			return agentinstance.CheckInProposalSummary{}, err
+		}
 		dispositions, err = r.ListProposalDispositions(ctx, proposals.ReportID)
 		if err != nil {
 			return agentinstance.CheckInProposalSummary{}, err
 		}
 	}
 	return agentinstance.CheckInProposalSummary{
+		Cases:        worked,
 		Dispositions: dispositions,
 		AutoAccepted: proposals.AutoAccepted,
 		Waiting:      proposals.Waiting - int64(len(dispositions)),
 	}, nil
+}
+
+// checkInCases lists the cases that the picked proposals of a report work on.
+func (r *InstanceRepo) checkInCases(ctx context.Context, reportID string) ([]agentinstance.CheckInCase, error) {
+	rows, err := r.readQueries.ListCheckInCases(ctx, reportID)
+	if err != nil {
+		return nil, err
+	}
+	var worked []agentinstance.CheckInCase
+	for _, row := range rows {
+		worked = append(worked, agentinstance.CheckInCase{
+			ID:            row.CaseID,
+			AttemptID:     row.AttemptID,
+			ProposalIndex: int(row.ProposalIndex),
+			ProposalTitle: row.ProposalTitle,
+		})
+	}
+	return worked, nil
 }

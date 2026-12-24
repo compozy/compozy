@@ -56,6 +56,8 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "extensions.spec.ts": 54,
   "jobs-hardening.spec.ts": 52,
   "transcript-components.spec.ts": 47,
+  // Estimate until the nightly lane measures it.
+  "case-tracking.spec.ts": 45,
   "sessions-board.spec.ts": 41,
   "session-provider-override.spec.ts": 37,
   "session-clarify.spec.ts": 33,

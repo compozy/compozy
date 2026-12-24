@@ -43,16 +43,21 @@ func (g *SessionRepo) EnsureSessionTranscriptEpoch(
 		return 0, err
 	}
 
-	epoch, err := executeWriteQueryResult(
-		ctx,
-		g.repoBase,
-		"globaldb.EnsureSessionTranscriptEpoch",
-		func(ctx context.Context, queries *sqlcgen.Queries) (int64, error) {
-			return queries.EnsureSessionTranscriptEpoch(ctx, sqlcgen.EnsureSessionTranscriptEpochParams{
-				Minimum: update.Minimum, UpdatedAt: store.FormatTimestamp(g.now()), ID: update.SessionID,
-			})
-		},
-	)
+	var epoch int64
+	err := g.withImmediateTransaction(ctx, "ensure session transcript epoch", func(exec globalSQLExecutor) error {
+		var err error
+		now := g.now()
+		params := sqlcgen.EnsureSessionTranscriptEpochParams{
+			Minimum:   update.Minimum,
+			UpdatedAt: store.FormatTimestamp(now),
+			ID:        update.SessionID,
+		}
+		epoch, err = sqlcgen.New(exec).EnsureSessionTranscriptEpoch(ctx, params)
+		if err == nil {
+			recordCaseJournalClear(ctx, exec, update.SessionID, epoch, now)
+		}
+		return err
+	})
 	if err == nil {
 		return epoch, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {

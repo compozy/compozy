@@ -1,0 +1,44 @@
+---
+title: "compozy case"
+description: "Follow an alert through its work and result"
+---
+
+## compozy case
+
+Follow an alert through its work and result
+
+### Options
+
+```
+  -h, --help   help for case
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+This command displays human-readable help and its subcommand list. The inherited `-o, --output` and `--json` flags do not serialize help output.
+
+| Format  | Output                   |
+| ------- | ------------------------ |
+| `human` | Help and subcommand list |
+| `json`  | Not emitted for help     |
+| `jsonl` | Not emitted for help     |
+| `toon`  | Not emitted for help     |
+
+## Subcommands
+
+| Command                                          | Description                                        |
+| ------------------------------------------------ | -------------------------------------------------- |
+| [compozy case attempts](/docs/cli/case/attempts) | Read attempts of a case step                       |
+| [compozy case conclude](/docs/cli/case/conclude) | State how a case ended, or withdraw your statement |
+| [compozy case events](/docs/cli/case/events)     | Read case events in time order                     |
+| [compozy case list](/docs/cli/case/list)         | Find cases by signal, state or agent               |
+| [compozy case show](/docs/cli/case/show)         | Show what happened to an alert                     |

@@ -1,0 +1,56 @@
+---
+title: "compozy case list"
+description: "Encontrar casos por sinal, estado ou agente"
+---
+
+## compozy case list
+
+Encontrar casos por sinal, estado ou agente
+
+```
+compozy case list [flags]
+```
+
+### Opções
+
+```
+      --agent stringArray       Nome do agente; repita para incluir vários
+      --all-profiles            Consultar todos os perfis e incluir os nomes dos responsáveis
+      --cursor string           Continuar uma página de casos
+  -h, --help                    ajuda para list
+      --limit int               Máximo de casos por página (1 a 100) (padrão 50)
+      --search string           Chave, URL ou título do sinal
+      --session string          Sessão que tratou o caso
+      --since string            Início inclusivo das atualizações em RFC3339
+      --source stringArray      ID da fonte; repita para incluir várias
+      --stage string            worked, no_work ou all; buscas usam all por padrão
+      --state stringArray       Estado do caso; repita para incluir vários
+      --until string            Fim exclusivo das atualizações em RFC3339
+      --workspace stringArray   ID do workspace; repita para incluir vários
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy case list -o json
+```

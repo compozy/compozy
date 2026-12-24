@@ -134,11 +134,51 @@ type HeartbeatRollbackRequest struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
+type HeartbeatSourceItem struct {
+	CaseKey    string          `json:"case_key,omitempty"`
+	Status     string          `json:"status,omitempty"`
+	Key        string          `json:"key"`
+	Title      string          `json:"title"`
+	Summary    string          `json:"summary,omitempty"`
+	URL        string          `json:"url,omitempty"`
+	Attributes json.RawMessage `json:"attributes,omitempty"`
+}
+
 type HeartbeatSourceKind struct {
 	Kind         string          `json:"kind"`
 	Title        string          `json:"title"`
 	Description  string          `json:"description,omitempty"`
 	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
+}
+
+type HeartbeatSourceLimits struct {
+	MaxItems        int `json:"max_items"`
+	MaxSummaryBytes int `json:"max_summary_bytes"`
+	MaxStateBytes   int `json:"max_state_bytes"`
+}
+
+type HeartbeatSourceRequest struct {
+	Features  []string                    `json:"features,omitempty"`
+	Version   int                         `json:"version"`
+	SourceID  string                      `json:"source_id"`
+	Kind      string                      `json:"kind,omitempty"`
+	Params    json.RawMessage             `json:"params"`
+	State     json.RawMessage             `json:"state"`
+	Limits    HeartbeatSourceLimits       `json:"limits"`
+	Workspace HeartbeatSourceWorkspaceRef `json:"workspace"`
+	Now       time.Time                   `json:"now"`
+	DryRun    bool                        `json:"dry_run"`
+}
+
+type HeartbeatSourceResult struct {
+	Items []HeartbeatSourceItem `json:"items"`
+	State json.RawMessage       `json:"state,omitempty"`
+	More  bool                  `json:"more,omitzero"`
+}
+
+type HeartbeatSourceWorkspaceRef struct {
+	ID      string `json:"id"`
+	RootDir string `json:"root_dir"`
 }
 
 type HeartbeatStatusRequest struct {
@@ -180,45 +220,4 @@ type HeartbeatValidateRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	AgentName   string `json:"agent_name,omitempty"`
 	Body        string `json:"body"`
-}
-
-type HeartbeatWakeDecisionPayload struct {
-	WakeEventID       string                             `json:"wake_event_id,omitempty"`
-	Result            HeartbeatWakeResult                `json:"result"`
-	Reason            HeartbeatWakeReason                `json:"reason"`
-	PolicySnapshotID  string                             `json:"policy_snapshot_id,omitempty"`
-	PolicyDigest      string                             `json:"policy_digest,omitempty"`
-	ConfigDigest      string                             `json:"config_digest,omitempty"`
-	SyntheticPromptID string                             `json:"synthetic_prompt_id,omitempty"`
-	Diagnostics       []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-}
-
-type HeartbeatWakeEventPayload struct {
-	ID                string              `json:"id"`
-	WorkspaceID       string              `json:"workspace_id,omitempty"`
-	AgentName         string              `json:"agent_name,omitempty"`
-	SessionID         string              `json:"session_id,omitempty"`
-	PolicySnapshotID  string              `json:"policy_snapshot_id,omitempty"`
-	Source            HeartbeatWakeSource `json:"source"`
-	Result            HeartbeatWakeResult `json:"result"`
-	Reason            HeartbeatWakeReason `json:"reason"`
-	Detail            string              `json:"detail,omitempty"`
-	SyntheticPromptID string              `json:"synthetic_prompt_id,omitempty"`
-	CreatedAt         time.Time           `json:"created_at"`
-	ExpiresAt         time.Time           `json:"expires_at"`
-}
-
-type HeartbeatWakeReason string
-
-type HeartbeatWakeRequest struct {
-	WorkspaceID    string              `json:"workspace_id,omitempty"`
-	AgentName      string              `json:"agent_name"`
-	SessionID      string              `json:"session_id"`
-	Source         HeartbeatWakeSource `json:"source"`
-	DryRun         bool                `json:"dry_run,omitempty"`
-	IdempotencyKey string              `json:"idempotency_key,omitempty"`
-}
-
-type HeartbeatWakeResponse struct {
-	Decision HeartbeatWakeDecisionPayload `json:"decision"`
 }

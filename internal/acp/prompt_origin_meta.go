@@ -29,6 +29,7 @@ type PromptOriginMeta struct {
 	Provenance          string `json:"provenance,omitempty"`
 	Kind                string `json:"kind"`
 	SessionID           string `json:"session_id"`
+	SenderTurnID        string `json:"sender_turn_id,omitempty"`
 	WorkspaceID         string `json:"workspace_id"`
 	AgentName           string `json:"agent_name,omitempty"`
 	TitleAtSend         string `json:"title_at_send,omitempty"`
@@ -96,6 +97,7 @@ func (m PromptOriginMeta) Normalize() PromptOriginMeta {
 	m.InvocationSessionID = strings.TrimSpace(m.InvocationSessionID)
 	m.Provenance = strings.TrimSpace(m.Provenance)
 	m.SessionID = strings.TrimSpace(m.SessionID)
+	m.SenderTurnID = strings.TrimSpace(m.SenderTurnID)
 	m.WorkspaceID = strings.TrimSpace(m.WorkspaceID)
 	m.AgentName = strings.TrimSpace(m.AgentName)
 	m.TitleAtSend = strings.Join(strings.Fields(m.TitleAtSend), " ")
@@ -134,7 +136,7 @@ func (m PromptOriginMeta) Validate() error {
 	}
 	if m.IsComponent() {
 		id, prefixed := strings.CutPrefix(m.Provenance, "component:ext.")
-		if !prefixed || id == "" || m.SessionID != "" || m.Hop != 0 ||
+		if !prefixed || id == "" || m.SessionID != "" || m.SenderTurnID != "" || m.Hop != 0 ||
 			m.AfterTurnOnly || m.NotifyOnComplete || m.ReplyWatchID != "" || m.InReplyTo != "" {
 			return invalidPromptMetadata("acp: component prompt provenance is invalid")
 		}

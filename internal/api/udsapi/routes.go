@@ -32,6 +32,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerAppSDKRoutes(api, handlers)
 		core.RegisterIngressRoutes(api, handlers.BaseHandlers)
 		core.RegisterMigrationNoticeRoutes(api, handlers.BaseHandlers)
+		core.RegisterCaseRoutes(api, handlers.BaseHandlers)
 		registerOnboardingRoutes(api, handlers)
 		registerFilesystemRoutes(api, handlers)
 		registerNotificationRoutes(api, handlers)

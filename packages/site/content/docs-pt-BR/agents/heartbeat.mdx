@@ -348,6 +348,66 @@ O sistema executa uma cópia privada dos bytes aprovados de cada script, com o w
 
 Fontes íntegras, sem aprovação ou desativadas podem participar de toda verificação que atenda aos critérios de coleta, inclusive as manuais e as antecipadas por eventos. `next_poll_at` indica apenas quando repetir a consulta a uma fonte com falha. Um lote com `more: true` agenda a próxima verificação automática após `agents.heartbeat.min_interval` mais uma variação aleatória. Isso vale mesmo quando a triagem ignora um resumo inalterado. As demais verificações com fontes usam o intervalo efetivo do agente, sem aumentar a espera após períodos silenciosos. `env_allow` rejeita os nomes reservados `COMPOZY_*`.
 
+### Campos do caso
+
+Cada item de uma fonte também alimenta o [acompanhamento de casos](/docs/agents/cases). Dois campos
+opcionais mudam como:
+
+| Campo      | Significado                                                                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| `case_key` | Itens de uma fonte com o mesmo valor formam um caso. Mesmos caracteres e limite de `key`.                             |
+| `status`   | `open` (padrão) ou `resolved`. Um item resolvido informa que a fonte considera o sinal solucionado. Não chama modelo. |
+
+A solicitação lista em `features` o que o daemon aceita (`["case_key", "status"]`). Confira a lista
+antes de enviar um desses campos: um daemon antigo rejeita um resultado com campo desconhecido.
+
+```json
+{
+  "items": [
+    {
+      "key": "SHOP-482-retry-2",
+      "case_key": "SHOP-482",
+      "title": "Checkout fails for empty carts"
+    },
+    { "key": "SHOP-311", "title": "Slow search", "status": "resolved" }
+  ]
+}
+```
+
+Um item `resolved` vale apenas para um sinal que o daemon já conhece. Um `case_key` inválido
+(`case_key_invalid`), uma chave em conflito com o caso do sinal (`case_key_conflict`) ou um `status`
+inválido (`item_status_invalid`) vira um aviso no estado das fontes da instância. O heartbeat continua
+bem-sucedido: o item mantém a própria chave, o sinal fica onde está ou o item conta como aberto.
+
+## Heartbeats silenciosos
+
+Um heartbeat é silencioso quando não chamou nenhum modelo. Cada um fica em um único grupo. Vale a
+primeira condição atendida:
+
+| Grupo                 | Condição                                                                       |
+| --------------------- | ------------------------------------------------------------------------------ |
+| Origem falhou         | Pelo menos uma origem falhou, independentemente do que as outras retornaram.   |
+| Fora do horário ativo | O heartbeat caiu fora dos horários ou dias ativos.                             |
+| Não rodou             | Outro motivo registrado o interrompeu antes de um resultado. O motivo aparece. |
+| Nada mudou            | As origens responderam e o resultado foi igual ao anterior.                    |
+| Nada encontrado       | As origens responderam e não retornaram itens em aberto.                       |
+
+Heartbeats anteriores à atualização não registravam o resultado de cada origem. Eles permanecem no
+histórico de verificações e ficam fora desses grupos, e um resultado não registrado nunca prova que
+todas as origens responderam. Uma origem que falhou em um heartbeat que chamou um modelo também é
+listada como origem com falha, então um período com falha nunca é apresentado como silencioso.
+
+Consulte os grupos em Atividade → **Heartbeats silenciosos**, na página Heartbeat do agente (dia de
+hoje) ou com:
+
+```bash
+compozy agent instance quiet --since 24h
+```
+
+Agentes usam `compozy__agent_instance_quiet_check_ins`, e clientes HTTP e UDS usam
+`GET /api/agent-instances/quiet-check-ins`. As contagens cobrem somente os heartbeats registrados, e
+`agents.heartbeat.wake_event_retention` (168 horas por padrão) limita o histórico.
+
 ## Ferramentas e permissões das verificações
 
 A mensagem final do assistente deve conter apenas `NOTHING_TO_REPORT` ou um único objeto JSON com `proposals`. O sistema aceita um único bloco de código Markdown e comentários simples ao redor do objeto de propostas. Ele rejeita respostas ambíguas com vários objetos ou blocos, chaves ou colchetes nos comentários externos ou o marcador junto com propostas. A validação do objeto e dos campos de proposta segue regras estritas. O sistema não interpreta mensagens anteriores do assistente nem resultados de ferramentas como propostas. Respostas inválidas mantêm o motivo `triage_output_invalid`. Os detalhes do relatório, sem dados sensíveis, incluem uma categoria fixa de validação entre `framing`, `ambiguous_reply` e `schema`.

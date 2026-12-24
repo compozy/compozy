@@ -190,6 +190,13 @@ export function checkInsModelFixture(
       pending: null,
       writeWarnings: [],
     },
+    quiet: {
+      read: undefined,
+      failed: false,
+      retry: fn(),
+      since: "2026-11-01T00:00:00.000Z",
+      scope: { profile: "default" },
+    },
     now: new Date("2026-11-01T14:12:00Z"),
     turnOn: fn(),
     resume: fn(),

@@ -2757,6 +2757,46 @@ export interface HeartbeatRollbackRequest {
   idempotency_key?: string;
 }
 
+export interface HeartbeatSourceItem {
+  case_key?: string;
+  status?: string;
+  key: string;
+  title: string;
+  summary?: string;
+  url?: string;
+  attributes?: JSONValue;
+}
+
+export interface HeartbeatSourceLimits {
+  max_items: number;
+  max_summary_bytes: number;
+  max_state_bytes: number;
+}
+
+export interface HeartbeatSourceWorkspaceRef {
+  id: string;
+  root_dir: string;
+}
+
+export interface HeartbeatSourceRequest {
+  features?: string[];
+  version: number;
+  source_id: string;
+  kind: string;
+  params: JSONValue;
+  state: JSONValue;
+  limits: HeartbeatSourceLimits;
+  workspace: HeartbeatSourceWorkspaceRef;
+  now: ISODateTime;
+  dry_run: boolean;
+}
+
+export interface HeartbeatSourceResult {
+  items: HeartbeatSourceItem[];
+  state?: JSONValue;
+  more?: boolean;
+}
+
 export interface HeartbeatStatusRequest {
   workspace_id?: string;
   agent_name: string;

@@ -45,6 +45,7 @@ func registerRootCommands(cmd *cobra.Command, deps commandDeps) {
 		newAutomationCommand(deps),
 		newLoopCommand(deps),
 		newSchedulerCommand(deps),
+		newCaseCommand(deps),
 		newTaskCommand(),
 		newTasksArchiveCommand(deps),
 		newSkillCommand(deps),

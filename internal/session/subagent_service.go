@@ -106,6 +106,7 @@ type subagentFlight struct {
 
 type subagentService struct {
 	worktrees          SubagentWorktrees
+	caseLine           func(context.Context, *store.SessionSubagent) string
 	store              store.SubagentStore
 	runtime            subagentRuntime
 	workAdmission      admission.Checker

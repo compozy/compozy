@@ -176,6 +176,9 @@ func (m *Manager) recordEventWithWriter(
 	}
 
 	m.publishNativeSubagentEvent(ctx, session, persisted, event)
+	if event.Type == acp.EventTypeDone || event.Type == acp.EventTypeError || event.Type == EventTypeSessionStopped {
+		m.recordCaseTurnCompletion(ctx, session.ID, event.TurnID)
+	}
 	m.dispatchEventPostRecord(ctx, session, event, payload, persisted.Sequence)
 	m.dispatchSessionMessagePersisted(ctx, session, event, persisted, payload)
 	m.publishSessionEvent(ctx, session, persisted)

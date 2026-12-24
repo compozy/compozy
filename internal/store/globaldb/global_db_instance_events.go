@@ -202,7 +202,7 @@ func appendInstanceEvent(
 		event.RespectQuietWindow = true
 	}
 	if event.DeliveryMode == "" {
-		event.DeliveryMode = "check"
+		event.DeliveryMode = caseKindCheck
 	}
 	reads, err := json.Marshal(event.RequiredReads)
 	if err != nil {

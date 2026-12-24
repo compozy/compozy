@@ -14,7 +14,7 @@ import (
 const agentInstanceBudgetAction = "budget"
 
 func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
-	parent := &cobra.Command{Use: "instance", Short: "Manage always-on agent instances"}
+	parent := &cobra.Command{Use: cliInstanceKey, Short: "Manage always-on agent instances"}
 	for _, action := range []string{
 		automationCreateKey,
 		agentListKey,
@@ -45,7 +45,12 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 		newAgentInstanceProposalCommand(deps, proposalSnooze, "Snooze a proposal"),
 		newAgentInstanceProposalCommand(deps, proposalUnsnooze, "Clear a proposal snooze"),
 	)
-	parent.AddCommand(checks, newAgentInstanceOccurrenceCommand(deps), newAgentInstanceSkillAutoApproveCommand(deps))
+	parent.AddCommand(
+		checks,
+		newAgentInstanceOccurrenceCommand(deps),
+		newAgentInstanceSkillAutoApproveCommand(deps),
+		newAgentInstanceQuietCommand(deps),
+	)
 	return parent
 }
 
@@ -71,16 +76,20 @@ func newAgentInstanceAction(deps commandDeps, action string) *cobra.Command {
 		if action != agentInstanceCheckInsAction {
 			cmd.Flags().StringVar(&options.state, "state", "", "Filter by state")
 		}
-		cmd.Flags().StringVar(&options.cursor, "cursor", "", "Continue from next_cursor")
+		cmd.Flags().StringVar(&options.cursor, cliCursorKey, "", "Continue from next_cursor")
 		cmd.Flags().IntVar(&options.limit, listLimitField, 50, "Page size (1-100)")
 	}
 	if action == agentInstanceCheckInsAction {
-		cmd.Flags().StringVar(&options.occurrence, "occurrence", "", "Read one occurrence and its tool calls")
+		cmd.Flags().StringVar(&options.occurrence, cliOccurrenceKey, "", "Read one occurrence and its tool calls")
+		for _, name := range []string{"quiet-reason", "raw-reason", "evidence", "failed-source", cliSinceKey, cliUntilKey} {
+			cmd.Flags().String(name, "", "Filter recorded check-ins by "+name)
+			cmd.MarkFlagsMutuallyExclusive(cliOccurrenceKey, name)
+		}
 	}
 	if action == agentListKey {
 		cmd.Flags().BoolVar(&options.peers, "peers", false, "List reachable always-on peers")
 		cmd.Flags().BoolVar(&options.all, "all-workspaces", false, "Include every workspace")
-		cmd.Flags().StringVar(&options.agent, "agent", "", "Filter by agent name")
+		cmd.Flags().StringVar(&options.agent, agentAgentKey, "", "Filter by agent name")
 		cmd.MarkFlagsMutuallyExclusive("all-workspaces", "global", workspaceSkillSource)
 	}
 	if action == agentInstanceCheckAction {
@@ -259,7 +268,7 @@ func (options agentInstanceOptions) run(cmd *cobra.Command, deps commandDeps, ac
 	if action == agentListKey {
 		query.Set("peers", strconv.FormatBool(options.peers))
 		query.Set("all_workspaces", strconv.FormatBool(options.all))
-		query.Set("agent", strings.TrimSpace(options.agent))
+		query.Set(agentAgentKey, strings.TrimSpace(options.agent))
 		result, err := client.ListAgentInstances(cmd.Context(), query)
 		if err != nil {
 			return err
@@ -324,9 +333,22 @@ func (options agentInstanceOptions) query(
 		if action != agentInstanceCheckInsAction {
 			query.Set("state", options.state)
 		}
-		query.Set("cursor", options.cursor)
+		query.Set(cliCursorKey, options.cursor)
 		if action == agentInstanceCheckInsAction {
-			query.Set("occurrence", options.occurrence)
+			query.Set(cliOccurrenceKey, options.occurrence)
+			for _, name := range []string{"quiet-reason", "raw-reason", "evidence", "failed-source", cliSinceKey, cliUntilKey} {
+				value, err := cmd.Flags().GetString(name)
+				if err != nil {
+					return nil, err
+				}
+				value, err = checkInTimeFilter(name, value, deps.now)
+				if err != nil {
+					return nil, err
+				}
+				if value != "" {
+					query.Set(strings.ReplaceAll(name, "-", "_"), value)
+				}
+			}
 		}
 	}
 	return query, nil

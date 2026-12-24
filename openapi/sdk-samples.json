@@ -1807,6 +1807,27 @@
             "resource": "remote",
             "app_access": "denied"
         },
+        "getCase": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.getCase({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCase(ctx, client.GetCaseParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
+            "app_access": "denied"
+        },
+        "getCaseAttempts": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.getCaseAttempts({ path: { \"id\": \"id\" }, query: { \"step_id\": \"step_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCaseAttempts(ctx, client.GetCaseAttemptsParams{ID: \"id\", StepID: \"step_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
+            "app_access": "denied"
+        },
+        "getCaseEvents": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.getCaseEvents({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCaseEvents(ctx, client.GetCaseEventsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
+            "app_access": "denied"
+        },
         "getCmdPalettePersonalization": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cmdPalette.getCmdPalettePersonalization({ query: { \"workspace\": \"workspace\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCmdPalettePersonalization(ctx, client.GetCmdPalettePersonalizationParams{Workspace: \"workspace\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -2773,6 +2794,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentInstanceQuietCheckIns": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceQuietCheckIns();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceQuietCheckIns(ctx, client.ListAgentInstanceQuietCheckInsParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstanceReports": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceReports({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceReports(ctx, client.ListAgentInstanceReportsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -2904,6 +2932,13 @@
             "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ListBrowserPeers(ctx, client.ListBrowserPeersParams{DPoP: \"DPoP\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "remote",
+            "app_access": "denied"
+        },
+        "listCases": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.listCases();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListCases(ctx, client.ListCasesParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
             "app_access": "denied"
         },
         "listCmdPaletteClients": {
@@ -4747,6 +4782,13 @@
             "resource": "computers",
             "app_access": "denied"
         },
+        "stateCaseOutcome": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.stateCaseOutcome({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.StateCaseOutcome(ctx, client.StateCaseOutcomeParams{ID: \"id\"}, client.CaseOutcomeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
+            "app_access": "denied"
+        },
         "steerSessionPrompt": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.steerSessionPrompt({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SteerSessionPrompt(ctx, client.SteerSessionPromptParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.SteerPromptRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -4780,6 +4822,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nstream, err := c.StreamAccountSignIn(ctx)\nif err != nil { return err }\ndefer stream.Close()\nfor {\n  frame, err := stream.Next()\n  if errors.Is(err, io.EOF) { break }\n  if err != nil { return err }\n  fmt.Println(frame.Data)\n}",
             "kind": "sse",
             "resource": "account",
+            "app_access": "denied"
+        },
+        "streamCases": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nfor await (const frame of compozy.events(\"streamCases\", {})) {\n  console.log(frame);\n}",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nstream, err := c.StreamCases(ctx, client.StreamCasesParams{})\nif err != nil { return err }\ndefer stream.Close()\nfor {\n  frame, err := stream.Next()\n  if errors.Is(err, io.EOF) { break }\n  if err != nil { return err }\n  fmt.Println(frame.Data)\n}",
+            "kind": "sse",
+            "resource": "cases",
             "app_access": "denied"
         },
         "streamCmdPalette": {
@@ -5326,6 +5375,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.WakeAgentHeartbeat(ctx, client.WakeAgentHeartbeatParams{Name: \"name\"}, client.HeartbeatWakeByPathRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
+            "app_access": "denied"
+        },
+        "withdrawCaseOutcome": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cases.withdrawCaseOutcome({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.WithdrawCaseOutcome(ctx, client.WithdrawCaseOutcomeParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "cases",
             "app_access": "denied"
         }
     }

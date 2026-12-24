@@ -25,6 +25,7 @@ type PolledSource struct {
 	DurationMS    int64
 }
 type PollBatch struct {
+	Asked   int
 	Token   string
 	Sources []PolledSource
 }
@@ -39,6 +40,7 @@ type SourceOutcome struct {
 
 //nolint:revive // The distinct schema name avoids colliding with palette SourceStatus in generated clients.
 type HeartbeatSourceStatus struct {
+	Warnings      []string      `json:"warnings,omitempty"`
 	ID            string        `json:"id"`
 	Kind          string        `json:"kind,omitempty"`
 	Script        string        `json:"script,omitempty"`
@@ -121,8 +123,13 @@ func (b PollBatch) DigestItems(threshold int) []DigestItem {
 			ref = "script:" + p.Ref.Script
 		}
 		budget := source.SummaryBytes
-		for i, item := range p.Result.Items {
-			itemBudget := budget / (len(p.Result.Items) - i)
+		remaining := p.Result.OpenItemCount()
+		for _, item := range p.Result.Items {
+			if item.Status == "resolved" {
+				continue
+			}
+			itemBudget := budget / remaining
+			remaining--
 			text := sourceItemText(
 				item.Title+"\n"+item.Summary+"\n"+item.URL+"\n"+string(item.Attributes),
 				itemBudget,

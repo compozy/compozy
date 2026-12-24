@@ -1759,11 +1759,17 @@
       },
       "AgentInstanceCheckInPayload": {
         "properties": {
+          "called_model": {
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
           "detail": {
+            "type": "string"
+          },
+          "evidence": {
             "type": "string"
           },
           "id": {
@@ -1774,6 +1780,9 @@
           },
           "proposals": {
             "$ref": "#/components/schemas/CheckInProposalSummary"
+          },
+          "quiet_reason": {
+            "type": "string"
           },
           "read_evidence": {
             "items": {
@@ -1796,6 +1805,12 @@
           "result": {
             "type": "string"
           },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInSource"
+            },
+            "type": "array"
+          },
           "tool_calls": {
             "items": {
               "$ref": "#/components/schemas/CheckInToolCall"
@@ -1813,13 +1828,17 @@
           }
         },
         "required": [
+          "called_model",
           "created_at",
+          "evidence",
           "id",
           "occurrence_id",
           "proposals",
+          "quiet_reason",
           "read_evidence",
           "reason",
           "result",
+          "sources",
           "tool_calls",
           "tools_status",
           "unsatisfied_reads"
@@ -1874,6 +1893,12 @@
       },
       "AgentInstanceCheckResponse": {
         "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCase"
+            },
+            "type": "array"
+          },
           "digest": {
             "items": {
               "$ref": "#/components/schemas/AgentInstanceCheckDigest"
@@ -6537,6 +6562,1529 @@
         ],
         "type": "object"
       },
+      "Case": {
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseBatch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "case_key": {
+            "type": "string"
+          },
+          "closed_at": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CaseCounts"
+          },
+          "current_step_id": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CaseEvent"
+            },
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/CaseGap"
+            },
+            "type": "array"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/CaseGraph"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idle": {
+            "items": {
+              "$ref": "#/components/schemas/CaseIdleStretch"
+            },
+            "type": "array"
+          },
+          "key_evidence": {
+            "type": "string"
+          },
+          "last_agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseAgentRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/CaseLink"
+            },
+            "type": "array"
+          },
+          "main_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "matched_signal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseMatchedSignal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "needs_operator": {
+            "type": "boolean"
+          },
+          "opened_at": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/CaseOrigin"
+          },
+          "other_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/CaseOutcome"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_kind": {
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/CasePeriod"
+            },
+            "type": "array"
+          },
+          "profile_color": {
+            "type": "string"
+          },
+          "profile_emoji": {
+            "type": "string"
+          },
+          "profile_icon": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "seen_again": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSeenAgain"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "session_attempt_id": {
+            "type": "string"
+          },
+          "signals_total": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CaseStep"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "worked": {
+            "type": "boolean"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_key",
+          "counts",
+          "events",
+          "gaps",
+          "graph",
+          "id",
+          "key_evidence",
+          "links",
+          "main_path",
+          "needs_operator",
+          "opened_at",
+          "origin",
+          "path_kind",
+          "state",
+          "steps",
+          "title",
+          "updated_at",
+          "worked",
+          "workspace_ids"
+        ],
+        "type": "object"
+      },
+      "CaseAgentRef": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name"
+        ],
+        "type": "object"
+      },
+      "CaseArtifact": {
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state"
+        ],
+        "type": "object"
+      },
+      "CaseAttempt": {
+        "properties": {
+          "asked": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseAttemptError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "native_subagents": {
+            "type": "integer"
+          },
+          "relation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseRelation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "returned": {
+            "type": "string"
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSessionRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "shared_with_case_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signal_evidence": {
+            "type": "string"
+          },
+          "signal_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "stated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseStated"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "waiting_for": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseWaitingFor"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "waiting_on": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "status",
+          "step_id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseAttemptError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "type": "object"
+      },
+      "CaseAttemptsPage": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/CaseAttempt"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts",
+          "next_cursor",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CaseBatch": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/CaseBatchCase"
+            },
+            "type": "array"
+          },
+          "signal_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "signal_count"
+        ],
+        "type": "object"
+      },
+      "CaseBatchCase": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "state",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseChange": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "CaseCounts": {
+        "properties": {
+          "again": {
+            "type": "integer"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "gaps": {
+            "type": "integer"
+          },
+          "retries": {
+            "type": "integer"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "stalls": {
+            "type": "integer"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "again",
+          "attempts",
+          "failures",
+          "gaps",
+          "retries",
+          "sessions",
+          "stalls",
+          "waiting_operator"
+        ],
+        "type": "object"
+      },
+      "CaseEvent": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "signal_key": {
+            "type": "string"
+          },
+          "stated_by": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaseEventsPage": {
+        "properties": {
+          "complete_from": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CaseEvent"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_unfiltered": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor",
+          "total",
+          "total_unfiltered"
+        ],
+        "type": "object"
+      },
+      "CaseGap": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "between": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaseGraph": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/CaseGraphEdge"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CaseGraphNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "CaseGraphEdge": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "evidence_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "on_main_path": {
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "evidence",
+          "evidence_counts",
+          "from",
+          "id",
+          "kind",
+          "on_main_path",
+          "step_ids",
+          "to"
+        ],
+        "type": "object"
+      },
+      "CaseGraphNode": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "attempts_total": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "operator_requests": {
+            "type": "integer"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_positions": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          },
+          "self_requests": {
+            "type": "integer"
+          },
+          "status_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unknown_callers": {
+            "type": "integer"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "worst_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts_total",
+          "id",
+          "kind",
+          "operator_requests",
+          "path_positions",
+          "self_requests",
+          "status_totals",
+          "step_ids",
+          "unknown_callers",
+          "waiting_operator"
+        ],
+        "type": "object"
+      },
+      "CaseIdleStretch": {
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "from"
+        ],
+        "type": "object"
+      },
+      "CaseLink": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "sender": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSender"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "source_field": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "from",
+          "id",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "CaseMatchedSignal": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseOrigin": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/CaseSignal"
+            },
+            "type": "array"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessible",
+          "kind",
+          "label",
+          "signals",
+          "source_id"
+        ],
+        "type": "object"
+      },
+      "CaseOutcome": {
+        "properties": {
+          "artifact": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseArtifact"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "stated_by": {
+            "type": "string"
+          },
+          "strength": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "kind",
+          "stated_by",
+          "strength"
+        ],
+        "type": "object"
+      },
+      "CaseOutcomeRequest": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CasePage": {
+        "properties": {
+          "backfill_pending": {
+            "type": "boolean"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/CaseSummary"
+            },
+            "type": "array"
+          },
+          "changed_since": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "no_work_total": {
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "changed_since",
+          "next_cursor",
+          "no_work_total",
+          "stage",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CasePeriod": {
+        "properties": {
+          "ended_at": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "outcome_kind": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "CaseRelation": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "CaseSeenAgain": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "last_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "last_at"
+        ],
+        "type": "object"
+      },
+      "CaseSender": {
+        "properties": {
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSessionRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseSessionRef": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessible"
+        ],
+        "type": "object"
+      },
+      "CaseSignal": {
+        "properties": {
+          "attributes": {},
+          "first_seen_at": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_evidence": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "untrusted": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_seen_at",
+          "key",
+          "last_seen_at",
+          "title",
+          "untrusted"
+        ],
+        "type": "object"
+      },
+      "CaseState": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "working_sessions": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "CaseStated": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaseStatedResult": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseState"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "case",
+          "created",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "CaseStep": {
+        "properties": {
+          "accessible": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "attached_to": {
+            "nullable": true,
+            "type": "string"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/CaseAttempt"
+            },
+            "type": "array"
+          },
+          "attempts_total": {
+            "type": "integer"
+          },
+          "chosen_attempt_id": {
+            "type": "string"
+          },
+          "first_started_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_ended_at": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "on_main_path": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "integer"
+          },
+          "relation_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          },
+          "worst_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attached_to",
+          "attempts",
+          "attempts_total",
+          "id",
+          "kind",
+          "label",
+          "on_main_path",
+          "status_totals",
+          "waiting_operator",
+          "worst_status"
+        ],
+        "type": "object"
+      },
+      "CaseSummary": {
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseBatch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "case_key": {
+            "type": "string"
+          },
+          "closed_at": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CaseCounts"
+          },
+          "current_step_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key_evidence": {
+            "type": "string"
+          },
+          "last_agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseAgentRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "main_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "matched_signal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseMatchedSignal"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "needs_operator": {
+            "type": "boolean"
+          },
+          "opened_at": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/CaseOrigin"
+          },
+          "other_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/CaseOutcome"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_kind": {
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/CasePeriod"
+            },
+            "type": "array"
+          },
+          "profile_color": {
+            "type": "string"
+          },
+          "profile_emoji": {
+            "type": "string"
+          },
+          "profile_icon": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "seen_again": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSeenAgain"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "session_attempt_id": {
+            "type": "string"
+          },
+          "signals_total": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "worked": {
+            "type": "boolean"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "case_key",
+          "counts",
+          "id",
+          "key_evidence",
+          "main_path",
+          "needs_operator",
+          "opened_at",
+          "origin",
+          "path_kind",
+          "state",
+          "title",
+          "updated_at",
+          "worked",
+          "workspace_ids"
+        ],
+        "type": "object"
+      },
+      "CaseWaitingFor": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ],
+        "type": "object"
+      },
+      "CaseWithdrawnResult": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseState"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "withdrawn": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "case",
+          "withdrawn"
+        ],
+        "type": "object"
+      },
       "CatalogCursor": {
         "properties": {
           "epoch": {
@@ -6855,11 +8403,40 @@
         ],
         "type": "object"
       },
+      "CheckInCase": {
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "proposal_index": {
+            "type": "integer"
+          },
+          "proposal_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "id",
+          "proposal_index",
+          "proposal_title"
+        ],
+        "type": "object"
+      },
       "CheckInProposalSummary": {
         "properties": {
           "auto_accepted": {
             "format": "int64",
             "type": "integer"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInCase"
+            },
+            "type": "array"
           },
           "dispositions": {
             "items": {
@@ -6875,6 +8452,51 @@
         "required": [
           "auto_accepted",
           "waiting"
+        ],
+        "type": "object"
+      },
+      "CheckInSource": {
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Error"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items_missing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "type": "string"
+          },
+          "polled": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "items_missing",
+          "polled",
+          "result",
+          "source_id"
         ],
         "type": "object"
       },
@@ -18367,6 +19989,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -33580,6 +35208,225 @@
           "command_id",
           "query",
           "weight"
+        ],
+        "type": "object"
+      },
+      "QuietCheckAgent": {
+        "properties": {
+          "active_hours": {
+            "items": {
+              "$ref": "#/components/schemas/TimeWindow"
+            },
+            "type": "array"
+          },
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "checks_enabled": {
+            "type": "boolean"
+          },
+          "profile_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_instance_id",
+          "agent_name",
+          "checks_enabled",
+          "profile_name",
+          "state",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "QuietCheckGroup": {
+        "properties": {
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "first_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string"
+          },
+          "raw_reason": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/QuietCheckSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_instance_id",
+          "agent_name",
+          "count",
+          "evidence",
+          "first_at",
+          "id",
+          "last_at",
+          "reason",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "QuietCheckInsResponse": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/QuietCheckAgent"
+            },
+            "type": "array"
+          },
+          "called_model_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/QuietCheckGroup"
+            },
+            "type": "array"
+          },
+          "history_from": {
+            "type": "string"
+          },
+          "recorded_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source_failures": {
+            "items": {
+              "$ref": "#/components/schemas/QuietSourceFailure"
+            },
+            "type": "array"
+          },
+          "unknown_total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agents",
+          "called_model_total",
+          "groups",
+          "history_from",
+          "recorded_total",
+          "source_failures",
+          "unknown_total"
+        ],
+        "type": "object"
+      },
+      "QuietCheckSource": {
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Error"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "items": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "source_id"
+        ],
+        "type": "object"
+      },
+      "QuietSourceFailure": {
+        "properties": {
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "called_model_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Error"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "first_at": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string"
+          },
+          "last_success_at": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_instance_id",
+          "agent_name",
+          "called_model_count",
+          "count",
+          "first_at",
+          "last_at",
+          "source_id"
         ],
         "type": "object"
       },
@@ -51307,6 +53154,27 @@
         ],
         "type": "object"
       },
+      "SourceCase": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "case_key": {
+            "type": "string"
+          },
+          "item_key": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_key",
+          "source_id"
+        ],
+        "type": "object"
+      },
       "SourceOutcome": {
         "properties": {
           "duration_ms": {
@@ -54385,6 +56253,31 @@
           "expires_at",
           "mode",
           "ticket"
+        ],
+        "type": "object"
+      },
+      "TimeWindow": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "end": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "end",
+          "start",
+          "timezone"
         ],
         "type": "object"
       },
@@ -65357,6 +67250,170 @@
         ]
       }
     },
+    "/api/agent-instances/quiet-check-ins": {
+      "get": {
+        "operationId": "listAgentInstanceQuietCheckIns",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "query",
+            "name": "instance",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace selector",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive RFC3339 start",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive RFC3339 end",
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Quiet reason; totals and source failures ignore this filter",
+            "in": "query",
+            "name": "reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuietCheckInsResponse"
+                }
+              }
+            },
+            "description": "Recorded check-in groups and source failures"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Read quiet groups and failed sources across recorded check-ins",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/agent-instances/{id}": {
       "delete": {
         "operationId": "archiveAgentInstance",
@@ -66151,6 +68208,62 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by occurrence",
+            "in": "query",
+            "name": "occurrence",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by quiet_reason",
+            "in": "query",
+            "name": "quiet_reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by raw_reason",
+            "in": "query",
+            "name": "raw_reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by evidence",
+            "in": "query",
+            "name": "evidence",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by failed_source",
+            "in": "query",
+            "name": "failed_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by since",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter recorded check-ins by until",
+            "in": "query",
+            "name": "until",
             "schema": {
               "type": "string"
             }
@@ -80274,6 +82387,791 @@
         "summary": "Stream browser catalog changes",
         "tags": [
           "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases": {
+      "get": {
+        "operationId": "listCases",
+        "parameters": [
+          {
+            "description": "Signal key, URL or title",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session that handled the case",
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Work started",
+            "in": "query",
+            "name": "stage",
+            "schema": {
+              "enum": [
+                "worked",
+                "no_work",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive update time in RFC3339",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive update time in RFC3339",
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Snapshot continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Match any selected state",
+            "explode": true,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected source",
+            "explode": true,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected agent",
+            "explode": true,
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected workspace",
+            "explode": true,
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected workspace_ids",
+            "explode": true,
+            "in": "query",
+            "name": "workspace_ids",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasePage"
+                }
+              }
+            },
+            "description": "Case page with filtered totals"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Find cases by their signals and work",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/stream": {
+      "get": {
+        "operationId": "streamCases",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseChange"
+                }
+              }
+            },
+            "description": "Case identifiers and revisions without content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Stream case revision changes",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}": {
+      "get": {
+        "operationId": "getCase",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include an accessible attempt in its first page",
+            "in": "query",
+            "name": "attempt_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            },
+            "description": "Case detail"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Read a case and its work history",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}/attempts": {
+      "get": {
+        "operationId": "getCaseAttempts",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Snapshot continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Step identifier",
+            "in": "query",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include an accessible attempt in its first page",
+            "in": "query",
+            "name": "attempt_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseAttemptsPage"
+                }
+              }
+            },
+            "description": "Case attempt page"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Read attempts of a case step",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}/events": {
+      "get": {
+        "operationId": "getCaseEvents",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Snapshot continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Event kinds to include",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Start at the oldest or newest page",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "enum": [
+                "start",
+                "end"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseEventsPage"
+                }
+              }
+            },
+            "description": "Case event page with filtered totals"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Read case events in time order",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}/outcome": {
+      "delete": {
+        "operationId": "withdrawCaseOutcome",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Withdraw only the statement made at this time, as the case gives it",
+            "in": "query",
+            "name": "stated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseWithdrawnResult"
+                }
+              }
+            },
+            "description": "Statement withdrawn"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The caller cannot state a result for this case"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The idempotency key came with other content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Withdraw the result that you stated",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "post": {
+        "operationId": "stateCaseOutcome",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseOutcomeRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseStatedResult"
+                }
+              }
+            },
+            "description": "The same statement already stands"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseStatedResult"
+                }
+              }
+            },
+            "description": "Statement recorded"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The caller cannot state a result for this case"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The idempotency key came with other content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "State how a case ended",
+        "tags": [
+          "cases"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [

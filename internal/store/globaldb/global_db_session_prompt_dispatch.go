@@ -103,6 +103,11 @@ func markQueuedPromptAdmissionIndeterminate(
 	if affected != 1 {
 		return queuedPromptAdmissionCASFailure(ctx, exec, entry)
 	}
+	now, err := time.Parse(time.RFC3339Nano, nowRaw)
+	if err != nil {
+		return fmt.Errorf("store: parse queued prompt admission time: %w", err)
+	}
+	recordCaseMessageUndelivered(ctx, exec, entry.PromptAdmissionID, now)
 	return sqlcgen.New(exec).FailPromptReports(ctx, entry.PromptAdmissionID)
 }
 
@@ -202,6 +207,8 @@ func (g *SessionRepo) CommitSessionPromptDispatchWithToolGrants(
 		if affected != 1 {
 			return promptAdmissionCASFailure(ctx, exec, workspaceID, sessionID, idempotencyKey)
 		}
+		admission.State = store.SessionPromptAdmissionDispatchCommitted
+		recordCaseMessage(ctx, exec, &admission)
 		if admission.HumanIngress != 0 && admission.AppIngress == 0 {
 			result, commitErr = writePromptToolGrants(ctx, queries, sessionID, admission.ID, now, plan)
 		}

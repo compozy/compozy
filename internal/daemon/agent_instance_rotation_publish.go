@@ -101,7 +101,7 @@ func (r *instanceMainRotator) rotationFailed(
 	}
 	payload, err := json.Marshal(map[string]string{
 		loopActionRuntimeReasonKey: reason,
-		"since":                    r.now().UTC().Format(time.RFC3339Nano),
+		daemonSinceKey:             r.now().UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		return errors.Join(cause, err)

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     unreadProfiles: [] as string[],
   },
   hasLiveGoal: undefined as boolean | undefined,
+  sessionCases: vi.fn(),
   sessionCommands: vi.fn(),
   sessionTopbar: vi.fn(),
   sessionUsage: vi.fn(),
@@ -143,6 +144,11 @@ vi.mock("../use-session-window-pull-request", () => ({
   }),
 }));
 
+vi.mock("@/systems/cases", () => ({
+  SessionCaseChip: () => null,
+  useSessionCases: (...args: unknown[]) => mocks.sessionCases(...args),
+}));
+
 vi.mock("@/systems/vault", () => ({
   useSessionVaultSecrets: (...args: unknown[]) => {
     mocks.sessionVault(...args);
@@ -170,6 +176,7 @@ describe("useSessionWindowController", () => {
       unreadProfiles: [],
     };
     mocks.hasLiveGoal = undefined;
+    mocks.sessionCases.mockReset().mockReturnValue(null);
     mocks.sessionCommands.mockReset();
     mocks.sessionTopbar.mockReset();
     mocks.sessionUsage.mockReset();
@@ -221,6 +228,26 @@ describe("useSessionWindowController", () => {
       enabled: true,
     });
     expect(mocks.sessionVault).not.toHaveBeenCalled();
+  });
+
+  it("Should put the case of the session in the head, on its main session too", () => {
+    const input = {
+      windowId: "window:sess-1",
+      sessionId: "sess-1",
+      workspaceId: "ws-1",
+      session,
+      liveDataEnabled: true,
+    };
+    mocks.instances.set("local", [agentInstanceFixture({ main_session_id: session.id })]);
+    const { rerender } = renderHook(() => useSessionWindowController(input));
+    expect(mocks.sessionTopbar.mock.lastCall?.[0].caseChip.props.cases).toBeNull();
+    const cases = { first: { id: "case-1" }, total: 1 };
+    mocks.sessionCases.mockReturnValue(cases);
+    rerender();
+    expect(mocks.sessionTopbar.mock.lastCall?.[0].caseChip.props).toEqual({
+      cases,
+      sessionId: "sess-1",
+    });
   });
 
   // Invariant: unknown Goal presence reaches the stop-confirmation owner unchanged.
