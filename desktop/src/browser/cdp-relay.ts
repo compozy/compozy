@@ -1,24 +1,28 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_dialog";
-import { randomUUID } from "node:crypto";
 import type { Duplex } from "node:stream";
-import { app, dialog, session, type BrowserWindow, type WebContents } from "electron";
+import { dialog, type BrowserWindow, type WebContents } from "electron";
 
-import { BrowserSession, PartitionGrants, partitionHash } from "./browser-session";
+import { partitionHash } from "./browser-session";
 import { GuestEffects } from "./guest-effects";
 import { webviewCrashRecovery } from "./compositor-nudge";
 import { browserKeymap } from "./browser-keymap";
 import { GuestDriver, type Command } from "./guest-driver";
 import { GuestMenu } from "./guest-menu";
 import type { GuestMenuAction } from "./menu-event";
+import { InputLeases } from "./input-lease";
 import { modifierKeys } from "./modifier-keys";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
+import { PageLease } from "./page-lease";
+import { ownSignIn, type SignInAnswer, signInLimit } from "./page-sign-in";
+import { partitionSession, purgePartition } from "./partitions";
+import { RelayRequests } from "./relay-requests";
 import { browserOpenRequest } from "./renderer-bridge";
 import type { DesktopCapability } from "./uds-transport";
 import type { AttachGrant } from "./webview-gate";
 
-interface Envelope extends Command, NavigationPolicy {
+interface Envelope extends Command, NavigationPolicy, SignInAnswer {
   product_wc_id: number;
   workspace_id?: string;
   attach_nonce: string;
@@ -28,6 +32,7 @@ interface Envelope extends Command, NavigationPolicy {
   human?: boolean;
   muted?: boolean;
   desktop_input_seq?: number;
+  timeout_ms?: number;
   purges?: { purge_id: string; partition: string }[];
 }
 
@@ -36,55 +41,9 @@ interface Guest {
   driver: GuestDriver;
   menu: GuestMenu;
   effects: GuestEffects;
+  lease: PageLease | undefined;
   contents: WebContents;
   window: BrowserWindow;
-}
-
-interface Pending {
-  resolve: (reply: Envelope) => void;
-  reject: (error: Error) => void;
-}
-
-const sessions = new WeakMap<Electron.Session, BrowserSession>();
-// Relay replacement retains the Electron session. A delayed frame must not clear its successor.
-interface PurgeHistory {
-  running: Map<string, Promise<void>>;
-  completed: Set<string>;
-}
-const purgeHistory = new WeakMap<BrowserSession, PurgeHistory>();
-const recentPurgeLimit = 256;
-
-function historyFor(session: BrowserSession): PurgeHistory {
-  let history = purgeHistory.get(session);
-  if (!history) {
-    history = { running: new Map(), completed: new Set() };
-    purgeHistory.set(session, history);
-  }
-  return history;
-}
-
-async function clearPartition(target: BrowserSession, history: PurgeHistory, id: string) {
-  try {
-    await target.purge(true);
-    history.completed.add(id);
-    if (history.completed.size > recentPurgeLimit) {
-      const oldest = history.completed.values().next().value;
-      if (oldest !== undefined) history.completed.delete(oldest);
-    }
-  } finally {
-    history.running.delete(id);
-  }
-}
-
-function partitionSession(partition: string): BrowserSession {
-  partitionHash(partition);
-  const target = session.fromPartition(partition);
-  let current = sessions.get(target);
-  if (!current) {
-    current = new BrowserSession(target, new PartitionGrants(app.getPath("userData"), partition));
-    sessions.set(target, current);
-  }
-  return current;
 }
 
 const maxFrame = 64 * 1024 * 1024;
@@ -98,7 +57,10 @@ export class CdpRelay {
   readonly #opens = new Map<string, number>();
   readonly #stream: Duplex;
   readonly #guard: NavigationGuard;
-  readonly #pending = new Map<string, Pending>();
+  readonly #requests = new RelayRequests<Envelope>(frame => this.#send(frame));
+  readonly #leases: InputLeases | undefined;
+  /** The workspace of each tab, for its navigation hooks. */
+  readonly #workspaces = new Map<string, string>();
   readonly #grants = new Map<string, AttachGrant>();
   readonly #guests = new Map<string, Guest>();
   readonly #purges = new Map<string, string>();
@@ -116,6 +78,7 @@ export class CdpRelay {
     this.#capabilities = new Set(capabilities);
     this.#origin = product.mainFrame.origin;
     this.#guard = new NavigationGuard([this.#origin, ...protectedOrigins]);
+    if (this.#capabilities.has("input_lease")) this.#leases = new InputLeases(product);
     this.#stream = stream;
     stream.setEncoding("utf8");
     stream.on("data", (chunk: string) => {
@@ -143,31 +106,9 @@ export class CdpRelay {
     this.#stream.write(line);
   }
 
-  #request(frame: Record<string, unknown>, ms: number): Promise<Envelope> {
-    const request_id = randomUUID();
-    return new Promise((resolve, reject) => {
-      if (this.#closed) return reject(new Error("Browser relay disconnected."));
-      const timer = setTimeout(() => {
-        this.#pending.delete(request_id);
-        reject(new Error("Browser relay timeout."));
-      }, ms);
-      this.#pending.set(request_id, {
-        resolve: reply => {
-          clearTimeout(timer);
-          resolve(reply);
-        },
-        reject: error => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      this.#send({ ...frame, request_id });
-    });
-  }
-
   async authorize(tab: string, product: number): Promise<AttachGrant> {
     const generation = this.#opens.get(tab);
-    const reply = await this.#request(
+    const reply = await this.#requests.send(
       { type: "authorize_tab_req", tab_id: tab, product_wc_id: product, driver_gen: generation },
       30_000
     );
@@ -187,6 +128,7 @@ export class CdpRelay {
     // A restored renderer can authorize a live binding before it receives open_tab.
     this.#opens.set(tab, reply.driver_gen);
     this.#grants.set(tab, reply);
+    if (reply.workspace_id) this.#workspaces.set(tab, reply.workspace_id);
     return reply;
   }
 
@@ -209,6 +151,11 @@ export class CdpRelay {
     if (!guest || guest.window !== window || guest.contents.isDestroyed())
       throw new Error("Browser guest unavailable.");
     await guest.driver.setDisplay(fill, zoom);
+  }
+
+  #tellProduct(channel: string, data: Record<string, unknown>) {
+    if (!this.#product.isDestroyed() && this.#product.mainFrame.origin === this.#origin)
+      this.#product.send(channel, data);
   }
 
   keepPageZoom(): void {
@@ -241,12 +188,18 @@ export class CdpRelay {
     };
     const emit = (type: string, data?: Record<string, unknown>) => {
       if (type === "shortcut") return tellShell(type, data);
-      if (type === "detached") this.#guests.delete(tab_id);
+      if (type === "detached") {
+        lease?.cancel();
+        life.abort();
+        this.#guests.delete(tab_id);
+      }
       if (type === "devtools" && !window.isDestroyed()) {
         window.webContents.send("browser:devtools", { tab_id, open: data?.open });
       }
       this.#send({ type, ...identity, ...data });
     };
+    const life = new AbortController();
+    const lease = this.#leases && new PageLease(this.#leases, contents.id, emit);
     const isPrivate = partitionHash(partition) === null;
     const effects = new GuestEffects(contents, {
       capabilities: this.#capabilities,
@@ -262,8 +215,9 @@ export class CdpRelay {
         {
           window,
           guard: this.#guard,
+          workspace: () => this.#workspaces.get(tab_id),
           check: async (url, resource_type, top_level, policy) => {
-            const reply = await this.#request(
+            const reply = await this.#requests.send(
               {
                 type: "nav_guard_req",
                 ...identity,
@@ -323,14 +277,28 @@ export class CdpRelay {
         keymap: () => browserKeymap(this.#product),
         modifiers: () => keys.held(),
         gestures: effects.gestures,
+        lease: lease && (() => lease.lease),
+        ownsDialogs: this.#capabilities.has("page_dialogs"),
       });
+      this.#leases?.add({
+        contents,
+        releaseInput: () => driver.interruptInput(),
+        moveKeyboard: page => this.#tellProduct("browser:keyboard", { tab_id, page }),
+      });
+      if (this.#capabilities.has("http_auth"))
+        ownSignIn(contents, async request => {
+          const frame = { type: "http_auth_req", ...identity, ...request };
+          const reply = await this.#requests.send(frame, signInLimit, life.signal);
+          const valid = reply.tab_id === tab_id && reply.driver_gen === driver_gen;
+          return valid && reply.type === "http_auth_res" ? reply : {};
+        });
       const menu = new GuestMenu(contents, data => {
         // Electron gives the point in the product window, and that window has its own zoom.
         const zoom = this.#product.getZoomFactor();
         const point = { x: Number(data.x) / zoom, y: Number(data.y) / zoom };
         tellShell("context_menu", { ...data, ...point });
       });
-      this.#guests.set(tab_id, { driver, menu, effects, grant, contents, window });
+      this.#guests.set(tab_id, { driver, menu, effects, lease, grant, contents, window });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
         if (this.#guests.get(tab_id)?.driver !== driver) return;
@@ -360,7 +328,9 @@ export class CdpRelay {
           this.#product.mainFrame.origin !== this.#origin
         )
           return;
-        const { tab_id, driver_gen } = request;
+        const { tab_id, driver_gen, workspace_id } = request;
+        if (workspace_id && driver_gen >= (this.#opens.get(tab_id) ?? 0))
+          this.#workspaces.set(tab_id, workspace_id);
         const previous = this.#guests.get(tab_id);
         const last = Math.max(
           this.#opens.get(tab_id) ?? 0,
@@ -378,19 +348,17 @@ export class CdpRelay {
         this.#guard.update(frame);
         return;
       case "nav_guard_res":
-      case "authorize_tab_res": {
-        if (!frame.request_id) return;
-        const pending = this.#pending.get(frame.request_id);
-        this.#pending.delete(frame.request_id);
-        pending?.resolve(frame);
+      case "http_auth_res":
+      case "authorize_tab_res":
+        this.#requests.answer(frame.request_id, frame);
         return;
-      }
       case "pending_partition_purges":
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
         return;
       case "release":
         if (this.#opens.get(frame.tab_id) === frame.driver_gen) {
           this.#opens.delete(frame.tab_id);
+          this.#workspaces.delete(frame.tab_id);
           this.#crashes.delete(frame.tab_id);
           if (!this.#product.isDestroyed())
             this.#product.send("browser:release", { tab_id: frame.tab_id });
@@ -407,7 +375,14 @@ export class CdpRelay {
       case "cdp_call":
         void guest.driver.call(frame);
         break;
+      case "input_lease_req":
+        if (frame.request_id) void guest.lease?.request(frame.request_id, frame.timeout_ms ?? 0);
+        break;
+      case "input_lease_end":
+        guest.lease?.end(frame.request_id);
+        break;
       case "fence_drain":
+        guest.lease?.cancel();
         void guest.driver.drain(frame.epoch ?? 0, frame);
         break;
       case "prepare_unload":
@@ -441,20 +416,12 @@ export class CdpRelay {
 
   async #purge(purge_id: string, partition: string): Promise<void> {
     try {
-      const target = partitionSession(partition);
-      const history = historyFor(target);
-      if (!history.completed.has(purge_id)) {
+      await purgePartition(partition, purge_id, () => {
         this.#purges.set(partition, purge_id);
         for (const [id, grant] of this.#grants) {
           if (grant.partition === partition) this.#grants.delete(id);
         }
-        let pending = history.running.get(purge_id);
-        if (!pending) {
-          pending = clearPartition(target, history, purge_id);
-          history.running.set(purge_id, pending);
-        }
-        await pending;
-      }
+      });
       if (this.#purges.get(partition) === purge_id) this.#purges.delete(partition);
       this.#send({ type: "purge_ack", purge_id, ok: true });
     } catch {
@@ -465,21 +432,15 @@ export class CdpRelay {
   close(disconnected = false): void {
     if (this.#closed) return;
     this.#closed = true;
-    for (const pending of this.#pending.values())
-      pending.reject(new Error("Browser relay disconnected."));
-    this.#pending.clear();
+    this.#requests.close();
     this.#grants.clear();
-    if (
-      disconnected &&
-      !this.#product.isDestroyed() &&
-      this.#product.mainFrame.origin === this.#origin
-    ) {
+    if (disconnected)
       for (const tab_id of this.#opens.keys())
-        this.#product.send("browser:disconnected", { tab_id });
-    }
+        this.#tellProduct("browser:disconnected", { tab_id });
     this.#opens.clear();
     for (const guest of this.#guests.values()) guest.driver.close("disconnected");
     this.#guests.clear();
+    this.#leases?.close();
     this.#stream.destroy();
   }
 }
