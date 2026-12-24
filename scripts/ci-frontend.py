@@ -27,7 +27,7 @@ def run(*args):
 
 
 def changed_proto_paths():
-    """Return changed web-relative draft/flow paths for PRs, or None to check all."""
+    """Return changed web-relative prototype/draft/flow paths for PRs, or None to check all."""
     if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
         return None
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
@@ -36,7 +36,7 @@ def changed_proto_paths():
         run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
         proc = subprocess.run(
             ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD', '--',
-             'web/src/drafts/', 'web/flows/'],
+             'web/src/drafts/', 'web/flows/', ':(glob)web/src/**/*.proto.tsx'],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError:
