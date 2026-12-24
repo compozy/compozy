@@ -146,6 +146,7 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     ["Page.getFrameTree"],
     ["Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }],
     ["Runtime.enable", {}],
+    ["Log.enable", {}],
     ["Runtime.addBinding", binding],
     [method, script],
     ["Page.setInterceptFileChooserDialog", { enabled: true }],
@@ -154,6 +155,43 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   sendCommand.mockClear();
   await driver.call(command);
   expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
+});
+
+it("reports browser errors and keeps the page settings after DevTools closes", async () => {
+  const sendCommand = vi.fn().mockResolvedValue({});
+  const { contents, emit, driver } = makeGuest(sendCommand);
+  await driver.setDisplay(false, 1);
+  const settings: [string, object][] = [
+    ["Emulation.setTouchEmulationEnabled", { enabled: true }],
+    ["Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }],
+    ["DOM.enable", {}],
+    ["Overlay.enable", {}],
+    [
+      "Emulation.setDeviceMetricsOverride",
+      { width: 390, height: 844, mobile: true, deviceScaleFactor: 0 },
+    ],
+  ];
+  for (const [method, params] of settings)
+    await driver.call({ ...command, method, params: { ...params } });
+  contents.emit("devtools-opened");
+  sendCommand.mockClear();
+  const entry = { source: "security", level: "error", text: "Blocked a frame." };
+  sendCommand.mockImplementation(async name => {
+    if (name === "Log.enable") contents.debugger.emit("message", {}, "Log.entryAdded", { entry });
+    return {};
+  });
+  emit.mockClear();
+  const resumed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && !data.open) resumed.resolve();
+  });
+  contents.emit("devtools-closed");
+  await resumed.promise;
+  expect(emit.mock.calls).toEqual([
+    ["cdp_event", { method: "Log.entryAdded", params: { entry }, cdp_session_id: undefined }],
+    ["devtools", { open: false }],
+  ]);
+  expect(sendCommand.mock.calls.slice(-settings.length)).toEqual(settings);
 });
 
 it("keeps automation paused when the page observer cannot resume after DevTools", async () => {

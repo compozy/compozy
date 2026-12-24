@@ -49,6 +49,14 @@ export interface GuestOptions {
 
 const mutation = /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u;
 
+/** Settings of the daemon that Chromium drops with the debugger session. */
+const sessionSettings = new Set([
+  "DOM.enable",
+  "Overlay.enable",
+  "Emulation.setEmulatedMedia",
+  "Emulation.setTouchEmulationEnabled",
+]);
+
 const presses = new Set<unknown>(["mousePressed", "keyDown", "rawKeyDown"]);
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
@@ -59,6 +67,7 @@ export class GuestDriver {
   readonly #fence: GuestFence;
   #pageBinding: Record<string, unknown> | undefined;
   #pageScript: Record<string, unknown> | undefined;
+  readonly #settings = new Map<string, Record<string, unknown>>();
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
@@ -200,14 +209,18 @@ export class GuestDriver {
       for (const [method, params] of [
         ["Network.enable", networkMetadataOnly],
         ["Runtime.enable", {}],
+        ["Log.enable", {}],
         ["Runtime.addBinding", this.#pageBinding],
         ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
         ["Page.setInterceptFileChooserDialog", { enabled: true }],
+        ...this.#settings,
       ] as const) {
         if (!params) continue;
         await debug.sendCommand(method, params);
         if (this.#closed || revision !== this.#toolsRevision) return;
       }
+      await this.#display.restore();
+      if (this.#closed || revision !== this.#toolsRevision) return;
       this.#devTools = false;
       this.#emit("devtools", { open: false });
       this.#display.report();
@@ -398,6 +411,7 @@ export class GuestDriver {
       this.#documentUnseen = false;
       await this.#reportDocument();
     }
+    if (!session && sessionSettings.has(method)) this.#settings.set(method, params ?? {});
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
       !session &&

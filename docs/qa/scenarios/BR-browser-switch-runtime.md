@@ -29,6 +29,9 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
 9. On a desktop tab, open DevTools, navigate, then close DevTools. Trigger a console message and a file chooser.
 10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
     - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
+    - Set a phone size and the dark color scheme. Repeat the DevTools cycle. Confirm that the page keeps both settings.
+    - Load a frame that its server forbids. Confirm that `compozy browser logs` shows the browser error.
+    - Search the page with **Find**. Confirm that the match has a highlight.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
 12. Open two desktop pages as the operator. Record both IDs, groups and positions. Select the second page.
 13. Focus the composer. Disconnect the desktop relay and reconnect it. Check the active page, focus and window count.
