@@ -3368,7 +3368,13 @@ func openDesktopDuringStop(ctx context.Context, t *testing.T, old *liveTab) <-ch
 	waiting := make(chan struct{})
 	signal := sync.OnceFunc(func() { close(waiting) })
 	// Database reads can also consult Done. Only signal after lease registration.
+	// The open reads the database again while it holds the lease, so Done takes the lock only until the signal.
 	call := &wakeWaitContext{Context: ctx, joined: func() {
+		select {
+		case <-waiting:
+			return
+		default:
+		}
 		old.lease.mu.Lock()
 		defer old.lease.mu.Unlock()
 		if old.lease.runtimeChanged != nil {
