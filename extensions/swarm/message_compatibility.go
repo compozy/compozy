@@ -16,7 +16,7 @@ func (in *postInput) UnmarshalJSON(data []byte) error {
 	}
 	for name := range fields {
 		switch name {
-		case "text", "kind", "captures", "request_id", "swarm_id":
+		case "text", "kind", "captures", "request_id", "swarm_id", "headline", "reply_to", "via", "as_member":
 		default:
 			in.ignoredFields = true
 			return nil

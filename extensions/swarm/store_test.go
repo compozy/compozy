@@ -213,7 +213,7 @@ func testReadOnlyStore(t *testing.T) {
 	t.Parallel()
 	c, id, host := messageFixture(t, "api")
 	applySQL(t, c.db, "PRAGMA foreign_keys = OFF")
-	applySQL(t, c.db, "INSERT INTO groups VALUES ('missing-swarm', 'api', 'API', 0)")
+	applySQL(t, c.db, "INSERT INTO groups (swarm_id, name, title, position) VALUES ('missing-swarm', 'api', 'API', 0)")
 	applySQL(t, c.db, "PRAGMA foreign_keys = ON")
 	db, err := openStore(t.Context(), c.db.dir)
 	if err != nil {

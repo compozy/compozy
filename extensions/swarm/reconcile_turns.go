@@ -119,10 +119,12 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 		return err
 	case sdk.SessionEventDone, sdk.SessionEventError:
 		reason := turnEventString(event.Data, "prompt_stop_reason")
-		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, ended_at, end_reason)
-			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
-			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason`,
-			id, name, event.TurnID, at, firstNonempty(reason, event.Type))
+		_, err := tx.ExecContext(ctx, `INSERT INTO turn_spans
+			(swarm_id, member_name, turn_id, ended_at, end_reason, provider_error)
+			VALUES (?, ?, ?, ?, ?, NULLIF(?, '')) ON CONFLICT (swarm_id, member_name, turn_id)
+			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason,
+				provider_error = excluded.provider_error`,
+			id, name, event.TurnID, at, firstNonempty(reason, event.Type), turnProviderError(event.Data))
 		if err == nil && event.Type == sdk.SessionEventError && name != roleLead {
 			err = reportRateLimit(ctx, tx, id, name, event)
 		}
@@ -136,8 +138,7 @@ var retryDelay = regexp.MustCompile(`(?i)\bretry[- ]after[: ]+([0-9.hms]+)\b`)
 
 // Only the typed failure and a validated duration may cross into a lead notice.
 func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event contracts.SessionEvent) error {
-	fields, ok := event.Data.(map[string]any)
-	if !ok || turnEventString(fields["provider_error"], "code") != "provider_rate_limited" {
+	if turnProviderError(event.Data) != providerRateLimited {
 		return nil
 	}
 	message := name + " reached the provider rate limit."
@@ -167,6 +168,15 @@ func publishCurrentRateLimit(ctx context.Context, tx *sql.Tx, id, name string) e
 		return fmt.Errorf("swarm %s: publish rate limit for member %s: %w", id, name, err)
 	}
 	return nil
+}
+
+// turnProviderError returns the typed code of a provider failure, never its text.
+func turnProviderError(data any) string {
+	fields, ok := data.(map[string]any)
+	if !ok {
+		return ""
+	}
+	return turnEventString(fields["provider_error"], "code")
 }
 
 func turnEventString(data any, key string) string {

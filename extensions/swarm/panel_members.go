@@ -166,7 +166,7 @@ func (r *panelRoster) group(m memberSummary) int {
 }
 
 func rateLimitedMember(m memberSummary) bool {
-	return strings.HasPrefix(m.ProviderError, "provider_rate_limited")
+	return strings.HasPrefix(m.ProviderError, providerRateLimited)
 }
 
 func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.PanelRow {
