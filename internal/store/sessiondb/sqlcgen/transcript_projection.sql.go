@@ -144,6 +144,22 @@ func (q *Queries) GetTranscriptEntryIdentity(ctx context.Context, entryKey strin
 	return i, err
 }
 
+const getTranscriptEntryMessage = `-- name: GetTranscriptEntryMessage :one
+SELECT message_json, part_count FROM transcript_entries WHERE entry_key = ?1
+`
+
+type GetTranscriptEntryMessageRow struct {
+	MessageJson sql.NullString `json:"message_json"`
+	PartCount   int64          `json:"part_count"`
+}
+
+func (q *Queries) GetTranscriptEntryMessage(ctx context.Context, entryKey string) (GetTranscriptEntryMessageRow, error) {
+	row := q.db.QueryRowContext(ctx, getTranscriptEntryMessage, entryKey)
+	var i GetTranscriptEntryMessageRow
+	err := row.Scan(&i.MessageJson, &i.PartCount)
+	return i, err
+}
+
 const getTranscriptEntryPartCount = `-- name: GetTranscriptEntryPartCount :one
 SELECT part_count FROM transcript_entries WHERE entry_key = ?1
 `
@@ -781,9 +797,19 @@ func (q *Queries) ListTranscriptEntryEventsThrough(ctx context.Context, arg List
 }
 
 const listTranscriptEntryPartHeaders = `-- name: ListTranscriptEntryPartHeaders :many
-SELECT part_index, content FROM transcript_entry_parts
-WHERE entry_key = ?1 AND field = ?2
-ORDER BY part_index
+WITH RECURSIVE parts(part_index) AS (
+  SELECT MIN(p.part_index) FROM transcript_entry_parts AS p WHERE p.entry_key = ?1
+  UNION ALL
+  SELECT (SELECT MIN(n.part_index) FROM transcript_entry_parts AS n
+          WHERE n.entry_key = ?1 AND n.part_index > parts.part_index)
+  FROM parts WHERE parts.part_index IS NOT NULL
+)
+SELECT CAST(parts.part_index AS INTEGER) AS part_index,
+       CAST(COALESCE((SELECT h.content FROM transcript_entry_parts AS h
+                      WHERE h.entry_key = ?1 AND h.part_index = parts.part_index
+                        AND h.field = ?2), '') AS TEXT) AS header
+FROM parts WHERE parts.part_index IS NOT NULL
+ORDER BY parts.part_index
 `
 
 type ListTranscriptEntryPartHeadersParams struct {
@@ -793,9 +819,10 @@ type ListTranscriptEntryPartHeadersParams struct {
 
 type ListTranscriptEntryPartHeadersRow struct {
 	PartIndex int64  `json:"part_index"`
-	Content   string `json:"content"`
+	Header    string `json:"header"`
 }
 
+// Each step seeks the next part, so the walk does not visit the text chunks. A part without a header has empty text.
 func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTranscriptEntryPartHeadersParams) ([]ListTranscriptEntryPartHeadersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptEntryPartHeaders, arg.EntryKey, arg.HeaderField)
 	if err != nil {
@@ -805,7 +832,7 @@ func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTr
 	items := []ListTranscriptEntryPartHeadersRow{}
 	for rows.Next() {
 		var i ListTranscriptEntryPartHeadersRow
-		if err := rows.Scan(&i.PartIndex, &i.Content); err != nil {
+		if err := rows.Scan(&i.PartIndex, &i.Header); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -854,6 +881,56 @@ func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string)
 	return items, nil
 }
 
+const listTranscriptEntryTextChunks = `-- name: ListTranscriptEntryTextChunks :many
+SELECT sequence, content FROM transcript_entry_parts
+WHERE entry_key = ?1 AND part_index = ?2 AND field = ?3
+  AND sequence > ?4
+ORDER BY sequence ASC
+LIMIT ?5
+`
+
+type ListTranscriptEntryTextChunksParams struct {
+	EntryKey      string `json:"entry_key"`
+	PartIndex     int64  `json:"part_index"`
+	TextField     int64  `json:"text_field"`
+	AfterSequence int64  `json:"after_sequence"`
+	RowLimit      int64  `json:"row_limit"`
+}
+
+type ListTranscriptEntryTextChunksRow struct {
+	Sequence int64  `json:"sequence"`
+	Content  string `json:"content"`
+}
+
+func (q *Queries) ListTranscriptEntryTextChunks(ctx context.Context, arg ListTranscriptEntryTextChunksParams) ([]ListTranscriptEntryTextChunksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptEntryTextChunks,
+		arg.EntryKey,
+		arg.PartIndex,
+		arg.TextField,
+		arg.AfterSequence,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptEntryTextChunksRow{}
+	for rows.Next() {
+		var i ListTranscriptEntryTextChunksRow
+		if err := rows.Scan(&i.Sequence, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptMCPChangedEntryKeysForUpgrade = `-- name: ListTranscriptMCPChangedEntryKeysForUpgrade :many
 SELECT DISTINCT transcript_entry_key FROM events
 WHERE archived = 0 AND transcript_entry_key <> '' AND type = 'session.mcp_changed'
@@ -884,9 +961,8 @@ func (q *Queries) ListTranscriptMCPChangedEntryKeysForUpgrade(ctx context.Contex
 
 const listTranscriptOutlineCandidates = `-- name: ListTranscriptOutlineCandidates :many
 SELECT e.message_json, e.start_sequence, e.turn_id,
-       r.message_json AS reply_json, CAST(COALESCE(r.entry_key, '') AS TEXT) AS reply_entry_key,
-       CAST(COALESCE(r.part_count, 0) AS INTEGER) AS reply_part_count,
-       CAST(COALESCE(r.complete, 0) AS INTEGER) AS reply_complete,
+       CAST(COALESCE(r.entry_key, '') AS TEXT) AS reply_entry_key,
+       CAST(COALESCE(r.updated_sequence, 0) AS INTEGER) AS reply_updated_sequence,
        CAST(COALESCE((SELECT v.timestamp FROM events AS v WHERE v.sequence = e.start_sequence), '') AS TEXT) AS at
 FROM transcript_entries AS e
 LEFT JOIN transcript_entries AS r ON r.entry_key = (
@@ -905,16 +981,15 @@ type ListTranscriptOutlineCandidatesParams struct {
 }
 
 type ListTranscriptOutlineCandidatesRow struct {
-	MessageJson    sql.NullString `json:"message_json"`
-	StartSequence  int64          `json:"start_sequence"`
-	TurnID         string         `json:"turn_id"`
-	ReplyJson      sql.NullString `json:"reply_json"`
-	ReplyEntryKey  string         `json:"reply_entry_key"`
-	ReplyPartCount int64          `json:"reply_part_count"`
-	ReplyComplete  int64          `json:"reply_complete"`
-	At             string         `json:"at"`
+	MessageJson          sql.NullString `json:"message_json"`
+	StartSequence        int64          `json:"start_sequence"`
+	TurnID               string         `json:"turn_id"`
+	ReplyEntryKey        string         `json:"reply_entry_key"`
+	ReplyUpdatedSequence int64          `json:"reply_updated_sequence"`
+	At                   string         `json:"at"`
 }
 
+// Reply columns stop before message_json: a later column makes SQLite walk the complete inline reply.
 func (q *Queries) ListTranscriptOutlineCandidates(ctx context.Context, arg ListTranscriptOutlineCandidatesParams) ([]ListTranscriptOutlineCandidatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptOutlineCandidates, arg.AfterSequence, arg.RowLimit)
 	if err != nil {
@@ -928,10 +1003,8 @@ func (q *Queries) ListTranscriptOutlineCandidates(ctx context.Context, arg ListT
 			&i.MessageJson,
 			&i.StartSequence,
 			&i.TurnID,
-			&i.ReplyJson,
 			&i.ReplyEntryKey,
-			&i.ReplyPartCount,
-			&i.ReplyComplete,
+			&i.ReplyUpdatedSequence,
 			&i.At,
 		); err != nil {
 			return nil, err

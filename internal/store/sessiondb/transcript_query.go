@@ -211,7 +211,8 @@ func transcriptEntryBefore(
 	return entry, err
 }
 
-// projectedPartHeaders decodes the streamed parts of one entry without their payload rows.
+// projectedPartHeaders decodes the parts of one entry without their payload rows. It proves that each
+// stored part has a header.
 func projectedPartHeaders(
 	ctx context.Context, queries *sqlcgen.Queries, key string, count int64,
 ) ([]transcript.UIMessagePart, error) {
@@ -223,14 +224,19 @@ func projectedPartHeaders(
 	}
 	if int64(len(rows)) != count {
 		return nil, fmt.Errorf(
-			"%w: message %q has %d part headers, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
+			"%w: message %q has %d parts, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
 		)
 	}
 	parts := make([]transcript.UIMessagePart, len(rows))
-	for i, row := range rows {
-		if err := json.Unmarshal([]byte(row.Content), &parts[i]); err != nil {
+	for index, row := range rows {
+		if row.PartIndex != int64(index) || row.Header == "" {
 			return nil, fmt.Errorf(
-				"%w: decode message %q part header %d: %v", transcript.ErrProjectionCorrupt, key, row.PartIndex, err,
+				"%w: message %q has no header for part %d", transcript.ErrProjectionCorrupt, key, index,
+			)
+		}
+		if err := json.Unmarshal([]byte(row.Header), &parts[index]); err != nil {
+			return nil, fmt.Errorf(
+				"%w: decode message %q part %d: %v", transcript.ErrProjectionCorrupt, key, index, err,
 			)
 		}
 	}

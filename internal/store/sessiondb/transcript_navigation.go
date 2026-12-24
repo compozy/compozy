@@ -44,7 +44,7 @@ func (s *SessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineRe
 	if s.state.Load() != sessionStateOpen {
 		return transcript.OutlineResult{}, store.ErrClosed
 	}
-	return queryTranscriptOutline(ctx, s.readDB)
+	return queryTranscriptOutline(ctx, s.readDB, &s.outlinePreviews)
 }
 
 // TranscriptSearch reads matching messages without a live writer.
@@ -63,7 +63,7 @@ func (s *ReadOnlySessionDB) TranscriptOutline(ctx context.Context) (transcript.O
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: read-only session database is required")
 	}
-	return queryTranscriptOutline(ctx, s.db)
+	return queryTranscriptOutline(ctx, s.db, &s.outlinePreviews)
 }
 
 func queryTranscriptSearch(
@@ -76,7 +76,7 @@ func queryTranscriptSearch(
 		return transcript.SearchResult{}, err
 	}
 	result := transcript.SearchResult{Matches: make([]transcript.SearchMatch, 0, query.Limit)}
-	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
+	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries, _ int64) error {
 		var cursor int64
 		for {
 			rows, readErr := queries.ListTranscriptSearchCandidates(ctx, sqlcgen.ListTranscriptSearchCandidatesParams{
@@ -112,9 +112,12 @@ func queryTranscriptSearch(
 	return result, nil
 }
 
-func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.OutlineResult, error) {
+func queryTranscriptOutline(
+	ctx context.Context, db *sql.DB, cache *outlinePreviewCache,
+) (transcript.OutlineResult, error) {
 	result := transcript.OutlineResult{Entries: []transcript.OutlineEntry{}}
-	err := readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
+	err := readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries, generation int64) error {
+		previews := cache.begin(generation)
 		var cursor int64
 		for {
 			rows, readErr := queries.ListTranscriptOutlineCandidates(ctx, sqlcgen.ListTranscriptOutlineCandidatesParams{
@@ -124,7 +127,7 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 				return readErr
 			}
 			for _, row := range rows {
-				entry, ok, mapErr := navigationOutlineEntry(ctx, queries, row)
+				entry, ok, mapErr := navigationOutlineEntry(ctx, queries, previews, row)
 				if mapErr != nil {
 					return mapErr
 				}
@@ -134,6 +137,7 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 				cursor = row.StartSequence
 			}
 			if len(rows) < 200 {
+				cache.publish(previews)
 				return nil
 			}
 		}
@@ -145,7 +149,8 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 }
 
 func navigationOutlineEntry(
-	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptOutlineCandidatesRow,
+	ctx context.Context, queries *sqlcgen.Queries, previews *outlinePreviewPass,
+	row sqlcgen.ListTranscriptOutlineCandidatesRow,
 ) (transcript.OutlineEntry, bool, error) {
 	message, err := (projectedMessage{raw: row.MessageJson}).decode(ctx, queries)
 	if err != nil {
@@ -157,15 +162,13 @@ func navigationOutlineEntry(
 	entry := transcript.OutlineEntry{
 		Origin:   message.OutlineOrigin(),
 		Sequence: row.StartSequence, TurnID: row.TurnID,
-		Preview: navigationPreview(transcript.UIMessageText(message), 160),
+		Preview: navigationPreview(transcript.UIMessageText(message), outlinePreviewRunes),
 	}
-	if row.ReplyJson.Valid {
-		stored := projectedMessage{row.ReplyEntryKey, row.ReplyJson, row.ReplyPartCount, row.ReplyComplete != 0}
-		reply, decodeErr := stored.decode(ctx, queries)
-		if decodeErr != nil {
-			return transcript.OutlineEntry{}, false, decodeErr
+	if row.ReplyEntryKey != "" {
+		entry.ReplyPreview, err = previews.reply(ctx, queries, row.ReplyEntryKey, row.ReplyUpdatedSequence)
+		if err != nil {
+			return transcript.OutlineEntry{}, false, err
 		}
-		entry.ReplyPreview = navigationPreview(transcript.UIMessageText(reply), 160)
 	}
 	entry.At, err = time.Parse(time.RFC3339Nano, row.At)
 	if err != nil {
@@ -175,7 +178,9 @@ func navigationOutlineEntry(
 	return entry, true, nil
 }
 
-func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcgen.Queries) error) (err error) {
+func readTranscriptNavigation(
+	ctx context.Context, db *sql.DB, read func(queries *sqlcgen.Queries, generation int64) error,
+) (err error) {
 	if ctx == nil {
 		return errors.New("store: transcript navigation context is required")
 	}
@@ -188,10 +193,11 @@ func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcge
 			joinSessionCleanupError(&err, fmt.Errorf("store: close transcript navigation: %w", rollbackErr))
 		}
 	}()
-	if _, err := loadProjectionState(ctx, tx); err != nil {
+	state, err := loadProjectionState(ctx, tx)
+	if err != nil {
 		return err
 	}
-	if err := read(sqlcgen.New(tx)); err != nil {
+	if err := read(sqlcgen.New(tx), state.Generation); err != nil {
 		return fmt.Errorf("store: read transcript navigation: %w", err)
 	}
 	if err := commitTranscriptRead(ctx, tx); err != nil {
