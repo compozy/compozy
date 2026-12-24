@@ -19,6 +19,8 @@ export interface BrowserDesktopBridge {
   /** The id this app gives the daemon with its relay ticket. An older app does not tell it. */
   clientId?: () => Promise<string>;
   authorize: (tab: string) => Promise<{ src: string; partition: string }>;
+  /** The app sends `keyboard`. An older app refuses a listener for it. */
+  lendsKeyboard?: boolean;
   releaseFocus?: (tab: string) => Promise<void>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
   showDownload: (id: string) => Promise<void>;
@@ -42,7 +44,8 @@ export interface BrowserDesktopBridge {
       | "pick"
       | "pick_cancelled"
       | "devtools"
-      | "context_menu",
+      | "context_menu"
+      | "keyboard",
     handler: (data: Record<string, unknown>) => void
   ) => () => void;
 }

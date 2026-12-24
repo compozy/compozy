@@ -5,13 +5,15 @@
   The page stays visible during a load. Control and load state are in the toolbar.
 - **Public surfaces, additive.** `TabSnapshot` gets `stream` (single reads of a streamed tab with a viewer), `waiting_for_server` and
   `load_error.certificate`. `act` returns `warning` and `leave`. Log entries get `source`, `line`, `column` and `stack`. `browser_stale_ref`
-  gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. OpenAPI and the SDKs carry them.
+  gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. A main document that a rule or hook blocks reports
+  `net::ERR_BLOCKED_BY_CLIENT` in `load_error`. OpenAPI and the SDKs carry the new shapes.
 - **New operation.** `browserTrustCertificate`, `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust`, over HTTP and UDS.
   The CLI verb is `compozy browser trust-certificate <tab-id> --challenge`. Only the operator can use it. A changed page or certificate
   returns `browser_control_lost`. `act` accepts `dialog.username` and `dialog.password` over HTTP and UDS, for the operator only.
 - **CLI output.** `compozy browser get` adds one `Stream` line to its human output. JSON output returns the same fields as HTTP.
 - **Stream wire.** `client_features` lets a client declare `wide_window` (16 pictures in flight, 6 without it) and `page_info`. A client can
-  acknowledge a picture on arrival or after the paint. `key_details` and `pointer_left` belong to an open slice.
+  acknowledge a picture on arrival or after the paint. The daemon also offers `key_details` (`repeat`, `location`, `keypad` and `platform` of a
+  key) and `pointer_left` (`left` of a pointer move). All are optional, and an older client keeps its present input.
 - **Config.** User config only: `browser.stream_max_fps` (30, 1–60, at once) and `browser.render_density` (2, `1` or `2`, at the next
   Chromium start). Agents can set both with the config tools. The default of `browser.remote.max_fps` goes from 15 to 30. A fixed limit of
   12 hid the old default, so a default remote viewer goes from 12 to 30 pictures each second. An explicit value stays and now takes effect.
@@ -32,9 +34,10 @@
 - **Isolation.** Saved positions stay in the workspace database of the tab. A certificate exception belongs to one CompozyOS profile, one
   browser profile, one origin, one fingerprint and one error code. Profile deletion and **Clear** delete it. An Incognito exception stays in
   memory. A streamed page can trust only a loopback origin. Incognito tabs save no position.
-- **Desktop.** Each guest has a white canvas and its own zoom. Its user agent no longer names CompozyOS or Electron. Copy, full screen and
-  pointer lock need page focus and a recent press of the operator, without a prompt. Escape in the page ends select mode. New relay
-  capabilities, daemon side: `input_lease`, `page_dialogs`, `http_auth`, `hook_workspaces`, `page_position` and `certificate_trust`. The relay
+- **Page identity.** On both runtimes, the user agent has no `HeadlessChrome`, CompozyOS or Electron name. A streamed page reports the version of
+  the Chromium binary that runs, also in its client hints. `navigator.webdriver` does not change.
+- **Desktop.** Each guest has a white canvas and its own zoom. Copy, full screen and pointer lock need page focus and a recent press
+  of the operator, without a prompt. Escape in the page ends select mode. New relay capabilities, daemon side: `input_lease`, `page_dialogs`, `http_auth`, `hook_workspaces`, `page_position` and `certificate_trust`. The relay
   runs at most 32 guard checks, and 8 for one tab.
 - **Logs.** `browser.stream.closed`, `browser.stream.legacy_client`, `browser.density.unavailable`, `browser.server_wait.ended` and
   `browser.certificate.trusted`. None has a credential or a page address with a path.
@@ -42,11 +45,12 @@
 - **Web and docs.** The `browser` catalog has all new text in both locales, and three `desktop_dialog` messages are deleted. Both site locales
   update `browser/index`, `browser/automation` and `browser/settings`, and add `cli/browser/trust-certificate`. The official skill updates
   `browser.md` and `native-tools.md`. Release note: `.release-notes/browser-quality.md`.
-- **Open slices.** Update this entry when they land: the desktop side of the six relay capabilities (S8, S11, S12), the picture generation
-  that is independent of page metadata (S5), and the operator keys and hover end on the daemon (S10).
+- **Open slices.** Update this entry when they land: the desktop side of the six relay capabilities (S8, S11, S12), and the picture
+  generation that is independent of page metadata (S5).
 - **QA.** `BR-browser-reconnect-remote-viewer`, `BR-browser-take-control`, `BR-browser-keyboard-shortcuts`, `BR-browser-wake-on-error`,
   `BR-browser-guard-navigation`, `BR-browser-use-page-files`, `BR-browser-restore-window`, `BR-browser-open-worktree-server`,
-  `BR-browser-review-style-preview` and `BR-browser-switch-runtime` have new or changed steps. No new step is walked.
+  `BR-browser-review-style-preview`, `BR-browser-switch-runtime`, `BR-browser-send-annotation` and `BR-browser-move-between-displays` have new
+  or changed steps. No new step is walked.
 
 ## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
 

@@ -765,7 +765,7 @@ func TestStreamInput(t *testing.T) {
 		control := s.tab.control
 		defer control.Close()
 		requireOK(t, control.Take(ctx, s.viewer.actor))
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		inputs := []struct {
 			frame        string
 			acrossResize bool
@@ -791,7 +791,7 @@ func TestStreamInput(t *testing.T) {
 			}
 		}
 		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		for _, input := range inputs {
 			requireCode(t, s.Handle(ctx, []byte(input.frame)), ErrorCodePermissionDenied)
 		}
@@ -818,7 +818,7 @@ func TestStreamInput(t *testing.T) {
 		control := s.tab.control
 		defer control.Close()
 		requireOK(t, control.Take(ctx, s.viewer.actor))
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
 		page.resetMethods()
@@ -844,7 +844,7 @@ func TestStreamInput(t *testing.T) {
 		} {
 			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
 		}
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
 		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
 		want := []string{cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent}
@@ -879,7 +879,9 @@ func TestStreamInput(t *testing.T) {
 			s.viewer.input.Lock()
 			go func() { result <- s.Handle(ctx, key) }()
 			synctest.Wait()
-			control.Refs().HandleEvent(CDPEvent{Method: cdpPageFrameNavigated})
+			s.tab.mu.Lock()
+			s.tab.commitStreamLocked(pageEvent{})
+			s.tab.mu.Unlock()
 			s.viewer.input.Unlock()
 			requireCode(t, <-result, ErrorCodePermissionDenied)
 			if got := page.recordedMethods(); len(got) != 0 {

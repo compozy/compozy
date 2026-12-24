@@ -19,6 +19,10 @@ You can use a page as soon as it appears. Browser no longer covers it until ever
 - **Address field.** Enter opens a complete address or searches for your text. The field completes
   the name of a site that you visited. An open tab with a similar title is no longer the first choice.
 
+Keys in a streamed page now work as on your computer. A key that you hold repeats, the numeric keypad
+works, and shortcuts such as Option+Left on a Mac follow your system, also when the page runs on
+Linux. A hover menu closes when the pointer leaves the page.
+
 A page that does not load now shows the cause:
 
 - **Local server.** Browser shows **Waiting for** and the address, then opens the page when the
@@ -45,6 +49,8 @@ console log with its position. A covered target names the element that covers it
 - **Remote limit.** An explicit `browser.remote.max_fps` stays, and it now takes effect up to 30.
   Previously, no value above 12 had an effect. Quality and width limits do not change.
 - **Pixel ratio.** Streamed pages now report `devicePixelRatio` 2 and can load larger images.
+- **User agent.** Pages in Browser now see a Chromium user agent without `HeadlessChrome`, CompozyOS or
+  Electron. Update a page or server rule that finds Browser by one of these names.
 - **Console watches.** A `console_error` watch and the `browser.console_error` hook now also start for
   uncaught exceptions, rejected promises and browser errors. A watch can end earlier than before.
 - **Key names.** A `press` action with a key name that is not in the documentation still works in

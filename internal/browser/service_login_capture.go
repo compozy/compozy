@@ -135,9 +135,8 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if err := s.setCasting(ctx, active && !native && !tainted); err != nil {
 		return 0, false, err
 	}
-	// Navigation notices also arrive before Page.navigate. The next
-	// notice wakes the writer when the new document is ready to paint.
-	if !native && info.Loading {
+	generation, ready := s.tab.streamStamp()
+	if !native && !ready {
 		return 0, false, nil
 	}
 	now := time.Now()
@@ -151,7 +150,7 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 		return delay, true, nil
 	}
 	if s.window.NeedsFrame() {
-		if tainted {
+		if tainted || generation == 0 {
 			return delay, true, nil
 		}
 		if s.recovery.IsZero() {
@@ -192,6 +191,9 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 	if err != nil {
 		return nil, err
 	}
+	if _, ready := s.tab.streamStamp(); !ready {
+		return s.window.Flush(now)
+	}
 	return s.window.Next(now)
 }
 
@@ -205,12 +207,16 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		return err
 	}
 	display, revision := s.viewer.display, state.revision
-	info := t.snapshot()
+	t.mu.Lock()
+	info := t.snapshotLocked()
+	gen := t.nav.document
+	ready := t.nav.paint == nil && !t.nav.awaitingStart
+	blank := gen != 0 && t.nav.blankDocument == gen
+	t.mu.Unlock()
 	state.mu.Unlock()
-	if info.Runtime != RuntimeDesktop && info.Loading {
+	if info.Runtime != RuntimeDesktop && !ready {
 		return nil
 	}
-	gen := t.control.Refs().annotationSequence()
 	latest := s.takePicture(now)
 	s.viewer.mu.Lock()
 	limits := s.limits
@@ -226,7 +232,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return err
 		}
 	} else {
-		if s.canUseCast(latest, meta) {
+		if s.canUseCast(latest, meta) && !(blank && s.window.NeedsFrame()) {
 			now = latest.received
 			if s.lastCast == latest.data && !s.window.NeedsFrame() {
 				return nil
@@ -256,7 +262,9 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		return err
 	}
 	defer state.mu.Unlock()
-	if revision != state.revision || display != s.viewer.display || gen != t.control.Refs().annotationSequence() ||
+	current, ready := t.streamStamp()
+	if revision != state.revision || display != s.viewer.display || gen != current ||
+		!ready && info.Runtime != RuntimeDesktop ||
 		info.Scale != t.snapshot().Scale {
 		s.window.ResetCapture(quality)
 		return nil

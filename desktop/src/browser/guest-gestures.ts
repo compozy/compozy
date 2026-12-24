@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 const lifetime = 5000;
 
 type Effect = "page" | "download";
+export type Actor = "operator" | "agent";
 type Report = (gesture: { gesture_id: string; document: string; foreground: boolean }) => void;
 
 export interface PageCause {
@@ -26,6 +27,7 @@ export class GuestGestures {
   #agent: Gesture | undefined;
   #agentActed = false;
   #approvedAt = 0;
+  readonly #presses: Record<Actor, number> = { operator: 0, agent: 0 };
 
   constructor(report: Report) {
     this.#report = report;
@@ -46,12 +48,15 @@ export class GuestGestures {
 
   /** A press that goes to the page, or to a window that depends on it. */
   operatorPressed(foreground: boolean): void {
+    this.#presses.operator++;
     const gesture_id = randomUUID();
     this.#operator = { cause: "operator", gesture_id, at: Date.now(), used: new Set() };
     this.#report({ gesture_id, document: this.#document, foreground });
   }
 
-  agentActed(): void {
+  /** `press` is set for a mouse button or a key, and not for its release or for another command. */
+  agentActed(press = false): void {
+    if (press) this.#presses.agent++;
     this.#agent = { cause: "agent", at: Date.now(), used: new Set() };
     this.#agentActed = true;
   }
@@ -63,6 +68,11 @@ export class GuestGestures {
   get operatorActed(): boolean {
     if (!this.#operator || Date.now() - this.#operator.at >= lifetime) return false;
     return !this.#agent || this.#agent.at < this.#operator.at;
+  }
+
+  /** The number of presses of one actor. It tells if the actor acted after an earlier moment. */
+  presses(actor: Actor): number {
+    return this.#presses[actor];
   }
 
   /** The operator asked for the next download in the app's own menu. */
