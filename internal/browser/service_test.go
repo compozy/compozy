@@ -4672,7 +4672,7 @@ func TestLocalPageRecovery(t *testing.T) {
 			}
 		}
 	})
-	for _, end := range []string{"stop", "sleep", "close", "replace", "timeout", "transfer", "public"} {
+	for _, end := range []string{"stop", "sleep", "close", "replace", "timeout", "transfer", "public", "unclaimed"} {
 		t.Run("Should fence a server retry on "+end, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -4686,10 +4686,19 @@ func TestLocalPageRecovery(t *testing.T) {
 				)
 				defer func() { requireOK(t, m.Shutdown(t.Context())) }()
 				a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
-				v, err := m.Open(ctx, a, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless})
+				opener := a
+				if end == "unclaimed" {
+					opener.Kind, opener.ID, opener.IsOperator = ActorAgent, "session", false
+					opener.RunID, opener.RunGeneration = "run", 1
+				}
+				v, err := m.Open(ctx, opener, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless})
 				requireOK(t, err)
 				tab, err := m.lookup(ctx, a, v.TabID)
 				requireOK(t, err)
+				if end == "unclaimed" {
+					requireOK(t, tab.control.Take(ctx, opener))
+					requireOK(t, tab.control.Release(ctx, opener))
+				}
 				tab.mu.Lock()
 				tab.info.NavigationID = 17
 				tab.info.Loading = false
@@ -4755,6 +4764,14 @@ func TestLocalPageRecovery(t *testing.T) {
 					tab.completeAttempt(next)
 				case "timeout":
 					time.Sleep(10 * time.Minute)
+				case "unclaimed":
+					close(released)
+					synctest.Wait()
+					if !slices.Contains(page.recordedMethods(), "Page.navigate") ||
+						tab.control.Observe().Owner != Unclaimed || tab.snapshot().WaitingForServer != nil {
+						t.Fatal("The server retry failed or claimed the free tab.")
+					}
+					return
 				case "transfer":
 					if tab.snapshot().WaitingForServer == nil ||
 						slices.Contains(page.recordedMethods(), "Page.navigate") {

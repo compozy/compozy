@@ -814,7 +814,27 @@ func TestStreamInput(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		page := &servicePage{}
-		s := testInputStream(t, AttachOperate, page)
+		var points []cursorPoint
+		s := testInputStream(t, AttachOperate, mockPage{
+			PageDriver: page,
+			call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+				if method == cdpDispatchMouseEvent {
+					fields, ok := params.(map[string]any)
+					if !ok {
+						t.Fatalf("Unexpected mouse parameters: %v", params)
+					}
+					if fields[fieldType] != cdpMouseReleased {
+						x, xOK := fields["x"].(float64)
+						y, yOK := fields["y"].(float64)
+						if !xOK || !yOK {
+							t.Fatalf("Missing mouse point: %v", fields)
+						}
+						points = append(points, cursorPoint{x, y})
+					}
+				}
+				return page.Call(ctx, sid, epoch, method, params, out)
+			},
+		})
 		control := s.tab.control
 		defer control.Close()
 		requireOK(t, control.Take(ctx, s.viewer.actor))
@@ -830,13 +850,13 @@ func TestStreamInput(t *testing.T) {
 		for _, input := range []string{
 			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
 			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
+			`{"type":"mouse","action":"mouseMoved","x":400,"y":300,"revision":1,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"x":200,"y":150,"revision":1,"generation":1}`,
 		} {
 			requireOK(t, s.Handle(ctx, []byte(input)))
 		}
 		for _, input := range []string{
 			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1,"generation":1}`,
-			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
-			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
 			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
 			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
 			`{"type":"text","text":"boxes","generation":1}`,
@@ -847,7 +867,13 @@ func TestStreamInput(t *testing.T) {
 		s.tab.commitStreamLocked(pageEvent{})
 		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
 		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
-		want := []string{cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent}
+		if !slices.Equal(points, []cursorPoint{{320, 240}, {160, 120}}) {
+			t.Fatalf("Mapped hover and wheel = %v", points)
+		}
+		want := []string{
+			cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent,
+			cdpDispatchMouseEvent, cdpDispatchMouseEvent,
+		}
 		if got := page.recordedMethods(); !slices.Equal(got, want) {
 			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
 		}

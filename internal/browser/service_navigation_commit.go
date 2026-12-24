@@ -43,8 +43,7 @@ func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (
 	work, cancel := context.WithCancelCause(ctx)
 	next := &navigationAttempt{cancel: cancel, done: make(chan struct{})}
 	t.mu.Lock()
-	if challenge, ok := ctx.Value(certificateRetry{}).(*certificateChallenge); ok &&
-		!challenge.currentLocked(t, challenge.details.ChallengeID) {
+	if !t.certificateRetryValidLocked(ctx) {
 		t.mu.Unlock()
 		cancel(nil)
 		return ctx, changedCertificate()

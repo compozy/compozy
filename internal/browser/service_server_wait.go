@@ -153,7 +153,7 @@ func (w *serverRetry) run(ctx context.Context) {
 			if !ready {
 				continue
 			}
-			actor := t.navigationActor()
+			actor := t.navigationActor(t.systemActor())
 
 			work := context.WithValue(t.media.life, retryKey{}, w)
 			if _, err := m.Navigate(
@@ -187,12 +187,12 @@ func (p localEndpoint) available(ctx context.Context) bool {
 	return false
 }
 
-func (t *liveTab) navigationActor() Actor {
+func (t *liveTab) navigationActor(free Actor) Actor {
 	c := t.control
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.state.Owner != Unclaimed {
 		return c.owner
 	}
-	return t.owner
+	return free
 }

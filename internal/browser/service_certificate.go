@@ -251,7 +251,44 @@ func (c *certificateChallenge) currentLocked(t *liveTab, id string) bool {
 		c.key == t.certificateKey(c.key.Origin, c.details.Fingerprint, c.key.ErrorCode)
 }
 
-type certificateRetry struct{}
+type certificateRetryKey struct{}
+
+type certificateRetry struct {
+	challenge *certificateChallenge
+	retired   *TabLoadError
+}
+
+func (t *liveTab) certificateRetryValidLocked(ctx context.Context) bool {
+	retry, ok := ctx.Value(certificateRetryKey{}).(certificateRetry)
+	if !ok {
+		return true
+	}
+	c := retry.challenge
+	if retry.retired == nil {
+		return c.currentLocked(t, c.details.ChallengeID)
+	}
+	return t.nav.certificates.challenge == nil && t.info.LoadError == retry.retired &&
+		t.info.Life == c.life && t.info.NavigationID == c.navigation &&
+		t.nav.retryURL == t.values.Scrub(c.url) && !t.info.VaultTainted
+}
+
+// Retire only the challenge we inspected. A concurrent navigation can already have a new one.
+func (t *liveTab) refreshCertificate(ctx context.Context, a Actor, c *certificateChallenge) {
+	t.mu.Lock()
+	if !c.currentLocked(t, c.details.ChallengeID) {
+		t.mu.Unlock()
+		return
+	}
+	failure := *t.info.LoadError
+	failure.Certificate = nil
+	t.nav.certificates.challenge = nil
+	t.info.LoadError = &failure
+	t.mu.Unlock()
+	t.notifyNavigation()
+	if err := t.retryCertificate(ctx, a, certificateRetry{challenge: c, retired: &failure}); err != nil {
+		slog.DebugContext(ctx, "Cannot refresh the browser certificate.", fieldTabID, t.id, "error", pageFailure(err))
+	}
+}
 
 func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw []byte) (any, error) {
 	var req TrustCertificateRequest
@@ -296,7 +333,11 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 			return nil, err
 		}
 	} else {
-		if !local || endpoint.readCertificate(ctx).Fingerprint != c.key.Fingerprint {
+		if !local {
+			return nil, changedCertificate()
+		}
+		if endpoint.readCertificate(ctx).Fingerprint != c.key.Fingerprint {
+			t.refreshCertificate(ctx, a, c)
 			return nil, changedCertificate()
 		}
 		if err := t.saveCertificate(ctx, c); err != nil {
@@ -313,16 +354,21 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 		"fingerprint",
 		result.Fingerprint,
 	)
-	retryActor := t.navigationActor()
-	if retryActor.Kind == ActorHuman {
-		retryActor = a
-	}
-	work := context.WithValue(ctx, certificateRetry{}, c)
-	_, err = m.Navigate(work, retryActor, id, NavigateRequest{URL: c.url, Readiness: readinessNone})
-	if err != nil {
+	if err := t.retryCertificate(ctx, a, certificateRetry{challenge: c}); err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+func (t *liveTab) retryCertificate(ctx context.Context, a Actor, retry certificateRetry) error {
+	retryActor := t.navigationActor(a)
+	if retryActor.Kind == ActorHuman {
+		retryActor = a
+	}
+	work := context.WithValue(ctx, certificateRetryKey{}, retry)
+	req := NavigateRequest{URL: retry.challenge.url, Readiness: readinessNone}
+	_, err := t.manager.Navigate(work, retryActor, t.id, req)
+	return err
 }
 
 func (t *liveTab) saveCertificate(ctx context.Context, c *certificateChallenge) error {
