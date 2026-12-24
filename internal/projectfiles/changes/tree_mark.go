@@ -38,6 +38,8 @@ type treeStatus struct {
 // every read of the snapshot saw the same tree.
 type treeMark struct {
 	status []byte
+	// taken is a time between the status and the diff. Every covered file must be older than taken.
+	taken time.Time
 	// paths are the covered paths, and files are their states. Only the first FileLimit files count.
 	paths []string
 	files []string
@@ -117,14 +119,15 @@ func parseTreeStatus(raw []byte, prefix string) treeStatus {
 
 // mark adds the state of each changed file to status.
 func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *treeStatus) (treeMark, error) {
-	mark := treeMark{status: status.raw, settled: true}
+	mark := treeMark{status: status.raw, taken: e.now(), settled: true}
 	err := e.cover(ctx, root, &mark, status.changed)
 	return mark, err
 }
 
 // coverUnlisted adds the paths of files that status does not list. A summary reads the content on
 // disk, and status is silent when the target of a committed link is ignored or when the index tells
-// Git to skip a file. Call it after the diff and before the first read of these files.
+// Git to skip a file. The diff also lists a clean file that changed only while the diff ran. Call it
+// after the diff and before the first read of these files.
 func (e *GitEngine) coverUnlisted(
 	ctx context.Context, root projectfiles.Root, mark *treeMark, status *treeStatus, files map[string]FileChange,
 ) error {
@@ -148,7 +151,6 @@ func (e *GitEngine) coverUnlisted(
 func (e *GitEngine) cover(
 	ctx context.Context, root projectfiles.Root, mark *treeMark, paths []string,
 ) (err error) {
-	taken := e.now()
 	confined, err := os.OpenRoot(root.AbsPath)
 	if err != nil {
 		return projectfiles.ErrRootUnavailable
@@ -176,7 +178,7 @@ func (e *GitEngine) cover(
 		}
 		mark.rows++
 		if state != missingMark {
-			mark.settled = mark.settled && settledBefore(changed, taken)
+			mark.settled = mark.settled && settledBefore(changed, mark.taken)
 		}
 	}
 	return nil

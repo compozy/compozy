@@ -762,6 +762,37 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should drop an edit that exists only while the diff runs", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		original, err := os.ReadFile(filepath.Join(root.AbsPath, "a.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := &snapshotRunner{StreamingGitRunner: e.runner}
+		runner.beforeDiff = func(snapshot int64) {
+			if snapshot == 1 {
+				write(t, root, "a.go", "changed\n")
+			}
+		}
+		runner.afterDiff = func(snapshot int64) {
+			if snapshot == 1 {
+				write(t, root, "a.go", string(original))
+			}
+		}
+		e.runner = runner
+		// Only the first mark has the real time. A later clock must not settle a file that the diff lists.
+		var elapsed time.Duration
+		e.now = func() time.Time {
+			now := time.Now().Add(elapsed)
+			elapsed = time.Hour
+			return now
+		}
+		got := summary(t, e, root, Request{Scope: Uncommitted})
+		if len(got.Files) != 0 || runner.snapshots.Load() != 2 {
+			t.Fatalf("files = %+v, snapshots = %d, want no file and 2 snapshots", got.Files, runner.snapshots.Load())
+		}
+	})
 	t.Run("Should report a tree that changes during every snapshot as stale", func(t *testing.T) {
 		t.Parallel()
 		root, e := repo(t)
@@ -1041,11 +1072,12 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 	})
 }
 
-// snapshotRunner counts the Git processes. It calls afterDiff at the end of the diff of each snapshot,
-// and beforeReads at the end of the attribute lookup, which is the last command before the file reads.
+// snapshotRunner counts the Git processes. It calls beforeDiff and afterDiff around the diff of each
+// snapshot, and beforeReads after the attribute lookup, which is the last command before the file reads.
 type snapshotRunner struct {
 	worktree.StreamingGitRunner
 	calls, snapshots atomic.Int64
+	beforeDiff       func(snapshot int64)
 	afterDiff        func(snapshot int64)
 	beforeReads      func(snapshot int64)
 }
@@ -1057,8 +1089,12 @@ func (r *snapshotRunner) RunStreaming(
 	args ...string,
 ) ([]byte, []byte, error) {
 	r.calls.Add(1)
+	diff := slices.Contains(args, "--numstat")
+	if diff && r.beforeDiff != nil {
+		r.beforeDiff(r.snapshots.Load() + 1)
+	}
 	out, stderr, err := r.StreamingGitRunner.RunStreaming(ctx, dir, fn, args...)
-	if slices.Contains(args, "--numstat") {
+	if diff {
 		snapshot := r.snapshots.Add(1)
 		if r.afterDiff != nil {
 			r.afterDiff(snapshot)
