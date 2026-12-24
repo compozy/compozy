@@ -1,4 +1,5 @@
 import { useLocale } from "@compozy/i18n/react";
+import { cn } from "@compozy/ui";
 import { useState, type ReactNode } from "react";
 
 import { PanelBlockList } from "../../components/blocks/panel-block-view";
@@ -84,7 +85,12 @@ export function TeamScene({
           tabs={run.tabs.map(item => teamTabItem(item, locale))}
           title="Swarm"
         >
-          <div className="@container/team-panel flex min-h-full min-w-0 flex-[1_0_auto] flex-col">
+          <div
+            className={cn(
+              "@container/team-panel flex min-w-0 flex-col",
+              tab === "messages" ? "min-h-0 flex-1" : "min-h-full flex-[1_0_auto]"
+            )}
+          >
             {children}
           </div>
         </SessionPanelFrame>

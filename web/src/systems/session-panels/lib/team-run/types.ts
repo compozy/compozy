@@ -3,7 +3,7 @@
  * the panel tree, and every team view reads this model. Each time is a number of milliseconds since
  * the epoch, and each length is a number of milliseconds.
  */
-import type { PanelAction } from "../../types";
+import type { PanelAction, PanelBlock } from "../../types";
 import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
 
 /** The wire IDs of the root tabs. The titles are Overview, Activity, Conversation and Team. */
@@ -357,8 +357,14 @@ export interface TeamConversation {
   last: number;
   total: number;
   hasEarlier: boolean;
+  /** Messages exist after `last`, because the reader went to an earlier message. */
+  newer?: boolean;
   /** Number of the first unread message. */
   unreadFrom?: number;
+  /** IDs of the filters that the program accepts. */
+  filters?: readonly string[];
+  /** The field that writes to the team. Absent when nobody can read. */
+  composer?: PanelBlock;
 }
 
 export interface TeamRoster {
@@ -450,13 +456,22 @@ export type TeamFocus =
       /** A turn to select, by its span ID. */
       turn?: string;
     }
-  | { tab: "messages"; key: number; message: number };
+  | {
+      tab: "messages";
+      key: number;
+      /** A message to show and to open. */
+      message?: number;
+      /** A member or a group to write to. */
+      to?: string;
+    };
 
 /** All moves between the tabs, a member and a session. Views never change the tab by another way. */
 export interface TeamNav {
   openTab: (tab: TeamTabId) => void;
   openActivity: (target?: { view?: TeamActivityView; at?: number; turn?: string }) => void;
   openMessage: (number: number) => void;
+  /** Opens the conversation with the name of a member or a group in the text field. */
+  writeTo: (name: string) => void;
   /** Puts the member view over the tab. Back returns to the tab and to the opener. */
   openMember: (name: string) => void;
   /** Absent for a session that this panel cannot open. */
