@@ -211,6 +211,15 @@ func persistProjectionEntry(
 		return err
 	}
 	queries := sqlcgen.New(db)
+	if identity.Kind == transcript.EntryKindAssistant {
+		var contents contentEncoder
+		stored, err := contents.encodeProjection(ctx, queries, params.MessageJson.String,
+			longContentLiterals(params.MessageJson.String, messageToolLiteral))
+		if err != nil {
+			return err
+		}
+		params.MessageJson.String, params.ContentEncoding = stored.text, stored.encoding
+	}
 	if err := queries.UpsertTranscriptEntry(ctx, params); err != nil {
 		return fmt.Errorf("store: upsert transcript entry %q: %w", identity.Key, err)
 	}
@@ -336,11 +345,13 @@ func loadAssignedEvents(
 	sessionID string,
 	entryKey string,
 ) (events []store.SessionEvent, err error) {
-	rows, err := sqlcgen.New(db).ListEventsForTranscriptEntry(ctx, entryKey)
+	queries := sqlcgen.New(db)
+	rows, err := queries.ListEventsForTranscriptEntry(ctx, entryKey)
 	if err != nil {
 		return nil, fmt.Errorf("store: query events for transcript entry %q: %w", entryKey, err)
 	}
 	events = make([]store.SessionEvent, 0, len(rows))
+	var referenced referencedSequences
 	for _, row := range rows {
 		event, scanErr := sessionEventFromSQLC(
 			row.ID,
@@ -356,7 +367,13 @@ func loadAssignedEvents(
 		if scanErr != nil {
 			return nil, scanErr
 		}
+		if err := referenced.add(row.Sequence, row.ContentEncoding); err != nil {
+			return nil, err
+		}
 		events = append(events, event)
+	}
+	if err := referenced.hydrate(ctx, queries, events); err != nil {
+		return nil, err
 	}
 	return events, nil
 }

@@ -117,6 +117,7 @@ type restoredEntryIdentity struct {
 // rebuildCompactionEntryIdentities replays the keyed ledger once in sequence order
 // and snapshots each restored entry when the replay passes that entry's cutoff.
 // The replay never depends on the target entry, so one pass serves every key.
+// Assignment reads event identities only, so the rows keep their blob references.
 func rebuildCompactionEntryIdentities(
 	ctx context.Context,
 	tx *store.WriteTx,

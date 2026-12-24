@@ -23,6 +23,8 @@ type transcriptWritePlan struct {
 	after        transcript.ProjectionState
 	nextSequence int64
 	events       []store.SessionEvent
+	contents     []storedContent
+	blobs        []sqlcgen.InsertContentBlobParams
 	entryKeys    []string
 	entries      []preparedTranscriptEntry
 	toolRoutes   map[string]string
@@ -139,9 +141,15 @@ func (s *SessionDB) prepareTranscriptWrite(
 	plan.entries, err = s.prepareTranscriptEntries(
 		ctx, tx, projector, plan.nextSequence, affected, assigned, assignedDecoded,
 	)
+	if err != nil {
+		return plan, err
+	}
+	if err := plan.encodeContents(ctx, sqlcgen.New(tx)); err != nil {
+		return plan, err
+	}
 	plan.after = projector.State()
 	plan.toolRoutes = projector.ToolRoutes()
-	return plan, err
+	return plan, nil
 }
 
 func (s *SessionDB) findIdenticalEvent(
@@ -154,7 +162,8 @@ func (s *SessionDB) findIdenticalEvent(
 			return store.SessionEvent{}, false, err
 		}
 	}
-	row, err := sqlcgen.New(db).GetEventByID(ctx, event.ID)
+	queries := sqlcgen.New(db)
+	row, err := queries.GetEventByID(ctx, event.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionEvent{}, false, nil
 	}
@@ -166,10 +175,18 @@ func (s *SessionDB) findIdenticalEvent(
 	if err != nil {
 		return store.SessionEvent{}, false, err
 	}
-	if !sessionEventsHaveIdenticalIdentity(existing, event) {
+	restored := []store.SessionEvent{existing}
+	var referenced referencedSequences
+	if err := referenced.add(row.Sequence, row.ContentEncoding); err != nil {
+		return store.SessionEvent{}, false, err
+	}
+	if err := referenced.hydrate(ctx, queries, restored); err != nil {
+		return store.SessionEvent{}, false, err
+	}
+	if !sessionEventsHaveIdenticalIdentity(restored[0], event) {
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
-	return existing, true, nil
+	return restored[0], true, nil
 }
 
 func checkReplyAnswer(ctx context.Context, db projectionDB, event store.SessionEvent) error {
@@ -325,8 +342,13 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 					return err
 				}
 			}
+			for _, blob := range plan.blobs {
+				if err := queries.InsertContentBlob(ctx, blob); err != nil {
+					return fmt.Errorf("store: insert content blob: %w", err)
+				}
+			}
 			for i, event := range plan.events {
-				if err := insertSessionEvent(ctx, tx, event, plan.entryKeys[i]); err != nil {
+				if err := insertSessionEvent(ctx, queries, event, plan.contents[i], plan.entryKeys[i]); err != nil {
 					return err
 				}
 			}

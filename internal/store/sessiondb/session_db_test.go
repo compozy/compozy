@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -42,7 +43,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 16
+const testSessionMigrationHead = 17
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -1310,6 +1311,231 @@ func TestSessionDBAppendEventIfAbsent(t *testing.T) {
 		if len(stored) != 1 || stored[0].Content != event.Content {
 			t.Fatalf("stored events = %#v, want one original event", stored)
 		}
+	})
+}
+
+// Invariant: a session database stores each long tool literal once, and every reader
+// returns the bytes that the writer accepted. Owner: session event persistence.
+func TestSessionDBContentBlobs(t *testing.T) {
+	t.Parallel()
+
+	const output = "a line of tool output\n"
+	long := strings.TrimSpace(strings.Repeat(output, 200))
+	result := func(callID, content string) SessionEvent {
+		return SessionEvent{
+			TurnID: "turn-tools", Type: acp.EventTypeToolResult, AgentName: "coder",
+			Content: fmt.Sprintf(`{"tool_call_id":%q,"tool_result":{"content":%q}}`, callID, content),
+		}
+	}
+	record := func(t *testing.T, db *SessionDB, events ...SessionEvent) []SessionEvent {
+		t.Helper()
+		stored, err := db.RecordPersistedBatch(t.Context(), events)
+		if err != nil {
+			t.Fatalf("RecordPersistedBatch() error = %v", err)
+		}
+		return stored
+	}
+	count := func(t *testing.T, db *SessionDB, query string, args ...any) int {
+		t.Helper()
+		var rows int
+		if err := db.db.QueryRowContext(t.Context(), query, args...).Scan(&rows); err != nil {
+			t.Fatalf("count %q error = %v", query, err)
+		}
+		return rows
+	}
+	assertEvents := func(t *testing.T, reader interface {
+		Query(context.Context, EventQuery) ([]SessionEvent, error)
+	}, want []SessionEvent) {
+		t.Helper()
+		got, err := reader.Query(t.Context(), EventQuery{})
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("len(events) = %d, want %d", len(got), len(want))
+		}
+		for i := range want {
+			if got[i].Content != want[i].Content {
+				t.Errorf("event %d content = %q, want %q", i, got[i].Content, want[i].Content)
+			}
+		}
+	}
+	assertReplay := func(t *testing.T, db *SessionDB, events []SessionEvent) {
+		t.Helper()
+		page, err := db.TranscriptPage(t.Context(), transcript.PageQuery{Limit: 50})
+		if err != nil {
+			t.Fatalf("TranscriptPage() error = %v", err)
+		}
+		replay, err := transcript.BuildProjection(events, page.Generation)
+		if err != nil {
+			t.Fatalf("BuildProjection() error = %v", err)
+		}
+		var want []transcript.Entry
+		for _, segment := range replay.Segments {
+			if segment.Entry != nil {
+				want = append(want, *segment.Entry)
+			}
+		}
+		assertTranscriptEntriesEqual(t, page.Entries, want)
+	}
+
+	// Bytes that do not repeat make the base64 text smaller only when it is decoded.
+	var binaryOutput []byte
+	for i := range 48 {
+		digest := sha256.Sum256([]byte{byte(i)})
+		binaryOutput = append(binaryOutput, digest[:]...)
+	}
+	encoded := base64.StdEncoding.EncodeToString(binaryOutput)
+	for _, tc := range []struct {
+		name    string
+		content string
+		inline  bool
+	}{
+		{
+			name: "Should restore escapes that a JSON encoder writes in another form",
+			content: `{"tool_call_id":"call","tool_result":{"content":"` +
+				strings.Repeat(`\u00e9 \/ \ud83d\ude00 \u003cb\u003e é \t`, 60) + `"}}`,
+		},
+		{
+			name: "Should restore key order and spaces",
+			content: `{ "tool_result" : { "stderr":"warning", "content" : "` + strings.Repeat("ordered ", 200) +
+				`" } ,` + "\n" + ` "tool_call_id":"call" }`,
+		},
+		{name: "Should restore canonical base64", content: result("call", encoded).Content},
+		{name: "Should restore base64 that is not valid", content: result("call", encoded[:len(encoded)-3]+"=A=").Content},
+		{name: "Should restore base64 with line breaks", content: result("call", encoded[:1000]+"\n"+encoded[1000:]).Content},
+		{
+			name:    "Should keep text that looks like a reference",
+			content: result("call", `"`+contentMarkerV1+strings.Repeat("0", 64)+`" `+long).Content,
+			inline:  true,
+		},
+		{name: "Should keep short output inline", content: result("call", output).Content, inline: true},
+		{
+			name:    "Should keep content that is not JSON",
+			content: `{"tool_call_id":"call","tool_result":{"content":"` + strings.Repeat("cut ", 400),
+			inline:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-blob-bytes")
+			events := record(t, db, SessionEvent{
+				TurnID: "turn-tools", Type: acp.EventTypeToolResult, AgentName: "coder", Content: tc.content,
+			})
+			if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); (blobs == 0) != tc.inline {
+				t.Fatalf("content blobs = %d, inline = %t", blobs, tc.inline)
+			}
+			assertEvents(t, db, events)
+			assertReplay(t, db, events)
+			if err := db.Close(ctx); err != nil {
+				t.Fatalf("Close() error = %v", err)
+			}
+			reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+			if err != nil {
+				t.Fatalf("OpenSessionDBReadOnly() error = %v", err)
+			}
+			t.Cleanup(func() {
+				if err := reader.Close(testutil.Context(t)); err != nil {
+					t.Errorf("Close(reader) error = %v", err)
+				}
+			})
+			assertEvents(t, reader, events)
+		})
+	}
+
+	t.Run("Should store the output of several events once and keep no inline copy", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-shared")
+		events := record(t, db, result("first", long), result("second", long))
+		events = append(events, record(t, db, result("third", long))...)
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != 1 {
+			t.Fatalf("content blobs = %d, want one shared blob", blobs)
+		}
+		if size := count(t, db, `SELECT length(data) FROM content_blobs`); size >= len(long)/2 {
+			t.Fatalf("stored blob = %d bytes for %d repeated bytes, want compression", size, len(long))
+		}
+		if inline := count(t, db, `SELECT
+			(SELECT count(*) FROM events WHERE instr(content, ?1)) +
+			(SELECT count(*) FROM transcript_entries WHERE instr(message_json, ?1)) +
+			(SELECT count(*) FROM transcript_entry_parts WHERE instr(content, ?1))`,
+			strings.TrimSpace(output)); inline != 0 {
+			t.Fatalf("rows with an inline copy = %d, want 0", inline)
+		}
+		assertEvents(t, db, events)
+		assertReplay(t, db, events)
+	})
+
+	t.Run("Should recognize an identical retry of a referenced event", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-blob-retry")
+		event := result("call", long)
+		event.ID, event.Timestamp = "retry", time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for attempt := range 2 {
+			stored, inserted, err := db.AppendEventIfAbsent(ctx, event)
+			if err != nil || inserted != (attempt == 0) || stored.Content != event.Content {
+				t.Fatalf("attempt %d = inserted %t, %v", attempt, inserted, err)
+			}
+		}
+		event.Content = result("call", long+"changed").Content
+		if _, _, err := db.AppendEventIfAbsent(ctx, event); !errors.Is(err, ErrEventIdentityCollision) {
+			t.Fatalf("AppendEventIfAbsent(changed) error = %v, want %v", err, ErrEventIdentityCollision)
+		}
+	})
+
+	for _, tc := range []struct{ name, damage string }{
+		{"Should report a missing blob in its own row", `DELETE FROM content_blobs WHERE size = ?`},
+		{"Should report a damaged blob in its own row", `UPDATE content_blobs SET data = x'00' WHERE size = ?`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-blob-damage")
+			events := record(t, db, result("lost", strings.Repeat("lost ", 300)), result("kept", long))
+			if _, err := db.db.ExecContext(ctx, tc.damage, len("lost ")*300); err != nil {
+				t.Fatalf("damage blob error = %v", err)
+			}
+			got, err := db.Query(ctx, EventQuery{})
+			if err != nil || len(got) != 2 {
+				t.Fatalf("Query() = %d events, %v; want both", len(got), err)
+			}
+			if got[1].Content != events[1].Content {
+				t.Fatalf("intact content = %q, want %q", got[1].Content, events[1].Content)
+			}
+			page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+			if err != nil {
+				t.Fatalf("TranscriptPage() error = %v", err)
+			}
+			message, err := json.Marshal(page.Entries)
+			if err != nil {
+				t.Fatalf("json.Marshal() error = %v", err)
+			}
+			for surface, content := range map[string]string{"event": got[0].Content, "transcript": string(message)} {
+				if !json.Valid([]byte(content)) || !strings.Contains(content, "cannot read this tool content") ||
+					strings.Contains(content, contentMarkerPrefix) {
+					t.Errorf("%s with a lost blob = %q, want a readable notice", surface, content)
+				}
+			}
+			if !strings.Contains(string(message), strings.TrimSpace(output)) {
+				t.Errorf("transcript lost the intact output: %q", message)
+			}
+		})
+	}
+
+	t.Run("Should remove blobs on clear and store the same output again", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-clear")
+		record(t, db, result("before", long))
+		if err := db.Clear(testutil.Context(t)); err != nil {
+			t.Fatalf("Clear() error = %v", err)
+		}
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != 0 {
+			t.Fatalf("content blobs after clear = %d, want 0", blobs)
+		}
+		events := record(t, db, result("after", long))
+		assertEvents(t, db, events)
+		assertReplay(t, db, events)
 	})
 }
 

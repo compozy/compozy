@@ -241,17 +241,19 @@ func (s *SessionDB) writeEventBatch(
 
 func insertSessionEvent(
 	ctx context.Context,
-	tx *store.WriteTx,
+	queries *sqlcgen.Queries,
 	event store.SessionEvent,
+	content storedContent,
 	entryKey string,
 ) error {
-	if err := sqlcgen.New(tx).InsertEvent(ctx, sqlcgen.InsertEventParams{
+	if err := queries.InsertEvent(ctx, sqlcgen.InsertEventParams{
 		ID:                 event.ID,
 		Sequence:           event.Sequence,
 		TurnID:             event.TurnID,
 		Type:               event.Type,
 		AgentName:          event.AgentName,
-		Content:            event.Content,
+		Content:            content.text,
+		ContentEncoding:    content.encoding,
 		Archived:           boolToSQLite(event.Archived),
 		Timestamp:          store.FormatTimestamp(event.Timestamp),
 		TranscriptEntryKey: entryKey,
