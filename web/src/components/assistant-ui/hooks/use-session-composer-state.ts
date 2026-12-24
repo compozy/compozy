@@ -79,19 +79,19 @@ export function useSessionComposerState(daemonSessionId: string): SessionCompose
     const currentText = state.text;
     if (!currentText.startsWith(submittedText)) {
       // The operator rewrote the field while the send was in flight: it is theirs.
+      sessionStore.trigger.composerSubmissionAccepted({ sessionId, remainder: currentText });
       return currentText;
     }
     // Exact remainder: whatever the operator authored after the sent prefix,
     // leading whitespace and indentation included (an attachment-only send has
     // an empty prefix, so the whole field is theirs).
     const remainder = currentText.slice(submittedText.length);
+    sessionStore.trigger.composerSubmissionAccepted({ sessionId, remainder });
     if (remainder.length === 0) {
-      sessionStore.trigger.composerDraftDiscarded({ sessionId });
       aui.composer.setText("");
       composerInputHandleRef.current?.clear();
       return "";
     }
-    sessionStore.trigger.composerDraftChanged({ sessionId, text: remainder });
     aui.composer.setText(remainder);
     return remainder;
   };
