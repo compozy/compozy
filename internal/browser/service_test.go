@@ -4230,7 +4230,13 @@ func TestNavigationQueue(t *testing.T) {
 		_, err = tab.beginNavigation(ctx)
 		requireOK(t, err)
 		n := attemptFor(ctx)
-		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageNavigatedWithinDocument}, pageEvent{FrameID: "root", URL: "https://a.test/replaced"}))
+		requireOK(
+			t,
+			tab.updatePageEvent(
+				CDPEvent{Method: cdpPageNavigatedWithinDocument},
+				pageEvent{FrameID: "root", URL: "https://a.test/replaced"},
+			),
+		)
 		select {
 		case <-n.done:
 			t.Fatal("A same-document change released the queue.")
@@ -4423,7 +4429,12 @@ func TestSavedPagePosition(t *testing.T) {
 		t.Parallel()
 		tab := &liveTab{}
 		tab.info.URL = "https://b.test"
-		tab.nav.history.restore(&PagePosition{Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}}, Index: 1})
+		tab.nav.history.restore(
+			&PagePosition{
+				Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}},
+				Index:   1,
+			},
+		)
 		var h pageHistory
 		requireOK(t, json.Unmarshal([]byte(`{"entries":[{"id":2,"url":"https://b.test"}]}`), &h))
 		tab.applyHistoryLocked(&h)
@@ -4431,7 +4442,15 @@ func TestSavedPagePosition(t *testing.T) {
 			t.Fatal("Missing saved range.")
 		}
 		tab.info.URL = "https://d.test"
-		requireOK(t, json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{"id":2,"url":"https://b.test"},{"id":4,"url":"https://d.test"}]}`), &h))
+		requireOK(
+			t,
+			json.Unmarshal(
+				[]byte(
+					`{"currentIndex":1,"entries":[{"id":2,"url":"https://b.test"},{"id":4,"url":"https://d.test"}]}`,
+				),
+				&h,
+			),
+		)
 		tab.applyHistoryLocked(&h)
 		p := tab.savedPosition()
 		if p == nil || len(p.Entries) != 3 || !p.current(tab.info.URL) || tab.info.CanGoForward {

@@ -1730,7 +1730,13 @@ func TestPagePositionChromium(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, a, v.TabID)
 		requireOK(t, err)
-		requireOK(t, tab.until(ctx, func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil }))
+		requireOK(
+			t,
+			tab.until(
+				ctx,
+				func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil },
+			),
+		)
 		var y int
 		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
 		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
