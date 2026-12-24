@@ -272,8 +272,12 @@ func (c *SessionControl) visibleDesktop() (Actor, bool) {
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	operator, visible := t.control.visibleDesktop()
-	info, failed := t.restoreState()
+	t.mu.Lock()
+	info, failed := t.restoreStateLocked()
+	position := t.positionLocked()
+	t.mu.Unlock()
 	req := OpenRequest{fromPage: t.incarnation,
+		position:       position,
 		placement:      placementOf(t.anchor, &info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,

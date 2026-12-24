@@ -31,7 +31,7 @@ type Driver struct {
 	lease                            *inputLease
 	pageClose                        chan<- struct{}
 	pageClosed                       bool
-	auth                             string
+	auth, documentLoader             string
 	relay                            *Relay
 	binding                          TabBinding
 	guest                            int64

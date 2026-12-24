@@ -185,7 +185,7 @@ func (m *Manager) commitCloseLocked(
 	release()
 	if err != nil || !stored {
 		if target.ready && m.tabs[id] == t {
-			t.ready, t.closing = true, false
+			m.recoverCloseLocked(ctx, t)
 		}
 		if err == nil {
 			current, readErr := m.closeTargetLocked(ctx, a, id)

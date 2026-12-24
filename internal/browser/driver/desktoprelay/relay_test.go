@@ -480,23 +480,37 @@ func TestRelay(t *testing.T) {
 		if f := <-s.frames; f.RequestID != "c" || f.Accept == nil || !*f.Accept {
 			t.Fatal("The relay refused the new challenge")
 		}
+		frame := Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Page.frameNavigated"}
+		frame.Params = json.RawMessage(`{"frame":{"id":"main","loaderId":"first"}}`)
+		must(t, send(t, r, &frame))
+		<-events
 		request.RequestID = "d"
 		must(t, send(t, r, &request))
 		<-events
-		frame := Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Page.frameNavigated"}
+		must(t, send(t, r, &frame))
+		if event := <-events; event.Method != frame.Method || len(s.frames) != 0 {
+			t.Fatal("Debugger reattachment canceled the challenge or lost the frame report")
+		}
 		frame.Params = json.RawMessage(`{"frame":{"id":"child","parentId":"main"}}`)
 		must(t, send(t, r, &frame))
 		if len(s.frames) != 0 {
 			t.Fatal("A child navigation canceled the main prompt")
 		}
-		frame.Params = json.RawMessage(`{"frame":{"id":"main"}}`)
+		frame.Params = json.RawMessage(`{"frame":{"id":"main","loaderId":"second"}}`)
 		must(t, send(t, r, &frame))
 		if f := <-s.frames; f.RequestID != "d" || f.Accept == nil || *f.Accept {
 			t.Fatal("The main document did not cancel its challenge")
 		}
 		request.RequestID = "e"
 		must(t, send(t, r, &request))
-		must(t, answer("e"))
+		frame.Params = json.RawMessage(`{"frame":{"id":"main"}}`)
+		must(t, send(t, r, &frame))
+		if f := <-s.frames; f.RequestID != "e" || f.Accept == nil || *f.Accept {
+			t.Fatal("The relay kept a challenge without a known loader")
+		}
+		request.RequestID = "f"
+		must(t, send(t, r, &request))
+		must(t, answer("f"))
 	})
 
 	t.Run("Should preserve optional relay fields and explicit negative answers", func(t *testing.T) {
