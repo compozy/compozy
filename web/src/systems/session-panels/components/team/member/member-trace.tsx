@@ -5,9 +5,7 @@ import { Button, Skeleton, SkeletonRegion, Spinner, TraceWaterfall } from "@comp
 import { Activity, ListTree } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import type { SessionPayload } from "@/systems/session/types";
-
-import { useSessionTrace, type SessionTraceView } from "../../../hooks/use-session-trace";
+import type { SessionTraceView } from "../../../hooks/use-session-trace";
 import { memberColor } from "../../../lib/team-run/identity";
 import { memberSpans, traceRow } from "../../../lib/team-run/trace-rows";
 import type { TeamMember, TeamNav, TeamRun } from "../../../lib/team-run/types";
@@ -58,7 +56,7 @@ function TraceContent({ run, member, nav, now, view }: MemberTraceProps) {
     {
       member,
       trace,
-      spans: memberSpans(run, member.name),
+      spans: memberSpans(run, member),
       color: memberColor(run, member.name),
       mark: <MemberMark name={member.name} provider={member.provider} size={16} />,
       now,
@@ -116,13 +114,4 @@ export function MemberTrace(props: MemberTraceProps) {
       <TraceContent {...props} />
     </section>
   );
-}
-
-/** The same section with the trace of the session. */
-export function LiveMemberTrace({
-  session,
-  ...props
-}: Omit<MemberTraceProps, "view"> & { session: SessionPayload }) {
-  const view = useSessionTrace(session);
-  return <MemberTrace {...props} view={view} />;
 }
