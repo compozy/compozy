@@ -1,3 +1,4 @@
+import type { SessionSearchSegment } from "../types";
 import type { SessionFindSnippetSegment } from "./session-navigation";
 import { caseFoldForSearch, findFoldedOccurrences, type TextSpan } from "./session-find-text";
 
@@ -43,4 +44,11 @@ export function markNeedles(text: string, needles: readonly string[]): SessionFi
   }
   if (cursor < text.length) segments.push({ match: false, text: text.slice(cursor) });
   return segments;
+}
+
+/** The segments of a title or a target, with the words that the search found marked. */
+export function titleSegments(title: string, words: readonly string[]): SessionSearchSegment[] {
+  return markNeedles(title, words).map(segment =>
+    segment.match ? { text: segment.text, hit: true } : { text: segment.text }
+  );
 }

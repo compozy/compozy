@@ -13,7 +13,6 @@ import type {
   SessionSearchMessageResult,
   SessionSearchRequest,
   SessionSearchResponse,
-  SessionSearchSegment,
   SessionSearchSessionResult,
   SessionSearchTargetResult,
 } from "../types";
@@ -23,7 +22,7 @@ import { getSessionDisplayTitle } from "./session-display-title";
 import { caseFoldForSearch } from "./session-find-text";
 import { normalizeSessionListFilters } from "./session-list-query";
 import { withSessionComputer } from "./session-row-ref";
-import { markNeedles, searchWords } from "./session-search-text";
+import { searchWords, titleSegments } from "./session-search-text";
 
 /** Rows of one group from one computer. The daemon says when it has more. */
 export const SESSION_SEARCH_LIMIT = 50;
@@ -127,12 +126,6 @@ function titleScore(title: string, text: string, session: SessionPayload): numbe
   const tier = folded === wanted ? 3_000 : folded.startsWith(wanted) ? 2_000 : 1_000;
   const activity = Date.parse(session.updated_at);
   return tier + (Number.isNaN(activity) ? 0 : activity / 1e13);
-}
-
-export function titleSegments(title: string, words: readonly string[]): SessionSearchSegment[] {
-  return markNeedles(title, words).map(segment =>
-    segment.match ? { text: segment.text, hit: true } : { text: segment.text }
-  );
 }
 
 /** What a computer without the search route can answer: its session list, by title. */

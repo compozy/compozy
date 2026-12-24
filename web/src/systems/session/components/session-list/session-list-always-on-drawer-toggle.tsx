@@ -5,7 +5,7 @@ import { Bot, ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, Icon, StatusDot, cn } from "@compozy/ui";
 
-import { workspaceWorkingLabel } from "@/systems/workspace";
+import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 
 import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
 import { needsYouLabel } from "../../lib/session-toolbar-copy";
