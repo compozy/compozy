@@ -1247,6 +1247,8 @@
     "Session panel error": "Erro no painel da sessão",
     "Canonical panel ID": "ID canônico do painel",
     "Select one panel tab": "Selecionar uma aba do painel",
+    "Read one part of the panel": "Ler uma parte do painel",
+    "Continue the part from its next value": "Continuar a parte a partir do valor next",
     "Collection sequence cursor": "Cursor de sequência da coleção",
     "Maximum collection items": "Máximo de itens na coleção",
     "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.": "Partição de registro do cliente do navegador (ID do projeto, global ou user). O padrão é o workspace de dados da rota.",
@@ -1500,5 +1502,11 @@
     "Preview token from the preview URL; it is the only credential": "Token da prévia, presente na URL da prévia. É a única credencial",
     "Send the file as an attachment whatever its type": "Enviar o arquivo como anexo, qualquer que seja o tipo",
     "Include the owner session, the foreground program and the input request source": "Incluir a sessão dona do terminal, o programa em primeiro plano e a origem da solicitação de entrada",
-    "Session in this workspace and profile that owns the terminal": "Sessão deste workspace e perfil que é dona do terminal"
+    "Session in this workspace and profile that owns the terminal": "Sessão deste workspace e perfil que é dona do terminal",
+    "Invalid range, limit or cursor (invalid_input)": "Intervalo, limite ou cursor inválido (invalid_input)",
+    "Maximum calls, and turns without a call": "Máximo de chamadas e de turnos sem chamada",
+    "Opaque next_after cursor; returns calls that changed": "Cursor opaco next_after. Retorna as chamadas que mudaram",
+    "Opaque next_before cursor; returns older calls": "Cursor opaco next_before. Retorna as chamadas mais antigas",
+    "Return calls that started at or after this RFC 3339 time": "Retornar chamadas que começaram neste horário RFC 3339 ou depois",
+    "Return calls that started before this RFC 3339 time": "Retornar chamadas que começaram antes deste horário RFC 3339"
 }

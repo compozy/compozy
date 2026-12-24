@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remotehost"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -27,6 +28,7 @@ func (h *BaseHandlers) resolveOperatorToolScope(c *gin.Context) (toolspkg.Scope,
 		ProfileID:   strings.TrimSpace(selection.Scope.ProfileID),
 		WorkspaceID: strings.TrimSpace(firstNonEmpty(c.Query("workspace_id"), c.Query("workspace"))),
 		Operator:    true,
+		AgentShell:  strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession)) != "",
 	}
 	// A remote session authenticates the device, never a local agent session.
 	if _, remote := remotehost.PrincipalFromContext(c.Request.Context()); !remote {

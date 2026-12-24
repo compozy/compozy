@@ -2118,6 +2118,16 @@ Use optional `origin.kind` to distinguish `session` (with `session_id`), `extens
 HTTP/UDS routes are `/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search`
 and `/transcript/outline`; CLI twins are `compozy session search <id> <query> --limit 50 -o json`
 and `compozy session outline <id> -o json`.
+
+Use `compozy__session_trace` (`session_id`, optional `workspace`, `limit`, `before`, `after`,
+`since`, `until`) to find when each turn and tool call started and ended. A page has the newest
+`limit` units: a unit is a call, or a turn without a call. The default is 200 and the maximum is 1000. Each call has `tool`, `kind`, `target`, `status` and its times. The answer never has the tool
+input or output. Send `next_before` as `before` to get older calls. Send `next_after` as `after` to
+get only the changes, and repeat while `has_more` is true. Merge by turn ID and call ID, and keep the
+higher `changed_sequence`. With `reset: true`, drop all earlier pages. The HTTP/UDS route is
+`/api/workspaces/{workspace_id}/sessions/{session_id}/trace`; the CLI twin is
+`compozy session trace <id> --limit 50 -o json`.
+
 For retained User history migrated from the former home registration, CLI selects `/api/sessions/{session_id}/transcript/search` or
 `/transcript/outline` automatically. These HTTP/UDS routes accept only sessions with an empty workspace
 and enforce profile read scope. Native session tools address User sessions with `workspace: "@user"`

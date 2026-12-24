@@ -8,8 +8,9 @@ stays in place during a resize, and only a viewer on a slow link gets a lower qu
 A slow viewer no longer slows the other viewers of the same page.
 
 **Remote viewers now get up to 30 pictures each second.** The previous default limit was 12, so the
-stream can use more network traffic. To return to that limit, run
-`compozy config set browser.remote.max_fps 12`.
+stream can use more network traffic. To return to that limit, edit the user `config.toml` on the
+computer that runs the page. Set `max_fps = 12` under `[browser.remote]`, then run
+`compozy config reload`.
 
 You can use a page as soon as it appears. Browser no longer covers it until every image loads:
 

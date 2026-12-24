@@ -4,12 +4,7 @@ import { Button, cn, Empty, ToggleGroup, ToggleGroupItem } from "@compozy/ui";
 import { ArrowLeft, LayoutGrid, LayoutList, Users } from "@compozy/ui/icons";
 import type { Ref } from "react";
 import { usePanelMemberRoster } from "../../hooks/use-panel-member-roster";
-import {
-  memberGroupLabel,
-  isRosterList,
-  memberGroupKey,
-  PREVIOUS_MEMBERS,
-} from "../../lib/panel-member-roster";
+import { isRosterList } from "../../lib/panel-member-roster";
 import type { PanelBlock } from "../../types";
 import { ListBlock } from "./list-block";
 import { PanelListRow } from "./list-row";
@@ -35,7 +30,6 @@ function MemberRosterToolbar({
 }) {
   const locale = useLocale();
 
-  const legend = counts.filter(([group]) => mode === "grid" || group !== PREVIOUS_MEMBERS);
   return (
     <div className="sticky top-0 z-10 flex min-h-12 shrink-0 items-center gap-2 border-b border-line-soft bg-canvas px-4 py-2">
       <div
@@ -45,12 +39,7 @@ function MemberRosterToolbar({
         className="flex min-w-0 flex-1 flex-wrap items-center gap-1 rounded-sm outline-none focus-visible:shadow-focus-ring"
         role="group"
       >
-        {legend.length === 0 ? (
-          <span className="px-1 text-micro text-subtle">
-            {m.panels_no_live_members({}, { locale })}
-          </span>
-        ) : null}
-        {legend.length > 0 ? (
+        {counts.length > 0 ? (
           <Button
             size="xs"
             type="button"
@@ -61,23 +50,20 @@ function MemberRosterToolbar({
             {m.panels_all({}, { locale })}
           </Button>
         ) : null}
-        {legend.map(([group, count]) => {
-          const key = memberGroupKey(group);
-          return (
-            <Button
-              aria-pressed={filter === key}
-              className="max-w-full"
-              size="xs"
-              variant={filter === key ? "secondary" : "quiet"}
-              key={key}
-              onClick={() => onFilter(key)}
-              type="button"
-            >
-              <span className="truncate">{memberGroupLabel(group, locale)}</span>
-              <span className={cn("tabular-nums", filter !== key && "text-subtle")}>{count}</span>
-            </Button>
-          );
-        })}
+        {counts.map(([group, count]) => (
+          <Button
+            aria-pressed={filter === group}
+            className="max-w-full"
+            size="xs"
+            variant={filter === group ? "secondary" : "quiet"}
+            key={group}
+            onClick={() => onFilter(group)}
+            type="button"
+          >
+            <span className="truncate">{group}</span>
+            <span className={cn("tabular-nums", filter !== group && "text-subtle")}>{count}</span>
+          </Button>
+        ))}
       </div>
       <ToggleGroup
         aria-label={m.panels_member_view({}, { locale })}
@@ -124,7 +110,7 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
           onClear={roster.clearFilter}
           onMode={roster.changeMode}
         />
-        {filter && !counts.some(([group]) => memberGroupKey(group) === filter) ? (
+        {filter && !counts.some(([group]) => group === filter) ? (
           <Empty
             action={
               <Button onClick={roster.clearFilter} size="xs" variant="secondary">
@@ -141,7 +127,7 @@ export function MemberRoster({ blocks }: { blocks: readonly PanelBlock[] }) {
           <div className="flex flex-col gap-3 px-3 py-3">
             {lists.map(block => {
               const groups = (block.groups ?? []).filter(
-                group => !filter || memberGroupKey(group.title) === filter
+                group => !filter || group.title === filter
               );
               if (groups.length === 0) return null;
               return (

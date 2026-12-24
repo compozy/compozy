@@ -340,7 +340,8 @@ func (row *sessionInfoRow) destinations() []any {
 		&row.parkedAt, &row.parkReason, &row.parkUntil, &row.laterReturnedAt, &row.laterPendingMessages,
 		&row.failureSeenAt, &row.pinnedAt,
 		&row.annotation.namespace, &row.annotation.key, &row.annotation.kind,
-		&row.annotation.name, &row.annotation.fold, &row.annotationIntent,
+		&row.annotation.name, &row.annotation.fold,
+		&row.annotation.outcome, &row.annotation.left, &row.annotationIntent,
 		&row.createdAtRaw, &row.updatedAtRaw, &row.session.VerdictOnly,
 	}
 }

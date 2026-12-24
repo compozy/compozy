@@ -1087,7 +1087,8 @@ func (q *Queries) ListCaseBatch(ctx context.Context, caseID string) ([]ListCaseB
 const listCaseCallerAttempts = `-- name: ListCaseCallerAttempts :many
 SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> '' AND (
  (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
- AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))
+ AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (CASE WHEN newer.kind IN ('pick', 'prompted') THEN COALESCE((SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = newer.id), newer.started_at) ELSE newer.started_at END,
+ newer.started_at, newer.id) > (CASE WHEN a.kind IN ('pick', 'prompted') THEN COALESCE((SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = a.id), a.started_at) ELSE a.started_at END, a.started_at, a.id)
  AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = newer.admission_id OR w.prompt_admission_id = newer.admission_id) AND w.status <> 'sent'))
  AND NOT EXISTS (SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id WHERE own.session_id = a.session_id AND own.turn_id = ?2 AND owner.case_id = a.case_id AND owner.id <> a.id)) OR EXISTS (
  SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = ?2
@@ -1104,7 +1105,7 @@ type ListCaseCallerAttemptsParams struct {
 	TurnID    string `json:"turn_id"`
 }
 
-// A whole session answers for a turn through its newest attempt that started, unless the turn has an owner.
+// A whole session answers for a turn through the attempt that started last, unless the turn has an owner.
 // An attempt that still waits in the queue, or never left it, did not start.
 func (q *Queries) ListCaseCallerAttempts(ctx context.Context, arg ListCaseCallerAttemptsParams) ([]CaseAttempt, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseCallerAttempts, arg.SessionID, arg.TurnID)
@@ -1330,7 +1331,7 @@ func (q *Queries) ListCaseLiveQueue(ctx context.Context, caseID string) ([]Sessi
 }
 
 const listCaseLiveSessions = `-- name: ListCaseLiveSessions :many
-SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.stop_actor, s.stop_seq FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?)
+SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.annotation_outcome, s.annotation_left, s.stop_actor, s.stop_seq FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?)
 `
 
 func (q *Queries) ListCaseLiveSessions(ctx context.Context, caseID string) ([]Session, error) {
@@ -1434,6 +1435,8 @@ func (q *Queries) ListCaseLiveSessions(ctx context.Context, caseID string) ([]Se
 			&i.AnnotationName,
 			&i.AnnotationFold,
 			&i.AnnotationIntent,
+			&i.AnnotationOutcome,
+			&i.AnnotationLeft,
 			&i.StopActor,
 			&i.StopSeq,
 		); err != nil {

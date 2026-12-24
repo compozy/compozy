@@ -131,12 +131,16 @@ type Pagination struct {
 }
 
 type Panel struct {
-	ProtocolVersion int          `json:"protocol_version,omitzero"`
-	Requires        []string     `json:"requires,omitempty"`
-	Header          *PanelBlock  `json:"header,omitempty"`
-	Tabs            []PanelTab   `json:"tabs,omitempty"`
-	Blocks          []PanelBlock `json:"blocks,omitempty"`
-	Focus           *PanelFocus  `json:"focus,omitempty"`
+	ProtocolVersion int               `json:"protocol_version,omitzero"`
+	Requires        []string          `json:"requires,omitempty"`
+	Header          *PanelBlock       `json:"header,omitempty"`
+	Tabs            []PanelTab        `json:"tabs,omitempty"`
+	Blocks          []PanelBlock      `json:"blocks,omitempty"`
+	Focus           *PanelFocus       `json:"focus,omitempty"`
+	Presentation    PanelPresentation `json:"presentation,omitempty"`
+	Warnings        []string          `json:"warnings,omitempty"`
+	Detail          *PanelPart        `json:"detail,omitempty"`
+	Part            *PanelPart        `json:"part,omitempty"`
 }
 
 type PanelAction struct {
@@ -271,4 +275,13 @@ type PanelBlock struct {
 	Badge           string                     `json:"badge,omitempty"`
 	Meta            string                     `json:"meta,omitempty"`
 	Link            *PanelLink                 `json:"link,omitempty"`
+	Role            string                     `json:"role,omitempty"`
+	Outcome         string                     `json:"outcome,omitempty"`
+	Proof           string                     `json:"proof,omitempty"`
+	Links           []PanelLink                `json:"links,omitempty"`
+	StartedAt       string                     `json:"started_at,omitempty"`
+	EndedAt         string                     `json:"ended_at,omitempty"`
+	Truncated       bool                       `json:"truncated,omitzero"`
+	Part            string                     `json:"part,omitempty"`
+	Next            string                     `json:"next,omitempty"`
 }

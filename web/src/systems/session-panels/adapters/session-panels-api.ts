@@ -12,6 +12,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 // would close a cycle.
 import { sessionWorkspacePath } from "@/systems/session/adapters/session-workspace-path";
 
+import { SessionPanelApiError } from "../lib/panel-api-error";
 import type {
   PanelActionRequest,
   PanelActionResponse,
@@ -22,26 +23,6 @@ import type {
 } from "../types";
 
 const CLIENT_TOKEN_HEADER = "X-Compozy-Client-Token";
-
-/** A refused panel request with the daemon's error code (`_dx.md` "Errors"). */
-export class SessionPanelApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly details: Record<string, unknown>;
-
-  constructor(
-    message: string,
-    status: number,
-    code: string,
-    details: Record<string, unknown> = {}
-  ) {
-    super(message);
-    this.name = "SessionPanelApiError";
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

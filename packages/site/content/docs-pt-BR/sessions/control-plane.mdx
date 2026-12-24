@@ -168,3 +168,25 @@ Quando disponível, `origin.kind` identifica o remetente. Uma origem `session` i
 As duas consultas usam a autorização do workspace da sessão e excluem as entradas desfeitas por retrocesso. Use a sequência para carregar o contexto correspondente no histórico. Repita a consulta após redefinir o histórico.
 
 Os resultados da busca mantêm a `sequence` estável da entrada e incluem `part_index` e `field` para indicar o primeiro campo correspondente na mensagem projetada. Esses dados permitem aos clientes abrir diretamente o conteúdo recolhido de uma ferramenta. O trecho serve apenas como prévia e não identifica a posição de origem. Consultas literais podem encontrar texto, títulos, nomes, entradas e saídas de ferramentas.
+
+## Veja quando as ferramentas foram executadas
+
+O trace da sessão lista cada turno e as chamadas de ferramenta com início, fim e estado. Ele nunca retorna a entrada nem a saída de uma ferramenta.
+
+```sh
+compozy session trace <session-id> --limit 50
+compozy session trace <session-id> --since 2026-01-15T09:00:00Z -o json
+```
+
+A rota HTTP e UDS é `GET /api/workspaces/{workspace_id}/sessions/{session_id}/trace`. Os agentes usam `compozy__session_trace` com `session_id` e, opcionalmente, `workspace`, `limit`, `before`, `after`, `since` e `until`.
+
+Uma página traz as chamadas mais recentes. `limit` conta as chamadas e os turnos sem chamada. O padrão é 200 e o máximo é 1.000. Envie `next_before` em `before` para receber chamadas mais antigas. Envie `next_after` em `after` para receber só as chamadas que mudaram e repita enquanto `has_more` for verdadeiro. Para combinar as respostas, use o ID do turno e o ID da chamada e mantenha o item com o maior `changed_sequence`. Uma resposta com `reset: true` substitui todas as páginas anteriores, porque o histórico foi limpo, retrocedido ou arquivado.
+
+| `status`     | Significado                                                             |
+| ------------ | ----------------------------------------------------------------------- |
+| `running`    | O turno continua e a chamada não tem resultado                          |
+| `done`       | A chamada retornou um resultado                                         |
+| `failed`     | A chamada retornou um erro                                              |
+| `stopped`    | O turno foi interrompido, foi cancelado ou falhou antes de um resultado |
+| `background` | O provedor continua o trabalho depois do turno                          |
+| `unknown`    | O turno terminou normalmente e não existe resultado                     |

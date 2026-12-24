@@ -8,6 +8,8 @@ import { SessionPanelsMenu } from "../components/session-panels-menu";
 // graph table lists the same edges and counts as the canvas; media load only from the asset route.
 // The host picks the roster and the feed position rail from the block hints only, never from the
 // extension name (ADR-001 decision 5, ADR-006).
+// The team presentation (`_uiux.md` S1-S3) shows only facts that the program sent: an absent outcome,
+// sentence, link or item leaves no invented text, and an item offers only what can work now.
 // Boundary IN: registry, block view and boundary, useSessionPanelsHost and SessionPanelHost with
 // the panel adapter mocked at its I/O boundary, the graph canvas library mocked at its render
 // boundary.
@@ -26,7 +28,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -36,22 +38,35 @@ import { DeskProfileContext } from "@/systems/os/contexts/desk-profile-context";
 import { OsShellContext, type OsShellHandle } from "@/systems/os/contexts/os-shell-context";
 import type { OsDesktopRuntimeStore } from "@/systems/os/lib/os-types";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { createDeferred } from "@/test/event-recorder";
 
 import {
   closePanelViewSession,
   extensionAssetUrl,
+  invokeSessionPanelAction,
   listSessionPanels,
   openSessionPanel,
+  PANEL_FRAME_EVENT,
   sendPanelViewEvent,
-  SessionPanelApiError,
 } from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { PanelDraftsContext } from "../contexts/panel-drafts-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
+import { NeedContent } from "../components/team/overview/need-content";
+import { NeedsYou } from "../components/team/overview/needs-you";
+import { OverviewResult } from "../components/team/overview/overview-result";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
+import { useTeamParts } from "../hooks/use-team-parts";
+import { SessionPanelApiError } from "../lib/panel-api-error";
+import { formatTeamClock } from "../lib/team-run/format";
+import type { NeedEntry } from "../lib/team-run/needs";
+import { partKey } from "../lib/team-run/parts";
+import { toTeamRun } from "../lib/team-run/to-team-run";
+import type { TeamResult, TeamRun, TeamTabId } from "../lib/team-run/types";
 import { unhealthyPanelReason, useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -60,15 +75,34 @@ import {
   fullFrame,
   messagesFeed,
 } from "../mocks/panel-fixtures";
+import { FIXTURE_NAV } from "../mocks/team-run/host";
+import { DELIVERED_RUN, NO_REPORT_RUN, PARTLY_RUN } from "../mocks/team-run/results";
+import {
+  sentRun,
+  teamGroupOf,
+  teamList,
+  teamNeeds,
+  teamTasks,
+  teamTree,
+} from "../mocks/team-run/tree";
 import { createPanelActionStore } from "../stores/panel-action-store";
+import { panelDraftsLogic } from "../stores/panel-drafts-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
-import type { PanelBlock, PanelTree, PanelViewFrame } from "../types";
+import type {
+  PanelAction,
+  PanelActionResponse,
+  PanelBlock,
+  PanelRow,
+  PanelTree,
+  PanelViewFrame,
+} from "../types";
 
 vi.mock("../adapters/session-panels-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../adapters/session-panels-api")>()),
   listSessionPanels: vi.fn(),
   openSessionPanel: vi.fn(),
+  invokeSessionPanelAction: vi.fn(),
   sendPanelViewEvent: vi.fn(async () => undefined),
   closePanelViewSession: vi.fn(async () => undefined),
 }));
@@ -978,6 +1012,25 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
+/** A stream that gives the frames of the test to the host. */
+function frameSource() {
+  let deliver: EventListenerOrEventListenerObject | undefined;
+  const source: StreamEventSource = {
+    ...quietEventSource(),
+    addEventListener: (type, listener) => {
+      if (type === PANEL_FRAME_EVENT) deliver = listener;
+    },
+  };
+  return {
+    open: () => source,
+    send: (frame: PanelViewFrame) =>
+      act(() => {
+        if (typeof deliver !== "function") throw new Error("the host does not read the stream");
+        deliver(new MessageEvent(PANEL_FRAME_EVENT, { data: JSON.stringify(frame) }));
+      }),
+  };
+}
+
 function mockPanelOpen(frame: PanelViewFrame, lastEventSeq = 0) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
@@ -994,9 +1047,11 @@ function renderHost(
   activeTab: string,
   attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
   lastEventSeq = 0,
-  descriptor = FIXTURE_PANEL
+  descriptor = FIXTURE_PANEL,
+  handlers = ["tab.select"],
+  eventSourceFactory: () => StreamEventSource = quietEventSource
 ) {
-  mockPanelOpen(fullFrame("r1", tree), lastEventSeq);
+  mockPanelOpen({ ...fullFrame("r1", tree), handlers }, lastEventSeq);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const links = { onOpenSession: vi.fn() };
   const element = (proof: PanelAttachmentSource, tab = activeTab) => (
@@ -1007,7 +1062,7 @@ function renderHost(
             activeTab={tab}
             attachment={proof}
             descriptor={descriptor}
-            eventSourceFactory={quietEventSource}
+            eventSourceFactory={eventSourceFactory}
             onClose={() => undefined}
             onSelectTab={() => undefined}
             scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
@@ -1035,9 +1090,14 @@ function blockEventFrame(revision: string, id?: string) {
   };
 }
 
-async function openEventHost(panelId: string, headerId?: string) {
+async function openEventHost(
+  panelId: string,
+  headerId?: string,
+  frame: PanelViewFrame = blockEventFrame("r1", headerId),
+  onSelectTab: (tab: string) => void = vi.fn()
+) {
   vi.mocked(sendPanelViewEvent).mockClear();
-  mockPanelOpen(blockEventFrame("r1", headerId));
+  mockPanelOpen(frame);
   const { result } = renderHook(() =>
     usePanelHostView({
       scope: { workspaceId: "ws-1", sessionId: "sess-1" },
@@ -1046,11 +1106,20 @@ async function openEventHost(panelId: string, headerId?: string) {
       eventSourceFactory: quietEventSource,
       blocks: SUPPORTED_PANEL_BLOCKS,
       renderBlocks: () => null,
-      onSelectTab: vi.fn(),
+      onSelectTab,
     })
   );
   await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
   return result;
+}
+
+/** The daemon refuses the next events before the program gets them. */
+function refuseEvents(count: number) {
+  for (let refused = 0; refused < count; refused += 1) {
+    vi.mocked(sendPanelViewEvent).mockRejectedValueOnce(
+      new SessionPanelApiError("The revision is old.", 409, "invalid_request")
+    );
+  }
 }
 
 describe("panel block event ownership", () => {
@@ -1109,174 +1178,263 @@ describe("panel block event ownership", () => {
   );
 });
 
-/** Aggregate work from progress blocks, including collapsed groups, without reading labels as state. */
-function assignmentTree(): PanelTree {
-  const group = (id: string, total: number, finished: number, failed: number): PanelBlock => ({
-    id: "group-" + id,
-    type: "section",
-    title: id,
-    collapsed: true,
-    blocks: [
-      {
-        type: "progress",
-        label: "Group progress",
-        total,
-        segments: [
-          { label: "Errors", value: failed, tone: "destructive" },
-          { label: "Delivered", value: finished, tone: "neutral" },
-        ],
-      },
-      { type: "text", text: id + " details" },
-    ],
+describe("panel tab selection", () => {
+  const ATTACHMENT = { current: { token: "attach", workspace: "global" } };
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
-  return {
-    protocol_version: 1,
-    header: {
-      type: "header",
-      title: "Release",
-      subtitle: "Publish the command line tool and the migration guide together.",
-      state: { word: "Preparing", tone: "neutral" },
-      metrics: [{ label: "Budget", value: 300 }],
-    },
-    tabs: [
-      {
-        id: "overview",
-        title: "Overview",
-        blocks: [
-          {
-            type: "section",
-            id: "assignments",
-            title: "Assignments",
-            blocks: [group("CLI", 3, 1, 1), group("Guide", 2, 1, 0)],
-          },
-        ],
-      },
-      { id: "messages", title: "Log", blocks: [] },
-      { id: "members", title: "Crew", blocks: [] },
-      { id: "activity", title: "History", blocks: [] },
-      { id: "progress", title: "Captures", blocks: [] },
-    ],
-  };
-}
 
-describe("panel assignment overview", () => {
-  it("Should keep a trimmed Swarm target local while preserving other extensions' session links", async () => {
-    const tree: PanelTree = {
-      ...assignmentTree(),
-      blocks: [
-        { type: "text", spans: [{ type: "session", id: "sess-api", text: "Inspect release" }] },
-      ],
-    };
-    const generic = renderHost(tree, "overview");
-    fireEvent.click(await screen.findByRole("button", { name: "Inspect release" }));
-    expect(generic.links.onOpenSession).toHaveBeenCalledExactlyOnceWith("sess-api");
-    generic.unmount();
+  it("Should open a message of a deferred tab with one event", async () => {
+    const tree = teamTree({ deferred: ["activity", "messages", "members"] });
+    const view = await openEventHost("ext.swarm.swarm", "sw_1", fullFrame("r1", tree));
 
-    const swarm = renderHost(tree, "overview", undefined, 0, {
-      ...FIXTURE_PANEL,
-      id: "ext.swarm.swarm",
-      extension: "swarm",
-      title: "Swarm",
+    act(() => view.current.host.onTabLink?.("messages", "12")?.());
+
+    expect(
+      vi.mocked(sendPanelViewEvent).mock.calls.map(([, , { handler, args }]) => [handler, args])
+    ).toEqual([["tab.select", ["messages", { ref: "12", swarm_id: "sw_1" }]]]);
+  });
+
+  it("Should send a selection again when a new frame came first, and only the last one", async () => {
+    const view = await openEventHost("ext.swarm.swarm", "sw-a");
+    const send = vi.mocked(sendPanelViewEvent);
+    const refusal = new SessionPanelApiError("The revision is old.", 400, "invalid_request");
+    const selections = () =>
+      send.mock.calls.map(([, , { args, revision }]) => [args?.[0], revision]);
+    vi.useFakeTimers();
+
+    send.mockRejectedValueOnce(refusal);
+    act(() => view.current.selectTab("log"));
+    act(() => {
+      view.current.connection.store.trigger.frameReceived({ frame: blockEventFrame("r2", "sw-a") });
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Inspect release" }));
-    expect(screen.getByRole("region", { name: "Member inspector" })).toBeInTheDocument();
-    expect(swarm.links.onOpenSession).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(selections()).toEqual([
+      ["log", "r1"],
+      ["log", "r2"],
+    ]);
+
+    send.mockRejectedValueOnce(refusal);
+    act(() => view.current.selectTab("log"));
+    act(() => view.current.selectTab("people"));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(selections().slice(2)).toEqual([
+      ["log", "r2"],
+      ["people", "r2"],
+    ]);
   });
 
-  it("Should count folded groups, distinguish errors from completion and pin a status through inspection", async () => {
-    renderHost(assignmentTree(), "overview");
-    expect(await screen.findByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
-    expect(screen.queryByText("CLI details")).toBeNull();
-    const legend = within(screen.getByRole("group", { name: "Highlight assignments by status" }));
-    const failures = legend.getByRole("button", { name: /Failed/ });
-    const open = legend.getByRole("button", { name: /Open/ });
-    fireEvent.click(failures);
-    expect(failures).toHaveAttribute("aria-pressed", "true");
-    const groups = screen.getByRole("list", { name: "Failed by group" });
-    expect(within(groups).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(groups).getByText("CLI")).toBeVisible();
-    fireEvent.focus(open);
-    expect(screen.getByRole("img", { name: "Open 2 of 5" })).toBeVisible();
-    fireEvent.blur(open);
-    expect(screen.getByRole("img", { name: "Failed 1 of 5" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "CLI" }));
-    expect(screen.getByText("CLI details")).toBeVisible();
-    expect(screen.getByText("1 failed")).toBeVisible();
-    fireEvent.click(failures);
-    expect(screen.queryByRole("list", { name: "Failed by group" })).toBeNull();
-    expect(screen.getByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
+  it("Should ask again for the selected tab after each attempt is refused, until another selection", async () => {
+    const view = await openEventHost("ext.swarm.swarm", "sw-a");
+    const send = vi.mocked(sendPanelViewEvent);
+    const selections = () => send.mock.calls.map(([, , { args }]) => args?.[0]);
+    vi.useFakeTimers();
+
+    refuseEvents(3);
+    act(() => view.current.selectTab("log"));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(selections()).toEqual(["log", "log", "log", "log"]);
+
+    refuseEvents(3);
+    act(() => view.current.selectTab("log"));
+    await act(() => vi.advanceTimersByTimeAsync(460));
+    act(() => view.current.selectTab("people"));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(selections().slice(4)).toEqual(["log", "log", "log", "people"]);
   });
 
-  it("Should offer expansion only when the objective exceeds its measured space", async () => {
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
-    const content = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(40);
-    try {
-      const host = renderHost(assignmentTree(), "overview");
-      await screen.findByText(/Publish the command line tool/);
-      expect(screen.queryByRole("button", { name: "Show full text" })).toBeNull();
-      host.unmount();
+  it("Should not go back to a message when the operator selected another tab before its answer", async () => {
+    const onSelectTab = vi.fn();
+    const tree = teamTree({ deferred: ["activity", "messages", "members"] });
+    const view = await openEventHost("ext.swarm.swarm", "sw_1", fullFrame("r1", tree), onSelectTab);
+    const focused = (revision: string, ref: number) =>
+      act(() => {
+        view.current.connection.store.trigger.frameReceived({
+          frame: fullFrame(revision, { ...tree, focus: { tab: "messages", ref } }),
+        });
+      });
 
-      content.mockReturnValue(80);
-      renderHost(assignmentTree(), "overview");
-      const reveal = await screen.findByRole("button", { name: "Show full text" });
-      fireEvent.click(reveal);
-      expect(reveal).toHaveAttribute("aria-expanded", "true");
-      fireEvent.click(screen.getByRole("button", { name: "Show less" }));
-      expect(screen.getByRole("button", { name: "Show full text" })).toHaveAttribute(
-        "aria-expanded",
-        "false"
-      );
-    } finally {
-      height.mockRestore();
-      content.mockRestore();
-    }
+    act(() => view.current.selectTab("messages", 41));
+    act(() => view.current.selectTab("members"));
+    focused("r2", 41);
+    expect(onSelectTab.mock.calls).toEqual([["messages"], ["members"]]);
+
+    // No selection asked for this item, so the program moves the operator.
+    focused("r3", 50);
+    expect(onSelectTab).toHaveBeenLastCalledWith("messages");
+  });
+
+  it("Should follow the program to a message after the daemon refused the selection of it", async () => {
+    const onSelectTab = vi.fn();
+    const tree = teamTree({ deferred: ["activity", "messages", "members"] });
+    const view = await openEventHost("ext.swarm.swarm", "sw_1", fullFrame("r1", tree), onSelectTab);
+    vi.useFakeTimers();
+
+    refuseEvents(3);
+    act(() => view.current.selectTab("messages", 41));
+    // The third refusal comes after 450 ms, and the next try after 500 ms more.
+    await act(() => vi.advanceTimersByTimeAsync(460));
+    act(() => view.current.selectTab("members"));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    act(() => {
+      view.current.connection.store.trigger.frameReceived({
+        frame: fullFrame("r2", { ...tree, focus: { tab: "messages", ref: 41 } }),
+      });
+    });
+
+    expect(onSelectTab.mock.calls).toEqual([["messages"], ["members"], ["messages"]]);
   });
 
   it.each([
-    ["Crew", "members"],
-    ["History", "activity"],
-  ])("Should open %s through the panel's own tab event exactly once", async (label, id) => {
+    {
+      name: "send the message again with its tab in the same swarm",
+      swarmId: "sw_1",
+      sent: ["messages", { ref: "7", swarm_id: "sw_1" }],
+    },
+    {
+      name: "send only the tab after the program showed the message",
+      answered: true,
+      swarmId: "sw_1",
+      sent: ["messages"],
+    },
+    {
+      name: "send only the later tab",
+      later: "members",
+      swarmId: "sw_1",
+      sent: ["members"],
+    },
+    { name: "send only the tab in another swarm", swarmId: "sw_2", sent: ["messages"] },
+  ])("Should $name when a new view opens", async ({ answered, later, swarmId, sent }) => {
+    const deferred: TeamTabId[] = ["activity", "messages", "members"];
+    const tree = teamTree({ header: { id: "sw_1" }, deferred });
     const send = vi.mocked(sendPanelViewEvent);
     send.mockClear();
-    const host = renderHost(assignmentTree(), "overview");
-    fireEvent.click(await screen.findByRole("button", { name: label }));
-    host.showTab(id);
-    await waitFor(() =>
-      expect(send).toHaveBeenCalledWith(
-        FIXTURE_VIEW_SESSION,
-        "attach",
-        expect.objectContaining({ handler: "tab.select", args: [id] }),
-        undefined,
-        undefined
-      )
-    );
-    expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Show summary" })).toBeVisible();
-  });
-
-  it("Should keep the supplied blocks without reporting partial totals for an unfamiliar group", async () => {
-    const tree = assignmentTree();
-    tree.tabs?.[0].blocks[0].blocks?.push({
-      type: "section",
-      id: "group-extra",
-      title: "Extra",
-      blocks: [{ type: "text", text: "Waiting for estimates" }],
+    mockPanelOpen(fullFrame("r1", tree));
+    const { result } = renderHook(() => {
+      const [activeTab, onSelectTab] = useState<string>();
+      return usePanelHostView({
+        scope: { workspaceId: "ws-1", sessionId: "sess-1" },
+        descriptor: { ...FIXTURE_PANEL, id: "ext.swarm.swarm", extension: "swarm" },
+        attachment: ATTACHMENT,
+        eventSourceFactory: quietEventSource,
+        blocks: SUPPORTED_PANEL_BLOCKS,
+        renderBlocks: () => null,
+        activeTab,
+        onSelectTab,
+      });
     });
-    renderHost(tree, "overview");
-    expect(await screen.findByText("Waiting for estimates")).toBeVisible();
-    expect(screen.queryByRole("group", { name: "Highlight assignments by status" })).toBeNull();
+    await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
+    const { trigger } = result.current.connection.store;
+
+    await act(async () => result.current.selectTab("messages", 7));
+    if (answered) {
+      act(() => {
+        trigger.frameReceived({
+          frame: fullFrame("r2", { ...tree, focus: { tab: "messages", ref: 7 } }),
+        });
+      });
+    }
+    if (later) await act(async () => result.current.selectTab(later));
+    send.mockClear();
+
+    const next = teamTree({ header: { id: swarmId }, deferred });
+    vi.mocked(openSessionPanel).mockResolvedValue({
+      view_session: "vs-next",
+      stream_token: "stream",
+      last_event_seq: 0,
+      revision: "n1",
+      capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
+      first_frame: { ...fullFrame("n1", next), view_session: "vs-next" },
+    });
+    act(() => trigger.streamLost());
+    act(() => trigger.reopenRequested());
+    await waitFor(() => expect(result.current.connection.viewSession).toBe("vs-next"));
+
+    await waitFor(() =>
+      expect(send.mock.calls.map(([view, , { handler, args }]) => [view, handler, args])).toEqual([
+        ["vs-next", "tab.select", sent],
+      ])
+    );
+  });
+});
+
+describe("standard panel", () => {
+  it("Should keep the text of each composer in its own tab when they share an action ID", async () => {
+    const thread = (id: string): PanelBlock => ({
+      type: "composer",
+      id: `composer-${id}`,
+      submit: {
+        field: "text",
+        action: {
+          id: "reply",
+          label: "Reply",
+          tool: "ext__release_checks__reply",
+          input: { thread: id },
+          fields: ["text"],
+        },
+      },
+    });
+    const host = renderHost(
+      {
+        protocol_version: 1,
+        tabs: [
+          { id: "a", title: "Thread A", blocks: [thread("a")] },
+          { id: "b", title: "Thread B", blocks: [thread("b")] },
+        ],
+      },
+      "a"
+    );
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Only for A" } });
+
+    host.showTab("b");
+    expect(screen.getByRole("textbox")).toHaveValue("");
+
+    host.showTab("a");
+    expect(screen.getByRole("textbox")).toHaveValue("Only for A");
   });
 
-  it("Should keep the generic progress legend for other panels with assignment sections", async () => {
-    const tree = assignmentTree();
-    tree.tabs = tree.tabs?.slice(0, 2);
-    renderHost(tree, "overview");
-    fireEvent.click(await screen.findByRole("button", { name: "CLI" }));
-    expect(screen.getByText("Delivered")).toBeVisible();
+  it.each([
+    FIXTURE_PANEL,
+    { ...FIXTURE_PANEL, id: "ext.swarm.swarm", extension: "swarm", title: "Swarm" },
+  ])("Should draw the sections, the progress and the session links of $id", async descriptor => {
+    const tree: PanelTree = {
+      protocol_version: 1,
+      header: { type: "header", id: "release-1", title: "Release" },
+      tabs: [
+        {
+          id: "overview",
+          title: "Overview",
+          blocks: [
+            {
+              type: "section",
+              id: "assignments",
+              title: "Assignments",
+              blocks: [
+                {
+                  type: "progress",
+                  label: "Group progress",
+                  total: 3,
+                  segments: [
+                    { label: "Errors", value: 1, tone: "destructive" },
+                    { label: "Delivered", value: 1, tone: "neutral" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      blocks: [
+        { type: "text", spans: [{ type: "session", id: "sess-api", text: "Open release" }] },
+      ],
+    };
+    const { links } = renderHost(tree, "overview", undefined, 0, descriptor);
+
+    expect(await screen.findByText("Delivered")).toBeVisible();
     expect(screen.getByText("Errors")).toBeVisible();
-    expect(screen.queryByRole("group", { name: "Highlight assignments by status" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open release" }));
+    expect(links.onOpenSession).toHaveBeenCalledExactlyOnceWith("sess-api");
   });
 });
 
@@ -1305,6 +1463,36 @@ describe("panel presentation hints [UT-044]", () => {
       host.replaceAttachment({ current: { token: "new-proof", workspace: "global" } });
       await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
       expect(open.mock.calls[1]?.[2].capabilities).not.toContain("locale:pt-BR");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
+  it("Should name the tabs of Swarm in the active language and keep the name of another program", async () => {
+    const previous = getLocalePreference();
+    const tree = teamTree();
+    tree.tabs?.push({ id: "checks", title: "Release checks", blocks: [] });
+    const names = () => screen.getAllByRole("tab").map(tab => tab.textContent);
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      const host = renderHost(tree, "overview");
+      await screen.findByTestId("team-overview");
+      expect(names()).toEqual(["Overview", "Activity", "Conversation", "Team", "Release checks"]);
+
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(names()).toEqual(["Visão geral", "Atividade", "Conversa", "Equipe", "Release checks"]);
+      host.unmount();
+
+      const members = tree.tabs?.find(tab => tab.id === "members");
+      if (members) members.title = "Release crew";
+      renderHost(tree, "overview");
+      expect(await screen.findByRole("tab", { name: "Release crew" })).toBeVisible();
     } finally {
       act(() => {
         setLocalePreference(previous);
@@ -1464,5 +1652,780 @@ describe("panel presentation hints [UT-044]", () => {
     renderHost(hintedTree(false), "log");
     expect(await screen.findByTestId("panel-feed-viewport")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Message position rail" })).toBeNull();
+  });
+});
+
+function resultOf(run: TeamRun): TeamResult {
+  if (!run.result) throw new Error("the run has no result");
+  return run.result;
+}
+
+function renderResult(
+  run: TeamRun,
+  result: TeamResult = resultOf(run),
+  host: Partial<PanelBlockHost> = {}
+) {
+  return render(
+    <UIProvider>
+      <PanelBlockHostContext value={blockHost(host)}>
+        <OverviewResult nav={FIXTURE_NAV} result={result} run={run} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+describe("team result", () => {
+  it("Should show the outcome, the proof, the left items and the images of a full result [UT-020]", () => {
+    renderResult(DELIVERED_RUN);
+
+    const card = screen.getByTestId("team-outcome");
+    expect(card).toHaveAttribute("data-outcome", "delivered");
+    expect(within(card).getByRole("heading", { name: "Delivered" })).toBeVisible();
+    expect(card).toHaveTextContent("The built-in browser now shows sharp pages, opens fast");
+    expect(within(card).getByRole("link", { name: "Open pull request #2366" })).toHaveAttribute(
+      "href",
+      "https://example.com/pull/2366"
+    );
+    expect(card).toHaveTextContent("59 checks passed");
+    expect(
+      within(screen.getByRole("region", { name: "Left for you" })).getAllByRole("checkbox")
+    ).toHaveLength(2);
+    expect(screen.getByRole("region", { name: "What changed" })).toBeVisible();
+  });
+
+  it("Should load the complete detail of a left item when the reader asks for it", () => {
+    renderResult(DELIVERED_RUN, {
+      ...resultOf(DELIVERED_RUN),
+      left: [
+        {
+          id: "left-1",
+          title: "Approve the invoice",
+          detail: "The start",
+          part: "p1",
+          handled: false,
+        },
+        { id: "left-2", title: "Send the invoice", detail: "Complete", handled: false },
+      ],
+    });
+
+    const row = within(screen.getByTestId("team-left-left-1"));
+    expect(row.getByText("The start")).toBeVisible();
+    expect(
+      within(screen.getByTestId("team-left-left-2")).queryByRole("button", { name: "Show all" })
+    ).toBeNull();
+
+    fireEvent.click(row.getByRole("button", { name: "Show all" }));
+
+    expect(row.getByRole("status")).toHaveTextContent("Loading the complete text");
+    expect(row.queryByRole("button", { name: "Show all" })).toBeNull();
+  });
+
+  it.each([
+    { outcome: "partly", sentence: "The start page is not ready.", word: "Partly delivered" },
+    { outcome: "partly", sentence: undefined, word: "Partly delivered" },
+    { outcome: undefined, sentence: "The start page is not ready.", word: "Finished" },
+    { outcome: undefined, sentence: undefined, word: "Finished" },
+  ] as const)(
+    "Should use a fallback only for the absent field of outcome $outcome and sentence $sentence [UT-021]",
+    ({ outcome, sentence, word }) => {
+      renderResult(NO_REPORT_RUN, { ...resultOf(NO_REPORT_RUN), outcome, sentence });
+
+      const card = screen.getByTestId("team-outcome");
+      expect(within(card).getByRole("heading", { name: word })).toBeVisible();
+      expect(within(card).getByTestId("team-sentence")).toHaveTextContent(
+        sentence ?? "The lead closed the swarm without a short result."
+      );
+      expect(screen.queryByTestId("team-result-proof")).toBeNull();
+      expect(screen.queryByTestId("team-left")).toBeNull();
+      // Without an outcome, the text of the lead is the result, so it is open.
+      expect(screen.queryAllByTestId("team-summary")).toHaveLength(outcome ? 0 : 1);
+    }
+  );
+
+  it("Should show the member, the path and the reason of each kept folder [UT-022]", () => {
+    renderResult(PARTLY_RUN);
+
+    fireEvent.click(screen.getByRole("button", { name: /Unmerged work/ }));
+
+    const folders = within(screen.getByTestId("team-kept")).getAllByRole("listitem");
+    expect(folders).toHaveLength(2);
+    expect(folders[0]).toHaveTextContent("s6-home");
+    expect(folders[0]).toHaveTextContent("~/.compozy/worktrees/browser-start-page");
+    expect(folders[0]).toHaveTextContent("Holds work that is not merged");
+  });
+
+  it("Should send one action for a handled item and go back when it fails [UT-023]", async () => {
+    const answer = createDeferred<boolean>();
+    const runAction = vi.fn(() => answer.promise);
+    renderResult(DELIVERED_RUN, undefined, { runAction });
+    const [item] = resultOf(DELIVERED_RUN).left;
+    const box = screen.getByRole("checkbox", { name: `Mark as handled: ${item?.title}` });
+
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(runAction).toHaveBeenCalledTimes(1);
+    expect(runAction).toHaveBeenCalledWith(item?.action);
+
+    await act(async () => answer.resolve(false));
+    expect(box).not.toBeChecked();
+  });
+});
+
+const CLOSE_SWARM: PanelAction = {
+  id: "sw_1-finish-close",
+  label: "Close the swarm",
+  tool: "ext__swarm__finish",
+  input: { swarm_id: "sw_1", derive_outcome: true },
+};
+
+const LIMITS_FORM: PanelBlock = {
+  type: "form",
+  id: "sw_1-limits",
+  role: "limits",
+  title: "Limits",
+  fields: [{ id: "spend_tokens", label: "Token limit", type: "number", default: 1000 }],
+  submit: {
+    action: {
+      id: "sw_1-limits",
+      label: "Save limits",
+      tool: "ext__swarm__limits",
+      input: { swarm_id: "sw_1" },
+      fields: ["spend_tokens"],
+    },
+  },
+};
+
+/** One item of the program, with the mapper that the panel uses. */
+function needOf(row: PanelRow) {
+  const run = toTeamRun(teamTree({ blocks: { overview: [teamTasks(1), teamNeeds(row)] } }));
+  const item = run?.attention[0];
+  if (!item) throw new Error("the tree has no item");
+  return item;
+}
+
+const ANSWER: PanelAction = {
+  id: "sw_1-post_answer-7",
+  label: "Send",
+  tool: "ext__swarm__post",
+  input: { swarm_id: "sw_1", via: "panel", reply_to: 7 },
+  fields: ["text"],
+};
+
+const QUESTION_ROW: PanelRow = {
+  id: "7",
+  code: "question",
+  title: "Which schema?",
+  subtitle: "api",
+  detail: [
+    {
+      type: "composer",
+      id: ANSWER.id,
+      text: "@api ",
+      submit: { action: ANSWER, field: "text" },
+    },
+  ],
+};
+
+function renderNeed(row: PanelRow, host: Partial<PanelBlockHost> = {}) {
+  const item = needOf(row);
+  return render(
+    <UIProvider>
+      <PanelBlockHostContext value={blockHost(host)}>
+        <NeedContent item={item} nav={FIXTURE_NAV} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+describe("team items that need the operator [UT-026]", () => {
+  it("Should raise the limit from the item and not offer Resume", async () => {
+    const tree = teamTree({
+      header: { state: { code: "limit", word: "Limit reached", tone: "idle" } },
+      blocks: {
+        overview: [
+          teamTasks(2, 1),
+          teamNeeds({
+            id: "pause-limit",
+            code: "limit",
+            title: "The swarm used its token limit.",
+            actions: [CLOSE_SWARM],
+          }),
+          LIMITS_FORM,
+        ],
+      },
+    });
+    renderHost(tree, "overview");
+
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(needs).getByRole("button", { name: "Close the swarm" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
+    fireEvent.click(within(needs).getByRole("button", { name: "Raise the limit" }));
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Token limit");
+  });
+
+  it("Should show when a limited provider can work again", () => {
+    const until = "2026-12-09T17:00:00Z";
+    renderNeed({
+      id: "stopped-api",
+      code: "member_stopped",
+      title: "api stopped",
+      session_id: "sess-api",
+      cause: { code: "rate_limited", until, detail: "429: hourly request limit reached" },
+    });
+
+    const time = formatTeamClock(Date.parse(until), "en");
+    expect(
+      screen.getByText(`The provider limited this account. It can work again at ${time}.`)
+    ).toBeVisible();
+    // The text of the provider is a detail, not the cause.
+    expect(screen.queryByText("429: hourly request limit reached")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("429: hourly request limit reached")).toBeVisible();
+  });
+
+  it("Should send the retry of a stopped member beside its session", async () => {
+    const retry: PanelAction = {
+      id: "sw_1-post_retry-api",
+      label: "Try again",
+      tool: "ext__swarm__post",
+      input: { swarm_id: "sw_1", text: "@api Your last turn stopped.", via: "panel" },
+      tone: "primary",
+    };
+    const runAction = vi.fn(async () => true);
+    renderNeed(
+      {
+        id: "stopped-api",
+        code: "member_stopped",
+        title: "api stopped",
+        session_id: "sess-api",
+        cause: { code: "crashed" },
+        actions: [retry],
+      },
+      { runAction }
+    );
+
+    expect(screen.getByRole("button", { name: "Open session" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(runAction).toHaveBeenCalledTimes(1));
+    expect(runAction).toHaveBeenCalledWith(retry, { fields: undefined });
+  });
+
+  it("Should send the answer to the author of a question", async () => {
+    const runAction = vi.fn(async () => true);
+    renderNeed(QUESTION_ROW, { runAction });
+
+    const field = screen.getByRole("textbox", { name: "Answer to: Which schema?" });
+    fireEvent.change(field, { target: { value: "Use the first one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the answer" }));
+
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(runAction).toHaveBeenCalledTimes(1);
+    expect(runAction).toHaveBeenCalledWith(ANSWER, {
+      fields: { text: "@api Use the first one" },
+    });
+  });
+
+  it("Should take no edit of an answer while it goes, and take it again after a failure", async () => {
+    const sent = createDeferred<PanelActionResponse>();
+    vi.mocked(invokeSessionPanelAction).mockReset().mockReturnValueOnce(sent.promise);
+    const user = userEvent.setup();
+    const needs = teamNeeds(QUESTION_ROW);
+    renderHost(teamTree({ blocks: { overview: [teamTasks(1), needs] } }), "overview");
+
+    const field = await screen.findByRole("textbox", { name: "Answer to: Which schema?" });
+    await user.type(field, "Use the first one{Enter}");
+    await waitFor(() => expect(invokeSessionPanelAction).toHaveBeenCalledTimes(1));
+    await user.keyboard(" or the second one");
+    expect(field).toHaveValue("Use the first one");
+    expect(field).toHaveFocus();
+
+    await act(async () =>
+      sent.reject(new SessionPanelApiError("The answer did not arrive.", 409, "invalid_request"))
+    );
+    expect(await screen.findByText("The answer did not arrive.")).toBeVisible();
+    await user.keyboard(" or the second one");
+    expect(field).toHaveValue("Use the first one or the second one");
+  });
+
+  it("Should keep the open answer when an approval comes before it, and after a fold", () => {
+    const drafts = panelDraftsLogic.createStore();
+    const question: NeedEntry = {
+      id: "7",
+      kind: "question",
+      title: "Which schema?",
+      content: <NeedContent item={needOf(QUESTION_ROW)} nav={FIXTURE_NAV} />,
+    };
+    const approval: NeedEntry = {
+      id: "ask-1",
+      kind: "approval",
+      title: "Run the migration?",
+      content: "The command",
+    };
+    const element = (entries: readonly NeedEntry[]) => (
+      <UIProvider>
+        <PanelDraftsContext value={drafts}>
+          <PanelBlockHostContext value={blockHost()}>
+            <NeedsYou entries={entries} />
+          </PanelBlockHostContext>
+        </PanelDraftsContext>
+      </UIProvider>
+    );
+    const view = render(element([question]));
+    const field = () => screen.getByRole("textbox", { name: "Answer to: Which schema?" });
+    act(() => field().focus());
+    fireEvent.change(field(), { target: { value: "Use the" } });
+
+    view.rerender(element([approval, question]));
+    expect(field()).toHaveValue("Use the");
+    expect(field()).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: /Run the migration/ }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Which schema/ }));
+    expect(field()).toHaveValue("Use the");
+  });
+});
+
+const ACCEPTED: PanelActionResponse = {
+  result: { bytes: 2, duration_ms: 5, truncated: false, structured: {} },
+};
+
+/** Four tabs, with a conversation that has no message and the field that writes to it. */
+function messagesTree(swarmId: string, deferred: TeamTabId[] = []): PanelTree {
+  const tree = teamTree({ header: { id: swarmId }, deferred });
+  const composer: PanelBlock = {
+    type: "composer",
+    id: `${swarmId}-composer`,
+    role: "composer",
+    submit: {
+      field: "text",
+      action: {
+        id: `${swarmId}-post`,
+        label: "Send",
+        tool: "ext__swarm__post",
+        input: { swarm_id: swarmId },
+        fields: ["text"],
+      },
+    },
+  };
+  return {
+    ...tree,
+    tabs: tree.tabs?.map(tab =>
+      tab.id === "messages" && !tab.deferred ? { ...tab, blocks: [...tab.blocks, composer] } : tab
+    ),
+  };
+}
+
+function messageField() {
+  return screen.findByRole("textbox", { name: /^Message the swarm/ });
+}
+
+describe("team presentation in the host", () => {
+  it("Should show a limit without a use, a partial use and the lost notifications", async () => {
+    renderHost(sentRun(), "overview");
+
+    expect(await screen.findByTestId("team-tile-tokens")).toHaveAccessibleName(
+      "Tokens: 0 of 2K · Partial. 0% of the limit"
+    );
+    expect(screen.getByTestId("team-tile-waiting")).toBeVisible();
+    expect(screen.getByTestId("team-tile-work-time")).toBeVisible();
+    expect(
+      within(screen.getByTestId("team-delivery")).getByRole("button", {
+        name: "1 notification had a problem",
+      })
+    ).toBeVisible();
+    expect(screen.getByTestId("team-delivery")).toHaveTextContent("1 not confirmed");
+  });
+
+  it("Should keep the partial use and the lost notifications after the end", async () => {
+    renderHost(sentRun({ finished: true }), "overview");
+
+    expect(await screen.findByTestId("team-delivery")).toHaveTextContent(
+      "1 notification had a problem"
+    );
+    expect(screen.getByRole("button", { name: /Details/ })).toHaveTextContent(
+      "120 of 2K tokens · Partial"
+    );
+  });
+
+  it("Should name one task in the singular while the swarm runs and after the end", async () => {
+    const live = renderHost(sentRun(), "overview");
+    expect(await screen.findByTestId("team-progress")).toHaveTextContent("0 of 1 task finished");
+    live.unmount();
+
+    renderHost(sentRun({ finished: true }), "overview");
+    expect(await screen.findByTestId("team-result")).toHaveTextContent("0 of 1 task finished");
+  });
+
+  it("Should count all the images of the run, not only the ones that it has", async () => {
+    const items = ["one", "two"].map(name => ({ asset: `captures/${name}.png`, caption: name }));
+    renderHost(
+      teamTree({
+        blocks: {
+          overview: [
+            teamTasks(1),
+            teamList(teamGroupOf("build", [{ id: "api", title: "api", status: "working" }])),
+            {
+              type: "metric_grid",
+              id: "overview-tiles",
+              role: "tiles",
+              metrics: [{ id: "images", label: "Images", value: 40 }],
+            },
+            {
+              type: "media_strip",
+              id: "progress-captures",
+              role: "images",
+              series: [{ id: "home", title: "Home", items }],
+            },
+          ],
+        },
+      }),
+      "overview"
+    );
+
+    expect(await screen.findByTestId("team-tile-images")).toHaveAccessibleName("Images: 40");
+  });
+
+  it("Should keep the block renderer for the tab IDs of a Swarm without the hint [UT-028]", async () => {
+    const { presentation: _hint, ...tree } = teamTree({
+      blocks: { overview: [{ type: "text", text: "Two tasks are open" }] },
+    });
+    renderHost(tree, "overview");
+
+    expect(await screen.findByText("Two tasks are open")).toBeVisible();
+    expect(screen.queryByTestId("team-header")).toBeNull();
+  });
+
+  it("Should use the block renderer only in the tab without its block [UT-028]", async () => {
+    const tree = teamTree({ blocks: { members: [{ type: "text", text: "Two people work" }] } });
+    const host = renderHost(tree, "members");
+
+    expect(await screen.findByText("Two people work")).toBeVisible();
+    expect(screen.getByTestId("team-header")).toBeVisible();
+    expect(screen.queryByTestId("team-overview")).toBeNull();
+    host.showTab("overview");
+    expect(await screen.findByTestId("team-overview")).toBeVisible();
+  });
+
+  it("Should keep a tab without a team view and draw it with the block renderer", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const tree = teamTree();
+    tree.tabs?.push({
+      id: "checks",
+      title: "Checks",
+      badge: 2,
+      blocks: [{ type: "text", text: "Two checks failed" }],
+    });
+    const host = renderHost(tree, "overview");
+
+    fireEvent.click(await screen.findByRole("tab", { name: /^Checks/ }));
+    host.showTab("checks");
+    expect(await screen.findByText("Two checks failed")).toBeVisible();
+    expect(screen.getByTestId("team-header")).toBeVisible();
+    expect(send.mock.calls.map(([, , { handler, args }]) => [handler, args])).toEqual([
+      ["tab.select", ["checks"]],
+    ]);
+
+    host.showTab("overview");
+    expect(await screen.findByTestId("team-overview")).toBeVisible();
+  });
+
+  it("Should show a cached tab without its actions until a frame has it again [UT-057]", async () => {
+    const frame = (revision: string, deferred: TeamTabId[]) => {
+      const need: PanelRow = {
+        id: "pause-limit",
+        code: "limit",
+        title: "The swarm used its token limit.",
+        actions: [CLOSE_SWARM],
+      };
+      return fullFrame(
+        revision,
+        teamTree({
+          header: { state: { code: "limit", word: "Limit reached", tone: "idle" } },
+          blocks: { overview: [teamTasks(2, 1), teamNeeds(need)] },
+          deferred,
+        })
+      );
+    };
+    const stream = frameSource();
+    const first = frame("r1", ["activity", "messages", "members"]).payload?.panel;
+    if (!first) throw new Error("the frame has no tree");
+    const host = renderHost(
+      first,
+      "overview",
+      undefined,
+      0,
+      FIXTURE_PANEL,
+      ["tab.select"],
+      stream.open
+    );
+    const close = () => screen.getByRole("button", { name: "Close the swarm" });
+    await screen.findByTestId("team-overview");
+    expect(close()).toBeEnabled();
+
+    // A tab without content shows its load state, and not an empty view.
+    host.showTab("members");
+    expect(screen.getByTestId("team-tab-loading")).toBeVisible();
+    stream.send(frame("r2", ["overview", "activity", "messages"]));
+    expect(screen.queryByTestId("team-tab-loading")).toBeNull();
+
+    host.showTab("overview");
+    expect(close()).toBeDisabled();
+    stream.send(frame("r3", ["activity", "messages", "members"]));
+    expect(close()).toBeEnabled();
+  });
+
+  it("Should keep an unsent message after a change of the tab and of the swarm", async () => {
+    const stream = frameSource();
+    const host = renderHost(
+      messagesTree("sw_1"),
+      "messages",
+      undefined,
+      0,
+      FIXTURE_PANEL,
+      ["tab.select"],
+      stream.open
+    );
+    expect(await messageField()).toHaveValue("");
+    fireEvent.change(await messageField(), { target: { value: "Stop the migration" } });
+
+    host.showTab("members");
+    expect(screen.queryByTestId("team-composer")).toBeNull();
+    host.showTab("messages");
+    expect(await messageField()).toHaveValue("Stop the migration");
+
+    stream.send(fullFrame("r2", messagesTree("sw_2")));
+    expect(await messageField()).toHaveValue("");
+    stream.send(fullFrame("r3", messagesTree("sw_1")));
+    expect(await messageField()).toHaveValue("Stop the migration");
+  });
+
+  it("Should clear only the message that the program accepted", async () => {
+    const sent = createDeferred<PanelActionResponse>();
+    vi.mocked(invokeSessionPanelAction).mockReset().mockReturnValueOnce(sent.promise);
+    renderHost(messagesTree("sw_1"), "messages");
+    fireEvent.change(await messageField(), { target: { value: "First" } });
+    fireEvent.keyDown(await messageField(), { key: "Enter" });
+    await waitFor(() => expect(invokeSessionPanelAction).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(await messageField(), { target: { value: "Second" } });
+    await act(async () => sent.resolve(ACCEPTED));
+    expect(await messageField()).toHaveValue("Second");
+
+    vi.mocked(invokeSessionPanelAction).mockResolvedValueOnce(ACCEPTED);
+    fireEvent.keyDown(await messageField(), { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue(""));
+    expect(
+      vi.mocked(invokeSessionPanelAction).mock.calls.map(([, , { fields }]) => fields)
+    ).toEqual([{ text: "First" }, { text: "Second" }]);
+  });
+
+  it("Should keep a message in a cached tab until its actions are current [UT-057]", async () => {
+    vi.mocked(invokeSessionPanelAction).mockReset().mockResolvedValue(ACCEPTED);
+    const stream = frameSource();
+    const host = renderHost(
+      messagesTree("sw_1"),
+      "messages",
+      undefined,
+      0,
+      FIXTURE_PANEL,
+      ["tab.select"],
+      stream.open
+    );
+    await messageField();
+    host.showTab("members");
+    stream.send(fullFrame("r2", messagesTree("sw_1", ["messages"])));
+    host.showTab("messages");
+
+    fireEvent.change(await messageField(), { target: { value: "Continue" } });
+    fireEvent.keyDown(await messageField(), { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(invokeSessionPanelAction).not.toHaveBeenCalled();
+    expect(await messageField()).toHaveValue("Continue");
+
+    stream.send(fullFrame("r3", messagesTree("sw_1")));
+    fireEvent.keyDown(await messageField(), { key: "Enter" });
+    await waitFor(() => expect(invokeSessionPanelAction).toHaveBeenCalledTimes(1));
+  });
+
+  it("Should announce a new item for the operator and the end of the run one time each", async () => {
+    const treeOf = (badge: number | undefined, finished = false) => {
+      const tree = teamTree({
+        header: finished
+          ? {
+              state: { code: "finished", word: "Delivered", tone: "success" },
+              outcome: "delivered",
+            }
+          : undefined,
+      });
+      return {
+        ...tree,
+        tabs: tree.tabs?.map(tab => (tab.id === "overview" ? { ...tab, badge } : tab)),
+      };
+    };
+    const stream = frameSource();
+    renderHost(treeOf(1), "members", undefined, 0, FIXTURE_PANEL, ["tab.select"], stream.open);
+
+    // The state at the start is not news.
+    const news = await screen.findByTestId("team-news");
+    expect(news).toHaveRole("status");
+    expect(news).toBeEmptyDOMElement();
+
+    stream.send(fullFrame("r2", treeOf(2)));
+    expect(news).toHaveTextContent("2 items need you.");
+    const said = news.firstChild;
+    stream.send(fullFrame("r3", treeOf(2)));
+    expect(news.firstChild).toBe(said);
+
+    stream.send(fullFrame("r4", treeOf(undefined)));
+    expect(news).toBeEmptyDOMElement();
+    stream.send(fullFrame("r5", treeOf(1)));
+    expect(news).toHaveTextContent("1 item needs you.");
+    stream.send(fullFrame("r6", treeOf(undefined, true)));
+    expect(news).toHaveTextContent("Nightly build: Delivered");
+  });
+
+  it("Should show only the text of the diagnostic tree of a damaged store [UT-024]", async () => {
+    renderHost(
+      {
+        protocol_version: 1,
+        header: {
+          type: "header",
+          id: "sw_1",
+          title: "Nightly build",
+          subtitle: "Swarm is read-only.",
+          state: { code: "read_only", word: "Read only", tone: "attention" },
+        },
+        blocks: [{ type: "text", text: "The history is not complete. Repair the store." }],
+      },
+      "overview"
+    );
+
+    expect(await screen.findByText("The history is not complete. Repair the store.")).toBeVisible();
+    expect(screen.queryByTestId("team-outcome")).toBeNull();
+    expect(screen.queryByTestId("team-left")).toBeNull();
+    expect(screen.queryByText(/Left for you|Delivered|Finished|Nothing needs/)).toBeNull();
+  });
+});
+
+const SUMMARY_PART = "text:sw_1:summary";
+
+/** The parts client of a live view, without the views that open the parts. */
+async function openPartsHost() {
+  const send = vi.mocked(sendPanelViewEvent);
+  send.mockClear();
+  const tree = teamTree();
+  mockPanelOpen({ ...fullFrame("r1", tree), handlers: ["tab.select", "part"] });
+  const { result } = renderHook(() => {
+    const { connection } = usePanelHostView({
+      scope: { workspaceId: "ws-1", sessionId: "sess-1" },
+      descriptor: FIXTURE_PANEL,
+      attachment: { current: { token: "attach", workspace: "global" } },
+      eventSourceFactory: quietEventSource,
+      blocks: SUPPORTED_PANEL_BLOCKS,
+      renderBlocks: () => null,
+      onSelectTab: vi.fn(),
+    });
+    const { viewSession, trySendEvent } = connection;
+    return { viewSession, parts: useTeamParts({ view: viewSession, tree, send: trySendEvent }) };
+  });
+  await waitFor(() => expect(result.current.viewSession).toBe(FIXTURE_VIEW_SESSION));
+  const { trigger } = result.current.parts;
+  return {
+    open: (name: string) =>
+      act(async () => trigger.opened({ kind: "member", ref: `member:sw_1:${name}`, first: "" })),
+    close: (name: string) =>
+      act(async () => trigger.closed({ key: partKey(`member:sw_1:${name}`, "") })),
+    events: () => send.mock.calls.map(([, , { args }]) => args?.[0]),
+  };
+}
+
+/** A finished Swarm without an outcome opens its summary, and the tree has only the first part. */
+function renderLongSummary(handlers: string[]) {
+  const send = vi.mocked(sendPanelViewEvent);
+  send.mockClear();
+  const tree = teamTree({
+    header: { state: { code: "finished", word: "Finished", tone: "success" } },
+    blocks: {
+      overview: [
+        teamTasks(1, 1),
+        {
+          type: "text",
+          id: "result-summary",
+          role: "summary",
+          text: "The first part of the report",
+          truncated: true,
+          part: SUMMARY_PART,
+        },
+      ],
+    },
+  });
+  renderHost(tree, "overview", undefined, 0, FIXTURE_PANEL, handlers);
+  return () =>
+    send.mock.calls.filter(([, , event]) => event.handler === "part").map(([, , { args }]) => args);
+}
+
+describe("team parts in the host [UT-063]", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("Should offer another try when no answer comes in 10 seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const requests = renderLongSummary(["tab.select", "part"]);
+
+    expect(await screen.findByText("The first part of the report")).toBeVisible();
+    await waitFor(() => expect(requests()).toEqual([[{ ref: SUMMARY_PART }]]));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("The first part of the report")).toBeVisible();
+  });
+
+  it("Should show no control when the program has no parts", async () => {
+    const requests = renderLongSummary(["tab.select"]);
+
+    expect(await screen.findByText("The first part of the report")).toBeVisible();
+    await act(async () => {});
+    expect(requests()).toEqual([]);
+    expect(within(screen.getByTestId("team-summary")).queryByRole("button")).toBeNull();
+    expect(screen.queryByText("Loading the complete text")).toBeNull();
+  });
+
+  const OPEN_API = { ref: "member:sw_1:api" };
+  const CLOSE_API = { ref: "member:sw_1:api", close: true };
+  const OPEN_WEB = { ref: "member:sw_1:web" };
+
+  it("Should send the close of a member again until the program has it", async () => {
+    const host = await openPartsHost();
+    vi.useFakeTimers();
+    await host.open("api");
+
+    refuseEvents(3);
+    await host.close("api");
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+
+    expect(host.events()).toEqual([OPEN_API, CLOSE_API, CLOSE_API, CLOSE_API, CLOSE_API]);
+  });
+
+  it("Should not send the refused close of a member again after another member opens", async () => {
+    const host = await openPartsHost();
+    vi.useFakeTimers();
+    await host.open("api");
+
+    refuseEvents(1);
+    await host.close("api");
+    await host.open("web");
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(host.events()).toEqual([OPEN_API, CLOSE_API, OPEN_WEB]);
   });
 });

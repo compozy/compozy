@@ -30,7 +30,11 @@ func sessionPanelDescriptors() []toolspkg.Descriptor {
 		`{"type":"object","required":["session_id","panel"],"properties":{
 			"session_id":{"type":"string","minLength":1},"panel":{"type":"string","minLength":1},
 			"tab":{"type":"string"},"after":{"type":"integer","minimum":0},
-			"limit":{"type":"integer","minimum":1,"maximum":200}
+			"limit":{"type":"integer","minimum":1,"maximum":200},
+			"part":{"type":"string","minLength":1,
+				"description":"A part value from an earlier read. Do not combine it with tab, after or limit."},
+			"cursor":{"type":"string","minLength":1,
+				"description":"The next value of the part read before. Use it only with part."}
 		},"additionalProperties":false}`,
 		toolspkg.RiskRead, true, false, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
 		[]string{descriptorKeywordSession, "panel"}, []string{"read session panel"},

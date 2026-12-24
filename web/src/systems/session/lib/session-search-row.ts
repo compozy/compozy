@@ -17,7 +17,8 @@ import type {
 } from "../hooks/use-session-search";
 import type { SessionFindTarget } from "./session-deeplink-search";
 import { getSessionDisplayTitle } from "./session-display-title";
-import { titleSegments, type SessionSearchAnswer } from "./session-search-options";
+import type { SessionSearchAnswer } from "./session-search-options";
+import { titleSegments } from "./session-search-text";
 
 /** The shelf a session is on. The active list has no word for itself. */
 export type SessionSearchShelf = "archived" | "later";

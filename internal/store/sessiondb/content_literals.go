@@ -149,6 +149,19 @@ func referenceContentLiterals(content string, literals []contentLiteral) string 
 	})
 }
 
+// contentReference returns the blob of a value that SQL selected from a referenced row.
+// It reports false when the value is not one whole marker.
+func contentReference(value string) (hash contentHash, ok bool) {
+	digits, ok := strings.CutPrefix(value, contentMarkerV1)
+	if !ok || len(digits) != hex.EncodedLen(len(hash)) {
+		return contentHash{}, false
+	}
+	if _, err := hex.Decode(hash[:], []byte(digits)); err != nil {
+		return contentHash{}, false
+	}
+	return hash, true
+}
+
 // contentReferences locates the markers of a referenced row.
 func contentReferences(content string) ([]contentLiteral, error) {
 	const markerSize = len(contentMarkerV1) + 2*sha256.Size

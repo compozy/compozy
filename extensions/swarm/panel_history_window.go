@@ -2,11 +2,7 @@ package swarm
 
 import "github.com/compozy/compozy/sdk/go/contracts"
 
-const (
-	activityWindowSize = 40
-	progressWindowSize = 24
-	graphWindowSize    = 128
-)
+const progressWindowSize = 24
 
 // Window numbers are one-based positions in the block's chronological order.
 // A zero first position follows the latest page.

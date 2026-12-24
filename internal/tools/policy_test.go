@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestEffectivePolicyEvaluator(t *testing.T) {
@@ -1041,6 +1043,122 @@ func TestSessionToolGrantPolicy(t *testing.T) {
 						decision, err, tc.callable, tc.approval)
 				}
 			})
+		}
+	})
+}
+
+// Invariant: only a proven person can call a tool with operator visibility, and no session can list it.
+// Owner and suite: the effective tool policy evaluator.
+func TestOperatorVisibilityPolicy(t *testing.T) {
+	t.Parallel()
+
+	descriptor := validDescriptor()
+	descriptor.Visibility = VisibilityOperator
+	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	operator := func(kind string) Scope { return Scope{Operator: true, ActorKind: kind} }
+	for _, tc := range []struct {
+		name     string
+		scope    Scope
+		origin   workspaceaccess.ActorKind
+		internal bool
+		callable bool
+	}{
+		{name: "allow a person from a panel", scope: operator("human"), callable: true},
+		{
+			name: "allow a person from a request", scope: operator(""),
+			origin: workspaceaccess.ActorHuman, callable: true,
+		},
+		{name: "deny a caller without a kind", scope: operator("")},
+		{name: "deny a person without the operator scope", scope: Scope{ActorKind: "human"}},
+		{name: "deny a session with a human origin", scope: Scope{}, origin: workspaceaccess.ActorHuman},
+		{name: "deny an agent request", scope: operator(""), origin: workspaceaccess.ActorAgentSession},
+		{name: "deny an app request", scope: operator(""), origin: workspaceaccess.ActorApp},
+		{name: "deny the daemon", scope: operator("daemon")},
+		{name: "deny an automation", scope: operator("automation")},
+		{name: "deny an extension", scope: operator("extension")},
+		{name: "deny the command palette", scope: operator("cmd_palette")},
+		{
+			name: "prefer the scope kind to the request origin", scope: operator("cmd_palette"),
+			origin: workspaceaccess.ActorHuman,
+		},
+		{
+			name:  "deny a person kind from the shell of an agent",
+			scope: Scope{Operator: true, AgentShell: true, ActorKind: "human"},
+		},
+		{
+			name: "deny a human request from the shell of an agent", scope: Scope{Operator: true, AgentShell: true},
+			origin: workspaceaccess.ActorHuman,
+		},
+		{name: "deny a person on an internal tool", scope: operator("human"), internal: true},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			tool := descriptor
+			if tc.internal {
+				tool.Visibility = VisibilityInternal
+			}
+			evaluator, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{tool.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if tc.origin != "" {
+				ctx = workspaceaccess.WithOrigin(ctx, workspaceaccess.Origin{Kind: tc.origin})
+			}
+			decision, err := evaluator.Evaluate(ctx, tc.scope, tool)
+			if err != nil || decision.Callable != tc.callable || decision.VisibleToSession {
+				t.Fatalf("decision = %+v, %v; want callable %t and hidden", decision, err, tc.callable)
+			}
+			if !tc.callable {
+				requireDecisionReason(t, decision, ReasonVisibilityDenied)
+			}
+		})
+	}
+
+	t.Run("Should keep the other limits for a person", func(t *testing.T) {
+		t.Parallel()
+		limited := inputs
+		pattern, err := ParseToolPattern(descriptor.ID.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		limited.DenyTools = []ToolPattern{pattern}
+		evaluator, err := NewEffectivePolicyEvaluator(limited, ToolsetCatalog{}, []ToolID{descriptor.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision, err := evaluator.Evaluate(t.Context(), operator("human"), descriptor)
+		if err != nil || decision.Callable {
+			t.Fatalf("decision = %+v, %v; want a registry denial", decision, err)
+		}
+	})
+
+	t.Run("Should not give the decision for a person to the next caller", func(t *testing.T) {
+		t.Parallel()
+		registry, err := NewRegistry(
+			WithProviders(providerWithDescriptors(descriptor.Source, descriptor)),
+			WithPolicyInputs(inputs, ToolsetCatalog{}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			scope    Scope
+			callable bool
+		}{
+			{scope: operator("human"), callable: true},
+			{scope: operator("daemon")},
+			{scope: operator("human"), callable: true},
+		} {
+			views, err := registry.PolicyProjection(t.Context(), tc.scope, inputs)
+			if err != nil || len(views) != 1 || views[0].Decision.Callable != tc.callable {
+				t.Fatalf("projection for %q = %+v, %v; want callable %t", tc.scope.ActorKind, views, err, tc.callable)
+			}
+		}
+		listed, err := registry.SessionProjection(t.Context(), Scope{SessionID: "sess-1"})
+		if err != nil || len(listed) != 0 {
+			t.Fatalf("session tools = %+v, %v; want none", listed, err)
 		}
 	})
 }

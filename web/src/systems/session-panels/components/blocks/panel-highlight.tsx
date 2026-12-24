@@ -20,8 +20,8 @@ function highlightParts(text: string, needle: string): HighlightPart[] {
 }
 
 /**
- * `text` with each case-insensitive match of `query` marked, as the feed shows search matches
- * (`swarm-07-messages`). An empty query returns the text unchanged.
+ * `text` with each case-insensitive match of `query` marked, as the feed shows search matches.
+ * An empty query returns the text unchanged.
  */
 export function PanelHighlight({ text, query }: { text: string; query?: string }) {
   const needle = query?.trim() ?? "";

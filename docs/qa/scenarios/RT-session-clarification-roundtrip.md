@@ -374,6 +374,23 @@ remains a Human Verification item; the local evidence is headless fakes and narr
 
 In a narrow pane, focus an expanded multi-line question, scroll its full text with the keyboard, and confirm the queue position, timeout and answers are reachable. Collapse and reopen before answering.
 
+## User-scope sessions
+
+1. Start a session in the User scope (no project). Ask a blocking `compozy__clarify` question with
+   choices. Check that the question card appears, the session shows **Waiting for you**, and
+   `GET /api/workspaces/@user/sessions/:session_id/clarifications` lists exactly that request.
+2. Answer from the Web card. Verify the tool call resumes with the chosen answer and the transcript
+   keeps one resolved receipt after reload.
+3. Repeat with a nonblocking question during a live run. Verify the early pending result, then answer
+   through `compozy session clarify answer` and confirm one follow-up turn.
+4. Try to list or answer the User-scope request through a project route
+   (`/api/workspaces/<project>/sessions/:session_id/...`), and a project session's request through
+   `@user`. Both return not found and leave the request pending.
+
+Automated evidence: `internal/daemon/clarify_bridge_test.go` (User-scope ask/list/answer, nonblocking
+continuation and cross-scope rejection), `internal/api/core/clarify_test.go` (`@user` routes and
+cross-scope 404s) and `internal/tools/clarify_test.go` (event validation accepts the User scope).
+
 ## Async Codex answers at the end of a turn
 
 1. Answer an asynchronous question while its prompt still runs. Check that the answer uses the current run.

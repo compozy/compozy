@@ -307,6 +307,13 @@ open); search the helper's title (shown under its member and lead); a member tha
 (UT-042) and E2E-003 in `web/e2e/__tests__/sessions-board.spec.ts`. Walk pending in the swarm S26
 integration walk.
 
+qa-impact: 2026-12-23 (`swarm-ui` S10) — the row of a lead whose swarm ended shows the outcome and the
+open left items ("Delivered · 2 left for you", "Partly delivered", "Cancelled", "Finished") in place of
+"No live members". A lead without a stored outcome and without live members reads as before. Walk: finish a
+swarm with two left items; mark one as handled (the row reads 1); clear the mark; start a second swarm in the
+same lead (the row shows the live members); expire the finished swarm (the fact goes away); switch the
+language. **Not walked.**
+
 qa-impact: 2026-12-10 (session list Filter) — the Archived shelf reads whole threads
 (`include_ancestors=true&ancestor_scope=thread`). An archived child whose parent still runs nests
 under that parent. The parent is a quieter context row with no model and a "Not archived" note, and

@@ -7,7 +7,6 @@ import type { EdgeTypes, NodeTypes } from "@xyflow/react";
 import type { Ref } from "react";
 
 import { usePanelGraphBlock, type PanelGraphView } from "../../hooks/use-panel-graph-block";
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { formatGraphWeight } from "../../lib/panel-format";
 import {
   panelGraphSheetMentionCount,
@@ -21,7 +20,6 @@ import { GraphLinkEnd, GraphLinkList, GraphLinkRow } from "../graph/graph-link-l
 import { PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
 import { GraphTable } from "./graph-table";
 import { GraphMessageSheet } from "./graph-message-sheet";
-import { ActivityMember } from "./graph-member";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const NODE_TYPES: NodeTypes = { panelNode: PanelGraphNodeView };
@@ -99,13 +97,11 @@ function GraphRoutes({
 }
 
 function SelectionLine({
-  paired,
   nodes,
   selection,
   links,
   onOpenSession,
 }: {
-  paired: boolean;
   nodes: readonly PanelNode[];
   selection: PanelGraphSelection;
   links: readonly PanelGraphLink[];
@@ -113,22 +109,10 @@ function SelectionLine({
 }) {
   const locale = useLocale();
 
-  const { inspectMember } = usePanelBlockHost();
   const link = links.find(entry => entry.key === selection.edgeKey);
   const node = nodes.find(entry => entry.id === selection.nodeId);
   if (!link && !node) return null;
   const sessionId = node?.session_id;
-  if (paired && !inspectMember) return null;
-  if (inspectMember) {
-    const members = link ? nodes.filter(n => n.id === link.from || n.id === link.to) : [node];
-    return (
-      <div className="flex flex-wrap items-center gap-3 text-meta empty:hidden">
-        {members.map(member => (
-          <ActivityMember key={member?.id} member={member} />
-        ))}
-      </div>
-    );
-  }
   return (
     <div
       className="flex items-center justify-between gap-2 border-t border-line-soft pt-2 text-meta"
@@ -317,7 +301,6 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
 
       {feed ? (
         <GraphMessageSheet
-          nodes={nodes}
           feed={feed}
           mentionCount={panelGraphSheetMentionCount(feed, layout.links)}
           partial={partial}
@@ -338,9 +321,8 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
           selectedKey={selection.edgeKey}
         />
       ) : null}
-      {feed ? null : (
+      {feed || graph.viewOwned ? null : (
         <SelectionLine
-          paired={graph.viewOwned}
           links={layout.links}
           nodes={nodes}
           onOpenSession={graph.onOpenSession}

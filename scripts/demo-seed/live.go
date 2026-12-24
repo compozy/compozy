@@ -33,7 +33,7 @@ const (
 // liveOptions locates the binaries the live companion drives and selects the states it holds.
 type liveOptions struct {
 	home, configFile, compozy, mockDriver, webDist string
-	// swarm includes the Swarm walkthrough. Its team asks one more question.
+	// swarm includes the Swarm walkthrough, whose team asks one more question, and the result swarms.
 	swarm bool
 	// rearmDelay is how long an ended state stays ended. Zero starts it again at the next check.
 	rearmDelay time.Duration
@@ -42,7 +42,7 @@ type liveOptions struct {
 // scenarios lists the live states that these options hold.
 func (o liveOptions) scenarios() []liveScenario {
 	if o.swarm {
-		return liveScenarios
+		return slices.Concat(liveScenarios, resultScenarios())
 	}
 	return slices.DeleteFunc(slices.Clone(liveScenarios), func(scenario liveScenario) bool {
 		return scenario.behavior == liveSwarm

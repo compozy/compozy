@@ -365,6 +365,54 @@ func (c *Client) GetGlobalSessionStatus(ctx context.Context, params GetGlobalSes
 	return &out, nil
 }
 
+// GetGlobalSessionTraceParams carries the path, query, and header parameters.
+type GetGlobalSessionTraceParams struct {
+	SessionID   string  `url:"session_id"`
+	Limit       *int    `url:"limit"`
+	Before      *string `url:"before"`
+	After       *string `url:"after"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// GetGlobalSessionTrace Read the turns and tool calls of a session without their input and output for a Global session
+func (c *Client) GetGlobalSessionTrace(ctx context.Context, params GetGlobalSessionTraceParams) (*TracePage, error) {
+	path := "/api/sessions/{session_id}/trace"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Before != nil {
+		query.Set("before", *params.Before)
+	}
+	if params.After != nil {
+		query.Set("after", *params.After)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TracePage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetGlobalSessionTranscriptParams carries the path, query, and header parameters.
 type GetGlobalSessionTranscriptParams struct {
 	SessionID      string  `url:"session_id"`
@@ -399,41 +447,4 @@ func (c *Client) GetGlobalSessionTranscript(ctx context.Context, params GetGloba
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetGlobalSessionTranscriptOutlineParams carries the path, query, and header parameters.
-type GetGlobalSessionTranscriptOutlineParams struct {
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// GetGlobalSessionTranscriptOutline Get the full retained sent-message trail with reply previews for a Global session
-func (c *Client) GetGlobalSessionTranscriptOutline(ctx context.Context, params GetGlobalSessionTranscriptOutlineParams) (*OutlineResult, error) {
-	path := "/api/sessions/{session_id}/transcript/outline"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out OutlineResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetHookCatalogParams carries the path, query, and header parameters.
-type GetHookCatalogParams struct {
-	Workspace *string `url:"workspace"`
-	Agent     *string `url:"agent"`
-	Event     *string `url:"event"`
-	Source    *string `url:"source"`
-	Mode      *string `url:"mode"`
 }

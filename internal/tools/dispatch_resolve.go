@@ -47,7 +47,7 @@ func (r *RuntimeRegistry) resolveDispatchTarget(
 	effective, isEffective := evaluator.(*EffectivePolicyEvaluator)
 	var decision EffectiveToolDecision
 	if isEffective && effective != nil {
-		decision, err = effective.evaluateCallContext(ctx, entry.descriptor, req.Input)
+		decision, err = effective.evaluateCallContext(ctx, scope, entry.descriptor, req.Input)
 	} else {
 		decision, err = evaluateIndexedDescriptor(ctx, scope, evaluator, entry.descriptor)
 	}

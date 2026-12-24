@@ -112,12 +112,23 @@ func TestCaseQueuedWork(t *testing.T) {
 			if err := db.RecordCaseActivity(t.Context(), parent, activity, at.Add(5*time.Minute)); err != nil {
 				t.Fatal(err)
 			}
+			if err := db.RecordCaseTurnEnd(
+				t.Context(), parent, "turn-of-"+older.ID, "completed", "", at.Add(6*time.Minute),
+			); err != nil {
+				t.Fatal(err)
+			}
+			// A turn that no message started belongs to the work that the session did last.
+			activity.Activity.TurnID = "continuation"
+			if err := db.RecordCaseActivity(t.Context(), parent, activity, at.Add(7*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
 			snapshot, err := db.Cases().Load(t.Context(), caseID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			first, last := &snapshot.Attempts[1], &snapshot.Attempts[2]
-			if first.Superseded || !last.Superseded || last.TurnID != "turn-of-"+newer.ID {
+			if first.Superseded || !last.Superseded || last.TurnID != "turn-of-"+newer.ID ||
+				first.TurnID != "continuation" {
 				t.Fatalf("older=%+v newer=%+v", first, last)
 			}
 		},

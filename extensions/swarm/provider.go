@@ -35,7 +35,7 @@ type provider struct {
 	intents             swarmLocks
 	background          backgroundWork
 	panelViews          sync.Map
-	panelBadges         map[string]contracts.PanelsBadgeParams
+	panelBadges         map[string]publishedBadge
 	quiescentMu         sync.Mutex
 	quiescentWorkspaces map[string]time.Time
 	nowFunc             func() time.Time

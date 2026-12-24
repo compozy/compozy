@@ -16,7 +16,8 @@ SELECT EXISTS (
  AND (a.whole_session = 1 OR a.ended_at = '' OR a.last_status = 'unknown')
  AND (
  (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
- AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))
+ AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (CASE WHEN newer.kind IN ('pick', 'prompted') THEN COALESCE((SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = newer.id), newer.started_at) ELSE newer.started_at END,
+ newer.started_at, newer.id) > (CASE WHEN a.kind IN ('pick', 'prompted') THEN COALESCE((SELECT MIN(ft.started_at) FROM case_attempt_turns ft WHERE ft.attempt_id = a.id), a.started_at) ELSE a.started_at END, a.started_at, a.id)
  AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = newer.admission_id OR w.prompt_admission_id = newer.admission_id) AND w.status <> 'sent'))
  AND NOT EXISTS (SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id WHERE own.session_id = a.session_id AND own.turn_id = ?2 AND owner.case_id = a.case_id AND owner.id <> a.id))
  OR EXISTS (SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = ?2)
@@ -248,7 +249,7 @@ func (q *Queries) GetCaseOpenTurn(ctx context.Context, sessionID string) (string
 }
 
 const getCaseSession = `-- name: GetCaseSession :one
-SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, stop_actor, stop_seq FROM sessions WHERE id = ?
+SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, annotation_outcome, annotation_left, stop_actor, stop_seq FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetCaseSession(ctx context.Context, id string) (Session, error) {
@@ -346,6 +347,8 @@ func (q *Queries) GetCaseSession(ctx context.Context, id string) (Session, error
 		&i.AnnotationName,
 		&i.AnnotationFold,
 		&i.AnnotationIntent,
+		&i.AnnotationOutcome,
+		&i.AnnotationLeft,
 		&i.StopActor,
 		&i.StopSeq,
 	)

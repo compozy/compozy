@@ -64,6 +64,7 @@ The snapshot is independent of the user's Git history.
 
 Optional metadata owned by an extension. A session can have one annotation containing the
 extension namespace, group key, member kind, unique member name, and default fold preference.
+The lead of a group that ended also has the outcome and the number of items left for the operator.
 Names are unique within a workspace, namespace, and group key.
 
 ---
@@ -422,13 +423,23 @@ A different concept from the agent kind: a boolean on a skill source preset mean
 
 A lead session, its member sessions, and their shared numbered feed for one
 objective. The lead owns the objective. A member owns one assignment,
-consisting of a title and a brief. A member can add a helper when helpers are
-enabled.
+consisting of a title and a brief. The web calls it a **task**. A member can add
+a helper when helpers are enabled.
+
+A task has one of three states. It is **finished** when the member reported a
+result, **closed** when the member left before it reported, and **open** in all
+other cases.
+
+The **outcome** is how the swarm ended: `delivered`, `partly` or `cancelled`. The
+lead gives it at finish. When the operator closes the swarm in the panel, Swarm
+derives it from the final task states. A swarm without an outcome reads
+"Finished". A **left item** is one thing that only the operator can do after the
+swarm ends. Only the operator marks it as handled.
 
 A mention addresses a member or group. A wake prompts an addressed session
-to read its messages. A live member with no running turn is **standing by**.
-A **retired** member has permanently left its swarm and keeps its reserved
-name. A **capture** is an image attached to a message. Cite a message by number,
+to read its messages. A live member with no running turn is **standing by**,
+and the web shows it as Ready. A **retired** member has permanently left its
+swarm and keeps its reserved name. The web shows Left the swarm. A **capture** is an image attached to a message. Cite a message by number,
 such as `#12`.
 
 ## Identity

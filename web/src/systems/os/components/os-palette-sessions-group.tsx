@@ -7,10 +7,8 @@ import { MessagesSquare } from "@compozy/ui/icons";
 
 import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
 import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag";
-import {
-  SessionSearchResultRow,
-  SessionSearchSkeleton,
-} from "@/systems/session/components/session-search";
+import { SessionSearchResultRow } from "@/systems/session/components/session-search/session-search-result-row";
+import { SessionSearchSkeleton } from "@/systems/session/components/session-search/session-search-skeleton";
 
 import { PALETTE_SHOW_ALL_RESULTS_VALUE } from "../hooks/os-palette-selection-values";
 import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";

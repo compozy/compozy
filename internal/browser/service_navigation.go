@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -381,6 +382,25 @@ func (t *liveTab) watchMetadata(ctx context.Context) {
 	}
 }
 
+// The observer sends only one event per title change.
+func (t *liveTab) retryMetadataAfterTakeover(ctx context.Context, version pageVersion, err error) {
+	generation, ok := cdp.WaitForTakeover(ctx, err)
+	if !ok {
+		if ctx.Err() == nil {
+			slog.DebugContext(ctx, "Cannot read the browser title.", fieldTabID, t.id, "error", pageFailure(err))
+		}
+		return
+	}
+	if t.driverStopped() || t.driver.DriverGeneration() != generation {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if version == t.pageVersionLocked() && t.info.LoadError == nil && t.info.PendingDialog == nil {
+		t.queueMetadata()
+	}
+}
+
 func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	m := t.manager
 	if m == nil {
@@ -397,6 +417,7 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	t.refreshHistory(ctx, version.navigation)
 	var state struct{ URL, Title string }
 	if err := t.read(ctx, "({url:location.href,title:document.title.slice(0,1024)})", &state); err != nil {
+		t.retryMetadataAfterTakeover(ctx, version, err)
 		return
 	}
 	t.mu.Lock()

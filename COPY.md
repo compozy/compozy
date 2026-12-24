@@ -385,19 +385,23 @@ A session label classifies a top-level session thread within one owning profile 
 
 ### Swarm Terms
 
-| Term        | Use                                                  |
-| ----------- | ---------------------------------------------------- |
-| Swarm       | The lead, members, and shared feed for one objective |
-| Lead        | The session that started the swarm                   |
-| Member      | A session added to the swarm                         |
-| Helper      | A member added by another member                     |
-| Objective   | The outcome supplied with `/swarm`                   |
-| Assignment  | The member's title and brief                         |
-| Messages    | The numbered feed. Cite an entry as `#12`            |
-| Mention     | `@name`, `@group`, or `@all`                         |
-| Standing by | A live member with no running turn                   |
-| Retired     | A member that permanently left the swarm             |
-| Capture     | An image attached to a message                       |
+| Term                    | Use                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| Swarm                   | The lead, members, and shared feed for one objective                                            |
+| Lead                    | The session that started the swarm                                                              |
+| Member                  | A session added to the swarm                                                                    |
+| Helper                  | A member added by another member                                                                |
+| Objective               | The outcome supplied with `/swarm`                                                              |
+| Task                    | The member's title and brief. Tool fields and agent text say `assignment`                       |
+| Conversation            | The numbered feed. Cite an entry as `#12`                                                       |
+| Team                    | The lead and the members, by group                                                              |
+| Mention                 | `@name`, `@group`, or `@all`                                                                    |
+| Outcome                 | How the swarm ended: Delivered, Partly delivered or Cancelled. Finished when the lead gave none |
+| Left for you            | What only the operator can do after the swarm ends. The action is Mark as handled               |
+| Ready                   | A live member with no running turn. Agent text says `standing by`                               |
+| Left the swarm          | A member that permanently left. The action and agent text say `retire`                          |
+| Closed without a report | The task of a member that left before it reported                                               |
+| Capture                 | An image attached to a message                                                                  |
 
 ### Session List Organization Terms
 

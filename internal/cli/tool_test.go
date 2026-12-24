@@ -6,13 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -616,6 +619,83 @@ func TestToolInvokeCommandInputs(t *testing.T) {
 		}
 		assertToolError(t, stdout, toolspkg.ErrorCodeInvalidInput, toolspkg.ReasonSchemaInvalid)
 	})
+}
+
+// Invariant: a tool call from the shell of an agent says so, and it never claims the identity of the agent.
+// Owner: CLI tool transport. Suite: this file.
+func TestToolCallsMarkTheShellOfAnAgent(t *testing.T) {
+	t.Parallel()
+	invoke := []string{"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "--input", `{}`}
+	execute := []string{
+		"extension", "exec", "cmd-fixture", "--cmd", "greet", "--name", "Ada", "--round", "2", "--workspace", "ws-1",
+	}
+	person := func(string) string { return "" }
+	agentNameOnly := func(key string) string {
+		if key == agentidentity.EnvAgent {
+			return "coder"
+		}
+		return ""
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		env  func(string) string
+		want string
+	}{
+		{
+			name: "Should mark tool invoke in the shell of an agent",
+			args: invoke, env: agentCommandEnv, want: "sess-agent",
+		},
+		{
+			name: "Should mark extension exec in the shell of an agent",
+			args: execute, env: agentCommandEnv, want: "sess-agent",
+		},
+		{
+			name: "Should mark a shell that names only the agent", args: invoke,
+			env: agentNameOnly, want: "coder",
+		},
+		{name: "Should not mark tool invoke of a person", args: invoke, env: person},
+		{name: "Should not mark extension exec of a person", args: execute, env: person},
+		{
+			name: "Should not mark a person who names a session",
+			args: append(slices.Clone(invoke), "--session", "sess-1", "--agent", "coder"), env: person,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var headers []http.Header
+			body, err := json.Marshal(sampleInvokeResponse())
+			if err != nil {
+				t.Fatal(err)
+			}
+			daemon := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					headers = append(headers, r.Header.Clone())
+					return newHTTPResponse(http.StatusOK, string(body)), nil
+				})},
+			}
+			client := commandCLIClient(t, nil)
+			client.invokeToolFn = daemon.InvokeTool
+			client.getSessionFn = func(context.Context, string) (SessionRecord, error) {
+				return agentCommandSessionRecord(), nil
+			}
+			deps := commandCLITestDeps(t, client)
+			deps.getenv = tc.env
+			if _, _, err := executeRootCommand(t, deps, tc.args...); err != nil {
+				t.Fatalf("%v error = %v", tc.args, err)
+			}
+			if len(headers) != 1 {
+				t.Fatalf("invoke requests = %d, want 1", len(headers))
+			}
+			if got := headers[0].Get(agentidentity.HeaderShellSession); got != tc.want {
+				t.Fatalf("shell session header = %q, want %q", got, tc.want)
+			}
+			if headers[0].Get(agentidentity.HeaderSessionID) != "" || headers[0].Get(agentidentity.HeaderAgent) != "" {
+				t.Fatalf("invoke headers = %v, want no agent identity", headers[0])
+			}
+		})
+	}
 }
 
 func TestToolsetsCommandsRenderJSON(t *testing.T) {

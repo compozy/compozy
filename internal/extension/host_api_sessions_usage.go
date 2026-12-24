@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,10 +65,81 @@ func (h *HostAPIHandler) handleSessionsUsageSummary(ctx context.Context, raw jso
 	if err != nil {
 		return nil, err
 	}
-	if len(params.Windows) > 0 {
-		return h.summarizeUsageWindows(ctx, rows, params.Windows)
+	turns, err := h.sessionTurnUsage(ctx, rows, params.Turns)
+	if err != nil {
+		return nil, err
 	}
-	return h.summarizeSessionUsage(ctx, rows)
+	summarize := h.summarizeSessionUsage
+	if len(params.Windows) > 0 {
+		summarize = func(
+			ctx context.Context, rows []store.SessionInfo,
+		) (extensioncontract.SessionsUsageSummaryResult, error) {
+			return h.summarizeUsageWindows(ctx, rows, params.Windows)
+		}
+	}
+	result, err := summarize(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	result.Turns = turns
+	return result, nil
+}
+
+const maxUsageTurnIDs = 200
+
+// turnUsageReader reads the token reports of single turns.
+type turnUsageReader interface {
+	QueryTurnTokens(
+		ctx context.Context,
+		sessionID, profileID string,
+		turnIDs []string,
+	) ([]store.TokenUsageReceipt, error)
+}
+
+// sessionTurnUsage answers only for the sessions of the annotation group. A turn without a report is absent.
+func (h *HostAPIHandler) sessionTurnUsage(
+	ctx context.Context, rows []store.SessionInfo, requested []extensioncontract.SessionUsageTurns,
+) ([]extensioncontract.SessionTurnUsage, error) {
+	if len(requested) == 0 {
+		return nil, nil
+	}
+	count := 0
+	seen := make(map[string]bool, len(requested))
+	for _, turns := range requested {
+		count += len(turns.TurnIDs)
+		if turns.SessionID == "" || seen[turns.SessionID] || len(turns.TurnIDs) == 0 ||
+			slices.Contains(turns.TurnIDs, "") {
+			return nil, invalidParamsRPCError(errors.New("each turns entry requires a distinct session and turn IDs"))
+		}
+		seen[turns.SessionID] = true
+	}
+	if count > maxUsageTurnIDs {
+		return nil, invalidParamsRPCError(fmt.Errorf("turns accepts at most %d turn IDs in one call", maxUsageTurnIDs))
+	}
+	reader, ok := h.observer.(turnUsageReader)
+	if !ok {
+		return nil, unavailableRPCError(errors.New("observer cannot read the usage of a turn"))
+	}
+	eligible := make(map[string]bool, len(rows))
+	for index := range rows {
+		eligible[rows[index].ID] = true
+	}
+	result := make([]extensioncontract.SessionTurnUsage, 0, count)
+	for _, turns := range requested {
+		if !eligible[turns.SessionID] {
+			continue
+		}
+		receipts, err := reader.QueryTurnTokens(ctx, turns.SessionID, hostAPIProfileID(ctx), turns.TurnIDs)
+		if err != nil {
+			return nil, fmt.Errorf("query turn usage for session %q: %w", turns.SessionID, err)
+		}
+		for _, receipt := range receipts {
+			result = append(result, extensioncontract.SessionTurnUsage{
+				SessionID: turns.SessionID, TurnID: receipt.TurnID, TotalTokens: receipt.TotalTokens,
+			})
+		}
+	}
+	return result, nil
 }
 
 func (h *HostAPIHandler) summarizeUsageWindows(

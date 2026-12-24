@@ -8,6 +8,7 @@ import * as m from "@compozy/i18n/messages/session_list";
  */
 import type { PillTone, StateGlyphState } from "@compozy/ui";
 
+import { annotatedGroupSummary } from "./session-annotated-fold";
 import { pullRequestPill, pullRequestShape, type PullRequestShape } from "./pull-request-signal";
 import type { SessionBoardColumnId, SessionBoardPayload } from "./session-board-contract";
 import { ENDED_EARLY_ATTENTION } from "./session-attention-reason";
@@ -159,6 +160,14 @@ export function sessionBoardCardWaiting(
   return session.waiting_on === "monitor"
     ? { glyph: "monitoring", word: m.session_list_monitoring({}, { locale }) }
     : { glyph: "delegated", word: m.session_list_waiting({}, { locale }) };
+}
+
+/** The lead of an extension group reads the same line as its list row. */
+export function sessionBoardCardGroup(
+  session: SessionBoardPayload,
+  locale: Locale = getLocale()
+): ReturnType<typeof annotatedGroupSummary> {
+  return annotatedGroupSummary(session, undefined, locale);
 }
 
 /** `done` is the daemon's finished-unseen class: the card carries the unread dot. */

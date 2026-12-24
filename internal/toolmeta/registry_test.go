@@ -342,6 +342,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__session_list":                  expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_move":                  expectedNativeEntry("Moving", " ", false, "💬", "auto"),
 		"compozy__session_outline":               expectedNativeEntry("Reading", " ", false, "💬", "auto"),
+		"compozy__session_trace":                 expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_panel_list":            expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_panel_read":            expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_processes_list":        expectedNativeEntry("Reading", " ", false, "💬", "auto"),

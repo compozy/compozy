@@ -4145,6 +4145,7 @@ export interface ObserveHealth {
 export interface PanelState {
   word: string;
   tone: string;
+  code?: string;
 }
 
 export interface PanelConfirmation {
@@ -4168,12 +4169,15 @@ export interface PanelTab {
   title: string;
   badge?: number;
   blocks: PanelBlock[];
+  deferred?: boolean;
+  unread?: boolean;
 }
 
 export interface PanelMetric {
   label: string;
   value: JSONValue;
   hint?: string;
+  id?: string;
 }
 
 export interface PanelSegment {
@@ -4194,6 +4198,12 @@ export interface PanelRowSession {
   last_activity?: string;
 }
 
+export interface PanelCause {
+  code: string;
+  until?: string;
+  detail?: string;
+}
+
 export interface PanelRow {
   id: string;
   title: string;
@@ -4205,6 +4215,18 @@ export interface PanelRow {
   actions?: PanelAction[];
   detail?: PanelBlock[];
   session?: PanelRowSession;
+  status?: string;
+  group?: string;
+  since?: string;
+  headline?: string;
+  cause?: PanelCause;
+  waiting_for?: string[];
+  model?: string;
+  tokens?: number;
+  parent?: string;
+  handled?: boolean;
+  code?: string;
+  part?: string;
 }
 
 export interface PanelRowGroup {
@@ -4212,6 +4234,8 @@ export interface PanelRowGroup {
   count: number;
   collapsed?: boolean;
   rows: PanelRow[];
+  id?: string;
+  kind?: string;
 }
 
 export interface PanelWindow {
@@ -4240,6 +4264,8 @@ export interface PanelSpan {
   owner?: string;
   detail?: string;
   rounds?: number;
+  model?: string;
+  tokens?: number;
 }
 
 export interface PanelMedia {
@@ -4248,6 +4274,12 @@ export interface PanelMedia {
   meta?: string;
   ref?: string;
   time?: string;
+}
+
+export interface PanelReceipt {
+  name: string;
+  state: string;
+  cause?: PanelCause;
 }
 
 export interface PanelItem {
@@ -4270,6 +4302,16 @@ export interface PanelItem {
   detail?: string;
   repair_note?: string;
   excerpt?: string;
+  headline?: string;
+  to?: string[];
+  reply_to?: number;
+  receipts?: PanelReceipt[];
+  via?: string;
+  count?: number;
+  first?: number;
+  last?: number;
+  truncated?: boolean;
+  part?: string;
 }
 
 export interface PanelFilter {
@@ -4305,6 +4347,11 @@ export interface PanelMark {
   id?: string;
   label?: string;
   tone?: string;
+  to?: string[];
+  kind?: string;
+  headline?: string;
+  reply_to?: number;
+  part?: string;
 }
 
 export interface PanelRange {
@@ -4317,6 +4364,9 @@ export interface PanelEdge {
   to: string;
   weight: number;
   critical?: boolean;
+  since?: string;
+  ref?: string;
+  part?: string;
 }
 
 export interface PanelMediaSeries {
@@ -4554,11 +4604,39 @@ export interface PanelBlock {
   badge?: string;
   meta?: string;
   link?: PanelLink;
+  role?: string;
+  outcome?: string;
+  proof?: string;
+  links?: PanelLink[];
+  started_at?: string;
+  ended_at?: string;
+  truncated?: boolean;
+  part?: string;
+  next?: string;
 }
 
 export interface PanelFocus {
   tab: string;
   ref: number;
+}
+
+export type PanelPresentation = "team";
+
+export interface PanelPartError {
+  code: string;
+  message: string;
+}
+
+export interface PanelPart {
+  ref: string;
+  cursor?: string;
+  kind?: string;
+  blocks?: PanelBlock[];
+  text?: string;
+  media?: PanelMedia[];
+  total?: number;
+  next?: string;
+  error?: PanelPartError;
 }
 
 export interface Panel {
@@ -4568,6 +4646,10 @@ export interface Panel {
   tabs?: PanelTab[];
   blocks?: PanelBlock[];
   focus?: PanelFocus;
+  presentation?: PanelPresentation;
+  warnings?: string[];
+  detail?: PanelPart;
+  part?: PanelPart;
 }
 
 export interface PanelSourceResult {
@@ -5004,6 +5086,8 @@ export interface SessionAnnotationPayload {
   kind: string;
   name: string;
   fold: boolean;
+  outcome?: string;
+  left?: number;
 }
 
 export type SessionRuntimeStatus = string;
@@ -6027,10 +6111,16 @@ export interface SessionUsageWindow {
   to: string;
 }
 
+export interface SessionUsageTurns {
+  session_id: string;
+  turn_ids: string[];
+}
+
 export interface SessionsUsageSummaryParams {
   workspace_id: string;
   annotation: SessionAnnotationFilter;
   windows?: SessionUsageWindow[];
+  turns?: SessionUsageTurns[];
 }
 
 export interface SessionUsageRow {
@@ -6038,9 +6128,16 @@ export interface SessionUsageRow {
   usage: SessionUsage;
 }
 
+export interface SessionTurnUsage {
+  session_id: string;
+  turn_id: string;
+  total_tokens: number;
+}
+
 export interface SessionsUsageSummaryResult {
   sessions: SessionUsageRow[];
   complete: boolean;
+  turns?: SessionTurnUsage[];
 }
 
 export interface SessionsVerdictParams {

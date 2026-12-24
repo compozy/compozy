@@ -1508,6 +1508,29 @@ describe("SessionList subagents", () => {
       expect(queryClient.getQueryCache().find({ queryKey })?.getObserversCount()).toBe(1);
     });
 
+    // UT-060: the row shows and speaks the line that the board card shows.
+    it.each([
+      [{ outcome: "delivered", left: 2 }, "Delivered · 2 left for you"],
+      [{}, "3 members · 1 needs you · 2 working"],
+    ])("Should show and speak the group line of a lead with %o", (facts, text) => {
+      const lead = row("lead", {
+        annotation: {
+          namespace: "swarm",
+          key: "sw_1",
+          kind: "lead",
+          name: "lead",
+          fold: false,
+          ...facts,
+        },
+        annotated: { total: 3, needs_you: 1, waiting: 0, working: 2 },
+      });
+      renderList({ sessions: [lead] });
+      expect(screen.getByTestId("session-sidebar-group-summary-lead")).toHaveTextContent(text);
+      expect(screen.getByTestId("session-sidebar-session-lead")).toHaveAccessibleName(
+        expect.stringContaining(text)
+      );
+    });
+
     it("Should keep the expanded branch and its keyboard menu when annotations change", async () => {
       const user = userEvent.setup();
       const items = parentWithChildren(8);

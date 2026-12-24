@@ -1,0 +1,43 @@
+/** The contract between the parts client and the views. */
+import type { TeamActivityPage } from "./activity-types";
+import type { PanelBlock } from "../../types";
+import type { TeamMessage } from "./conversation-types";
+import type { TeamAttention, TeamImage, TeamMember, TeamPair, TeamText } from "./types";
+
+/** The content of a member part. The row of the member is in `member`. */
+export interface TeamMemberDetail {
+  member: TeamMember;
+  needs: readonly TeamAttention[];
+  brief?: TeamText;
+  result?: TeamText;
+  messages: readonly TeamMessage[];
+  images: readonly TeamImage[];
+  /** The form that changes the model. The program sends it only for a member that can still work. */
+  modelForm?: PanelBlock;
+}
+
+export interface TeamPartContent {
+  text: string;
+  member: TeamMemberDetail;
+  activity: TeamActivityPage;
+  pairs: readonly TeamPair[];
+  notes: readonly TeamMessage[];
+  /** The messages between two members, oldest first. */
+  talk: readonly TeamMessage[];
+}
+
+export type TeamPartKind = keyof TeamPartContent;
+
+export interface TeamPartState<K extends TeamPartKind> {
+  /** `ready` is complete for a text. A page list is `ready` when no request runs. */
+  status: "idle" | "loading" | "ready" | "failed";
+  /** All pages from the first cursor, joined. A text has its content only when each chunk arrived. */
+  content?: TeamPartContent[K];
+  /** Another page exists. */
+  more: boolean;
+  /** Cursor of that page. */
+  next?: string;
+  loadMore: () => void;
+  /** Asks again for the request that failed. */
+  retry: () => void;
+}

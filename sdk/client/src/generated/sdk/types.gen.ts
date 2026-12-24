@@ -8154,11 +8154,15 @@ export type Pagination = {
 
 export type Panel = {
   blocks?: Array<PanelBlock>;
+  detail?: PanelPart;
   focus?: PanelFocus | null;
   header?: PanelBlock;
+  part?: PanelPart;
+  presentation?: "team";
   protocol_version?: number;
   requires?: Array<string>;
   tabs?: Array<PanelTab>;
+  warnings?: Array<string>;
 };
 
 export type PanelAction = {
@@ -8238,6 +8242,7 @@ export type PanelBlock = {
   confirm?: PanelConfirmation | null;
   critical_only?: boolean;
   edges?: Array<PanelEdge>;
+  ended_at?: string;
   entries?: Array<PanelLogEntry>;
   fallback?: PanelBlock;
   fields?: Array<PanelField>;
@@ -8259,6 +8264,7 @@ export type PanelBlock = {
   lanes?: Array<PanelNode>;
   limit?: number | null;
   link?: PanelLink | null;
+  links?: Array<PanelLink>;
   live?: boolean;
   loops?: Array<PanelLoop>;
   marks?: Array<PanelMark>;
@@ -8268,14 +8274,19 @@ export type PanelBlock = {
   metrics?: Array<PanelMetric>;
   milestones?: Array<PanelMilestone>;
   missing_sources?: Array<string>;
+  next?: string;
   nodes?: Array<PanelNode>;
+  outcome?: string;
+  part?: string;
   placeholder?: string;
   playhead?: number | null;
   primary?: Array<PanelBlock>;
   progress?: number | null;
+  proof?: string;
   rail?: boolean;
   range?: PanelRange | null;
   replay?: boolean;
+  role?: string;
   roster?: boolean;
   search?: boolean;
   secondary?: Array<PanelBlock>;
@@ -8284,6 +8295,7 @@ export type PanelBlock = {
   sessions?: Array<string>;
   spans?: Array<PanelSpan>;
   stages?: Array<PanelStage>;
+  started_at?: string;
   state?: PanelState | null;
   status?: string;
   submit?: PanelSubmit | null;
@@ -8299,10 +8311,17 @@ export type PanelBlock = {
   tool?: string;
   total?: number;
   total_duration_ms?: number | null;
+  truncated?: boolean;
   type?: string;
   unit?: string;
   unread_from?: number | null;
   window?: PanelWindow | null;
+};
+
+export type PanelCause = {
+  code: string;
+  detail?: string;
+  until?: string;
 };
 
 export type PanelCommit = {
@@ -8346,6 +8365,9 @@ export type PanelDescriptor = {
 export type PanelEdge = {
   critical?: boolean;
   from: string;
+  part?: string;
+  ref?: string;
+  since?: string;
   to: string;
   weight: number;
 };
@@ -8414,23 +8436,33 @@ export type PanelHostCapabilities = {
 export type PanelItem = {
   actions?: Array<PanelAction>;
   author?: string;
+  count?: number;
   detail?: string;
   duration?: string;
   duration_ms?: number | null;
   excerpt?: string;
+  first?: number;
+  headline?: string;
   id?: string;
   key?: string;
   kind?: string;
   label?: string;
+  last?: number;
   media?: Array<PanelMedia>;
   number?: number | null;
+  part?: string;
+  receipts?: Array<PanelReceipt>;
   repair_note?: string;
+  reply_to?: number;
   since?: string;
   spans?: Array<PanelSpan>;
   start_ms?: number | null;
   status?: string;
   text?: string;
   time?: string;
+  to?: Array<string>;
+  truncated?: boolean;
+  via?: string;
 };
 
 export type PanelLaneArc = {
@@ -8480,10 +8512,15 @@ export type PanelLoop = {
 
 export type PanelMark = {
   at: number;
+  headline?: string;
   id?: string;
+  kind?: string;
   label?: string;
   lane: string;
+  part?: string;
   ref: string;
+  reply_to?: number;
+  to?: Array<string>;
   tone?: string;
 };
 
@@ -8504,6 +8541,7 @@ export type PanelMediaSeries = {
 
 export type PanelMetric = {
   hint?: string;
+  id?: string;
   label: string;
   value: unknown;
 };
@@ -8550,6 +8588,23 @@ export type PanelOpenResponse = {
   view_session: string;
 };
 
+export type PanelPart = {
+  blocks?: Array<PanelBlock>;
+  cursor?: string;
+  error?: PanelPartError | null;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  next?: string;
+  ref: string;
+  text?: string;
+  total?: number;
+};
+
+export type PanelPartError = {
+  code: string;
+  message: string;
+};
+
 export type PanelRange = {
   from: number;
   to: number;
@@ -8563,22 +8618,42 @@ export type PanelReadResponse = {
   tree: Panel;
 };
 
+export type PanelReceipt = {
+  cause?: PanelCause | null;
+  name: string;
+  state: string;
+};
+
 export type PanelRow = {
   actions?: Array<PanelAction>;
+  cause?: PanelCause | null;
   children?: Array<PanelRow>;
+  code?: string;
   detail?: Array<PanelBlock>;
+  group?: string;
+  handled?: boolean;
+  headline?: string;
   id: string;
+  model?: string;
+  parent?: string;
+  part?: string;
   secondary_state?: string;
   session?: PanelRowSession | null;
   session_id?: string;
+  since?: string;
+  status?: string;
   subtitle?: string;
   tags?: Array<string>;
   title: string;
+  tokens?: number | null;
+  waiting_for?: Array<string>;
 };
 
 export type PanelRowGroup = {
   collapsed?: boolean;
   count: number;
+  id?: string;
+  kind?: string;
   rows: Array<PanelRow>;
   title: string;
 };
@@ -8609,6 +8684,7 @@ export type PanelSpan = {
   id?: string;
   label?: string;
   lane?: string;
+  model?: string;
   name?: string;
   owner?: string;
   ref?: string;
@@ -8617,6 +8693,7 @@ export type PanelSpan = {
   status?: string;
   text?: string;
   to?: number;
+  tokens?: number | null;
   tone?: string;
   type?: string;
   url?: string;
@@ -8633,6 +8710,7 @@ export type PanelStage = {
 };
 
 export type PanelState = {
+  code?: string;
   tone: string;
   word: string;
 };
@@ -8650,8 +8728,10 @@ export type PanelSubmit = {
 export type PanelTab = {
   badge?: number | null;
   blocks: Array<PanelBlock>;
+  deferred?: boolean;
   id: string;
   title: string;
+  unread?: boolean;
 };
 
 export type PanelWindow = {
@@ -10483,8 +10563,10 @@ export type SessionAnnotationPayload = {
   fold: boolean;
   key: string;
   kind: string;
+  left?: number;
   name: string;
   namespace: string;
+  outcome?: string;
 };
 
 export type SessionApprovalResponse = {
@@ -16125,6 +16207,39 @@ export type ToolsetResponse = {
 
 export type ToolsetsResponse = {
   toolsets: Array<ToolsetPayload>;
+};
+
+export type TraceCall = {
+  changed_sequence: number;
+  ended_at?: string | null;
+  error?: string;
+  id: string;
+  kind: string;
+  sequence: number;
+  started_at: string;
+  status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+  target?: string;
+  tool: string;
+};
+
+export type TracePage = {
+  has_more: boolean;
+  next_after?: string;
+  next_before?: string;
+  reset?: boolean;
+  session_id: string;
+  turns: Array<TraceTurn>;
+};
+
+export type TraceTurn = {
+  calls: Array<TraceCall>;
+  changed_sequence: number;
+  end_reason?: string;
+  ended_at?: string | null;
+  sequence: number;
+  started_at: string;
+  tokens?: number | null;
+  turn_id: string;
 };
 
 export type TranscriptMarkerPayload = {
@@ -37498,6 +37613,79 @@ export type GetGlobalSessionStatusResponses = {
 export type GetGlobalSessionStatusResponse =
   GetGlobalSessionStatusResponses[keyof GetGlobalSessionStatusResponses];
 
+export type GetGlobalSessionTraceData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Maximum calls, and turns without a call
+     */
+    limit?: number;
+    /**
+     * Opaque next_before cursor; returns older calls
+     */
+    before?: string;
+    /**
+     * Opaque next_after cursor; returns calls that changed
+     */
+    after?: string;
+    /**
+     * Return calls that started at or after this RFC 3339 time
+     */
+    since?: string;
+    /**
+     * Return calls that started before this RFC 3339 time
+     */
+    until?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/trace";
+};
+
+export type GetGlobalSessionTraceErrors = {
+  /**
+   * Invalid range, limit or cursor (invalid_input)
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type GetGlobalSessionTraceError =
+  GetGlobalSessionTraceErrors[keyof GetGlobalSessionTraceErrors];
+
+export type GetGlobalSessionTraceResponses = {
+  /**
+   * OK
+   */
+  200: TracePage;
+};
+
+export type GetGlobalSessionTraceResponse =
+  GetGlobalSessionTraceResponses[keyof GetGlobalSessionTraceResponses];
+
 export type GetGlobalSessionTranscriptData = {
   body?: never;
   path: {
@@ -54777,6 +54965,14 @@ export type ReadSessionPanelData = {
      */
     limit?: number;
     /**
+     * Read one part of the panel
+     */
+    part?: string;
+    /**
+     * Continue the part from its next value
+     */
+    cursor?: string;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -56916,6 +57112,81 @@ export type SearchSessionToolsResponses = {
 
 export type SearchSessionToolsResponse =
   SearchSessionToolsResponses[keyof SearchSessionToolsResponses];
+
+export type GetSessionTraceData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Maximum calls, and turns without a call
+     */
+    limit?: number;
+    /**
+     * Opaque next_before cursor; returns older calls
+     */
+    before?: string;
+    /**
+     * Opaque next_after cursor; returns calls that changed
+     */
+    after?: string;
+    /**
+     * Return calls that started at or after this RFC 3339 time
+     */
+    since?: string;
+    /**
+     * Return calls that started before this RFC 3339 time
+     */
+    until?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/trace";
+};
+
+export type GetSessionTraceErrors = {
+  /**
+   * Invalid range, limit or cursor (invalid_input)
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionTraceError = GetSessionTraceErrors[keyof GetSessionTraceErrors];
+
+export type GetSessionTraceResponses = {
+  /**
+   * OK
+   */
+  200: TracePage;
+};
+
+export type GetSessionTraceResponse = GetSessionTraceResponses[keyof GetSessionTraceResponses];
 
 export type GetSessionTranscriptData = {
   body?: never;

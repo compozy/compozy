@@ -179,7 +179,7 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 	}
 	// Hooks may change dry-run or checks-off into a mutating operation.
 	if target.evaluator != nil {
-		decision, err := target.evaluator.evaluateCallContext(ctx, target.descriptor, patchedReq.Input)
+		decision, err := target.evaluator.evaluateCallContext(ctx, scope, target.descriptor, patchedReq.Input)
 		if err != nil {
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}

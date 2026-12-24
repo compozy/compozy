@@ -267,10 +267,16 @@ async function createAlwaysOnAgent(
   await appPage.getByTestId("agent-create-name").fill(name);
   const runtimeTrigger = appPage.getByTestId("agent-create-runtime-select");
   await runtimeTrigger.click();
-  await expect(appPage.getByTestId("runtime-selector-popup")).toBeVisible();
-  await appPage
-    .locator(`[data-provider="${mockAgentProvider}"][data-model="${reasoningCatalogModel}"]`)
-    .click();
+  const runtimePopup = appPage.getByTestId("runtime-selector-popup");
+  await expect(runtimePopup).toBeVisible();
+  // A model that was chosen before is in Recent and in its provider section.
+  // A search leaves out Recent, so the exact ID selects a single provider row.
+  await runtimePopup.getByTestId("runtime-selector-search").fill(reasoningCatalogModel);
+  const modelRow = runtimePopup.locator(
+    `[data-provider="${mockAgentProvider}"][data-model="${reasoningCatalogModel}"]`
+  );
+  await expect(modelRow).toHaveCount(1);
+  await modelRow.click();
   await appPage.keyboard.press("Escape");
   await expect(runtimeTrigger).toContainText(reasoningCatalogModelLabel);
   await appPage

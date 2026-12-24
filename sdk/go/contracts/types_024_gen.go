@@ -4,6 +4,65 @@ package contracts
 
 import "time"
 
+type SessionPreStopPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+type SessionPromptResult struct {
+	Disposition           Disposition       `json:"disposition,omitempty"`
+	SteerDelivery         SteerDeliveryMode `json:"steer_delivery,omitempty"`
+	EntryID               string            `json:"entry_id,omitempty"`
+	Status                string            `json:"status"`
+	Mode                  PromptMode        `json:"mode,omitempty"`
+	Delivery              PromptDelivery    `json:"delivery"`
+	MessageID             string            `json:"message_id"`
+	IdempotencyKey        string            `json:"idempotency_key"`
+	Replayed              bool              `json:"replayed"`
+	TurnID                string            `json:"turn_id,omitempty"`
+	QueueEntryID          string            `json:"queue_entry_id,omitempty"`
+	QueuePosition         int               `json:"queue_position,omitempty"`
+	QueueGeneration       int64             `json:"queue_generation,omitempty"`
+	EstimatedSendAt       *time.Time        `json:"estimated_send_at,omitempty"`
+	PreviousTurnID        string            `json:"previous_turn_id,omitempty"`
+	CanceledQueuedEntries int               `json:"canceled_queued_entries,omitempty"`
+}
+
+type SessionPromptStatusParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type SessionPromptStatusResult struct {
+	ReceiptMissing       bool                 `json:"receipt_missing,omitempty"`
+	ReservationRetryable bool                 `json:"reservation_retryable,omitempty"`
+	State                PromptAdmissionState `json:"state"`
+	TurnID               string               `json:"turn_id,omitempty"`
+	QueueEntryID         string               `json:"queue_entry_id,omitempty"`
+}
+
+type SessionQueueSummaryPayload struct {
+	Entries int `json:"entries"`
+	Cap     int `json:"cap"`
+}
+
 type SessionReadMessage struct {
 	Origin *SessionInputOrigin `json:"origin,omitempty"`
 	Role   string              `json:"role"`
@@ -217,47 +276,4 @@ type SessionStatusResponse struct {
 	Lineage             *SessionLineagePayload           `json:"lineage,omitempty"`
 	Derivation          *SessionDerivationPayload        `json:"derivation,omitempty"`
 	UpdatedAt           time.Time                        `json:"updated_at"`
-}
-
-type SessionSummary struct {
-	Turn       *ExtensionSessionTurn `json:"turn,omitempty"`
-	StoppedBy  string                `json:"stopped_by,omitempty"`
-	StopSeq    int64                 `json:"stop_seq"`
-	ID         string                `json:"id"`
-	Name       string                `json:"name,omitempty"`
-	Agent      string                `json:"agent"`
-	Runtime    SessionRuntimePayload `json:"runtime"`
-	Workspace  string                `json:"workspace,omitempty"`
-	State      State                 `json:"state"`
-	ArchivedAt *time.Time            `json:"archived_at"`
-	CreatedAt  time.Time             `json:"created_at"`
-}
-
-type SessionTargetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-}
-
-type SessionUsage struct {
-	InputTokens      *int64   `json:"input_tokens,omitempty"`
-	OutputTokens     *int64   `json:"output_tokens,omitempty"`
-	CacheReadTokens  *int64   `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens *int64   `json:"cache_write_tokens,omitempty"`
-	TotalTokens      *int64   `json:"total_tokens,omitempty"`
-	TotalCost        *float64 `json:"total_cost,omitempty"`
-	CostCurrency     string   `json:"cost_currency,omitempty"`
-	CostStatus       string   `json:"cost_status,omitempty"`
-	CostSource       string   `json:"cost_source,omitempty"`
-	TurnCount        int64    `json:"turn_count"`
-}
-
-type SessionUsageRow struct {
-	SessionID string       `json:"session_id"`
-	Usage     SessionUsage `json:"usage"`
-}
-
-type SessionUsageWindow struct {
-	SessionID string `json:"session_id"`
-	From      string `json:"from"`
-	To        string `json:"to"`
 }

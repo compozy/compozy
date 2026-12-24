@@ -38,7 +38,7 @@ export function PanelActionButton({
   size?: "xs" | "sm";
   className?: string;
 }) {
-  const { runAction } = usePanelBlockHost();
+  const { runAction, actionsDisabled } = usePanelBlockHost();
   const status = usePanelActionStatus(action.id);
   const running = status?.status === "running";
   const denied = status?.status === "denied";
@@ -52,7 +52,7 @@ export function PanelActionButton({
         )}
         data-action-id={action.id}
         data-testid={`panel-action-${action.id}`}
-        disabled={running || denied}
+        disabled={running || denied || actionsDisabled}
         onClick={() => void runAction(action, { fields: fields?.() })}
         size={size}
         type="button"
@@ -93,11 +93,17 @@ export function PanelActionMenu({
   label,
   iconOnly = false,
   trailing,
+  notes = true,
+  defaultOpen,
 }: {
   items: readonly PanelAction[];
   label: string;
   iconOnly?: boolean;
   trailing?: ReactNode;
+  /** False when the caller draws the note of each action, for example below a row of buttons. */
+  notes?: boolean;
+  /** For a story: the menu is open. */
+  defaultOpen?: boolean;
 }) {
   const { actions, runAction } = usePanelBlockHost();
   const byAction = useSelector(actions, snapshot => snapshot.context.byAction);
@@ -121,7 +127,7 @@ export function PanelActionMenu({
   );
   return (
     <span className="inline-flex flex-col items-start gap-1">
-      <DropdownMenu>
+      <DropdownMenu defaultOpen={defaultOpen}>
         <DropdownMenuTrigger
           render={
             <Button
@@ -150,9 +156,7 @@ export function PanelActionMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {items.map(entry => (
-        <PanelActionNote actionId={entry.id} key={entry.id} />
-      ))}
+      {notes ? items.map(entry => <PanelActionNote actionId={entry.id} key={entry.id} />) : null}
     </span>
   );
 }

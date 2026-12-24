@@ -29,11 +29,17 @@ If a member added you, that member replaces the lead in these reporting rules. Y
 - Cite earlier messages by `#seq`. Do not quote or paste their text.
 - No greetings or acknowledgments (`hello`, `ready`). Your first post is a claim, question, checkpoint, blocker, or result.
 - Keep posts at most 1,500 characters. State outcome, changed paths, commit in `own`, key signatures, and authorized check results (pass/fail counts or cited evidence). Verifiers list defects with file and line citations. Attach `captures` when your brief asks. Never paste diffs, whole files, raw logs, or a bare `done`.
+- Set `kind` on `ext__swarm__post` when a post is more than a `note`. These three kinds wake only the names that you mention:
+  - `question`: you need an answer. Mention who can answer. To ask the operator without a stop, mention `@operator`, and the panel shows the question until the operator answers. If the answer blocks your work, use only a native question tool.
+  - `decision`: you chose something that changes the work of others. State the choice and the reason.
+  - `handoff`: your output is ready for a member. Mention who acts next.
+- Set `reply_to` to the number of the question or `blocked` post that you answer. That ends the question or the wait.
+- Set `headline` on each post that is longer than one sentence. It is the line that the operator reads in the panel. Write one plain sentence of at most 120 characters, without paths, hashes, or `@names`.
 - If a result lists `unread_mentions`, call `ext__swarm__read` before you continue or end your turn. The messages can change your assignment.
 - Do not post a final `note` before `ext__swarm__done`. One result needs one report.
 - Before you end a turn to wait for CI, a monitor, or another member, post a `note` that states what you wait for. Swarm tells the lead when a turn ends without a post.
 - Pass a unique `request_id` on `ext__swarm__post` and `ext__swarm__done`, and reuse it on retry. If a mention returns `not_woken: lost` and still needs action, post a fresh mention with a new request ID. On `not_woken: daemon_starting` or `daemon_draining`, do not post again. Swarm sends the wake when the daemon accepts work.
-- If the Swarm tools are absent from your session, run `compozy tool invoke ext__swarm__done --session <your-session-id> --input '{"summary":"...","request_id":"..."}'`. Swarm records that report as yours. Do not use `ext__swarm__post` from the CLI, because Swarm records it as the operator.
+- If the Swarm tools are absent from your session, run `compozy tool invoke ext__swarm__done --session <your-session-id> --input '{"headline":"...","summary":"...","request_id":"..."}'`. Swarm records that report as yours. For `ext__swarm__post` from the CLI, add `"as_member":true` to the input. Without it, Swarm records the operator as the author.
 
 Agents in the same workspace and profile can read the feed and status. Keep private data out of posts, assignment briefs, and captures. The lead handles paused work. Archiving the lead pauses the swarm until the lead is restored and resumes it.
 
@@ -57,4 +63,4 @@ Finish your slice directly by default. Add a helper with `ext__swarm__add` only 
 
 ## Finish
 
-Record commits and evidence for integration. Call `ext__swarm__done` with a concise summary and unique `request_id`, then follow `next` in the result. If it lists `unread_mentions`, read those messages first. Otherwise end your turn at once. Wait while standing by. Do not poll the feed.
+Record commits and evidence for integration. Call `ext__swarm__done` with a `headline`, a concise `summary`, and a unique `request_id`. The headline tells a person who does not read code what is now true, for example "The export now includes archived invoices". Then follow `next` in the result. If it lists `unread_mentions`, read those messages first. Otherwise end your turn at once. Wait while standing by. Do not poll the feed.

@@ -327,6 +327,8 @@ Para fazer reparos sem uma chamada ativa, uma instância vinculada da extensão 
 
 Defina `require_child_eligible: true` para verificar se a sessão pode ser filha antes de alterar a anotação.
 
+Quando um grupo terminar, defina `outcome` na anotação de kind `lead` como `delivered`, `partly`, `cancelled` ou `finished`. Use `finished` quando o grupo não informar um resultado. Defina `left` com o número de itens pendentes para o operador. A lista de sessões e o quadro mostram os dois valores. Uma anotação de outro kind com esses campos é inválida. Omita os dois campos para limpá-los quando a sessão líder iniciar um novo grupo.
+
 O `kind` da anotação também define quem supervisiona a sessão. Com o kind `lead`, o CompozyOS mantém o alerta de parada antecipada para uma sessão filha que encerra um turno sem entrega. Com qualquer outro kind, a sua extensão supervisiona a sessão: o CompozyOS não envia esse alerta, então avise a sessão líder sobre membros parados ou sem resposta. Sessões bloqueadas ou com falha continuam pedindo atenção.
 
 Chame `sessions/list` com `annotation: { namespace, key? }` para percorrer as páginas de anotações da extensão em um workspace e perfil. Passe `workspace`, exceto se o host já tiver vinculado a instância a um workspace. Use `archive: "include"` para incluir sessões arquivadas. Continue com `next_cursor` e os mesmos filtros até a resposta indicar `complete: true`. Chamadas sem `annotation` retornam o array de sessões.
@@ -398,6 +400,8 @@ O host reúne os avisos pendentes de cada sessão na alteração mais recente. C
 Declare `sessions/usage/summary` com `session.read`. Passe `workspace_id` e `annotation: { namespace, key }` com o nome da extensão como namespace e a chave exata do grupo. O host retorna uma linha `{ session_id, usage }` para cada correspondência no perfil em uso, inclusive sessões arquivadas. Cada linha usa os mesmos campos de uso de `sessions/usage`. Se faltar o total de tokens, a linha omite `total_tokens` e o resumo define `complete` como falso. Um total informado de zero conta como dado completo.
 
 Para consultar o histórico de uso, inclua `windows: [{ session_id, from, to }]`. As datas e horas seguem a RFC 3339. O host usa o horário de cada evento persistido `Done` para selecionar turnos no intervalo de `from`, inclusive, até `to`, exclusive. Ele busca os recibos pelo ID do turno no workspace e no perfil em uso. A resposta limitada informa tokens e turnos. Ela indica `complete: false` se faltar o recibo de um turno concluído, se o recibo omitir as contagens de tokens ou se o histórico de eventos da sessão estiver indisponível. Um zero explícito ainda conta como valor conhecido. Um cancelamento local ou uma resposta a um comando de Goal sem dados de uso nunca recebe recibo e não conta como turno. Omita `windows` para manter o resumo de todo o período.
+
+Para ler os tokens de turnos específicos, inclua `turns: [{ session_id, turn_ids }]` com até 200 IDs de turno por chamada. Você pode combinar esse campo com `windows`. O resultado então traz `turns: [{ session_id, turn_id, total_tokens }]`. Um turno sem relatório de tokens fica ausente, e um zero informado conta como relatório. Uma sessão fora do grupo de anotações não recebe linha.
 
 Use `SessionUsageSummary` em Go ou `host.sessions.usageSummary` em TypeScript.
 

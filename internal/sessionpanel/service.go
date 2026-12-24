@@ -28,12 +28,19 @@ type Contribution struct {
 	Extension string
 	Healthy   bool
 	Tools     map[string]bool // Profile-visible extension tool ID to destructive flag.
+	Parts     bool            // The source tool accepts the inputs part and cursor.
 }
 
 type PanelBadge struct {
 	Count    int    `json:"count"`
 	Tone     string `json:"tone"`
 	OpenOnce bool   `json:"open_once,omitzero"`
+}
+
+// annotationBadge belongs to the annotation that the session had. A later annotation starts without a badge.
+type annotationBadge struct {
+	PanelBadge
+	annotation string
 }
 
 type PanelDescriptor struct {
@@ -101,7 +108,7 @@ type Service struct {
 	pending       pendingInteractionReader
 
 	mu      sync.Mutex
-	badges  map[panelKey]PanelBadge
+	badges  map[panelKey]annotationBadge
 	history map[panelKey][]revision
 	calls   map[actionCallKey]*actionCall
 }
@@ -119,7 +126,7 @@ func New(
 	}
 	return &Service{
 		status: status, contributions: contributions, openView: openView, tools: tools, now: now, pending: pending,
-		badges: make(map[panelKey]PanelBadge), history: make(map[panelKey][]revision),
+		badges: make(map[panelKey]annotationBadge), history: make(map[panelKey][]revision),
 		calls: make(map[actionCallKey]*actionCall),
 	}
 }
@@ -181,8 +188,9 @@ func (s *Service) List(ctx context.Context, scope Scope) (PanelListResponse, err
 			ID: item.id(), Title: item.Manifest.Title, Extension: item.Extension,
 			Icon: item.Manifest.Icon, DefaultSize: item.Manifest.DefaultSize, Healthy: item.Healthy,
 		}
-		if badge, ok := s.badges[(panelKey{scope, projected.ID}).storageKey()]; ok {
-			projected.Badge = new(badge)
+		badge, ok := s.badges[(panelKey{scope, projected.ID}).storageKey()]
+		if ok && badge.annotation == info.Annotation.Key {
+			projected.Badge = new(badge.PanelBadge)
 		}
 		result.Panels = append(result.Panels, projected)
 	}
@@ -221,7 +229,7 @@ func (s *Service) Badge(
 		panel = "ext." + extension + "." + panel
 	}
 	key := panelKey{scope, panel}
-	_, item, err := s.resolve(ctx, key)
+	info, item, err := s.resolve(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -233,7 +241,9 @@ func (s *Service) Badge(
 	if params.Count == 0 && !params.OpenOnce {
 		delete(s.badges, key.storageKey())
 	} else {
-		s.badges[key.storageKey()] = PanelBadge{Count: params.Count, Tone: params.Tone, OpenOnce: params.OpenOnce}
+		s.badges[key.storageKey()] = annotationBadge{
+			Count: params.Count, Tone: params.Tone, OpenOnce: params.OpenOnce, annotation: info.Annotation.Key,
+		}
 	}
 	return nil
 }

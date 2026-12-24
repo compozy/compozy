@@ -54,6 +54,8 @@ describe("Browser chrome", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledOnce();
     expect(reload).not.toHaveBeenCalled();
+    rerender(<BrowserChromeBar {...windowChrome} reload={reload} stop={stop} />);
+    expect(screen.getByRole("button", { name: "Reload" })).toHaveFocus();
   });
   it("switches to an open tab from the address suggestions without a navigation", async () => {
     const navigate = vi.fn();

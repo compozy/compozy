@@ -150,6 +150,8 @@ type ReadSessionPanelParams struct {
 	Tab         *string `url:"tab"`
 	After       *int64  `url:"after"`
 	Limit       *int    `url:"limit"`
+	Part        *string `url:"part"`
+	Cursor      *string `url:"cursor"`
 	Profile     *string `url:"profile"`
 }
 
@@ -168,6 +170,12 @@ func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelPa
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Part != nil {
+		query.Set("part", *params.Part)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -427,21 +435,4 @@ func (c *Client) RefreshMarketplaceSource(ctx context.Context, params RefreshMar
 // RefreshProviderModelsParams carries the path, query, and header parameters.
 type RefreshProviderModelsParams struct {
 	Profile *string `url:"profile"`
-}
-
-// RefreshProviderModels Refresh provider model catalog sources across providers
-func (c *Client) RefreshProviderModels(ctx context.Context, params RefreshProviderModelsParams, body ProviderModelRefreshRequest) (*ProviderModelRefreshResponse, error) {
-	path := "/api/model-catalog/models/refresh"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProviderModelRefreshResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -64,6 +64,27 @@ can use to exercise unavailable bound rows.
    `Sec-Fetch-Site: cross-site` and verify the fetch is refused.
    Confirm that posting a missing or disallowed file leaves the feed unchanged.
 
+## Team presentation, parts and deferred tabs
+
+QA impact 2026-12-23 (`swarm-ui`): new section, **not walked**.
+
+1. Publish the smallest team tree from the Session Panels guide. Verify the four team tabs and an
+   empty state in each one. Read the same tree with the CLI and verify its text.
+2. Remove the `tasks` block. Verify that **Overview** uses the standard blocks and that the other tabs keep the
+   team view. Add a block with an unknown `role` and verify that the tab does not fail.
+3. Send `presentation: "other"`. Verify that the daemon rejects the tree and names the field.
+4. Put a `part` on a row. Open it and verify the answer of `Parts`. Return `next` and verify that the host
+   sends it back as the cursor. Return an error and verify that it stays in the part and the panel stays open.
+5. Read the part with `--part` and `--cursor`. Compare with the panel. Try an unknown part and a wrong cursor.
+   Expect `invalid_input` that names the field.
+6. Read a part from a panel whose source tool has no `part` input. Expect "This panel has no parts."
+7. Send a tab with `deferred: true`. Select it and verify a loading state, one `tab.select` event and then the
+   blocks. Select two such tabs in quick succession and verify that the last one is shown.
+8. Set `warnings`. Verify them in the structured read and as the first lines of the text.
+9. Declare a tool with `operator` visibility. Verify that a panel action and the CLI can call it. Verify that an
+   agent session does not list it and gets `tool_denied`.
+10. Open the Spec Cycle panel. Verify that it keeps the standard blocks.
+
 ## SDK development loop
 
 1. Run `compozy extension dev activity --watch` and confirm the generated manifest

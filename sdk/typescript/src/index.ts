@@ -307,6 +307,8 @@ export type {
   SessionsListParams,
   SessionsPromptParams,
   SessionUsageWindow,
+  SessionUsageTurns,
+  SessionTurnUsage,
   SessionsUsageSummaryParams,
   SessionsUsageSummaryResult,
   WorktreeLandedIn,
@@ -367,6 +369,7 @@ export type {
   PanelEvent,
   PanelHandlers,
   PanelOpenRequest,
+  PanelPartRequest,
   PanelReadRequest,
   PanelSession,
 } from "./session-panel.js";

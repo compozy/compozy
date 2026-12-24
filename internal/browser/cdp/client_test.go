@@ -537,6 +537,43 @@ func TestFenceTakeover(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should keep the opener usable when a popup closes before the click reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			page := c.NewSession()
+			ctx := t.Context()
+			const mouse = "Input.dispatchMouseEvent"
+			click := async(func() error {
+				return page.Call(ctx, "popup", 1, mouse, release{Type: "mouseReleased", Button: "left"}, nil)
+			})
+			up := p.next(t, mouse)
+			const read = "Runtime.evaluate"
+			title := async(func() error {
+				return page.Call(ctx, "home", 0, read, map[string]string{"expression": "document.title"}, nil)
+			})
+			query := p.next(t, read)
+			p.send(t, `{"method":"Target.detachedFromTarget","sessionId":"home","params":{"sessionId":"popup"}}`)
+			synctest.Wait()
+			select {
+			case err := <-click:
+				if !errors.Is(err, ErrControlLost) {
+					t.Fatalf("Detached click = %v", err)
+				}
+			default:
+				t.Fatal("The detached popup still holds the opener's fence.")
+			}
+			p.ack(t, query)
+			if err := <-title; err != nil {
+				t.Fatalf("Opener title read = %v", err)
+			}
+			if err := page.FenceTakeover(ctx, 2); err != nil || page.DriverGeneration() != 1 {
+				t.Fatalf("Opener takeover = %v, generation = %d", err, page.DriverGeneration())
+			}
+			p.ack(t, up)
+			synctest.Wait()
+		})
+	})
 	t.Run("Should retire a popup press without invalidating its opener", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -751,10 +788,15 @@ func TestFenceTakeover(t *testing.T) {
 			})
 			p.next(t, method)
 			fence := async(func() error { return c.FenceTakeover(t.Context(), 2) })
+			synctest.Wait()
+			read := c.Call(t.Context(), "page", 0, "Runtime.evaluate", nil, nil)
 			p.ack(t, p.next(t, method))
 			p.ack(t, p.next(t, "Runtime.terminateExecution"))
 			if err := <-fence; !errors.Is(err, context.DeadlineExceeded) || c.DriverGeneration() != 2 {
 				t.Fatalf("Takeover = %v, generation = %d", err, c.DriverGeneration())
+			}
+			if _, ok := WaitForTakeover(t.Context(), read); ok || !errors.Is(read, ErrControlLost) {
+				t.Fatalf("The invalid session allowed a background read to retry: %v", read)
 			}
 			if err := <-press; !errors.Is(err, ErrControlLost) {
 				t.Fatalf("Timed out press = %v", err)

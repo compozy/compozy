@@ -277,6 +277,7 @@ var nativeEntries = map[string]Entry{
 	"compozy__session_list":                           nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_move":                           nativeEntry("Moving", " ", false, "💬", "auto"),
 	"compozy__session_outline":                        nativeEntry("Reading", " ", false, "💬", "auto"),
+	"compozy__session_trace":                          nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_panel_list":                     nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_panel_read":                     nativeEntry("Reading", " ", false, "💬", "auto"),
 	"compozy__session_processes_list":                 nativeEntry("Reading", " ", false, "💬", "auto"),
