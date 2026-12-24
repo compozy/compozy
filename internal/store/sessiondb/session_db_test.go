@@ -2751,7 +2751,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		db := openTestSessionDB(t, "sess-canceled-navigation")
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		err := readTranscriptNavigation(ctx, db.db, func(*sqlcgen.Queries) error {
+		err := readTranscriptNavigation(ctx, db.db, func(*sqlcgen.Queries, int64) error {
 			cancel()
 			return nil
 		})
