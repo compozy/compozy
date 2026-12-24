@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Alert, AlertActions, AlertDescription, AlertTitle, Button, StateGlyph } from "@compozy/ui";
 
 import { number, plural } from "../lib/format";
-import { agentText, questionText } from "../lib/labels";
+import { agentText, attemptTitle, questionText } from "../lib/labels";
 import { allRows, type GroupRow } from "../lib/selectors";
 import type { Attempt, Case } from "../types";
 import { OpenSessionLink } from "./attempt-detail";
@@ -83,7 +83,11 @@ function SeveralNeedYou({ rows, onShow }: { rows: readonly GroupRow[]; onShow: O
                   <span className="font-medium text-fg-2">{agent}</span>
                   <UntrustedText className="text-fg">{questionText(attempt, locale)}</UntrustedText>
                 </span>
-                <Actions attempt={attempt} name={`${agent}, ${attempt.title}`} onShow={onShow} />
+                <Actions
+                  attempt={attempt}
+                  name={`${agent}, ${attemptTitle(attempt, locale)}`}
+                  onShow={onShow}
+                />
               </li>
             );
           })}

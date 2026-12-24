@@ -14,7 +14,10 @@ export function ExternalLink({
   className,
 }: {
   url: string | undefined;
-  /** Accessible name. The visible text is the content, or the destination when there is none. */
+  /**
+   * Accessible name, which the destination host completes. The visible text is the content, or the
+   * destination when there is none.
+   */
   label?: string;
   children?: ReactNode;
   className?: string;
@@ -30,7 +33,7 @@ export function ExternalLink({
   }
   return (
     <a
-      aria-label={label}
+      aria-label={label ? `${label} (${target.host})` : undefined}
       className={cn(
         "inline-flex min-w-0 items-center gap-1 rounded-xs text-fg outline-none hover:underline focus-visible:shadow-focus-ring",
         className
@@ -46,6 +49,7 @@ export function ExternalLink({
           <span className="text-muted-foreground">{target.rest}</span>
         </span>
       )}
+      {children && !label ? <span className="sr-only"> ({target.host})</span> : null}
       <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
     </a>
   );

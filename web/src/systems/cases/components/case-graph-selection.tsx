@@ -7,6 +7,7 @@ import { useEffect } from "react";
 
 import { Button, TreeBranch } from "@compozy/ui";
 
+import { usePagerFocus } from "../hooks/use-pager-focus";
 import { useRovingRegion } from "../hooks/use-roving-region";
 import type { CaseViewModel } from "../hooks/use-case-view";
 import {
@@ -67,6 +68,12 @@ export function CaseGraphSelection({
   const { data } = model;
   const { ref, onKeyDown } = useRovingRegion<HTMLElement>(undefined, onLeave);
   const selection = selectionOf(data, picked, locale);
+  // A pager that leaves with the last page gives its focus to the first attempt it brought.
+  const pager = usePagerFocus(
+    selection?.rows ?? [],
+    stepsOf(data, pickedStepIds(data, picked)).some(step => step.next_cursor),
+    ref
+  );
   // Under a long list of agents the selection would open out of sight.
   useEffect(() => {
     ref.current?.scrollIntoView({ block: "nearest" });
@@ -115,7 +122,7 @@ export function CaseGraphSelection({
         <PageNote
           groupId={picked}
           model={model}
-          onLoad={() => undefined}
+          onLoad={pager.remember}
           steps={stepsOf(data, pickedStepIds(data, picked))}
         />
       ) : null}
