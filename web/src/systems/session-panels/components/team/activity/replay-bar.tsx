@@ -39,7 +39,7 @@ function EarlierPart({ pages }: { pages: ActivityPages }) {
       <span className="tabular-nums">{from}</span>
       {pages.loading ? (
         <span className="flex items-center gap-2" role="status">
-          <Spinner className="size-3.5" />
+          <Spinner aria-hidden="true" className="size-3.5" />
           {m.swarm_activity_loading_earlier({}, { locale })}
         </span>
       ) : null}
