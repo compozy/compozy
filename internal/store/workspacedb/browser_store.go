@@ -29,6 +29,7 @@ type BrowserTab struct {
 	ID, ProfileID, BrowserProfile                          string
 	CreatorKind, CreatorID, OwnerSessionID, OwnerLoopRunID string
 	Autonomous, VaultTainted, Closed                       bool
+	PositionJSON                                           string
 	TaintedSecretRefsJSON, LastURL, Title, ViewportJSON    string
 }
 
@@ -69,6 +70,7 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 		RequestedRuntime:      row.RequestedRuntime.String,
 		Title:                 row.Title,
 		ViewportJSON:          row.ViewportJson,
+		PositionJSON:          row.PositionJson,
 		Zoom:                  row.Zoom,
 		ColorScheme:           row.ColorScheme,
 	}
@@ -76,6 +78,9 @@ func browserTab(row sqlcgen.BrowserTab) BrowserTab {
 
 // SaveBrowserTab commits the workspace tab. Updates preserve the creator and Vault binding.
 func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) error {
+	if tab.PositionJSON == "" {
+		tab.PositionJSON = "{}"
+	}
 	if tab.Zoom == 0 {
 		tab.Zoom = 1
 	}
@@ -107,6 +112,7 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 			LastUrl:       tab.LastURL,
 			LastUrlFailed: failed,
 			Title:         tab.Title,
+			PositionJson:  tab.PositionJSON,
 			ViewportJson:  tab.ViewportJSON,
 			Zoom:          tab.Zoom,
 			ColorScheme:   tab.ColorScheme,
@@ -145,6 +151,7 @@ func insertBrowserTab(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab, n
 		LastUrlFailed:         failed,
 		RequestedRuntime:      sql.NullString{String: tab.RequestedRuntime, Valid: tab.RequestedRuntime != ""},
 		Title:                 tab.Title,
+		PositionJson:          tab.PositionJSON,
 		ViewportJson:          tab.ViewportJSON,
 		Zoom:                  tab.Zoom,
 		ColorScheme:           tab.ColorScheme,
