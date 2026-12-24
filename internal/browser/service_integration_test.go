@@ -916,12 +916,13 @@ func TestBrowserInteractions(t *testing.T) {
 			requireOK(t, err)
 			live, err := m.lookup(ctx, a, tab.TabID)
 			requireOK(t, err)
-			requireOK(t, live.until(ctx, func() (bool, error) {
+			var counts map[string]int
+			err = live.until(ctx, func() (bool, error) {
 				logs, err := m.Logs(ctx, a, tab.TabID, LogsRequest{})
 				if err != nil {
 					return false, err
 				}
-				counts := map[string]int{}
+				counts = map[string]int{}
 				for _, e := range logs.Entries {
 					if e.Level == eventError {
 						counts[e.Source]++
@@ -933,7 +934,10 @@ func TestBrowserInteractions(t *testing.T) {
 				return counts["exception"] == 1 && counts["rejection"] == 1 && counts["security"] == 1 &&
 					counts["missing"] == 1 &&
 					len(counts) == 4, nil
-			}))
+			})
+			if err != nil {
+				t.Fatalf("Evidence counts = %v, error = %v", counts, err)
+			}
 		},
 	)
 	t.Run("Should return an actionable dialog reference only for a covered target", func(t *testing.T) {

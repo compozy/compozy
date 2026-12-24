@@ -440,6 +440,22 @@ func TestBrowserService(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report a CORS error as security and leave a missing image in the network log", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{logs: NewLogBuffers("tab", nil)}
+		for _, raw := range []string{
+			`{"entry":{"level":"error","source":"network","category":"cors","text":"blocked"}}`,
+			`{"entry":{"level":"error","source":"network","text":"missing"}}`,
+		} {
+			requireOK(t, tab.consoleEvent(CDPEvent{Method: "Log.entryAdded", Params: []byte(raw)}))
+		}
+		logs, err := tab.logs.Read(LogsRequest{})
+		requireOK(t, err)
+		if len(logs.Entries) != 1 || logs.Entries[0].Source != "security" || logs.Entries[0].Text != "blocked" {
+			t.Fatal(logs)
+		}
+	})
+
 	t.Run("Should redact an exception and notify the monitor and hook once", func(t *testing.T) {
 		t.Parallel()
 		values := new(RedactedValues)
