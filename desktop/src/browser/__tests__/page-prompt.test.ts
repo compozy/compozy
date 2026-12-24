@@ -58,16 +58,21 @@ it.each([
 
 it("gives its prompt to a loaded frame that has only the one of Electron", () => {
   const { native, loaded } = pageWorld("Groceries");
-  // Each native function has the mark in its source text that the one of Electron has.
-  const frame: { prompt: (message?: string) => unknown } = { prompt: String };
+  // Electron gives its function this name, so V8 gives it this source text.
+  const electron = { toString: () => "function prompt() { [native code] }" };
+  const frame: { prompt: (message?: string) => unknown } = {
+    prompt: Object.assign(() => undefined, electron),
+  };
   loaded({ contentWindow: frame });
   expect(frame.prompt("Name")).toBe("Groceries");
   expect(native.prompt).toHaveBeenCalledExactlyOnceWith("Name", "");
 
   const custom = () => "own";
-  const other = { prompt: custom };
-  loaded({ contentWindow: other });
-  expect(other.prompt).toBe(custom);
+  for (const prompt of [custom, custom.bind(null)]) {
+    const other = { prompt };
+    loaded({ contentWindow: other });
+    expect(other.prompt).toBe(prompt);
+  }
 
   // An error of a listener is an uncaught error, which fails the run.
   loaded({});
