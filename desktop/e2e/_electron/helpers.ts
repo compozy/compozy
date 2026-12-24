@@ -1,5 +1,7 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import type { ChildProcess } from "node:child_process";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
 
 import { expect, type ElectronApplication, type Page, type TestInfo } from "@playwright/test";
 
@@ -70,6 +72,44 @@ export async function attachAppState(
   });
   for (const [name, body] of Object.entries(files))
     await testInfo.attach(name, { body, contentType: "text/plain" });
+}
+
+/** The reports that macOS wrote for the app and its helpers since the launch. */
+async function crashReports(executablePath: string, since: number): Promise<string[]> {
+  const folder = join(homedir(), "Library", "Logs", "DiagnosticReports");
+  const names = await readdir(folder).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  });
+  const paths = names
+    .filter(name => name.startsWith(basename(executablePath)) && name.endsWith(".ips"))
+    .map(name => join(folder, name));
+  const times = await Promise.all(paths.map(async path => (await stat(path)).mtimeMs));
+  return paths.filter((_path, index) => (times[index] ?? 0) >= since);
+}
+
+/** Records how an app ended before the test closed it. An app that still runs has no record. */
+export async function attachAppExit(
+  shell: ChildProcess,
+  testInfo: TestInfo,
+  { executablePath, launchedAt }: { executablePath: string; launchedAt: number }
+): Promise<void> {
+  const { exitCode, signalCode } = shell;
+  if (exitCode === null && signalCode === null) return;
+  await testInfo.attach("app-exit.json", {
+    body: JSON.stringify({ exitCode, signalCode }, null, 2),
+    contentType: "application/json",
+  });
+  if (process.platform !== "darwin" || exitCode === 0) return;
+  // macOS writes the report some seconds after the process ends.
+  const deadline = Date.now() + 15_000;
+  let reports = await crashReports(executablePath, launchedAt);
+  while (reports.length === 0 && Date.now() < deadline) {
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
+    reports = await crashReports(executablePath, launchedAt);
+  }
+  for (const path of reports)
+    await testInfo.attach(basename(path), { path, contentType: "text/plain" });
 }
 
 export async function ensureProjectWorkspaceID(
