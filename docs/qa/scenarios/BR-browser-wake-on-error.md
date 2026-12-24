@@ -6,13 +6,13 @@ persona: Ada
 journey: J-integrated-browser
 expected: One matching watch wakes its owner and the session can distinguish an unavailable tab from a page failure.
 entry_points: compozy__monitor_create; browser tab
-qa_status: skipped
+qa_status: pass
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
-evidence:
-last_report: reports/2026-12-19-integrated-browser.md
+evidence: reports/2026-12-24-browser-quality.md
+last_report: reports/2026-12-24-browser-quality.md
 overlaps:
 ---
 
