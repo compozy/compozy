@@ -1501,11 +1501,11 @@ func TestBrowserInteractions(t *testing.T) {
 		}
 		// The scroll container hides the top of the match first, and then all of it.
 		var scrolled bool
-		requireOK(t, tab.read(ctx, `(box.scrollTo(0, 30), true)`, &scrolled))
+		requireOK(t, tab.read(ctx, `(document.getElementById("box").scrollTo(0, 30), true)`, &scrolled))
 		moved(inner.ID, func(pos *FindHighlight) bool {
 			return pos.Y > inner.Y-30 && pos.Height > 0 && pos.Height < inner.Height
 		})
-		requireOK(t, tab.read(ctx, `(box.scrollTo(0, 200), true)`, &scrolled))
+		requireOK(t, tab.read(ctx, `(document.getElementById("box").scrollTo(0, 200), true)`, &scrolled))
 		moved(inner.ID, func(pos *FindHighlight) bool { return pos.Height == 0 })
 		closed, err := m.Find(ctx, human, view.TabID, FindRequest{Direction: opClose})
 		requireOK(t, err)
