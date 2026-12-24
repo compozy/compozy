@@ -353,6 +353,9 @@ func markHandled(ctx context.Context, c call, in markHandledInput) (markHandledR
 		if changed == 0 {
 			return invalid(fieldItem, "use the ID of an item in result.left of ext__swarm__status")
 		}
+		if err := recordLeadFacts(ctx, tx, id); err != nil {
+			return err
+		}
 		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM swarm_left WHERE swarm_id = ? AND handled_at IS NULL", id).
 			Scan(&result.Open)
 	})

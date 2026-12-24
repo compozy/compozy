@@ -1,0 +1,124 @@
+/** One situation of the Activity tab: a run, its loaded part, its calls and what is selected. */
+import type { ActivityPages } from "../../hooks/use-activity-pages";
+import type { ActivityPairs } from "../../hooks/use-activity-pairs";
+import {
+  laneWithoutTrace,
+  type LaneTrace,
+  type LaneTraces,
+} from "../../lib/team-run/activity-trace";
+import type { TeamActivity, TeamActivityView, TeamRun } from "../../lib/team-run/types";
+import { teamActivityLogic, type TeamActivityStore } from "../../stores/team-activity-store";
+import { withActivity } from "./activity";
+import { MINUTE } from "./members";
+import { patchLastRun, teamTraces } from "./traces";
+
+const ignore = () => undefined;
+
+export const NO_MORE_PAIRS: ActivityPairs = {
+  pairs: [],
+  more: false,
+  loading: false,
+  failed: false,
+  loadMore: ignore,
+  retry: ignore,
+};
+
+export interface ActivitySetup {
+  view?: TeamActivityView;
+  turn?: string;
+  /** Minutes from the start of the run to the held moment. */
+  minute?: number;
+  playing?: boolean;
+  errorsOnly?: boolean;
+  pair?: { a: string; b: string };
+  table?: boolean;
+  message?: number;
+  /** The calls of each lane. `loading` and `unavailable` replace the calls of all lanes. */
+  calls?: "loading" | "unavailable" | "no-result" | "background";
+  /** The loaded part starts this many minutes after the run. */
+  loadedFrom?: number;
+  earlier?: "ready" | "loading" | "failed" | "limit";
+}
+
+/** The turn and the lane that the states of a single call use. */
+const CALL_LANE = "s1-stream";
+const CALL_TURN = "s1-stream:0";
+
+function tracesOf(run: ReturnType<typeof withActivity>, calls: ActivitySetup["calls"]): LaneTraces {
+  const traces = teamTraces(run);
+  switch (calls) {
+    case undefined:
+      return traces;
+    case "no-result":
+      return patchLastRun(traces, CALL_LANE, CALL_TURN, { state: "unknown", end: null });
+    case "background":
+      return patchLastRun(traces, CALL_LANE, CALL_TURN, { state: "background" });
+    case "loading":
+    case "unavailable":
+      return Object.fromEntries(
+        Object.keys(traces).map((lane): [string, LaneTrace] => [lane, laneWithoutTrace(calls)])
+      );
+  }
+}
+
+/** The part of the run that the program sent, when older entries are still on its side. */
+function loadedPart(activity: TeamActivity, minute: number | undefined): TeamActivity {
+  if (minute === undefined) return activity;
+  const { timeline } = activity;
+  const from = timeline.from + minute * MINUTE;
+  return {
+    ...activity,
+    part: "activity:sw_browser",
+    next: "older",
+    timeline: {
+      ...timeline,
+      from,
+      spans: timeline.spans.filter(span => span.to === null || span.to > from),
+      marks: timeline.marks.filter(mark => mark.at >= from),
+    },
+  };
+}
+
+export interface ActivityScene {
+  run: TeamRun;
+  activity: TeamActivity;
+  store: TeamActivityStore;
+  pages: ActivityPages;
+}
+
+export function activityScene(source: TeamRun, setup: ActivitySetup = {}): ActivityScene {
+  const complete = withActivity(source);
+  const start = complete.activity.timeline.from;
+  const activity = loadedPart(complete.activity, setup.loadedFrom);
+  const store = teamActivityLogic.createStore({
+    activity,
+    focus: {
+      tab: "activity",
+      key: 1,
+      view: setup.view ?? "timeline",
+      turn: setup.turn,
+      at: setup.minute === undefined ? undefined : start + setup.minute * MINUTE,
+    },
+  });
+  for (const [lane, trace] of Object.entries(tracesOf(complete, setup.calls))) {
+    store.trigger.traceArrived({ lane, trace });
+  }
+  if (setup.errorsOnly) store.trigger.filterChanged({ filter: "errors" });
+  if (setup.pair) store.trigger.pairPicked({ pair: setup.pair });
+  if (setup.table) store.trigger.pairViewChanged({ view: "table" });
+  if (setup.message !== undefined) store.trigger.messagePicked({ message: setup.message });
+  if (setup.playing) store.trigger.playToggled();
+  return {
+    run: { ...complete, activity },
+    activity,
+    store,
+    pages: {
+      startsAt: setup.loadedFrom === undefined ? undefined : activity.timeline.from,
+      canLoad: setup.earlier !== "limit",
+      loading: setup.earlier === "loading",
+      failed: setup.earlier === "failed",
+      loadEarlier: ignore,
+      retry: ignore,
+    },
+  };
+}

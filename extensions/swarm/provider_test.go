@@ -28,6 +28,7 @@ type testHost struct {
 	senderReservations                 map[string]contracts.SessionsPromptParams
 	retired                            []sdk.HostAPIMethod
 	annotateErr                        error
+	onAnnotate                         func(contracts.SessionsAnnotateParams)
 	onCreate                           func()
 	onPrompt                           func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error)
 	onPromptStatus                     func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error)
@@ -44,6 +45,9 @@ var _ sessionHost = (*testHost)(nil)
 func (h *testHost) AnnotateSession(
 	_ context.Context, p contracts.SessionsAnnotateParams,
 ) (contracts.SessionsAnnotateResult, error) {
+	if h.onAnnotate != nil {
+		h.onAnnotate(p)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.annotateErr != nil {

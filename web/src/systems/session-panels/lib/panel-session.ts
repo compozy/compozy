@@ -1,5 +1,5 @@
 import { getLocale } from "@compozy/i18n";
-import { SessionPanelApiError } from "../adapters/session-panels-api";
+import { SessionPanelApiError } from "./panel-api-error";
 import type { PanelViewFrame } from "../types";
 
 import { applyPanelFrame, type PanelSnapshot } from "./panel-tree";

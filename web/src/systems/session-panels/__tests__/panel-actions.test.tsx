@@ -11,10 +11,11 @@ import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { invokeSessionPanelAction, SessionPanelApiError } from "../adapters/session-panels-api";
+import { invokeSessionPanelAction } from "../adapters/session-panels-api";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { runPanelAction, type RunPanelActionDeps } from "../hooks/use-panel-actions";
+import { SessionPanelApiError } from "../lib/panel-api-error";
 import { panelActionStaleMessage } from "../lib/panel-actions";
 import { PUBLISH_ACTION, RERUN_ACTION } from "../mocks/panel-fixtures";
 import { createPanelActionStore } from "../stores/panel-action-store";

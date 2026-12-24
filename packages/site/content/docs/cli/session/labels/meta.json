@@ -1,4 +1,8 @@
 {
     "title": "Labels",
-    "pages": ["index", "get", "update"]
+    "pages": [
+        "index",
+        "get",
+        "update"
+    ]
 }

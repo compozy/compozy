@@ -1,4 +1,9 @@
 {
     "title": "Service",
-    "pages": ["index", "install", "status", "uninstall"]
+    "pages": [
+        "index",
+        "install",
+        "status",
+        "uninstall"
+    ]
 }

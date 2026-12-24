@@ -36682,10 +36682,16 @@
           "kind": {
             "type": "string"
           },
+          "left": {
+            "type": "integer"
+          },
           "name": {
             "type": "string"
           },
           "namespace": {
+            "type": "string"
+          },
+          "outcome": {
             "type": "string"
           }
         },

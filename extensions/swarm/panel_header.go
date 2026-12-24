@@ -13,7 +13,6 @@ import (
 const (
 	panelSpanMention       = "mention"
 	panelSpanTab           = "tab"
-	panelSpanSession       = "session"
 	panelToneNeutral       = "neutral"
 	panelToneDestructive   = "destructive"
 	panelToneIdle          = "idle"

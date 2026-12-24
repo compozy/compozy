@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extensionassets"
 	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/pressly/goose/v3"
 )
 
@@ -298,9 +299,8 @@ func testStoreOpenScopes(t *testing.T) {
 	}
 }
 
-func testMessageStoreUpgrade(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
+func openStoreHistory(t *testing.T, dir string) (*swarmStore, *goose.Provider) {
+	t.Helper()
 	db, err := openSQLite(filepath.Join(dir, databaseName), false)
 	if err != nil {
 		t.Fatal(err)
@@ -310,7 +310,6 @@ func testMessageStoreUpgrade(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	old := &swarmStore{DB: db}
 	files, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		t.Fatal(err)
@@ -319,6 +318,13 @@ func testMessageStoreUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return &swarmStore{DB: db}, migrator
+}
+
+func testMessageStoreUpgrade(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old, migrator := openStoreHistory(t, dir)
 	if _, err := migrator.UpTo(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -420,4 +426,263 @@ func testResultUpgrade(t *testing.T) {
 		number(t, upgraded, "SELECT COUNT(*) FROM members WHERE assignment_state = 'open'") != 2 {
 		t.Fatal("the upgrade changed or removed a row")
 	}
+}
+
+func TestLeadFacts(t *testing.T) {
+	t.Parallel()
+	t.Run("Should publish a mark that commits while the finish send is slow [IT-016]", testLeadFactsSlowSend)
+	t.Run("Should keep a refused row pending until the lead accepts it [IT-016]", testLeadFactsRefused)
+	t.Run("Should not let an older swarm change the row of a newer swarm [IT-016]", testLeadFactsOlderSwarm)
+	t.Run("Should give the migrated row to the open swarm of a lead [IT-016]", testLeadFactsMigration)
+	t.Run("Should remove the facts, the annotation and the badge of an expired swarm [IT-017]", testLeadFactsExpiry)
+	t.Run("Should commit a mark before the expiry or report a missing swarm [IT-017]", testLeadFactsExpiryRace)
+}
+
+func finishDelivered(t *testing.T, c call, id string) {
+	t.Helper()
+	if _, err := finish(t.Context(), operatorCall(c, ""), finishInput{
+		controlInput: controlInput{SwarmID: id}, Summary: "Billing moved.", Outcome: outcomeDelivered,
+		Links: []resultLink{{Label: "Pull request", URL: "https://example.com/pull/1"}},
+		Left:  []leftInput{{Title: "Review the pull request"}, {Title: "Merge the pull request"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func markLeft(ctx context.Context, c call, id string, item int) error {
+	_, err := markHandled(ctx, operatorCall(c, ""), markHandledInput{
+		controlInput: controlInput{SwarmID: id}, Item: item, Handled: true,
+	})
+	return err
+}
+
+func requireLeadOutcome(t *testing.T, host *testHost, session, id string, outcome runOutcome, left int) {
+	t.Helper()
+	got := host.annotations[session]
+	want := contracts.SessionAnnotationPayload{
+		Namespace: Name, Key: id, Kind: roleLead, Name: roleLead, Outcome: string(outcome), Left: left,
+	}
+	if got != want {
+		t.Fatalf("annotation of %s = %+v, want %+v", session, got, want)
+	}
+}
+
+func pendingFacts(t *testing.T, db *swarmStore) int {
+	t.Helper()
+	return number(t, db, "SELECT COUNT(*) FROM lead_facts WHERE published_revision < revision")
+}
+
+func testLeadFactsSlowSend(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	finishDelivered(t, c, id)
+	var sent []int
+	host.onAnnotate = func(params contracts.SessionsAnnotateParams) {
+		sent = append(sent, params.Annotation.Left)
+		if len(sent) == 1 {
+			if err := markLeft(t.Context(), c, id, 1); err != nil {
+				t.Errorf("mark during the send: %v", err)
+			}
+		}
+	}
+	p.refreshPanels(t.Context(), c.workspace, host)
+	if !slices.Equal(sent, []int{2, 1}) || pendingFacts(t, c.db) != 0 {
+		t.Fatalf("sent open items %v, pending rows %d", sent, pendingFacts(t, c.db))
+	}
+	requireLeadOutcome(t, host, "sess-lead", id, outcomeDelivered, 1)
+}
+
+func testLeadFactsRefused(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	finishDelivered(t, c, id)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	lead.Archived = true
+	setReconcileCatalog(t, host, lead)
+	p.refreshPanels(t.Context(), c.workspace, host)
+	if pendingFacts(t, c.db) != 1 {
+		t.Fatal("the row of an archived lead did not stay pending")
+	}
+	requireLeadOutcome(t, host, "sess-lead", id, "", 0)
+
+	lead.Archived = false
+	setReconcileCatalog(t, host, lead)
+	host.annotateErr = hostFailure("annotation_conflict", "")
+	for range 2 {
+		p.refreshPanels(t.Context(), c.workspace, host)
+	}
+	if pendingFacts(t, c.db) != 1 {
+		t.Fatal("a conflict removed an unchanged row from the pending rows")
+	}
+
+	// A new process has no memory of the refused send. The stored row is sufficient.
+	host.annotateErr = nil
+	restarted := freshProvider()
+	restarted.stores = p.stores
+	restarted.refreshPanels(t.Context(), c.workspace, host)
+	if pendingFacts(t, c.db) != 0 {
+		t.Fatal("the restart did not publish the pending row")
+	}
+	requireLeadOutcome(t, host, "sess-lead", id, outcomeDelivered, 2)
+}
+
+func testLeadFactsOlderSwarm(t *testing.T) {
+	t.Parallel()
+	p, c, older, host := reconciliationFixture(t)
+	finishDelivered(t, c, older)
+	p.refreshPanels(t.Context(), c.workspace, host)
+	requireLeadOutcome(t, host, "sess-lead", older, outcomeDelivered, 2)
+	newer, err := p.start(t.Context(), c, startInput{RequestID: "next", Objective: "Migrate invoices"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLeadOutcome(t, host, "sess-lead", newer.SwarmID, "", 0)
+	const newerRow = `SELECT COUNT(*) FROM lead_facts WHERE lead_session_id = 'sess-lead' AND swarm_id = ?
+		AND outcome IS NULL AND open_left = 0 AND published_revision = revision AND revision = ?`
+	revision := number(t, c.db, "SELECT revision FROM lead_facts")
+	if err := markLeft(t.Context(), c, older, 1); err != nil {
+		t.Fatal(err)
+	}
+	p.refreshPanels(t.Context(), c.workspace, host)
+	if number(t, c.db, newerRow, newer.SwarmID, revision) != 1 {
+		t.Fatal("the mark of the older swarm changed the row of the newer swarm")
+	}
+	requireLeadOutcome(t, host, "sess-lead", newer.SwarmID, "", 0)
+}
+
+func testLeadFactsMigration(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old, migrator := openStoreHistory(t, dir)
+	if _, err := migrator.UpTo(t.Context(), 19); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, old, `INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state, request_id,
+		limit_live_members, helpers_enabled, stall_minutes, created_at, finished_at) VALUES
+		('both-a', 'workspace', 'sess-both', 'A', 'A', 'finished', 'a', 8, 1, 5,
+			'2026-12-01T10:00:00.000Z', '2026-12-01T11:00:00.000Z'),
+		('both-b', 'workspace', 'sess-both', 'B', 'B', 'open', 'b', 8, 1, 5, '2026-12-02T10:00:00.000Z', NULL),
+		('only-a', 'workspace', 'sess-only', 'A', 'A', 'finished', 'a', 8, 1, 5,
+			'2026-12-01T10:00:00.000Z', '2026-12-01T11:00:00.000Z')`)
+	applySQL(t, old, `INSERT INTO members (swarm_id, name, kind, state, session_id) VALUES
+		('both-a', 'lead', 'lead', 'live', 'sess-both'), ('both-b', 'lead', 'lead', 'live', 'sess-both'),
+		('only-a', 'lead', 'lead', 'live', 'sess-only')`)
+	closeStore(t, old)
+	upgraded, err := openStore(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := upgraded.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if number(t, upgraded, `SELECT COUNT(*) FROM lead_facts WHERE open_left = 0 AND (
+		(lead_session_id = 'sess-both' AND swarm_id = 'both-b' AND outcome IS NULL)
+		OR (lead_session_id = 'sess-only' AND swarm_id = 'only-a' AND outcome = 'finished'))`) != 2 ||
+		number(t, upgraded, "SELECT COUNT(*) FROM lead_facts") != 2 {
+		t.Fatal("the migration did not give each lead the row of its current swarm")
+	}
+	lead := func(id string) contracts.SessionAnnotationPayload {
+		return contracts.SessionAnnotationPayload{Namespace: Name, Key: id, Kind: roleLead, Name: roleLead}
+	}
+	host := &testHost{annotations: map[string]contracts.SessionAnnotationPayload{
+		"sess-both": lead("both-b"), "sess-only": lead("only-a"),
+	}}
+	c := call{db: upgraded, host: host, workspace: "workspace"}
+	p := freshProvider()
+	p.stores = &stores{opened: map[string]*swarmStore{c.workspace: upgraded}}
+	p.refreshPanels(t.Context(), c.workspace, host)
+	requireLeadOutcome(t, host, "sess-both", "both-b", "", 0)
+	requireLeadOutcome(t, host, "sess-only", "only-a", "finished", 0)
+	finishDelivered(t, c, "both-b")
+	p.refreshPanels(t.Context(), c.workspace, host)
+	requireLeadOutcome(t, host, "sess-both", "both-b", outcomeDelivered, 2)
+}
+
+// expireFinishedSwarm makes the retention of one day apply to a swarm that ended two days ago.
+func expireFinishedSwarm(t *testing.T, c call, id string, now time.Time) {
+	t.Helper()
+	applySQL(t, c.db, "UPDATE swarms SET finished_at = ? WHERE id = ?",
+		now.UTC().AddDate(0, 0, -2).Format(finishedTimeLayout), id)
+	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?",
+		now.UTC().AddDate(0, 0, -60).Format(time.RFC3339Nano))
+}
+
+func setFinishedRetention(t *testing.T, c call, days int) {
+	t.Helper()
+	if _, err := configure(t.Context(), operatorCall(c, ""), settingsInput{
+		Set: &settingsUpdate{FinishedRetentionDays: &days},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testLeadFactsExpiry(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	requirePost(t, c, postInput{Text: "@api Move the invoices.", RequestID: "receipt"})
+	finishDelivered(t, c, id)
+	p.refreshPanels(t.Context(), c.workspace, host)
+	requireLeadOutcome(t, host, "sess-lead", id, outcomeDelivered, 2)
+	now := time.Now()
+	tables := []string{"swarms", "swarm_links", "swarm_left", "message_receipts", "lead_facts"}
+
+	setFinishedRetention(t, c, 0)
+	expireFinishedSwarm(t, c, id, now)
+	requireReconciliation(t, p, c, now)
+	for _, table := range tables {
+		if number(t, c.db, "SELECT COUNT(*) FROM "+table) == 0 {
+			t.Fatalf("retention 0 removed the rows of %s", table)
+		}
+	}
+
+	setFinishedRetention(t, c, 1)
+	expireFinishedSwarm(t, c, id, now)
+	for range 2 {
+		requireReconciliation(t, p, c, now)
+	}
+	for _, table := range tables {
+		if count := number(t, c.db, "SELECT COUNT(*) FROM "+table); count != 0 {
+			t.Fatalf("expiry kept %d rows of %s", count, table)
+		}
+	}
+	restarted := freshProvider()
+	restarted.stores = p.stores
+	badges := capturePanelBadges(host)
+	requireReconciliation(t, restarted, c, now)
+	restarted.refreshPanels(t.Context(), c.workspace, host)
+	if annotation, exists := host.annotations["sess-lead"]; exists || len(badges) != 0 {
+		t.Fatalf("expired lead has annotation %+v and badges %+v", annotation, badges)
+	}
+	next, err := restarted.start(t.Context(), c, startInput{RequestID: "next", Objective: "Migrate invoices"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireLeadOutcome(t, host, "sess-lead", next.SwarmID, "", 0)
+}
+
+func testLeadFactsExpiryRace(t *testing.T) {
+	t.Parallel()
+	_, c, id, _ := reconciliationFixture(t)
+	finishDelivered(t, c, id)
+	now := time.Now()
+	setFinishedRetention(t, c, 1)
+	expireFinishedSwarm(t, c, id, now)
+	marked := make(chan error, 1)
+	go func() { marked <- markLeft(t.Context(), c, id, 1) }()
+	expiryErr := removeFinishedSwarm(t.Context(), c.db, id, now)
+	markErr := <-marked
+	if expiryErr != nil {
+		t.Fatal(expiryErr)
+	}
+	if markErr != nil {
+		wantCode(t, markErr, "swarm_not_found")
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM lead_facts") != 0 ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarm_left") != 0 {
+		t.Fatal("a mark during the expiry left rows of the removed swarm")
+	}
+	wantCode(t, markLeft(t.Context(), c, id, 2), "swarm_not_found")
 }

@@ -271,6 +271,68 @@ func benchmarkLongTurnEventType(index int) string {
 	return "tool_result"
 }
 
+// BenchmarkSessionDBTraceOlderPage reads the second page of one turn with 20 KB results. The page
+// has 200 calls in each case, so the time must not follow the number of calls of the turn.
+func BenchmarkSessionDBTraceOlderPage(b *testing.B) {
+	const limit = 200
+	body := strings.Repeat("x", 20*1024)
+	for _, calls := range []int{500, 5000} {
+		b.Run(fmt.Sprintf("calls=%d", calls), func(b *testing.B) {
+			b.ReportAllocs()
+			db := openBenchmarkSessionDB(b, "sess-bench-trace")
+			at := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+			for start := 0; start < calls; start += 50 {
+				batch := make([]store.SessionEvent, 0, 100)
+				for index := start; index < start+50; index++ {
+					batch = append(batch, store.SessionEvent{
+						TurnID:    "turn-long",
+						Type:      "tool_call",
+						AgentName: "coder",
+						Timestamp: at,
+						Content: fmt.Sprintf(
+							`{"schema":%q,"type":"tool_call","turn_id":"turn-long","tool_call_id":"call-%d",`+
+								`"tool_name":"Read"}`,
+							transcript.CanonicalSchema,
+							index,
+						),
+					}, store.SessionEvent{
+						TurnID:    "turn-long",
+						Type:      "tool_result",
+						AgentName: "coder",
+						Timestamp: at.Add(time.Second),
+						Content: fmt.Sprintf(
+							`{"schema":%q,"type":"tool_result","turn_id":"turn-long","tool_call_id":"call-%d",`+
+								`"tool_result":{"content":%q}}`,
+							transcript.CanonicalSchema,
+							index,
+							body,
+						),
+					})
+				}
+				if _, err := db.RecordPersistedBatch(b.Context(), batch); err != nil {
+					b.Fatal(err)
+				}
+			}
+			query := transcript.TraceQuery{SessionID: "sess-bench-trace", Limit: limit}
+			newest, err := db.SessionTrace(b.Context(), transcript.TraceRequest{Query: query})
+			if err != nil {
+				b.Fatal(err)
+			}
+			query.Before = newest.NextBefore
+			b.ResetTimer()
+			for b.Loop() {
+				page, err := db.SessionTrace(b.Context(), transcript.TraceRequest{Query: query})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(page.Turns) != 1 || len(page.Turns[0].Calls) != limit {
+					b.Fatalf("older page has %d turns, want one turn with %d calls", len(page.Turns), limit)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkSessionDBTranscriptChanges(b *testing.B) {
 	for _, entryCount := range []int{1000, 10000} {
 		b.Run(fmt.Sprintf("entries_%d", entryCount), func(b *testing.B) {

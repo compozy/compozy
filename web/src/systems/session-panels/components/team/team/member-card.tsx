@@ -5,7 +5,7 @@ import { cn, RunTimelineStrip } from "@compozy/ui";
 import { chartSpans } from "../../../lib/team-run/chart-spans";
 import { formatTeamDuration } from "../../../lib/team-run/format";
 import { memberChartColor } from "../../../lib/team-run/identity";
-import { spansOf } from "../../../lib/team-run/run-facts";
+import { memberIntervals } from "../../../lib/team-run/team-moment";
 import type { TeamBranch } from "../../../lib/team-run/team-order";
 import { doingText, waitText } from "../../../lib/team-run/team-sentence";
 import type { TeamMember, TeamNav, TeamRun, WorkState } from "../../../lib/team-run/types";
@@ -93,7 +93,7 @@ export function MemberCard({ run, member, nav, now, showParent = false }: Member
             color={memberChartColor(run, member.name)}
             live={run.state === "open"}
             range={{ from: timeline.from, to: Math.max(timeline.from + 1, edge) }}
-            spans={chartSpans(spansOf(timeline, member.name))}
+            spans={chartSpans(memberIntervals(run, timeline, member))}
           />
         ) : null}
         {member.since === undefined ? null : (

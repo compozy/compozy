@@ -112,7 +112,10 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 		return
 	}
 	row, ok := catalog[frame.SessionID]
-	if ok && row.Annotation == frame.Annotation && row.StopSeq >= frame.StopSeq {
+	// The lead facts can change between the frame and the catalog. They do not change the owner of the stop.
+	if ok && row.Annotation.Namespace == frame.Annotation.Namespace && row.Annotation.Key == frame.Annotation.Key &&
+		row.Annotation.Kind == frame.Annotation.Kind && row.Annotation.Name == frame.Annotation.Name &&
+		row.StopSeq >= frame.StopSeq {
 		row.StoppedBy = stopActorHuman
 		catalog[row.ID] = row
 	}

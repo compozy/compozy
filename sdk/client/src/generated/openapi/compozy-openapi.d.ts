@@ -20785,8 +20785,10 @@ export interface components {
       fold: boolean;
       key: string;
       kind: string;
+      left?: number;
       name: string;
       namespace: string;
+      outcome?: string;
     };
     SessionApprovalResponse: {
       decision: string;

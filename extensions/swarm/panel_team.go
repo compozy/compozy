@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -90,7 +91,7 @@ func taskProgress(r *statusResult) contracts.PanelBlock {
 func (r *panelRoster) overviewTeam() []contracts.PanelBlock {
 	groups := []contracts.PanelRowGroup{teamGroup(roleLead, r.locale.text("swarm_lead"))}
 	for _, g := range r.Groups {
-		groups = append(groups, teamGroup(g.Name, g.Title))
+		groups = append(groups, plannedGroup(g))
 	}
 	groups = append(groups, teamGroup("", r.locale.text("swarm_ungrouped")))
 	last := len(groups) - 1
@@ -131,6 +132,12 @@ func teamGroup(id, title string) contracts.PanelRowGroup {
 	return contracts.PanelRowGroup{ID: id, Title: title, Rows: []contracts.PanelRow{}}
 }
 
+func plannedGroup(g group) contracts.PanelRowGroup {
+	row := teamGroup(g.Name, g.Title)
+	row.Kind = g.Kind
+	return row
+}
+
 func (r *panelRoster) taskWord(state taskStatus) string {
 	if state == taskClosed {
 		return r.locale.text("swarm_task_closed")
@@ -143,10 +150,11 @@ func (r *panelRoster) teamRow(m memberSummary) contracts.PanelRow {
 	row := contracts.PanelRow{
 		ID: m.Name, Title: m.Name, SessionID: m.SessionID, SecondaryState: r.secondaryState(m),
 		Status: r.memberStatus(m), Group: m.Group, Since: m.LastTurnAt, Headline: messageLine(m.lastMessage),
-		Tokens: r.usage[m.SessionID].TotalTokens,
+		Tokens: r.usage[m.SessionID].TotalTokens, Part: panelPartRef(partKindMember, r.SwarmID, m.Name),
 	}
 	if m.Assignment != nil {
 		row.Subtitle = m.Assignment.Title
+		row.Headline = firstNonempty(m.Assignment.Headline, row.Headline)
 	}
 	if m.Kind == roleHelper {
 		row.Parent = m.AddedBy
@@ -161,8 +169,22 @@ func (r *panelRoster) teamRow(m memberSummary) contracts.PanelRow {
 		if m.retiredAt != nil {
 			row.Since = *m.retiredAt
 		}
+	case memberFailed:
+		row.Cause = panelCause(&m)
 	}
 	return row
+}
+
+// panelCause tells the reader why a member stopped.
+func panelCause(m *memberSummary) *contracts.PanelCause {
+	if m.Cause == nil {
+		return &contracts.PanelCause{Code: causeUnknown, Detail: m.causeDetail}
+	}
+	cause := &contracts.PanelCause{Code: m.Cause.Code, Detail: m.causeDetail}
+	if m.Cause.Until != nil {
+		cause.Until = m.Cause.Until.Format(time.RFC3339)
+	}
+	return cause
 }
 
 func (r *panelRoster) memberStatus(m memberSummary) string {

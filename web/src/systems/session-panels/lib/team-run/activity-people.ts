@@ -1,7 +1,7 @@
 /** The participants of the charts: one lane for the lead and for each member, with members that left. */
-import { runChartGroupColor, type RunChartColor } from "@compozy/ui";
+import type { RunChartColor } from "@compozy/ui";
 
-import { groupColor, LEAD_GROUP_ID, memberOf } from "./identity";
+import { groupChartColor, groupColor, LEAD_GROUP_ID, memberOf } from "./identity";
 import type { TeamLane, TeamRun, WorkState } from "./types";
 
 /** The names of the operator as the author or the reader of a message. */
@@ -29,12 +29,6 @@ export interface ActivityPerson {
   canOpen: boolean;
 }
 
-function chartColorOf(run: TeamRun, lead: boolean, groupId: string | undefined): RunChartColor {
-  if (lead) return "brand";
-  const index = run.groups.findIndex(group => group.id === groupId);
-  return index < 0 ? "quiet" : runChartGroupColor(index);
-}
-
 function personOf(run: TeamRun, id: string, lane: TeamLane | undefined): ActivityPerson {
   const member = memberOf(run, id);
   const lead = member ? member.role === "lead" : id === LEAD_GROUP_ID;
@@ -45,7 +39,7 @@ function personOf(run: TeamRun, id: string, lane: TeamLane | undefined): Activit
     lead,
     groupId,
     color: groupColor(run, groupId),
-    chartColor: chartColorOf(run, lead, groupId),
+    chartColor: groupChartColor(run, groupId),
     provider: member?.provider,
     model: member?.model,
     task: member?.task,
