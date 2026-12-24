@@ -34,6 +34,16 @@ func (target *closeTarget) interactiveGuest(a Actor) closeGuest {
 	return guest
 }
 
+// A failed write leaves the row open, but the app may have already destroyed the guest.
+func (m *Manager) recoverCloseLocked(ctx context.Context, t *liveTab) {
+	t.closing = false
+	if guest, ok := t.driver.(closeGuest); ok && guest.PageClosed() {
+		m.retireFailedTabLocked(ctx, t)
+		return
+	}
+	t.ready = true
+}
+
 // The page can disappear as soon as the app receives close_page. Save its state first.
 func (m *Manager) requestCloseLocked(
 	ctx context.Context, a Actor, target *closeTarget, guest closeGuest,

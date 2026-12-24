@@ -388,6 +388,62 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(result, page.requests)
 		}
 	})
+	t.Run("Should recover a dormant tab when the store fails after Leave", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		db, err := m.cfg.Database(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		var fail atomic.Bool
+		storeErr := errors.New("tab store unavailable")
+		m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) {
+			if fail.Load() {
+				return nil, storeErr
+			}
+			return db, nil
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		page.tab.mu.Lock()
+		page.tab.info.URL = firstVisitURL
+		page.tab.nav.history.live = PagePosition{Entries: []HistoryEntry{{URL: firstVisitURL}}, ScrollY: 90}
+		page.tab.mu.Unlock()
+		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if result.Tab == nil || result.Tab.PendingDialog == nil {
+			t.Fatal(result)
+		}
+		dialog := result.Tab.PendingDialog
+		fail.Store(true)
+		_, err = page.answer(t, a, &DialogResponse{
+			DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true,
+		})
+		fail.Store(false)
+		if !errors.Is(err, storeErr) {
+			t.Fatalf("Leave after a failed store write = %v", err)
+		}
+		m.cleanup.Wait()
+		m.mu.Lock()
+		active := m.tabs[tab.TabID] != nil
+		saved, ok := m.dormant[tab.TabID]
+		m.mu.Unlock()
+		if active || !ok || !page.isClosed() {
+			t.Fatal("The manager kept a closed guest instead of a dormant tab")
+		}
+		position := saved.request.position
+		if position == nil || !position.current(firstVisitURL) || position.ScrollY != 90 {
+			t.Fatal(position)
+		}
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if row.Closed || row.Life != tab.Life {
+			t.Fatal(row.Closed, row.Life)
+		}
+	})
 	t.Run("Should allow a new close after the Leave reply fails", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)

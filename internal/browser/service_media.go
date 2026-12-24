@@ -447,7 +447,9 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	}
 	main := e.SessionID == "" && e.Method == cdpPageFrameNavigated && p.Frame.ParentID == ""
 	if main {
-		t.control.documentChanged(p.Frame.LoaderID)
+		if !t.control.documentChanged(p.Frame.LoaderID) && t.resetDesktopContext(p.Frame.ID) {
+			return true, nil
+		}
 	} else {
 		t.control.invalidateFrameInput(e, p)
 	}
