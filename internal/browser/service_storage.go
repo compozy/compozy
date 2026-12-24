@@ -28,7 +28,14 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string
 	return db, filepath.Dir(db.Path()), nil
 }
 
-func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, failed bool, reason tabSave, position *PagePosition) error {
+func (m *Manager) writeTab(
+	ctx context.Context,
+	t *liveTab,
+	info *TabSnapshot,
+	failed bool,
+	reason tabSave,
+	position *PagePosition,
+) error {
 	create := reason == saveNewTab
 	q, _, err := m.storage(ctx, t.owner)
 	if err != nil {

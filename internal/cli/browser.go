@@ -30,6 +30,7 @@ const (
 	browserVaultDeleteOp    = "vault-delete"
 	browserUploadsOp        = "uploads"
 	browserDownloadOp       = "download"
+	browserTrustOp          = "certificate-trust"
 	browserNavigateOp       = "navigate"
 	browserControlOp        = "control"
 	browserArtifactOp       = "artifact"
@@ -250,6 +251,9 @@ var browserCommands = []browserCommandSpec{
 		browserTabPath,
 		"pinned muted after",
 	},
+	{browserTrustOp, "trust-certificate <tab-id>", "Trust the certificate shown on this tab.", http.MethodPost,
+		"/api/workspaces/:workspace_id/browsers/:tab_id/certificate-trust", "challenge",
+	},
 	{
 		browserNavigateOp,
 		"navigate <tab_id> [url]",
@@ -394,6 +398,9 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")
 	}
 	addBrowserFlags(cmd, spec.fields)
+	if spec.op == browserTrustOp {
+		mustMarkFlagRequired(cmd, "challenge")
+	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return runBrowserOperation(cmd, deps, spec, args, workspace, out)
 	}

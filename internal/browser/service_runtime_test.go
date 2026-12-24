@@ -3535,7 +3535,16 @@ func TestPositionRecovery(t *testing.T) {
 		requireOK(t, err)
 		tab.mu.Lock()
 		tab.info.URL = "https://example.test/first"
-		tab.nav.history.restore(&PagePosition{Entries: []HistoryEntry{{URL: "https://example.test/"}, {URL: tab.info.URL}, {URL: "https://example.test/second"}}, Index: 1})
+		tab.nav.history.restore(
+			&PagePosition{
+				Entries: []HistoryEntry{
+					{URL: "https://example.test/"},
+					{URL: tab.info.URL},
+					{URL: "https://example.test/second"},
+				},
+				Index: 1,
+			},
+		)
 		tab.mu.Unlock()
 		requireOK(t, m.persist(ctx, tab, saveNavigation))
 		for _, closed := range []bool{false, true} {

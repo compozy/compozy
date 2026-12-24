@@ -326,6 +326,7 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 func OperatorOperation(op string) bool {
 	switch op {
 	case opRelayTicket,
+		"certificate-trust",
 		"desktop-relay",
 		opProfileCreate,
 		opProfileClear,

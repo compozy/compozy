@@ -94,10 +94,14 @@ func TestRelay(t *testing.T) {
 		p := &browser.PagePosition{Entries: []browser.HistoryEntry{{URL: "https://example.test"}}, ScrollY: 800}
 		for i, position := range []*browser.PagePosition{nil, p} {
 			tab := []string{"old", "new"}[i]
-			must(t, r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position))
+			must(
+				t,
+				r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position),
+			)
 			must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 7}))
 			grant := <-s.frames
-			if (grant.Position == nil) != (position == nil) || position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
+			if (grant.Position == nil) != (position == nil) ||
+				position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
 				t.Fatal(grant)
 			}
 		}
