@@ -6382,6 +6382,10 @@ func TestMonitorIdleReleaseIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			runIdleReleaseTurn(t, manager, target.ID, tt.prompt)
+			before, err := manager.Status(t.Context(), target.ID)
+			if err != nil || before.ACPSessionID == "" {
+				t.Fatalf("status before the release = %+v, %v; want an ACP session", before, err)
+			}
 			terminals, err := d.terminals.List(t.Context(), workspace, store.ReadScope{ProfileID: target.ProfileID})
 			if err != nil || len(terminals) != 1 {
 				t.Fatalf("terminals = %+v, %v; want one", terminals, err)
@@ -6421,6 +6425,10 @@ func TestMonitorIdleReleaseIntegration(t *testing.T) {
 				"terminal_id": terminals[0].ID, "view": "tail",
 			})
 			runIdleReleaseTurn(t, manager, target.ID, readPrompt)
+			resumed, err := manager.Status(t.Context(), target.ID)
+			if err != nil || resumed.ACPSessionID != before.ACPSessionID {
+				t.Fatalf("ACP reload = %+v, %v; want ACP session %q", resumed, err, before.ACPSessionID)
+			}
 			// The prompt stream drops tool output. The stored result keeps it.
 			rows, err := manager.Events(
 				t.Context(),
