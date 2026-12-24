@@ -285,19 +285,20 @@ func (m *Manager) delayCheckpoint(l *ProfileLease, due time.Time) {
 // Only the profile of this relay can request a final desktop checkpoint.
 func (m *Manager) checkpointDesktop(ctx context.Context, profile string) error {
 	m.mu.Lock()
-	pages := make(map[*ProfileLease]*liveTab)
+	pages := make(map[*ProfileLease][]*liveTab)
 	for _, t := range m.tabs {
 		if t.ready && t.lease != nil && t.owner.ProfileID == profile &&
 			t.driver.Runtime() == RuntimeDesktop && m.removing[t.owner.WorkspaceID] == "" {
-			pages[t.lease] = t
+			pages[t.lease] = append(pages[t.lease], t)
 		}
 	}
 	m.mu.Unlock()
 	var workers sync.WaitGroup
 	var failed atomic.Bool
-	for _, t := range pages {
+	for _, tabs := range pages {
 		workers.Go(func() {
-			if err := m.saveRuntime(ctx, t, time.Time{}); err != nil {
+			if err := m.checkpointLease(ctx, tabs); err != nil {
+				slog.WarnContext(ctx, "Cannot save the desktop browser checkpoint.", "error", err)
 				failed.Store(true)
 			}
 		})
@@ -307,4 +308,43 @@ func (m *Manager) checkpointDesktop(ctx context.Context, profile string) error {
 		return errors.New("cannot save the desktop browser checkpoint")
 	}
 	return ctx.Err()
+}
+
+// All tabs of a lease share one jar, so one save is sufficient. A tab can close or crash after the list was made.
+func (m *Manager) checkpointLease(ctx context.Context, tabs []*liveTab) error {
+	slices.SortStableFunc(tabs, func(a, b *liveTab) int { return a.debuggerRank() - b.debuggerRank() })
+	var failed error
+	for _, t := range tabs {
+		if err := t.returnDebugger(ctx); err != nil {
+			failed = err
+			continue
+		}
+		saved, err := m.trySaveRuntime(ctx, t, time.Time{})
+		if saved {
+			return nil
+		}
+		if err != nil {
+			failed = err
+		}
+	}
+	return failed
+}
+
+// A page with open DevTools is the last choice, because its save must close them.
+func (t *liveTab) debuggerRank() int {
+	if t.control.Observe().DevTools {
+		return 1
+	}
+	return 0
+}
+
+// The driver cannot export cookies while DevTools has the debugger.
+func (t *liveTab) returnDebugger(ctx context.Context) error {
+	guest, ok := t.driver.(closeGuest)
+	if !ok || !t.control.Observe().DevTools || !guest.Supports(pageDialogsCapability) {
+		return nil
+	}
+	wait, cancel := context.WithTimeout(ctx, pageCloseTimeout)
+	defer cancel()
+	return guest.CloseDevTools(wait)
 }

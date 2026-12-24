@@ -1425,7 +1425,8 @@ func TestBrowserInteractions(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			if _, err := io.WriteString(
 				w,
-				`<body style="height:3000px"><p style="margin-top:80px">apple banana apple</p></body>`,
+				`<body style="height:3000px"><p style="margin-top:80px">apple banana apple</p>
+<div id="box" style="height:60px;overflow:auto"><p style="margin:20px 0 400px">cherry</p></div></body>`,
 			); err != nil {
 				t.Error(err)
 			}
@@ -1468,26 +1469,44 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, tab.read(ctx, `(scrollBy(0, 30), !("findCursor" in globalThis))`, &isolated))
 		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		requireOK(t, tab.until(wait, func() (bool, error) {
-			frames, err := window.Flush(time.Now())
-			if err != nil {
-				return false, err
-			}
-			for _, frame := range frames {
-				var event struct {
-					Type string
-					FindResult
-				}
-				if err := json.Unmarshal(frame.Data, &event); err != nil {
+		moved := func(id string, match func(*FindHighlight) bool) {
+			t.Helper()
+			requireOK(t, tab.until(wait, func() (bool, error) {
+				frames, err := window.Flush(time.Now())
+				if err != nil {
 					return false, err
 				}
-				pos := event.Highlight
-				if event.Type == findResultEvent && pos != nil && pos.ID == mark.ID && pos.Y == mark.Y-30 {
-					return true, nil
+				for _, frame := range frames {
+					var event struct {
+						Type string
+						FindResult
+					}
+					if err := json.Unmarshal(frame.Data, &event); err != nil {
+						return false, err
+					}
+					pos := event.Highlight
+					if event.Type == findResultEvent && pos != nil && pos.ID == id && match(pos) {
+						return true, nil
+					}
 				}
-			}
-			return false, nil
-		}))
+				return false, nil
+			}))
+		}
+		moved(mark.ID, func(pos *FindHighlight) bool { return pos.Y == mark.Y-30 })
+		nested, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "cherry"})
+		requireOK(t, err)
+		inner := nested.Highlight
+		if inner == nil || inner.Height <= 0 {
+			t.Fatalf("Unexpected nested match: %+v", inner)
+		}
+		// The scroll container hides the top of the match first, and then all of it.
+		var scrolled bool
+		requireOK(t, tab.read(ctx, `(box.scrollTo(0, 30), true)`, &scrolled))
+		moved(inner.ID, func(pos *FindHighlight) bool {
+			return pos.Y > inner.Y-30 && pos.Height > 0 && pos.Height < inner.Height
+		})
+		requireOK(t, tab.read(ctx, `(box.scrollTo(0, 200), true)`, &scrolled))
+		moved(inner.ID, func(pos *FindHighlight) bool { return pos.Height == 0 })
 		closed, err := m.Find(ctx, human, view.TabID, FindRequest{Direction: opClose})
 		requireOK(t, err)
 		requireOK(t, tab.read(ctx, bodyHTML, &after))

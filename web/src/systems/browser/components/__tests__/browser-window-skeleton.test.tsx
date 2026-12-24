@@ -2104,11 +2104,15 @@ it("paints the active match on the stream and removes it when Find or the docume
   await waitFor(() => expect(mark()).toBeVisible());
   fireEvent.keyDown(search, { key: "Escape" });
   expect(mark()).toBeNull();
-  await open();
+  const latest = await open();
   await receive({ type: "navigation" });
   act(() => socket.onmessage?.({ data: new ArrayBuffer(8) }));
   await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
   expect(mark()).toBeNull();
+  expect(latest).toHaveValue("apple");
+  expect(screen.queryByText("2/2")).toBeNull();
+  fireEvent.keyDown(latest, { key: "Enter" });
+  await waitFor(() => expect(mark()).toBeVisible());
 });
 
 it("shows the agent pointer only for the current control epoch", async () => {

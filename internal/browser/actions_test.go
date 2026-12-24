@@ -241,8 +241,42 @@ func TestBrowserPointer(t *testing.T) {
 			want := PointerEvent{X: x, Y: y, Action: req.Action, Owner: agent.OwnerKey(), Epoch: result.Epoch}
 			select {
 			case got := <-page.events:
+				got.document = 0
 				if got != want || !result.OK {
 					t.Fatalf("Pointer = %+v, want %+v, action = %+v", got, want, result)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	})
+	t.Run("Should drop a queued position when the page opens another document", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _, _ := loginService(t)
+		page := &pointerTestPage{events: make(chan PointerEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, agent, view.TabID)
+		requireOK(t, err)
+		hover := func(x float64) {
+			_, err := m.Act(ctx, agent, view.TabID, ActRequest{Action: actionHover, X: &x, Y: &x})
+			requireOK(t, err)
+		}
+		// The first delivery can block before the navigation. The second position waits in the queue.
+		hover(1)
+		hover(2)
+		tab.mu.Lock()
+		tab.nav.document++
+		tab.mu.Unlock()
+		hover(3)
+		for x := 0.0; x != 3; {
+			select {
+			case event := <-page.events:
+				if x = event.X; x == 2 {
+					t.Fatal("The viewer received a position from the previous document.")
 				}
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())

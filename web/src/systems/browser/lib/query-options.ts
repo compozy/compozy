@@ -103,7 +103,8 @@ export const browserQueries = {
       refetchInterval: query => {
         const status = query.state.data;
         if (status?.engine.state === "installing") return 1200;
-        if (!status || !onDesktop(scope)) return false;
+        // An older daemon does not report the connection.
+        if (status?.desktop_bridge === undefined || !onDesktop(scope)) return false;
         // No event reports a lost connection, so a healthy one also needs a regular read.
         return status.desktop_bridge ? 10_000 : 2000;
       },

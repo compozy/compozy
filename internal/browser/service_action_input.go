@@ -11,6 +11,7 @@ func (t *liveTab) queuePointer(a Actor, epoch uint64, action string, point curso
 		return
 	}
 	event := PointerEvent{X: point.x, Y: point.y, Action: action, Owner: a.OwnerKey(), Epoch: epoch}
+	event.document, _ = t.streamStamp()
 	select {
 	case t.pointers <- event:
 		return
@@ -33,7 +34,10 @@ func (t *liveTab) sendPointers(life context.Context) {
 			return
 		case event := <-t.pointers:
 			state := t.control.Observe()
-			if state.Draining || state.Epoch != event.Epoch || state.Owner != event.Owner {
+			// A position from the previous document can point at any element of the new one.
+			document, _ := t.streamStamp()
+			if state.Draining || state.Epoch != event.Epoch || state.Owner != event.Owner ||
+				document != event.document {
 				continue
 			}
 			if err := t.driver.NotifyPointer(life, event); err != nil && life.Err() == nil {

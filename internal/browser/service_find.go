@@ -241,12 +241,31 @@ const findPageText = `function({query, direction}, id) {
   const range = ranges[index];
   range.startContainer.parentElement.scrollIntoView({block:"nearest", inline:"nearest", behavior:"instant"});
   globalThis.findCursor = {term, index};
+  // A scroll container can hide a part of the match, or all of it.
+  const visible = () => {
+    let {left, top, right, bottom} = range.getBoundingClientRect();
+    let position = "static";
+    for (let box = range.startContainer.parentElement; box && box !== document.body; box = box.parentElement) {
+      if (position === "fixed") break;
+      const style = getComputedStyle(box);
+      if (position === "absolute" && style.position === "static") continue;
+      position = style.position;
+      if (style.display === "inline" || style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const edge = box.getBoundingClientRect();
+      if (style.overflowX !== "visible") {
+        left = Math.max(left, edge.left);
+        right = Math.min(right, edge.right);
+      }
+      if (style.overflowY !== "visible") {
+        top = Math.max(top, edge.top);
+        bottom = Math.min(bottom, edge.bottom);
+      }
+    }
+    return {x:left, y:top, width:Math.max(0, right - left), height:Math.max(0, bottom - top)};
+  };
   if (id) {
     const result = {count, active_index:index+1, truncated};
-    const bounds = () => {
-      const {x,y,width,height} = range.getBoundingClientRect();
-      return {id,x,y,width,height};
-    };
+    const bounds = () => ({id, ...visible()});
     const listeners = new AbortController();
     let pending = 0;
     const update = () => {
@@ -268,6 +287,6 @@ const findPageText = `function({query, direction}, id) {
     };
     return {...result, highlight:bounds()};
   }
-  const {left:x, top:y, right:r, bottom:b} = range.getBoundingClientRect();
+  const {x, y, width, height} = visible(), r = x + width, b = y + height;
   return {count, active_index:index + 1, truncated, quad:[x,y,r,y,r,b,x,b]};
 }`

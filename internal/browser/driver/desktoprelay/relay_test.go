@@ -96,8 +96,8 @@ func TestRelay(t *testing.T) {
 			r, s := connect(t, &Hub{})
 			r.callbacks.Checkpoint = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
 			req := Envelope{Type: "cookie_checkpoint_req", RequestID: "quit"}
-			if send(t, r, &req) == nil {
-				t.Fatal("An old connection requested a checkpoint.")
+			if err := send(t, r, &req); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+				t.Fatalf("An old connection requested a checkpoint: %v", err)
 			}
 			r.callbacks.Capabilities = []string{"cookie_checkpoint"}
 			must(t, send(t, r, &req))

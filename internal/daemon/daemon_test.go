@@ -1592,7 +1592,7 @@ func TestBootRemovesStaleSocketAndCleansOrphans(t *testing.T) {
 
 		homePaths := testHomePaths(t)
 		cfg := testConfig(t, homePaths)
-		cfg.Daemon.Socket = filepath.Join(filepath.Dir(cfg.Daemon.Socket), "custom.sock")
+		cfg.Daemon.Socket = shortSocketPath(t)
 		staleSocket := cfg.Daemon.Socket
 		if err := os.WriteFile(staleSocket, []byte("stale"), 0o600); err != nil {
 			t.Fatalf("os.WriteFile(socket) error = %v", err)

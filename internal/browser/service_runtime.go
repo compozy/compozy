@@ -394,37 +394,44 @@ func (m *Manager) checkpointRuntime(ctx context.Context, now time.Time) error {
 }
 
 func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) error {
+	_, err := m.trySaveRuntime(ctx, t, now)
+	return err
+}
+
+// trySaveRuntime reports false if this tab cannot save its jar any more. Another tab of the lease can.
+func (m *Manager) trySaveRuntime(ctx context.Context, t *liveTab, now time.Time) (bool, error) {
 	s := m.cfg.Runtime.state
 	l := t.lease
 	if l == nil || s.cookies.Cipher == nil {
-		return nil
+		return true, nil
 	}
 	if err := s.gate.RLock(ctx); err != nil {
-		return err
+		return false, err
 	}
 	defer s.gate.RUnlock()
 	if !l.mu.LockUntil(ctx.Done()) {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	defer l.mu.Unlock()
 	if _, ok := l.tabs[t.pageKey()]; !ok {
-		return nil
+		return false, nil
 	}
 	s.mu.Lock()
 	due := s.saved[l.key].Add(10 * time.Second)
 	s.mu.Unlock()
 	if !now.IsZero() && now.Before(due) {
 		m.delayCheckpoint(l, due)
-		return nil
+		return true, nil
 	}
 	m.mu.Lock()
 	live := m.tabs[t.id] == t && t.ready && m.removing[t.owner.WorkspaceID] == ""
 	m.mu.Unlock()
 	if !live {
-		return nil
+		return false, nil
 	}
 	s.refreshLogins(ctx, l, t.driver)
-	return s.saveCookies(ctx, t)
+	err := s.saveCookies(ctx, t)
+	return err == nil, err
 }
 
 // driverStopped reports whether the driver event stream ended before the close.

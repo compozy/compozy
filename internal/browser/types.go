@@ -22,6 +22,8 @@ type PointerEvent struct {
 	Action string  `json:"action"`
 	Owner  string  `json:"owner"`
 	Epoch  uint64  `json:"epoch"`
+
+	document uint64
 }
 
 type Cookie = driver.Cookie

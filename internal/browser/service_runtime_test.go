@@ -490,6 +490,55 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("Stay must keep the same page with DevTools closed")
 		}
 	})
+	t.Run("Should take the debugger back before the app checkpoint exports cookies", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, page.tab.notifyDesktop(ctx, "devtools", true, 0, ""))
+		exports := 0
+		page.onExport = func(context.Context) {
+			exports++
+			if page.tab.control.Observe().DevTools {
+				t.Error("DevTools still has the debugger")
+			}
+		}
+		requireOK(t, m.checkpointDesktop(ctx, a.ProfileID))
+		page.onExport = nil
+		if exports == 0 || page.devToolsRequests != 1 {
+			t.Fatalf("Got %d exports and %d DevTools requests", exports, page.devToolsRequests)
+		}
+	})
+	t.Run("Should save the shared cookies through another tab when one tab cannot export them", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		for range 2 {
+			_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+		}
+		for i, page := range desktop.pages {
+			other := desktop.pages[1-i]
+			page.exportErr = errors.New("the guest crashed")
+			other.exportErr = nil
+			requireOK(t, m.checkpointDesktop(ctx, a.ProfileID))
+		}
+		for _, page := range desktop.pages {
+			page.exportErr = errors.New("the guest crashed")
+		}
+		err := m.checkpointDesktop(ctx, a.ProfileID)
+		for _, page := range desktop.pages {
+			page.exportErr = nil
+		}
+		if err == nil {
+			t.Fatal("The checkpoint succeeded without an export.")
+		}
+	})
 	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
