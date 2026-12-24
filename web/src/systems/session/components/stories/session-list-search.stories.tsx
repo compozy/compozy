@@ -23,6 +23,8 @@ import {
   sessionListSearchProjects,
   sessionListSearchWorkspacesHandler,
   sessionListViewFixture,
+  sessionSearchHandler,
+  sessionSearchTalkFixtures,
 } from "@/systems/session/mocks";
 import { agentCatalog } from "@/systems/session/mocks/session-list-declutter-fixtures";
 import { sessionLifecycleActionsFixture } from "@/systems/session/mocks/session-row-fixtures";
@@ -147,6 +149,23 @@ export const Results: Story = {
 /** No title has the words, so "In messages" is alone. */
 export const MessageOnly: Story = {
   args: { text: "scroll position" },
+};
+
+/** A file without a word: the sessions that used it, each at its last use. */
+export const Files: Story = {
+  args: { text: "file:tokens.css" },
+  parameters: storybookMswParameters({
+    session: [
+      sessionSearchHandler({ sessions: sessionSearchTalkFixtures }),
+      ...sessionListSearchHandlers(),
+    ],
+  }),
+};
+
+/** A command without a word, in the same group. */
+export const Commands: Story = {
+  args: { text: 'cmd:"make gate"' },
+  parameters: Files.parameters,
 };
 
 /** On the Archived shelf the search stays there, and the last row carries it to every session. */

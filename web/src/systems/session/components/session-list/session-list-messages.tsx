@@ -1,4 +1,4 @@
-/** What the search of messages adds to the list: its notes, and its rows below the groups. */
+/** What the search adds to the list: its notes, and its rows below the groups. */
 import * as m from "@compozy/i18n/messages/session_list";
 import * as sidebar from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
@@ -115,7 +115,7 @@ function SearchGroup({
   );
 }
 
-/** The end of the list while it has a text: "In messages", then the way out of a shelf. */
+/** The end of the list while it has a text: what the search found, then the way out of a shelf. */
 export function SessionListSearchTail({
   search,
   onSelectSession,
@@ -134,6 +134,14 @@ export function SessionListSearchTail({
           rows={search.titles}
           search={search}
           title={sidebar.session_sidebar_sessions({}, { locale })}
+        />
+      ) : null}
+      {search.targets.length > 0 ? (
+        <SearchGroup
+          onSelectSession={onSelectSession}
+          rows={search.targets}
+          search={search}
+          title={m.session_list_search_files_and_commands({}, { locale })}
         />
       ) : null}
       {search.messages.length > 0 ? (

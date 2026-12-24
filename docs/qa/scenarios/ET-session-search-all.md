@@ -70,7 +70,8 @@ Walk — session list:
 21. Open Archived and search. Only archived sessions show. "Search all sessions" keeps the text and searches the active list. Repeat on Later.
 22. Open Pinned and search. Titles narrow and "In messages" is absent.
 23. Open the row of a message result. The session opens at the message. The message rows take no selection and no drag.
-24. Type `project:alpha lighthouse` in the list. Title matches show in a separate "Sessions" group.
+24. Type `project:alpha lighthouse` in the list. Title matches show in a separate "Sessions" group. Type `file:package.json`:
+    F is under "Files and commands" with "Changed once", and its row opens the session at the last use.
 
 Walk — scope, computers and language:
 

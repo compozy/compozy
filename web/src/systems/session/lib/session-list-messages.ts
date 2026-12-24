@@ -9,6 +9,7 @@ import type {
   SessionSearchMessageRow,
   SessionSearchResults,
   SessionSearchSessionRow,
+  SessionSearchTargetRow,
 } from "../hooks/use-session-search";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionFindTarget } from "./session-deeplink-search";
@@ -17,6 +18,7 @@ import type { SessionSearchAnswer } from "./session-search-options";
 import {
   sessionSearchDestination,
   sessionSearchMessageView,
+  sessionSearchTargetView,
   sessionSearchTitleView,
   type SessionSearchResultView,
   type SessionSearchRowContext,
@@ -27,7 +29,7 @@ export interface SessionListSearchRow {
   readonly key: string;
   readonly view: SessionSearchResultView;
   readonly target: SessionListTarget;
-  /** The message to open at. Absent on a row that matched by its title. */
+  /** The message or the use to open at. Absent on a row that matched by its title. */
   readonly find?: SessionFindTarget;
 }
 
@@ -74,6 +76,16 @@ function rowKey({ session, computer }: FoundRow): string {
   return sessionRowKey({ sessionId: session.id, computerId: computer?.id });
 }
 
+/** A row that opens the session of its match, which can be a child, at that place. */
+function atMatch(
+  row: SessionSearchMessageRow | SessionSearchTargetRow,
+  text: string,
+  query: SessionSearchAnswer["query"]
+): Omit<SessionListSearchRow, "view"> {
+  const { sessionId, agentName, find } = sessionSearchDestination(row, text, query);
+  return { key: rowKey(row), target: rowTarget(row, sessionId, agentName), find };
+}
+
 /**
  * The sessions where only the messages have the text. The daemon leaves out the title matches that
  * it sends, and it sends a limited number. The list can load more of them, so a session that has a
@@ -86,15 +98,22 @@ export function sessionListMessageRows(
   shown: ReadonlySet<string>
 ): SessionListSearchRow[] {
   const kept = messages.filter(row => !shown.has(rowKey(row)));
-  return kept.map((row: SessionSearchMessageRow) => {
-    const destination = sessionSearchDestination(row, text, query);
-    return {
-      key: rowKey(row),
-      view: sessionSearchMessageView(row, rowContext(row, names)),
-      target: rowTarget(row, destination.sessionId, destination.agentName),
-      find: destination.find,
-    };
-  });
+  return kept.map(row => ({
+    view: sessionSearchMessageView(row, rowContext(row, names)),
+    ...atMatch(row, text, query),
+  }));
+}
+
+/** The sessions that used the file or the command of a filter. Each one opens at its last use. */
+export function sessionListTargetRows(
+  { targets, query }: Pick<SessionSearchResults, "targets" | "query">,
+  text: string,
+  names: SessionListRowNames
+): SessionListSearchRow[] {
+  return targets.map(row => ({
+    view: sessionSearchTargetView(row, query, rowContext(row, names)),
+    ...atMatch(row, text, query),
+  }));
 }
 
 /**

@@ -7040,6 +7040,42 @@ describe("SessionList search field", () => {
       }
     );
 
+    // Invariant: a file or a command alone is a search too, so its sessions are results of the list.
+    it("Should show the sessions that used a file and open one at its last use", async () => {
+      const user = userEvent.setup();
+      const used = {
+        sequence: 41,
+        kind: "file" as const,
+        action: "edit" as const,
+        target: "packages/ui/src/tokens.css",
+        uses: 6,
+        at: "2026-10-28T09:00:00Z",
+      };
+      fetcher.mockImplementation(async input =>
+        new URL((input as Request).url).pathname === "/api/sessions/search"
+          ? Response.json(
+              searchSessionFixtures([{ ...corpus[1]!, targets: [used] }], "file:tokens.css")
+            )
+          : Response.json({ error: "not found" }, { status: 404 })
+      );
+      const { onSelect } = renderList({ sessions: [], view: filteredOut("file:tokens.css") });
+
+      const group = await screen.findByRole("region", { name: "Files and commands" });
+      const result = within(group).getByRole("button", { name: /Nightly review/ });
+      expect(result).toHaveTextContent("packages/ui/src/tokens.css");
+      expect(result).toHaveTextContent("Changed 6 times");
+      expect(screen.getByText("1 result")).toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+
+      await user.click(result);
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "spoken" }));
+      expect(sessionFindRequestStore.getSnapshot().context.request).toMatchObject({
+        session: sessionRowKey({ sessionId: "spoken" }),
+        sequence: 41,
+        text: "",
+      });
+    });
+
     it("Should wait for the messages before it says that nothing matches", async () => {
       let send = () => {};
       answer = new Promise(resolve => {

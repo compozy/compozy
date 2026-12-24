@@ -7,6 +7,7 @@ import { remoteMessageScopes } from "../lib/session-list-message-scopes";
 import {
   sessionListFilteredTitleRows,
   sessionListMessageRows,
+  sessionListTargetRows,
   sessionSearchFilterProblem,
   type SessionListRowNames,
   type SessionListSearchRow,
@@ -20,7 +21,7 @@ import { useSessionListShownRowKeys } from "./use-session-list-shown-rows";
 import { useSessionSearch, type SessionSearchResults } from "./use-session-search";
 
 /**
- * What the messages add to a text in the list. `off`: they are not searched. `searching`: no row
+ * What the search adds to the titles of the list. `off`: nothing is searched. `searching`: no row
  * yet, and an answer can still bring one. `none`: every answer is here, and there is no row.
  */
 export type SessionListMessageStatus = "off" | "searching" | "found" | "none";
@@ -29,6 +30,8 @@ export interface SessionListMessages {
   readonly status: SessionListMessageStatus;
   /** Title matches that the groups of the list cannot read, because the text has filter words. */
   readonly titles: readonly SessionListSearchRow[];
+  /** Sessions that used the file or the command of a filter, the best first. */
+  readonly targets: readonly SessionListSearchRow[];
   /** Sessions where only a message has the text, the best first. */
   readonly messages: readonly SessionListSearchRow[];
   /** A computer had more rows than it sent. */
@@ -46,6 +49,7 @@ export interface SessionListMessages {
 const OFF: SessionListMessages = {
   status: "off",
   titles: [],
+  targets: [],
   messages: [],
   truncated: false,
   busy: false,
@@ -152,16 +156,19 @@ export function useSessionListMessages(
     ...(view.aggregate ? { ownerOf: view.ownerOf } : {}),
   };
   const titles = sessionListFilteredTitleRows(search, names);
+  const targets = sessionListTargetRows(search, settledText, names);
   const messages = sessionListMessageRows(search, settledText, names, shown);
+  const matches = targets.length + messages.length;
   const waiting = text.trim() !== settledText;
-  const status = messageStatus(search, titles.length + messages.length, waiting);
+  const status = messageStatus(search, titles.length + matches, waiting);
   return {
     status,
     titles,
+    targets,
     messages,
     truncated: search.truncated,
     busy: waiting || search.stale,
-    settledCount: !waiting && search.settled ? search.sessions.length + messages.length : null,
+    settledCount: !waiting && search.settled ? search.sessions.length + matches : null,
     index: search.failed ? NO_ANSWER : search.index,
     olderComputers: search.olderComputers,
     filterProblems: filterProblems(search, locale),
