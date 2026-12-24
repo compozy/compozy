@@ -409,6 +409,58 @@ func TestSessionControl(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should bound alternating wheel steps during a held agent action", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			delivered := 0
+			s := testInputStream(
+				t,
+				AttachOperate,
+				mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method == cdpDispatchMouseEvent {
+						delivered++
+					}
+					return nil
+				}},
+			)
+			s.viewer.stream = s
+			c := s.tab.control
+			defer c.Close()
+			a := agent
+			a.ProfileID, a.WorkspaceID = s.viewer.actor.ProfileID, s.viewer.actor.WorkspaceID
+			release := make(chan struct{})
+			done := make(chan error, 1)
+			go func() { done <- c.Mutate(ctx, a, func(context.Context, uint64) error { <-release; return nil }) }()
+			synctest.Wait()
+			for i := range 300 {
+				step := `{"type":"wheel","deltaY":100}`
+				if i%2 != 0 {
+					step = `{"type":"wheel","deltaY":-40}`
+				}
+				requireOK(t, s.Handle(ctx, []byte(step)))
+				c.mu.Lock()
+				waiting := len(c.queue) - 1
+				c.mu.Unlock()
+				if waiting > MaxWaitingInputs {
+					t.Fatalf("Waiting events = %d", waiting)
+				}
+				if i == MaxWaitingInputs {
+					synctest.Wait()
+				}
+			}
+			synctest.Wait()
+			if delivered != 0 || c.Observe().Owner != a.OwnerKey() {
+				t.Fatal("Overflow interrupted the agent.")
+			}
+			close(release)
+			requireOK(t, <-done)
+			synctest.Wait()
+			if delivered != 300-MaxWaitingInputs-1 {
+				t.Fatalf("Wheel events after overflow = %d", delivered)
+			}
+		})
+	})
 	t.Run("Should merge wheel steps between two agent actions", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

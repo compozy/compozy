@@ -52,6 +52,16 @@ type browserWireManifest struct {
 	Display struct {
 		Features []string `json:"features"`
 	} `json:"display"`
+	Control struct {
+		Features []string `json:"features"`
+	} `json:"control"`
+	Key struct {
+		Optional  []string `json:"optional"`
+		Platforms []string `json:"platforms"`
+	} `json:"key"`
+	Mouse struct {
+		Optional []string `json:"optional"`
+	} `json:"mouse"`
 	Limits struct {
 		MaxBufferedBytes int     `json:"max_buffered_bytes"`
 		MaxInFlightWide  int     `json:"max_in_flight_wide"`

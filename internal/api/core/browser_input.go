@@ -141,16 +141,18 @@ func (q *browserInputQueue) run(ctx context.Context, s *browser.Stream) {
 			if !ok {
 				break
 			}
-			var err error
-			if item.data == nil {
-				err = s.CancelInputs(ctx)
-			} else {
-				err = s.HandleOrdered(item.ctx, item.data, item.received)
-			}
+			err := q.dispatch(ctx, s, item)
 			if err != nil && item.ctx.Err() == nil &&
 				!errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
 				return
 			}
 		}
 	}
+}
+
+func (q *browserInputQueue) dispatch(ctx context.Context, s *browser.Stream, item queuedBrowserInput) error {
+	if item.data == nil {
+		return s.CancelInputs(ctx)
+	}
+	return s.HandleOrdered(item.ctx, item.data, item.received)
 }

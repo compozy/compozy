@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -146,15 +147,18 @@ const (
 )
 
 type streamInput struct {
-	received     time.Time
-	Reload       bool
-	inputSession string
-	menu         *menuRequest
-	resizeEpoch  uint64
-	ShortcutID   string  `json:"shortcut_id"`
-	WindowsKey   int     `json:"windowsVirtualKeyCode"`
-	Revision     *uint64 `json:"revision"`
-	Generation   uint64  `json:"generation"`
+	received             time.Time
+	Repeat, Keypad, Left bool
+	Location             int
+	Platform             string
+	Reload               bool
+	inputSession         string
+	menu                 *menuRequest
+	resizeEpoch          uint64
+	ShortcutID           string  `json:"shortcut_id"`
+	WindowsKey           int     `json:"windowsVirtualKeyCode"`
+	Revision             *uint64 `json:"revision"`
+	Generation           uint64  `json:"generation"`
 	menuSelection
 	DialogAnswer
 	Query, Direction                              string
@@ -202,6 +206,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	}
 	if msg.Action == "" {
 		msg.Action = msg.Event
+	}
+	if msg.Left && (kind != inputMouse || msg.Action != cdpMouseMoved) {
+		return denied()
 	}
 	if err := s.validateFrame(kind, &msg); err != nil {
 		return err
@@ -321,7 +328,7 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 	if err == nil && kind == inputFrameCap {
 		s.applyFrameCap(msg)
 	}
-	if err == nil && kind == inputMouse && msg.Action == cdpMouseMoved {
+	if err == nil && kind == inputMouse && msg.Action == cdpMouseMoved && !msg.Left {
 		s.queueCursor(cursorPoint{msg.X, msg.Y})
 	}
 	if before.Owner == Unclaimed && kind != inputTakeControl && t.control.Observe().Owner == s.viewer.actor.OwnerKey() {
@@ -360,19 +367,20 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		if kind == inputMouse && msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
 			msg.Modifiers = t.clickModifiers(msg.Modifiers)
 		}
+		if kind == inputWheel {
+			return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
+		}
+		skip, after := t.hub.still.pointerLeave(&msg)
+		if skip {
+			return nil
+		}
+		if err := call(cdpDispatchMouseEvent, msg.mouseParams(kind)); err != nil || !after {
+			return err
+		}
+		msg.outsidePage()
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
 	case fieldKey:
-		return call(
-			cdpDispatchKeyEvent,
-			map[string]any{
-				fieldType:               msg.Action,
-				fieldKey:                msg.Key,
-				"code":                  msg.Code,
-				"windowsVirtualKeyCode": msg.virtualKey(),
-				fieldModifiers:          msg.Modifiers,
-				fieldText:               msg.Text,
-			},
-		)
+		return call(cdpDispatchKeyEvent, msg.keyParams(runtime.GOOS))
 	case "text":
 		return call(cdpInsertText, map[string]any{fieldText: msg.Text})
 	case actionResize:
