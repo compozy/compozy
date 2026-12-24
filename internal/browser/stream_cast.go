@@ -185,7 +185,7 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	c := &t.hub.cast
 	received := time.Now()
 	rev, available := t.media.viewport.castRevision()
-	gen, painted := t.streamStamp()
+	gen, painted := t.castStamp(e.Order)
 	pic, err := headless.DecodeScreencastFrame(e.Params)
 	if err != nil {
 		return err

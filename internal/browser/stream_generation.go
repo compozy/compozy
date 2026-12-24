@@ -22,6 +22,14 @@ func (t *liveTab) streamStamp() (generation uint64, ready bool) {
 	return t.streamStampLocked()
 }
 
+// The cast reader can receive an older picture after the lifecycle reader opens the fence.
+func (t *liveTab) castStamp(order uint64) (generation uint64, ready bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	generation, ready = t.streamStampLocked()
+	return generation, ready && (t.nav.paintOrder == 0 || order > t.nav.paintOrder)
+}
+
 func (t *liveTab) streamStampLocked() (generation uint64, ready bool) {
 	return t.nav.document, t.nav.paint == nil
 }
@@ -72,7 +80,7 @@ func (t *liveTab) announceDocument(generation uint64) {
 	t.mu.Lock()
 	fence.announced = true
 	t.mu.Unlock()
-	t.releasePaint(fence, false)
+	t.releasePaint(fence, false, 0)
 }
 
 func (t *liveTab) lifecycleEvent(e CDPEvent) error {
@@ -91,18 +99,21 @@ func (t *liveTab) lifecycleEvent(e CDPEvent) error {
 	match := fence != nil && fence.frame == event.FrameID && fence.loader == event.LoaderID
 	t.mu.Unlock()
 	if match {
-		t.releasePaint(fence, true)
+		t.releasePaint(fence, true, e.Order)
 	}
 	return nil
 }
 
-func (t *liveTab) releasePaint(fence *paintFence, painted bool) {
+func (t *liveTab) releasePaint(fence *paintFence, painted bool, order uint64) {
 	t.mu.Lock()
 	if t.nav.paint != fence {
 		t.mu.Unlock()
 		return
 	}
-	fence.painted = fence.painted || painted
+	if painted && !fence.painted {
+		fence.painted = true
+		t.nav.paintOrder = order
+	}
 	if !fence.announced || !fence.painted {
 		t.mu.Unlock()
 		return
@@ -157,7 +168,7 @@ func (t *liveTab) finishUnpainted() {
 			t.nav.blankDocument = t.nav.document
 		}
 		t.mu.Unlock()
-		t.releasePaint(fence, true)
+		t.releasePaint(fence, true, pageEventOrder(t.driver))
 	})
 }
 

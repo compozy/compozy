@@ -47,6 +47,16 @@ func (p *headlessPage) castEvents(ctx context.Context, sid string) (<-chan CDPEv
 	return out, nil
 }
 
+func pageEventOrder(driver PageDriver) uint64 {
+	if popup, ok := driver.(*popupPage); ok {
+		driver = popup.targetDriver()
+	}
+	if source, ok := driver.(interface{ EventOrder() uint64 }); ok {
+		return source.EventOrder()
+	}
+	return 0
+}
+
 func (p *popupPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent, error) {
 	if source, ok := p.targetDriver().(*headlessPage); ok {
 		sid, _, err := p.session("", 0)

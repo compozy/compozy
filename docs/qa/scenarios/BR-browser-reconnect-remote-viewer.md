@@ -53,6 +53,7 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 31. Check that the canvas shows the form within 200 ms of the last page change.
 32. Check that the heading matches the tab title. Confirm that the old page never replaces the form.
 33. Navigate back and forward without page input. Check that each destination receives a sharp frame.
+    - Keep the viewport size. Confirm that the previous page never appears after the destination starts to paint.
 34. Keep the viewer connected in Fill mode. Take control, click a field and navigate to another static page.
 35. Check that the same connection receives the new page. Click a field there and confirm the tab stays open.
 36. Release control. Navigate again without an explicit control request. Check that the page accepts input at the current dimensions.
