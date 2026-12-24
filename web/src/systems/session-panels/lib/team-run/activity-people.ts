@@ -1,8 +1,8 @@
 /** The participants of the charts: one lane for the lead and for each member, with members that left. */
 import type { RunChartColor } from "@compozy/ui";
 
-import { groupChartColor, groupColor, LEAD_GROUP_ID, memberOf } from "./identity";
-import type { TeamLane, TeamRun, WorkState } from "./types";
+import { groupChartColor, groupColor, LEAD_GROUP_ID } from "./identity";
+import type { TeamLane, TeamMember, TeamRun, WorkState } from "./types";
 
 /** The names of the operator as the author or the reader of a message. */
 export const OPERATOR_NAMES: readonly string[] = ["you", "operator"];
@@ -29,8 +29,12 @@ export interface ActivityPerson {
   canOpen: boolean;
 }
 
-function personOf(run: TeamRun, id: string, lane: TeamLane | undefined): ActivityPerson {
-  const member = memberOf(run, id);
+function personOf(
+  run: TeamRun,
+  id: string,
+  member: TeamMember | undefined,
+  lane: TeamLane | undefined
+): ActivityPerson {
   const lead = member ? member.role === "lead" : id === LEAD_GROUP_ID;
   const groupId = lead ? LEAD_GROUP_ID : (member?.groupId ?? lane?.groupId);
   return {
@@ -58,11 +62,14 @@ export function activityPeople(
   lanes: readonly TeamLane[]
 ): readonly ActivityPerson[] {
   const laneOf = new Map(lanes.map(lane => [lane.id, lane]));
-  const ids = new Set([...run.members.map(member => member.name), ...laneOf.keys()]);
+  const memberByName = new Map(run.members.map(member => [member.name, member]));
+  const ids = new Set([...memberByName.keys(), ...laneOf.keys()]);
   const order = new Map(run.groups.map((group, index) => [group.id, index]));
   const rank = (person: ActivityPerson) =>
     person.lead ? -1 : (order.get(person.groupId ?? "") ?? run.groups.length);
-  return [...ids].map(id => personOf(run, id, laneOf.get(id))).sort((a, b) => rank(a) - rank(b));
+  return [...ids]
+    .map(id => personOf(run, id, memberByName.get(id), laneOf.get(id)))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 export function personById(

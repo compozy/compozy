@@ -2,17 +2,11 @@
  * The intervals of each lane, from the entries of the program. The program sends the turns and the
  * waits. A stop and an open question come from the turns and from the state of the member.
  */
-import type { TeamMark, TeamMember, TeamRun, TeamSpan, TeamSpanKind, WorkState } from "./types";
+import { HELD_KIND } from "./team-moment";
+import type { TeamMark, TeamMember, TeamRun, TeamSpan } from "./types";
 
 /** A shorter hole between two turns is not a wait or a stop that a reader can use. */
 const SHORTEST_MS = 1_000;
-
-/** The states that hold a member until something changes. */
-const HELD_KIND: Partial<Record<WorkState, TeamSpanKind>> = {
-  waiting: "wait",
-  needs_you: "needs_you",
-  failed: "failed",
-};
 
 function byLane<T extends { member: string }>(items: readonly T[]): ReadonlyMap<string, T[]> {
   const lanes = new Map<string, T[]>();
@@ -31,7 +25,7 @@ function endOf(span: TeamSpan): number {
 /** The program has no name for a turn. The last message that the member sent in it tells its result. */
 function namedTurn(turn: TeamSpan, sent: readonly TeamMark[]): TeamSpan {
   if (turn.label) return turn;
-  const last = sent.findLast(mark => mark.at >= turn.from && mark.at <= endOf(turn));
+  const last = sent.filter(mark => mark.at >= turn.from && mark.at <= endOf(turn)).at(-1);
   return last?.headline ? { ...turn, label: last.headline } : turn;
 }
 
@@ -68,17 +62,13 @@ function stopsBetween(turns: readonly TeamSpan[]): readonly TeamSpan[] {
 
 /** What holds the member now, when the entries do not have it. */
 function openState(
-  run: TeamRun,
   member: TeamMember,
-  spans: readonly TeamSpan[]
+  spans: readonly TeamSpan[],
+  asked: number | undefined
 ): readonly TeamSpan[] {
   const kind = HELD_KIND[member.state];
   if (!kind || spans.some(span => span.kind === kind && span.to === null)) return [];
-  const asked =
-    kind === "needs_you"
-      ? run.attention.find(item => item.code === "question" && item.member === member.name)?.since
-      : undefined;
-  const since = asked ?? member.since;
+  const since = (kind === "needs_you" ? asked : undefined) ?? member.since;
   // An open turn of a member that asks has no end. The question starts inside it.
   const worked = spans.map(span => span.to ?? span.from);
   const from = Math.max(since ?? 0, ...worked);
@@ -103,10 +93,15 @@ export function laneIntervals(
     });
     intervals.push(...named, ...held, ...stopsBetween(turns));
   }
-  if (run.state === "open") {
+  if (run.state !== "finished") {
     const known = byLane(intervals);
+    const askedAt = new Map(
+      run.attention.flatMap(({ code, member, since }) =>
+        code === "question" && member ? [[member, since] as const] : []
+      )
+    );
     for (const member of run.members) {
-      intervals.push(...openState(run, member, known.get(member.name) ?? []));
+      intervals.push(...openState(member, known.get(member.name) ?? [], askedAt.get(member.name)));
     }
   }
   return intervals.sort((a, b) => a.from - b.from);
