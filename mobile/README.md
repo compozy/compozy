@@ -113,7 +113,7 @@ The native splash and the first frame of the welcome screen are equal: the symbo
 
 Set `GOOGLE_SERVICES_JSON` also in the shell that runs `eas build` for Android. The file is part of the native fingerprint, and the build stops with "Runtime version mismatch" when only EAS has it.
 
-The Android `preview` and `production` builds compile only the two ARM architectures, with two Gradle workers. The default EAS machine has 16 GB of memory, and Gradle stopped there with four architectures in parallel. An Android emulator on an Intel computer needs the `e2e` profile. Google Play does not offer the app to devices that run only Intel code, such as some Chromebooks.
+The Android `preview` and `production` builds compile only the two ARM architectures. The default EAS machine has 16 GB of memory, and Gradle stopped there with four architectures in parallel. The `preview` build uses two Gradle workers. The `production` build uses one worker and runs `:app:mergeReleaseNativeLibs` before `:app:bundleRelease`. The bundle task alone runs R8 first, and the Skia build then has too little memory. Keep this order. An Android emulator on an Intel computer needs the `e2e` profile. Google Play does not offer the app to devices that run only Intel code, such as some Chromebooks.
 
 A build without its RevenueCat key shows "Can't load plans. Try again." on the paywall. Never use a `test_` key: the SDK rejects it in a release build, and Compozy Cloud does not accept its purchases.
 
