@@ -1,7 +1,9 @@
 package sessiondb
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,7 +24,15 @@ func BenchmarkSessionDBAppendDuringConversion(b *testing.B) {
 			var before, after, written int64
 			stop, stopped := make(chan struct{}), make(chan struct{})
 			if converting {
-				owner, old := benchmarkInlineDatabase(b)
+				source, err := os.ReadFile("session_db_test.go")
+				if err != nil {
+					b.Fatal(err)
+				}
+				owner, path := benchmarkInlineDatabase(b, source, 400, 32<<10)
+				old, err := os.ReadFile(path)
+				if err != nil {
+					b.Fatal(err)
+				}
 				go func() {
 					defer close(stopped)
 					before, after, written = convertBenchmarkCopies(b, owner, old, stop)
@@ -57,22 +67,147 @@ func BenchmarkSessionDBAppendDuringConversion(b *testing.B) {
 	}
 }
 
-// benchmarkInlineDatabase returns the bytes of a database from before content blobs. Its output is
-// source text of this package, so the compression ratio is that of code.
-func benchmarkInlineDatabase(b *testing.B) (store.SessionDBOwner, []byte) {
-	b.Helper()
-	source, err := os.ReadFile("session_db_test.go")
+// BenchmarkSessionDBOpenDuringCompaction converts one database of about 500 MB and measures how long
+// a session open waits when it starts during the compaction. Run it with -benchtime=1x. The times
+// have no rest between the steps, and no limit fails the run.
+func BenchmarkSessionDBOpenDuringCompaction(b *testing.B) {
+	const probes = 8
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		b.Fatal(err)
 	}
+	var source []byte
+	for _, name := range files {
+		contents, err := os.ReadFile(name)
+		if err != nil {
+			b.Fatal(err)
+		}
+		source = append(source, contents...)
+	}
+	ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+	for b.Loop() {
+		b.StopTimer()
+		owner, path := benchmarkInlineDatabase(b, source, 800, 256<<10)
+		openForRead := func() time.Duration {
+			started := time.Now()
+			db, err := OpenSessionDBReadOnly(b.Context(), owner, path)
+			wait := time.Since(started)
+			if err != nil {
+				b.Fatalf("OpenSessionDBReadOnly() error = %v", err)
+			}
+			if err := db.Close(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+			return wait
+		}
+		openForWrite := func() time.Duration {
+			started := time.Now()
+			db, err := OpenSessionDB(b.Context(), owner, path)
+			wait := time.Since(started)
+			if err != nil {
+				b.Fatalf("OpenSessionDB() error = %v", err)
+			}
+			if err := db.Close(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+			return wait
+		}
+		b.ReportMetric(ms(openForRead()), "old-read-open-ms")
+		b.ReportMetric(ms(openForWrite()), "old-write-open-ms")
+
+		conversion, err := NewContentConversion(owner, path)
+		if err != nil {
+			b.Fatal(err)
+		}
+		var rows, longest time.Duration
+		for conversion.table < len(contentTables) {
+			started := time.Now()
+			if done, err := conversion.Step(b.Context()); done || err != nil {
+				b.Fatalf("Step(rows) = %t, %v; want rows and then a compaction", done, err)
+			}
+			held := time.Since(started)
+			rows, longest = rows+held, max(longest, held)
+		}
+		b.ReportMetric(ms(rows), "rows-ms")
+		b.ReportMetric(ms(longest), "longest-row-step-ms")
+		converted := filepath.Join(b.TempDir(), "converted.db")
+		copyBenchmarkFile(b, path, converted)
+
+		b.StartTimer()
+		started := time.Now()
+		if done, err := conversion.Step(b.Context()); !done || err != nil {
+			b.Fatalf("Step(compaction) = %t, %v; want a finished conversion", done, err)
+		}
+		compaction := time.Since(started)
+		b.StopTimer()
+		b.ReportMetric(ms(compaction), "compaction-ms")
+		before, after, written := conversion.Sizes()
+		b.ReportMetric(float64(before), "old-B")
+		b.ReportMetric(float64(after), "converted-B")
+		b.ReportMetric(float64(written), "written-B")
+
+		// The open for write can compact the file in place, so each probe starts from the same file.
+		for _, use := range []struct {
+			name string
+			open func() time.Duration
+		}{{"read", openForRead}, {"write", openForWrite}} {
+			copyBenchmarkFile(b, converted, path)
+			b.ReportMetric(ms(use.open()), "uncompacted-"+use.name+"-open-ms")
+			var wait time.Duration
+			for probe := range probes {
+				copyBenchmarkFile(b, converted, path)
+				conversion, err := NewContentConversion(owner, path)
+				if err != nil {
+					b.Fatal(err)
+				}
+				conversion.table = len(contentTables)
+				stopped := make(chan error, 1)
+				go func() {
+					_, err := conversion.Step(b.Context())
+					stopped <- err
+				}()
+				time.Sleep(compaction * time.Duration(probe) / probes)
+				wait = max(wait, use.open())
+				if err := <-stopped; err != nil && !errors.Is(err, ErrSessionDBInUse) {
+					b.Fatalf("Step(compaction) error = %v", err)
+				}
+			}
+			b.ReportMetric(ms(wait), "longest-"+use.name+"-open-ms")
+		}
+		b.StartTimer()
+	}
+}
+
+// copyBenchmarkFile syncs the copy, so its pages do not delay the next sync that is measured.
+func copyBenchmarkFile(b *testing.B, from, to string) {
+	b.Helper()
+	source, err := os.Open(from)
+	if err != nil {
+		b.Fatal(err)
+	}
+	target, err := os.Create(to)
+	if err != nil {
+		b.Fatal(errors.Join(err, source.Close()))
+	}
+	_, err = io.Copy(target, source)
+	if err := errors.Join(err, target.Sync(), target.Close(), source.Close()); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// benchmarkInlineDatabase returns a closed database from before content blobs. Each output is a
+// different part of source, which is Go code, so the compression ratio is that of code.
+func benchmarkInlineDatabase(
+	b *testing.B, source []byte, outputs, size int,
+) (store.SessionDBOwner, string) {
+	b.Helper()
 	owner := testSessionDBOwner("sess-bench-convert")
 	path := filepath.Join(b.TempDir(), store.SessionDatabaseName)
 	db, err := OpenSessionDB(b.Context(), owner, path)
 	if err != nil {
 		b.Fatal(err)
 	}
-	const size = 32 << 10
-	for index := range 400 {
+	for index := range outputs {
 		start := index * 499 % (len(source) - size)
 		if err := db.Record(b.Context(), store.SessionEvent{
 			TurnID:    "turn",
@@ -91,11 +226,7 @@ func benchmarkInlineDatabase(b *testing.B) (store.SessionDBOwner, []byte) {
 	if err := db.Close(b.Context()); err != nil {
 		b.Fatal(err)
 	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		b.Fatal(err)
-	}
-	return owner, contents
+	return owner, path
 }
 
 // convertBenchmarkCopies converts copies of old until stop closes, and returns the sizes of the last one.
