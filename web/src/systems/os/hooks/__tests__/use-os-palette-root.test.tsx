@@ -168,6 +168,8 @@ const paletteMocks = vi.hoisted(() => {
     }>,
     /** The search did not read everything. */
     searchTruncated: false,
+    /** The search does not take the text. */
+    searchRefused: false,
     /** The match that the preview is on, with one more after it. `null`: no preview. */
     previewSequence: null as number | null,
     nextMatch: vi.fn(),
@@ -319,7 +321,8 @@ vi.mock("@/systems/session", async importOriginal => ({
       local?.all_workspaces === true && paletteMocks.workspaceGroups.length > 0
         ? paletteMocks.workspaceGroups.flatMap(group => group.sessions)
         : paletteMocks.sessions;
-    const searched = words !== "" && local !== null;
+    const refused = paletteMocks.searchRefused && text !== "";
+    const searched = words !== "" && local !== null && !refused;
     return {
       sessions: scoped
         .filter(
@@ -350,14 +353,15 @@ vi.mock("@/systems/session", async importOriginal => ({
         })),
       targets: [],
       query: { terms: [{ text }], filters: paletteMocks.searchFilters },
-      index: null,
+      index: refused ? { state: "unavailable", indexed_sessions: 0, total_sessions: 0 } : null,
       olderComputers: [],
       incompleteComputers: [],
       truncated: paletteMocks.searchTruncated,
       pending: false,
       stale: false,
-      settled: true,
-      failed: false,
+      settled: !refused,
+      failed: refused,
+      refused,
     };
   },
   useSessionSearchPreview: ({
@@ -899,6 +903,7 @@ function resetPaletteHarness() {
   paletteMocks.sessions = [];
   paletteMocks.messages = [];
   paletteMocks.searchTruncated = false;
+  paletteMocks.searchRefused = false;
   paletteMocks.previewSequence = null;
   paletteMocks.nextMatch.mockClear();
   paletteMocks.previousMatch.mockClear();
@@ -1169,6 +1174,27 @@ describe("useOsPaletteRoot", () => {
       expect(screen.getByTestId("os-palette-result-count")).toHaveTextContent(limit)
     );
     expect(screen.getAllByText(limit)).toHaveLength(2);
+  });
+
+  it("Should name a refused text and keep the commands, never an index that is not available", async () => {
+    const user = userEvent.setup();
+    const refusal = "Search can't use this text. Try a shorter one.";
+    const failures = /Message search isn't available|Couldn’t load sessions/;
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.searchRefused = true;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "sessions"
+    );
+    expect(await screen.findByText(refusal)).toBeVisible();
+    expect(screen.queryByText(failures)).not.toBeInTheDocument();
+
+    await user.type(await pushSessionsView(user), "webhook");
+    expect(await screen.findByRole("heading", { name: refusal })).toBeVisible();
+    expect(screen.getAllByText(refusal)).toHaveLength(1);
+    expect(screen.queryByText(failures)).not.toBeInTheDocument();
   });
 
   it("Should give the same session id on two computers one row each and open the chosen one", async () => {

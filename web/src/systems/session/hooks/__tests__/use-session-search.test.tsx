@@ -335,6 +335,20 @@ describe("useSessionSearch", () => {
     });
   });
 
+  it("Should name only the linked computers that failed for another reason than a refused text", async () => {
+    search.mockImplementation(async (_request, _signal, computerId) => {
+      throw new SessionApiError("Failed", computerId === "cmp_attic" ? 500 : 400);
+    });
+    const { result } = setup(["studio", "attic"]);
+
+    await waitFor(() =>
+      expect(result.current.incompleteComputers).toEqual([
+        { id: "cmp_attic", name: "attic", index: null },
+      ])
+    );
+    expect(result.current).toMatchObject({ refused: true, failed: true, settled: false });
+  });
+
   it("Should keep the cut of each group", async () => {
     search.mockImplementation(async (_request, _signal, computerId) =>
       response({

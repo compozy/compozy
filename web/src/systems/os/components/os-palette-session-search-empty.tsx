@@ -19,7 +19,7 @@ import { OsPaletteViewNote } from "./os-palette-view-note";
 
 export interface OsPaletteSessionSearchEmptyProps extends Pick<
   SessionSearchResults,
-  "failed" | "settled"
+  "failed" | "refused" | "settled"
 > {
   /** How the search read each filter. */
   filters: SessionSearchResults["query"]["filters"];
@@ -51,23 +51,27 @@ function ClearFilters({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** No rows: the search still runs, it failed, a filter names nothing, or no session has the text. */
+/**
+ * No rows: the search still runs, it failed or refused the text, a filter names nothing, or no
+ * session has the text.
+ */
 export function OsPaletteSessionSearchEmpty({
   failed,
   filters,
   onClearFilters,
   query,
+  refused,
   settled,
 }: OsPaletteSessionSearchEmptyProps) {
   const locale = useLocale();
-  if (failed) {
+  if (failed && !refused) {
     return (
       <OsPaletteViewNote placement="empty">
         {m.shell_commands_couldnt_load_sessions({}, { locale })}
       </OsPaletteViewNote>
     );
   }
-  if (!settled) {
+  if (!settled && !refused) {
     return (
       <div className="px-2 py-3">
         <CommandGroup
@@ -86,8 +90,10 @@ export function OsPaletteSessionSearchEmpty({
       icon={SearchX}
       role="status"
       title={
-        filterProblem(filters, locale) ??
-        shell.shell_no_sessions_match({ query: searchedWords(query) }, { locale })
+        refused
+          ? list.session_list_search_refused({}, { locale })
+          : (filterProblem(filters, locale) ??
+            shell.shell_no_sessions_match({ query: searchedWords(query) }, { locale }))
       }
     />
   );

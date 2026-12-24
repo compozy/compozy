@@ -105,15 +105,21 @@ export function paletteSessionsSearchContent({
         filters={search.query.filters}
         onClearFilters={onClearFilters}
         query={projection.query}
+        refused={search.refused}
         settled={search.settled}
       />
     ),
     notice: (
       <SessionSearchNote
         className={paletteFrameNoteClass}
+        // Without rows, the empty state already says that the search failed or refused the text.
+        filterProblems={
+          search.refused && rows.length > 0
+            ? [list.session_list_search_refused({}, { locale })]
+            : []
+        }
         incompleteComputers={search.incompleteComputers}
-        // Without rows, the empty state already says that the search failed.
-        index={search.failed && rows.length === 0 ? null : search.index}
+        index={search.refused || (search.failed && rows.length === 0) ? null : search.index}
         olderComputers={search.olderComputers}
         truncated={search.truncated}
       />

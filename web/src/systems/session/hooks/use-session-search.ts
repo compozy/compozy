@@ -189,16 +189,22 @@ export function useSessionSearch({
   const failed = answers.some(
     entry => entry.failed && entry.computer.id === sources[0]?.computer.id
   );
-  const refused = sources.some(
-    ({ computer }, index) =>
-      computer.id === sources[0]?.computer.id && isRefusal(queries[index]?.error)
+  const refusals = new Set(
+    sources.flatMap(({ computer }, index) =>
+      isRefusal(queries[index]?.error) ? [computer.id] : []
+    )
   );
+  const refused = sources[0] !== undefined && refusals.has(sources[0].computer.id);
   const joined = joinAnswers(shown);
   const hasRows =
     joined.sessions.length > 0 || joined.messages.length > 0 || joined.targets.length > 0;
 
   return {
     ...joined,
+    // The refusal already speaks for every computer that does not take the same text.
+    incompleteComputers: refused
+      ? joined.incompleteComputers.filter(({ id }) => !refusals.has(id))
+      : joined.incompleteComputers,
     pending: !answered && !hasRows,
     stale: !answered && hasRows,
     settled: ready.every(Boolean) && !failed,

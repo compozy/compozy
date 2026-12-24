@@ -1,3 +1,5 @@
+import type { Locale } from "@compozy/i18n";
+import * as list from "@compozy/i18n/messages/session_list";
 import { useLocale } from "@compozy/i18n/react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -46,6 +48,8 @@ export interface OsPaletteSessionSearch {
   readonly total: number;
   /** A computer had more sessions than it sent. */
   readonly truncated: boolean;
+  /** Why the search does not take the text. */
+  readonly filterProblems: readonly string[];
   readonly index: SessionSearchIndexSummary | null;
   readonly olderComputers: readonly string[];
   readonly incompleteComputers: SessionSearchResults["incompleteComputers"];
@@ -229,7 +233,7 @@ function searchedSessions(
       canWiden: widenable && query.trim() !== "" && !destination && !pending,
       total,
       truncated: search.truncated,
-      index: search.index,
+      ...searchLacks(search, projection.locale),
       olderComputers: search.olderComputers,
       incompleteComputers: search.incompleteComputers,
     },
@@ -240,6 +244,16 @@ function searchedSessions(
   };
 }
 
+/** A refused text says nothing about the index, so only the refusal shows. */
+function searchLacks(
+  { index, refused }: Pick<SessionSearchResults, "index" | "refused">,
+  locale: Locale
+): Pick<OsPaletteSessionSearch, "filterProblems" | "index"> {
+  return refused
+    ? { filterProblems: [list.session_list_search_refused({}, { locale })], index: null }
+    : { filterProblems: [], index };
+}
+
 /** The text is new and its read did not start yet. */
 const STARTING_SEARCH: OsPaletteSessionSearch = {
   settled: false,
@@ -247,6 +261,7 @@ const STARTING_SEARCH: OsPaletteSessionSearch = {
   canWiden: false,
   total: 0,
   truncated: false,
+  filterProblems: [],
   index: null,
   olderComputers: [],
   incompleteComputers: [],

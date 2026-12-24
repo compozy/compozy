@@ -250,6 +250,7 @@ export function OsPaletteRootFrame({
       {search === undefined ? null : (
         <SessionSearchNote
           className={paletteFrameNoteClass}
+          filterProblems={search.filterProblems}
           incompleteComputers={search.incompleteComputers}
           index={search.index}
           olderComputers={search.olderComputers}
