@@ -85,6 +85,10 @@ func TestCaseCommands(t *testing.T) {
 			args: []string{"--profile", "marketing"}, scope: url.Values{"profile": {"marketing"}},
 			want: "case-example\tFailed\t",
 		},
+		"Should filter by several workspaces in the default profile": {
+			args: []string{"--workspace", "first", "--workspace", "second"}, scope: url.Values{"profile": {"default"}},
+			want: "case-example\tFailed\t",
+		},
 		"Should read every profile and name the owner of each case": {
 			args: []string{"--all-profiles"}, scope: url.Values{"all_profiles": {"true"}},
 			want: "case-example\tmarketing\tFailed\t",

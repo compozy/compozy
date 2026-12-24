@@ -30,7 +30,11 @@ address and open it in another window: view and kinds are kept, group and noise 
 
 Delete a session of the case: its place shows a missing record and the counts do not drop. Open a case whose origin
 is in a project you cannot access: it reads "Origin not accessible". Open the case from the session inspector and
-from the always-on agent page. Repeat the main steps at 360 px and in pt-BR.
+from the always-on agent page.
+
+With cases in two profiles, switch the profile: the list, its counts and an open case follow it, and the change of a
+case in the active profile arrives without a reload. In All profiles each row names its profile. Read the same cases
+with `compozy case list --profile <name>` and `--all-profiles`. Repeat the main steps at 360 px and in pt-BR.
 
 2026-12-24 isolated-lab walk (synthetic provider): every step except the first use text of an empty home, the
 project and period filters, and an origin that is not accessible. See `docs/qa/reports/2026-12-24-case-tracking.md`.

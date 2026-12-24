@@ -32,6 +32,9 @@ real provider ran, and no copy of a real home was used.
 | `compozy__case_list`, `case_get`, `case_events` from an agent session, unknown case, `resolved` refused | pass |
 | 1280 px in English and 360 px in Brazilian Portuguese, no horizontal overflow | pass |
 | Text at 200% | pass after repair |
+| Two profiles: web list and stream follow the switch, owner on each row in All profiles, at 1280 px and 360 px | pass after repair |
+| Two profiles: state and undo a result from All profiles in the profile of the case | pass after repair |
+| Two profiles: `compozy case` with `--profile` and `--all-profiles`; a result refused from another profile | pass after repair |
 
 ## Defects found and repaired in this walk
 
@@ -42,6 +45,8 @@ real provider ran, and no copy of a real home was used.
 - An agent that can read no always-on agent got "0 quiet groups", which reads as a quiet period.
 - Stopping a session whose work had already settled moved the end of its case.
 - Dates on the time axis of the lanes overlapped in a narrow window.
+- The web and the CLI read cases of the default profile whatever profile was selected.
+- A case could enter the list with its summary and send no change, so an open list missed it.
 - A closed lane cut its two counts. It now shows one: "20 of 150 loaded".
 
 ## Known behavior outside this change
@@ -51,6 +56,7 @@ which the session window still opens. The window manager owns this, and this cha
 
 ## Not walked
 
+- Sessions that run in the second profile. The walk moved a stored case to it, and its sessions stayed in the default one.
 - A case whose origin is in a project that the reader cannot access, and access that is revoked during a read. Integration
   and unit suites cover both.
 - Extension sources, source approvals and the bundled GitHub source with a real provider.

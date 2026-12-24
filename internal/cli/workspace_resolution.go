@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 const (
@@ -231,7 +232,14 @@ func commandWorkspaceFlagIsBlank(cmd *cobra.Command, value string) bool {
 		return false
 	}
 	flag := cmd.Flags().Lookup(workspaceFlagName)
-	return flag != nil && flag.Changed
+	if flag == nil {
+		return false
+	}
+	// Several values filter the result and name no workspace, which is not a blank reference.
+	if several, ok := flag.Value.(pflag.SliceValue); ok && len(several.GetSlice()) > 1 {
+		return false
+	}
+	return flag.Changed
 }
 
 func resolveOptionalWorkspaceOverride(
