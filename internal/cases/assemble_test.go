@@ -12,9 +12,16 @@ func TestAssemble(t *testing.T) {
 		t.Parallel()
 		snapshot := flowSnapshot(t, "running")
 		snapshot.Attempts[1].EndedAt = ""
-		snapshot.Outcomes = []OutcomeRecord{{Outcome: Outcome{
-			Kind: "resolved", StatedBy: "operator", Strength: 3, At: "2026-01-01T02:30:00Z", Evidence: "recorded",
-		}, ID: "stated"}}
+		snapshot.Outcomes = []OutcomeRecord{
+			{
+				ID:       "stated",
+				Kind:     "resolved",
+				StatedBy: "operator",
+				Strength: 3,
+				At:       "2026-01-01T02:30:00Z",
+				Evidence: "recorded",
+			},
+		}
 		value := Assemble(&snapshot)
 		if value.PathKind != "main" {
 			t.Fatalf("path kind = %q", value.PathKind)

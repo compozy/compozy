@@ -71,6 +71,7 @@ test.describe("an investigated alert", () => {
     await chapter.hover();
     await chapter.getByRole("link", { name: "Open session" }).first().click();
     await expect.poll(() => new URL(appPage.url()).pathname).toMatch(/session/);
+    await expect(appWindow(appPage, "session")).toBeVisible();
     await appPage.goBack();
 
     await expect.poll(() => new URL(appPage.url()).pathname).toBe(`/cases/${caseId}`);
