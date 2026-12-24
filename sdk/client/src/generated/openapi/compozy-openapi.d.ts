@@ -18675,6 +18675,7 @@ export interface components {
     PanelEdge: {
       critical?: boolean;
       from: string;
+      part?: string;
       ref?: string;
       since?: string;
       to: string;

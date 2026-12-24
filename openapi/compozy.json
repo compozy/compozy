@@ -29100,6 +29100,9 @@
           "from": {
             "type": "string"
           },
+          "part": {
+            "type": "string"
+          },
           "ref": {
             "type": "string"
           },

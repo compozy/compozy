@@ -317,7 +317,7 @@ blocks. Keep the visible text of each block.
 | `overview` | `kept`       | `list`                   | No       | Rows: `title` (member), `subtitle` (reason), `headline` (path)                                            |
 | `overview` | `limits`     | `form`                   | No       | The fields of the block                                                                                   |
 | `activity` | `entries`    | `timeline`               | Yes      | `lanes`, `range`, `part`, `next`, `spans` for turns and `marks` for messages                              |
-| `activity` | `pairs`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `weight`                                                              |
+| `activity` | `pairs`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `weight`, `part`                                                      |
 | `activity` | `tokens`     | `list`                   | No       | Rows: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                                |
 | `messages` | `feed`       | `feed`                   | Yes      | `id`, `window`, items with `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`   |
 | `messages` | `composer`   | `composer`               | No       | The fields of the block                                                                                   |
@@ -372,7 +372,7 @@ tree.Presentation = contracts.PanelPresentationTeam
 ### Send large content in parts
 
 A part is content that the host asks for only when the operator opens it, such as a full text or the
-view of one member. Put a `part` value on a block, row or item. Your extension defines the value.
+view of one member. Put a `part` value on a block, row, item or graph edge. Your extension defines the value.
 
 - In a live panel, answer in `Parts` of the Go `PanelHandlers`, or in `parts` of the TypeScript
   handlers. The request has the `part` value and an optional cursor. The answer can have blocks, text or

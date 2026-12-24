@@ -40,13 +40,15 @@ type activityPair struct {
 	forward, back int64
 }
 
-func (p *activityPair) edges() []contracts.PanelEdge {
+// edges has one edge for each direction. Both have the part with the messages of the pair.
+func (p *activityPair) edges(swarmID string) []contracts.PanelEdge {
 	edges := make([]contracts.PanelEdge, 0, 2)
+	part := panelPartRef(partKindTalk, swarmID, p.a, p.b)
 	if p.forward > 0 {
-		edges = append(edges, contracts.PanelEdge{From: p.a, To: p.b, Weight: float64(p.forward)})
+		edges = append(edges, contracts.PanelEdge{From: p.a, To: p.b, Weight: float64(p.forward), Part: part})
 	}
 	if p.back > 0 {
-		edges = append(edges, contracts.PanelEdge{From: p.b, To: p.a, Weight: float64(p.back)})
+		edges = append(edges, contracts.PanelEdge{From: p.b, To: p.a, Weight: float64(p.back), Part: part})
 	}
 	return edges
 }
@@ -98,7 +100,7 @@ func pairsBlock(
 	size := partEnvelope
 	for i := range pairs {
 		pair := &pairs[i]
-		edges := pair.edges()
+		edges := pair.edges(r.SwarmID)
 		more, err := encodedSize(edges)
 		if err != nil {
 			return block, err

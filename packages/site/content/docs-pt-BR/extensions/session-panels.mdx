@@ -259,7 +259,7 @@ Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o blo
 | `overview` | `kept`       | `list`                   | Não         | Linhas: `title` (membro), `subtitle` (motivo), `headline` (caminho)                                          |
 | `overview` | `limits`     | `form`                   | Não         | Os campos do bloco                                                                                           |
 | `activity` | `entries`    | `timeline`               | Sim         | `lanes`, `range`, `part`, `next`, `spans` para os turnos e `marks` para as mensagens                         |
-| `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`                                                                  |
+| `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`, `part`                                                          |
 | `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`                                 |
 | `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`       |
 | `messages` | `composer`   | `composer`               | Não         | Os campos do bloco                                                                                           |
@@ -305,7 +305,7 @@ tree.Presentation = contracts.PanelPresentationTeam
 
 ### Envie conteúdo grande em partes
 
-Uma parte é um conteúdo que o host solicita só quando o operador o abre, como um texto completo ou a página de um membro. Defina `part` em um bloco, linha ou item. Sua extensão escolhe o valor.
+Uma parte é um conteúdo que o host solicita só quando o operador o abre, como um texto completo ou a página de um membro. Defina `part` em um bloco, uma linha, um item ou uma aresta de grafo. Sua extensão escolhe o valor.
 
 - Em um painel ativo, responda em `Parts` do `PanelHandlers` em Go ou em `parts` dos handlers em TypeScript. A solicitação traz o valor de `part` e um cursor opcional. A resposta pode ter blocos, texto ou mídia. Defina `next` quando houver mais conteúdo. O host devolve esse valor como cursor.
 - Um erro fica restrito à parte. O painel continua aberto.
