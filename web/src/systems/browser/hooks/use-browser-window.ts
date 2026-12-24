@@ -272,12 +272,13 @@ function useBrowserControl(
             }
           : current
       );
-      refresh();
     },
     onError: error => {
       if (error.name !== "AbortError")
         toast.error(m.browser_could_not_change_control_of_this_tab_try({}, { locale }));
     },
+    // A transfer that failed can still have changed the control of the tab.
+    onSettled: refresh,
   });
   function takeControl() {
     if (blocked || (!free && !agent)) return Promise.resolve(driving);

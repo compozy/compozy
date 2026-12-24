@@ -104,8 +104,7 @@ type annotationRun struct {
 	stop    func() bool
 }
 
-// AnnotationEngine belongs to a single tab. Start receives the viewer lifetime,
-// not the HTTP request context. Cancel handles Escape and explicit disconnect.
+// AnnotationEngine belongs to a single tab. Cancel handles Escape and explicit disconnect.
 type AnnotationEngine struct {
 	mu      sync.Mutex
 	control *SessionControl
@@ -118,15 +117,11 @@ func NewAnnotationEngine(control *SessionControl, styles AnnotationStyles) *Anno
 	return &AnnotationEngine{control: control, styles: styles}
 }
 
+// Start releases the caller's media lock while accepted inputs drain. A
+// navigation, disconnect or takeover can still invalidate the request.
 func (a *AnnotationEngine) Start(
-	viewer context.Context,
-	actor Actor,
-	tab string,
-	doc uint64,
+	ctx, viewer context.Context, actor Actor, tab string, s *mediaAnnotation, epoch uint64,
 ) (AnnotationSession, error) {
-	if viewer.Err() != nil {
-		return AnnotationSession{}, viewer.Err()
-	}
 	if actor.Kind != ActorHuman || tab == "" {
 		return AnnotationSession{}, denied()
 	}
@@ -135,16 +130,60 @@ func (a *AnnotationEngine) Start(
 	if a.active != nil {
 		return AnnotationSession{}, failure(ErrorCodeAnnotating, "An annotation session is active.")
 	}
+	wait, cancel := context.WithTimeout(ctx, DrainTimeout)
+	defer cancel()
+	doc := s.doc
+	c := a.control
+	for {
+		if err := ctx.Err(); err != nil {
+			return AnnotationSession{}, err
+		}
+		if err := viewer.Err(); err != nil {
+			return AnnotationSession{}, err
+		}
+		if doc != s.doc {
+			return AnnotationSession{}, staleRef()
+		}
+		c.mu.Lock()
+		if c.state.Epoch != epoch || !c.owns(actor) || c.state.Draining || c.state.DevTools {
+			c.mu.Unlock()
+			return AnnotationSession{}, controlLost()
+		}
+		if c.state.Annotating {
+			c.mu.Unlock()
+			return AnnotationSession{}, failure(ErrorCodeAnnotating, "An annotation session is active.")
+		}
+		if wait.Err() != nil {
+			c.mu.Unlock()
+			return AnnotationSession{}, driverError(wait.Err())
+		}
+		if len(c.queue) == 0 && len(c.pressed) == 0 && !c.releaseDue {
+			started, err := a.startLocked(viewer, actor, tab, doc)
+			c.mu.Unlock()
+			return started, err
+		}
+		changed := c.changedLocked()
+		c.mu.Unlock()
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-wait.Done():
+		case <-viewer.Done():
+		}
+		s.mu.Lock()
+	}
+}
+
+// The control lock keeps the empty queue and the annotation claim atomic.
+// Only the viewer lifetime can cancel the session after the request returns.
+func (a *AnnotationEngine) startLocked(
+	viewer context.Context, actor Actor, tab string, doc uint64,
+) (AnnotationSession, error) {
 	var token [16]byte
 	if _, err := rand.Read(token[:]); err != nil {
 		return AnnotationSession{}, err
 	}
 	c := a.control
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.owns(actor) || c.state.Draining || c.state.Annotating || len(c.queue) != 0 {
-		return AnnotationSession{}, controlLost()
-	}
 	c.state.Annotating = true
 	run := &annotationRun{
 		ID: "ban_" + hex.EncodeToString(token[:]), TabID: tab, DocumentGen: doc,

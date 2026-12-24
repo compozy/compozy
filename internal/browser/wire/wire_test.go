@@ -136,8 +136,8 @@ func TestFrameWindow(t *testing.T) {
 		now := time.Now()
 		meta := FrameMeta{Type: "frame_meta", Revision: 2, Generation: 3, Scale: 2, MotionWidth: 12}
 		frame := sampleJPEG(t, 24)
-		if err := w.OfferFrame(frame, true, now, meta, w.CaptureVersion()); err != nil {
-			t.Fatal(err)
+		if accepted, err := w.OfferFrame(frame, true, now, meta, w.CaptureVersion()); err != nil || !accepted {
+			t.Fatalf("Frame accepted = %t, error = %v", accepted, err)
 		}
 		for _, msg := range []string{`{"type":"cursor","css":"text"}`, `{"type":"cursor","css":"pointer"}`} {
 			if err := w.Control([]byte(msg)); err != nil {
@@ -155,8 +155,15 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatal("probe ACK released the JPEG")
 		}
 		w.Ack(now)
-		if err := w.OfferFrame(sampleJPEG(t, 26), true, now, meta, w.CaptureVersion()); err != nil {
-			t.Fatal(err)
+		if accepted, err := w.OfferFrame(
+			sampleJPEG(t, 26),
+			true,
+			now,
+			meta,
+			w.CaptureVersion(),
+		); err != nil ||
+			!accepted {
+			t.Fatalf("Frame accepted = %t, error = %v", accepted, err)
 		}
 		if err := w.Control([]byte(`{"type":"viewport","revision":3}`)); err != nil {
 			t.Fatal(err)
@@ -166,8 +173,8 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatal("stale frame after resize")
 		}
 		w.Pause(true)
-		if err := w.OfferFrame(frame, true, now, meta, w.CaptureVersion()); err != nil {
-			t.Fatal(err)
+		if accepted, err := w.OfferFrame(frame, true, now, meta, w.CaptureVersion()); err != nil || accepted {
+			t.Fatalf("Frame accepted = %t, error = %v", accepted, err)
 		}
 		if _, armed := w.StillAt(); armed || w.CanCapture(now) {
 			t.Fatal("hidden writer active")
@@ -200,8 +207,8 @@ func TestFrameWindow(t *testing.T) {
 		default:
 			t.Fatal("Navigation did not wake the writer.")
 		}
-		if err := w.OfferFrame(first, true, now, FrameMeta{}, version); err != nil {
-			t.Fatal(err)
+		if accepted, err := w.OfferFrame(first, true, now, FrameMeta{}, version); err != nil || accepted {
+			t.Fatalf("Frame accepted = %t, error = %v", accepted, err)
 		}
 		if !w.NeedsFrame() || w.inFlight() != 1 {
 			t.Fatal("A stale frame survived navigation or the writer received extra credit.")

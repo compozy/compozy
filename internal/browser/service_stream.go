@@ -17,7 +17,7 @@ import (
 type Stream struct {
 	metrics         streamMetrics
 	ceiling, limits captureLimits
-	lastCapture     time.Time
+	captureSlot     time.Time
 	recovery        time.Time
 	recoveryGen     uint64
 	lastCast        string
@@ -344,7 +344,11 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 		if err := s.validateFrame(kind, &msg); err != nil {
 			return err
 		}
-		return s.dispatch(ctx, epoch, kind, msg)
+		if err := s.dispatch(ctx, epoch, kind, msg); err != nil {
+			return err
+		}
+		t.control.recordStreamPress(epoch, kind, &msg)
+		return nil
 	})
 	if err == nil && kind == inputFrameCap {
 		s.applyFrameCap(msg)
@@ -376,10 +380,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		}
 		defer s.metrics.inputSince(msg.received)
 		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
-		if errors.Is(err, errInputOpenedDialog) {
-			return nil
-		}
-		return err
+		return s.finishStreamInput(ctx, epoch, err)
 	}
 	switch kind {
 	case inputSelectMenu:

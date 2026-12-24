@@ -685,7 +685,7 @@ function openSummary() {
     store,
     request: () => context().active.part,
     status: () => entry()?.status,
-    text: () => partContent("text", entry()),
+    text: () => partContent("text", entry())?.text,
     answer: (part: PanelTree["part"]) => store.trigger.treeArrived({ part }),
   };
 }

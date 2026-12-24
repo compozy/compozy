@@ -303,41 +303,58 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	if !r.validNavigation() {
 		return NavigateResult{}, invalidAction()
 	}
+	out, _, err := m.navigatePage(ctx, a, t, r)
+	return out, err
+}
+
+// navigatePage also says if the page loaded a new document. A replaced or aborted navigation is not an error, but
+// it can leave the previous document.
+func (m *Manager) navigatePage(
+	ctx context.Context,
+	a Actor,
+	t *liveTab,
+	r NavigateRequest,
+) (out NavigateResult, committed bool, err error) {
 	if r.TimeoutMS == 0 {
-		r.TimeoutMS = 30000
+		r.TimeoutMS = defaultNavigationMS
 	}
 	ctx, finish := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer finish()
 	ctx, err = t.reserveNavigation(ctx, a, false)
 	if err != nil {
-		return NavigateResult{}, err
+		return NavigateResult{}, false, err
 	}
 	defer t.completeAttempt(ctx)
-	var out NavigateResult
 	err = t.mutatePage(ctx, a, func(work context.Context, epoch uint64) error {
 		var callErr error
 		out, callErr = t.navigate(work, epoch, r, m.cfg.Guard)
 		return callErr
 	})
 	n := attemptFor(ctx)
-	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
-		return t.currentNavigation(), nil
-	}
-	if err != nil {
-		return out, err
-	}
 	t.mu.Lock()
 	aborted, committed := n.aborted, n.committed
+	cert := t.certificateFailureLocked(n)
 	t.mu.Unlock()
+	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
+		return t.currentNavigation(), committed, nil
+	}
+	if err != nil {
+		return out, committed, err
+	}
+	// Chromium can abort the request or commit its own error page. Neither loads the requested document.
+	if cert != nil {
+		out = NavigateResult{TabID: t.id, URL: cert.URL, LoadError: cert.Code}
+		committed = false
+	}
 	if out.LoadError == "" && !aborted && r.Readiness != readinessNone {
 		out, err = t.waitReady(ctx, r, n.revision)
 		err = readinessError(driverError(err), committed)
-		if err == nil && r.Readiness != "domcontentloaded" {
+		if err == nil && r.Readiness != readinessDOM {
 			t.finishNavigation(n.revision, true)
 		}
 	}
 	if errors.Is(context.Cause(ctx), errReplacedNavigation) || t.snapshot().NavigationID != n.revision {
-		return t.currentNavigation(), nil
+		return t.currentNavigation(), committed, nil
 	}
 	if err == nil && !aborted {
 		if r.Readiness == readinessNone {
@@ -345,7 +362,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		}
 		err = m.persist(ctx, t, saveNavigation)
 	}
-	return out, err
+	return out, committed, err
 }
 
 func (s *Stream) handleNavigation(ctx context.Context, raw []byte, msg streamInput) error {
@@ -402,7 +419,9 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	t.markStoppingWake(r.NavigationID, true)
 	if err := t.callPage(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+		t.markStoppingWake(r.NavigationID, false)
 		if errors.Is(err, errReplacedNavigation) {
 			return result, staleRef()
 		}
@@ -414,7 +433,7 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 			n.cancel(errReplacedNavigation)
 			t.nav.attempt = nil
 		}
-		t.info.NavigationID++
+		t.nextNavigationLocked()
 		t.nav.documentRequest = ""
 		t.info.Loading = false
 		t.nav.awaitingStart = false

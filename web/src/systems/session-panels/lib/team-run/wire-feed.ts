@@ -26,6 +26,11 @@ function imageOf(media: PanelMedia, original?: string, before?: string): TeamIma
   };
 }
 
+/** The images of one message, in the order of the program. */
+export function mediaImages(media: readonly PanelMedia[] | undefined): readonly TeamImage[] {
+  return (media ?? []).map(entry => imageOf(entry));
+}
+
 /**
  * All images of a set of blocks. A series shows one screen over time, so its last image is the
  * result and its first one is the state before. The results come first.
@@ -89,7 +94,7 @@ function messageOf(item: PanelItem, context: WireContext): TeamMessage | undefin
     body,
     replyTo: item.reply_to || undefined,
     receipts: receiptsOf(item),
-    images: (item.media ?? []).map(media => imageOf(media)),
+    images: mediaImages(item.media),
   };
 }
 

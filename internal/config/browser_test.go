@@ -20,7 +20,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 		SearchEngine:         "duckduckgo",
 		LinkTarget:           "app",
 		JournalRetentionDays: 30,
-		CookieImportEnabled:  false,
+		CookieImportEnabled:  true,
 		VaultAllowedOrigins:  []string{},
 		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 		Enabled:              true,
@@ -44,7 +44,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			global: "render_density = 1\nmax_tabs_daemon = 1",
 			want: BrowserConfig{
 				StreamMaxFPS: 30, RenderDensity: 1, DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
-				JournalRetentionDays: 30, CookieImportEnabled: false, VaultAllowedOrigins: []string{},
+				JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
 				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
@@ -54,9 +54,10 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			},
 		},
 		{
-			name: "Should merge profile and workspace keys under the daemon limit",
+			name: "Should merge profile and workspace keys under the daemon limit and keep an explicit false [IT-008]",
 			global: `executable_path = "/bin/chrome"
 sandbox = false
+cookie_import_enabled = false
 max_tabs_daemon = 12
 max_browser_processes = 16`,
 			profile: `enabled = false
@@ -157,7 +158,7 @@ func TestBrowserConfigScopes(t *testing.T) {
 		{"max_tabs_daemon", "32"},
 		{"stream_max_fps", "60"}, {"render_density", "1"}, {"max_browser_processes", "8"},
 	} {
-		t.Run("Should reserve browser."+tc.key+" for the operator [UT-048]", func(t *testing.T) {
+		t.Run("Should restrict browser."+tc.key+" to user scope [UT-048]", func(t *testing.T) {
 			t.Parallel()
 			path := []string{"browser", tc.key}
 			assignment := tc.key + " = " + tc.value
@@ -182,8 +183,8 @@ func TestBrowserConfigScopes(t *testing.T) {
 			}
 			policy, err := ClassifyToolConfigPath(path)
 			if tc.key == "render_density" || tc.key == "stream_max_fps" {
-				if err != nil || policy.Denial == ConfigPathTrustForbidden {
-					t.Fatalf("Agent cannot configure %s: %v", tc.key, err)
+				if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
+					t.Fatalf("agent write policy for %s = %+v, error = %v", tc.key, policy, err)
 				}
 			} else if err != nil || policy.Denial != ConfigPathTrustForbidden {
 				t.Fatalf("agent write policy = %+v, error = %v", policy, err)

@@ -1,11 +1,24 @@
 -- +goose Up
-ALTER TABLE agent_heartbeat_wake_events ADD COLUMN sources_asked INTEGER CHECK (sources_asked >= 0);
-ALTER TABLE agent_heartbeat_wake_events ADD COLUMN source_outcomes_failed INTEGER NOT NULL DEFAULT 0 CHECK (source_outcomes_failed IN (0, 1));
-ALTER TABLE agent_instance_wake_state ADD COLUMN sources_asked INTEGER CHECK (sources_asked >= 0);
-ALTER TABLE agent_instance_wake_state ADD COLUMN source_outcomes_failed INTEGER NOT NULL DEFAULT 0 CHECK (source_outcomes_failed IN (0, 1));
--- create "agent_heartbeat_source_outcomes" table
-CREATE TABLE `agent_heartbeat_source_outcomes` (`check_id` text NOT NULL, `instance_id` text NOT NULL, `source_id` text NOT NULL, `polled` integer NOT NULL, `result` text NOT NULL, `items` integer NOT NULL DEFAULT 0, `items_missing` integer NOT NULL DEFAULT 0, `error_code` text NOT NULL DEFAULT '', `error_detail` text NOT NULL DEFAULT '', `last_success_at` text NOT NULL DEFAULT '', `created_at` text NOT NULL, `expires_at` text NOT NULL, PRIMARY KEY (`check_id`, `source_id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (polled IN (0, 1)), CHECK (items >= 0), CHECK (items_missing >= 0));
--- create index "idx_heartbeat_source_outcomes_instance_created" to table: "agent_heartbeat_source_outcomes"
-CREATE INDEX `idx_heartbeat_source_outcomes_instance_created` ON `agent_heartbeat_source_outcomes` (`instance_id`, `created_at`);
--- create index "idx_heartbeat_source_outcomes_expires" to table: "agent_heartbeat_source_outcomes"
-CREATE INDEX `idx_heartbeat_source_outcomes_expires` ON `agent_heartbeat_source_outcomes` (`expires_at`);
+-- create "browser_login_imports" table
+CREATE TABLE `browser_login_imports` (`profile_id` text NOT NULL, `source` text NOT NULL DEFAULT '', `source_profile` text NOT NULL DEFAULT '', `source_profile_name` text NOT NULL DEFAULT '', `all_sites` integer NOT NULL DEFAULT 0, `chosen_sites` text NOT NULL DEFAULT '[]', `keep_in_sync` integer NOT NULL DEFAULT 0, `state` text NOT NULL DEFAULT 'none', `paused_reason` text NOT NULL DEFAULT '', `last_error_code` text NOT NULL DEFAULT '', `kept_count` integer NOT NULL DEFAULT 0, `offer_dismissed_at` integer NOT NULL DEFAULT 0, `last_synced_at` integer NOT NULL DEFAULT 0, `created_at` integer NOT NULL, `updated_at` integer NOT NULL, PRIMARY KEY (`profile_id`), CHECK (all_sites IN (0, 1)), CHECK (json_valid(chosen_sites)), CHECK (keep_in_sync IN (0, 1)), CHECK (state IN ('none', 'imported', 'active', 'paused')), CHECK (paused_reason IN (
+    '', 'key_access', 'key_locked', 'key_lost', 'protection_missing',
+    'source_missing', 'format_unknown', 'file_access'
+  )), CHECK (kept_count >= 0));
+-- create "browser_login_import_sites" table
+CREATE TABLE `browser_login_import_sites` (`profile_id` text NOT NULL, `browser_profile` text NOT NULL, `runtime` text NOT NULL, `site` text NOT NULL, `status` text NOT NULL, `replace` integer NOT NULL DEFAULT 0, `updated_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `browser_profile`, `runtime`, `site`), CHECK (runtime IN ('desktop', 'headless')), CHECK (status IN ('waiting', 'applying', 'imported', 'kept', 'excluded', 'removing')), CHECK (replace IN (0, 1)), CHECK (browser_profile <> 'compozy_agents' OR runtime = 'headless'));
+-- create "browser_login_records" table
+CREATE TABLE `browser_login_records` (`profile_id` text NOT NULL, `browser_profile` text NOT NULL, `site` text NOT NULL, `sealed` blob NOT NULL, `revision` text NOT NULL, `fingerprint` blob NOT NULL, `source_profile` text NOT NULL DEFAULT '', `profile_gen` integer NOT NULL, `updated_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `browser_profile`, `site`), CHECK (revision <> ''), CHECK (profile_gen > 0));
+-- apply declarative trigger "browser_login_import_sites_profile_owner_immutable" on table "browser_login_import_sites"
+-- +goose StatementBegin
+CREATE TRIGGER browser_login_import_sites_profile_owner_immutable
+BEFORE UPDATE OF profile_id ON browser_login_import_sites
+WHEN NEW.profile_id <> OLD.profile_id
+BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+-- +goose StatementEnd
+-- apply declarative trigger "browser_login_records_profile_owner_immutable" on table "browser_login_records"
+-- +goose StatementBegin
+CREATE TRIGGER browser_login_records_profile_owner_immutable
+BEFORE UPDATE OF profile_id ON browser_login_records
+WHEN NEW.profile_id <> OLD.profile_id
+BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+-- +goose StatementEnd

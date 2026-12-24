@@ -22,6 +22,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 
 1. Open a streamed fixture. Watch an agent move the cursor and start a drag.
    Keep the annotation panel closed. Verify that the toolbar and cursor show the same session title.
+   Repeat with a session without a title, and have its agent request a sign-in. Verify that the toolbar, the tab group
+   and the sign-in strip show the agent name during a call and between calls.
 2. Click during the drag. Verify that **Take control** appears at the pointer. Type a character.
    Check that the agent still controls the page. The fixture must receive neither the click nor the character.
 3. Select **Take control**. Verify the drag stops and the agent receives `browser_control_lost`.
@@ -43,6 +45,13 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 14. Verify the tab remains unclaimed and the search creates no journal entry.
 15. While the agent controls a streamed page, scroll with the wheel, use Find, change zoom and copy selected text.
     Verify that each action works. Check that the agent retains control and its next action succeeds.
+16. Open a streamed fixture with a text field and a button that blocks on `mousedown` for 1.5 seconds.
+    Enter text without saving it. Connect a second viewer with read access.
+    Have the agent press the button. Select **Take control** during the press.
+    Record the owner and epoch before the request, during the wait and after the reply from Chromium.
+    Verify that both viewers stay connected and show the operator in control when the page responds.
+    Check that the page keeps its text without a reload. Verify one release and no later agent input.
+    Verify that the operator gets the full idle period after recovery. Repeat with 250 ms and with no delay.
 
 ## Read the control state in the toolbar
 
@@ -60,11 +69,23 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 2. After 10 seconds, verify that the toolbar shows **Still loading** with the host and **Stop**. The page must not move.
    Verify that a thin progress line is visible at the top edge of the page. Repeat this check on **This computer**.
 3. Select **Stop**. Verify that the page keeps its content and that the bar goes away.
+   Select **Reload** in the menu of the tab and wait 35 seconds. Verify that no error message appears.
 4. Load a page that answers in less than 200 ms. Verify that no bar appears.
 5. Open a tab with the title "React docs". In a different tab, type `react` and press Enter. Verify that the browser searches.
 6. Visit `github.com`. Type `git`. Verify that the field shows the rest of the host as selected text.
    Press Backspace. Verify that the search is the first suggestion.
 7. Type with an IME. Press Enter to end the composition. Verify that no page opens.
+
+### Open a new tab before the first byte
+
+1. Open a new tab for a server that accepts the connection but sends no data.
+2. Verify that the address appears immediately. After 10 seconds, check **Still loading** and select **Stop**.
+3. Repeat with `compozy browser open "$URL" --readiness none -o json`. Check the URL, `loading: true` and a nonzero `navigation_id`.
+4. Repeat without the flag. After 30 seconds, verify that the command returns the loading tab without HTTP 504.
+5. Release the response. Verify one tab, one history entry and one open operation in the journal.
+6. Repeat with a page that sends the document but never completes an image. Verify that the page accepts clicks.
+7. Cancel a new desktop tab while the window shows **Connecting…**. Verify that **This tab closed** replaces the message.
+8. Select **Browser**. Verify that the canceled tab is absent. If a saved tab fails to wake, verify that it stays asleep.
 
 ## Wait for control
 
@@ -80,6 +101,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
    For the dialog, have the agent trigger an alert. Check both marks before you take control.
    - The tab says **Needs you to answer a dialog**.
    - The session's Browser button says **A tab needs you to answer a dialog**.
+   On **This computer**, type immediately after each prompt opens. Verify that the page behind it receives no character.
 10. Wait past the timeout. Verify that control stays with you. For `browser_control_human`, check `held_by`.
     Keep the alert open. Connect a second viewer and check that it receives the control state and the alert.
     Verify that both streams stay connected. The second viewer must wait for its first image.
@@ -119,6 +141,10 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 22. On a native page, have the agent press a button whose `mousedown` handler blocks the page for five seconds.
     Give the action a time limit of two seconds. Move the pointer after the action ends.
     Verify that the page receives one release, that nothing is dragged and that the shell has the keyboard.
+23. On a native page, have the agent open a sign-in prompt while the machine is under load. Select **Take control**.
+    If the app reports that it could not change control, wait for the page to answer.
+    Verify that **Transferring control…** goes away and the prompt opens without a reload.
+24. Open the same tab in a second window as the control changes in the first. Verify the same result in both windows.
 
 ## Check the previous desktop app with the new daemon
 

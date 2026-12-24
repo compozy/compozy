@@ -1,4 +1,4 @@
-import { getLocale, type Locale } from "@compozy/i18n";
+import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { queryOptions } from "@tanstack/react-query";
 import { computerApiPath, daemonFetch, defaultApiErrorMessage } from "@/lib/api-client";
@@ -18,12 +18,6 @@ type InstallResult =
   | OperationResponse<"browserInstall", 200>
   | OperationResponse<"browserInstall", 202>;
 export type BrowserProfile = OperationResponse<"browserProfiles", 200>["profiles"][number];
-export type BrowserSource = OperationResponse<"browserImportSources", 200>["sources"][number];
-export type ImportSelection = Pick<
-  OperationRequestBody<"browserProfileImport">,
-  "source" | "source_profile" | "host_filter"
->;
-export type ImportReport = OperationResponse<"browserCookieBatch", 200>;
 export type GeneralSettings = OperationResponse<"getSettingsGeneral", 200>;
 type UpdateGeneral = OperationRequestBody<"updateSettingsGeneral">;
 
@@ -96,7 +90,7 @@ export function saveBrowserConfig(computerId: string, body: UpdateGeneral) {
   );
 }
 
-export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLocale()) {
+export function browserSettingsApi(scope: BrowserScope) {
   const { computerId, profile } = scope;
   const profiles = "/api/browser-profiles";
   const policies = "/api/browser-vault-policies";
@@ -170,38 +164,6 @@ export function browserSettingsApi(scope: BrowserScope, locale: Locale = getLoca
         { method: "DELETE" },
         { ref }
       );
-    },
-    sources: queryOptions({
-      queryKey: browserKeys.importSources(scope),
-      queryFn: ({ signal }) =>
-        call<OperationResponse<"browserImportSources", 200>>("/api/browser/import-sources", {
-          signal,
-        }),
-      retry: false,
-      gcTime: 0,
-      refetchOnWindowFocus: false,
-    }),
-    async importCookies(id: string, selection: ImportSelection, signal: AbortSignal) {
-      const path = profilePath(id) + "/cookies/import";
-      const consent: OperationRequestBody<"browserProfileImport"> = { ...selection, confirm: true };
-      // Only this call holds the single-use grant. Never put it in Query state.
-      const grant = await call<OperationResponse<"browserProfileImport", 200>>(path, {
-        method: "POST",
-        body: JSON.stringify(consent),
-        signal,
-      });
-      if (!grant.import_consent_id)
-        throw new Error(
-          m.web_routes_review_the_selection_and_allow_cookie_access_again({}, { locale })
-        );
-      const body: OperationRequestBody<"browserCookieBatch"> = {
-        ...selection,
-        import_consent_id: grant.import_consent_id,
-      };
-      const endpoint = isRemoteComputerId(computerId)
-        ? profilePath(id) + "/cookies/import-batch"
-        : path;
-      return call<ImportReport>(endpoint, { method: "POST", body: JSON.stringify(body), signal });
     },
   };
 }

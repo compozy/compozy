@@ -1,7 +1,8 @@
 // Suite: Conversation tab of the team panel (US-010, US-011, UT-050, UT-051, UT-052)
 // Invariant: the list draws what the program sends, in its order; an empty list says why it is empty;
 // the text field is there only while somebody can read; the tab counts only what is for the operator,
-// from the counts of the tree; a jump ends at its message; and only an open question offers an answer.
+// from the counts of the tree; a jump ends at its message; an open message shows all its images; and
+// only an open question offers an answer.
 // Boundary IN: the real panel body, its view state and the mappers, over the blocks of the program.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite), the filters
 // and the counts of the program (Go suite of the extension).
@@ -36,7 +37,7 @@ import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { PAUSED_RUN, STARTING_RUN, WORKING_RUN } from "../mocks/team-run/runs";
 import { SIZE_NOTICE, teamNotice, teamTree } from "../mocks/team-run/tree";
 import { teamPartsLogic } from "../stores/team-parts-store";
-import type { PanelTab } from "../types";
+import type { PanelPart, PanelTab } from "../types";
 
 function message(
   number: number,
@@ -64,10 +65,12 @@ interface PanelProps {
   messages: readonly TeamMessage[];
   /** The number of messages that fill the page of a jump. */
   jumpPage?: number;
+  /** The answer of the program for the complete text of a message. */
+  textPart?: PanelPart;
 }
 
 /** The panel over a program that applies each filter and each search. */
-function Panel({ run, messages, jumpPage }: PanelProps) {
+function Panel({ run, messages, jumpPage, textPart }: PanelProps) {
   const [client] = useState(() => new QueryClient());
   const [tab, setTab] = useState<TeamTabId>("messages");
   const { nav, member, focus, closeMember } = useTeamNav({
@@ -75,7 +78,11 @@ function Panel({ run, messages, jumpPage }: PanelProps) {
     openSession: FIXTURE_NAV.openSession,
   });
   const [query, setQuery] = useState(DEFAULT_QUERY);
-  const [parts] = useState(() => teamPartsLogic.createStore({ entries: notesParts({ messages }) }));
+  const [parts] = useState(() => {
+    const store = teamPartsLogic.createStore({ entries: notesParts({ messages }) });
+    if (textPart) store.trigger.treeArrived({ part: textPart });
+    return store;
+  });
   const host = fixtureHost({
     sendEvent: (handler, args = []) => {
       const payload = args[0] as FeedPayload;
@@ -109,7 +116,7 @@ function Panel({ run, messages, jumpPage }: PanelProps) {
 function renderConversation(
   run: TeamRun,
   messages: readonly TeamMessage[],
-  options: Pick<PanelProps, "jumpPage"> = {}
+  options: Pick<PanelProps, "jumpPage" | "textPart"> = {}
 ) {
   render(<Panel messages={messages} run={run} {...options} />);
   return userEvent.setup();
@@ -268,6 +275,33 @@ describe("jump to a message", () => {
     await user.click(within(bubble(120)).getByRole("button", { name: /^Go to the earlier/ }));
 
     await waitFor(() => expect(drawnRows()).toContain("41"));
+  });
+});
+
+describe("images of an open message", () => {
+  it("Should show the images that the size limit removed from the list", async () => {
+    const ref = "text:sw_1:message:10";
+    const [first, second] = teamMessages(DELIVERED_RUN)
+      .flatMap(({ images }) => images)
+      .filter(({ id }, index, all) => all.findIndex(image => image.id === id) === index);
+    if (!first || !second) throw new Error("the fixture needs two images");
+    const cut: TeamMessage = {
+      ...message(10, "result"),
+      body: { text: "Message 10", truncated: true, part: ref },
+      images: [first],
+    };
+    const media = [first, second].map(({ asset, title }) => ({ asset, caption: title }));
+    const user = renderConversation(WORKING_RUN, [cut], {
+      textPart: { ref, text: "Message 10", media },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Message 10" }));
+
+    const reader = within(await screen.findByTestId("team-message-reader"));
+    expect(
+      await reader.findByRole("button", { name: `Open the image ${second.title}` })
+    ).toBeVisible();
+    expect(reader.getAllByRole("button", { name: /^Open the image/ })).toHaveLength(2);
   });
 });
 

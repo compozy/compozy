@@ -11,6 +11,7 @@ import (
 
 type headlessPage struct {
 	*headless.Driver
+	headlessCookies
 	viewers func() []*Viewer
 }
 
@@ -90,25 +91,80 @@ func bridgePageEvents(
 	return out, nil
 }
 
-func (p *headlessPage) ExportCookies(ctx context.Context) ([]Cookie, error) {
-	cookies, err := p.Driver.ExportCookies(ctx)
+// headlessCookies reads and writes the cookies of a Chromium context, with or without a page.
+type headlessCookies struct {
+	open func() (*headless.Jar, error)
+}
+
+// IdleJar is the cookie store of a headless browser that runs without a page.
+type IdleJar interface {
+	CookieJar
+	// ProcessDone identifies the browser process.
+	ProcessDone() <-chan struct{}
+	Release()
+}
+
+type idleJar struct {
+	headlessCookies
+	jar *headless.Jar
+}
+
+func (j idleJar) ProcessDone() <-chan struct{} { return j.jar.ProcessDone() }
+
+func (j idleJar) Release() { j.jar.Release() }
+
+func openIdleJar(pool *headless.Pool) func(headless.Profile) (IdleJar, bool) {
+	return func(p headless.Profile) (IdleJar, bool) {
+		jar, ok := pool.OpenJar(p)
+		if !ok {
+			return nil, false
+		}
+		open := func() (*headless.Jar, error) { return jar, nil }
+		return idleJar{open: open, jar: jar}, true
+	}
+}
+
+func (h headlessCookies) ExportCookies(ctx context.Context) ([]Cookie, error) {
+	jar, err := h.open()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Cookie, len(cookies))
-	for j, c := range cookies {
-		out[j] = Cookie(c)
-	}
-	return out, nil
+	return jar.ExportCookies(ctx)
 }
 
-func (p *headlessPage) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
-	in := make([]headless.Cookie, len(cookies))
-	for j, c := range cookies {
-		in[j] = headless.Cookie(c)
+func (h headlessCookies) ImportCookies(ctx context.Context, cookies []Cookie) (CookieImportReport, error) {
+	jar, err := h.open()
+	if err != nil {
+		return CookieImportReport{}, err
 	}
-	report, err := p.Driver.ImportCookies(ctx, in)
-	return CookieImportReport(report), err
+	if err := jar.ImportCookies(ctx, cookies); err != nil {
+		return CookieImportReport{}, err
+	}
+	return CookieImportReport{ImportedCount: len(cookies)}, nil
+}
+
+func (h headlessCookies) MergeCookies(ctx context.Context, set []Cookie, removeSites []string) error {
+	jar, err := h.open()
+	if err != nil {
+		return err
+	}
+	return jar.MergeCookies(ctx, set, removeSites)
+}
+
+func (h headlessCookies) ReplaceCookies(ctx context.Context, cookies []Cookie, keepSites []string) error {
+	jar, err := h.open()
+	if err != nil {
+		return err
+	}
+	return jar.ReplaceCookies(ctx, cookies, keepSites)
+}
+
+func (h headlessCookies) RemoveCookies(ctx context.Context, cookies []Cookie) error {
+	jar, err := h.open()
+	if err != nil {
+		return err
+	}
+	return jar.RemoveCookies(ctx, cookies)
 }
 
 func (p *headlessPage) FillFocusedIfMatched(
@@ -155,6 +211,9 @@ func (p *headlessPage) broadcast(ctx context.Context, value any) error {
 
 func driverError(err error) error {
 	switch {
+	case errors.Is(err, &Error{Code: ErrorCodeLoginRemovalPending}):
+		// Its cause can be a browser that ended, and the caller must still learn about the removal.
+		return err
 	case errors.Is(err, headless.ErrEngineInstalling):
 		return failure(ErrorCodeEngineInstalling, "Chromium installation is in progress.")
 	case errors.Is(err, headless.ErrProcessLimitReached):

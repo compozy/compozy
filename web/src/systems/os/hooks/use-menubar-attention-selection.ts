@@ -8,6 +8,7 @@ import { mcpAuthNoticeLocation } from "@/systems/settings";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import type { OsAttentionRow } from "../lib/attention-model";
+import { BROWSER_LOGINS_RESOURCE } from "../lib/browser-login-notice";
 import { useAttentionJump } from "./use-attention-jump";
 import { useOpenTarget } from "./use-open-target";
 import { useOsShell } from "./use-os-shell";
@@ -43,6 +44,10 @@ export function useMenubarAttentionSelection(
         });
         return;
       case "operator-notice":
+        if (row.resource === BROWSER_LOGINS_RESOURCE) {
+          open({ app: "settings", route: { pathname: "/settings/browser", search: {} } });
+          return;
+        }
         jumpToSession({
           sessionId: row.sessionId,
           workspaceId: row.workspaceId,

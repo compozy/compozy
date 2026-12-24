@@ -321,7 +321,12 @@ func collectStructRequirements(
 		}
 
 		if field.Anonymous && field.Tag.Get("json") == "" {
-			collectStructRequirements(schema, field.Type, required, seen)
+			promoted := required
+			if field.Type.Kind() == reflect.Pointer {
+				// JSON leaves out every promoted field of a nil embedded pointer.
+				promoted = make(map[string]struct{})
+			}
+			collectStructRequirements(schema, field.Type, promoted, seen)
 			continue
 		}
 

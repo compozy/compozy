@@ -1815,7 +1815,11 @@ func reportMotionJPEG(t *testing.T, raw []byte, width int) {
 	}
 	w.TakePicture(time.Now())
 	meta := wire.FrameMeta{MotionWidth: width / 2}
-	requireOK(t, w.OfferFrame(raw, true, time.Now(), meta, w.CaptureVersion()))
+	accepted, err := w.OfferFrame(raw, true, time.Now(), meta, w.CaptureVersion())
+	requireOK(t, err)
+	if !accepted {
+		t.Fatal("The motion picture did not enter the queue.")
+	}
 	start := time.Now()
 	messages, err := w.Next(start)
 	elapsed := time.Since(start)

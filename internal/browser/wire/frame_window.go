@@ -225,20 +225,24 @@ func (w *FrameWindow) CaptureVersion() uint64 {
 // Offer retains only the newest full-resolution frame. Motion frames are
 // reduced on send, so discarded frames do not consume encoder time.
 func (w *FrameWindow) Offer(data []byte, allowMotion bool, now time.Time) error {
-	return w.OfferFrame(data, allowMotion, now, FrameMeta{}, w.CaptureVersion())
+	_, err := w.OfferFrame(data, allowMotion, now, FrameMeta{}, w.CaptureVersion())
+	return err
 }
 
-func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64) error {
+// OfferFrame reports whether the picture entered the queue.
+func (w *FrameWindow) OfferFrame(
+	data []byte, allowMotion bool, now time.Time, meta FrameMeta, version uint64,
+) (bool, error) {
 	if len(data) < 4 || len(data) > spec.Limits.MaxBuffered || data[0] != 0xff || data[1] != 0xd8 {
-		return ErrInvalidFrame
+		return false, ErrInvalidFrame
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
-		return ErrBackpressure
+		return false, ErrBackpressure
 	}
 	if w.paused || version != w.version || meta == w.meta && bytes.Equal(data, w.last) {
-		return nil
+		return false, nil
 	}
 	motion := allowMotion && w.link.backlogged(now)
 	w.version++
@@ -250,7 +254,7 @@ func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, m
 		w.stillAt = w.link.ack.Add(stillDelay())
 		w.crisp = w.pending
 	}
-	return nil
+	return true, nil
 }
 
 func (w *FrameWindow) SetWideWindow(wide bool) {

@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type HistoryEntry struct {
@@ -165,17 +167,42 @@ func (t *liveTab) saveScroll(ctx context.Context) {
 	}
 }
 
-func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
-	if p == nil || !p.current(t.snapshotForRestore().URL) {
+func (t *liveTab) deferOpeningScroll(p *PagePosition) {
+	if p == nil {
 		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.nav.openingID != t.info.NavigationID || t.info.LoadError != nil {
+		return
+	}
+	// The history refresh can consume history.restoring before the last resource loads.
+	t.nav.pendingScroll = p
+	if !t.info.Loading {
+		t.queueMetadata()
+	}
+}
+
+func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition, deferred bool) error {
+	if p == nil {
+		return nil
+	}
+	t.mu.Lock()
+	matches := t.nav.openingID == t.info.NavigationID && t.info.LoadError == nil && p.current(t.info.URL)
+	t.mu.Unlock()
+	if !matches {
+		return nil
 	}
 	url, err := json.Marshal(p.Entries[p.Index].URL)
 	if err != nil {
-		return
+		return err
 	}
+	// Check the offsets and scroll in one task. The operator can move a visible page before load.
 	expr := fmt.Sprintf(
-		"location.href===%s && (scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
+		"location.href===%s && (%t || (scrollX===0 && scrollY===0)) && "+
+			"(scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
 		url,
+		!deferred,
 		p.ScrollX,
 		p.ScrollY,
 	)
@@ -189,6 +216,17 @@ func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
 			"error",
 			pageFailure(err),
 		)
+		return err
+	}
+	return nil
+}
+
+// keepPendingScroll lets a later refresh of the same page restore the position again.
+func (t *liveTab) keepPendingScroll(version pageVersion, p *PagePosition) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if version == t.pageVersionLocked() && t.nav.pendingScroll == nil {
+		t.nav.pendingScroll = p
 	}
 }
 
@@ -199,36 +237,136 @@ func (t *liveTab) hasNativePosition() bool {
 
 var errOpeningSignIn = errors.New("the first page requires sign-in")
 
-// Only the wait belongs to Open. Chromium keeps the request until the operator answers.
+func openingWaitEnded(ctx context.Context, err error) bool {
+	if errors.Is(err, &Error{Code: ErrorCodeNavigationBlocked}) {
+		return false
+	}
+	return errors.Is(context.Cause(ctx), errOpeningSignIn) || errors.Is(context.Cause(ctx), cdp.ErrOpenPublished) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, &Error{Code: ErrorCodeTimeout})
+}
+
+// The desktop guest needs a blank document if Stop interrupts its first GET.
+// A streamed target already has one. Neither document is the saved page.
+func (t *liveTab) markStoppingWake(id uint64, stopping bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id == t.info.NavigationID && t.awaitingFirstCommitLocked() && t.info.URL != blankURL &&
+		(t.restore != nil || t.nav.history.restoring != nil) {
+		t.nav.stoppedWake = stopping
+	}
+}
+
+func (t *liveTab) stoppedPosition() historyTarget {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.nav.stoppedWake {
+		return historyTarget{}
+	}
+	return historyTarget{url: t.info.URL, saved: t.positionLocked()}
+}
+
+func (t *liveTab) retryWake(ctx context.Context, epoch, revision uint64, target historyTarget) error {
+	t.mu.Lock()
+	if revision != t.info.NavigationID {
+		t.mu.Unlock()
+		return errReplacedNavigation
+	}
+	t.nav.openingID = revision
+	t.nav.stoppedWake = true
+	t.mu.Unlock()
+	if target.saved == nil {
+		return t.navigateURL(ctx, epoch, target.url)
+	}
+	// Replace the guest's fallback entry and keep both saved history ranges.
+	if err := t.navigateHistory(ctx, epoch, target); err != nil {
+		return err
+	}
+	if target.saved.current(target.url) {
+		t.deferOpeningScroll(target.saved)
+	}
+	return nil
+}
+
+type openingWait struct {
+	cancel context.CancelCauseFunc
+	early  bool
+}
+
+func (t *liveTab) awaitingFirstCommitLocked() bool {
+	return t.nav.openingID != 0 && t.nav.openingID == t.info.NavigationID && t.nav.committedID != t.nav.openingID
+}
+
+// A server can accept a request without sending the first byte. The main
+// request has passed the guard, so the viewer can now show the URL and Stop.
+func (t *liveTab) releaseOpenLocked() {
+	if w := t.nav.openWait; w != nil && w.early && t.nav.openingID != 0 {
+		w.cancel(cdp.ErrOpenPublished)
+	}
+}
+
+func (t *liveTab) releaseGuardedOpen(frame string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if frame != "" && frame == t.media.mainFrameID {
+		t.releaseOpenLocked()
+	}
+}
+
+// Chromium keeps the first request when only the caller's wait ends.
 func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 	if r.position != nil && t.hasNativePosition() {
 		if guest, ok := t.driver.(interface {
 			RestorePage(context.Context, *PagePosition) error
 		}); ok {
-			if _, err := t.beginNavigation(ctx); err != nil {
+			id, err := t.beginNavigation(ctx)
+			if err != nil {
 				return err
 			}
+			t.mu.Lock()
+			t.nav.openingID = id
+			t.mu.Unlock()
 			// The guest restores scroll. Publish now so Stop can interrupt the saved GET.
 			return guest.RestorePage(ctx, r.position)
 		}
 	}
+	if t.restore != nil && t.owner.Kind == ActorHuman && t.owner.IsOperator {
+		r.Readiness = readinessNone
+	}
+	return t.openAddress(ctx, r)
+}
+
+func (t *liveTab) openAddress(ctx context.Context, r OpenRequest) error {
 	if r.URL != blankURL {
-		work, cancel := context.WithCancelCause(ctx)
+		deadline, finish := context.WithTimeoutCause(ctx, defaultNavigationMS*time.Millisecond, cdp.ErrOpenPublished)
+		defer finish()
+		work, cancel := context.WithCancelCause(deadline)
 		defer cancel(nil)
 		t.mu.Lock()
-		t.nav.openWait = cancel
+		t.nav.openWait = &openingWait{cancel: cancel, early: r.Readiness == readinessNone}
 		t.mu.Unlock()
-		_, err := t.navigate(work, 1, NavigateRequest{URL: r.URL}, t.manager.cfg.Guard)
+		nav := NavigateRequest{URL: r.URL, Readiness: r.Readiness}
+		_, err := t.navigate(work, 1, nav, t.manager.cfg.Guard)
 		t.mu.Lock()
 		t.nav.openWait = nil
+		started := t.nav.openingID != 0
 		t.mu.Unlock()
-		if errors.Is(context.Cause(work), errOpeningSignIn) {
-			return nil
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if err != nil {
+			if started && openingWaitEnded(work, err) {
+				t.deferOpeningScroll(r.position)
+				return nil
+			}
 			return err
 		}
+		if r.Readiness == readinessNone {
+			t.deferOpeningScroll(r.position)
+			return nil
+		}
 	}
-	t.restoreScroll(ctx, r.position)
+	if err := t.restoreScroll(ctx, r.position, false); err != nil {
+		t.deferOpeningScroll(r.position)
+	}
 	return nil
 }

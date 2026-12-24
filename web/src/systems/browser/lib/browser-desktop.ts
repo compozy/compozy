@@ -23,6 +23,8 @@ export interface BrowserDesktopBridge {
   lendsKeyboard?: boolean;
   releaseFocus?: (tab: string) => Promise<void>;
   setDisplay: (tab: string, fill: boolean, zoom: number) => Promise<void>;
+  /** The page keeps this size in a move to another display. An older app does not hold it. */
+  setPlace?: (tab: string, width: number, height: number) => Promise<void>;
   showDownload: (id: string) => Promise<void>;
   /** Puts a file that waits in the app in the Downloads folder. An older app keeps no file. */
   saveDownload?: (id: string) => Promise<void>;

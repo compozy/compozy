@@ -2,7 +2,34 @@
 
 package contracts
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
+
+type ViewOpenRequest struct {
+	Session      *PanelSessionContext   `json:"session,omitempty"`
+	Host         *PanelHostCapabilities `json:"host,omitempty"`
+	ViewSession  string                 `json:"view_session"`
+	View         string                 `json:"view"`
+	ProfileLens  ProfileLens            `json:"profile_lens"`
+	Workspace    WorkspaceID            `json:"workspace"`
+	Client       ClientID               `json:"client"`
+	Args         map[string]any         `json:"args,omitempty"`
+	Capabilities []string               `json:"capabilities,omitempty"`
+	Surface      ViewSurface            `json:"surface,omitempty"`
+	Component    string                 `json:"component,omitempty"`
+	Props        json.RawMessage        `json:"props,omitempty"`
+	BlockID      string                 `json:"block_id,omitempty"`
+	SessionID    string                 `json:"session_id,omitempty"`
+}
+
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
 
 type ViewPayload struct {
 	Panel    *Panel      `json:"panel,omitempty"`
@@ -193,13 +220,4 @@ type WorktreeContext struct {
 	Path          string `json:"path"`
 	Origin        string `json:"origin"`
 	RunID         string `json:"run_id,omitempty"`
-}
-
-type WorktreeControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
-}
-
-type WorktreeLandedIn struct {
-	SessionID string `json:"session_id"`
 }

@@ -69,11 +69,14 @@ export function useTabSessions(scope: BrowserScope, readOnly: boolean, tabId = "
   return useScopedSessions(scope, ids, paused);
 }
 
+/**
+ * The daemon names a session in `use` and in a tab group by its title, else by its agent. The same
+ * rule here keeps one name in the window when `use` is empty between the calls of an agent.
+ */
 function useScopedSessions(scope: BrowserScope, ids: Set<string>, paused = "") {
-  const locale = useLocale();
   return useScopedDetails(scope, ids, paused).map(session => ({
     id: session.id,
-    title: getSessionDisplayTitle(session, undefined, locale),
+    title: session.name || session.agent_name,
   }));
 }
 

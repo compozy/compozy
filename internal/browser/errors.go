@@ -64,6 +64,8 @@ func HTTPStatus(code ErrorCode) int {
 		ErrorCodeImportKeychainDenied,
 		ErrorCodePermissionDenied,
 		ErrorCodeRemoteScopeDenied,
+		ErrorCodeLoginImportLocalOnly,
+		ErrorCodeImportFileAccess,
 		ErrorCodeCapabilityDenied:
 		return 403
 	case ErrorCodeTabNotFound:
@@ -86,13 +88,22 @@ func HTTPStatus(code ErrorCode) int {
 		ErrorCodeNoFileChooser,
 		ErrorCodeLoginRequestPending,
 		ErrorCodeRelayAlreadyConnected,
+		ErrorCodeLoginImportMissing,
+		ErrorCodeLoginImportNeedsApp,
+		ErrorCodeLoginImportBusy,
+		ErrorCodeLoginImportPromptRequired,
+		ErrorCodeLoginRemovalPending,
 		ErrorCodeDesktopUnavailable:
 		return 409
 	case ErrorCodeEngineInstalling:
 		return 202
 	case ErrorCodeHostSetupRequired, ErrorCodeImportUnavailable:
 		return 503
-	case ErrorCodeUnsupportedPlatform:
+	case ErrorCodeUnsupportedPlatform,
+		ErrorCodeLoginImportUnprotected,
+		ErrorCodeLoginImportCustomBrowser,
+		ErrorCodeImportFormatUnknown,
+		ErrorCodeImportEmpty:
 		return 422
 	case ErrorCodeResultTooLarge:
 		return 413

@@ -93,7 +93,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		browserImportSourcesOp,
 		browserImportSourcesOp,
-		"List available browser import sources.",
+		"Deprecated: import logins in the Browser app; removed in v0.10.0",
 		http.MethodGet,
 		"/api/browser/import-sources",
 		"",
@@ -101,7 +101,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		browserProfileImportOp,
 		"import",
-		"Confirm a browser cookie selection or redeem its consent.",
+		"Deprecated: import logins in the Browser app; removed in v0.10.0",
 		http.MethodPost,
 		"/api/browser-profiles/:id/cookies/import",
 		"browser_profile source source_profile host_filter confirm import_consent_id",
@@ -209,7 +209,7 @@ var browserCommands = []browserCommandSpec{
 			"If no window can show a desktop tab, it returns with state dormant. Select it to load the page.",
 		http.MethodPost,
 		browserTabsPath,
-		"browser_profile ephemeral runtime viewport reveal reuse_existing session",
+		"browser_profile ephemeral runtime viewport reveal reuse_existing session readiness",
 	},
 	{
 		cliListVerb,
@@ -341,7 +341,7 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	root := &cobra.Command{Use: "browser", Short: "Manage integrated browser tabs"}
 	engine := &cobra.Command{Use: "engine", Short: "Manage Chromium"}
 	artifact := &cobra.Command{Use: browserArtifactOp, Short: "Retrieve saved browser artifacts"}
-	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps))
+	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps), newBrowserLoginsCommand(deps))
 	groups := map[string]*cobra.Command{}
 	for _, name := range []string{browserProfilesKey, "journal", "login", "vault-policy"} {
 		groups[name] = &cobra.Command{Use: name, Short: "Manage browser " + name}
@@ -398,6 +398,10 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")
 	}
 	addBrowserFlags(cmd, spec.fields)
+	if spec.op == openCommandKey {
+		cmd.Flags().Lookup("readiness").Usage = "Use load (default), domcontentloaded, network_idle or none. " +
+			"Older remote computers reject this flag."
+	}
 	if spec.op == browserTrustOp {
 		mustMarkFlagRequired(cmd, "challenge")
 	}

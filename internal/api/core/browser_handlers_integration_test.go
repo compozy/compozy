@@ -52,16 +52,14 @@ func browserCheck(t *testing.T, err error) {
 }
 func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) string {
 	t.Helper()
-	srv, err := httpapi.New(
-		append(
-			opts,
-			httpapi.WithHost("127.0.0.1"),
-			httpapi.WithPort(0),
-			httpapi.WithSessionManager(browserSessions{}),
-			httpapi.WithObserver(browserObserver{}),
-			httpapi.WithWorkspaceResolver(browserWorkspace{}),
-			httpapi.WithBrowser(m),
-		)...)
+	srv, err := httpapi.New(append([]httpapi.Option{
+		httpapi.WithHost("127.0.0.1"),
+		httpapi.WithPort(0),
+		httpapi.WithSessionManager(browserSessions{}),
+		httpapi.WithObserver(browserObserver{}),
+		httpapi.WithWorkspaceResolver(browserWorkspace{}),
+		httpapi.WithBrowser(m),
+	}, opts...)...)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	t.Cleanup(func() {
@@ -73,7 +71,7 @@ func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) st
 	})
 	return fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
 }
-func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
+func browserSocket(t *testing.T, m core.BrowserService, opts ...udsapi.Option) *http.Client {
 	t.Helper()
 	// Keep the socket below the 103-byte limit regardless of TMPDIR and the subtest name.
 	socketDir, err := os.MkdirTemp("/tmp", "cz-br-")
@@ -84,13 +82,13 @@ func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
 		}
 	})
 	path := filepath.Join(socketDir, "api.sock")
-	srv, err := udsapi.New(
+	srv, err := udsapi.New(append([]udsapi.Option{
 		udsapi.WithSocketPath(path),
 		udsapi.WithSessionManager(browserSessions{}),
 		udsapi.WithObserver(browserObserver{}),
 		udsapi.WithWorkspaceResolver(browserWorkspace{}),
 		udsapi.WithBrowser(m),
-	)
+	}, opts...)...)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	client := &http.Client{
@@ -277,6 +275,24 @@ func (p *pendingDocumentPage) Call(
 
 func TestBrowserLocalTransports(t *testing.T) {
 	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should return the loading tab on open over UDS=%t", local), func(t *testing.T) {
+			t.Parallel()
+			page := &pendingDocumentPage{events: make(chan browser.CDPEvent)}
+			m := browser.NewService(
+				&browser.ServiceConfig{
+					OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
+				},
+			)
+			defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+			send := browserTabRequests(t, browserHTTP(t, m), browserSocket(t, m), "/api/workspaces/")
+			const request = `{"url":"https://slow.test/","readiness":"none","runtime":"headless","ephemeral":true}`
+			var tab browser.TabSnapshot
+			send(local, "POST", "ws/browsers", request, 200, &tab)
+			if tab.TabID == "" || tab.URL != "https://slow.test/" || tab.NavigationID == 0 || !tab.Loading ||
+				tab.LoadError != nil {
+				t.Fatalf("Open = %+v", tab)
+			}
+		})
 		t.Run(
 			fmt.Sprintf("Should report a committed navigation on readiness timeout over UDS=%t", local),
 			func(t *testing.T) {
@@ -749,15 +765,18 @@ func TestBrowserTrustCertificate(t *testing.T) {
 				send(local, "POST", path+"/navigate", fmt.Sprintf(`{"url":%q,"readiness":"none"}`, target), 200, &nav)
 				var v browser.TabSnapshot
 				send(local, "GET", path, "", 200, &v)
-				if v.LoadError == nil || v.LoadError.Certificate == nil {
-					t.Fatalf("missing certificate for %s: %+v", target, v)
+				if v.LoadError == nil || v.LoadError.Code != "net::ERR_CERT_AUTHORITY_INVALID" {
+					t.Fatalf("missing certificate error for %s: %+v", target, v)
+				}
+				if nav.LoadError != v.LoadError.Code || nav.URL != v.LoadError.URL || nav.HTTPStatus != 0 {
+					t.Fatalf("Navigate = %+v, tab failure = %+v", nav, v.LoadError)
 				}
 				return v
 			}
 			challenge := func(target string) string {
 				t.Helper()
 				v := navigate(target)
-				if !v.LoadError.Certificate.Trustable {
+				if v.LoadError.Certificate == nil || !v.LoadError.Certificate.Trustable {
 					t.Fatal(v.LoadError)
 				}
 				return fmt.Sprintf(`{"challenge_id":%q}`, v.LoadError.Certificate.ChallengeID)
@@ -774,7 +793,9 @@ func TestBrowserTrustCertificate(t *testing.T) {
 				}
 				first = current
 			}
-			navigate("https://example.org/")
+			if remote := navigate("https://example.org/"); remote.LoadError.Certificate != nil {
+				t.Fatalf("Unexpected certificate details for a remote host: %+v", remote.LoadError.Certificate)
+			}
 			send(local, "POST", route, first, 400, &failure)
 			body := challenge(site.URL + "/")
 			base, client := host, http.DefaultClient

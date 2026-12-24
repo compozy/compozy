@@ -44,6 +44,8 @@ func browserOperations() []OperationSpec {
 		browserRuntimeRoutes(),
 		browserAnnotationAndFileRoutes(),
 		browserLoginAndAuditRoutes(),
+		browserLoginImportRoutes(),
+		browserDeprecatedImportRoutes(),
 	)
 	result := make([]OperationSpec, 0, len(routes))
 	for _, entry := range routes {
@@ -72,7 +74,9 @@ func browserOperations() []OperationSpec {
 				browserWorkspacePath+"/browser-vault-policies",
 			) || entry.id == browserVisitsID {
 			alias := spec
-			alias.Summary += " (deprecated, remove in v0.8.15)"
+			if !strings.HasSuffix(alias.Summary, browserImportRetired) {
+				alias.Summary += " (deprecated, remove in v0.8.15)"
+			}
 			result = append(result, alias)
 			spec.Path = strings.Replace(entry.path, browserWorkspacePath, "/api", 1)
 			spec.Path = strings.Replace(spec.Path, "/{id}/import", "/{id}/cookies/import", 1)
@@ -233,20 +237,6 @@ func browserRuntimeRoutes() []browserRoute {
 			httpMethodDelete, profile, "browserProfileDelete", "Browser profile delete",
 			AppAccessDenied, nil, contract.BrowserClearedProfile{},
 		},
-		{
-			httpMethodGet, "/api/browser/import-sources",
-			"browserImportSources", "Browser import sources",
-			AppAccessDenied, nil, contract.BrowserImportSources{},
-		},
-		{
-			httpMethodPost, profile + "/import", "browserProfileImport", "Browser profile import",
-			AppAccessDenied, contract.BrowserImportRequest{}, contract.BrowserImportResult{},
-		},
-		{
-			httpMethodPost, profile + "/cookies/import-batch",
-			"browserCookieBatch", "Browser cookie batch",
-			AppAccessDenied, contract.BrowserImportRequest{}, contract.BrowserCookieImportReport{},
-		},
 	}
 }
 
@@ -359,11 +349,14 @@ func browserLoginAndAuditRoutes() []browserRoute {
 
 func browserParameters(path, operationID string) []ParameterSpec {
 	var params []ParameterSpec
-	for _, id := range []string{specWorkspaceIDKey, "tab_id", "id", "download_id", "sid", "req_id"} {
+	for _, id := range []string{
+		specWorkspaceIDKey, "tab_id", "id", "download_id", "sid", "req_id", "operation_id",
+	} {
 		if strings.Contains(path, "{"+id+"}") {
 			params = append(params, pathParam(id, "Browser resource identifier"))
 		}
 	}
+	params = append(params, browserLoginParameters(operationID)...)
 	limit := intQueryParam("limit", "Page size")
 	switch operationID {
 	case "browserStatus":
@@ -407,8 +400,6 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			queryParam(specWorkspaceIDKey, "Workspace identifier", false),
 			boolQueryParam("all_workspaces", "Include all workspaces"),
 		)
-	case "browserLoginList":
-		params = append(params, queryParam(specSessionIDKey, "Requester home session", true))
 	case browserListID:
 		params = append(params, browserListParameters(path, limit)...)
 	case "browserLogs":
@@ -430,6 +421,9 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 	case browserOpenID:
 		response.Description = "A desktop tab can return with state dormant if no window can show it " +
 			"or the operator opens it in the background. Select the tab to load the page."
+	case browserLoginImportID:
+		response.Status = 202
+		response.Description = "The daemon owns the import. Read its result with operation_id."
 	case browserCatalogStreamID:
 		response.ContentType = specContentTypeEventStream
 	case browserStreamID, browserRelayID:

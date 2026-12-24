@@ -12,6 +12,7 @@ type udsExtendedServices struct {
 	mcpHostAPI       mcppkg.HostAPIInvoker
 	windowManager    core.WindowManagerProvider
 	browser          core.BrowserService
+	browserLogins    core.BrowserLoginService
 	terminal         core.TerminalProvider
 	appTokens        core.AppTokenManager
 	openAPI          *core.OpenAPIDocument

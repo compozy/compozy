@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	browserInputMouse = "mouse"
 	browserInputPause = "pause"
 	browserInputWheel = "wheel"
 	browserInputTake  = "take_control"
@@ -24,6 +25,7 @@ type queuedBrowserInput struct {
 	data                []byte
 	move, wheel, merged bool
 	control, take       bool
+	operatorInput       bool
 	pointer             browserPointer
 }
 
@@ -61,16 +63,18 @@ type browserInputQueue struct {
 	canInterrupt, interrupted bool
 	mergeTail                 bool
 	parent, work              context.Context
-	stop                      context.CancelFunc
+	cancel                    context.CancelCauseFunc
 }
 
 func newBrowserInputQueue(ctx context.Context) *browserInputQueue {
-	work, cancel := context.WithCancel(ctx)
+	work, cancel := context.WithCancelCause(ctx)
 	return &browserInputQueue{
-		parent: ctx, work: work, stop: cancel,
+		parent: ctx, work: work, cancel: cancel,
 		ready: make(chan struct{}, 1), controlReady: make(chan struct{}, 1),
 	}
 }
+
+func (q *browserInputQueue) stop() { q.cancel(nil) }
 
 // The reader handles flow control directly. A navigation reserves its place
 // before the worker waits on any previous page command.
@@ -92,6 +96,7 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 	item := queuedBrowserInput{
 		data: data, received: now, ctx: q.work,
 		control: kind == "dialog" || kind == browserInputTake, take: kind == browserInputTake,
+		operatorInput: operatorBrowserInput(kind),
 	}
 	if kind == "navigate" {
 		item.ctx, err = s.PrepareNavigation(item.ctx, data)
@@ -99,7 +104,7 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 			return err
 		}
 	}
-	if kind == "mouse" || kind == browserInputWheel || kind == "passive_action" {
+	if kind == browserInputMouse || kind == browserInputWheel || kind == "passive_action" {
 		p := &item.pointer
 		if err := json.Unmarshal(data, p); err != nil {
 			return err
@@ -108,11 +113,15 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 		if action == "" {
 			action = p.Event
 		}
-		item.move = kind == "mouse" && !p.Left && p.Button != "right" && action == "mouseMoved"
+		item.move = kind == browserInputMouse && !p.Left && p.Button != "right" && action == "mouseMoved"
 		item.wheel = !p.Left && (kind == browserInputWheel || kind == "passive_action" && action == browserInputWheel)
 	}
 	q.push(item)
 	return nil
+}
+
+func operatorBrowserInput(kind string) bool {
+	return kind == browserInputMouse || kind == "key" || kind == "text"
 }
 
 func (q *browserInputQueue) push(item queuedBrowserInput) {
@@ -136,8 +145,8 @@ func (q *browserInputQueue) push(item queuedBrowserInput) {
 		} else if item.move {
 			return
 		} else {
-			q.stop()
-			q.work, q.stop = context.WithCancel(q.parent)
+			q.cancel(browser.ErrInputOverflow)
+			q.work, q.cancel = context.WithCancelCause(q.parent)
 			q.items = []queuedBrowserInput{{ctx: q.work}}
 			q.controls = 0
 			// New controls must wait for the release fence in the new context.
@@ -253,7 +262,10 @@ func (q *browserInputQueue) run(
 }
 
 func (q *browserInputQueue) recoverable(item queuedBrowserInput, err error) bool {
-	if errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+	// A frame sent before the operator started an annotation can arrive after
+	// the page froze. Reject the input without disconnecting its viewer.
+	if errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) ||
+		item.operatorInput && errors.Is(err, &browser.Error{Code: browser.ErrorCodeAnnotating}) {
 		return true
 	}
 	// Taking control cancels mutations from the previous epoch, including a waiting wheel.

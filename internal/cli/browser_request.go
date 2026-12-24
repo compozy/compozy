@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/spf13/cobra"
@@ -20,10 +21,15 @@ type browserTransport interface {
 	workspaceLookupClient
 	doJSON(context.Context, string, string, url.Values, any, any) error
 	doRequest(context.Context, string, string, any) (*http.Response, error)
+	doRequestWithCredentials(
+		context.Context, string, string, url.Values, any, string, agentidentity.Credentials,
+	) (*http.Response, error)
 }
 
 func browserClientForOperation(deps commandDeps, op string) (browserTransport, error) {
-	if (browser.OperatorOperation(op) || op == browserLoginResolveOp) && agentIdentityEnvironmentPresent(deps) {
+	operator := browser.OperatorOperation(op) || browserRetiredImport(op) ||
+		op == browserLoginResolveOp || op == browserLoginsChangeOp
+	if operator && agentIdentityEnvironmentPresent(deps) {
 		return nil, cliErrorf("browser_operator_only")
 	}
 	base, err := clientFromDeps(deps)
@@ -37,13 +43,7 @@ func browserClientForOperation(deps commandDeps, op string) (browserTransport, e
 	return client, nil
 }
 
-func runBrowserOperation(
-	cmd *cobra.Command,
-	deps commandDeps,
-	spec browserCommandSpec,
-	args []string,
-	workspace, out string,
-) error {
+func warnBrowserDeprecation(cmd *cobra.Command, spec browserCommandSpec) {
 	if spec.profileScoped() && cmd.Flags().Changed(workspaceFlagName) {
 		warning := commandLabel(
 			cmd,
@@ -51,6 +51,19 @@ func runBrowserOperation(
 		)
 		cmd.PrintErrln(warning)
 	}
+	if browserRetiredImport(spec.op) {
+		cmd.PrintErrln(commandLabel(cmd, browserRetiredImportWarning))
+	}
+}
+
+func runBrowserOperation(
+	cmd *cobra.Command,
+	deps commandDeps,
+	spec browserCommandSpec,
+	args []string,
+	workspace, out string,
+) error {
+	warnBrowserDeprecation(cmd, spec)
 	spec, err := selectBrowserOperation(cmd, deps, spec, args)
 	if err != nil {
 		return err

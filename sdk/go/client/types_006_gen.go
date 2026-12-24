@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// CaseGraphNode is a daemon API value.
+type CaseGraphNode struct {
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	Label           string         `json:"label,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	Role            string         `json:"role,omitempty"`
+	WorkspaceID     string         `json:"workspace_id,omitempty"`
+	StepIDs         []string       `json:"step_ids"`
+	PathPositions   []int          `json:"path_positions"`
+	AttemptsTotal   int            `json:"attempts_total"`
+	StatusTotals    map[string]int `json:"status_totals"`
+	WorstStatus     string         `json:"worst_status,omitempty"`
+	SelfRequests    int            `json:"self_requests"`
+	OperatorCalls   int            `json:"operator_requests"`
+	UnknownCallers  int            `json:"unknown_callers"`
+	WaitingOperator int            `json:"waiting_operator"`
+	Outcome         *CaseOutcome   `json:"outcome,omitempty"`
+}
+
+// CaseIdleStretch is a daemon API value.
+type CaseIdleStretch struct {
+	From     string `json:"from"`
+	To       string `json:"to,omitempty"`
+	Complete bool   `json:"complete"`
+}
+
 // CaseLink is a daemon API value.
 type CaseLink struct {
 	ID          string      `json:"id"`
@@ -419,21 +446,3 @@ type CheckoutRewindRecoverResponse struct {
 
 // ChecksState is a daemon API value.
 type ChecksState string
-
-// Chip is a daemon API value.
-type Chip struct {
-	ID       string            `json:"id"`
-	Label    string            `json:"label"`
-	Count    *int              `json:"count,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
-}
-
-// ClarificationAnswerRequest is a daemon API value.
-type ClarificationAnswerRequest struct {
-	Cancel        bool                       `json:"cancel,omitempty"`
-	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
-	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
-	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
-	Text          string                     `json:"text,omitempty"`
-}

@@ -96,12 +96,15 @@ export function useDesktopPage({
   const documentVisible = useDocumentVisible();
   const refresh = () =>
     void client.invalidateQueries({ queryKey: browserKeys.tab(scope, id), exact: true });
+  // The daemon refuses a viewer while the tab sleeps, moves or closes. A transfer of control keeps
+  // its viewers, and only their events tell when a late drain ends.
+  const attachable = tab.state === undefined || tab.state === "ready";
   // The guest paints the page. The read viewer only signals changes to the operator's tab.
   useBrowserTabStream({
     scope,
     tabId: id,
     life: tab.life,
-    enabled: visible && documentVisible && !tab.control.draining,
+    enabled: visible && documentVisible && attachable,
     readOnly: true,
     paused: true,
     visible,

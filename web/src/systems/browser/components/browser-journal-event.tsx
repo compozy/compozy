@@ -138,7 +138,7 @@ export function JournalEvent({
       description={[item.actor, item.session].filter(Boolean).join(" · ")}
       time={<EventTime item={item} />}
       meta={
-        <>
+        item.tab ? (
           <Button
             size="sm"
             variant="ghost"
@@ -152,7 +152,7 @@ export function JournalEvent({
             <BrowserSiteIcon src={item.icon} />
             <span className="truncate">{item.tab}</span>
           </Button>
-        </>
+        ) : null
       }
     >
       {!run && <EventActions item={item} {...actions} />}
@@ -206,8 +206,12 @@ export function JournalDetails({
             </dd>
           </>
         )}
-        <dt>{m.browser_tab({}, { locale })}</dt>
-        <dd className="break-words">{item.tab}</dd>
+        {item.tab && (
+          <>
+            <dt>{m.browser_tab({}, { locale })}</dt>
+            <dd className="break-words">{item.tab}</dd>
+          </>
+        )}
         {entry.url && (
           <>
             <dt>{m.browser_address({}, { locale })}</dt>

@@ -1,5 +1,7 @@
 import type { WebContents } from "electron";
 
+import type { PageSize } from "./window-moves";
+
 interface DisplayHost {
   closed: () => boolean;
   devTools: () => boolean;
@@ -16,6 +18,7 @@ export class GuestDisplay {
   #nativeFill = true;
   #zoom: number | undefined;
   #lastMetrics: Record<string, unknown> | undefined;
+  #held: PageSize | undefined;
 
   constructor(guest: WebContents, host: DisplayHost) {
     this.#guest = guest;
@@ -80,8 +83,9 @@ export class GuestDisplay {
     else this.report();
   }
 
-  /** Sets the size again in a new debugger session. */
+  /** Sets the size again in a new debugger session. A held size ended with the earlier session. */
   async restore() {
+    this.#held = undefined;
     if (this.#lastMetrics) await this.setMetrics(this.#lastMetrics);
   }
 
@@ -89,13 +93,52 @@ export class GuestDisplay {
     if (!this.#host.closed() && this.#zoom !== undefined) this.#guest.setZoomFactor(this.#zoom);
   }
 
+  /** Keeps this size, also when Chromium gives another size to the page. Only Fill needs it. */
+  hold(size: PageSize) {
+    if (this.#host.closed() || this.#host.devTools() || !this.#fills()) return;
+    if (this.#held?.width === size.width && this.#held.height === size.height) return;
+    this.#held = size;
+    void this.#applyFill().catch(() => {
+      // The page can close, or DevTools can take the debugger.
+    });
+  }
+
+  free() {
+    if (!this.#held) return;
+    this.#held = undefined;
+    if (this.#host.closed() || this.#host.devTools()) return;
+    void this.#applyFill().catch(() => {
+      // The debugger detached, and Chromium removed the held size with it.
+    });
+  }
+
+  #fills() {
+    return this.#nativeFill && !this.#lastMetrics?.mobile;
+  }
+
+  async #applyFill() {
+    const result = await this.#sendFill();
+    this.report();
+    return result;
+  }
+
+  #sendFill(): Promise<unknown> {
+    const debug = this.#guest.debugger;
+    return this.#held
+      ? debug.sendCommand("Emulation.setDeviceMetricsOverride", {
+          ...this.#held,
+          mobile: false,
+          deviceScaleFactor: 0,
+          // Chromium keeps the size of the view, which the shell sets.
+          dontSetVisibleSize: true,
+        })
+      : debug.sendCommand("Emulation.clearDeviceMetricsOverride");
+  }
+
   async setMetrics(params: Record<string, unknown>) {
     this.#lastMetrics = params;
-    if (this.#nativeFill && !params.mobile) {
-      const result = await this.#guest.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
-      this.report();
-      return result;
-    }
+    if (this.#fills()) return this.#applyFill();
+    this.#held = undefined;
     return this.#guest.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
       ...params,
       deviceScaleFactor: 0,
@@ -105,7 +148,8 @@ export class GuestDisplay {
   async clearMetrics(send: () => Promise<unknown>) {
     // The renderer can switch to Fill before the main frame acknowledges the clear.
     this.#lastMetrics = undefined;
-    const result = await send();
+    // An agent or the toolbar can select Fill again while a move holds the size.
+    const result = await (this.#held ? this.#sendFill() : send());
     // Another client can set its own size for the page. The daemon needs the size of this guest.
     this.#size = "";
     this.report();

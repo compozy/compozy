@@ -10,13 +10,19 @@ import {
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { UIProvider } from "@compozy/ui";
+import { toast, UIProvider } from "@compozy/ui";
 import type { OperationResponse } from "@/lib/api-contract";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
+import {
+  importedLoginStatusFixture,
+  LOGIN_SOURCES,
+  loginSitesFixture,
+  loginStatusFixture,
+} from "@/systems/browser/mocks/browser-login-import";
 import { browserStatusFixture } from "@/systems/browser/mocks/browser-wire-fixtures";
+import type { BrowserLoginImportStatus, BrowserLoginRemoval } from "@/systems/browser/types";
 import { BrowserSettingsPage } from "../-browser-settings-page";
-import { browserSettingsApi } from "../-browser-settings-api";
 
 vi.mock("@/systems/workspace/hooks/use-active-workspace", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/workspace/hooks/use-active-workspace")>()),
@@ -31,6 +37,7 @@ vi.mock("@/systems/profiles/hooks/use-profile-read-scope", async importOriginal 
 }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -76,26 +83,43 @@ const engineStatus = browserStatusFixture({
     bytes_total: 0,
   },
 });
-const importSources: OperationResponse<"browserImportSources", 200> = {
-  sources: [
-    {
-      id: "chrome",
-      name: "Chrome",
-      status: "ready",
-      profiles: [{ id: "work-source", name: "Fixture", cookie_count: 5 }],
-    },
-    { id: "edge", name: "Edge", status: "browser_running", profiles: [] },
-  ],
+const loginsPath = "/api/browser/logins";
+const removal: BrowserLoginRemoval = {
+  removed_sites: 42,
+  failed_destinations: [],
+  waiting_destinations: [],
 };
+const agentsJar = { browser_profile: "compozy_agents", runtime: "headless" } as const;
+const desktopJar = { browser_profile: "default", runtime: "desktop" } as const;
 
 function renderPage({
   named = 1,
   agents = false,
-  deny = false,
   viewer = false,
   disabled = false,
   policyOutage = false,
   preview = clearPreview,
+  logins = loginStatusFixture(),
+  imported,
+  removed = [],
+  retried = [],
+  siteReads = [],
+}: {
+  named?: number;
+  agents?: boolean;
+  viewer?: boolean;
+  disabled?: boolean;
+  policyOutage?: boolean;
+  preview?: typeof clearPreview;
+  logins?: BrowserLoginImportStatus;
+  /** The status after an import on this page. Without it, the status stays. */
+  imported?: BrowserLoginImportStatus;
+  /** The answers to each full removal. */
+  removed?: BrowserLoginRemoval[];
+  /** The answers to each retry of the open removals. */
+  retried?: BrowserLoginRemoval[];
+  /** Each read of the site list waits for the next of these. */
+  siteReads?: Promise<void>[];
 } = {}) {
   let profiles = [
     { ...profile("default"), name: "Default" },
@@ -110,6 +134,8 @@ function renderPage({
   };
   const writes: { path: string; method: string; params: URLSearchParams; body: unknown }[] = [];
   const previewReads: string[] = [];
+  let status = logins;
+  let chosenSites: string[] | null = null;
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
     const path = url.pathname;
@@ -162,15 +188,36 @@ function renderPage({
     }
     if (path === "/api/vault/secrets" && url.searchParams.get("namespace") === "browser")
       return Response.json({ secrets: [{ ref, namespace: "browser" }] });
-    if (path === "/api/browser/import-sources") return Response.json(importSources);
-    if (path.endsWith("/import")) {
-      if (body.confirm) return Response.json({ import_consent_id: "grant" });
-      if (deny) return Response.json({ code: "browser_import_keychain_denied" }, { status: 403 });
-      return Response.json({
-        imported_count: 4,
-        skipped_count: 1,
-        skipped_hosts: ["skip.example"],
-      });
+    if (path === loginsPath + "/source-profiles")
+      return Response.json({ source_profiles: LOGIN_SOURCES.slice(0, 1) });
+    if (path === loginsPath + "/sites") {
+      await siteReads.shift();
+      const sites = loginSitesFixture(3).map(item => ({
+        ...item,
+        selected: chosenSites?.includes(item.site) ?? true,
+      }));
+      return Response.json({ sites });
+    }
+    if (path === loginsPath + "/import") {
+      chosenSites = body.sites;
+      status = imported ?? status;
+    }
+    if (path.startsWith(loginsPath)) {
+      if (method === "DELETE") {
+        const retries = url.searchParams.get("outstanding") === "true";
+        const answer = (retries ? retried : removed).shift() ?? removal;
+        const open = [...answer.waiting_destinations, ...answer.failed_destinations];
+        // A retry changes no import. Without an open page a jar keeps the result of its last try.
+        status = {
+          ...(retries ? status : loginStatusFixture({ offer: false })),
+          removing_destinations: open,
+          failed_destinations: retries
+            ? status.failed_destinations?.filter(jar => open.includes(jar))
+            : answer.failed_destinations,
+        };
+        return Response.json(answer);
+      }
+      return Response.json({ ...status, enabled: config.browser.cookie_import_enabled });
     }
     if (method === "DELETE") profiles = profiles.filter(item => !path.endsWith("/" + item.id));
     return Response.json({ cleared: true });
@@ -224,23 +271,19 @@ describe("BrowserSettingsPage", () => {
     }
   );
 
-  it("Should translate the names of the built-in profiles in their rows and as import destinations", async () => {
+  it("Should translate the names of the built-in profiles in their rows and as login destinations", async () => {
     const previous = getLocalePreference();
-    const { user } = renderPage({ agents: true });
+    renderPage({ agents: true });
     try {
       await screen.findByRole("button", { name: "Delete Agents" });
       expect(screen.getAllByText("Default")).not.toHaveLength(0);
+      expect(await screen.findByText(/The logins go to Default and Agents\./)).toBeInTheDocument();
       act(() => {
         setLocalePreference("pt-BR");
       });
       expect(screen.getByRole("button", { name: "Excluir Agentes" })).toBeEnabled();
       expect(screen.queryByText("Default")).toBeNull();
-      await user.click(
-        screen.getByRole("button", { name: "Importar cookies de outro navegador…" })
-      );
-      await user.click(await screen.findByRole("combobox", { name: "Perfil do navegador" }));
-      expect(await screen.findByRole("option", { name: "Agentes" })).toBeInTheDocument();
-      expect(screen.getByRole("option", { name: "Padrão" })).toBeInTheDocument();
+      expect(screen.getByText(/Os logins vão para Padrão e Agentes\./)).toBeInTheDocument();
     } finally {
       act(() => {
         setLocalePreference(previous);
@@ -361,9 +404,6 @@ describe("BrowserSettingsPage", () => {
   it("Should save valid preferences against the loaded revision and keep unrelated settings", async () => {
     const { user, writes } = renderPage({ disabled: true });
     const search = await screen.findByRole("combobox", { name: "Search engine" });
-    const importCookies = screen.getByRole("button", { name: /Import cookies from/ });
-    expect(screen.getByRole("group", { name: "Import cookies" })).toContainElement(importCookies);
-    expect(importCookies).toBeDisabled();
     await user.click(search);
     await user.click(await screen.findByRole("option", { name: "Custom" }));
     expect(screen.getByTestId("settings-page-browser-save")).toBeDisabled();
@@ -426,69 +466,230 @@ describe("BrowserSettingsPage", () => {
     renderPage({ viewer: true });
     await screen.findByText("Only operators can change browser settings.");
     expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Import cookies from/ })).toBeNull();
+    expect(screen.queryByText("Chrome logins")).toBeNull();
     expect(screen.queryByRole("link", { name: "New browser secret" })).toBeNull();
   });
 
-  it.each([false, true])("Should require consent before one import with denied=%s", async deny => {
-    const { user, writes } = renderPage({ deny });
-    await user.click(await screen.findByRole("button", { name: /Import cookies from/ }));
-    const source = await screen.findByRole("combobox", { name: "Browser and profile" });
-    await user.click(source);
-    expect(await screen.findByRole("option", { name: /Edge/ })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
-    await user.click(screen.getByRole("option", { name: "Chrome · Fixture" }));
-    const destination = screen.getByRole("combobox", { name: "Browser profile" });
-    expect(within(destination).queryByRole("option", { name: "Incognito" })).toBeNull();
-    await user.click(destination);
-    await user.click(await screen.findByRole("option", { name: "qa-0" }));
-    const host = screen.getByPlaceholderText("example.com");
-    fireEvent.change(host, { target: { value: "https://example.com" } });
-    expect(screen.getByRole("button", { name: "Review import" })).toBeDisabled();
-    fireEvent.change(host, { target: { value: "example.com" } });
-    await user.click(screen.getByRole("button", { name: "Review import" }));
-    expect(screen.getByText(/expires after 60 seconds/)).toBeVisible();
-    expect(writes).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Allow and import" }));
-    if (deny) expect(await screen.findByText(/Keychain denied access/)).toBeVisible();
-    else expect(await screen.findByText(/4 cookies imported/)).toBeVisible();
-    const selection = {
-      source: "chrome",
-      source_profile: "work-source",
-      host_filter: "example.com",
-    };
-    expect(writes.map(({ path, body }) => ({ path, body }))).toEqual([
-      { path: profilePath + "/qa-0/cookies/import", body: { ...selection, confirm: true } },
-      {
-        path: profilePath + "/qa-0/cookies/import",
-        body: { ...selection, import_consent_id: "grant" },
-      },
-    ]);
+  it("Should offer the import of the Chrome logins after the operator turns it on", async () => {
+    const { user } = renderPage({ disabled: true });
+    expect(await screen.findByText("The import is off on this computer.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import from Chrome" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Chrome login import" }));
+    await user.click(screen.getByTestId("settings-page-browser-save"));
+    expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
   });
 
-  it("Should scope the remote consent and batch to the same computer and destination", async () => {
-    const api = browserSettingsApi({
-      computerId: "studio",
-      profile: "work",
-    });
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(Response.json({ import_consent_id: "grant" }))
-      .mockResolvedValueOnce(
-        Response.json({ imported_count: 1, skipped_count: 0, skipped_hosts: [] })
-      );
-    vi.stubGlobal("fetch", fetch);
-    await api.importCookies(
-      "qa-0",
-      { source: "chrome", source_profile: "fixture" },
-      new AbortController().signal
+  it("Should show the source, the sites, the last sync and the sync switch of an active import", async () => {
+    const { user, writes } = renderPage({ logins: importedLoginStatusFixture() });
+    expect(
+      await screen.findByText(/^Chrome \/ Northstar · 42 sites · Last sync /)
+    ).toBeInTheDocument();
+    const sync = screen.getByRole("switch", { name: "Keep in sync" });
+    expect(sync).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Import from Chrome" })).toBeNull();
+    await user.click(sync);
+    await waitFor(() =>
+      expect(writes).toMatchObject([
+        { method: "PATCH", path: loginsPath, body: { keep_in_sync: false } },
+      ])
     );
-    const path = "/c/studio" + profilePath + "/qa-0";
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      path + "/cookies/import?profile=work",
-      path + "/cookies/import-batch?profile=work",
-    ]);
+    expect(writes[0]?.params.get("profile")).toBe("work");
+  });
+
+  it.each([
+    ["key_access", /has no access to the Chrome key/, "Allow sync"],
+    ["key_lost", /The macOS keychain was reset/, "Import from Chrome"],
+    ["key_locked", /The macOS keychain is locked/, null],
+    ["protection_missing", /cannot protect the imported logins/, null],
+    ["source_missing", /The Chrome profile Northstar does not exist/, "Try again"],
+    ["format_unknown", /needs an update to read this version of Chrome/, "Try again"],
+    ["file_access", /cannot read Chrome on this Mac/, "Try again"],
+  ] as const)(
+    "Should show why the sync is paused for %s, with only its own action",
+    async (paused_reason, reason, action) => {
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          state: "paused",
+          paused_reason,
+          needs_macos_prompt: paused_reason === "key_access" || paused_reason === "key_lost",
+        }),
+      });
+      expect(await screen.findByText("The sync is paused")).toBeInTheDocument();
+      expect(screen.getByText(reason)).toBeInTheDocument();
+      for (const name of ["Allow sync", "Import from Chrome", "Try again"])
+        if (name !== action) expect(screen.queryByRole("button", { name })).toBeNull();
+      // The operator reads the notice before each click that can open the macOS prompt.
+      const asks = action === "Allow sync" || action === "Import from Chrome";
+      expect(screen.queryAllByText(/^macOS will ask once/)).toHaveLength(asks ? 1 : 0);
+      if (!action) return;
+      await user.click(screen.getByRole("button", { name: action }));
+      const expected = {
+        "Allow sync": {
+          method: "PATCH",
+          path: loginsPath,
+          body: { keep_in_sync: true, prompt_announced: true },
+        },
+        "Try again": { method: "PATCH", path: loginsPath, body: { keep_in_sync: true } },
+        "Import from Chrome": {
+          method: "POST",
+          path: loginsPath + "/import",
+          body: { source_profile: "Default", sites: null, prompt_announced: true },
+        },
+      }[action];
+      await waitFor(() => expect(writes).toMatchObject([expected]));
+    }
+  );
+
+  it.each([[false], [undefined]])(
+    "Should let the operator choose the sites again after a lost key when all_sites is %s",
+    async all_sites => {
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          state: "paused",
+          paused_reason: "key_lost",
+          all_sites,
+        }),
+      });
+      await user.click(await screen.findByRole("button", { name: "Import from Chrome" }));
+      const dialog = await screen.findByRole("dialog", { name: "Choose sites" });
+      expect(await within(dialog).findByRole("button", { name: "Import 3 sites" })).toBeEnabled();
+      expect(writes.map(({ path }) => path)).toEqual([loginsPath + "/source-profiles"]);
+    }
+  );
+
+  it("Should read the sites again at each opening, so a cleared site does not return", async () => {
+    let answer = () => {};
+    const held = new Promise<void>(resolve => {
+      answer = resolve;
+    });
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture(),
+      siteReads: [Promise.resolve(), held],
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const first = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(first).findByRole("button", { name: "Import 3 sites" })).toBeEnabled();
+    fireEvent.change(within(first).getByRole("searchbox", { name: "Search sites" }), {
+      target: { value: "site-1.example" },
+    });
+    await user.click(within(first).getByRole("checkbox", { name: "Select all" }));
+    await user.click(within(first).getByRole("button", { name: "Import 2 sites" }));
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(writes.at(-1)).toMatchObject({
+      path: loginsPath + "/import",
+      body: { sites: ["site-2.example", "site-3.example"] },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const second = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(second).findByText("Loading sites")).toBeInTheDocument();
+    expect(within(second).queryByRole("button", { name: /^Import/ })).toBeNull();
+    answer();
+    expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
+  });
+
+  it.each([
+    ["everywhere", [], null],
+    ["with a browser that failed", [agentsJar], /Could not remove the imported logins from Agents/],
+  ] as const)(
+    "Should remove the imported logins %s only after a confirmation",
+    async (_name, failed, warning) => {
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture(),
+        removed: [{ ...removal, failed_destinations: [...failed] }],
+      });
+      await user.click(await screen.findByRole("button", { name: "Remove imported logins" }));
+      const dialog = await screen.findByRole("dialog", { name: "Remove imported logins?" });
+      expect(writes).toHaveLength(0);
+      await user.click(within(dialog).getByRole("button", { name: "Remove imported logins" }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(writes).toMatchObject([{ method: "DELETE", path: loginsPath }]);
+      expect(writes[0]?.params.has("outstanding")).toBe(false);
+      expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
+      if (warning) expect(screen.getByText(warning)).toBeInTheDocument();
+      else expect(screen.queryByText(/Could not remove/)).toBeNull();
+    }
+  );
+
+  it.each([
+    [
+      "that a browser refused",
+      [desktopJar, agentsJar],
+      [agentsJar],
+      /^Default \(this computer\) and Agents: no page was open/,
+      [
+        /^Default \(this computer\): the browser deletes the removed logins/,
+        /^Could not remove the imported logins from Agents\.$/,
+      ],
+    ],
+    [
+      "that no browser refused since the start",
+      [agentsJar],
+      [],
+      /^Agents: no page was open/,
+      [/^Agents: the browser deletes the removed logins/],
+    ],
+  ] as const)(
+    "Should finish only an open removal %s with Try again, so a later import stays",
+    async (_name, removing, failed, unreached, notes) => {
+      const success = vi.spyOn(toast, "success");
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          waiting_destinations: [agentsJar],
+          removing_destinations: [...removing],
+          failed_destinations: [...failed],
+        }),
+        retried: [{ ...removal, waiting_destinations: [...removing] }, removal],
+      });
+      expect(await screen.findByText(/^Agents: the imported logins arrive/)).toBeInTheDocument();
+      for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(unreached)).toBeInTheDocument();
+      for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
+      expect(success).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(success).toHaveBeenCalledExactlyOnceWith("Imported logins removed")
+      );
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      for (const note of notes) expect(screen.queryByText(note)).toBeNull();
+      expect(screen.getByRole("switch", { name: "Keep in sync" })).toBeChecked();
+      expect(writes.map(({ method, path }) => [method, path])).toEqual([
+        ["DELETE", loginsPath],
+        ["DELETE", loginsPath],
+      ]);
+      for (const { params } of writes) expect(params.get("outstanding")).toBe("true");
+    }
+  );
+
+  it("Should name each browser of a second removal after a retry of the first one", async () => {
+    const { user } = renderPage({
+      logins: importedLoginStatusFixture(),
+      imported: importedLoginStatusFixture({ removing_destinations: [desktopJar] }),
+      removed: [
+        { ...removal, waiting_destinations: [desktopJar] },
+        { ...removal, waiting_destinations: [desktopJar, agentsJar] },
+      ],
+      retried: [{ ...removal, waiting_destinations: [desktopJar] }],
+    });
+    async function remove() {
+      await user.click(await screen.findByRole("button", { name: "Remove imported logins" }));
+      const dialog = await screen.findByRole("dialog", { name: "Remove imported logins?" });
+      await user.click(within(dialog).getByRole("button", { name: "Remove imported logins" }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+    await remove();
+    const first = /^Default \(this computer\): the browser deletes the removed logins/;
+    expect(await screen.findByText(first)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/no page was open/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Import from Chrome" }));
+    await remove();
+    const second = /^Default \(this computer\) and Agents: the browser deletes the removed logins/;
+    expect(await screen.findByText(second)).toBeInTheDocument();
+    expect(screen.queryByText(/no page was open/)).toBeNull();
   });
 });

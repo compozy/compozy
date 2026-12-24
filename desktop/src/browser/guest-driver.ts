@@ -14,6 +14,7 @@ import type { ModifierKey } from "./modifier-keys";
 import { PageDialogs, rootNavigations } from "./page-dialogs";
 import { PageReload } from "./page-reload";
 import { type PagePosition, PageRestore } from "./page-restore";
+import type { PageSize } from "./window-moves";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -53,7 +54,13 @@ const waitsForServer = ({ method }: Command) => method === "Page.navigate";
 const blankPage = "about:blank";
 
 /** Commands that need no document: Stop, a new address, and the cookies of the profile. */
-const duringRestore = new Set(["Page.stopLoading", "Network.getAllCookies", ...rootNavigations]);
+const duringRestore = new Set([
+  "Page.stopLoading",
+  "Network.getAllCookies",
+  "Network.setCookies",
+  "Network.deleteCookies",
+  ...rootNavigations,
+]);
 
 /**
  * The answer to a refused command. While a page commits, Chromium refuses some commands of the main
@@ -248,6 +255,14 @@ export class GuestDriver {
 
   keepZoom() {
     this.#display.keepZoom();
+  }
+
+  holdSize(size: PageSize) {
+    this.#display.hold(size);
+  }
+
+  freeSize() {
+    this.#display.free();
   }
 
   #documentChanged(loader: string) {

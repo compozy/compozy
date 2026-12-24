@@ -615,6 +615,52 @@ describe("useOsAttention", () => {
     ]);
   });
 
+  it.each([
+    ["import", "Chrome logins imported"],
+    ["source_change", "Logins imported from a different Chrome profile"],
+    ["later_action", "Title of the daemon"],
+  ])("Should name the notice of a Chrome login import by its action %s", (action, title) => {
+    const known = action !== "later_action";
+    notificationResponse = {
+      snapshot: "snapshot",
+      total: 1,
+      needs_you: 1,
+      finished: 0,
+      items: [
+        {
+          id: "notice",
+          kind: "operator-notice",
+          source_id: "",
+          resource: "browser_logins",
+          action,
+          workspace_id: "",
+          workspace_label: "",
+          title: "Title of the daemon",
+          detail: "Text of the daemon",
+          occurred_at: "2026-12-09T12:00:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: false,
+          finished: false,
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useOsAttention(workspace, "live", false));
+
+    expect(result.current.sections.needsYou).toEqual([
+      expect.objectContaining({
+        kind: "operator-notice",
+        sessionId: "",
+        resource: "browser_logins",
+        title,
+        reason: known
+          ? "Agents can use these accounts. To remove them, open Settings, Browser."
+          : "Text of the daemon",
+      }),
+    ]);
+  });
+
   it("Should title a session occurrence as its window does, never by its raw id or a hidden origin", () => {
     vi.mocked(useSessionCatalog).mockReturnValue(sessionsQuery({ data: [] }));
     notificationResponse = {

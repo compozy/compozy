@@ -93,19 +93,40 @@ export function acceptsStreamInput(
   );
 }
 
+/**
+ * Whether a control event can end the annotation of a tab. The stream can deliver an event from
+ * before the start after a tab read shows the annotation, and nothing orders events of one epoch.
+ */
+function mayEndAnnotation(
+  { control }: BrowserTab,
+  { owner, epoch, annotating }: Extract<BrowserWireEvent, { type: "control" }>
+) {
+  return control.annotating && !annotating && control.epoch === epoch && control.owner === owner;
+}
+
 /** The tab after a control event. A viewer that drives keeps its keys and its held button. */
 function controlledTab(
   tab: BrowserTab,
   event: Extract<BrowserWireEvent, { type: "control" }>
 ): BrowserTab {
-  const { owner, draining, devtools, epoch, annotating, login_req_id, driving } = event;
+  const { owner, draining, devtools, epoch, login_req_id, driving } = event;
   if (epoch < tab.control.epoch) return tab;
+  // Only a newer read of the tab ends the annotation within its epoch.
+  const annotating = event.annotating || mayEndAnnotation(tab, event);
   const control = { owner, epoch, draining, devtools, annotating, login_req_id };
   // Without the field, only the next snapshot of the tab tells whether this viewer drives.
   if (driving === undefined || !tab.viewer) return { ...tab, control };
   const available = !draining && !devtools && !annotating;
   const canDrive = driving || owner === "unclaimed" ? available : tab.viewer.can_drive;
   return { ...tab, control, viewer: { ...tab.viewer, driving, can_drive: canDrive } };
+}
+
+function changesControl(old?: BrowserTab, next?: BrowserTab) {
+  return (
+    next?.control.epoch !== old?.control.epoch ||
+    next?.control.annotating !== old?.control.annotating ||
+    next?.viewer?.driving !== old?.viewer?.driving
+  );
 }
 
 export function useHeadlessBrowserSurface({
@@ -167,16 +188,13 @@ export function useHeadlessBrowserSurface({
           const old = client.getQueryData<BrowserTab>(queryKey);
           const next = old && controlledTab(old, event);
           client.setQueryData(queryKey, next);
-          const changed =
-            next?.control.epoch !== old?.control.epoch ||
-            next?.viewer?.driving !== old?.viewer?.driving;
-          // A snapshot in progress can be older than this change, so it starts again.
-          if (
+          // A snapshot in progress can be older than this change, so it starts again. An annotation
+          // that starts after another one can leave the cache equal, but not the snapshot.
+          const outdated =
             event.driving !== undefined &&
-            changed &&
-            client.isFetching({ queryKey, exact: true })
-          )
-            refresh();
+            (event.annotating || changesControl(old, next)) &&
+            client.isFetching({ queryKey, exact: true });
+          if (outdated || (old && mayEndAnnotation(old, event))) refresh();
         }
         if (event.features) pageFirst.setFeatures(event.features);
         if (owner?.startsWith("agent:")) pageFirst.clear();

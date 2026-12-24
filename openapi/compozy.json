@@ -5213,6 +5213,9 @@
       },
       "AttentionNotificationPayload": {
         "properties": {
+          "action": {
+            "type": "string"
+          },
           "agent_name": {
             "type": "string"
           },
@@ -5267,6 +5270,9 @@
             "type": "boolean"
           },
           "request_kind": {
+            "type": "string"
+          },
+          "resource": {
             "type": "string"
           },
           "run_id": {
@@ -21775,6 +21781,386 @@
         ],
         "type": "object"
       },
+      "LoginImportDestination": {
+        "properties": {
+          "browser_profile": {
+            "type": "string"
+          },
+          "runtime": {
+            "enum": [
+              "desktop",
+              "headless"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "browser_profile",
+          "runtime"
+        ],
+        "type": "object"
+      },
+      "LoginImportFailure": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "LoginImportOperation": {
+        "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoginImportFailure"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "result"
+        ],
+        "type": "object"
+      },
+      "LoginImportProfile": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "last_used": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "last_used",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LoginImportProfiles": {
+        "properties": {
+          "source_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportProfile"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_profiles"
+        ],
+        "type": "object"
+      },
+      "LoginImportRemoval": {
+        "properties": {
+          "failed_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportDestination"
+            },
+            "type": "array"
+          },
+          "removed_sites": {
+            "type": "integer"
+          },
+          "waiting_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportDestination"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "failed_destinations",
+          "removed_sites",
+          "waiting_destinations"
+        ],
+        "type": "object"
+      },
+      "LoginImportRequest": {
+        "properties": {
+          "keep_in_sync": {
+            "description": "Null keeps the current choice.",
+            "nullable": true,
+            "type": "boolean"
+          },
+          "login_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoginImportRequestLink"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "prompt_announced": {
+            "type": "boolean"
+          },
+          "sites": {
+            "description": "Null imports every site. A list replaces the current login of these sites.",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "source_profile": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_profile"
+        ],
+        "type": "object"
+      },
+      "LoginImportRequestLink": {
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "tab_id",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "LoginImportSite": {
+        "properties": {
+          "cookie_count": {
+            "type": "integer"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "site": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cookie_count",
+          "selected",
+          "site"
+        ],
+        "type": "object"
+      },
+      "LoginImportSites": {
+        "properties": {
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportSite"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sites"
+        ],
+        "type": "object"
+      },
+      "LoginImportSourceProfile": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LoginImportStatus": {
+        "description": "An agent gets only supported, enabled and state.",
+        "properties": {
+          "all_sites": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failed_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportDestination"
+            },
+            "type": "array"
+          },
+          "keep_in_sync": {
+            "type": "boolean"
+          },
+          "kept_count": {
+            "type": "integer"
+          },
+          "last_synced_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "needs_macos_prompt": {
+            "type": "boolean"
+          },
+          "offer": {
+            "type": "boolean"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "paused_reason": {
+            "enum": [
+              "",
+              "key_access",
+              "key_locked",
+              "key_lost",
+              "protection_missing",
+              "source_missing",
+              "format_unknown",
+              "file_access"
+            ],
+            "type": "string"
+          },
+          "removing_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportDestination"
+            },
+            "type": "array"
+          },
+          "site_count": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "source_profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoginImportSourceProfile"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "none",
+              "importing",
+              "imported",
+              "active",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "supported": {
+            "type": "boolean"
+          },
+          "unsupported_reason": {
+            "enum": [
+              "browser_unsupported_platform",
+              "browser_login_import_unprotected",
+              "browser_login_import_custom_browser"
+            ],
+            "type": "string"
+          },
+          "waiting_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportDestination"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "state",
+          "supported"
+        ],
+        "type": "object"
+      },
+      "LoginImportSummary": {
+        "properties": {
+          "state": {
+            "enum": [
+              "none",
+              "importing",
+              "imported",
+              "active",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "supported": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "supported"
+        ],
+        "type": "object"
+      },
+      "LoginImportUpdate": {
+        "properties": {
+          "keep_in_sync": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "offer_dismissed": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "prompt_announced": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "LoginPage": {
         "properties": {
           "requests": {
@@ -21838,6 +22224,13 @@
             ],
             "type": "string"
           },
+          "completed_by": {
+            "enum": [
+              "operator",
+              "import"
+            ],
+            "type": "string"
+          },
           "deadline_at": {
             "format": "date-time",
             "type": "string"
@@ -21849,6 +22242,14 @@
             "type": "string"
           },
           "expected_url_pattern": {
+            "type": "string"
+          },
+          "login_import": {
+            "enum": [
+              "available",
+              "imported",
+              "unavailable"
+            ],
             "type": "string"
           },
           "outcome": {
@@ -29217,6 +29618,9 @@
             "nullable": true,
             "type": "string"
           },
+          "readiness": {
+            "type": "string"
+          },
           "reuse_existing": {
             "type": "boolean"
           },
@@ -32282,6 +32686,13 @@
             ],
             "type": "string"
           },
+          "completed_by": {
+            "enum": [
+              "operator",
+              "import"
+            ],
+            "type": "string"
+          },
           "deadline_at": {
             "format": "date-time",
             "type": "string"
@@ -32296,6 +32707,14 @@
             "type": "string"
           },
           "home_session_id": {
+            "type": "string"
+          },
+          "login_import": {
+            "enum": [
+              "available",
+              "imported",
+              "unavailable"
+            ],
             "type": "string"
           },
           "reason": {
@@ -53102,6 +53521,19 @@
           },
           "limit": {
             "type": "integer"
+          },
+          "login_import": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoginImportSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -79274,7 +79706,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser profile import",
+        "summary": "Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.",
         "tags": [
           "workspaces"
         ],
@@ -79420,7 +79852,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser cookie batch",
+        "summary": "Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.",
         "tags": [
           "workspaces"
         ],
@@ -80650,7 +81082,933 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser import sources",
+        "summary": "Browser import sources (deprecated, remove in v0.10.0). Use /api/browser/logins.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/browser/logins": {
+      "delete": {
+        "operationId": "browserLoginImportRemove",
+        "parameters": [
+          {
+            "description": "Finish only the open removals. The import stays.",
+            "in": "query",
+            "name": "outstanding",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportRemoval"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Remove the imported logins from CompozyOS. Chrome does not change.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "get": {
+        "operationId": "browserLoginImportStatus",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Read the state of the imported logins. An agent reads only the coarse state.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "browserLoginImportUpdate",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginImportUpdate"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Change the sync of the imported logins or dismiss the offer",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/browser/logins/import": {
+      "post": {
+        "operationId": "browserLoginImportStart",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginImportRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportStatus"
+                }
+              }
+            },
+            "description": "The daemon owns the import. Read its result with operation_id."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Import logins from Chrome. Only an app window can start it.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/browser/logins/operations/{operation_id}": {
+      "get": {
+        "operationId": "browserLoginImportOperation",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportOperation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Read the result of an import. The daemon keeps results until it stops.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/browser/logins/sites": {
+      "get": {
+        "operationId": "browserLoginImportSites",
+        "parameters": [
+          {
+            "description": "Chrome profile identifier",
+            "in": "query",
+            "name": "source_profile",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportSites"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "List the sites with logins in a Chrome profile",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/browser/logins/source-profiles": {
+      "post": {
+        "operationId": "browserLoginImportSourceProfiles",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginImportProfiles"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "List the Chrome profiles of this Mac",
         "tags": [
           "workspaces"
         ],
@@ -118329,7 +119687,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser cookie batch (deprecated, remove in v0.8.15)",
+        "summary": "Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.",
         "tags": [
           "workspaces"
         ],
@@ -118484,7 +119842,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Browser profile import (deprecated, remove in v0.8.15)",
+        "summary": "Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.",
         "tags": [
           "workspaces"
         ],

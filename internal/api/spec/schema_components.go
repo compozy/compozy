@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
@@ -221,6 +222,13 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		return "SessionMCP"
 	case reflect.TypeFor[session.RuntimeMCP]():
 		return "SessionRuntimeMCP"
+	// The deprecated cookie import keeps the names that the generated SDKs published.
+	case reflect.TypeFor[contract.BrowserImportRequest]():
+		return "RuntimeImportRequest"
+	case reflect.TypeFor[contract.BrowserImportSource]():
+		return "Source"
+	case reflect.TypeFor[contract.BrowserImportSourceProfile]():
+		return "SourceProfile"
 	}
 	for _, component := range extensionAuthoringComponentSchemas {
 		if reflect.TypeOf(component.value) == typeOf {

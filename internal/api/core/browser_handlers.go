@@ -145,10 +145,6 @@ func browserProfileReplacement(c *gin.Context, op string) string {
 			return path + "/clear-preview"
 		}
 		return path + "/clear"
-	case "profile-import":
-		return path + "/cookies/import"
-	case "cookie-batch":
-		return path + "/cookies/import-batch"
 	default:
 		return path
 	}

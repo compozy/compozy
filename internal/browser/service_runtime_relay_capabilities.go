@@ -30,6 +30,7 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 		"page_open",
 		"gesture",
 		"audio_state",
+		"cookie-encryption",
 		"input_lease",
 		pageDialogsCapability,
 		httpAuthCapability,

@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"strings"
 	"time"
 )
+
+const pageNavigate = "Page.navigate"
+
+// ErrOpenPublished ends only the wait for the first page. The tab now
+// observes the load through page events and can accept Stop or a takeover.
+var ErrOpenPublished = errors.New("the browser tab owns the first navigation")
 
 var ErrControlLost = errors.New("browser_control_lost")
 
@@ -97,7 +102,7 @@ func (c *Client) navigationSignInLocked(e Event) {
 	}
 	var navigation *request
 	for _, r := range c.pending {
-		if r.session == e.SessionID && r.method == "Page.navigate" && r.mutation &&
+		if r.session == e.SessionID && r.method == pageNavigate && r.mutation &&
 			(navigation == nil || r.id > navigation.id) {
 			navigation = r
 		}
@@ -154,6 +159,10 @@ func (c *Client) cancelRequest(r *request) {
 		return
 	}
 	cause := context.Cause(r.ctx)
+	if r.method == pageNavigate && errors.Is(cause, ErrOpenPublished) {
+		c.retireMutationLocked(r)
+		return
+	}
 	if strings.HasPrefix(r.method, inputPrefix) {
 		if dialog, ok := errors.AsType[*inputDialog](cause); ok {
 			r.scope.deferInputLocked(r.session, dialog)
@@ -193,9 +202,10 @@ func displayMetrics(method string) bool {
 // The client mutex orders admission, replies and takeover within each page.
 type Session struct {
 	client                  *Client
+	root                    string
 	fencedEpoch, generation uint64
-	fence                   *takeoverFence
 	invalid                 bool
+	fence                   *pendingFence
 	drain                   chan struct{}
 	active                  int
 	held                    map[inputKey]release
@@ -229,7 +239,7 @@ func isMutation(method string) bool {
 	switch method {
 	case "Runtime.evaluate", "Runtime.callFunctionOn",
 		"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
-		"Page.navigate", "Page.navigateToHistoryEntry", "Page.reload",
+		pageNavigate, "Page.navigateToHistoryEntry", "Page.reload",
 		answerDialog, "Page.setWebLifecycleState",
 		"Emulation.setEmulatedMedia":
 		return true
@@ -247,19 +257,18 @@ func (s *Session) DriverGeneration() uint64 {
 	return s.generation
 }
 
-// A background read can meet a takeover on another target in the same session.
-// Keep the exact fence even if it ends before the caller receives the error.
-type takeoverFence struct {
-	done       chan struct{}
-	generation uint64
+// TakeoverDone lets a background reader watch the exact transfer that
+// interrupted it. Other errors return a nil channel.
+func TakeoverDone(err error) <-chan struct{} {
+	if f, ok := errors.AsType[*pendingFence](err); ok {
+		return f.done
+	}
+	return nil
 }
-
-func (*takeoverFence) Error() string { return ErrControlLost.Error() }
-func (*takeoverFence) Unwrap() error { return ErrControlLost }
 
 // WaitForTakeover returns the interrupted driver's generation only after a successful takeover.
 func WaitForTakeover(ctx context.Context, err error) (uint64, bool) {
-	fence, ok := errors.AsType[*takeoverFence](err)
+	fence, ok := errors.AsType[*pendingFence](err)
 	if !ok {
 		return 0, false
 	}
@@ -316,12 +325,18 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 		c.mu.Unlock()
 		return ErrControlLost
 	}
-	s.fencedEpoch = newEpoch
 	if s.fence != nil {
+		if newEpoch > s.fencedEpoch {
+			s.fence.cancel()
+		}
 		c.mu.Unlock()
 		return ErrControlLost
 	}
-	s.fence = &takeoverFence{done: make(chan struct{})}
+	s.fencedEpoch = newEpoch
+	work, stop := context.WithCancel(context.Background())
+	f := &pendingFence{session: s, ctx: work, cancel: stop, done: make(chan struct{})}
+	s.fence = f
+	c.fences[f] = struct{}{}
 	for _, r := range c.pending {
 		if r.scope == s && r.waitingForSignIn {
 			c.retireMutationLocked(r)
@@ -343,66 +358,11 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 			failure = deadline.Err()
 		case <-c.done:
 			failure = c.err
+		case <-work.Done():
+			failure = work.Err()
 		}
 	}
-	failure = s.finishDrain(deadline, failure)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	fence := s.fence
-	s.fence = nil
-	defer close(fence.done)
-	if failure != nil || c.err != nil {
-		clear(s.held)
-		delete(c.holders, s)
-		s.invalid = true
-		s.generation++
-		return errors.Join(ErrControlLost, failure, c.err)
-	}
-	fence.generation = s.generation
-	return nil
-}
-
-func (s *Session) finishDrain(ctx context.Context, failure error) error {
-	c := s.client
-	c.mu.Lock()
-	held := maps.Clone(s.held)
-	// Only a new cancellation can now change the release decision at admission.
-	for key, p := range held {
-		if p.dialog != nil {
-			p.dialog = nil
-			s.held[key] = p
-		}
-	}
-	var stalled []*request
-	if errors.Is(failure, context.DeadlineExceeded) && len(held) != 0 {
-		for _, r := range c.pending {
-			if r.scope == s && r.mutation && !r.dialogPaused {
-				stalled = append(stalled, r)
-			}
-		}
-	}
-	c.mu.Unlock()
-	if failure == nil {
-		return s.releaseHeld(ctx, held)
-	}
-	// Keep the press registered while the emergency release can still meet
-	// its dialog. Reserve part of the cleanup deadline for a real renderer hang.
-	rescue, stop := context.WithTimeout(context.WithoutCancel(ctx), 100*time.Millisecond)
-	defer stop()
-	if len(stalled) != 0 {
-		release, cancel := context.WithTimeout(rescue, 50*time.Millisecond)
-		err := s.releaseHeld(release, held)
-		cancel()
-		if err == nil && s.stoppedForDialog(stalled) {
-			return nil
-		}
-		failure = errors.Join(failure, err)
-		held = nil
-	}
-	for session := range s.interrupt() {
-		failure = errors.Join(failure, s.call(rescue, session, 0, "Runtime.terminateExecution", nil, nil, false))
-	}
-	return errors.Join(failure, s.releaseHeld(rescue, held))
+	return f.finishDrain(deadline, failure)
 }
 
 // A late reply alone cannot recover a timeout. Each outstanding operation
@@ -416,19 +376,4 @@ func (s *Session) stoppedForDialog(stalled []*request) bool {
 		}
 	}
 	return len(stalled) != 0
-}
-
-func (s *Session) interrupt() map[string]struct{} {
-	c := s.client
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	sessions := make(map[string]struct{})
-	for id, r := range c.pending {
-		if r.scope == s && r.mutation && !r.dialogPaused {
-			sessions[r.session] = struct{}{}
-			r.reply <- response{err: ErrControlLost}
-			delete(c.pending, id)
-		}
-	}
-	return sessions
 }

@@ -29,9 +29,12 @@ type LoginRepository interface {
 }
 
 // LoginLifecycle applies idempotent tab and attention changes keyed by request ID.
+// KeepSignIn takes the sites of a manual sign-in out of the login import. It returns true and changes no site if
+// only an import of the request answered it.
 // FinishLogin releases control, clears attention and checkpoints completed logins.
 type LoginLifecycle interface {
 	PinLogin(ctx context.Context, r LoginReceipt) error
+	KeepSignIn(ctx context.Context, r LoginReceipt) (byImport bool, err error)
 	FinishLogin(ctx context.Context, r LoginReceipt) error
 }
 
@@ -160,9 +163,22 @@ func (h *LoginHandoff) ResolveLogin(
 			"Only a human operator can resolve a login request.",
 		)
 	}
-	if res.Outcome != "completed" && res.Outcome != "canceled" {
+	if res.Outcome != loginCompleted && res.Outcome != "canceled" {
 		return LoginRequestRecord{}, failure(ErrorCodeInvalidRequest, "Choose completed or canceled.")
 	}
+	return h.resolve(ctx, a, tab, id, res.Outcome, a.ID)
+}
+
+// CompleteImport completes a request that an import answered. A request that ended keeps its outcome.
+func (h *LoginHandoff) CompleteImport(ctx context.Context, a Actor, tab, id string) (LoginRequestRecord, error) {
+	return h.resolve(ctx, a, tab, id, loginCompleted, loginImportResolver)
+}
+
+func (h *LoginHandoff) resolve(
+	ctx context.Context,
+	a Actor,
+	tab, id, status, resolver string,
+) (LoginRequestRecord, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r, err := h.lookup(ctx, a, tab, id)
@@ -172,7 +188,17 @@ func (h *LoginHandoff) ResolveLogin(
 	if !h.now().Before(r.DeadlineAt) {
 		return h.finish(ctx, r, "timed_out", "")
 	}
-	return h.finish(ctx, r, res.Outcome, a.ID)
+	if r.Status == loginPending && loginCompletedBy(status, resolver) == LoginCompletedByOperator {
+		// A completed request never runs this step again, so a failure must keep the request open.
+		byImport, err := h.Tabs.KeepSignIn(ctx, r)
+		if err != nil {
+			return LoginRequestRecord{}, err
+		}
+		if byImport {
+			resolver = loginImportResolver
+		}
+	}
+	return h.finish(ctx, r, status, resolver)
 }
 
 func (h *LoginHandoff) finish(
@@ -185,9 +211,11 @@ func (h *LoginHandoff) finish(
 		return LoginRequestRecord{}, err
 	}
 	if !won {
-		return h.Get(ctx, r.Requester, r.TabID, r.ID)
+		// The caller already has access. The stored requester has no run, so it cannot pass that check again.
+		stored, err := h.Store.LookupLogin(ctx, r.Requester, r.ID)
+		return stored.LoginRequestRecord, err
 	}
-	r.Status = status
+	r.Status, r.CompletedBy = status, loginCompletedBy(status, resolver)
 	if err := h.Tabs.FinishLogin(ctx, r); err != nil {
 		return r.LoginRequestRecord, err
 	}

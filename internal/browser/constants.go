@@ -21,8 +21,6 @@ const (
 	opAnnotationCommit = "annotation-commit"
 	opClose            = "close"
 	opControl          = "control"
-	opCookieBatch      = "cookie-batch"
-	opImportSources    = "import-sources"
 	opLoginAck         = "login-ack"
 	opLoginResolve     = "login-resolve"
 	opNavigate         = "navigate"
@@ -30,7 +28,6 @@ const (
 	opProfileClear     = "profile-clear"
 	opProfileCreate    = "profile-create"
 	opProfileDelete    = "profile-delete"
-	opProfileImport    = "profile-import"
 	opProfiles         = "profiles"
 	opRelayTicket      = "relay-ticket"
 	opRequestLogin     = "request-login"
@@ -52,7 +49,6 @@ const (
 	fieldExpression          = "expression"
 	fieldFrameID             = "frameId"
 	fieldFunctionDeclaration = "functionDeclaration"
-	fieldImportConsentID     = "import_consent_id"
 	fieldHeight              = "height"
 	fieldKey                 = "key"
 	fieldModifiers           = "modifiers"
@@ -134,6 +130,7 @@ const (
 
 const (
 	loginPending      = "pending"
+	loginCompleted    = "completed"
 	loginDelivered    = "delivered"
 	loginAcknowledged = "acknowledged"
 )
@@ -159,6 +156,9 @@ const (
 	blankURL            = "about:blank"
 	targetPage          = "page"
 	readinessNone       = "none"
+	readinessDOM        = "domcontentloaded"
+	readinessIdle       = "network_idle"
+	defaultNavigationMS = 30000
 	targetIFrame        = "iframe"
 	resourceDocument    = "Document"
 	mimePDF             = "application/pdf"

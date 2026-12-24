@@ -2,6 +2,7 @@ import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
+import { browserLoginsApi } from "../../adapters/browser-logins-api";
 import { browserKeys } from "../../lib/query-keys";
 import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import type { BrowserProfile, BrowserTab, BrowserWindowAppProps } from "../../types";
@@ -9,6 +10,12 @@ import { BrowserStartView } from "../browser-start-view";
 import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  importedLoginStatusFixture,
+  LOGIN_SOURCES,
+  loginSitesFixture,
+  loginStatusFixture,
+} from "../../mocks/browser-login-import";
 import { startFixture } from "../../mocks/browser-start";
 import {
   browserStatusFixture,
@@ -16,6 +23,15 @@ import {
   browserTabPageFixture,
 } from "../../mocks/browser-wire-fixtures";
 import { BrowserStartPage } from "../browser-start-page";
+
+/** jsdom has no layout, so a virtual list needs its size and the size of a row. */
+function layOutLists(row: number) {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(760);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+    return this.getAttribute("data-slot") === "virtual-list" ? 360 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(row);
+}
 
 describe("Browser start", () => {
   it("focuses the address, navigates suggestions and rejects an unsafe scheme inline", async () => {
@@ -84,11 +100,7 @@ describe("Browser start", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("bounds the rendered rows of a long list", async () => {
-    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(760);
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
-      return this.getAttribute("data-slot") === "virtual-list" ? 360 : 0;
-    });
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(52);
+    layOutLists(52);
     render(<BrowserStartPage {...startFixture("scale")} />);
     expect(await screen.findByRole("button", { name: "Checkout · Northstar" })).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Close tab" }).length).toBeLessThan(30);
@@ -181,7 +193,8 @@ function start(
   tabs = [tab],
   recentError?: Error,
   workspaceId = "start-test",
-  profiles: BrowserProfile[] = []
+  profiles: BrowserProfile[] = [],
+  logins = loginStatusFixture({ offer: false })
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const props: BrowserWindowAppProps = {
@@ -212,6 +225,7 @@ function start(
   });
   vi.spyOn(browserApi, "status").mockResolvedValue(status);
   vi.spyOn(browserApi, "profiles").mockResolvedValue({ profiles });
+  vi.spyOn(browserLoginsApi, "status").mockResolvedValue(logins);
   const list = vi.spyOn(browserApi, "list").mockResolvedValue(browserTabPageFixture(tabs));
   vi.spyOn(browserApi, "servers").mockResolvedValue({
     servers: [
@@ -318,6 +332,23 @@ describe("Browser start controller", () => {
         viewport: props.defaultViewport,
       })
     );
+  });
+  it("offers the settings and a retry when an open removal keeps a page closed", async () => {
+    const user = userEvent.setup();
+    const { props, open } = start();
+    open.mockRejectedValue(
+      new BrowserApiError("The removal is open", 409, "browser_login_removal_pending")
+    );
+    await user.type(
+      await screen.findByRole("combobox", { name: "Address" }),
+      "https://example.org{Enter}"
+    );
+    expect(await screen.findByText("The removal is open")).toBeVisible();
+    expect(screen.queryByText(/Check the address/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(props.onOpenSettings).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
   });
   it("names the agents' profile by its id and opens a page of the operator in it", async () => {
     const user = userEvent.setup();
@@ -430,5 +461,133 @@ describe("Browser start controller", () => {
       tabs.map(({ tab_id }) => expect.objectContaining({ tab_id }))
     );
     expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Chrome login import", () => {
+  const notice = /^macOS will ask once for access to Chrome/;
+  const promptRequired = new BrowserApiError(
+    "The prompt was not announced",
+    409,
+    "browser_login_import_prompt_required"
+  );
+
+  function offer(overrides: Parameters<typeof loginStatusFixture>[0] = {}, sources = 1) {
+    const result = start(
+      "installed",
+      [],
+      undefined,
+      "start-test",
+      [],
+      loginStatusFixture(overrides)
+    );
+    vi.spyOn(browserLoginsApi, "sources").mockResolvedValue(LOGIN_SOURCES.slice(0, sources));
+    vi.spyOn(browserLoginsApi, "sites").mockResolvedValue(loginSitesFixture(5_000));
+    const run = vi
+      .spyOn(browserLoginsApi, "start")
+      .mockResolvedValue(loginStatusFixture({ state: "importing", operation_id: "op_1" }));
+    vi.spyOn(browserLoginsApi, "operation").mockResolvedValue({
+      operation_id: "op_1",
+      result: "running",
+    });
+    return { ...result, run, user: userEvent.setup() };
+  }
+  const card = () => screen.findByRole("region", { name: "Stay signed in to your sites" });
+
+  it.each([true, false])(
+    "tells what the import does and imports in one click when macOS asks is %s",
+    async needs_macos_prompt => {
+      const { run, user } = offer({ needs_macos_prompt });
+      const region = await card();
+      expect(region).toHaveTextContent("Agents can use these accounts too.");
+      expect(region).toHaveTextContent("The logins go to Default and Agents.");
+      expect(within(region).queryAllByText(notice)).toHaveLength(needs_macos_prompt ? 1 : 0);
+      expect(within(region).getByRole("checkbox", { name: "Keep in sync" })).toBeChecked();
+      await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
+      await within(region).findByRole("status");
+      expect(within(region).queryByRole("button")).toBeNull();
+      expect(run.mock.calls.map(([, body]) => body)).toEqual([
+        {
+          source_profile: "Default",
+          sites: null,
+          keep_in_sync: true,
+          prompt_announced: needs_macos_prompt,
+        },
+      ]);
+      vi.mocked(browserLoginsApi.operation).mockResolvedValue({
+        operation_id: "op_1",
+        result: "done",
+      });
+      vi.mocked(browserLoginsApi.status).mockResolvedValue(
+        importedLoginStatusFixture({ kept_count: 1 })
+      );
+      expect(
+        await within(region).findByText("42 sites imported", undefined, { timeout: 5_000 })
+      ).toBeVisible();
+      expect(within(region).getByText("1 site kept its account")).toBeVisible();
+    }
+  );
+
+  it("shows the macOS notice and runs nothing when the daemon needs a new click", async () => {
+    const { run, user } = offer({ needs_macos_prompt: false });
+    run.mockRejectedValueOnce(promptRequired);
+    const region = await card();
+    await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
+    expect(await within(region).findByText(notice)).toBeVisible();
+    expect(run).toHaveBeenCalledOnce();
+    expect(browserLoginsApi.operation).not.toHaveBeenCalled();
+    await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls.map(([, body]) => body.prompt_announced)).toEqual([false, true]);
+  });
+
+  it("asks for the Chrome profile before an import when there is more than one", async () => {
+    const { run, user } = offer({}, 2);
+    const region = await card();
+    await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
+    await user.click(await within(region).findByRole("combobox", { name: "Chrome profile" }));
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("option", { name: "Personal" }));
+    await user.click(within(region).getByRole("button", { name: "Import from Chrome" }));
+    await waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(run.mock.calls[0]?.[1]).toMatchObject({ source_profile: "Profile 1", sites: null });
+  });
+
+  it("finds one site in 5,000 and imports only a selection that is not empty", async () => {
+    layOutLists(32);
+    const { run, user } = offer();
+    await user.click(within(await card()).getByRole("button", { name: "Choose sites" }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(dialog).findByRole("button", { name: "Import 5,000 sites" })).toBeEnabled();
+    expect(dialog).toHaveTextContent("They replace the accounts in use there.");
+    expect(within(dialog).getByText(notice)).toBeVisible();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Select all" }));
+    expect(within(dialog).queryByRole("button", { name: /^Import/ })).toBeNull();
+    fireEvent.change(within(dialog).getByRole("searchbox", { name: "Search sites" }), {
+      target: { value: "SITE-4999." },
+    });
+    await user.click(await within(dialog).findByRole("checkbox", { name: "site-4999.example" }));
+    expect(within(dialog).getAllByRole("checkbox", { name: /example$/ })).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "Import 1 site" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(run.mock.calls.map(([, body]) => body)).toEqual([
+      {
+        source_profile: "Default",
+        sites: ["site-4999.example"],
+        keep_in_sync: true,
+        prompt_announced: true,
+      },
+    ]);
+  });
+
+  it("removes the card after Not now and shows none without an offer", async () => {
+    const { user } = offer();
+    const change = vi
+      .spyOn(browserLoginsApi, "change")
+      .mockResolvedValue(loginStatusFixture({ offer: false }));
+    const region = await card();
+    await user.click(within(region).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(region).not.toBeInTheDocument());
+    expect(change.mock.calls.map(([, body]) => body)).toEqual([{ offer_dismissed: true }]);
   });
 });

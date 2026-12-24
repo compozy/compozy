@@ -106,6 +106,15 @@ type BrowserClearedProfile struct {
 	Partial      *bool    `json:"partial,omitempty"`
 }
 
+// BrowserImportRequest is a daemon API value.
+type BrowserImportRequest struct {
+	Source          string `json:"source"`
+	SourceProfile   string `json:"source_profile"`
+	HostFilter      string `json:"host_filter,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
+	ImportConsentID string `json:"import_consent_id,omitempty"`
+}
+
 // BrowserImportResult is a daemon API value.
 type BrowserImportResult struct {
 	ImportConsentID string     `json:"import_consent_id,omitempty"`
@@ -115,9 +124,24 @@ type BrowserImportResult struct {
 	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
 }
 
+// BrowserImportSource is a daemon API value.
+type BrowserImportSource struct {
+	ID       string                       `json:"id"`
+	Name     string                       `json:"name"`
+	Status   string                       `json:"status"`
+	Profiles []BrowserImportSourceProfile `json:"profiles"`
+}
+
+// BrowserImportSourceProfile is a daemon API value.
+type BrowserImportSourceProfile struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	CookieCount int    `json:"cookie_count"`
+}
+
 // BrowserImportSources is a daemon API value.
 type BrowserImportSources struct {
-	Sources []Source `json:"sources"`
+	Sources []BrowserImportSource `json:"sources"`
 }
 
 // BrowserInstallingResponse is a daemon API value.
@@ -418,31 +442,4 @@ type CaseGraphEdge struct {
 	Rules          []string       `json:"rules,omitempty"`
 	OnMainPath     bool           `json:"on_main_path"`
 	StepIDs        []string       `json:"step_ids"`
-}
-
-// CaseGraphNode is a daemon API value.
-type CaseGraphNode struct {
-	ID              string         `json:"id"`
-	Kind            string         `json:"kind"`
-	Label           string         `json:"label,omitempty"`
-	AgentName       string         `json:"agent_name,omitempty"`
-	Role            string         `json:"role,omitempty"`
-	WorkspaceID     string         `json:"workspace_id,omitempty"`
-	StepIDs         []string       `json:"step_ids"`
-	PathPositions   []int          `json:"path_positions"`
-	AttemptsTotal   int            `json:"attempts_total"`
-	StatusTotals    map[string]int `json:"status_totals"`
-	WorstStatus     string         `json:"worst_status,omitempty"`
-	SelfRequests    int            `json:"self_requests"`
-	OperatorCalls   int            `json:"operator_requests"`
-	UnknownCallers  int            `json:"unknown_callers"`
-	WaitingOperator int            `json:"waiting_operator"`
-	Outcome         *CaseOutcome   `json:"outcome,omitempty"`
-}
-
-// CaseIdleStretch is a daemon API value.
-type CaseIdleStretch struct {
-	From     string `json:"from"`
-	To       string `json:"to,omitempty"`
-	Complete bool   `json:"complete"`
 }

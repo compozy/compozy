@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   coverProduct,
@@ -22,6 +22,7 @@ import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
+  dragInShell,
   expectAbovePage,
   showDesktopPage,
 } from "../browser-guest";
@@ -542,6 +543,54 @@ test.describe("A page that the app hosts", () => {
     }
   });
 
+  // The page covers half of the target of the line. Each half must move it.
+  test("moves the line of a split from each side of the line beside a page", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(desktop, site, "/orders");
+    const [tab = ""] = pages;
+    await showDesktopPage(product, browser, tab, "/orders");
+    await product
+      .locator('[data-slot="os-dock"]')
+      .getByRole("button", { name: "Loops", exact: true })
+      .click({ button: "right" });
+    await choosePageMenuItem(product.getByTestId("os-dock-app-menu-loops-split"));
+    const seam = product.locator('[data-slot="os-split-seam"]:visible');
+    await expect(seam).toHaveCount(1);
+    const stage = product.locator(`[data-browser-guest="${tab}"]`);
+    const box = async (part: Locator) => {
+      const bounds = await part.boundingBox();
+      if (!bounds) throw new Error("The element has no place on the screen.");
+      return bounds;
+    };
+    // The page is beside the line, and it covers a part of the target.
+    await expect
+      .poll(async () => {
+        const [line, page] = await Promise.all([box(seam), box(stage)]);
+        return page.x < line.x + line.width && page.x + page.width > line.x;
+      })
+      .toBe(true);
+    for (const [side, distance] of [
+      [2, 60],
+      [-2, -60],
+    ] as const) {
+      const line = await box(seam);
+      const page = await box(stage);
+      const from = { x: line.x + line.width / 2 + side, y: page.y + page.height / 2 };
+      // Chromium sends the mouse to the page until the frame with the line is on the screen.
+      await expect(async () => {
+        await product.mouse.move(from.x, from.y - 4);
+        await product.mouse.move(from.x, from.y);
+        expect(await seam.evaluate(node => node.matches(":hover"))).toBe(true);
+      }).toPass({ timeout: 10_000 });
+      await dragInShell(desktop, product, from, distance);
+      await expect
+        .poll(async () => Math.abs((await box(seam)).x - line.x - distance))
+        .toBeLessThanOrEqual(2);
+    }
+  });
+
   // E2E-011
   test("copies text after a click and leaves select mode on Escape", async ({ launchDesktop }) => {
     site.serve(
@@ -893,6 +942,12 @@ test.describe("A page that the app hosts", () => {
               <button id="alert" onclick="alert('Draft saved'); document.title = 'read'">Alert</button>
               <button id="confirm" onclick="document.title = confirm('Delete the draft?')">Confirm</button>
               <button id="prompt" onclick="document.title = prompt('Name the draft', 'Draft 1')">Prompt</button>
+              <button id="frame-prompt" onclick="document.title = frames[0].ask()">Prompt of the frame</button>
+              <iframe hidden srcdoc="<script>function ask() { return prompt('Name the list', 'List 1'); }</script>"></iframe>
+              <script>
+                // The frame then keeps the window of its empty document, without the preload script.
+                frames[0].document;
+              </script>
               <form method="post" action="/saved">
                 <input name="note" value="Buy milk"><button id="save">Save</button>
               </form>
@@ -964,6 +1019,11 @@ test.describe("A page that the app hosts", () => {
       await response.fill("Groceries");
       await answer("Name the draft", "OK");
       await expect.poll(title).toBe("Groceries");
+      await clickPage(desktop, page, "#frame-prompt");
+      await expect(response).toHaveValue("List 1");
+      await response.fill("Errands");
+      await answer("Name the list", "OK");
+      await expect.poll(title).toBe("Errands");
 
       const leaving = "Leave this page?";
       await browser.getByRole("button", { name: "Reload", exact: true }).click();

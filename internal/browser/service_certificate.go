@@ -214,16 +214,35 @@ func (t *liveTab) inspectCertificate(ctx context.Context, raw, code, request str
 	t.info.LoadError = &TabLoadError{
 		Code:        code,
 		URL:         journalLocation(raw, t.values),
-		Certificate: &t.nav.certificates.challenge.details,
+		Certificate: t.nav.certificates.challenge.publicDetails(),
 	}
 	t.info.Loading = false
 	return false
 }
 
+func (t *liveTab) certificateFailureLocked(n *navigationAttempt) *TabLoadError {
+	if t.nav.attempt != n || n.revision == 0 || n.revision != t.info.NavigationID {
+		return nil
+	}
+	failure := t.info.LoadError
+	if failure == nil || !strings.HasPrefix(failure.Code, certificateErrorPrefix) {
+		return nil
+	}
+	return failure
+}
+
+// A failed read still identifies the navigation error, but supplies no certificate fields.
+func (c *certificateChallenge) publicDetails() *CertificateDetails {
+	if c.details.Fingerprint == "" {
+		return nil
+	}
+	return &c.details
+}
+
 func (t *liveTab) attachCertificateLocked() {
 	c := t.nav.certificates.challenge
 	failure := t.info.LoadError
-	if c == nil || failure == nil || failure.Certificate == &c.details || c.life != t.info.Life ||
+	if c == nil || failure == nil || c.life != t.info.Life ||
 		c.navigation != t.info.NavigationID ||
 		t.nav.retryURL != t.values.Scrub(c.url) ||
 		t.info.VaultTainted {
@@ -232,9 +251,13 @@ func (t *liveTab) attachCertificateLocked() {
 	if failure.Code != c.key.ErrorCode && failure.Code != loadFailed {
 		return
 	}
+	details := c.publicDetails()
+	if failure.Code == c.key.ErrorCode && failure.Certificate == details {
+		return
+	}
 	copyFailure := *failure
 	copyFailure.Code = c.key.ErrorCode
-	copyFailure.Certificate = &c.details
+	copyFailure.Certificate = details
 	t.info.LoadError = &copyFailure
 }
 

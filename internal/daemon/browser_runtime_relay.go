@@ -21,6 +21,8 @@ type browserDesktop struct {
 	hub      desktoprelay.Hub
 	sessions map[string]*browserRelaySession
 	closed   bool
+	// appConnected gets the cookie protection of each app that connects. It can be nil.
+	appConnected func(ctx context.Context, encrypted bool)
 }
 
 var _ browser.DesktopRuntime = (*browserDesktop)(nil)
@@ -237,18 +239,9 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 			}
 			return ""
 		},
-		Preflight: func(ctx context.Context, e *desktoprelay.Envelope) error {
-			if err := cfg.Guard.Check(
-				ctx,
-				browser.NavigationRequest{URL: e.URL, TopLevel: e.TopLevel},
-				nil,
-			); err != nil {
-				return err
-			}
-			return s.refreshPolicy(context.WithoutCancel(ctx))
-		},
-		Notify: s.notify,
-		Guard:  s.guard,
+		Preflight: s.preflight,
+		Notify:    s.notify,
+		Guard:     s.guard,
 		Ack: func(ctx context.Context, p desktoprelay.Purge) error {
 			return cfg.Acknowledge(ctx, p.ID, true)
 		},
@@ -267,6 +260,10 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 	)
 	if err != nil {
 		return err
+	}
+	encrypted, _ := d.hub.ReportApp(cfg.Capabilities)
+	if d.appConnected != nil {
+		d.appConnected(ctx, encrypted)
 	}
 	d.sessions[cfg.ProfileID] = s
 	return nil
@@ -336,6 +333,20 @@ func (s *browserRelaySession) binding(id string, generation uint64) *browserRela
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tabs[relayPage{id, generation}]
+}
+
+func (s *browserRelaySession) preflight(ctx context.Context, e *desktoprelay.Envelope) error {
+	req := browser.NavigationRequest{URL: e.URL, TopLevel: e.TopLevel}
+	if err := s.cfg.Guard.Check(ctx, req, nil); err != nil {
+		// A rejected destination never reaches the tab's navigation guard.
+		if e.TopLevel && errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) {
+			if b := s.binding(e.TabID, e.DriverGen); b != nil && b.tab.OpeningBlocked != nil {
+				b.tab.OpeningBlocked(e.URL)
+			}
+		}
+		return err
+	}
+	return s.refreshPolicy(context.WithoutCancel(ctx))
 }
 
 func (s *browserRelaySession) guard(ctx context.Context, e *desktoprelay.Envelope) error {

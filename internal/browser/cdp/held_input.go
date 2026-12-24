@@ -68,6 +68,7 @@ func (s *Session) recordInput(r *request, blocked bool) {
 	case "mousePressed":
 		p.Type = "mouseReleased"
 	case "mouseReleased", keyUp:
+		r.inputRelease = true
 		s.forgetHeldLocked(key)
 		return
 	default:

@@ -255,10 +255,7 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 		t.blocked++
 		main := req.TopLevel && sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
 		if main {
-			t.nav.retryURL = t.values.Scrub(req.URL)
-			t.info.LoadError = &TabLoadError{Code: loadBlocked, URL: journalLocation(req.URL, t.values)}
-			t.info.Loading = false
-			t.settleLocked(t.nav.loader, true)
+			t.blockDocumentLocked(req.URL)
 		}
 		t.mu.Unlock()
 		if main {
@@ -268,6 +265,9 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 		args["errorReason"] = "BlockedByClient"
 	}
 	err := t.driver.Call(ctx, sid, 0, method, args, nil)
+	if err == nil && method != cdpFailRequest && req.TopLevel && sid == "" {
+		t.releaseGuardedOpen(p.FrameID)
+	}
 	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
 		t.retirePopupAt(CloseBlocked, req.URL)
 	}

@@ -1,7 +1,14 @@
-import { createContext, useContext, useState, type ReactNode, type Ref } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefCallback,
+} from "react";
 import { createPortal } from "react-dom";
 import { cn, OverlayContainerContext, useOverlayContainer } from "@compozy/ui";
-import { useDesktopLayer } from "../hooks/use-desktop-layer";
+import { useDesktopLayer, useSeamLayer } from "../hooks/use-desktop-layer";
 
 /** The tab of the native page in this window. A streamed page needs no layer. */
 const NativePageContext = createContext<string | undefined>(undefined);
@@ -78,6 +85,51 @@ export function AbovePage({
       <DesktopLayer ref={setLayer} tabId={tabId} className={className}>
         {children}
       </DesktopLayer>
+    </>
+  );
+}
+
+/**
+ * Puts the line between the windows of a split above the native page of one of them. The page
+ * covers half of the line, and a pointer on that half goes to the page. The line is also above the
+ * tools of the page, and below the modals of the window. The line is a new element when a native
+ * page comes or goes, so `children` gives it the ref that keeps its focus.
+ */
+export function WindowSeamLayer({
+  windowIds,
+  axis,
+  gap,
+  children,
+}: {
+  windowIds: readonly string[];
+  axis: "horizontal" | "vertical";
+  gap: number;
+  children: (line: RefCallback<HTMLElement>) => ReactNode;
+}) {
+  const { native, setLine, setLayer, keepFocus } = useSeamLayer(windowIds);
+  if (!native) return children(keepFocus);
+  const row = axis === "horizontal";
+  return (
+    <>
+      {/* Without a key, React can keep the element of the line here, and its focus too. */}
+      <div
+        key="place"
+        ref={setLine}
+        className="shrink-0"
+        style={row ? { width: gap } : { height: gap }}
+      />
+      {createPortal(
+        <div
+          ref={setLayer}
+          className={cn(
+            "pointer-events-none fixed z-4 flex [&>*]:pointer-events-auto",
+            !row && "flex-col"
+          )}
+        >
+          {children(keepFocus)}
+        </div>,
+        document.body
+      )}
     </>
   );
 }

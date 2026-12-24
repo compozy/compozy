@@ -126,6 +126,30 @@ it("hides the page below an opaque card and shows the same guest again", async (
   expect(stage.firstElementChild).toBe(guest);
 });
 
+it("tells the app the size of the page once for each new size", async () => {
+  const { bridge, notice } = makeBridge();
+  const setPlace = vi.fn().mockResolvedValue(undefined);
+  bridge.setPlace = setPlace;
+  const element = document.createElement("div");
+  document.body.append(element);
+  let release = leaseVisible(bridge, "placed", element);
+  onTestFinished(() => {
+    release();
+    notice("release")({ tab_id: "placed" });
+    element.remove();
+  });
+  await Promise.resolve();
+  expect(setPlace).not.toHaveBeenCalled();
+  focusGuest("placed");
+  expect(setPlace).toHaveBeenCalledExactlyOnceWith("placed", 800, 600);
+  release();
+  release = leaseVisible(bridge, "placed", element);
+  expect(setPlace).toHaveBeenCalledOnce();
+  Object.defineProperty(element, "clientWidth", { value: 500, configurable: true });
+  notice("turn")({ tab_id: "placed", active: false });
+  expect(setPlace).toHaveBeenLastCalledWith("placed", 500, 600);
+});
+
 it("does not focus the page again when its window shows a field instead", async () => {
   const { bridge, notice } = makeBridge();
   function BrowserPane({ page }: { page: boolean }) {
@@ -204,6 +228,17 @@ describe("the keyboard during an agent action", () => {
     address.focus();
     keyboard(false);
     expect(address).toHaveFocus();
+  });
+
+  it("goes to a prompt that opened during the action, also after a late focus of the page", async () => {
+    const { address: prompt, composer, guest, keyboard } = await lentPage();
+    composer.focus();
+    keyboard(true);
+    prompt.focus();
+    // Electron confirms the focus of the page after the prompt got the keyboard.
+    guest.focus();
+    keyboard(false);
+    expect(prompt).toHaveFocus();
   });
 
   it("leaves the page when no field had the keyboard or the field is gone", async () => {

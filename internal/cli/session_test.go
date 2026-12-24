@@ -2319,6 +2319,50 @@ func TestSessionListJSONLIncludesContinuationRecord(t *testing.T) {
 	})
 }
 
+func TestSessionTraceIncludesPageCursors(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, time.January, 15, 9, 0, 0, 0, time.UTC)
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		getSessionTraceFn: func(
+			context.Context, string, transcript.TraceQuery,
+		) (contract.SessionTraceResponse, error) {
+			return contract.SessionTraceResponse{
+				SessionID:  "sess-1",
+				Turns:      []transcript.TraceTurn{{TurnID: "turn-1", StartedAt: started}},
+				NextBefore: "cursor-older",
+				NextAfter:  "cursor-newer",
+				HasMore:    true,
+			}, nil
+		},
+	})
+	for _, tt := range []struct {
+		format string
+		want   []string
+	}{
+		{format: "human", want: []string{"turn-1", "Older Cursor", "cursor-older", "cursor-newer", "Has More"}},
+		{format: "toon", want: []string{"turn-1", "next_before", "cursor-older", "cursor-newer", "true"}},
+		{format: "jsonl", want: []string{
+			`"turn_id":"turn-1"`, `"type":"page"`, `"next_before":"cursor-older"`,
+			`"next_after":"cursor-newer"`, `"has_more":true`,
+		}},
+	} {
+		t.Run("Should show the cursors of the page as "+tt.format, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, _, err := executeRootCommand(t, deps, "session", "trace", "sess-1", "-o", tt.format)
+			if err != nil {
+				t.Fatalf("executeRootCommand(session trace %s) error = %v", tt.format, err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(stdout, want) {
+					t.Fatalf("session trace %s = %q, want %q", tt.format, stdout, want)
+				}
+			}
+		})
+	}
+}
+
 func TestSessionListProfileReadScope(t *testing.T) {
 	t.Parallel()
 

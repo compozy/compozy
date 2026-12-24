@@ -41,6 +41,18 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 	return chromiumServiceWithSiteIsolation(t, false)
 }
 
+func chromiumInstaller(t *testing.T) *headless.Installer {
+	t.Helper()
+	installer := headless.NewInstaller("", "")
+	if installer.Status().State != "installed" {
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal("The Chromium cache is empty.")
+		}
+		t.Skip("Install the pinned Chromium binary to run this suite.")
+	}
+	return installer
+}
+
 func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
 	return chromiumServiceAtDensity(t, sitePerProcess, 0)
@@ -56,13 +68,7 @@ func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*
 		ProfileID:     "profile",
 		WorkspaceID:   "ws-browser",
 	}
-	installer := headless.NewInstaller("", "")
-	if installer.Status().State != "installed" {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			t.Fatal("The Chromium cache is empty.")
-		}
-		t.Skip("Install the pinned Chromium binary to run this suite.")
-	}
+	installer := chromiumInstaller(t)
 	db, err := workspacedb.Open(
 		ctx,
 		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: actor.WorkspaceID, WorkspaceRoot: t.TempDir()},
@@ -400,6 +406,80 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, err)
 		if legacy.Runtime != RuntimeHeadless || legacy.RuntimeReason != runtimeLeased {
 			t.Fatalf("Legacy tab did not join the active lease = %+v", legacy)
+		}
+	})
+	t.Run("Should publish a new tab before the first byte and before the last image", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		operator := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
+		for _, path := range []string{"/first", "/document"} {
+			t.Run(path, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+				defer cancel()
+				waiting := make(chan struct{}, 1)
+				release := make(chan struct{})
+				site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/document":
+						fmt.Fprint(w, `<!doctype html><title>Loading</title><img src="/image">`)
+					case "/image", "/first":
+						select {
+						case waiting <- struct{}{}:
+						default:
+						}
+						select {
+						case <-release:
+						case <-r.Context().Done():
+						}
+					default:
+						http.NotFound(w, r)
+					}
+				}))
+				defer site.Close()
+				defer close(release)
+				url := site.URL + path
+				tab, err := m.Open(ctx, agent, OpenRequest{URL: url, Readiness: readinessNone})
+				requireOK(t, err)
+				if tab.URL != url || !tab.Loading || tab.NavigationID == 0 || tab.LoadError != nil {
+					t.Fatalf("Open = %+v", tab)
+				}
+				select {
+				case <-waiting:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				view, err := m.Get(ctx, operator, tab.TabID)
+				requireOK(t, err)
+				if view.URL != url || !view.Loading || view.NavigationID != tab.NavigationID {
+					t.Fatalf("Pending page = %+v", view)
+				}
+				listed, err := m.List(ctx, operator, ListRequest{})
+				requireOK(t, err)
+				if !slices.ContainsFunc(listed.Tabs, func(entry TabSnapshot) bool {
+					return entry.TabID == tab.TabID && entry.URL == url && entry.Loading &&
+						entry.NavigationID == tab.NavigationID
+				}) {
+					t.Fatalf("Missing pending tab %s in %+v", tab.TabID, listed.Tabs)
+				}
+				_, err = m.Navigate(
+					ctx,
+					operator,
+					tab.TabID,
+					NavigateRequest{Direction: "stop", NavigationID: view.NavigationID},
+				)
+				requireOK(t, err)
+				view, err = m.Get(ctx, operator, tab.TabID)
+				requireOK(t, err)
+				if view.Loading || view.LoadError != nil {
+					t.Fatalf("Stopped page = %+v", view)
+				}
+			})
 		}
 	})
 	t.Run("Should stop a pending resource without stopping a later load", func(t *testing.T) {

@@ -313,6 +313,14 @@ func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (
 		return view, nil
 	}
 	t.ready = true
+	// A commit can race the first database write. A refresh before publication
+	// cannot persist that visit or its history position.
+	t.mu.Lock()
+	if !t.profile.Ephemeral && t.nav.openingID != 0 && t.nav.committedID == t.nav.openingID &&
+		(t.nav.pendingVisit || !t.nav.titleSynced) {
+		t.queueMetadata()
+	}
+	t.mu.Unlock()
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
@@ -336,6 +344,11 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest, rest
 		return err
 	}
 
+	switch r.Readiness {
+	case "", "load", readinessNone, readinessDOM, readinessIdle:
+	default:
+		return invalidAction()
+	}
 	if r.URL == "" {
 		r.URL = blankURL
 	}
@@ -450,14 +463,26 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 }
 
 func (m *Manager) discardOpening(ctx context.Context, t *liveTab, err error) error {
+	var change CatalogEvent
 	m.mu.Lock()
 	delete(m.pending, t.pageKey())
 	if m.tabs[t.id] == t {
 		delete(m.tabs, t.id)
+		// A window can still show the attaching view after the driver fails.
+		// A failed wake leaves the saved tab in its current Browser.
+		if t.restore == nil {
+			change = catalogUpsert(t.owner, t.id, t.info.HomeSessionID)
+			change.Kind = catalogRemoved
+		} else if m.canRestoreLocked(t) {
+			change = catalogUpsert(t.owner, t.id, m.dormant[t.id].request.placement.home)
+		}
 	} else if t.restore != nil {
 		err = m.missingLocked(t.owner, t.id)
 	}
 	m.mu.Unlock()
+	if change.Kind != "" {
+		m.publishCatalogNow(change)
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimeSwitchCleanupTimeout)
 	defer cancel()
 	m.dropLogin(t)

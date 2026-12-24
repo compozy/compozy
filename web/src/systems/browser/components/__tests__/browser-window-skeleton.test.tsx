@@ -15,15 +15,18 @@ import { readAttachingView } from "../../lib/desktop-wake";
 import { browserQueries } from "../../lib/query-options";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
+import type { ElectronBrowserHostProps } from "../electron-browser-host";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
+import { useBrowserStrip } from "../../hooks/use-browser-strip";
+import { useBrowserWindow } from "../../hooks/use-browser-window";
 import { useBrowserCatalogStream } from "../../hooks/use-browser-catalog-stream";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fixtures";
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
-import { AbovePage, DesktopWindowLayer } from "../desktop-layers";
+import { AbovePage, DesktopWindowLayer, WindowSeamLayer } from "../desktop-layers";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -50,6 +53,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   shownPage.stream = undefined;
+  shownPage.native = undefined;
   browserDownloadsStore.trigger.scopeEvicted();
   browserTabViewStore.trigger.scopeEvicted();
   vi.unstubAllGlobals();
@@ -86,7 +90,12 @@ describe("Browser window integration", () => {
 });
 
 const shownPage = vi.hoisted(
-  (): { stream?: BrowserPageStream; events?: ContextType<typeof BrowserPageContext> } => ({})
+  (): {
+    stream?: BrowserPageStream;
+    events?: ContextType<typeof BrowserPageContext>;
+    /** The window shows the real host of a page of the desktop app. */
+    native?: boolean;
+  } => ({})
 );
 /** Stands for the surface of the page, which gives its stream to the window. */
 function usePageStream() {
@@ -100,18 +109,9 @@ function usePageStream() {
     return () => connect?.(undefined);
   }, [connect]);
 }
-vi.mock("../electron-browser-host", () => ({
-  ElectronBrowserHost: function PageStandIn({
-    interactive,
-    readOnly,
-    onFirstPress,
-    onPopup,
-  }: {
-    interactive: boolean;
-    readOnly: boolean;
-    onFirstPress: () => Promise<boolean>;
-    onPopup: (url: string) => void;
-  }) {
+vi.mock("../electron-browser-host", async importOriginal => {
+  const original = await importOriginal<typeof import("../electron-browser-host")>();
+  function PageStandIn({ interactive, readOnly, onFirstPress, onPopup }: ElectronBrowserHostProps) {
     usePageStream();
     return (
       <canvas
@@ -120,13 +120,18 @@ vi.mock("../electron-browser-host", () => ({
         data-interactive={interactive}
         data-read-only={readOnly}
         onPointerDown={() => {
-          if (interactive) void onFirstPress();
+          if (interactive) void onFirstPress?.();
         }}
         onDoubleClick={() => onPopup("https://payment.example/start")}
       />
     );
-  },
-}));
+  }
+  function ElectronBrowserHost(props: ElectronBrowserHostProps) {
+    const Host = shownPage.native ? original.ElectronBrowserHost : PageStandIn;
+    return <Host {...props} />;
+  }
+  return { ElectronBrowserHost };
+});
 const app: BrowserWindowAppProps = {
   workspaceId: "workspace",
   tabId: "brw_1",
@@ -809,6 +814,33 @@ it("focuses the page when Take control succeeds", async () => {
   expect(page).toHaveFocus();
 });
 
+it.each<[string, Partial<BrowserTab>]>([
+  ["a sign-in form", { pending_dialog: promptFixtures.auth }],
+  ["a file chooser", { pending_file_choosers: [promptFixtures.chooser] }],
+])("gives the keyboard to %s of a desktop page after Take control", async (_name, prompt) => {
+  const stage = document.createElement("div");
+  stage.dataset.browserGuest = tab.tab_id;
+  const guest = document.createElement("webview");
+  guest.tabIndex = 0;
+  stage.append(guest);
+  document.body.append(stage);
+  onTestFinished(() => stage.remove());
+  // Electron confirms this focus later, and then takes the keyboard from the prompt.
+  const focusPage = vi.spyOn(guest, "focus");
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const current: BrowserTab = { ...tab, ...prompt, runtime: "desktop" };
+  const control = { ...tab.control, epoch: 2 };
+  vi.spyOn(browserApi, "control").mockResolvedValue({ tab_id: tab.tab_id, control });
+  displayTab({ ...current, control: { ...tab.control, owner: "agent:review" } });
+  const take = await screen.findByRole("button", { name: "Take control" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  vi.mocked(browserApi.get).mockResolvedValue({ ...current, control });
+  await userEvent.click(take);
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  expect(focusPage).not.toHaveBeenCalled();
+});
+
 it("names the sign-in requester separately from the driver with the annotation panel closed", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const control = { ...tab.control, owner: "agent:review", login_req_id: "login" };
@@ -1292,6 +1324,24 @@ it("shows a command timeout above the page and keeps the page usable (UT-024)", 
   expect(screen.getByLabelText("Page")).toBe(page);
 });
 
+it("does not wait for a slow page after Reload in the tab menu", async () => {
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([tab]));
+  const navigate = vi.spyOn(browserApi, "navigate").mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient();
+  const { result } = renderHook(() => useBrowserStrip(app), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(result.current.tabs).toHaveLength(1));
+  act(() => result.current.tabMenu(result.current.tabs[0]!)?.onAction("reload"));
+  expect(navigate).toHaveBeenCalledOnce();
+  expect(navigate.mock.calls[0]?.slice(1)).toEqual([
+    tab.tab_id,
+    expect.objectContaining({ reload: true, readiness: "none" }),
+  ]);
+});
+
 it.each<[string, Partial<BrowserTab>, string]>([
   ["agent", { control: { ...tab.control, owner: "agent:review" } }, "Agent uses this page."],
   [
@@ -1499,6 +1549,94 @@ it("lets the operator retry the same prompt after a temporary control conflict",
   await userEvent.click(confirm);
   expect(answer).toHaveBeenCalledTimes(2);
 });
+describe("The transfer of a page of the desktop app", () => {
+  const draining: BrowserTab = {
+    ...tab,
+    runtime: "desktop",
+    state: "ready",
+    control: { ...tab.control, epoch: 2, draining: true },
+    viewer: { can_close: true, can_drive: false, driving: true },
+    pending_dialog: promptFixtures.dialog,
+  };
+  const taken: BrowserTab = {
+    ...draining,
+    control: { ...draining.control, draining: false },
+    viewer: { can_close: true, can_drive: true, driving: true },
+  };
+  function showNativeTab(current: BrowserTab) {
+    shownPage.native = true;
+    let release: ((data: Record<string, unknown>) => void) | undefined;
+    const on: BrowserDesktopBridge["on"] = (event, handler) => {
+      if (event === "release") release = handler;
+      return () => {};
+    };
+    vi.stubGlobal("compozyShell", {
+      browser: {
+        authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "page" }),
+        setDisplay: vi.fn().mockResolvedValue(undefined),
+        on,
+      },
+    });
+    // The guest outlives its window until the app releases it.
+    onTestFinished(() => release?.({ tab_id: tab.tab_id }));
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    vi.spyOn(browserApi, "attachTicket").mockResolvedValue({
+      mode: "read",
+      ticket: "once",
+      expires_at: "2026-12-19T02:00:00Z",
+    });
+    const sockets: ReadSocket[] = [];
+    class ReadSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      send = vi.fn();
+      close = vi.fn();
+      constructor() {
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("WebSocket", ReadSocket);
+    displayTab(current);
+    const changeControl = (next: BrowserTab) => {
+      vi.mocked(browserApi.get).mockResolvedValue(next);
+      act(() =>
+        sockets[0]?.onmessage?.({ data: JSON.stringify({ type: "control", ...next.control }) })
+      );
+    };
+    return { sockets, changeControl };
+  }
+  const transfer = { name: "Transferring control…" };
+  it("ends after a late drain when the request to take control failed", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("control");
+    vi.spyOn(browserApi, "control").mockImplementation(async () => {
+      vi.mocked(browserApi.get).mockResolvedValue(draining);
+      throw new BrowserApiError("The driver did not answer.", 409, "browser_control_lost");
+    });
+    const { sockets, changeControl } = showNativeTab({
+      ...taken,
+      control: { ...tab.control, owner: "agent:review" },
+      viewer: { can_close: true, can_drive: true, driving: false },
+    });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Take control" }));
+    expect(await screen.findByRole("img", transfer)).toBeInTheDocument();
+    expect(notice).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
+    changeControl(taken);
+    expect(await screen.findByRole("button", { name: "OK" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(transfer.name)).toBeNull();
+    expect(sockets).toHaveLength(1);
+  });
+  it("ends when the window opened during a transfer from another caller", async () => {
+    const { sockets, changeControl } = showNativeTab(draining);
+    expect(await screen.findByRole("img", transfer)).toBeInTheDocument();
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    changeControl(taken);
+    expect(await screen.findByRole("button", { name: "OK" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(transfer.name)).toBeNull();
+  });
+});
 it("translates the desktop attachment failure without requesting a new guest", async () => {
   const client = new QueryClient();
   const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
@@ -1649,6 +1787,85 @@ it("puts the modals and the notices of a native page in layers on the place of t
   }
 });
 
+it("puts the line of a split above the native page beside it, and moves it with the split", () => {
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const bridge: BrowserDesktopBridge = {
+    authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "persist:page" }),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on,
+  };
+  const resized = new Map<Element, (() => void)[]>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      changed: () => void;
+      constructor(changed: () => void) {
+        this.changed = changed;
+      }
+      observe(target: Element) {
+        resized.set(target, [...(resized.get(target) ?? []), this.changed]);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  function NativePage() {
+    const { host } = useDesktopPage({
+      scope: app,
+      tab: { ...tab, runtime: "desktop" },
+      bridge,
+      visible: false,
+      interactive: true,
+      readOnly: false,
+      agentName: "Review",
+      onPopup: vi.fn(),
+    });
+    return <div ref={host} />;
+  }
+  const pressed = vi.fn();
+  const client = new QueryClient();
+  const split = (native: boolean) => (
+    <QueryClientProvider client={client}>
+      <div data-testid="leading" />
+      <WindowSeamLayer windowIds={["agents", "browser"]} axis="horizontal" gap={0}>
+        {line => <div ref={line} role="separator" tabIndex={0} onPointerDown={pressed} />}
+      </WindowSeamLayer>
+      <div data-window-id="browser">{native && <NativePage />}</div>
+    </QueryClientProvider>
+  );
+  const { container, rerender, unmount } = render(split(false));
+  try {
+    expect(container).toContainElement(screen.getByRole("separator"));
+    // The arrow keys move the line, so the line keeps the keyboard when a native page comes or goes.
+    screen.getByRole("separator").focus();
+    rerender(split(true));
+    expect(screen.getByRole("separator")).toHaveFocus();
+    const layer = screen.getByRole("separator").parentElement!;
+    expect(layer.parentElement).toBe(document.body);
+    fireEvent.pointerDown(screen.getByRole("separator"));
+    expect(pressed).toHaveBeenCalledOnce();
+    // The line keeps its size, so only the size of a window beside it tells that it moved.
+    const leading = screen.getByTestId("leading");
+    const line = leading.nextElementSibling!;
+    line.getBoundingClientRect = () => new DOMRect(460, 90, 0, 500);
+    for (const changed of resized.get(leading) ?? []) changed();
+    expect(layer).toHaveStyle({ left: "460px", top: "90px", width: "0px", height: "500px" });
+    rerender(split(false));
+    expect(container).toContainElement(screen.getByRole("separator"));
+    expect(screen.getByRole("separator")).toHaveFocus();
+    expect(layer).not.toBeInTheDocument();
+    screen.getByRole("separator").blur();
+    rerender(split(true));
+    expect(screen.getByRole("separator")).not.toHaveFocus();
+  } finally {
+    unmount();
+    on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: tab.tab_id });
+  }
+});
+
 it("waits for the desktop app to connect, and gives the operator their own text", async () => {
   fakeTimeouts();
   try {
@@ -1745,8 +1962,33 @@ function QueriedPage() {
     />
   ) : null;
 }
+/** The queried page with the annotation editor of its window. */
+function AnnotatedPage() {
+  const { data } = useQuery({ ...browserQueries.tab(app, tab.tab_id), staleTime: Infinity });
+  return data ? <AnnotationEditor current={data} /> : null;
+}
+function AnnotationEditor({ current }: { current: BrowserTab }) {
+  const { editor, pageEvents } = useBrowserWindow(app, current);
+  const held = current.control.annotating ? "held" : "free";
+  return (
+    <BrowserPageContext value={pageEvents}>
+      <button type="button" onClick={editor.start}>
+        Annotate
+      </button>
+      <output>{editor.session ? `Annotation on a ${held} page` : "No annotation"}</output>
+      <HeadlessBrowserSurface
+        scope={app}
+        tab={current}
+        agentName="Review"
+        interactive
+        readOnly={false}
+        onPopup={vi.fn()}
+      />
+    </BrowserPageContext>
+  );
+}
 /** A free page on a live stream, with the tab query that the window reads. */
-async function showFreePage(features = ["display", "resize_keys"]) {
+async function showFreePage(features = ["display", "resize_keys"], Page = QueriedPage) {
   const free = browserTabFixture({
     ...tab,
     control: { ...tab.control, owner: "unclaimed", epoch: 1 },
@@ -1789,7 +2031,7 @@ async function showFreePage(features = ["display", "resize_keys"]) {
   client.setQueryData(browserKeys.tab(app, tab.tab_id), free);
   render(
     <QueryClientProvider client={client}>
-      <QueriedPage />
+      <Page />
     </QueryClientProvider>
   );
   const socket = await opened.promise;
@@ -1809,8 +2051,12 @@ async function showFreePage(features = ["display", "resize_keys"]) {
       // Query observers render in the next timer task.
       await new Promise(resolve => setTimeout(resolve));
     });
-  const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
-    receive({ type: "control", ...tab.control, ...event });
+  const control = (event: {
+    owner: string;
+    epoch: number;
+    driving?: boolean;
+    annotating?: boolean;
+  }) => receive({ type: "control", ...tab.control, ...event });
   const input = () =>
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
   return { free, client, get, canvas, socket, sockets, receive, control, input };
@@ -2008,6 +2254,107 @@ it("reads the tab again when control changes during an older read", async () => 
   await waitFor(() => expect(client.getQueryData(key)).toEqual(driven));
   expect(get).toHaveBeenCalledTimes(2);
   expect(canvas).toHaveAttribute("tabindex", "0");
+});
+it.each([
+  { change: "starts", annotating: true },
+  { change: "ends", annotating: false },
+])(
+  "reads the tab again when an annotation $change during an older read",
+  async ({ annotating }) => {
+    const { free, client, get, control } = await showFreePage();
+    const operator = { owner: "human:operator", epoch: 2 };
+    const read = (value: boolean): BrowserTab => ({
+      ...free,
+      control: { ...free.control, ...operator, annotating: value },
+      viewer: { can_close: true, can_drive: !value, driving: true },
+    });
+    await control({ ...operator, driving: true, annotating: !annotating });
+    const older = createDeferred<BrowserTab>();
+    get.mockReturnValueOnce(older.promise).mockResolvedValue(read(annotating));
+    const key = browserKeys.tab(app, tab.tab_id);
+    act(() => void client.invalidateQueries({ queryKey: key }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    // The annotation keeps the epoch and the driver.
+    await control({ ...operator, driving: true, annotating });
+    await act(async () => older.resolve(read(!annotating)));
+    await waitFor(() => expect(client.getQueryData(key)).toEqual(read(annotating)));
+    expect(get).toHaveBeenCalledTimes(2);
+  }
+);
+it("reads the tab again when an annotation restarts during the read of its end", async () => {
+  const { free, client, get, control } = await showFreePage();
+  const operator = { owner: "human:operator", epoch: 2 };
+  const read = (annotating: boolean): BrowserTab => ({
+    ...free,
+    control: { ...free.control, ...operator, annotating },
+    viewer: { can_close: true, can_drive: !annotating, driving: true },
+  });
+  const key = browserKeys.tab(app, tab.tab_id);
+  await control({ ...operator, driving: true, annotating: true });
+  const older = createDeferred<BrowserTab>();
+  get.mockReturnValueOnce(older.promise).mockResolvedValue(read(true));
+  await control({ ...operator, driving: true, annotating: false });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  await control({ ...operator, driving: true, annotating: true });
+  await act(async () => older.resolve(read(false)));
+  await waitFor(() => expect(client.getQueryData(key)).toEqual(read(true)));
+  expect(get).toHaveBeenCalledTimes(2);
+});
+describe("The annotation of a streamed page", () => {
+  const operator = { owner: "human:operator", epoch: 2 };
+  async function annotate() {
+    const page = await showFreePage(undefined, AnnotatedPage);
+    const read = (annotating: boolean): BrowserTab => ({
+      ...page.free,
+      control: { ...page.free.control, ...operator, annotating },
+      viewer: { can_close: true, can_drive: !annotating, driving: true },
+    });
+    vi.spyOn(browserApi, "startAnnotation").mockResolvedValue({
+      annotation_session_id: "edit",
+      document_seq: 42,
+      expires_at: "2026-12-24T14:00:00Z",
+      tab_id: tab.tab_id,
+    });
+    const cancel = vi.spyOn(browserApi, "cancelAnnotation").mockResolvedValue({ ok: true });
+    await page.control({ ...operator, driving: true });
+    page.get.mockResolvedValue(read(true));
+    fireEvent.click(screen.getByRole("button", { name: "Annotate" }));
+    await screen.findByText("Annotation on a held page");
+    page.get.mockClear();
+    return { ...page, read, cancel };
+  }
+  it("continues after a late control event from before its start, until its own end", async () => {
+    const { get, control, receive, cancel } = await annotate();
+    await control({ ...operator, driving: true, annotating: false });
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    // The answer of the read renders in the next timer task.
+    await act(() => new Promise(resolve => setTimeout(resolve)));
+    expect(screen.getByText("Annotation on a held page")).toBeInTheDocument();
+    await receive({ type: "annotation_ended", annotation_session_id: "edit", document_seq: 42 });
+    expect(await screen.findByText("No annotation")).toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+  it("ends when the stream returns after the end of the session", async () => {
+    const { get, read, sockets, cancel } = await annotate();
+    get.mockResolvedValue(read(false));
+    act(() => sockets[0]?.onclose?.({ reason: "" }));
+    await waitFor(() => expect(sockets).toHaveLength(2));
+    expect(screen.getByText("Annotation on a held page")).toBeInTheDocument();
+    act(() => {
+      sockets[1]?.onopen?.();
+      sockets[1]?.onmessage?.({
+        data: JSON.stringify({ type: "control", ...read(false).control, driving: true }),
+      });
+    });
+    expect(await screen.findByText("No annotation")).toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+  it("ends when another controller takes the page", async () => {
+    const { control, cancel } = await annotate();
+    await control({ owner: "agent:review", epoch: 3, driving: false, annotating: false });
+    expect(await screen.findByText("No annotation")).toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();

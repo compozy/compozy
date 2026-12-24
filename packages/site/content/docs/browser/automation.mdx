@@ -8,9 +8,22 @@ description: Inspect a page from the CLI or a session, request login, monitor er
 Run this example in the workspace that serves your application. It uses `jq` to read the browser tab ID.
 
 ```bash
-TAB_ID=$(compozy browser open http://localhost:5173 --runtime headless -o json | jq -r .tab_id)
-compozy browser snapshot "$TAB_ID" -o json
-compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+URL=http://localhost:5173/
+TAB_ID=$(compozy browser open "$URL" --runtime headless -o json | jq -er .tab_id)
+```
+
+Check the same tab before each snapshot. If `loading` is true, repeat only this check after the page loads.
+If you see `load_error` or an unexpected URL, inspect the result before you continue.
+
+```bash
+TAB=$(compozy browser get "$TAB_ID" -o json)
+if jq -e --arg url "$URL" '.url == $url and (.loading != true) and (.load_error == null)' <<<"$TAB" >/dev/null
+then
+  compozy browser snapshot "$TAB_ID" -o json
+  compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+else
+  jq '{url, loading, load_error}' <<<"$TAB"
+fi
 ```
 
 On a test page with an **Email** field, replace `1:4` with its current reference from the accessibility tree.
@@ -67,6 +80,13 @@ compozy browser get "$TAB_ID" -o json
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
 The Browser accepts input when Chromium commits the document. The readiness setting controls when the command returns.
+
+By default, `compozy browser open` waits for the page to load (`load`).
+Use `--readiness none` to get the tab before the server responds.
+Use `domcontentloaded` for the parsed document or `network_idle` for a loaded page with no pending requests.
+If the 30-second wait expires, the tab stays open. Check `loading` and `load_error` with `compozy browser get "$TAB_ID" -o json`.
+The operator can select **Stop**. Older remote computers reject `readiness`. Omit the flag for those computers.
+
 A new navigation replaces an unfinished request. The previous command returns the current URL.
 An HTTP 204 response or a download keeps the current page.
 
@@ -261,6 +281,7 @@ The page may already reflect the action. Check the tab and its Journal before yo
 | `browser_result_too_large`                                                        | Reduce the result size. For a Journal export, select a shorter time range.                           |
 | `browser_no_file_chooser`                                                         | Check the current tab for an active file chooser.                                                    |
 | `browser_login_request_pending`                                                   | Wait for the existing sign-in request.                                                               |
+| `browser_login_removal_pending`                                                   | Stop. Ask the operator to select **Try again** in **Settings → Browser**.                            |
 | `browser_navigation_blocked`                                                      | Stop navigation and report the denied destination.                                                   |
 | `browser_secret_origin_mismatch`                                                  | Stop the fill. Check the receiving origin and Vault policy.                                          |
 | `browser_tab_tainted_evaluate_denied`                                             | Stop JavaScript evaluation. The tab contains a Vault secret.                                         |
@@ -315,6 +336,9 @@ Check the operation's `outcome` before you decide what to do next.
 Call `compozy__browser_request_login` with `tab_id` and `reason` for sign-in, MFA or CAPTCHA.
 The operator completes the request in **Needs you**. A tab accepts one pending request.
 The default timeout is 900 seconds. Only `completed` indicates that the operator confirmed the handoff.
+The operator can also answer with an [import of the Chrome login](/docs/browser/chrome-logins#answer-a-sign-in-request).
+The page then loads again, and the agent receives the same `completed`. Obtain a new snapshot and check the page.
+Agents cannot start an import. `compozy__browser_status` returns only `supported` and `state` in `login_import`.
 
 For a Vault fill, first store a test secret under `vault:browser/`.
 An operator must authorize the receiving frame's origin in the current CompozyOS profile.

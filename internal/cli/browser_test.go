@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -288,6 +289,9 @@ func TestBrowserCommands(t *testing.T) {
 		for _, tc := range []struct {
 			op, args, flags, method, path, body, query string
 		}{
+			{"open", "https://example.com", "", "POST", "browsers", `{"url":"https://example.com"}`, ""},
+			{"open", "https://example.com", "--readiness none", "POST", "browsers",
+				`{"readiness":"none","url":"https://example.com"}`, ""},
 			{"list", "", "--mine --session= --group agent:child --creator-session-id child --state asleep --closed", "GET",
 				"browsers", "null", "closed=true&creator_session_id=child&group=agent%3Achild&mine=true&session_id=&state=asleep"},
 			{browserTrustOp, "a", "--challenge crt_1", "POST", "browsers/a/certificate-trust", `{"challenge_id":"crt_1"}`, ""},
@@ -440,6 +444,231 @@ func TestBrowserCommands(t *testing.T) {
 				if err != nil || !ok || fields["scope"] != "profile" || fields["runtime"] != "desktop" {
 					t.Fatalf("Runtime = %v, error = %v", body, err)
 				}
+			}
+		}
+	})
+}
+
+func TestBrowserLogins(t *testing.T) {
+	t.Parallel()
+
+	const (
+		base    = `"supported":true,"enabled":true,`
+		details = `"source":"chrome","source_profile":{"id":"Default","name":"Person 1"},"kept_count":3,` +
+			`"last_synced_at":"2026-04-03T11:59:48Z",`
+		active  = `{` + base + details + `"state":"active","keep_in_sync":true,"site_count":142,"paused_reason":""}`
+		missing = `{"code":"browser_login_import_missing","message":"Import your Chrome logins in the Browser app first."}`
+		names   = `{"profiles":[{"id":"default","name":"Default"},{"id":"compozy_agents","name":"Agents"}]}`
+	)
+	type answer struct {
+		status int
+		body   string
+	}
+	for _, tc := range []struct {
+		name    string
+		args    string
+		answers map[string]answer
+		exit    int
+		stdout  string
+		stderr  string
+	}{
+		{
+			name:    "Should print the status of an active import",
+			args:    "status",
+			answers: map[string]answer{"GET": {http.StatusOK, active}},
+			stdout: "STATE   SOURCE             SITES  KEPT  SYNC  LAST SYNC\n" +
+				"active  Chrome / Person 1  142    3     on    12s ago\n",
+		},
+		{
+			name: "Should print the reason of a paused import",
+			args: "status",
+			answers: map[string]answer{"GET": {http.StatusOK, `{` + base + details +
+				`"state":"paused","keep_in_sync":true,"site_count":1,"paused_reason":"key_access"}`}},
+			stdout: "STATE                SOURCE             SITES  KEPT  SYNC  LAST SYNC\n" +
+				"paused (key_access)  Chrome / Person 1  1      3     on    12s ago\n",
+		},
+		{
+			name:    "Should turn the sync off",
+			args:    "sync off",
+			answers: map[string]answer{`PATCH {"keep_in_sync":false}`: {http.StatusOK, active}},
+			stdout:  "Keep in sync is off. Imported logins stay in CompozyOS.\n",
+		},
+		{
+			name:    "Should turn the sync on",
+			args:    "sync on",
+			answers: map[string]answer{`PATCH {"keep_in_sync":true}`: {http.StatusOK, active}},
+			stdout:  "Keep in sync is on.\n",
+		},
+		{
+			name:    "Should exit one when no import can sync",
+			args:    "sync on",
+			answers: map[string]answer{`PATCH {"keep_in_sync":true}`: {http.StatusConflict, missing}},
+			exit:    1,
+			stderr:  "error: import your Chrome logins in the Browser app first (browser_login_import_missing)\n",
+		},
+		{
+			name:    "Should keep the code of a refusal in the JSON error",
+			args:    "sync on -o json",
+			answers: map[string]answer{`PATCH {"keep_in_sync":true}`: {http.StatusConflict, missing}},
+			exit:    1,
+			stderr: `{"error":"import your Chrome logins in the Browser app first (browser_login_import_missing)",` +
+				`"code":"browser_login_import_missing"}` + "\n",
+		},
+		{
+			name: "Should send the macOS prompt to the app",
+			args: "sync on",
+			answers: map[string]answer{`PATCH {"keep_in_sync":true}`: {http.StatusConflict,
+				`{"code":"browser_login_import_needs_app","message":"Do this in the Browser app or in Settings."}`}},
+			exit:   agentidentity.ExitIdentityInvalid,
+			stderr: "error: Do this in the Browser app or in Settings (browser_login_import_needs_app)\n",
+		},
+		{
+			name:   "Should reject a different value for the sync",
+			args:   "sync maybe",
+			exit:   2,
+			stderr: "error: Specify on or off.\n",
+		},
+		{
+			name:    "Should count the sites and remove nothing without a confirmation",
+			args:    "remove",
+			answers: map[string]answer{"GET": {http.StatusOK, active}},
+			exit:    1,
+			stderr: "error: This removes the logins of 142 sites from CompozyOS. Chrome does not change. " +
+				"Add --yes to continue.\n",
+		},
+		{
+			name: "Should name the destinations that wait",
+			args: "remove --yes",
+			answers: map[string]answer{
+				"GET " + browserProfilesPath: {http.StatusOK, names},
+				"DELETE": {http.StatusOK, `{"removed_sites":142,"waiting_destinations":[` +
+					`{"browser_profile":"compozy_agents","runtime":"headless"}],"failed_destinations":[]}`},
+			},
+			stdout: "Removed the logins of 142 sites from CompozyOS. Chrome did not change.\n" +
+				"Agents (headless) finishes before its next page.\n",
+		},
+		{
+			name: "Should name a destination that failed and exit one [IT-007]",
+			args: "remove --yes",
+			answers: map[string]answer{
+				"GET " + browserProfilesPath: {http.StatusOK, names},
+				"DELETE": {http.StatusOK, `{"removed_sites":1,"waiting_destinations":[],"failed_destinations":[` +
+					`{"browser_profile":"default","runtime":"desktop"}]}`},
+			},
+			exit: 1,
+			stdout: "Removed the logins of 1 site from CompozyOS. Chrome did not change.\n" +
+				"Default (desktop) failed. It tries again before its next page.\n",
+			stderr: "error: The daemon could not remove the logins from each destination.\n",
+		},
+		{
+			name: "Should ask for a confirmation before it finishes the open removals",
+			args: "remove --outstanding",
+			exit: 1,
+			stderr: "error: This finishes only the open removals. The import does not change. " +
+				"Add --yes to continue.\n",
+		},
+		{
+			name: "Should finish only the open removals [IT-007]",
+			args: "remove --outstanding --yes",
+			answers: map[string]answer{
+				"GET " + browserProfilesPath: {http.StatusOK, names},
+				"DELETE ?outstanding=true": {http.StatusOK, `{"removed_sites":0,"waiting_destinations":[` +
+					`{"browser_profile":"default","runtime":"desktop"}],"failed_destinations":[` +
+					`{"browser_profile":"default","runtime":"headless"}]}`},
+			},
+			exit: 1,
+			stdout: "Default (desktop) finishes before its next page.\n" +
+				"Default (headless) failed. It tries again before its next page.\n",
+			stderr: "error: The daemon could not remove the logins from each destination.\n",
+		},
+		{
+			name: "Should say that no removal is open",
+			args: "remove --outstanding --yes",
+			answers: map[string]answer{
+				"GET " + browserProfilesPath: {http.StatusOK, names},
+				"DELETE ?outstanding=true": {http.StatusOK,
+					`{"removed_sites":0,"waiting_destinations":[],"failed_destinations":[]}`},
+			},
+			stdout: "No removal is open.\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					key := r.Method
+					if r.URL.Path != browserLoginsPath {
+						key += " " + r.URL.Path
+					}
+					if query := r.URL.Query(); query.Has("outstanding") {
+						key += " ?outstanding=" + query.Get("outstanding")
+					}
+					if r.Body != nil {
+						body, err := io.ReadAll(r.Body)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if len(body) > 0 {
+							key += " " + string(body)
+						}
+					}
+					found, ok := tc.answers[key]
+					if !ok {
+						t.Fatalf("Unexpected request %s", key)
+					}
+					return newHTTPResponse(found.status, found.body), nil
+				})},
+			}
+			args := append([]string{"browser", "logins"}, strings.Fields(tc.args)...)
+			exit, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client), args...)
+			if exit != tc.exit || stdout != tc.stdout || stderr != tc.stderr {
+				t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
+			}
+		})
+	}
+	t.Run("Should print the wire body of the status as JSON", func(t *testing.T) {
+		t.Parallel()
+		client, _ := newRenameDaemonClient(t, map[string]string{"GET " + browserLoginsPath: active})
+		stdout, _, err := executeRootCommand(t, newTestDeps(t, client), "browser", "logins", "status", "--json")
+		var got, want any
+		if err != nil || json.Unmarshal([]byte(stdout), &got) != nil || json.Unmarshal([]byte(active), &want) != nil ||
+			!reflect.DeepEqual(got, want) {
+			t.Fatalf("status = %s, %v", stdout, err)
+		}
+	})
+	t.Run("Should give an agent only the state and refuse each change before a request [IT-006]", func(t *testing.T) {
+		t.Parallel()
+		client, calls := newRenameDaemonClient(t, map[string]string{
+			"GET /api/profiles":           `[{"name":"default","state":"active"}]`,
+			"GET /api/profiles/selection": `[]`,
+			"GET /api/sessions/sess-user": `{"session":{"id":"sess-user","profile_id":"default","workspace_id":"",` +
+				`"state":"active","agent_name":"coder"}}`,
+			"GET " + browserLoginsPath: `{` + base + `"state":"active"}`,
+		})
+		deps := newTestDeps(t, client)
+		deps.getenv = testAgentIdentityEnv("sess-user", "coder")
+		stdout, _, err := executeRootCommand(t, deps, "browser", "logins", "status")
+		if err != nil || stdout != "STATE\nactive\n" {
+			t.Fatalf("status = %q, %v", stdout, err)
+		}
+		before := len(calls())
+		for _, args := range []string{"sync on", "sync off", "remove", "remove --yes", "remove --outstanding --yes"} {
+			_, _, err := executeRootCommand(t, deps, append([]string{"browser", "logins"}, strings.Fields(args)...)...)
+			if err == nil || err.Error() != "browser_operator_only" || len(calls()) != before {
+				t.Fatalf("%s = %v, requests = %d", args, err, len(calls())-before)
+			}
+		}
+	})
+	t.Run("Should say where the import starts and have no import command", func(t *testing.T) {
+		t.Parallel()
+		stdout, _, err := executeRootCommand(t, newTestDeps(t, nil), "browser", "logins", "--help")
+		if err != nil || !strings.Contains(stdout, "Start the import in the Browser app.") {
+			t.Fatalf("help = %q, %v", stdout, err)
+		}
+		for _, cmd := range newBrowserLoginsCommand(newTestDeps(t, nil)).Commands() {
+			if cmd.Name() == "import" {
+				t.Fatal("The CLI must not start an import.")
 			}
 		}
 	})

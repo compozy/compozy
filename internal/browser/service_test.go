@@ -2555,71 +2555,7 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("Opener after child closed = %+v", parent)
 		}
 	})
-	t.Run("Should refresh the opener title after a takeover interrupts its only title event", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			local, peer := net.Pipe()
-			client := cdp.New(local)
-			t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
-			requireOK(t, peer.SetDeadline(time.Now().Add(5*time.Second)))
-			reader := bufio.NewReader(peer)
-			reply := func(method, sid, result string) {
-				t.Helper()
-				raw, err := reader.ReadBytes(0)
-				requireOK(t, err)
-				var cmd struct {
-					ID                uint64
-					SessionID, Method string
-				}
-				requireOK(t, json.Unmarshal(raw[:len(raw)-1], &cmd))
-				if cmd.Method != method || cmd.SessionID != sid {
-					t.Fatalf("Received %s on %s, want %s on %s", cmd.Method, cmd.SessionID, method, sid)
-				}
-				_, err = fmt.Fprintf(peer, `{"id":%d,"sessionId":%q,"result":%s}`+"\x00", cmd.ID, sid, result)
-				requireOK(t, err)
-			}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			reads := 0
-			page := mockPage{
-				PageDriver: &servicePage{},
-				call: func(ctx context.Context, _ string, epoch uint64, method string, params, result any) error {
-					if method == getHistory {
-						return nil
-					}
-					reads++
-					return client.Call(ctx, "home", epoch, method, params, result)
-				},
-			}
-			tab := &liveTab{manager: &Manager{}, driver: page, watchDone: ctx.Done()}
-			tab.info.URL, tab.info.Title = "https://example.org/", "home"
-			tab.nav.refresh = make(chan struct{}, 1)
-			go tab.watchMetadata(ctx)
-
-			// Keep the shared fence open until the title observer sends its event.
-			input := make(chan error, 1)
-			go func() { input <- client.Call(ctx, "popup", 1, "Input.insertText", nil, nil) }()
-			synctest.Wait()
-			fence := make(chan error, 1)
-			go func() { fence <- client.FenceTakeover(ctx, 2) }()
-			synctest.Wait()
-			tab.documentMessage(`{"type":"title"}`)
-			synctest.Wait()
-			if reads != 1 || tab.snapshot().Title != "home" {
-				t.Fatalf("During takeover, reads = %d, title = %q", reads, tab.snapshot().Title)
-			}
-			reply("Input.insertText", "popup", `{}`)
-			if err := <-input; !errors.Is(err, cdp.ErrControlLost) {
-				t.Fatalf("Popup input during takeover = %v", err)
-			}
-			requireOK(t, <-fence)
-			reply(cdpEvaluate, "home", `{"result":{"value":{"url":"https://example.org/","title":"signed in"}}}`)
-			synctest.Wait()
-			if reads != 2 || tab.snapshot().Title != "signed in" {
-				t.Fatalf("After takeover, reads = %d, title = %q", reads, tab.snapshot().Title)
-			}
-		})
-	})
+	testMetadataTakeover(t)
 	t.Run("Should notify a paused viewer when navigation, history or the title changes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -4221,6 +4157,99 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("remaining requests = %v", tab.requests)
 		}
 	})
+	t.Run("Should reject an unknown readiness only on open", func(t *testing.T) {
+		t.Parallel()
+		m := NewService(&ServiceConfig{})
+		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+		_, err := m.Open(t.Context(), actor, OpenRequest{Readiness: "later", Ephemeral: true})
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		if !(NavigateRequest{URL: "https://example.org/", Readiness: "later"}).validNavigation() {
+			t.Fatal("Navigate rejected a previously accepted readiness value.")
+		}
+	})
+	for _, readiness := range []string{"", "load", readinessDOM, readinessIdle, readinessNone} {
+		t.Run(
+			"Should keep the loading tab when the open deadline expires for "+readiness,
+			func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					page := mockPage{
+						PageDriver: &servicePage{},
+						call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+							switch method {
+							case "Page.navigate":
+								if readiness == "load" || readiness == readinessIdle {
+									return json.Unmarshal([]byte(`{"loaderId":"main"}`), out)
+								}
+								<-ctx.Done()
+								return ctx.Err()
+							case cdpEvaluate:
+								if args, ok := params.(map[string]any); ok &&
+									args[fieldExpression] == "document.readyState" {
+									return json.Unmarshal([]byte(`{"result":{"value":"interactive"}}`), out)
+								}
+							}
+							return nil
+						},
+					}
+					m := NewService(
+						&ServiceConfig{
+							OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
+						},
+					)
+					defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+					start := time.Now()
+					req := OpenRequest{URL: "http://127.0.0.1:8081/", Readiness: readiness, Ephemeral: true}
+					tab, err := m.Open(t.Context(), actor, req)
+					requireOK(t, err)
+					if time.Since(start) != 30*time.Second || !tab.Loading || tab.NavigationID == 0 ||
+						tab.URL != req.URL ||
+						tab.LoadError != nil {
+						t.Fatalf("Open after %v = %+v", time.Since(start), tab)
+					}
+					current, err := m.Get(t.Context(), actor, tab.TabID)
+					requireOK(t, err)
+					if !current.Loading || current.NavigationID != tab.NavigationID || current.URL != req.URL {
+						t.Fatalf("Pending page = %+v", current)
+					}
+					listed, err := m.List(t.Context(), actor, ListRequest{})
+					requireOK(t, err)
+					if len(listed.Tabs) != 1 || listed.Tabs[0].TabID != tab.TabID || !listed.Tabs[0].Loading ||
+						listed.Tabs[0].NavigationID != tab.NavigationID || listed.Tabs[0].URL != req.URL {
+						t.Fatalf("Listed pages = %+v", listed)
+					}
+				})
+			},
+		)
+	}
+	t.Run("Should discard the opening tab when its caller cancels", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		base := &servicePage{}
+		page := mockPage{
+			PageDriver: base,
+			call: func(work context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method == "Page.navigate" {
+					cancel()
+					return work.Err()
+				}
+				return nil
+			},
+		}
+		m := NewService(
+			&ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
+		)
+		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+		req := OpenRequest{URL: "http://127.0.0.1:8081/", Ephemeral: true, Readiness: readinessNone}
+		_, err := m.Open(ctx, actor, req)
+		if !errors.Is(err, context.Canceled) || !base.isClosed() {
+			t.Fatalf("Canceled open = %v, closed = %t", err, base.isClosed())
+		}
+		req.URL = "file:///blocked"
+		_, err = m.Open(t.Context(), actor, req)
+		requireCode(t, err, ErrorCodeNavigationBlocked)
+	})
 	t.Run("Should install guards before navigation and close partial pages on failure", func(t *testing.T) {
 		t.Parallel()
 		page := &servicePage{fail: "Network.enable"}
@@ -4881,6 +4910,8 @@ func TestNavigationQueue(t *testing.T) {
 
 func TestSavedPagePosition(t *testing.T) {
 	t.Parallel()
+	testLateOpeningScroll(t)
+	testStoppedWake(t)
 	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
 		t.Parallel()
 		var p PagePosition
@@ -5233,6 +5264,7 @@ func (certificateRetryPage) TrustCertificate(_ context.Context, id string, key T
 
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report the certificate failure of the requested document", testCertificateNavigation)
 	for _, tc := range []struct{ name, fingerprint, code string }{
 		{"a replacement certificate", "second", loadAborted},
 		{"a failed grant write", "first", loadAborted},
@@ -5341,7 +5373,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed}, request))
 		failure := tab.info.LoadError
 		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
-			failure.Certificate == nil || failure.Certificate.Trustable {
+			failure.Certificate != nil {
 			t.Fatalf("Denied certificate = %+v", failure)
 		}
 	})

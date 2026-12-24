@@ -21,7 +21,6 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
-	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
@@ -146,6 +145,13 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 	}
 	p.cookies = c
 	return CookieImportReport{ImportedCount: len(c)}, nil
+}
+func (p *runtimeTestPage) ReplaceCookies(_ context.Context, c []Cookie, _ []string) error {
+	if p.reject {
+		return errors.New("cannot import cookies")
+	}
+	p.cookies = c
+	return nil
 }
 
 type runtimeTestDesktop struct {
@@ -384,6 +390,7 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	testBlockedOpeningRedirect(t)
 	t.Run("Should save cookies after DevTools closes and before the page asks to leave", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -994,6 +1001,82 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if saved.LastURL != "https://example.org/second" {
 			t.Fatal("the recent URL failure rolled back the tab")
+		}
+	})
+	t.Run("Should save one visit and position when the first document commits after open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, actor, _, _ := runtimeService(t)
+		j := &serviceJournal{observed: make(chan observedJournalEntry, 4)}
+		m.cfg.Journal = j
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page := &runtimeTestPage{runtime: RuntimeHeadless}
+			return mockPage{
+				PageDriver: page,
+				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+					switch method {
+					case "Page.navigate":
+						return json.Unmarshal([]byte(`{"loaderId":"first"}`), out)
+					case getHistory:
+						return json.Unmarshal(
+							[]byte(`{"currentIndex":0,"entries":[{"id":1,"url":"`+firstVisitURL+`"}]}`),
+							out,
+						)
+					case cdpEvaluate:
+						if reply, ok := out.(*evaluateReply); ok {
+							reply.Result.Value = []byte(`{"url":"` + firstVisitURL + `","title":"First"}`)
+							return nil
+						}
+					}
+					return page.Call(ctx, sid, epoch, method, params, out)
+				},
+			}, nil
+		}
+		const request = `{"runtime":"headless","url":"https://example.test/start","readiness":"none"}`
+		out, err := m.Execute(ctx, actor, opOpen, "", []byte(request))
+		requireOK(t, err)
+		tab := out.(TabSnapshot)
+		live, err := m.lookup(ctx, actor, tab.TabID)
+		requireOK(t, err)
+		catalog := m.cfg.Runtime.Catalog
+		rows, err := catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 0 || !tab.Loading {
+			t.Fatalf("Before commit = %+v, visits = %+v", tab, rows)
+		}
+		event := CDPEvent{
+			Method: cdpPageFrameNavigated,
+			Params: []byte(`{"frame":{"id":"main","url":"` + firstVisitURL + `","loaderId":"first"}}`),
+		}
+		requireOK(t, live.handle(ctx, &m.cfg, event))
+		live.refreshCommittedPage(ctx)
+		rows, err = catalog.Visits(ctx, actor.ProfileID)
+		requireOK(t, err)
+		if len(rows) != 1 || rows[0].URL != firstVisitURL || rows[0].Title != "First" {
+			t.Fatalf("After commit = %+v", rows)
+		}
+		db, _, err := m.storage(ctx, actor)
+		requireOK(t, err)
+		row, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if pos := decodePosition(
+			row.PositionJSON,
+			firstVisitURL,
+		); row.LastURL != firstVisitURL || pos == nil ||
+			len(pos.Entries) != 1 {
+			t.Fatalf("Saved URL = %q, position = %+v", row.LastURL, pos)
+		}
+		const next = "https://example.test/next"
+		live.observe(monitor.UntilURLMatch, next, 0)
+		for _, kind := range []string{opOpen, opNavigate} {
+			select {
+			case entry := <-j.observed:
+				if entry.Kind != kind || kind == opNavigate && entry.URL != next {
+					t.Fatalf("Journal entry = %+v", entry)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("Missing %s entry", kind)
+			}
 		}
 	})
 	t.Run("Should update the title of a background page without changing its visit time", func(t *testing.T) {
@@ -1989,6 +2072,9 @@ func TestServiceRuntime(t *testing.T) {
 		desktop.attachErr = context.DeadlineExceeded
 		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeTimeout)
+		if len(events) != 1 || (<-events).Kind != catalogRemoved {
+			t.Fatal("The failed new tab did not publish its removal.")
+		}
 		desktop.attachErr = errors.Join(DesktopUnavailable("attach_failed"), ErrDesktopAttachTimeout)
 		view, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop, URL: firstVisitURL})
 		requireOK(t, err)
@@ -2005,6 +2091,17 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.Get(ctx, op, view.TabID)
 		requireCode(t, err, ErrorCodeDesktopUnavailable)
+		if len(events) != 1 {
+			t.Fatalf("Expected one change for the failed wake, got %d", len(events))
+		}
+		if event := <-events; event.Kind != "upserted" || event.TabID != view.TabID {
+			t.Fatalf("Change after the failed wake = %+v", event)
+		}
+		listed, err := m.List(ctx, op, ListRequest{State: "asleep"})
+		requireOK(t, err)
+		if len(listed.Tabs) != 1 || listed.Tabs[0].TabID != view.TabID {
+			t.Fatalf("Saved tabs = %+v", listed)
+		}
 		desktop.attachErr = nil
 		live, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless, Background: true})
 		requireOK(t, err)
@@ -3488,6 +3585,7 @@ func TestServiceRuntime(t *testing.T) {
 			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
+			{"audio_state,cookie-encryption", []string{"audio_state", "cookie-encryption"}},
 		} {
 			req := ctx
 			if tc.header != "" {
@@ -3496,8 +3594,20 @@ func TestServiceRuntime(t *testing.T) {
 			value, err := m.relayTicket(req, a, raw)
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
-			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state",
-				"input_lease", "page_dialogs", "http_auth", "hook_workspaces", "page_position", "certificate_trust"}
+			want := []string{
+				"input_activity",
+				dependentWindow,
+				"page_open",
+				"gesture",
+				"audio_state",
+				"cookie-encryption",
+				"input_lease",
+				"page_dialogs",
+				"http_auth",
+				"hook_workspaces",
+				"page_position",
+				"certificate_trust",
+			}
 			if tc.header == "" {
 				want = nil
 			}
@@ -3644,81 +3754,6 @@ func TestServiceRuntime(t *testing.T) {
 	})
 }
 
-type runtimeTestExport struct{ accepted int }
-
-func (e *runtimeTestExport) ListSources(context.Context) ([]importer.Source, error) {
-	return []importer.Source{
-		{ID: "sample", Status: importer.Ready, Profiles: []importer.SourceProfile{{ID: "one"}}},
-	}, nil
-}
-func (e *runtimeTestExport) Entries(context.Context, string, string) ([]importer.Entry, error) {
-	return []importer.Entry{{ID: "a", Host: "example.org"}}, nil
-}
-func (e *runtimeTestExport) AcceptSelection(_ context.Context, _ importer.Destination, entries []importer.Entry) error {
-	e.accepted += len(entries)
-	return nil
-}
-
-func TestRuntimeImportSelection(t *testing.T) {
-	t.Parallel()
-	t.Run("Should reject discovery and consent when the export adapter cannot import cookies", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, _ := runtimeService(t)
-		ctx := t.Context()
-		enabled := false
-		m.cfg.Runtime.Importer = importer.New(&runtimeTestExport{}, nil, func() bool { return enabled })
-		_, err := m.ListImportSources(ctx, a)
-		requireCode(t, err, ErrorCodeCookieImportDisabled)
-		enabled = true
-		_, err = m.ListImportSources(ctx, a)
-		requireCode(t, err, ErrorCodeImportUnavailable)
-		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err = m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-		requireCode(t, err, ErrorCodeImportUnavailable)
-		if HTTPStatus(ErrorCodeImportUnavailable) != 503 {
-			t.Fatal("Cookie import must report service unavailability.")
-		}
-	})
-	t.Run("Should require admin authority and explicit consent for a single metadata batch", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, _ := runtimeService(t)
-		ctx := t.Context()
-		export := &runtimeTestExport{}
-		m.cfg.Runtime.Importer = importer.New(export, export, func() bool { return true })
-		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
-		a.IsOperator = false
-		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-		requireCode(t, err, ErrorCodeRemoteScopeDenied)
-		a.IsOperator = true
-		_, err = m.executeRuntime(ctx, a, opCookieBatch, profileDefault, raw)
-		requireCode(t, err, ErrorCodeInvalidRequest)
-		for i, op := range []string{opCookieBatch, opProfileImport} {
-			consent, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-			requireOK(t, err)
-			receipt, ok := consent.(map[string]string)
-			if !ok || receipt[fieldImportConsentID] == "" || len(receipt) != 2 || export.accepted != i {
-				t.Fatal("The consent response must contain only the ID and expiration.")
-			}
-			_, err = time.Parse(time.RFC3339Nano, receipt["expires_at"])
-			requireOK(t, err)
-			batch := []byte(`{"source":"sample","source_profile":"one","import_consent_id":"` +
-				receipt[fieldImportConsentID] + `"}`)
-			completed, err := m.executeRuntime(ctx, a, op, profileDefault, batch)
-			requireOK(t, err)
-			report, ok := completed.(importer.Result)
-			if !ok || report.ImportedCount != 1 || report.SkippedCount != 0 || report.SkippedHosts == nil {
-				t.Fatalf("import summary = %+v", report)
-			}
-			_, err = m.executeRuntime(ctx, a, op, profileDefault, batch)
-			requireCode(t, err, ErrorCodeInvalidRequest)
-			if export.accepted != i+1 {
-				t.Fatal("The export adapter did not accept exactly one entry per consent.")
-			}
-		}
-	})
-}
-
 func requireCheckpointFailure(t *testing.T, journal *serviceJournal, tab *TabSnapshot) {
 	t.Helper()
 	if len(journal.operations) != 2 {
@@ -3777,7 +3812,13 @@ func openDesktopDuringStop(ctx context.Context, t *testing.T, old *liveTab) <-ch
 	waiting := make(chan struct{})
 	signal := sync.OnceFunc(func() { close(waiting) })
 	// Database reads can also consult Done. Only signal after lease registration.
+	// The open reads the database again while it holds the lease, so Done takes the lock only until the signal.
 	call := &wakeWaitContext{Context: ctx, joined: func() {
+		select {
+		case <-waiting:
+			return
+		default:
+		}
 		old.lease.mu.Lock()
 		defer old.lease.mu.Unlock()
 		if old.lease.runtimeChanged != nil {

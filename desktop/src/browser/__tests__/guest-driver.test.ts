@@ -862,6 +862,65 @@ it.each([1, 2])("keeps the guest at native DPR %i and reports layout pixels", as
   expect(await reported.promise).toEqual({ width: 960, height: 640 });
 });
 
+it("holds the size of a page only in Fill, also when the daemon sets its size", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { driver } = makeGuest(send);
+  const setSize = (params: object) =>
+    driver.call({
+      ...command,
+      method: "Emulation.setDeviceMetricsOverride",
+      params: { ...params },
+    });
+  const sizes = () => {
+    const calls = send.mock.calls.filter(([method]) => method.includes("DeviceMetricsOverride"));
+    send.mockClear();
+    return calls.map(([, params]) => params?.width);
+  };
+  driver.holdSize({ width: 590, height: 555 });
+  await setSize({ width: 1280, height: 800, mobile: false });
+  expect(sizes()).toEqual([590, 590]);
+  await driver.call({ ...command, method: "Emulation.clearDeviceMetricsOverride", params: {} });
+  expect(sizes()).toEqual([590]);
+  driver.freeSize();
+  driver.freeSize();
+  expect(sizes()).toEqual([undefined]);
+
+  // A device of the toolbar has its own size, which a move must not remove.
+  driver.holdSize({ width: 590, height: 555 });
+  await setSize({ width: 390, height: 844, mobile: true });
+  driver.freeSize();
+  driver.holdSize({ width: 590, height: 555 });
+  driver.freeSize();
+  expect(sizes()).toEqual([590, 390]);
+});
+
+it("holds no size after DevTools closes, also when the move ends during the recovery", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { contents, driver, emit } = makeGuest(send);
+  await driver.call({
+    ...command,
+    method: "Emulation.setDeviceMetricsOverride",
+    params: { width: 1280, height: 800, mobile: false },
+  });
+  driver.holdSize({ width: 590, height: 555 });
+  contents.emit("devtools-opened");
+  const sizes: unknown[] = [];
+  send.mockImplementation(async (method: string, params?: { width?: number }) => {
+    if (method.includes("DeviceMetricsOverride")) {
+      sizes.push(params?.width);
+      driver.freeSize();
+    }
+    return {};
+  });
+  const resumed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && !data.open) resumed.resolve();
+  });
+  contents.emit("devtools-closed");
+  await resumed.promise;
+  expect(sizes).toEqual([undefined]);
+});
+
 it("reports the first input and the first text of a document at once, then once per second", async () => {
   vi.useFakeTimers();
   onTestFinished(() => {

@@ -6897,10 +6897,31 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 		requireNativeStructuredContains(t, result, []byte(`"planner"`))
 
+		for _, input := range []string{
+			`{"scope":"user","path":"browser.stream_max_fps","value":45}`,
+			`{"scope":"user","path":"browser.render_density","value":1}`,
+		} {
+			_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDConfigSet,
+				Input:  json.RawMessage(input),
+			})
+			if err != nil {
+				t.Fatalf("config_set(%s) error = %v", input, err)
+			}
+		}
+		cfg, err = compozyconfig.LoadGlobalConfig(homePaths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Browser.StreamMaxFPS != 45 || cfg.Browser.RenderDensity != 1 {
+			t.Fatalf("stored browser settings = %+v", cfg.Browser)
+		}
+
 		cases := []struct {
 			path   string
 			reason toolspkg.ReasonCode
 		}{
+			{path: "browser.remote.max_fps", reason: toolspkg.ReasonConfigTrustRootForbidden},
 			{path: "daemon.socket", reason: toolspkg.ReasonConfigTrustRootForbidden},
 			{path: "http.port", reason: toolspkg.ReasonConfigTrustRootForbidden},
 			{path: "observability.otel.enabled", reason: toolspkg.ReasonConfigTrustRootForbidden},

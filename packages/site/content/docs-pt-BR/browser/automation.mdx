@@ -8,9 +8,22 @@ description: "Inspecione uma página pela CLI ou em uma sessão, solicite login,
 Execute este exemplo no workspace que serve a aplicação. Ele usa `jq` para ler o ID da aba do navegador.
 
 ```bash
-TAB_ID=$(compozy browser open http://localhost:5173 --runtime headless -o json | jq -r .tab_id)
-compozy browser snapshot "$TAB_ID" -o json
-compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+URL=http://localhost:5173/
+TAB_ID=$(compozy browser open "$URL" --runtime headless -o json | jq -er .tab_id)
+```
+
+Confira a mesma aba antes de cada snapshot. Se `loading` for verdadeiro, repita apenas esta verificação após o carregamento.
+Se aparecer `load_error` ou uma URL inesperada, examine o resultado antes de continuar.
+
+```bash
+TAB=$(compozy browser get "$TAB_ID" -o json)
+if jq -e --arg url "$URL" '.url == $url and (.loading != true) and (.load_error == null)' <<<"$TAB" >/dev/null
+then
+  compozy browser snapshot "$TAB_ID" -o json
+  compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+else
+  jq '{url, loading, load_error}' <<<"$TAB"
+fi
 ```
 
 Em uma página de teste com o campo **E-mail**, substitua `1:4` pela referência atual do campo na árvore de acessibilidade. Use a mesma identidade para obter o snapshot e executar a ação.
@@ -59,6 +72,13 @@ compozy browser get "$TAB_ID" -o json
 As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
 
 O Browser aceita entrada assim que o Chromium confirma o documento. A opção de prontidão controla quando o comando retorna.
+
+Por padrão, `compozy browser open` espera a página carregar (`load`).
+Use `--readiness none` para receber a aba antes da resposta do servidor.
+Use `domcontentloaded` para esperar o Chromium interpretar o documento ou `network_idle` para esperar o carregamento terminar sem solicitações pendentes.
+Se a espera atingir 30 segundos, a aba continua aberta. Consulte `loading` e `load_error` com `compozy browser get "$TAB_ID" -o json`.
+O operador pode selecionar **Parar**. Computadores remotos com versões anteriores recusam `readiness`. Omita a opção nesses computadores.
+
 Uma nova navegação substitui a solicitação pendente. O comando anterior retorna a URL atual.
 Uma resposta HTTP 204 ou um download mantém a página atual.
 
@@ -255,6 +275,7 @@ A ação pode já ter alterado a página. Confira a aba e o Histórico dela ante
 | `browser_result_too_large`                                                        | Reduza o tamanho do resultado. Para exportar o Histórico, selecione um período menor.                                      |
 | `browser_no_file_chooser`                                                         | Verifique se há um seletor de arquivos ativo na aba atual.                                                                 |
 | `browser_login_request_pending`                                                   | Aguarde a conclusão da solicitação de login em andamento.                                                                  |
+| `browser_login_removal_pending`                                                   | Pare. Peça ao operador que selecione **Tentar de novo** em **Configurações → Navegador**.                                  |
 | `browser_navigation_blocked`                                                      | Interrompa a navegação e informe qual destino foi bloqueado.                                                               |
 | `browser_secret_origin_mismatch`                                                  | Interrompa o preenchimento. Confira a origem de destino e a política do Vault.                                             |
 | `browser_tab_tainted_evaluate_denied`                                             | Interrompa a execução de JavaScript. A aba contém um segredo do Vault.                                                     |
@@ -309,6 +330,7 @@ Confira o campo `outcome` da operação antes de decidir o próximo passo.
 ## Transferência de login e Vault
 
 Chame `compozy__browser_request_login` com `tab_id` e `reason` para solicitar login, MFA ou CAPTCHA. O operador conclui a solicitação em **Precisa de você**. Cada aba aceita uma solicitação pendente. O tempo limite padrão é de 900 segundos. Somente `completed` indica que o operador confirmou a transferência.
+O operador também pode responder com uma [importação do login do Chrome](/docs/browser/chrome-logins#answer-a-sign-in-request). A página então carrega novamente, e o agente recebe o mesmo `completed`. Obtenha um novo snapshot e confira a página. Agentes não podem iniciar uma importação. Em `login_import`, `compozy__browser_status` retorna somente `supported` e `state`.
 
 Para preencher um campo com o Vault, armazene primeiro um segredo de teste em `vault:browser/`. Um operador precisa autorizar a origem do frame de destino no perfil atual do CompozyOS.
 

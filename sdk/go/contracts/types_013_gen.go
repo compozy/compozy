@@ -186,6 +186,10 @@ type LogEntry struct {
 	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 
+type LoginCompletedBy string
+
+type LoginImportAvailability string
+
 type LoopContext struct {
 	ExecutionID     string `json:"execution_id,omitempty"`
 	ProfileID       string `json:"profile_id,omitempty"`
@@ -253,36 +257,4 @@ type LoopExecutionClaimedPayload struct {
 	OriginRef   string    `json:"origin_ref"`
 	ClaimedAt   time.Time `json:"claimed_at"`
 	LeaseUntil  time.Time `json:"lease_until"`
-}
-
-type LoopExecutionEnqueuedPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id"`
-	WorkspaceID    string    `json:"workspace_id"`
-	ExecutionID    string    `json:"execution_id"`
-	LoopRunID      string    `json:"loop_run_id"`
-	LoopName       string    `json:"loop_name"`
-	NodeID         string    `json:"node_id"`
-	Kind           string    `json:"kind"`
-	Attempt        int64     `json:"attempt"`
-	SessionID      string    `json:"session_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind"`
-	ActorID        string    `json:"actor_id"`
-	OriginKind     string    `json:"origin_kind"`
-	OriginRef      string    `json:"origin_ref"`
-	QueuedAt       time.Time `json:"queued_at"`
-	IdempotencyKey string    `json:"idempotency_key,omitempty"`
-}
-
-type LoopExecutionHealth struct {
-	Status                 string                      `json:"status"`
-	QueueDepthTotal        int                         `json:"queue_depth_total"`
-	OldestQueuedAt         time.Time                   `json:"oldest_queued_at,omitzero"`
-	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
-	ActiveExecutions       int                         `json:"active_executions"`
-	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
-	StuckExecutions        []StuckLoopExecution        `json:"stuck_executions,omitempty"`
-	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
 }

@@ -13,6 +13,10 @@ import (
 
 const MaxFrameBytes = 64 << 20
 
+// CapabilityCookieEncryption says that the desktop app encrypts its cookie store on disk.
+// It is a fact about the app build, not a relay message.
+const CapabilityCookieEncryption = "cookie-encryption"
+
 // Envelope types used in more than one relay path.
 const (
 	CapabilityInputLease       = "input_lease"

@@ -7,6 +7,11 @@ const nativeWorld = 1000;
  * Gives each page `window.prompt` again. Electron replaces it with a function that throws. This
  * function calls the one of Chromium in a world that Electron does not change, so the page waits
  * for the dialog and the debugger reports it, as for `confirm`.
+ *
+ * The preload script does this in each frame, but it does not run in a frame that a script read
+ * before the frame loaded. Chromium then keeps the window of the empty document for a frame of the
+ * same origin, and Electron starts the preload only in a new one. Such a frame gets the function of
+ * its parent, which shows the same origin.
  */
 export function restorePrompt(
   bridge: Pick<ContextBridge, "executeInMainWorld">,
@@ -31,6 +36,18 @@ export function restorePrompt(
         },
       };
       window.prompt = page.prompt;
+      const restoreFrame = ({ target }: Event) => {
+        try {
+          const frame = (target as HTMLIFrameElement).contentWindow;
+          // A frame with its own preload script, or a page with its own function, keeps it. The text
+          // of a bound function also has the native mark, but it never has a name.
+          if (frame && `${frame.prompt}`.startsWith("function prompt() { [native code]"))
+            frame.prompt = page.prompt;
+        } catch {
+          // Chromium refuses the window of another origin. That frame has its own preload script.
+        }
+      };
+      document.addEventListener("load", restoreFrame, { capture: true });
     },
     args: [ask],
   });

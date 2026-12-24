@@ -1,17 +1,24 @@
 package browser
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type testStyles struct{ current InlineStyle }
@@ -34,8 +41,158 @@ func (s *testStyles) Set(_ context.Context, _ uint64, _ PickedTarget, _ string, 
 	return nil
 }
 
+func startTestAnnotation(
+	ctx, viewer context.Context, engine *AnnotationEngine, actor Actor, doc uint64,
+) (AnnotationSession, error) {
+	state := &mediaAnnotation{doc: doc}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return engine.Start(ctx, viewer, actor, "tab", state, engine.control.Observe().Epoch)
+}
+
 func TestAnnotations(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should wait for accepted input only while the request and the control epoch remain valid",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, outcome := range []string{"drain", "cancel", "timeout", "takeover"} {
+				t.Run(outcome, func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						viewer := t.Context()
+						ctx, cancel := context.WithCancel(viewer)
+						defer cancel()
+						actor := Actor{Kind: ActorHuman, ID: "viewer"}
+						c := NewSessionControl(fenceDriver{})
+						defer c.Close()
+						requireOK(t, c.Take(viewer, actor))
+						release := make(chan struct{})
+						input := make(chan error, 1)
+						go func() {
+							input <- c.Mutate(viewer, actor, func(context.Context, uint64) error {
+								<-release
+								return nil
+							})
+						}()
+						synctest.Wait()
+						engine := NewAnnotationEngine(c, &testStyles{})
+						start := make(chan error, 1)
+						go func() {
+							_, err := startTestAnnotation(ctx, viewer, engine, actor, 1)
+							start <- err
+						}()
+						synctest.Wait()
+						if len(start) != 0 || c.Observe().Annotating {
+							t.Fatal("The annotation did not wait for the accepted input.")
+						}
+						switch outcome {
+						case "drain":
+							close(release)
+							requireOK(t, <-input)
+							requireOK(t, <-start)
+							cancel()
+							synctest.Wait()
+							if !c.Observe().Annotating {
+								t.Fatal("The request ended the active annotation.")
+							}
+							return
+						case "cancel":
+							cancel()
+							if err := <-start; !errors.Is(err, context.Canceled) {
+								t.Fatal(err)
+							}
+						case "timeout":
+							requireCode(t, <-start, ErrorCodeTimeout)
+						case "takeover":
+							requireOK(t, c.Take(viewer, Actor{Kind: ActorHuman, ID: "other"}))
+							requireCode(t, <-start, ErrorCodeControlLost)
+						}
+						close(release)
+						if outcome == "takeover" {
+							requireCode(t, <-input, ErrorCodeControlLost)
+						} else {
+							requireOK(t, <-input)
+						}
+						if c.Observe().Annotating {
+							t.Fatal("A failed request started an annotation.")
+						}
+					})
+				})
+			}
+		},
+	)
+	t.Run("Should block annotation between socket overflow and the release of a canceled press", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			local, peer := net.Pipe()
+			client := cdp.New(local)
+			t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
+			requireOK(t, peer.SetDeadline(time.Now().Add(time.Second)))
+			reader := bufio.NewReader(peer)
+			mouse := func(action string) uint64 {
+				t.Helper()
+				data, err := reader.ReadBytes(0)
+				requireOK(t, err)
+				var cmd struct {
+					ID     uint64
+					Method string
+					Params struct{ Type string }
+				}
+				requireOK(t, json.Unmarshal(data[:len(data)-1], &cmd))
+				if cmd.Method != cdpDispatchMouseEvent || cmd.Params.Type != action {
+					t.Fatalf("Received %s %s, want %s", cmd.Method, cmd.Params.Type, action)
+				}
+				return cmd.ID
+			}
+			ack := func(id uint64) {
+				t.Helper()
+				_, err := fmt.Fprintf(peer, `{"id":%d,"result":{}}`+"\x00", id)
+				requireOK(t, err)
+			}
+			stream := testInputStream(t, AttachOperate, mockPage{call: client.Call})
+			actor, control := stream.viewer.actor, stream.tab.control
+			control.driver = client
+			defer control.Close()
+			requireOK(t, control.Take(ctx, actor))
+			work, overflow := context.WithCancelCause(ctx)
+			defer overflow(nil)
+			input := make(chan error, 1)
+			go func() {
+				data := []byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1}`)
+				input <- stream.HandleOrdered(work, data, time.Now())
+			}()
+			down := mouse(cdpMousePressed)
+			engine := NewAnnotationEngine(control, &testStyles{})
+			start := make(chan error, 1)
+			go func() {
+				_, err := startTestAnnotation(ctx, ctx, engine, actor, 1)
+				start <- err
+			}()
+			synctest.Wait()
+			overflow(ErrInputOverflow)
+			if err := <-input; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Canceled press = %v", err)
+			}
+			synctest.Wait()
+			if len(start) != 0 || control.Observe().Annotating {
+				t.Fatal("Annotation started before the socket worker requested cleanup.")
+			}
+			released := make(chan error, 1)
+			go func() { released <- stream.CancelInputs(ctx) }()
+			ack(down)
+			up := mouse(cdpMouseReleased)
+			if control.Observe().Annotating {
+				t.Fatal("Annotation started before Chromium confirmed the release.")
+			}
+			ack(up)
+			requireOK(t, <-released)
+			requireCode(t, <-start, ErrorCodeControlLost)
+			requireOK(t, control.Take(ctx, actor))
+			_, err := startTestAnnotation(ctx, ctx, engine, actor, 1)
+			requireOK(t, err)
+		})
+	})
 	t.Run("Should check a detached target once after a burst of node removals", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -45,7 +202,7 @@ func TestAnnotations(t *testing.T) {
 			requireOK(t, tab.control.Take(ctx, actor))
 			styles := new(removalStyles)
 			engine := NewAnnotationEngine(tab.control, styles)
-			session, err := engine.Start(ctx, actor, "tab", 1)
+			session, err := startTestAnnotation(ctx, ctx, engine, actor, 1)
 			requireOK(t, err)
 			state := &tab.media.annotation
 			state.engine, state.actor, state.id, state.doc = engine, actor, session.ID, 1
@@ -73,7 +230,7 @@ func TestAnnotations(t *testing.T) {
 		engine := NewAnnotationEngine(c, &testStyles{})
 		var ended []string
 		engine.ended = func(session AnnotationSession) { ended = append(ended, session.ID) }
-		session, err := engine.Start(t.Context(), a, "tab", 1)
+		session, err := startTestAnnotation(t.Context(), t.Context(), engine, a, 1)
 		requireOK(t, err)
 		state := &tab.media.annotation
 		state.engine, state.actor, state.id, state.doc = engine, a, session.ID, 1
@@ -162,7 +319,7 @@ func TestAnnotations(t *testing.T) {
 				baseline := InlineStyle{"blue", "important", true}
 				styles := &testStyles{baseline}
 				a := NewAnnotationEngine(c, styles)
-				run, err := a.Start(viewer, actor, "tab", 2)
+				run, err := startTestAnnotation(t.Context(), viewer, a, actor, 2)
 				requireOK(t, err)
 				req := StylePreviewRequest{
 					Target:   PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: 10}},

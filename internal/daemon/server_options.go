@@ -53,6 +53,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithWindowManagerProvider(deps.WindowManagers),
 		httpapi.WithTerminalProvider(deps.Terminals),
 		httpapi.WithBrowser(deps.Browser),
+		httpapi.WithBrowserLogins(deps.BrowserLogins),
 		httpapi.WithAgentCatalog(deps.AgentCatalog),
 		httpapi.WithAgentDefinitionSync(deps.AgentDefinitionSync),
 		httpapi.WithAgentHistoryPurgers(deps.SoulHistoryPurger, deps.HeartbeatPurger),
@@ -148,7 +149,6 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithWorkspaceAccessPolicy(deps.WorkspaceAccess),
 		udsapi.WithWindowManagerProvider(deps.WindowManagers),
 		udsapi.WithTerminalProvider(deps.Terminals),
-		udsapi.WithBrowser(deps.Browser),
 		udsapi.WithAgentCatalog(deps.AgentCatalog),
 		udsapi.WithAgentDefinitionSync(deps.AgentDefinitionSync),
 		udsapi.WithAgentHistoryPurgers(deps.SoulHistoryPurger, deps.HeartbeatPurger),
@@ -199,6 +199,8 @@ func udsSessionServiceOptions(deps *RuntimeDeps) []udsapi.Option {
 
 func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
 	return []udsapi.Option{
+		udsapi.WithBrowser(deps.Browser),
+		udsapi.WithBrowserLogins(deps.BrowserLogins),
 		udsapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		udsapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		udsapi.WithTelemetryStatus(deps.TelemetryStatus),

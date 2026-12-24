@@ -60,7 +60,7 @@ func DefaultBrowserConfig() BrowserConfig {
 		SearchEngine:         "duckduckgo",
 		LinkTarget:           "app",
 		JournalRetentionDays: 30,
-		CookieImportEnabled:  false,
+		CookieImportEnabled:  true,
 		VaultAllowedOrigins:  []string{},
 		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 		Enabled:              true,

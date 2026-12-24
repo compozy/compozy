@@ -4,6 +4,7 @@ import { Button, Spinner, TalkKindIcon } from "@compozy/ui";
 import { ArrowLeft, UserRound, Waypoints, X } from "@compozy/ui/icons";
 import { useEffect, useRef } from "react";
 
+import { useTeamPart } from "../../../hooks/use-team-part";
 import { isOperator } from "../../../lib/team-run/activity-people";
 import {
   authorText,
@@ -62,6 +63,9 @@ function MessageContent({
 }) {
   const locale = useLocale();
   const { number, headline, body, images, receipts } = message;
+  // The size limit of the list can remove images. The part of the message has all of them.
+  const part = useTeamPart("text", body.truncated ? body.part : undefined);
+  const complete = part.content?.images ?? [];
   const thread = talk.threadOf.get(number) ?? [];
   const threadTitle = m.swarm_conversation_thread({}, { locale });
   return (
@@ -72,7 +76,7 @@ function MessageContent({
       {body.truncated || body.text.trim() !== headline ? (
         <LongText className="max-w-prose text-body text-fg-2" complete key={number} text={body} />
       ) : null}
-      <MessageFigures images={images} />
+      <MessageFigures images={complete.length > 0 ? complete : images} />
       <MessageReceipts receipts={receipts} />
       {thread.length > 1 ? (
         <section

@@ -2,7 +2,7 @@ import { toast } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAgentIdentityView } from "@/systems/agent";
-import { BrowserNeedsYouCard, type BrowserScope } from "@/systems/browser";
+import { BrowserSignInCard, type BrowserScope } from "@/systems/browser";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 import type { SessionPayload, SessionPendingInteraction } from "@/systems/session";
 import { useOpenSessionBrowser, useSessionPendingSignIns } from "@/systems/session/browser";
@@ -44,7 +44,9 @@ export function AttentionSignIn({
   });
   const request = pending.find(item => item.id === ask.provider_request_id);
   return (
-    <BrowserNeedsYouCard
+    <BrowserSignInCard
+      scope={scope}
+      tabId={request?.tabId}
       request={{
         id: ask.provider_request_id,
         sessionId: ask.session_id,
@@ -53,6 +55,8 @@ export function AttentionSignIn({
         reason: request?.reason || ask.description || ask.title || "",
         expiresAt: request?.expiresAt ?? ask.expires_at ?? undefined,
         outcome: "pending",
+        browserProfile: request?.browserProfile,
+        loginImport: request?.loginImport,
       }}
       appearance={appearance}
       countLabel={countLabel}
