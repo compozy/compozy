@@ -219,7 +219,7 @@ func (entryContents) read(
 func (entryContents) encode(
 	ctx context.Context, queries *sqlcgen.Queries, encoder *contentEncoder, content string,
 ) (storedContent, error) {
-	return encoder.encodeProjection(ctx, queries, content, longContentLiterals(content, messageToolLiteral))
+	return encoder.encodeProjection(ctx, queries, content, messageToolLiteral)
 }
 
 func (entryContents) write(
@@ -264,7 +264,7 @@ func (partContents) read(
 func (partContents) encode(
 	ctx context.Context, queries *sqlcgen.Queries, encoder *contentEncoder, content string,
 ) (storedContent, error) {
-	return encoder.encodeProjection(ctx, queries, content, longContentLiterals(content, anyLiteral))
+	return encoder.encodeProjection(ctx, queries, content, anyLiteral)
 }
 
 func (partContents) write(
