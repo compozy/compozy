@@ -218,6 +218,8 @@ export interface TeamLane {
   sessionId?: string;
   /** The member is not in the swarm now. */
   left: boolean;
+  /** The member left after its report. */
+  reported?: boolean;
 }
 
 /** A message on the time axis. */

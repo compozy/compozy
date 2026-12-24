@@ -6,6 +6,7 @@ import { usePanelBlockHost } from "../../../hooks/use-panel-block-host";
 import { usePanelBoundSession } from "../../../hooks/use-panel-bound-session";
 import { useSessionTrace } from "../../../hooks/use-session-trace";
 import { activityPeople } from "../../../lib/team-run/activity-people";
+import { withCurrentMembers } from "../../../lib/team-run/activity-roster";
 import {
   callCount,
   laneWithoutTrace,
@@ -87,7 +88,7 @@ export interface TraceReadersProps {
 /** One reader for each lane that showed its calls. It draws nothing. */
 export function TraceReaders({ run, store }: TraceReadersProps) {
   const context = useSelector(store, snapshot => snapshot.context, sameReaders);
-  const people = activityPeople(run, context.held.lanes);
+  const people = activityPeople(withCurrentMembers(run, context.held), context.held.lanes);
   const wanted = wantedLanes({ ...context, people, spans: context.held.spans });
   const since = run.startedAt === undefined ? undefined : new Date(run.startedAt).toISOString();
   return people.map(({ id, sessionId }) =>

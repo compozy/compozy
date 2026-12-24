@@ -9,6 +9,7 @@ import {
 } from "../lib/team-run/activity-moment";
 import { laneIntervals } from "../lib/team-run/activity-intervals";
 import { activityPeople } from "../lib/team-run/activity-people";
+import { withCurrentMembers } from "../lib/team-run/activity-roster";
 import { callMoments, type LaneTrace } from "../lib/team-run/activity-trace";
 import { formatTeamClock } from "../lib/team-run/format";
 import type { TeamRun } from "../lib/team-run/types";
@@ -32,10 +33,11 @@ function sameButCursor(before: StoreContext | undefined, next: StoreContext): bo
 /** The entries of the tab. No clock moves them, and their own hook lets the compiler keep them. */
 function useHeldEntries(store: TeamActivityStore, run: TeamRun) {
   const held = useSelector(store, ({ context }) => context.held);
-  const spans = laneIntervals(run, held.spans, held.marks);
+  const team = withCurrentMembers(run, held);
+  const spans = laneIntervals(team, held.spans, held.marks);
   const shown = shownEntries({ ...held, spans });
   return {
-    people: activityPeople(run, held.lanes),
+    people: activityPeople(team, held.lanes),
     shown,
     moments: entryMoments(shown),
   };

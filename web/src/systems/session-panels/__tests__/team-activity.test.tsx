@@ -322,6 +322,34 @@ describe("timeline of the run [US-007]", () => {
   });
 });
 
+describe("members of the newest frame [US-007]", () => {
+  it("Should show who left and who came after the roster of another tab", () => {
+    // Overview sent the roster while the first member worked. This tab has newer lanes and turns.
+    const roster = WORKING_RUN.members.flatMap(member =>
+      member.name === FIRST ? [{ ...member, state: "working" as const, headline: "Old work" }] : []
+    );
+    const activity = frame(0, 12, new Map([[2, FIRST]]));
+    const { timeline } = activity;
+    const turn = { from: timeOf(3), kind: "work" as const };
+    const spans: readonly TeamSpan[] = [
+      ...timeline.spans,
+      { ...turn, id: "turn:gone", member: FIRST, to: timeOf(6), label: "First version" },
+      { ...turn, id: "turn:new", member: SECOND, to: null, label: "New work" },
+    ];
+    const lanes = LANES.map(lane =>
+      lane.id === FIRST ? { ...lane, left: true, reported: true } : lane
+    );
+    renderTab({ ...activity, timeline: { ...timeline, lanes, spans } }, 12, { members: roster });
+
+    screen.getByLabelText(`${FIRST}, Finished`);
+    screen.getByLabelText(`${SECOND}, Working, New work`);
+    show("Timeline");
+    const workers = within(screen.getByTestId("team-moment-workers"));
+    expect(workers.getByText(SECOND)).toBeVisible();
+    expect(workers.queryByText(FIRST)).not.toBeInTheDocument();
+  });
+});
+
 describe("held moment [UT-042]", () => {
   it("Should name a turn from the messages until the moment", () => {
     const activity = frame(
