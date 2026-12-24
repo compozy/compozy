@@ -72,7 +72,8 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 	if err != nil {
 		return snapshot, err
 	}
-	return snapshot, applyCaseFacts(&snapshot, facts, signalKeys)
+	err = applyCaseFacts(&snapshot, facts, signalKeys)
+	return snapshot, err
 }
 
 // loadCaseSignals fills the origin signals and returns each signal id with its key.
@@ -144,7 +145,7 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 				snapshot.Sightings,
 				cases.SightingRecord{SignalKey: signalKeys[fact.SignalID.String], At: fact.At},
 			)
-		case "write_missing":
+		case caseFactWriteMissing:
 			if !repaired[fact.ID] {
 				snapshot.Gaps = append(snapshot.Gaps, cases.Gap{ID: fact.ID, Kind: "not_recorded", At: fact.At})
 			}
@@ -156,7 +157,7 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 func repairedCaseWrites(facts []sqlcgen.CaseFact) (map[string]bool, error) {
 	repaired := map[string]bool{}
 	for index := range facts {
-		if facts[index].Kind != "write_repaired" {
+		if facts[index].Kind != caseFactWriteRepaired {
 			continue
 		}
 		var detail struct {
@@ -217,17 +218,15 @@ func caseOutcomeRecord(fact *sqlcgen.CaseFact, signalKey string) (cases.OutcomeR
 		ID:        fact.ID,
 		SignalID:  fact.SignalID.String,
 		SignalKey: signalKey,
-		Outcome: cases.Outcome{
-			Kind:      fact.OutcomeKind,
-			Strength:  int(fact.Strength),
-			Label:     fact.Label,
-			URL:       fact.Url,
-			At:        fact.At,
-			AttemptID: fact.AttemptID.String,
-			Note:      fact.Note,
-			StatedBy:  fact.StatedBy,
-			Evidence:  caseEvidenceRecorded,
-		},
+		Kind:      fact.OutcomeKind,
+		Strength:  int(fact.Strength),
+		Label:     fact.Label,
+		URL:       fact.Url,
+		At:        fact.At,
+		AttemptID: fact.AttemptID.String,
+		Note:      fact.Note,
+		StatedBy:  fact.StatedBy,
+		Evidence:  caseEvidenceRecorded,
 	}
 	if fact.OutcomeKind != caseKindPullRequest {
 		return record, nil
@@ -289,7 +288,12 @@ func (r *CaseRepo) Dirty(ctx context.Context, limit int) ([]string, error) {
 	return r.readQueries.ListDirtyCases(ctx, int64(limit))
 }
 
-func (r *CaseRepo) SaveSummary(ctx context.Context, id string, s cases.Summary, basedOn int64) error {
+func (r *CaseRepo) SaveSummary(
+	ctx context.Context,
+	id string,
+	s cases.Summary,
+	basis cases.SummaryBasis,
+) error {
 	params := sqlcgen.SaveCaseSummaryParams{
 		ID:                 id,
 		State:              s.State,
@@ -304,8 +308,9 @@ func (r *CaseRepo) SaveSummary(ctx context.Context, id string, s cases.Summary, 
 		WaitingOperator:    int64(s.Counts.WaitingOperator),
 		Gaps:               int64(s.Counts.Gaps),
 		ClosedAt:           sql.NullString{String: s.ClosedAt, Valid: s.ClosedAt != ""},
-		SummarizedRevision: basedOn,
-		Revision:           basedOn,
+		SummarizedRevision: basis.Revision,
+		Revision:           basis.Revision,
+		ObservedAt:         basis.ObservedAt,
 		UpdatedAt:          s.UpdatedAt,
 	}
 	if s.LastAgent != nil {

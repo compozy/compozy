@@ -35,20 +35,20 @@ type caseMessagePrior struct {
 	subagentID string
 }
 
-func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row sqlcgen.SessionPromptAdmission) {
-	origin, ok := caseMessageSender(ctx, &row)
+func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row *sqlcgen.SessionPromptAdmission) {
+	origin, ok := caseMessageSender(ctx, row)
 	if !ok {
 		return
 	}
 	q := sqlcgen.New(exec)
-	message := &caseMessage{row: &row, origin: origin}
+	message := &caseMessage{row: row, origin: origin}
 	callers, ok := message.callers(ctx, q)
 	if !ok {
 		return
 	}
 	at, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
-		slog.WarnContext(ctx, "case message time invalid", "error", err)
+		warnCaseRead(ctx, "case message time invalid", "error", err)
 		return
 	}
 	seen := map[string]bool{}
@@ -69,7 +69,7 @@ func caseMessageSender(ctx context.Context, row *sqlcgen.SessionPromptAdmission)
 	var origin caseMessageOrigin
 	if row.OriginJson.Valid {
 		if err := json.Unmarshal([]byte(row.OriginJson.String), &origin); err != nil {
-			slog.WarnContext(ctx, "case message origin invalid", "admission_id", row.ID, "error", err)
+			warnCaseRead(ctx, "case message origin invalid", "admission_id", row.ID, "error", err)
 			return origin, false
 		}
 	}
@@ -90,13 +90,13 @@ func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcge
 			sqlcgen.ListCaseCallerAttemptsParams{SessionID: m.origin.SessionID, TurnID: m.origin.SenderTurnID},
 		)
 		if err != nil {
-			slog.WarnContext(ctx, "case message lookup failed", "error", err)
+			warnCaseRead(ctx, "case message lookup failed", "error", err)
 			return nil, false
 		}
 	}
 	m.target, err = q.GetCaseSession(ctx, m.row.SessionID)
 	if err != nil {
-		slog.WarnContext(ctx, "case message target failed", "error", err)
+		warnCaseRead(ctx, "case message target failed", "error", err)
 		return nil, false
 	}
 	activity := caseActivity(m.target.ActivityJson)
@@ -105,7 +105,7 @@ func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcge
 		sqlcgen.ListCaseCallerAttemptsParams{SessionID: m.row.SessionID, TurnID: activity.TurnID},
 	)
 	if err != nil {
-		slog.WarnContext(ctx, "case message recipient failed", "error", err)
+		warnCaseRead(ctx, "case message recipient failed", "error", err)
 		return nil, false
 	}
 	for index := range recipients {
@@ -265,7 +265,7 @@ func copyCaseMessageSignals(ctx context.Context, q *sqlcgen.Queries, caseID, cal
 func recordCaseQueueTurn(
 	ctx context.Context,
 	exec globalSQLExecutor,
-	entry store.SessionInputQueueEntry,
+	entry *store.SessionInputQueueEntry,
 	turnID string,
 	now time.Time,
 ) {

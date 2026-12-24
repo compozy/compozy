@@ -51,7 +51,7 @@ func TestCaseRoutes(t *testing.T) {
 		response := httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(
 			response,
-			httptest.NewRequest(http.MethodGet, "/api/cases?stage=all&q=Visible", http.NoBody),
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/cases?stage=all&q=Visible", http.NoBody),
 		)
 		if actual := response.Code; actual != http.StatusOK {
 			t.Fatalf("response.Code = %#v, want %#v; response = %s", actual, http.StatusOK, response.Body.String())
@@ -69,7 +69,12 @@ func TestCaseRoutes(t *testing.T) {
 		response = httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(
 			response,
-			httptest.NewRequest(http.MethodGet, "/api/cases/case-visible?attempt_id=absent", http.NoBody),
+			httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"/api/cases/case-visible?attempt_id=absent",
+				http.NoBody,
+			),
 		)
 		if actual := response.Code; actual != http.StatusOK {
 			t.Fatalf("response.Code = %#v, want %#v; response = %s", actual, http.StatusOK, response.Body.String())
@@ -102,7 +107,8 @@ func TestCaseRoutes(t *testing.T) {
 			t.Parallel()
 			fixture := caseRouteFixture(t)
 			response := httptest.NewRecorder()
-			fixture.Engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.path, http.NoBody))
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, test.path, http.NoBody)
+			fixture.Engine.ServeHTTP(response, request)
 			if actual := response.Code; actual != test.status {
 				t.Fatalf("response.Code = %#v, want %#v; response = %s", actual, test.status, response.Body.String())
 			}

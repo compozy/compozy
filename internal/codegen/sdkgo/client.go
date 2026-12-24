@@ -255,6 +255,7 @@ func (g *typeGenerator) addClientRoot(value any, fallback string) error {
 		}
 		name = fallback
 	}
+	name = fixedTypeName(typ, name)
 	if existing, exists := g.declarations[name]; exists && existing != typ {
 		name = g.uniqueGeneratedName(typ)
 	}

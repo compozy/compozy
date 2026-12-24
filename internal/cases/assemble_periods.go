@@ -103,9 +103,10 @@ func (t *periodTracker) sighting(e periodEvent) {
 
 // assignPeriods gives each attempt the period of its caller, or else the period in which it started.
 func assignPeriods(periods []Period, attempts []AttemptRecord) map[string]int {
-	byID := make(map[string]AttemptRecord, len(attempts))
+	byID := make(map[string]*AttemptRecord, len(attempts))
 	assigned := make(map[string]int, len(attempts))
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		byID[a.ID] = a
 	}
 	var assign func(string, map[string]bool) int
@@ -130,7 +131,8 @@ func assignPeriods(periods []Period, attempts []AttemptRecord) map[string]int {
 		assigned[id] = index
 		return index
 	}
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		assign(a.ID, map[string]bool{})
 	}
 	return assigned

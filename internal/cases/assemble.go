@@ -12,7 +12,11 @@ func Assemble(snapshot *Snapshot) Case {
 	c := newCase(snapshot)
 	attempts := slices.Clone(snapshot.Attempts)
 	slices.SortFunc(attempts, func(a, b AttemptRecord) int {
-		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(
+			cmp.Compare(a.StartedAt, b.StartedAt),
+			cmp.Compare(messageRank(&a), messageRank(&b)),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 	periodSnapshot := *snapshot
 	periodSnapshot.Outcomes = currentOutcomes(snapshot.Outcomes)
@@ -29,8 +33,9 @@ func Assemble(snapshot *Snapshot) Case {
 	)
 	end, pathKind := pathEnd(current, outcomes)
 	c.PathKind = pathKind
-	path := readingPath(end, attempts, byID)
-	builder := newStepBuilder(&c, attempts, byID, attemptPeriods)
+	entries := sessionEntries(attempts, c.Links, attemptPeriods)
+	path := readingPath(end, attempts, byID, entries)
+	builder := newStepBuilder(&c, attempts, byID, attemptPeriods, entries)
 	builder.addAttempts()
 	builder.markMainPath(path)
 	attachGroups(&c, attempts, byID, builder.indexes)
@@ -141,12 +146,12 @@ func setCurrentAgent(c *Case, attempts, current []AttemptRecord, byID map[string
 		current,
 		attempts,
 		byID,
-		func(a AttemptRecord) bool { return !a.Superseded && live(a.Status) },
+		func(a *AttemptRecord) bool { return !a.Superseded && live(a.Status) },
 	)
 	// Only an attempt of an earlier period explains the state, so the current agent must match it.
 	if liveWork := liveState(attempts); liveWork != "" && liveState(current) == "" {
-		match := latestAttempt(attempts, attempts, byID, func(a AttemptRecord) bool {
-			return liveState([]AttemptRecord{a}) == liveWork
+		match := latestAttempt(attempts, attempts, byID, func(a *AttemptRecord) bool {
+			return liveState([]AttemptRecord{*a}) == liveWork
 		})
 		last = cmp.Or(match, last)
 	}
@@ -165,11 +170,12 @@ func setCurrentAgent(c *Case, attempts, current []AttemptRecord, byID map[string
 func latestAttempt(
 	candidates, all []AttemptRecord,
 	byID map[string]int,
-	match func(AttemptRecord) bool,
+	match func(*AttemptRecord) bool,
 ) string {
 	selected := ""
-	for _, a := range candidates {
-		if match(a) && (selected == "" || laterAttempt(a, all[byID[selected]])) {
+	for index := range candidates {
+		a := &candidates[index]
+		if match(a) && (selected == "" || laterAttempt(a, &all[byID[selected]])) {
 			selected = a.ID
 		}
 	}
@@ -178,7 +184,8 @@ func latestAttempt(
 
 func returnLinks(attempts []AttemptRecord, byID map[string]int) []Link {
 	links := []Link{}
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		caller, ok := byID[a.CallerAttemptID]
 		if !ok || a.Denied || attempts[caller].Denied || a.Kind != kindDelegated || a.SessionID == "" ||
 			a.EndedAt == "" {

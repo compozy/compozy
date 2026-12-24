@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+// TerminalReadResponse is a daemon API value.
+type TerminalReadResponse struct {
+	ModePreamble string                `json:"mode_preamble,omitempty"`
+	Content      string                `json:"content"`
+	Seq          TerminalSequence      `json:"seq"`
+	Truncated    bool                  `json:"truncated"`
+	Busy         bool                  `json:"busy"`
+	Untrusted    bool                  `json:"untrusted"`
+	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
+	InputPending bool                  `json:"input_pending,omitzero"`
+}
+
+// TerminalRecordingAction is a daemon API value.
+type TerminalRecordingAction string
+
 // TerminalRecordingPayload is a daemon API value.
 type TerminalRecordingPayload struct {
 	ID         string                 `json:"id"`
@@ -418,32 +433,4 @@ type ToolPayload struct {
 	Descriptor   ToolDescriptorPayload     `json:"descriptor"`
 	Availability ToolAvailabilityPayload   `json:"availability"`
 	Decision     ToolPolicyDecisionPayload `json:"decision"`
-}
-
-// ToolPolicyDecisionPayload is a daemon API value.
-type ToolPolicyDecisionPayload struct {
-	VisibleToOperator    bool         `json:"visible_to_operator"`
-	VisibleToSession     bool         `json:"visible_to_session"`
-	Callable             bool         `json:"callable"`
-	ApprovalRequired     bool         `json:"approval_required"`
-	SystemPermissionMode string       `json:"system_permission_mode,omitempty"`
-	SessionPolicyResult  string       `json:"session_policy_result,omitempty"`
-	AgentPolicyResult    string       `json:"agent_policy_result,omitempty"`
-	RegistryPolicyResult string       `json:"registry_policy_result,omitempty"`
-	SourcePolicyResult   string       `json:"source_policy_result,omitempty"`
-	AvailabilityResult   string       `json:"availability_result,omitempty"`
-	HookResult           string       `json:"hook_result,omitempty"`
-	ReasonCodes          []ReasonCode `json:"reason_codes,omitempty"`
-}
-
-// ToolPresentationPart is a daemon API value.
-type ToolPresentationPart struct {
-	Source  string `json:"source"`
-	Label   string `json:"label,omitempty"`
-	Preview string `json:"preview,omitempty"`
-}
-
-// ToolResponse is a daemon API value.
-type ToolResponse struct {
-	Tool ToolPayload `json:"tool"`
 }

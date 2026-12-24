@@ -7,6 +7,82 @@ import (
 	"time"
 )
 
+// QuietSourceFailure is a daemon API value.
+type QuietSourceFailure struct {
+	AgentInstanceID  string `json:"agent_instance_id"`
+	AgentName        string `json:"agent_name"`
+	SourceID         string `json:"source_id"`
+	Count            int64  `json:"count"`
+	CalledModelCount int64  `json:"called_model_count"`
+	FirstAt          string `json:"first_at"`
+	LastAt           string `json:"last_at"`
+	Error            *Error `json:"error,omitempty"`
+	LastSuccessAt    string `json:"last_success_at,omitempty"`
+}
+
+// QuietWarning is a daemon API value.
+type QuietWarning struct {
+	QuietSince time.Time  `json:"quiet_since"`
+	WarnedAt   time.Time  `json:"warned_at"`
+	StopAt     *time.Time `json:"stop_at"`
+}
+
+// ReadEvidence is a daemon API value.
+type ReadEvidence struct {
+	ReadID      string `json:"read_id"`
+	ToolID      string `json:"tool_id"`
+	CallSeq     int64  `json:"call_seq"`
+	ResourceRef string `json:"resource_ref"`
+	BaselineRef string `json:"baseline_ref,omitempty"`
+	Summary     string `json:"summary"`
+	Complete    bool   `json:"complete"`
+}
+
+// ReasonCode is a daemon API value.
+type ReasonCode string
+
+// ReasoningSource is a daemon API value.
+type ReasoningSource string
+
+// RecapPayload is a daemon API value.
+type RecapPayload struct {
+	Session        SessionPayload            `json:"session"`
+	RecentMarkers  []TranscriptMarkerPayload `json:"recent_markers"`
+	RecentMessages []UIMessage               `json:"recent_messages"`
+	PendingInputs  int                       `json:"pending_inputs"`
+	PendingMarkers int                       `json:"pending_markers"`
+	Snapshot       RecapSnapshotPayload      `json:"snapshot"`
+}
+
+// RecapSnapshotPayload is a daemon API value.
+type RecapSnapshotPayload struct {
+	GeneratedAt      time.Time `json:"generated_at"`
+	EventCursor      int64     `json:"event_cursor"`
+	TranscriptCursor int64     `json:"transcript_cursor"`
+	QueueGeneration  int64     `json:"queue_generation"`
+	Consistency      string    `json:"consistency"`
+}
+
+// RecentVisit is a daemon API value.
+type RecentVisit struct {
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	VisitedAt time.Time `json:"visited_at"`
+}
+
+// RecentVisits is a daemon API value.
+type RecentVisits struct {
+	Visits []RecentVisit `json:"visits"`
+}
+
+// ReconfirmRequest is a daemon API value.
+type ReconfirmRequest struct {
+	Protocol         string   `json:"protocol"`
+	ControllerID     string   `json:"controller_computer_id"`
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
+}
+
 // Record is a daemon API value.
 type Record struct {
 	ProfileID           string          `json:"profile_id"`
@@ -48,14 +124,6 @@ type Ref struct {
 // RejectPolicy is a daemon API value.
 type RejectPolicy struct {
 	Route NodeID `json:"route"`
-}
-
-// Relation is a daemon API value.
-type Relation struct {
-	Kind     string `json:"kind"`
-	To       string `json:"to"`
-	Evidence string `json:"evidence"`
-	Rule     string `json:"rule,omitempty"`
 }
 
 // RelayTicketRequest is a daemon API value.
@@ -377,72 +445,3 @@ type ResolutionReason string
 
 // ResolutionStatus is a daemon API value.
 type ResolutionStatus string
-
-// ResolveSessionComponentRequest is a daemon API value.
-type ResolveSessionComponentRequest struct {
-	EntryKey   string          `json:"entry_key"`
-	FenceIndex int64           `json:"fence_index"`
-	NodePath   string          `json:"node_path"`
-	Component  string          `json:"component"`
-	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
-}
-
-// ResolveToolApprovalRequest is a daemon API value.
-type ResolveToolApprovalRequest struct {
-	Decision ApprovalOutcome `json:"decision"`
-}
-
-// ResolveWorkspaceRequest is a daemon API value.
-type ResolveWorkspaceRequest struct {
-	Path string `json:"path"`
-}
-
-// ResourceKind is a daemon API value.
-type ResourceKind string
-
-// ResourceOwner is a daemon API value.
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// ResourceOwnerKind is a daemon API value.
-type ResourceOwnerKind string
-
-// ResourceRecordPayload is a daemon API value.
-type ResourceRecordPayload struct {
-	Kind      ResourceKind    `json:"kind"`
-	ID        string          `json:"id"`
-	Version   int64           `json:"version"`
-	Scope     ResourceScope   `json:"scope"`
-	Owner     ResourceOwner   `json:"owner"`
-	Source    ResourceSource  `json:"source"`
-	Spec      json.RawMessage `json:"spec"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-}
-
-// ResourceResponse is a daemon API value.
-type ResourceResponse struct {
-	Record ResourceRecordPayload `json:"record"`
-}
-
-// ResourceScope is a daemon API value.
-type ResourceScope struct {
-	Kind ResourceScopeKind `json:"kind"`
-	ID   string            `json:"id,omitempty"`
-}
-
-// ResourceScopeKind is a daemon API value.
-type ResourceScopeKind string
-
-// ResourceSource is a daemon API value.
-type ResourceSource struct {
-	Kind ResourceSourceKind `json:"kind"`
-	ID   string             `json:"id"`
-}

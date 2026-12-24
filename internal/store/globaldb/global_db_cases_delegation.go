@@ -32,25 +32,25 @@ type caseDelegation struct {
 func recordCaseDelegation(
 	ctx context.Context,
 	exec globalSQLExecutor,
-	row sqlcgen.SessionSubagent,
+	row *sqlcgen.SessionSubagent,
 	admission caseAdmission,
-) (warnings []string) {
+) []string {
 	if row.Origin != caseKindDelegated {
-		return
+		return nil
 	}
-	d := &caseDelegation{q: sqlcgen.New(exec), row: &row, admission: admission}
+	d := &caseDelegation{q: sqlcgen.New(exec), row: row, admission: admission}
 	callers, err := d.q.ListCaseCallerAttempts(
 		ctx,
 		sqlcgen.ListCaseCallerAttemptsParams{SessionID: row.ParentSessionID, TurnID: row.ParentTurnID},
 	)
 	if err != nil {
 		warnCaseDelegation(ctx, err)
-		return
+		return nil
 	}
 	keys, byCaller, err := d.callerSignals(ctx, callers)
 	if err != nil {
 		warnCaseDelegation(ctx, err)
-		return
+		return nil
 	}
 	d.attribution = cases.Attribute(
 		cases.AttributionInput{
@@ -61,6 +61,7 @@ func recordCaseDelegation(
 			IdempotencyKey: row.IdempotencyKey,
 		},
 	)
+	var warnings []string
 	for _, key := range d.attribution.UnknownKeys {
 		key = source.SanitizeText(key, 200)
 		slog.WarnContext(ctx, "signal_keys entry ignored", caseSignalKeyField, key, "subagent_id", row.ID)
@@ -86,7 +87,7 @@ func recordCaseDelegation(
 }
 
 func warnCaseDelegation(ctx context.Context, err error) {
-	slog.WarnContext(ctx, "case ledger write failed", "transition", caseTransitionDelegation, "error", err)
+	warnCaseRead(ctx, "case ledger write failed", "transition", caseTransitionDelegation, "error", err)
 }
 
 // callerSignals lists the signals each caller attempt was working on.
@@ -213,7 +214,7 @@ func recordCaseChild(ctx context.Context, exec globalSQLExecutor, id, childID st
 	q := sqlcgen.New(exec)
 	ids, err := q.ListCasesBySubagent(ctx, id)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", caseTransitionChildLink, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", caseTransitionChildLink, "error", err)
 		return
 	}
 	for _, caseID := range ids {

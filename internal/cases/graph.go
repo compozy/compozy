@@ -34,10 +34,11 @@ type GraphNode struct {
 
 // GraphEdge goes from the one that asked to the one that was asked. A reply is not an edge.
 type GraphEdge struct {
-	ID             string         `json:"id"`
-	Kind           string         `json:"kind"`
-	From           string         `json:"from"`
-	To             string         `json:"to"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Count is 0 on a signals edge when no record says how many signals the agent received.
 	Count          int            `json:"count"`
 	Evidence       string         `json:"evidence"`
 	EvidenceCounts map[string]int `json:"evidence_counts"`
@@ -66,8 +67,6 @@ type graphBuilder struct {
 	edge  map[string]*GraphEdge
 	// entries are the attempts that brought a step of the main path into the case.
 	entries map[string]bool
-	// keys holds the signals that the checks and picks of each node handle.
-	keys map[string][]string
 }
 
 // assembleGraph runs after the steps and the main path are complete.
@@ -81,7 +80,7 @@ func assembleGraph(
 	b := &graphBuilder{
 		c: c, attempts: attempts, byID: byID,
 		links: map[string]Link{}, byKey: map[string]*GraphNode{}, edge: map[string]*GraphEdge{},
-		entries: map[string]bool{}, keys: map[string][]string{},
+		entries: map[string]bool{},
 	}
 	for _, link := range links {
 		if link.Kind != kindReturned {
@@ -163,35 +162,53 @@ func fromOrigin(a *AttemptRecord) bool { return a.Kind == kindCheck || a.Kind ==
 
 // addSignalEdges connects the origin to each agent that received its signals.
 func (b *graphBuilder) addSignalEdges() {
-	receivers := []*GraphNode{}
+	origin := b.byKey[actorOrigin]
 	for i := range b.attempts {
 		a := &b.attempts[i]
 		if !fromOrigin(a) {
 			continue
 		}
-		node := b.attemptNode(a)
-		if !slices.Contains(receivers, node) {
-			receivers = append(receivers, node)
-		}
-		for _, key := range a.SignalKeys {
-			b.keys[node.ID] = appendMissing(b.keys[node.ID], key)
+		edge := b.connect(graphEdgeSignals, origin.ID, b.attemptNode(a).ID)
+		edge.StepIDs = appendMissing(edge.StepIDs, a.StepID)
+		edge.OnMainPath = edge.OnMainPath || b.entries[a.ID]
+	}
+	for _, edge := range b.edges {
+		if edge.Kind == graphEdgeSignals {
+			b.countSignals(edge)
 		}
 	}
-	origin := b.byKey[actorOrigin]
-	for _, node := range receivers {
-		count := len(b.keys[node.ID])
-		if count == 0 {
-			count = len(b.c.Origin.Signals)
+}
+
+// countSignals counts the signals that the attempts of the receiver name, each with its evidence.
+// A signal is derived while no attempt records it. With no named signal, the number is not known.
+func (b *graphBuilder) countSignals(edge *GraphEdge) {
+	recorded := map[string]bool{}
+	derived := false
+	for i := range b.attempts {
+		a := &b.attempts[i]
+		if !fromOrigin(a) || b.attemptNode(a).ID != edge.To {
+			continue
 		}
-		edge := b.connect(graphEdgeSignals, origin.ID, node.ID)
-		addEvidenceCount(edge, evidenceRecorded, count)
-		for i := range b.attempts {
-			a := &b.attempts[i]
-			if fromOrigin(a) && b.attemptNode(a) == node {
-				edge.StepIDs = appendMissing(edge.StepIDs, a.StepID)
-				edge.OnMainPath = edge.OnMainPath || b.entries[a.ID]
-			}
+		derived = derived || a.SignalEvidence == evidenceDerived
+		for _, key := range a.SignalKeys {
+			recorded[key] = recorded[key] || a.SignalEvidence != evidenceDerived
 		}
+	}
+	counts := map[string]int{}
+	for _, isRecorded := range recorded {
+		if isRecorded {
+			counts[evidenceRecorded]++
+		} else {
+			counts[evidenceDerived]++
+		}
+	}
+	for _, evidence := range []string{evidenceRecorded, evidenceDerived} {
+		if counts[evidence] > 0 {
+			addEvidenceCount(edge, evidence, counts[evidence])
+		}
+	}
+	if len(recorded) == 0 && derived {
+		edge.Evidence = evidenceDerived
 	}
 }
 

@@ -78,8 +78,8 @@ export function reasonHelp(
 /** A time of today, or the day and the time. */
 export function stamp(iso: string, now: number, locale: Locale): string {
   const time = clock(iso, locale);
-  const date = day(iso, locale);
-  return date === day(new Date(now).toISOString(), locale) ? time : `${date}, ${time}`;
+  const date = day(iso, locale, now);
+  return date === day(new Date(now).toISOString(), locale, now) ? time : `${date}, ${time}`;
 }
 
 /** Days when the group spans more than one, so a range never mixes a day with a time of another. */

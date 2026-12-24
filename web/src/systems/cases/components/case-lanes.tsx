@@ -20,7 +20,16 @@ import {
 import { findRow } from "../lib/selectors";
 import { AttemptDetail } from "./attempt-detail";
 import { laneRows } from "./case-lane-labels";
+import type { Case } from "../types";
 import { PageNote } from "./outcome-group";
+
+/** The attempt behind a bar or a point of the chart. */
+function attemptOfItem(data: Case, id: string): string | undefined {
+  if (findRow(data, id)) return id;
+  const event = data.events.find(item => item.id === id);
+  if (event?.attempt_id) return event.attempt_id;
+  return data.steps.find(step => `point-${step.id}` === id)?.attempts[0]?.id;
+}
 
 /** The pages of one open lane. A pager that leaves gives its focus to the first new bar. */
 function LanePager({
@@ -50,6 +59,11 @@ export function CaseLanes({ model, now }: { model: CaseViewModel; now: number })
   const range = laneRange(data, now);
   const open = new Set(agents.flatMap(lane => (model.openGroups.has(lane.group) ? [lane.id] : [])));
   const selected = findRow(data, selectedId)?.attempt;
+  const selectItem = (id: string | null) => {
+    const attemptId = id === null ? null : attemptOfItem(data, id);
+    // A point with no attempt behind it keeps the selection; its tooltip says what it is.
+    if (attemptId !== undefined) model.select(attemptId);
+  };
   return (
     <div className="flex min-w-0 flex-col gap-3" data-lanes="" onKeyDown={onKeyDown} ref={ref}>
       <LaneChart
@@ -60,7 +74,7 @@ export function CaseLanes({ model, now }: { model: CaseViewModel; now: number })
         label={m.cases_lanes_label({}, { locale })}
         lanes={lanes}
         marks={[...marks, ...stallMarks(data, agents, locale)]}
-        onSelectSpan={model.select}
+        onSelectSpan={selectItem}
         onToggleLane={laneId => {
           const lane = agents.find(item => item.id === laneId);
           if (lane) model.toggleGroup(lane.group);

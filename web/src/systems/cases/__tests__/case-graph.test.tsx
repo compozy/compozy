@@ -75,7 +75,7 @@ const AGENT = node({
   step_ids: ["step-agent"],
 });
 
-function graphCase(): Case {
+function graphCase(signals: Partial<GraphEdge> = {}): Case {
   const others = ["review", "research", "design", "test"].map(name =>
     node({
       id: `node-${name}`,
@@ -100,6 +100,7 @@ function graphCase(): Case {
           kind: "signals",
           on_main_path: true,
           step_ids: ["step-agent"],
+          ...signals,
         }),
         ...others.map((item, index) =>
           edge({
@@ -147,6 +148,20 @@ describe("graph view (WT-017, WT-018)", () => {
     expect(within(all).getByRole("button", { name: /Build monitor/ })).toHaveTextContent(
       "On the main path"
     );
+  });
+
+  it("Should give no number to a signals connection when the number is not known", async () => {
+    view.width = 400;
+    server.use(
+      http.get("*/api/cases/:id", () =>
+        HttpResponse.json(graphCase({ count: 0, evidence_counts: {} }))
+      )
+    );
+    await renderCases("/cases/case-1?view=graph");
+
+    const link = await screen.findByRole("button", { name: /Build monitor led to triage/ });
+    expect(link).not.toHaveAccessibleName(/signal/i);
+    expect(link).not.toHaveTextContent(/signal/i);
   });
 
   it("Should select the steps of a connection and keep them marked in the path", async () => {

@@ -4,24 +4,6 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}` | (string & {});
 };
 
-export type AccountChange = {
-  approval?: ApprovalResult | null;
-  approval_id?: string;
-  computer_id?: string;
-  device_id?: string;
-  evict_remote?: boolean;
-  kind?: string;
-  payment_issue?: boolean | null;
-  plan?: string;
-  security_epoch?: number;
-};
-
-export type AccountEvent = {
-  data: AccountChange;
-  event: string;
-  id: string;
-};
-
 export type AccountSignInProgress = {
   attempt_id: string;
   code?: string;
@@ -181,7 +163,7 @@ export type BrowserError = {
   scope?: string;
 };
 
-export type CasesChange = {
+export type CaseChange = {
   case_id: string;
   revision: number;
 };
@@ -189,6 +171,18 @@ export type CasesChange = {
 export type CatalogCursor = {
   epoch: string;
   seq: number;
+};
+
+export type Change = {
+  approval?: ApprovalResult | null;
+  approval_id?: string;
+  computer_id?: string;
+  device_id?: string;
+  evict_remote?: boolean;
+  kind?: string;
+  payment_issue?: boolean | null;
+  plan?: string;
+  security_epoch?: number;
 };
 
 export type Chip = {
@@ -365,6 +359,12 @@ export type ErrorPayload = {
   provider_error?: string;
   retryable?: boolean;
   unknown_keys?: Array<string>;
+};
+
+export type Event = {
+  data: Change;
+  event: string;
+  id: string;
 };
 
 export type FormBody = {
@@ -1789,7 +1789,7 @@ export type StreamAccountResponses = {
   /**
    * Account changes and stream resets
    */
-  200: AccountEvent;
+  200: Event;
 };
 
 export type StreamAccountResponse = StreamAccountResponses[keyof StreamAccountResponses];
@@ -1899,7 +1899,7 @@ export type StreamCasesResponses = {
   /**
    * Case identifiers and revisions without content
    */
-  200: CasesChange;
+  200: CaseChange;
 };
 
 export type StreamCasesResponse = StreamCasesResponses[keyof StreamCasesResponses];

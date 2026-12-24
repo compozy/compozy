@@ -12,7 +12,7 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 		return
 	}
 	service := h.caseService()
-	changes, err := service.Changes(c.Request.Context(), access)
+	position, err := service.ChangeHead(c.Request.Context())
 	if err != nil {
 		h.caseError(c, err)
 		return
@@ -25,10 +25,6 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 	if err := WriteSSEComment(writer, "case stream ready"); err != nil {
 		h.logSSEWriteFailure(caseChangedEvent, err)
 		return
-	}
-	revisions := map[string]int64{}
-	for _, change := range changes {
-		revisions[change.CaseID] = change.Revision
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -45,23 +41,18 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 			if denied != nil {
 				return
 			}
-			changes, err = service.Changes(c.Request.Context(), access)
+			changes, next, err := service.Changes(c.Request.Context(), access, position)
 			if err != nil {
 				h.logSSEWriteFailure(caseChangedEvent, err)
 				return
 			}
-			current := map[string]int64{}
 			for _, change := range changes {
-				current[change.CaseID] = change.Revision
-				if revision, seen := revisions[change.CaseID]; seen && revision == change.Revision {
-					continue
-				}
 				if err := WriteSSE(writer, SSEMessage{Name: caseChangedEvent, Data: change}); err != nil {
 					h.logSSEWriteFailure(caseChangedEvent, err)
 					return
 				}
 			}
-			revisions = current
+			position = next
 		}
 	}
 }

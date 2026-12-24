@@ -108,7 +108,7 @@ type StatementStore interface {
 // Conclude records the result that the operator states for a case.
 func (s *Service) Conclude(ctx context.Context, in OperatorStatement, access AccessFilter) (StatedResult, error) {
 	if in.Kind != StatementResolved && in.Kind != StatementNoAction {
-		return StatedResult{}, &OutcomeInvalidError{Field: "kind"}
+		return StatedResult{}, &OutcomeInvalidError{Field: fieldKind}
 	}
 	note, err := boundNote(in.Note)
 	if err != nil {

@@ -274,7 +274,7 @@ type GetCaseAttemptsParams struct {
 }
 
 // GetCaseAttempts Read attempts of a case step
-func (c *Client) GetCaseAttempts(ctx context.Context, params GetCaseAttemptsParams) (*AttemptsPage, error) {
+func (c *Client) GetCaseAttempts(ctx context.Context, params GetCaseAttemptsParams) (*CaseAttemptsPage, error) {
 	path := "/api/cases/{id}/attempts"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
@@ -294,7 +294,7 @@ func (c *Client) GetCaseAttempts(ctx context.Context, params GetCaseAttemptsPara
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AttemptsPage
+	var out CaseAttemptsPage
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -312,7 +312,7 @@ type GetCaseEventsParams struct {
 }
 
 // GetCaseEvents Read case events in time order
-func (c *Client) GetCaseEvents(ctx context.Context, params GetCaseEventsParams) (*EventsPage, error) {
+func (c *Client) GetCaseEvents(ctx context.Context, params GetCaseEventsParams) (*CaseEventsPage, error) {
 	path := "/api/cases/{id}/events"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
@@ -336,7 +336,7 @@ func (c *Client) GetCaseEvents(ctx context.Context, params GetCaseEventsParams) 
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out EventsPage
+	var out CaseEventsPage
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

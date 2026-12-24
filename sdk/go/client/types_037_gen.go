@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+// ToolPolicyDecisionPayload is a daemon API value.
+type ToolPolicyDecisionPayload struct {
+	VisibleToOperator    bool         `json:"visible_to_operator"`
+	VisibleToSession     bool         `json:"visible_to_session"`
+	Callable             bool         `json:"callable"`
+	ApprovalRequired     bool         `json:"approval_required"`
+	SystemPermissionMode string       `json:"system_permission_mode,omitempty"`
+	SessionPolicyResult  string       `json:"session_policy_result,omitempty"`
+	AgentPolicyResult    string       `json:"agent_policy_result,omitempty"`
+	RegistryPolicyResult string       `json:"registry_policy_result,omitempty"`
+	SourcePolicyResult   string       `json:"source_policy_result,omitempty"`
+	AvailabilityResult   string       `json:"availability_result,omitempty"`
+	HookResult           string       `json:"hook_result,omitempty"`
+	ReasonCodes          []ReasonCode `json:"reason_codes,omitempty"`
+}
+
+// ToolPresentationPart is a daemon API value.
+type ToolPresentationPart struct {
+	Source  string `json:"source"`
+	Label   string `json:"label,omitempty"`
+	Preview string `json:"preview,omitempty"`
+}
+
+// ToolResponse is a daemon API value.
+type ToolResponse struct {
+	Tool ToolPayload `json:"tool"`
+}
+
 // ToolResult is a daemon API value.
 type ToolResult struct {
 	Content    []ToolContent              `json:"content,omitempty"`
@@ -419,28 +447,4 @@ type UsageSignal struct {
 // ValidateLoopRequest is a daemon API value.
 type ValidateLoopRequest struct {
 	Definition LoopDefinitionDocument `json:"definition"`
-}
-
-// Value is a daemon API value.
-type Value struct {
-	Value    json.RawMessage `json:"value,omitempty"`
-	VaultRef *string         `json:"vault_ref,omitzero"`
-}
-
-// VaultBrowserPolicy is a daemon API value.
-type VaultBrowserPolicy struct {
-	ProfileID      string   `json:"profile_id"`
-	WorkspaceID    string   `json:"workspace_id"`
-	Ref            string   `json:"ref"`
-	AllowedOrigins []string `json:"allowed_origins"`
-}
-
-// VaultSecretPayload is a daemon API value.
-type VaultSecretPayload struct {
-	Ref       string    `json:"ref"`
-	Namespace string    `json:"namespace"`
-	Kind      string    `json:"kind,omitempty"`
-	Present   bool      `json:"present"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
 }

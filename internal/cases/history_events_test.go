@@ -88,6 +88,7 @@ func TestCaseHistoryEvents(t *testing.T) {
 			s.Attempts[2].ID,
 			s.Attempts,
 			map[string]int{s.Attempts[0].ID: 0, s.Attempts[1].ID: 1, s.Attempts[2].ID: 2},
+			nil,
 		)
 		if len(got) != 2 {
 			t.Fatalf("path=%v", got)

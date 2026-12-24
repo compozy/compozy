@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +37,7 @@ func recordCasePick(
 	var err error
 	pick.instance, err = pick.q.GetAgentInstance(ctx, req.InstanceID)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindPick, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindPick, "error", err)
 		return
 	}
 	for _, key := range p.ItemKeys {
@@ -50,7 +49,7 @@ func recordCasePick(
 			ctx, pick.q, pick.instance, req.ReportID, req.ProposalIndex, parts[1], parts[2],
 		)
 		if err != nil {
-			slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindPick, "error", err)
+			warnCaseRead(ctx, "case ledger write failed", "transition", caseKindPick, "error", err)
 			continue
 		}
 		for _, signal := range signals {
@@ -155,7 +154,7 @@ func recordCaseFinish(
 	batch := &caseProposals{q: sqlcgen.New(exec), req: req, wake: wake}
 	proposals, err := batch.load(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", instanceReportProposal, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", instanceReportProposal, "error", err)
 		return
 	}
 	for index, proposal := range proposals {
@@ -197,7 +196,7 @@ func (b *caseProposals) record(ctx context.Context, exec globalSQLExecutor, key 
 	}
 	signals, err := caseReportSignals(ctx, b.q, b.instance, b.reportID, proposal.index, parts[1], parts[2])
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", instanceReportProposal, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", instanceReportProposal, "error", err)
 		return
 	}
 	for _, signal := range signals {

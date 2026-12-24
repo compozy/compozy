@@ -8,6 +8,7 @@ const (
 	evidenceDerived     = "derived"
 	evidenceRecorded    = "recorded"
 	fieldLimit          = "limit"
+	fieldKind           = "kind"
 	kindCheck           = "check"
 	kindDelegated       = "delegated"
 	kindOutcome         = "outcome"

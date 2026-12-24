@@ -63,7 +63,7 @@ SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_i
 );
 
 -- name: LinkCaseChild :exec
-UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ?;
+UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ? AND kind = 'delegated';
 
 -- name: ListCasesBySubagent :many
 SELECT DISTINCT case_id FROM case_attempts WHERE subagent_id = ?;
@@ -123,7 +123,8 @@ AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (
  OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link','subagent_status') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'check' AND EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.occurrence_id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'message' AND EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id')))
- OR json_extract(f.detail, '$.transition') = 'pull_request')
+ OR (json_extract(f.detail, '$.transition') = 'pull_request' AND EXISTS (SELECT 1 FROM forge_pull_requests p WHERE p.workspace_id || char(10) || p.repo_key || char(10) || p.branch = json_extract(f.detail, '$.source_id'))))
+AND (f.at > sqlc.arg(after_at) OR (f.at = sqlc.arg(after_at) AND f.id > sqlc.arg(after_id)))
 AND NOT EXISTS (
  SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
 ) ORDER BY f.at,f.id LIMIT sqlc.arg(batch_limit);
@@ -146,7 +147,7 @@ WHERE ca.case_id = ? ORDER BY cat.started_at, cat.turn_id;
 -- name: ListDirtyCases :many
 SELECT c.id FROM cases c WHERE c.revision <> c.summarized_revision OR EXISTS (
  SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id LEFT JOIN session_subagents sub ON sub.id = a.subagent_id
- WHERE a.case_id = c.id AND ((s.updated_at > c.updated_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.updated_at)
+ WHERE a.case_id = c.id AND ((s.updated_at > c.observed_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.observed_at)
 ) ORDER BY c.updated_at,c.id LIMIT ?;
 
 -- name: ListCaseLiveSessions :many
@@ -159,7 +160,7 @@ SELECT s.* FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_
 SELECT q.* FROM session_input_queue q WHERE EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = sqlc.arg(case_id) AND (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id));
 
 -- name: SaveCaseSummary :exec
-UPDATE cases SET state = sqlc.arg(state), worked = sqlc.arg(worked), needs_operator = sqlc.arg(needs_operator), sessions = sqlc.arg(sessions), attempts = sqlc.arg(attempts), failures = sqlc.arg(failures), retries = sqlc.arg(retries), again = sqlc.arg(again), stalls = sqlc.arg(stalls), waiting_operator = sqlc.arg(waiting_operator), gaps = sqlc.arg(gaps), last_agent = sqlc.arg(last_agent), last_agent_role = sqlc.arg(last_agent_role), outcome_kind = sqlc.arg(outcome_kind), closed_at = sqlc.arg(closed_at), summarized_revision = sqlc.arg(summarized_revision), updated_at = MAX(updated_at, sqlc.arg(updated_at))
+UPDATE cases SET state = sqlc.arg(state), worked = sqlc.arg(worked), needs_operator = sqlc.arg(needs_operator), sessions = sqlc.arg(sessions), attempts = sqlc.arg(attempts), failures = sqlc.arg(failures), retries = sqlc.arg(retries), again = sqlc.arg(again), stalls = sqlc.arg(stalls), waiting_operator = sqlc.arg(waiting_operator), gaps = sqlc.arg(gaps), last_agent = sqlc.arg(last_agent), last_agent_role = sqlc.arg(last_agent_role), outcome_kind = sqlc.arg(outcome_kind), closed_at = sqlc.arg(closed_at), observed_at = sqlc.arg(observed_at), summarized_revision = sqlc.arg(summarized_revision), updated_at = MAX(updated_at, sqlc.arg(updated_at))
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision);
 
 -- name: SweepCases :execrows
@@ -171,7 +172,7 @@ DELETE FROM cases WHERE id IN (
  SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id
  LEFT JOIN session_subagents sub ON sub.id = a.subagent_id
  LEFT JOIN session_input_queue queued ON queued.id = a.admission_id
- WHERE a.case_id = c.id AND ((s.updated_at > c.updated_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.updated_at
+ WHERE a.case_id = c.id AND ((s.updated_at > c.observed_at AND (a.whole_session = 1 OR a.ended_at = '')) OR sub.updated_at > c.observed_at
  OR sub.status IN ('queued','running','waiting') OR queued.status IN ('queued','dispatching'))
  )
  ORDER BY c.closed_at, c.id LIMIT sqlc.arg(batch_limit)

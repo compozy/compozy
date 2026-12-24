@@ -137,6 +137,17 @@ func (q *Queries) GetCaseAdmission(ctx context.Context, id string) (SessionPromp
 	return i, err
 }
 
+const getCaseChangeHead = `-- name: GetCaseChangeHead :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM case_changes
+`
+
+func (q *Queries) GetCaseChangeHead(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getCaseChangeHead)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getCaseSession = `-- name: GetCaseSession :one
 SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, stop_actor, stop_seq FROM sessions WHERE id = ?
 `
@@ -322,6 +333,70 @@ func (q *Queries) ListCaseAdmissionAttempts(ctx context.Context, admissionID str
 	return items, nil
 }
 
+const listCaseChanges = `-- name: ListCaseChanges :many
+SELECT ch.seq, c.id, c.revision, CAST((
+ (?1 = 1 OR c.profile_id = ?2)
+ AND (?3 = 1 OR c.workspace_id IN (SELECT value FROM json_each(?4)))
+) OR EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.case_id = c.id
+ AND (?1 = 1 OR a.profile_id = ?2)
+ AND (?3 = 1 OR a.workspace_id IN (SELECT value FROM json_each(?4)))
+) AS INTEGER) AS visible
+FROM case_changes ch JOIN cases c ON c.id = ch.case_id
+WHERE ch.seq > ?5 ORDER BY ch.seq LIMIT ?6
+`
+
+type ListCaseChangesParams struct {
+	AllProfiles   any    `json:"all_profiles"`
+	ProfileID     string `json:"profile_id"`
+	AllWorkspaces any    `json:"all_workspaces"`
+	WorkspaceIds  any    `json:"workspace_ids"`
+	AfterSeq      int64  `json:"after_seq"`
+	BatchLimit    int64  `json:"batch_limit"`
+}
+
+type ListCaseChangesRow struct {
+	Seq      int64  `json:"seq"`
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+	Visible  int64  `json:"visible"`
+}
+
+func (q *Queries) ListCaseChanges(ctx context.Context, arg ListCaseChangesParams) ([]ListCaseChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseChanges,
+		arg.AllProfiles,
+		arg.ProfileID,
+		arg.AllWorkspaces,
+		arg.WorkspaceIds,
+		arg.AfterSeq,
+		arg.BatchLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCaseChangesRow{}
+	for rows.Next() {
+		var i ListCaseChangesRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.Revision,
+			&i.Visible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCaseRecentAdmissions = `-- name: ListCaseRecentAdmissions :many
 SELECT id, workspace_id, session_id, message_id, idempotency_key, operation, fingerprint_version, request_fingerprint, state, mode, authored_text, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, turn_id, event_id, result_json, indeterminate_reason, created_at, dispatch_committed_at, completed_at, updated_at, mentions_json, human_ingress, app_ingress, browser_annotations_json FROM session_prompt_admissions WHERE created_at >= ?1 AND id > ?2
 AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT ?3
@@ -375,57 +450,6 @@ func (q *Queries) ListCaseRecentAdmissions(ctx context.Context, arg ListCaseRece
 			&i.AppIngress,
 			&i.BrowserAnnotationsJson,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listCaseRevisions = `-- name: ListCaseRevisions :many
-SELECT c.id,c.revision FROM cases c WHERE (
- (?1 = 1 OR c.profile_id = ?2)
- AND (?3 = 1 OR c.workspace_id IN (SELECT value FROM json_each(?4)))
-) OR EXISTS (
- SELECT 1 FROM case_attempts a WHERE a.case_id = c.id
- AND (?1 = 1 OR a.profile_id = ?2)
- AND (?3 = 1 OR a.workspace_id IN (SELECT value FROM json_each(?4)))
-) ORDER BY c.id
-`
-
-type ListCaseRevisionsParams struct {
-	AllProfiles   any    `json:"all_profiles"`
-	ProfileID     string `json:"profile_id"`
-	AllWorkspaces any    `json:"all_workspaces"`
-	WorkspaceIds  any    `json:"workspace_ids"`
-}
-
-type ListCaseRevisionsRow struct {
-	ID       string `json:"id"`
-	Revision int64  `json:"revision"`
-}
-
-func (q *Queries) ListCaseRevisions(ctx context.Context, arg ListCaseRevisionsParams) ([]ListCaseRevisionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCaseRevisions,
-		arg.AllProfiles,
-		arg.ProfileID,
-		arg.AllWorkspaces,
-		arg.WorkspaceIds,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListCaseRevisionsRow{}
-	for rows.Next() {
-		var i ListCaseRevisionsRow
-		if err := rows.Scan(&i.ID, &i.Revision); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -553,7 +577,7 @@ func (q *Queries) ListCaseTurnAttempts(ctx context.Context, arg ListCaseTurnAtte
 const listCaseWakeAttempts = `-- name: ListCaseWakeAttempts :many
 SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts child
 JOIN case_attempts a ON a.id = child.caller_attempt_id
-JOIN session_subagents sub ON sub.id = child.subagent_id
+JOIN session_subagents sub ON sub.id = child.subagent_id AND child.kind = 'delegated'
 WHERE sub.wake_message_id = ?
 `
 

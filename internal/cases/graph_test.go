@@ -9,7 +9,10 @@ import (
 func graphAttempt(id, kind, agent, session, caller string, minute int) AttemptRecord {
 	at := fmt.Sprintf("2026-01-01T01:%02d:00Z", minute)
 	return AttemptRecord{
-		Attempt:         Attempt{ID: id, Status: "completed", StartedAt: at, EndedAt: at},
+		ID:              id,
+		Status:          "completed",
+		StartedAt:       at,
+		EndedAt:         at,
 		Kind:            kind,
 		AgentName:       agent,
 		SessionID:       session,
@@ -56,7 +59,7 @@ func graphEdgeBetween(t *testing.T, graph Graph, from, to GraphNode) GraphEdge {
 }
 
 // assertGraphCloses is property P6: the counts of each node and of the graph close.
-func assertGraphCloses(t *testing.T, c Case, snapshot Snapshot) {
+func assertGraphCloses(t *testing.T, c *Case, snapshot Snapshot) {
 	t.Helper()
 	total := 0
 	for _, node := range c.Graph.Nodes {
@@ -67,7 +70,8 @@ func assertGraphCloses(t *testing.T, c Case, snapshot Snapshot) {
 			}
 		}
 		fromOriginAttempts := 0
-		for _, a := range snapshot.Attempts {
+		for index := range snapshot.Attempts {
+			a := &snapshot.Attempts[index]
 			if (a.Kind == "check" || a.Kind == "pick") && slices.ContainsFunc(c.Steps, func(s Step) bool {
 				return slices.Contains(node.StepIDs, s.ID) &&
 					slices.ContainsFunc(s.Attempts, func(item Attempt) bool { return item.ID == a.ID })
@@ -90,8 +94,10 @@ func TestAssembleGraph(t *testing.T) {
 	t.Parallel()
 	t.Run("Should draw requests only between the one that asked and the one asked", func(t *testing.T) {
 		t.Parallel()
+		pick := graphAttempt("pick", "pick", "Triage", "s-triage", "", 1)
+		pick.SignalKeys, pick.SignalEvidence = []string{"DEMO-1"}, "recorded"
 		s := graphSnapshot(
-			graphAttempt("pick", "pick", "Triage", "s-triage", "", 1),
+			pick,
 			graphAttempt("investigate", "delegated", "Investigator", "s-investigator", "pick", 2),
 			graphAttempt("orchestrate", "delegated", "Orchestrator", "s-orchestrator", "pick", 3),
 			graphAttempt("back", "delegated", "Triage", "s-second", "orchestrate", 4),
@@ -113,7 +119,25 @@ func TestAssembleGraph(t *testing.T) {
 		if !slices.Equal(origin.PathPositions, []int{1}) {
 			t.Fatalf("origin.PathPositions = %v, want [1]", origin.PathPositions)
 		}
-		assertGraphCloses(t, got, s)
+		assertGraphCloses(t, &got, s)
+	})
+	t.Run("Should count on a signals line only the signals that an attempt names", func(t *testing.T) {
+		t.Parallel()
+		unnamed := graphAttempt("unnamed", "pick", "Triage", "s-triage", "", 1)
+		check := graphAttempt("check", "check", "Watcher", "s-watcher", "", 2)
+		check.SignalKeys, check.SignalEvidence = []string{"DEMO-1"}, "derived"
+		s := graphSnapshot(unnamed, check)
+		s.Origin.Signals = append(s.Origin.Signals, Signal{Key: "DEMO-2", FirstSeenAt: "2026-01-01T01:00:00Z"})
+		got := Assemble(&s)
+		origin := graphNodeNamed(t, got.Graph, "origin")
+		edge := graphEdgeBetween(t, got.Graph, origin, graphNodeNamed(t, got.Graph, "Triage"))
+		if edge.Count != 0 || edge.Evidence != "recorded" {
+			t.Fatalf("unnamed signals edge = %#v, want no count", edge)
+		}
+		edge = graphEdgeBetween(t, got.Graph, origin, graphNodeNamed(t, got.Graph, "Watcher"))
+		if edge.Count != 1 || edge.Evidence != "derived" || edge.EvidenceCounts["derived"] != 1 {
+			t.Fatalf("derived signals edge = %#v", edge)
+		}
 	})
 	t.Run("Should count one agent asking itself as general and split its other roles", func(t *testing.T) {
 		t.Parallel()
@@ -136,7 +160,7 @@ func TestAssembleGraph(t *testing.T) {
 		if agents != 3 || self != 1 {
 			t.Fatalf("agents = %d, self = %d, want 3 and 1", agents, self)
 		}
-		assertGraphCloses(t, got, s)
+		assertGraphCloses(t, &got, s)
 	})
 	t.Run("Should keep loose ends, outside senders and results apart from the counts", func(t *testing.T) {
 		t.Parallel()
@@ -155,13 +179,13 @@ func TestAssembleGraph(t *testing.T) {
 			graphAttempt("pick", "pick", "Triage", "s-triage", "", 1), deleted, unknown, resumed, operator,
 		)
 		s.Outcomes = []OutcomeRecord{
-			{ID: "pr", Outcome: Outcome{
-				Kind: "pull_request", Artifact: &Artifact{Ref: "#1", State: "open"}, StatedBy: "forge",
+			{
+				ID: "pr", Kind: "pull_request", Artifact: &Artifact{Ref: "#1", State: "open"}, StatedBy: "forge",
 				AttemptID: "implement", At: "2026-01-01T02:00:00Z", Evidence: "recorded",
-			}},
-			{ID: "stated", Outcome: Outcome{
-				Kind: "no_action", StatedBy: "operator", At: "2026-01-01T02:30:00Z", Evidence: "recorded",
-			}},
+			},
+			{
+				ID: "stated", Kind: "no_action", StatedBy: "operator", At: "2026-01-01T02:30:00Z", Evidence: "recorded",
+			},
 		}
 		got := Assemble(&s)
 		implementer := graphNodeNamed(t, got.Graph, "Implementer")
@@ -192,7 +216,7 @@ func TestAssembleGraph(t *testing.T) {
 		if outcomes != 2 {
 			t.Fatalf("outcome nodes = %d, want 2", outcomes)
 		}
-		assertGraphCloses(t, got, s)
+		assertGraphCloses(t, &got, s)
 	})
 	t.Run("Should mark an edge derived when one of its requests is derived", func(t *testing.T) {
 		t.Parallel()
@@ -235,7 +259,7 @@ func TestAssembleGraph(t *testing.T) {
 		if node.WaitingOperator != 2 || node.AttemptsTotal != 59 {
 			t.Fatalf("node = %#v, want 2 waiting of 59", node)
 		}
-		assertGraphCloses(t, got, s)
+		assertGraphCloses(t, &got, s)
 	})
 	t.Run("Should merge inaccessible work into one node that names nobody", func(t *testing.T) {
 		t.Parallel()
@@ -269,6 +293,6 @@ func TestAssembleGraph(t *testing.T) {
 				t.Fatalf("edge = %#v, want the evidence of the link that the reader loses", edge)
 			}
 		}
-		assertGraphCloses(t, got, s)
+		assertGraphCloses(t, &got, s)
 	})
 }

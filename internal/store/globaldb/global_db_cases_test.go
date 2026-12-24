@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -215,7 +216,7 @@ func TestCaseLedger(t *testing.T) {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
 		if err := db.Cases().
-			SaveSummary(t.Context(), id, cases.Summary{State: "failed"}, snapshot.Revision-1); err != nil {
+			SaveSummary(t.Context(), id, cases.Summary{State: "failed"}, cases.SummaryBasis{Revision: snapshot.Revision - 1}); err != nil {
 			t.Fatalf("db.Cases error = %v, want nil", err)
 		}
 		snapshot, err = db.Cases().Load(t.Context(), id)
@@ -226,7 +227,7 @@ func TestCaseLedger(t *testing.T) {
 			t.Fatalf("snapshot.Summary.State = %#v, want %#v", actual, "settled")
 		}
 		if err := db.Cases().
-			SaveSummary(t.Context(), id, cases.Summary{State: "settled", ClosedAt: store.FormatTimestamp(at)}, snapshot.Revision); err != nil {
+			SaveSummary(t.Context(), id, cases.Summary{State: "settled", ClosedAt: store.FormatTimestamp(at)}, cases.SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}); err != nil {
 			t.Fatalf("db.Cases error = %v, want nil", err)
 		}
 		removed, err := db.Cases().Sweep(t.Context(), at.Add(time.Hour), 1000)
@@ -986,6 +987,54 @@ func TestCaseLedgerBackfillInvalidRows(t *testing.T) {
 	})
 }
 
+func TestCaseLedgerBackfillFailingRow(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip a row that always fails and complete the backfill", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "failing-row", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		registerSubagentSession(t, db, workspace, "parent", "", "", at)
+		instance, err := db.Instances().Adopt(t.Context(), agentinstance.Instance{ProfileID: store.DefaultProfileID,
+			AgentName: "coder", WorkspaceID: workspace, PermissionCeiling: "{}", CreatedByKind: "human"}, "parent", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, key := range []string{"BROKEN", "GOOD"} {
+			payload := fmt.Sprintf(`{"proposals":[{"title":%[1]q,"sources":[{"source_id":"issues",`+
+				`"source_ref":"script:poll","item_key":%[1]q}]}]}`, key)
+			if _, err := db.DB().ExecContext(t.Context(),
+				`INSERT INTO agent_instance_reports(id,instance_id,source_key,kind,payload,created_at)
+				 VALUES (?,?,?,'proposal',?,?)`,
+				fmt.Sprintf("report-%d", i), instance.ID, "occ:"+key, payload, store.FormatTimestamp(at),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A pick index that is not a number fails each read of the first report.
+		if _, err := db.DB().ExecContext(t.Context(),
+			`INSERT INTO agent_instance_proposal_picks(report_id,proposal_index,instance_id,actor,target_session_id,picked_at)
+			 VALUES ('report-0','broken',?,'operator','parent',?)`, instance.ID, store.FormatTimestamp(at),
+		); err != nil {
+			t.Fatal(err)
+		}
+		for range 8 {
+			if err := db.Cases().Maintain(t.Context(), 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page, err := cases.NewService(db.Cases()).
+			List(t.Context(), cases.Query{Stage: "all"}, cases.AccessFilter{AllProfiles: true, AllWorkspaces: true})
+		if err != nil || page.Total != 1 {
+			t.Fatalf("total=%d err=%v, want only the good report", page.Total, err)
+		}
+		complete, err := db.Cases().BackfillComplete(t.Context())
+		if err != nil || !complete {
+			t.Fatalf("complete=%v err=%v", complete, err)
+		}
+	})
+}
+
 func TestCaseLedgerPageChanges(t *testing.T) {
 	t.Parallel()
 	t.Run("Should exclude changed rows from an existing traversal and include them on refresh", func(t *testing.T) {
@@ -1053,6 +1102,86 @@ func TestCaseLedgerPageChanges(t *testing.T) {
 	})
 }
 
+func TestCaseLedgerStateFilterDisclosure(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, origin, attempt, state string
+		want                         int
+	}{
+		{"Should not match a source result without access to the source", "hidden", "reader", "resolved", 0},
+		{"Should not match the result of a hidden session", "reader", "hidden", "no_action", 0},
+		{"Should not match a stall that a hidden result could cover", "hidden", "reader", "stalled", 0},
+		{"Should match a live state of a partly readable case", "hidden", "reader", "needs_operator", 1},
+		{"Should match a result of a case read in full", "reader", "reader", "resolved", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			db := openTestGlobalDB(t)
+			id := seedBoundaryCase(t, db, test.origin, "disclosure")
+			if _, err := db.DB().ExecContext(t.Context(),
+				`INSERT INTO case_attempts(id,case_id,kind,profile_id,workspace_id) VALUES ('seen',?,'pick',?,'reader'),
+				 ('other',?,'pick',?,?)`,
+				id, store.DefaultProfileID, id, store.DefaultProfileID, test.attempt,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().
+				ExecContext(t.Context(), `UPDATE cases SET state=? WHERE id=?`, test.state, id); err != nil {
+				t.Fatal(err)
+			}
+			page, err := cases.NewService(db.Cases()).List(t.Context(),
+				cases.Query{Stage: "all", States: []string{test.state}},
+				cases.AccessFilter{ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{"reader"}})
+			if err != nil || page.Total != test.want || len(page.Cases) != test.want {
+				t.Fatalf("total=%d rows=%d err=%v, want %d", page.Total, len(page.Cases), err, test.want)
+			}
+		})
+	}
+}
+
+func TestCaseLedgerStreamChanges(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return each committed change once, also after the latest case is removed", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		repo := db.Cases()
+		all := cases.AccessFilter{AllProfiles: true, AllWorkspaces: true}
+		position, err := repo.ChangeHead(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(access cases.AccessFilter, want ...string) {
+			t.Helper()
+			changes, next, err := repo.Changes(t.Context(), access, position)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids := []string{}
+			for _, change := range changes {
+				ids = append(ids, change.CaseID)
+			}
+			if !slices.Equal(ids, want) {
+				t.Fatalf("changes = %v, want %v", ids, want)
+			}
+			position = next
+		}
+		first := seedBoundaryCase(t, db, "", "stream-first")
+		read(all, first)
+		read(all)
+		if _, err := db.DB().ExecContext(t.Context(), "DELETE FROM cases WHERE id=?", first); err != nil {
+			t.Fatal(err)
+		}
+		second := seedBoundaryCase(t, db, "", "stream-second")
+		read(all, second)
+		before := position
+		seedBoundaryCase(t, db, "", "stream-hidden")
+		read(cases.AccessFilter{ProfileID: "other"})
+		if position <= before {
+			t.Fatalf("position = %d, want past %d", position, before)
+		}
+	})
+}
+
 func TestCaseLedgerSearchSignals(t *testing.T) {
 	t.Parallel()
 	t.Run("Should match an exact URL or second signal without changing the origin order", func(t *testing.T) {
@@ -1101,6 +1230,31 @@ func TestCaseLedgerSearchSignals(t *testing.T) {
 			if actual := page.Cases[0].MatchedSignal.Key; actual != "SECOND" {
 				t.Fatalf("page.Cases[0].MatchedSignal.Key = %#v, want %#v", actual, "SECOND")
 			}
+		}
+	})
+}
+
+func TestCaseCatalogSessionAttempt(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name the latest attempt of the session that the reader may see", func(t *testing.T) {
+		t.Parallel()
+		attempt := func(id, session, startedAt string, accessible bool) cases.Attempt {
+			return cases.Attempt{
+				ID:        id,
+				StartedAt: startedAt,
+				Session:   &cases.SessionRef{Accessible: accessible, SessionID: session},
+			}
+		}
+		steps := []cases.Step{
+			{Attempts: []cases.Attempt{attempt("late", "s-demo", "2026-01-01T03:00:00Z", true)}},
+			{Attempts: []cases.Attempt{
+				attempt("early", "s-demo", "2026-01-01T01:00:00Z", true),
+				attempt("other", "s-other", "2026-01-01T04:00:00Z", true),
+				attempt("hidden", "s-demo", "2026-01-01T05:00:00Z", false),
+			}},
+		}
+		if got := latestSessionAttempt(steps, "s-demo"); got != "late" {
+			t.Fatalf("latestSessionAttempt() = %q, want late", got)
 		}
 	})
 }

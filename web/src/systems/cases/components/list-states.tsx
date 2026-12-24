@@ -8,6 +8,7 @@ import { Alert, AlertAction, AlertTitle, Button, Empty, Skeleton } from "@compoz
 import type { CaseListModel } from "../hooks/use-case-list";
 import { hasQuery } from "../lib/case-search";
 import { clock } from "../lib/format";
+import type { QuietAgent } from "../types";
 
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"] as const;
 
@@ -73,6 +74,16 @@ export function ListNotices({ model, online }: { model: CaseListModel; online: b
     );
   }
   return null;
+}
+
+export function PausedNotice({ agents }: { agents: QuietAgent[] }) {
+  const locale = useLocale();
+  return agents.map(agent => (
+    <Alert key={agent.agent_instance_id} role="status" variant="warning">
+      <CircleAlert aria-hidden="true" />
+      <AlertTitle>{m.cases_agent_paused({ agent: agent.agent_name }, { locale })}</AlertTitle>
+    </Alert>
+  ));
 }
 
 export function ListEmpty({ model }: { model: CaseListModel }) {

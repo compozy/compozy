@@ -3668,6 +3668,32 @@ func TestSchemaComponentNameCollisions(t *testing.T) {
 	})
 }
 
+func TestSchemaComponentReleasedNames(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep released names on their types when a case type has the same name", func(t *testing.T) {
+		t.Parallel()
+		names, err := operationComponentNames()
+		if err != nil {
+			t.Fatalf("component names: %v", err)
+		}
+		owners := map[string]string{}
+		for typeOf, name := range names {
+			owners[name] = typeOf.PkgPath() + "." + typeOf.Name()
+		}
+		const internal = "github.com/compozy/compozy/internal/"
+		for name, casesName := range map[string]string{
+			"AgentRef": "CaseAgentRef", "Change": "CaseChange", "Event": "CaseEvent", "Graph": "CaseGraph",
+		} {
+			if owner := owners[name]; owner == "" || strings.HasPrefix(owner, internal+"cases.") {
+				t.Errorf("%s belongs to %q, want its released type", name, owner)
+			}
+			if owner := owners[casesName]; owner != internal+"cases."+name {
+				t.Errorf("%s belongs to %q", casesName, owner)
+			}
+		}
+	})
+}
+
 func streamVariantSchema(t *testing.T, schema *openapi3.Schema, name string) *openapi3.Schema {
 	t.Helper()
 	for _, variant := range schema.AnyOf {

@@ -139,7 +139,7 @@ func validateEventsQuery(q *EventsQuery) error {
 	}
 	for _, kind := range q.Kinds {
 		if !slices.Contains(known, kind) {
-			return &FilterError{Field: "kind"}
+			return &FilterError{Field: fieldKind}
 		}
 	}
 	return nil

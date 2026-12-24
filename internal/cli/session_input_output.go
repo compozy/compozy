@@ -19,7 +19,7 @@ func sessionInputListBundle(response SessionInputListRecord) outputBundle {
 			"id",
 			cliOutputModeKey,
 			automationStatusKey,
-			"from",
+			cliFromKey,
 			cliDeliveryKey,
 			"target_turn_id",
 			sessionClarifyTextFlag,

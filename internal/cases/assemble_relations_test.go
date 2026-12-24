@@ -45,6 +45,67 @@ func TestAttemptRelations(t *testing.T) {
 	}
 }
 
+// Invariant: a message never moves a session in the path. Its entry keeps the caller and the position (BR-02).
+func TestSessionEntry(t *testing.T) {
+	t.Parallel()
+	entry := func() []AttemptRecord {
+		return []AttemptRecord{
+			graphAttempt("triage", "pick", "Triage", "s-triage", "", 1),
+			graphAttempt("orchestrate", "delegated", "Orchestrator", "s-orchestrator", "triage", 2),
+			graphAttempt("review", "delegated", "Reviewer", "s-reviewer", "orchestrate", 3),
+		}
+	}
+	for _, test := range []struct {
+		name, produced string
+		later          []AttemptRecord
+		attempts       int
+	}{
+		{
+			name: "Should keep the entry when a later message produces the result", produced: "message",
+			later:    []AttemptRecord{graphAttempt("message", "prompted", "Orchestrator", "s-orchestrator", "review", 4)},
+			attempts: 2,
+		},
+		{
+			name: "Should end a cycle of messages at the entries", produced: "again",
+			later: []AttemptRecord{
+				graphAttempt("message", "prompted", "Orchestrator", "s-orchestrator", "review", 4),
+				graphAttempt("back", "prompted", "Reviewer", "s-reviewer", "message", 5),
+				graphAttempt("again", "prompted", "Orchestrator", "s-orchestrator", "back", 6),
+			},
+			attempts: 3,
+		},
+		{
+			name: "Should keep the entry when a message has the same time", produced: "a-message",
+			later:    []AttemptRecord{graphAttempt("a-message", "prompted", "Orchestrator", "s-orchestrator", "review", 2)},
+			attempts: 2,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			snapshot := graphSnapshot(append(entry(), test.later...)...)
+			snapshot.Outcomes = []OutcomeRecord{{ID: "pr", Outcome: Outcome{
+				Kind: "pull_request", Artifact: &Artifact{Ref: "#1", State: "open"}, StatedBy: "forge",
+				AttemptID: test.produced, At: "2026-01-01T02:00:00Z", Evidence: "recorded",
+			}}}
+			got := Assemble(&snapshot)
+			agents := []Step{}
+			for _, id := range got.MainPath {
+				for _, step := range got.Steps {
+					if step.ID == id && step.Kind == "agent" {
+						agents = append(agents, step)
+					}
+				}
+			}
+			if len(agents) != 2 || agents[0].AgentName != "Triage" || agents[1].AgentName != "Orchestrator" {
+				t.Fatalf("path = %+v, want Triage then Orchestrator", agents)
+			}
+			if agents[1].AttemptsTotal != test.attempts || agents[1].ChosenAttemptID != test.produced {
+				t.Fatalf("orchestrator = %+v", agents[1])
+			}
+		})
+	}
+}
+
 func TestSignalOutcomes(t *testing.T) {
 	t.Parallel()
 	t.Run("Should not attribute shared work to a signal state", func(t *testing.T) {

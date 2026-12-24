@@ -10,9 +10,9 @@ import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
 import type { CaseListModel } from "../hooks/use-case-list";
 import { useRowKeys } from "../hooks/use-row-keys";
 import { plural } from "../lib/format";
-import type { CaseSummary } from "../types";
+import type { CaseSummary, QuietAgent } from "../types";
 import { CaseRow } from "./case-row";
-import { ListEmpty, ListLoading, ListNotices } from "./list-states";
+import { ListEmpty, ListLoading, ListNotices, PausedNotice } from "./list-states";
 import { ListToolbar } from "./list-toolbar";
 
 const GUTTER = "mx-auto w-full max-w-300 px-3 @md/case:px-6";
@@ -118,6 +118,7 @@ export function CaseList({
   fields,
   now,
   online,
+  pausedAgents,
 }: {
   model: CaseListModel;
   fields: FilterFieldsConfig<string>;
@@ -125,6 +126,8 @@ export function CaseList({
   now: number;
   /** The daemon answers. Without it, the rows on screen are the last read. */
   online: boolean;
+  /** Always-on agents that are paused now, so they open no new case. */
+  pausedAgents: QuietAgent[];
 }) {
   const searchRef = useListingSearchShortcut();
   const failedFirst = model.failed && model.total === null;
@@ -133,6 +136,7 @@ export function CaseList({
       <div className={`${GUTTER} flex shrink-0 flex-col gap-3 py-4`}>
         <ListToolbar fields={fields} model={model} searchRef={searchRef} />
         {model.loading && !model.failed ? null : <ListNotices model={model} online={online} />}
+        <PausedNotice agents={pausedAgents} />
       </div>
       {model.loading && !model.failed ? (
         <div className={GUTTER}>

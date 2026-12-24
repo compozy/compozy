@@ -74,7 +74,10 @@ export function useCaseView(
     setOpenGroups(previous => new Set([...previous, selectedGroup]));
   }
   const [reveals, setReveals] = useState(0);
-  const [graphPick, setGraphPick] = useState<string | null>(null);
+  const [storedPick, setGraphPick] = useState<string | null>(null);
+  // A later read may no longer have the picked agent or connection.
+  const graphPick =
+    [...data.graph.nodes, ...data.graph.edges].find(item => item.id === storedPick)?.id ?? null;
   const pickedSteps = pickedStepIds(data, graphPick);
   const openGroupOf = (attemptId: string) => {
     const group = groupOf(data, attemptId);

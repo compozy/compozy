@@ -222,7 +222,7 @@ func recordCaseSessionDelete(ctx context.Context, exec globalSQLExecutor, sessio
 					return err
 				}
 				if err == nil {
-					latest, err := caseSubagentStatusAttempt(ctx, q, sub, a.CaseID)
+					latest, err := caseSubagentStatusAttempt(ctx, q, &sub, a.CaseID)
 					if err != nil {
 						return err
 					}

@@ -57,9 +57,10 @@ export function validateCaseListSearch(search: Record<string, unknown>): CaseLis
   const period = oneOf(PERIODS, search.period);
   if (period) result.period = period;
   const stage = oneOf(STAGES, search.stage);
-  // "worked" is the default, so it only says something next to a search, which covers every signal.
-  if (stage && (stage !== "worked" || q)) result.stage = stage;
   const session = text(search.session);
+  // "worked" is the default, so it only says something next to a search or a session, which cover
+  // every signal.
+  if (stage && (stage !== "worked" || q || session)) result.stage = stage;
   if (session) result.session = session;
   return result;
 }
@@ -98,8 +99,8 @@ export const hasQuery = (search: CaseListSearch) =>
     search.session
   );
 
-/** A search also covers signals with no work started (US-001). */
+/** A search or a session also covers signals with no work started (US-001). */
 export function stageOf(search: CaseListSearch): CaseStage {
   if (search.stage) return search.stage;
-  return search.q ? "all" : "worked";
+  return search.q || search.session ? "all" : "worked";
 }

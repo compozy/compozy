@@ -200,6 +200,8 @@ type Summary struct {
 	Counts        Counts         `json:"counts"`
 	SignalsTotal  int            `json:"signals_total,omitempty"`
 	MatchedSignal *MatchedSignal `json:"matched_signal,omitempty"`
+	// SessionAttemptID is the latest attempt of the session that a catalog read is narrowed to.
+	SessionAttemptID string `json:"session_attempt_id,omitempty"`
 }
 
 type MatchedSignal struct {

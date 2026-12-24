@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	"github.com/compozy/compozy/internal/telemetry"
 )
 
 // caseSightingBatch is one check's polled sources on their way into the ledger.
@@ -349,7 +348,7 @@ func (s *caseSighting) upsertSignal(ctx context.Context, q *sqlcgen.Queries, occ
 	occurrence := newSignal || previous.Present == 0 || previous.Status == caseStatusResolved
 	changed := occurrence || previous.Title != title || previous.Summary != summary || previous.Url != s.item.URL ||
 		previous.Attributes != attributes
-	if err = q.UpsertCaseSignal(
+	if err := q.UpsertCaseSignal(
 		ctx,
 		sqlcgen.UpsertCaseSignalParams{
 			ID:          signalID,
@@ -396,67 +395,4 @@ func (s *caseSighting) insertSeenFact(
 			Detail:     "{}",
 		},
 	)
-}
-
-func caseSavepoint(
-	ctx context.Context,
-	exec globalSQLExecutor,
-	transition string,
-	caseID *string,
-	sourceID string,
-	now time.Time,
-	write func() error,
-) {
-	if _, err := exec.ExecContext(ctx, "SAVEPOINT case_ledger"); err != nil {
-		telemetry.RecordCaseWriteFailure(ctx, transition)
-		slog.WarnContext(ctx, "case ledger savepoint failed", "transition", transition, "error", err)
-		return
-	}
-	err := write()
-	if err != nil {
-		_, rollbackErr := exec.ExecContext(ctx, "ROLLBACK TO SAVEPOINT case_ledger")
-		err = errors.Join(err, rollbackErr)
-	}
-	_, releaseErr := exec.ExecContext(ctx, "RELEASE SAVEPOINT case_ledger")
-	err = errors.Join(err, releaseErr)
-	if err == nil {
-		return
-	}
-	if *caseID != "" {
-		if _, lookupErr := sqlcgen.New(exec).GetCase(ctx, *caseID); errors.Is(lookupErr, sql.ErrNoRows) {
-			*caseID = ""
-		}
-	}
-	slog.WarnContext(ctx, "case ledger write failed", "transition", transition, "case_id", *caseID, "error", err)
-	telemetry.RecordCaseWriteFailure(ctx, transition)
-	if *caseID == "" {
-		return
-	}
-	id, idErr := store.NewID(caseFactIDPrefix)
-	if idErr != nil {
-		slog.WarnContext(ctx, "case missing record failed", "error", idErr)
-		return
-	}
-	detail, encodeErr := json.Marshal(struct {
-		Transition string `json:"transition"`
-		SourceID   string `json:"source_id"`
-	}{transition, sourceID})
-	if encodeErr != nil {
-		slog.WarnContext(ctx, "case missing record failed", "error", encodeErr)
-		return
-	}
-	missing := sqlcgen.InsertCaseFactParams{
-		ID:     id,
-		CaseID: *caseID,
-		Kind:   "write_missing",
-		At:     store.FormatTimestamp(now),
-		Detail: string(detail),
-	}
-	if missingErr := sqlcgen.New(exec).InsertCaseFact(ctx, missing); missingErr != nil {
-		slog.WarnContext(ctx, "case missing record failed", "case_id", *caseID, "error", missingErr)
-	}
-	if dirtyErr := sqlcgen.New(exec).
-		MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: *caseID, UpdatedAt: store.FormatTimestamp(now)}); dirtyErr != nil {
-		slog.WarnContext(ctx, "case missing record summary invalidation failed", "case_id", *caseID, "error", dirtyErr)
-	}
 }

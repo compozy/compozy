@@ -345,6 +345,24 @@ describe("LaneChart", () => {
     expect(container.querySelector('[data-slot="lane-chart-loose-end"]')).toHaveTextContent("?");
   });
 
+  it("Should report a point to a caller that owns the selection", async () => {
+    const user = userEvent.setup();
+    const select = vi.fn();
+    render(
+      <LaneChart
+        lanes={LANES}
+        marks={[{ id: "point-1", lane: LANES[0].id, at: RANGE.from, label: "Result reached" }]}
+        onSelectSpan={select}
+        range={RANGE}
+        spans={SPANS}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Result reached" }));
+
+    expect(select).toHaveBeenCalledWith("point-1");
+  });
+
   it("Should report the selection to a caller that owns it and open no detail", async () => {
     const user = userEvent.setup();
     const select = vi.fn();

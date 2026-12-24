@@ -43,6 +43,16 @@ describe("session inspector case row (WT-009)", () => {
     expect(reads[0]?.get("stage")).toBe("all");
   });
 
+  it("Should name the attempt of the session, which may be past the first page", async () => {
+    serve(casesPageFixture({ cases: [caseSummaryFixture({ session_attempt_id: "attempt-9" })] }));
+    await renderCases("/", { ui: section() });
+
+    const link = await screen.findByRole("link", { name: "Nightly build fails on the test job" });
+    const href = new URL(link.getAttribute("href") ?? "", "http://localhost");
+    expect(href.searchParams.get("attempt")).toBe("attempt-9");
+    expect(href.searchParams.get("session")).toBe("session-1");
+  });
+
   it("Should open the list narrowed to the session when it worked on several cases", async () => {
     serve(
       casesPageFixture({

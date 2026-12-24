@@ -44,7 +44,7 @@ type ListCasesParams struct {
 }
 
 // ListCases Find cases by their signals and work
-func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*Page, error) {
+func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*CasePage, error) {
 	path := "/api/cases"
 	query := url.Values{}
 	if params.Q != nil {
@@ -94,7 +94,7 @@ func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*Page, 
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out Page
+	var out CasePage
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

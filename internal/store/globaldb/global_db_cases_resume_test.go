@@ -66,6 +66,14 @@ func TestCaseResumedSettlement(t *testing.T) {
 		db, workspace, parent, at := subagentFixture(t)
 		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
 		reserveSubagent(t, db, workspace, parent, "delegate", at.Add(time.Minute))
+		if _, err := db.DB().ExecContext(
+			t.Context(),
+			`INSERT INTO session_subagent_wakes (wake_message_id, workspace_id, parent_session_id, state, route, created_at, updated_at)
+			VALUES ('wake', ?, ?, 'open', 'queue', ?, ?)`,
+			workspace, parent, store.FormatTimestamp(at), store.FormatTimestamp(at),
+		); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.DB().
 			ExecContext(t.Context(), `UPDATE session_subagents SET wake_message_id='wake' WHERE id='delegate'`); err != nil {
 			t.Fatal(err)
@@ -77,14 +85,14 @@ func TestCaseResumedSettlement(t *testing.T) {
 				recordCaseQueueTurn(
 					t.Context(),
 					exec,
-					store.SessionInputQueueEntry{ID: "queue", MessageID: "wake"},
+					&store.SessionInputQueueEntry{ID: "queue", MessageID: "wake"},
 					"wake-turn",
 					at.Add(2*time.Minute),
 				)
 				recordCaseQueueTurn(
 					t.Context(),
 					exec,
-					store.SessionInputQueueEntry{ID: "unrelated", MessageID: "other"},
+					&store.SessionInputQueueEntry{ID: "unrelated", MessageID: "other"},
 					"other-turn",
 					at.Add(3*time.Minute),
 				)

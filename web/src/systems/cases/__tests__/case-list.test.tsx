@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 
-import { caseSummaryFixture, casesPageFixture } from "../mocks/case-fixtures";
+import { caseSummaryFixture, casesPageFixture, quietReadFixture } from "../mocks/case-fixtures";
 import type { CasesPage } from "../types";
 import { installListLayout, removeListLayout } from "./list-layout";
 import { renderCases } from "./render-cases";
@@ -51,6 +51,9 @@ const server = setupServer(
   ...profileHandlers,
   http.get("*/api/workspaces", () =>
     HttpResponse.json({ workspaces: [{ id: "workspace-1", name: "Payments" }] })
+  ),
+  http.get("*/api/agent-instances/quiet-check-ins", () =>
+    HttpResponse.json(quietReadFixture({ agents: [] }))
   )
 );
 
@@ -94,6 +97,30 @@ describe("cases list states (WT-005)", () => {
 
     expect(await screen.findByText("No cases yet")).toBeInTheDocument();
     expect(screen.queryByTestId("no-work-row")).toBeNull();
+  });
+
+  it("Should say that the always-on agent is paused now", async () => {
+    server.use(
+      http.get("*/api/agent-instances/quiet-check-ins", () =>
+        HttpResponse.json(
+          quietReadFixture({
+            agents: [
+              {
+                agent_instance_id: "inst-1",
+                agent_name: "Watcher",
+                state: "paused",
+                checks_enabled: true,
+              },
+            ],
+          })
+        )
+      )
+    );
+    await renderCases("/cases");
+
+    expect(
+      await screen.findByText("Watcher is paused. No new cases open until it runs again.")
+    ).toBeInTheDocument();
   });
 
   it("Should say that nothing matches a search, with a way to clear it", async () => {

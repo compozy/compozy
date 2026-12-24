@@ -8,9 +8,9 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
   useNavigate,
   useParams,
-  useSearch,
 } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 
@@ -28,15 +28,19 @@ function Toolbar() {
   return slot?.toolbar ? <div data-testid="window-toolbar">{slot.toolbar}</div> : null;
 }
 
-// The app registers its own route tree, so these routes read their address loosely.
+// The app registers its own route tree, so these routes read their address from the location.
+function useAddressSearch() {
+  return useLocation({ select: location => location.search as Record<string, unknown> });
+}
+
 function ListRoute() {
-  const search = validateCaseListSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  const search = validateCaseListSearch(useAddressSearch());
   return <CasesPage onBack={() => undefined} search={search} />;
 }
 
 function DetailRoute() {
   const { id = "" } = useParams({ strict: false }) as { id?: string };
-  const search = validateCaseDetailSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  const search = validateCaseDetailSearch(useAddressSearch());
   const navigate = useNavigate();
   return (
     <CaseDetailPage
@@ -48,7 +52,7 @@ function DetailRoute() {
 }
 
 function QuietRoute() {
-  const search = validateQuietSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  const search = validateQuietSearch(useAddressSearch());
   return <QuietPage onBack={() => undefined} search={search} />;
 }
 

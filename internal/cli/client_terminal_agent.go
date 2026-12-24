@@ -97,7 +97,7 @@ func (c *daemonClient) ReadTerminal(
 	query.Set("view", options.View)
 	setTerminalPositiveInt(query, "max_bytes", options.MaxBytes)
 	setTerminalPositiveUint64(query, "since_seq", options.SinceSeq)
-	setTerminalPositiveInt(query, "from", options.FromLine)
+	setTerminalPositiveInt(query, cliFromKey, options.FromLine)
 	setTerminalPositiveInt(query, "to", options.ToLine)
 	if options.Grep != "" {
 		query.Set("grep", options.Grep)

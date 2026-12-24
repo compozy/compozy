@@ -36,7 +36,8 @@ func pathEnd(attempts []AttemptRecord, outcomes []OutcomeRecord) (string, string
 			continue
 		}
 		kind = pathMain
-		for _, a := range attempts {
+		for index := range attempts {
+			a := &attempts[index]
 			if a.ID == o.AttemptID && !a.Shared {
 				return a.ID, kind
 			}
@@ -57,7 +58,7 @@ func latestLive(attempts []AttemptRecord) string {
 		if a.Shared || a.Superseded || !live(a.Status) {
 			continue
 		}
-		if selected == nil || laterAttempt(*a, *selected) {
+		if selected == nil || laterAttempt(a, selected) {
 			selected = a
 		}
 	}
@@ -70,7 +71,8 @@ func latestLive(attempts []AttemptRecord) string {
 // lastLeaf returns the attempt that ended last among those that asked no other attempt.
 func lastLeaf(attempts []AttemptRecord, endedOnly bool) string {
 	parents := map[string]bool{}
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		if !a.Shared {
 			parents[a.CallerAttemptID] = true
 		}
@@ -91,40 +93,38 @@ func lastLeaf(attempts []AttemptRecord, endedOnly bool) string {
 	return selected.ID
 }
 
-func laterAttempt(a, b AttemptRecord) bool {
+func laterAttempt(a, b *AttemptRecord) bool {
 	return a.StartedAt > b.StartedAt || a.StartedAt == b.StartedAt && a.ID < b.ID
 }
 
-func readingPath(end string, attempts []AttemptRecord, byID map[string]int) []string {
+// readingPath walks back from the end to the origin. The caller and the position of a session come from its
+// entry, while the attempt that the walk reached stays the one that the path shows.
+func readingPath(end string, attempts []AttemptRecord, byID, entries map[string]int) []string {
+	entryID := func(id string) string {
+		if entry, ok := entries[id]; ok {
+			return attempts[entry].ID
+		}
+		return id
+	}
 	path := []string{}
 	visited := map[string]bool{}
 	var visit func(string)
 	visit = func(id string) {
 		index, ok := byID[id]
-		if !ok || visited[id] {
+		if !ok || visited[entryID(id)] {
 			return
 		}
-		visited[id] = true
-		a := attempts[index]
-		if a.Shared {
+		visited[entryID(id)] = true
+		if attempts[index].Shared {
 			return
 		}
-		visit(a.CallerAttemptID)
-		if a.CallerAttemptID != "" {
-			siblings := []AttemptRecord{}
-			for _, other := range attempts {
-				if other.ID != a.ID && other.CallerAttemptID == a.CallerAttemptID && !other.Shared &&
-					other.EndedAt != "" && other.EndedAt < a.StartedAt && other.Status == statusCompleted {
-					siblings = append(siblings, other)
-				}
-			}
-			slices.SortFunc(siblings, func(a, b AttemptRecord) int {
-				return cmp.Or(cmp.Compare(a.EndedAt, b.EndedAt), cmp.Compare(a.ID, b.ID))
-			})
-			for _, sibling := range siblings {
-				if !visited[sibling.ID] {
-					visited[sibling.ID] = true
-					path = append(path, sibling.ID)
+		from := &attempts[byID[entryID(id)]]
+		visit(from.CallerAttemptID)
+		if from.CallerAttemptID != "" {
+			for _, sibling := range repliedSiblings(from, attempts) {
+				if !visited[entryID(sibling)] {
+					visited[entryID(sibling)] = true
+					path = append(path, sibling)
 				}
 			}
 		}
@@ -148,8 +148,29 @@ func readingPath(end string, attempts []AttemptRecord, byID map[string]int) []st
 	return unique
 }
 
+// repliedSiblings lists, in order of reply, what the same caller asked for and got back before this request.
+func repliedSiblings(from *AttemptRecord, attempts []AttemptRecord) []string {
+	siblings := []*AttemptRecord{}
+	for index := range attempts {
+		other := &attempts[index]
+		if other.ID != from.ID && other.CallerAttemptID == from.CallerAttemptID && !other.Shared &&
+			other.EndedAt != "" && other.EndedAt < from.StartedAt && other.Status == statusCompleted {
+			siblings = append(siblings, other)
+		}
+	}
+	slices.SortFunc(siblings, func(a, b *AttemptRecord) int {
+		return cmp.Or(cmp.Compare(a.EndedAt, b.EndedAt), cmp.Compare(a.ID, b.ID))
+	})
+	ids := make([]string, 0, len(siblings))
+	for _, sibling := range siblings {
+		ids = append(ids, sibling.ID)
+	}
+	return ids
+}
+
 func attachGroups(c *Case, attempts []AttemptRecord, byID, stepIndexes map[string]int) {
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		step := &c.Steps[stepIndexes[a.StepID]]
 		if step.OnMainPath || step.AttachedTo != nil {
 			continue

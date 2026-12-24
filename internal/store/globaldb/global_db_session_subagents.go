@@ -65,7 +65,7 @@ func (g *SessionRepo) ReserveSubagent(
 		}
 		var warnings []string
 		if created {
-			warnings = recordCaseDelegation(ctx, exec, existing, caseAdmission{
+			warnings = recordCaseDelegation(ctx, exec, &existing, caseAdmission{
 				PriorSubagentID: reserved.PriorSubagentID, SignalKeys: reserved.SignalKeys,
 			})
 		}

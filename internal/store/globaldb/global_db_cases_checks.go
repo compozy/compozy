@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log/slog"
 
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
@@ -20,12 +19,12 @@ func recordCaseChecks(
 	q := sqlcgen.New(exec)
 	rows, err := q.ListCaseAdmitted(ctx, sql.NullString{String: req.OccurrenceID, Valid: true})
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindCheck, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindCheck, "error", err)
 		return
 	}
 	instance, err := q.GetAgentInstance(ctx, req.InstanceID)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindCheck, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindCheck, "error", err)
 		return
 	}
 	for _, row := range rows {

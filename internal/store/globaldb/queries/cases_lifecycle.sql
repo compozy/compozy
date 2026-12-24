@@ -54,7 +54,7 @@ SELECT * FROM case_attempts WHERE admission_id = ?;
 -- name: ListCaseWakeAttempts :many
 SELECT DISTINCT a.* FROM case_attempts child
 JOIN case_attempts a ON a.id = child.caller_attempt_id
-JOIN session_subagents sub ON sub.id = child.subagent_id
+JOIN session_subagents sub ON sub.id = child.subagent_id AND child.kind = 'delegated'
 WHERE sub.wake_message_id = ?;
 
 -- name: GetLatestCaseStall :one
@@ -64,12 +64,17 @@ SELECT * FROM case_facts WHERE attempt_id = ? AND kind IN ('stall_detected','sta
 SELECT * FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
 AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT sqlc.arg(batch_limit);
 
--- name: ListCaseRevisions :many
-SELECT c.id,c.revision FROM cases c WHERE (
+-- name: GetCaseChangeHead :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM case_changes;
+
+-- name: ListCaseChanges :many
+SELECT ch.seq, c.id, c.revision, CAST((
  (sqlc.arg(all_profiles) = 1 OR c.profile_id = sqlc.arg(profile_id))
  AND (sqlc.arg(all_workspaces) = 1 OR c.workspace_id IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
 ) OR EXISTS (
  SELECT 1 FROM case_attempts a WHERE a.case_id = c.id
  AND (sqlc.arg(all_profiles) = 1 OR a.profile_id = sqlc.arg(profile_id))
  AND (sqlc.arg(all_workspaces) = 1 OR a.workspace_id IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
-) ORDER BY c.id;
+) AS INTEGER) AS visible
+FROM case_changes ch JOIN cases c ON c.id = ch.case_id
+WHERE ch.seq > sqlc.arg(after_seq) ORDER BY ch.seq LIMIT sqlc.arg(batch_limit);

@@ -24,6 +24,7 @@ CREATE TABLE cases (
     outcome_kind TEXT NOT NULL DEFAULT '',
     opened_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    observed_at TEXT NOT NULL DEFAULT '',
     closed_at TEXT,
     revision INTEGER NOT NULL DEFAULT 1,
     summarized_revision INTEGER NOT NULL DEFAULT 0,
@@ -33,6 +34,25 @@ CREATE INDEX idx_cases_catalog ON cases(profile_id, needs_operator DESC, updated
 CREATE INDEX idx_cases_workspace ON cases(workspace_id, profile_id);
 CREATE INDEX idx_cases_retention ON cases(closed_at) WHERE closed_at IS NOT NULL;
 CREATE INDEX idx_cases_dirty ON cases(id) WHERE revision <> summarized_revision;
+
+-- case_changes orders the committed changes of cases. A reader of the case stream keeps the last seq that it saw.
+CREATE TABLE case_changes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id TEXT NOT NULL UNIQUE REFERENCES cases(id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER case_changes_insert AFTER INSERT ON cases
+BEGIN
+    DELETE FROM case_changes WHERE case_id = NEW.id;
+    INSERT INTO case_changes (case_id) VALUES (NEW.id);
+END;
+
+CREATE TRIGGER case_changes_update AFTER UPDATE OF revision ON cases
+WHEN NEW.revision <> OLD.revision
+BEGIN
+    DELETE FROM case_changes WHERE case_id = NEW.id;
+    INSERT INTO case_changes (case_id) VALUES (NEW.id);
+END;
 
 CREATE TABLE case_keys (
     profile_id TEXT NOT NULL,
@@ -91,7 +111,7 @@ CREATE TABLE case_attempts (
     error TEXT NOT NULL DEFAULT '',
     session_deleted_at TEXT
 );
-CREATE UNIQUE INDEX idx_case_attempts_subagent ON case_attempts(case_id, subagent_id) WHERE subagent_id <> '';
+CREATE UNIQUE INDEX idx_case_attempts_subagent ON case_attempts(case_id, subagent_id) WHERE subagent_id <> '' AND kind = 'delegated';
 CREATE UNIQUE INDEX idx_case_attempts_proposal ON case_attempts(case_id, report_id, proposal_index) WHERE report_id <> '' AND proposal_index <> '';
 CREATE INDEX idx_case_attempts_session ON case_attempts(session_id);
 CREATE INDEX idx_case_attempts_time ON case_attempts(case_id, started_at);

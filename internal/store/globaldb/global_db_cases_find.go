@@ -61,7 +61,7 @@ func (r *CaseRepo) Find(
 		return page, err
 	}
 	for _, p := range positions {
-		summary, err := catalogCase(ctx, q, p.ID, query.Search, access)
+		summary, err := catalogCase(ctx, q, p.ID, &query, access)
 		if err != nil {
 			return page, err
 		}
@@ -183,7 +183,8 @@ func caseBackfillPending(ctx context.Context, q *sqlcgen.Queries) (bool, error) 
 func catalogCase(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	id, search string,
+	id string,
+	query *cases.Query,
 	access cases.AccessFilter,
 ) (cases.Summary, error) {
 	snapshot, err := loadCaseSnapshot(ctx, q, id)
@@ -195,8 +196,11 @@ func catalogCase(
 		return cases.Summary{}, err
 	}
 	summary := assembled.Summary
-	if summary.Origin.Accessible && search != "" {
-		summary.MatchedSignal = matchedCaseSignal(summary.Origin.Signals, search)
+	if summary.Origin.Accessible && query.Search != "" {
+		summary.MatchedSignal = matchedCaseSignal(summary.Origin.Signals, query.Search)
+	}
+	if query.SessionID != "" {
+		summary.SessionAttemptID = latestSessionAttempt(assembled.Steps, query.SessionID)
 	}
 	summary.Title, _ = cases.BoundText(summary.Title, 280)
 	boundCaseSignals(summary.Origin.Signals)
@@ -204,6 +208,21 @@ func catalogCase(
 		summary.Origin.Signals = summary.Origin.Signals[:1]
 	}
 	return summary, nil
+}
+
+// latestSessionAttempt is the latest attempt of a session among those that the reader may see.
+func latestSessionAttempt(steps []cases.Step, sessionID string) string {
+	latest, startedAt := "", ""
+	for i := range steps {
+		for j := range steps[i].Attempts {
+			a := &steps[i].Attempts[j]
+			if a.Session != nil && a.Session.Accessible && a.Session.SessionID == sessionID &&
+				(latest == "" || a.StartedAt > startedAt) {
+				latest, startedAt = a.ID, a.StartedAt
+			}
+		}
+	}
+	return latest
 }
 
 func matchedCaseSignal(signals []cases.Signal, search string) *cases.MatchedSignal {
@@ -319,6 +338,9 @@ func (b *casePredicateBuilder) filters(q cases.Query) error {
 		}
 		b.where = append(b.where, filter.column+" IN "+list)
 	}
+	if len(q.States) > 0 {
+		b.where = append(b.where, b.stateDisclosure())
+	}
 	if len(q.Sources) > 0 {
 		b.where = append(b.where, "("+b.origin+")")
 	}
@@ -345,6 +367,15 @@ func (b *casePredicateBuilder) filters(q cases.Query) error {
 		)
 	}
 	return nil
+}
+
+// stateDisclosure keeps a state filter from revealing what the reader cannot see. The stored state is computed
+// with full access. A reader of only part of a case matches it by the states that come from live attempts alone,
+// which every reader shares. A stall does not qualify: a hidden result can cover it.
+func (b *casePredicateBuilder) stateDisclosure() string {
+	return "(c.state IN ('needs_operator','in_progress') OR ((" + b.origin + ") AND NOT EXISTS (" +
+		"SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id " +
+		"WHERE a.case_id=c.id AND NOT (" + b.session + "))))"
 }
 
 func (b *casePredicateBuilder) window(q cases.Query) {

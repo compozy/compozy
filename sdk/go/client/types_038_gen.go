@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// Value is a daemon API value.
+type Value struct {
+	Value    json.RawMessage `json:"value,omitempty"`
+	VaultRef *string         `json:"vault_ref,omitzero"`
+}
+
+// VaultBrowserPolicy is a daemon API value.
+type VaultBrowserPolicy struct {
+	ProfileID      string   `json:"profile_id"`
+	WorkspaceID    string   `json:"workspace_id"`
+	Ref            string   `json:"ref"`
+	AllowedOrigins []string `json:"allowed_origins"`
+}
+
+// VaultSecretPayload is a daemon API value.
+type VaultSecretPayload struct {
+	Ref       string    `json:"ref"`
+	Namespace string    `json:"namespace"`
+	Kind      string    `json:"kind,omitempty"`
+	Present   bool      `json:"present"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // VaultSecretResponse is a daemon API value.
 type VaultSecretResponse struct {
 	Secret VaultSecretPayload `json:"secret"`
@@ -152,13 +176,6 @@ type WaitResult struct {
 	URL       string `json:"url"`
 	Matched   bool   `json:"matched"`
 	ElapsedMS int64  `json:"elapsed_ms"`
-}
-
-// WaitingFor is a daemon API value.
-type WaitingFor struct {
-	Kind  string `json:"kind"`
-	Title string `json:"title,omitempty"`
-	Since string `json:"since"`
 }
 
 // WaitingOn is a daemon API value.
@@ -422,29 +439,3 @@ type WindowmanagerNodeID string
 
 // WindowmanagerWorkspaceID is a daemon API value.
 type WindowmanagerWorkspaceID string
-
-// WithdrawnResult is a daemon API value.
-type WithdrawnResult struct {
-	Withdrawn bool      `json:"withdrawn"`
-	Outcome   *Outcome  `json:"outcome,omitempty"`
-	Case      CaseState `json:"case"`
-}
-
-// WorkCandidate is a daemon API value.
-type WorkCandidate struct {
-	Repository     string `json:"repository"`
-	HeadRepository string `json:"head_repository,omitempty"`
-	Branch         string `json:"branch"`
-	PRNumber       int    `json:"pr_number,omitempty"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	State          string `json:"state,omitempty"`
-}
-
-// WorkCandidates is a daemon API value.
-type WorkCandidates struct {
-	Items               []WorkCandidate `json:"items"`
-	HasMore             bool            `json:"has_more"`
-	SupportsPRDiscovery bool            `json:"supports_pr_discovery"`
-	Repository          string          `json:"repository,omitempty"`
-}

@@ -948,6 +948,7 @@ type Case struct {
 	OutcomeKind        string         `json:"outcome_kind"`
 	OpenedAt           string         `json:"opened_at"`
 	UpdatedAt          string         `json:"updated_at"`
+	ObservedAt         string         `json:"observed_at"`
 	ClosedAt           sql.NullString `json:"closed_at"`
 	Revision           int64          `json:"revision"`
 	SummarizedRevision int64          `json:"summarized_revision"`
@@ -997,6 +998,11 @@ type CaseAttemptTurn struct {
 	StartedAt string `json:"started_at"`
 	EndedAt   string `json:"ended_at"`
 	Outcome   string `json:"outcome"`
+}
+
+type CaseChange struct {
+	Seq    int64  `json:"seq"`
+	CaseID string `json:"case_id"`
 }
 
 type CaseFact struct {

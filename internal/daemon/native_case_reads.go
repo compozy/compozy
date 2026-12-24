@@ -126,7 +126,7 @@ func (n *daemonNativeTools) caseList(
 	for _, field := range []struct {
 		name, raw string
 		target    *time.Time
-	}{{"since", input.Since, &query.Since}, {"until", input.Until, &query.Until}} {
+	}{{daemonSinceKey, input.Since, &query.Since}, {"until", input.Until, &query.Until}} {
 		if field.raw == "" {
 			continue
 		}

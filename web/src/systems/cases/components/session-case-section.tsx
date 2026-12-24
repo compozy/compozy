@@ -33,7 +33,7 @@ export function SessionCaseSection({ sessionId }: { sessionId: string }) {
           <Link
             className={LINK}
             params={{ id: first.id }}
-            search={{ session: sessionId }}
+            search={{ attempt: first.session_attempt_id, session: sessionId }}
             to="/cases/$id"
           >
             {first.origin.accessible ? (

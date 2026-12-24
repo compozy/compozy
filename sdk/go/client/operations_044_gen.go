@@ -12,7 +12,7 @@ import (
 )
 
 // StateCaseOutcome State how a case ended
-func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomeParams, body OutcomeRequest) (*StatedResult, error) {
+func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomeParams, body CaseOutcomeRequest) (*CaseStatedResult, error) {
 	path := "/api/cases/{id}/outcome"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
@@ -22,7 +22,7 @@ func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomePa
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out StatedResult
+	var out CaseStatedResult
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ type StreamCasesParams struct {
 }
 
 // StreamCases Stream case revision changes
-func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[Change], error) {
+func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[CaseChange], error) {
 	path := "/api/cases/stream"
 	query := url.Values{}
 	if params.Profile != nil {
@@ -183,7 +183,7 @@ func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*St
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[Change](ctx, c, "GET", path, nil, nil, "streamCases")
+	return newStream[CaseChange](ctx, c, "GET", path, nil, nil, "streamCases")
 }
 
 // StreamCmdPaletteParams carries the path, query, and header parameters.

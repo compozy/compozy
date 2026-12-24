@@ -53,7 +53,7 @@ func (l *caseAttemptLoader) read(ctx context.Context) (err error) {
 			l.latest[row.SessionID] = row.ID
 		}
 	}
-	if err = l.readLive(ctx, id); err != nil {
+	if err := l.readLive(ctx, id); err != nil {
 		return err
 	}
 	if l.links, err = l.q.ListCaseAttemptSignals(ctx, id); err != nil {
@@ -102,6 +102,7 @@ func (l *caseAttemptLoader) add(ctx context.Context, row *sqlcgen.CaseAttempt) e
 		return err
 	}
 	a.Sender = sender
+	l.observe(row)
 	l.applySubagent(row, &a)
 	l.applyQueue(row, &a)
 	l.applyTurns(row, &a)
@@ -114,15 +115,23 @@ func (l *caseAttemptLoader) add(ctx context.Context, row *sqlcgen.CaseAttempt) e
 	return nil
 }
 
+// observe raises the watermark over the same rows that ListDirtyCases and SweepCases compare with it.
+func (l *caseAttemptLoader) observe(row *sqlcgen.CaseAttempt) {
+	if session, ok := l.sessions[row.SessionID]; ok && (row.WholeSession != 0 || row.EndedAt == "") {
+		l.snapshot.ObservedAt = max(l.snapshot.ObservedAt, session.UpdatedAt)
+	}
+	if subagent, ok := l.subagents[row.SubagentID]; ok {
+		l.snapshot.ObservedAt = max(l.snapshot.ObservedAt, subagent.UpdatedAt)
+	}
+}
+
 func (l *caseAttemptLoader) record(row *sqlcgen.CaseAttempt) cases.AttemptRecord {
 	a := cases.AttemptRecord{
-		Attempt: cases.Attempt{
-			ID:        row.ID,
-			Title:     row.Title,
-			Status:    row.LastStatus,
-			StartedAt: row.StartedAt,
-			EndedAt:   row.EndedAt,
-		},
+		ID:              row.ID,
+		Title:           row.Title,
+		Status:          row.LastStatus,
+		StartedAt:       row.StartedAt,
+		EndedAt:         row.EndedAt,
 		Kind:            row.Kind,
 		AgentName:       row.AgentName,
 		Role:            row.Role,

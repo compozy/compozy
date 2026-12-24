@@ -196,7 +196,7 @@ export function LaneChartLaneRow({
                     className="absolute bottom-0 z-20 -translate-x-1/2 translate-y-1/2 rounded-pill p-1 outline-none focus-visible:shadow-focus-ring"
                     data-slot="lane-chart-mark"
                     onClick={() =>
-                      onInspect({
+                      (onSelectSpan ?? onInspect)({
                         id: mark.id,
                         laneTitle: lane.title,
                         label: mark.label,

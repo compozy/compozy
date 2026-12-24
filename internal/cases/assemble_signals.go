@@ -133,11 +133,12 @@ func boundSignal(signal *Signal) {
 func (v signalView) attempts(shared bool) ([]AttemptRecord, map[string]int) {
 	attempts := []AttemptRecord{}
 	byID := map[string]int{}
-	for _, a := range v.all {
+	for index := range v.all {
+		a := &v.all[index]
 		if v.attemptPeriods[a.ID] == v.period.Index && a.Shared == shared &&
 			slices.Contains(a.SignalKeys, v.signal.Key) {
 			byID[a.ID] = len(attempts)
-			attempts = append(attempts, a)
+			attempts = append(attempts, *a)
 		}
 	}
 	return attempts, byID
@@ -184,7 +185,8 @@ func (v signalView) setState(
 	end, _ := pathEnd(attempts, selected)
 	signal.State = caseState(attempts, signal.Outcome, stallCover(selected), end, byID)
 	signal.StateEvidence = evidenceRecorded
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		if a.SignalEvidence != evidenceRecorded {
 			signal.StateEvidence = evidenceDerived
 		}

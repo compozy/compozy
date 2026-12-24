@@ -11,11 +11,18 @@ type stepBuilder struct {
 	periods  map[string]int
 	indexes  map[string]int
 	sessions map[string]bool
+	// entries names the attempt whose step a later attempt of the same session belongs to.
+	entries map[string]int
 }
 
-func newStepBuilder(c *Case, attempts []AttemptRecord, byID, periods map[string]int) *stepBuilder {
+func newStepBuilder(
+	c *Case,
+	attempts []AttemptRecord,
+	byID, periods map[string]int,
+	entries map[string]int,
+) *stepBuilder {
 	return &stepBuilder{
-		c: c, attempts: attempts, byID: byID, periods: periods,
+		c: c, attempts: attempts, byID: byID, periods: periods, entries: entries,
 		indexes: map[string]int{}, sessions: map[string]bool{},
 	}
 }
@@ -24,10 +31,10 @@ func (b *stepBuilder) addAttempts() {
 	for i := range b.attempts {
 		a := &b.attempts[i]
 		a.Attempt = boundAttempt(a.Attempt)
+		step := b.stepFor(a)
 		if a.Role == roleGeneral {
 			a.Role = ""
 		}
-		step := b.stepFor(a)
 		a.StepID = step.ID
 		assignRelation(a, step.Attempts, b.attempts, b.byID)
 		b.addEvidence(a)
@@ -35,13 +42,21 @@ func (b *stepBuilder) addAttempts() {
 	}
 }
 
-func (b *stepBuilder) stepFor(a *AttemptRecord) *Step {
+func (b *stepBuilder) stepFor(attempt *AttemptRecord) *Step {
+	a := attempt
+	if entry, ok := b.entries[attempt.ID]; ok {
+		a = &b.attempts[entry]
+	}
+	role := a.Role
+	if role == roleGeneral {
+		role = ""
+	}
 	caller := a.CallerSessionID
 	if a.Kind == kindCheck || a.Kind == kindPick {
 		caller = ""
 	}
 	key := strings.Join(
-		[]string{b.c.ID, caller, a.AgentName, a.Role, periodKey(b.periods[a.ID])},
+		[]string{b.c.ID, caller, a.AgentName, role, periodKey(b.periods[a.ID])},
 		"\x00",
 	)
 	if a.Denied {
@@ -56,7 +71,7 @@ func (b *stepBuilder) stepFor(a *AttemptRecord) *Step {
 		Kind:           "agent",
 		Label:          a.AgentName,
 		AgentName:      a.AgentName,
-		Role:           a.Role,
+		Role:           role,
 		Attempts:       []Attempt{},
 		StatusTotals:   map[string]int{},
 		RelationCounts: map[string]int{},

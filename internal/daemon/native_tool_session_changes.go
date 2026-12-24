@@ -112,7 +112,7 @@ func sessionChangesFailure(code string) (toolspkg.ToolResult, error) {
 		"path_outside_root": "path is outside this project", nativeChangesUnavailable: "could not read changes; try again",
 	}[code]
 	return structuredResult(
-		map[string]any{watchEventsPayloadErrorKey: map[string]string{"code": code, "message": message}},
+		map[string]any{watchEventsPayloadErrorKey: map[string]string{daemonCodeKey: code, "message": message}},
 		message,
 	)
 }

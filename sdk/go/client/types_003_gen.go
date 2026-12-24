@@ -4,23 +4,6 @@ package client
 
 import "time"
 
-// AgentMCPServerInput is a daemon API value.
-type AgentMCPServerInput struct {
-	ReadOnlyTools      []string                      `json:"read_only_tools,omitempty"`
-	SecretHeaderValues map[string]string             `json:"secret_header_values,omitempty"`
-	SecretEnvValues    map[string]string             `json:"secret_env_values,omitempty"`
-	Name               string                        `json:"name"`
-	Reference          bool                          `json:"reference,omitzero"`
-	Transport          string                        `json:"transport,omitempty"`
-	Command            string                        `json:"command,omitempty"`
-	Args               []string                      `json:"args,omitempty"`
-	Env                map[string]string             `json:"env,omitempty"`
-	SecretEnv          map[string]string             `json:"secret_env,omitempty"`
-	URL                string                        `json:"url,omitempty"`
-	SecretHeaders      map[string]string             `json:"secret_headers,omitempty"`
-	Auth               *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
-}
-
 // AgentMCPServerJSON is a daemon API value.
 type AgentMCPServerJSON struct {
 	ReadOnlyTools   []string                          `json:"read_only_tools,omitempty"`
@@ -223,8 +206,8 @@ type AgentProbeHealthPayload struct {
 
 // AgentRef is a daemon API value.
 type AgentRef struct {
-	AgentName string `json:"agent_name"`
-	Role      string `json:"role,omitempty"`
+	SessionID string `json:"session_id"`
+	Label     string `json:"label"`
 }
 
 // AgentResponse is a daemon API value.
@@ -446,3 +429,17 @@ type AgentSoulPutByPathRequest struct {
 
 // AgentSoulRevisionAction is a daemon API value.
 type AgentSoulRevisionAction string
+
+// AgentSoulRevisionPayload is a daemon API value.
+type AgentSoulRevisionPayload struct {
+	ID             string                             `json:"id"`
+	AgentName      string                             `json:"agent_name"`
+	SourcePath     string                             `json:"source_path"`
+	Action         AgentSoulRevisionAction            `json:"action"`
+	PreviousDigest string                             `json:"previous_digest,omitempty"`
+	NewDigest      string                             `json:"new_digest,omitempty"`
+	Diagnostics    []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	Actor          AuthoredContextActorPayload        `json:"actor"`
+	Origin         *AuthoredContextActorPayload       `json:"origin,omitempty"`
+	CreatedAt      time.Time                          `json:"created_at"`
+}

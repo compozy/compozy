@@ -142,9 +142,9 @@ func newCaseEventsCommand(deps commandDeps) *cobra.Command {
 				cmd.Context(),
 				args[0],
 				url.Values{
-					"kind":         kinds,
+					cliKindKey:     kinds,
 					cliCursorKey:   {cursor},
-					"from":         {from},
+					cliFromKey:     {from},
 					listLimitField: {strconv.Itoa(limit)},
 				},
 			)
