@@ -227,9 +227,10 @@ func (p *provider) panelPartEvent(ctx context.Context, req sdk.PanelPartRequest)
 		return view.answerPart(ctx, input, next, req.Updates)
 	}
 	*slot = open
-	next, _, err := renderSwarmPanel(ctx, view.scope, input)
+	next, page, err := renderSwarmPanel(ctx, view.scope, input)
 	if err != nil {
 		return err
 	}
+	view.questions = page.questions
 	return view.answerPart(ctx, input, next, req.Updates)
 }

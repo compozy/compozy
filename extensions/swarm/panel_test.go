@@ -40,6 +40,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should open a member from each tab and keep it after an error [IT-021]", testPanelMemberPart)
 	t.Run("Should answer a repeated part request when nothing changed [IT-021]", testPanelPartRetry)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
+	t.Run("Should tell in the feed which question is open", testPanelQuestionStatus)
 	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
@@ -1454,6 +1455,37 @@ func testPanelFeedScope(t *testing.T) {
 		t.Fatalf("message jump from Overview = %+v", focus)
 	}
 	assertFocusedPanelMessages(t, view.tree, 2, 3)
+}
+
+func testPanelQuestionStatus(t *testing.T) {
+	t.Parallel()
+	p, c, id, _ := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	view := openActivityView(t, p, c)
+	selectPanelTab(t, p, "view", messagesTab)
+	var asked postResult
+	wantStatus := func(step, want string) {
+		t.Helper()
+		items := messagesBlock(view.tree).Items
+		index := slices.IndexFunc(items, func(item contracts.PanelItem) bool {
+			return item.Number != nil && *item.Number == int64(asked.Seq)
+		})
+		if index < 0 || items[index].Status != want {
+			t.Fatalf("%s: the status of question %d is not %q in %+v", step, asked.Seq, want, items)
+		}
+	}
+	asked = requirePost(t, memberCall(c, "api"), postInput{
+		Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask",
+	})
+	selectPanelTab(t, p, "view", messagesTab)
+	wantStatus("new question", questionOpen)
+	sendPanelFixtureEvent(t, p, panelEventRange, map[string]any{
+		"block": messagesFeed, "first": asked.Seq, "last": asked.Seq,
+	})
+	wantStatus("page of the feed", questionOpen)
+	requirePost(t, operatorCall(c, c.caller.SessionID), postInput{Text: "@api Port 4000", RequestID: "answer"})
+	selectPanelTab(t, p, "view", messagesTab)
+	wantStatus("answered question", "")
 }
 
 func testPanelMessageFilters(t *testing.T) {

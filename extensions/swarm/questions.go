@@ -17,6 +17,16 @@ type feedQuestion struct {
 	headline string
 }
 
+// questionOpen is the status of a feed item that waits for the answer of the operator.
+const questionOpen = "open"
+
+func questionStatus(open []feedQuestion, seq int) string {
+	if slices.ContainsFunc(open, func(q feedQuestion) bool { return q.Seq == seq }) {
+		return questionOpen
+	}
+	return ""
+}
+
 func openQuestions(members []memberSummary, messages []waitMessage) []feedQuestion {
 	present := make(map[string]bool, len(members))
 	for _, m := range members {

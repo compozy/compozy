@@ -36,6 +36,8 @@ type swarmPanelView struct {
 	memberSeq  int64
 	detailSeq  int64
 	partSeq    int64
+	// questions are the open questions of the last frame.
+	questions []feedQuestion
 }
 
 func (p *provider) panelHandlers() sdk.PanelHandlers {
@@ -70,9 +72,9 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 		},
 		updates: req.Updates,
 	}
-	tree, _, err := renderSwarmPanel(ctx, c, view.input)
+	tree, page, err := renderSwarmPanel(ctx, c, view.input)
 	if err == nil {
-		view.tree = tree
+		view.tree, view.questions = tree, page.questions
 		view.input = view.input.forSwarm(tree.Header.ID)
 		p.panelViews.Store(req.ViewSession, view)
 		p.markWorkspaceActive(c.workspace)
@@ -279,10 +281,11 @@ func (p *provider) closePanel(_ context.Context, id string) error {
 }
 
 func (v *swarmPanelView) updateInput(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
-	next, _, err := renderSwarmPanel(ctx, v.scope, input)
+	next, page, err := renderSwarmPanel(ctx, v.scope, input)
 	if err != nil {
 		return err
 	}
+	v.questions = page.questions
 	return v.publishInput(ctx, input, next, updates)
 }
 
@@ -389,8 +392,9 @@ func (p *provider) refreshPanelViews(
 				host.background = true
 				scope.host = host
 			}
-			next, _, err := refresh.render(ctx, scope, view.input, scope.db.limits().panelLiveBytes)
+			next, page, err := refresh.render(ctx, scope, view.input, scope.db.limits().panelLiveBytes)
 			if err == nil {
+				view.questions = page.questions
 				err = view.publishInput(ctx, view.input, next, view.updates)
 			}
 			if err != nil {

@@ -32,6 +32,8 @@ type panelMessageQuery struct {
 	budget   int
 	// itemLimit is for the encoded item of one message. Zero selects panelMessageBytes.
 	itemLimit int
+	// questions are the open questions of the Swarm. Their items have a status.
+	questions []feedQuestion
 }
 
 type panelMessagePage struct {
@@ -44,6 +46,8 @@ type panelMessagePage struct {
 	more        bool
 	// cut is true when a limit ended the read before the end of the range.
 	cut bool
+	// questions are for a later page of the same frame, which has no Swarm status.
+	questions []feedQuestion
 }
 
 const panelMessageWhere = `m.swarm_id = ?1
@@ -357,6 +361,7 @@ func collectPanelMessageItems(
 		}
 		message.Text = visibleMessageText(&message, q.locale)
 		item := panelMessageItem(&message, id, q.locale, q.itemLimit)
+		item.Status = questionStatus(q.questions, message.Seq)
 		if err := jsonv2.Unmarshal([]byte(media), &item.Media); err != nil {
 			return nil, false, err
 		}

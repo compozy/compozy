@@ -149,7 +149,7 @@ func (refresh *panelRefresh) render(
 	attention := operatorAttention(&r)
 	in = in.forSwarm(id)
 	selection := in.selection
-	page, err := in.readMessages(ctx, c.db, id)
+	page, err := in.readMessages(ctx, c.db, &r)
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
@@ -190,12 +190,17 @@ func (refresh *panelRefresh) render(
 }
 
 // readMessages reads the page of a tab that shows. The badge of a deferred tab needs only the counts.
-func (in *panelReadInput) readMessages(ctx context.Context, db *swarmStore, id string) (panelMessagePage, error) {
+func (in *panelReadInput) readMessages(
+	ctx context.Context, db *swarmStore, r *statusResult,
+) (page panelMessagePage, err error) {
 	if in.shows(messagesTab) {
-		return readPanelMessages(ctx, db, id, in.selection.messageQuery(in.messages, in.locale))
+		query := in.selection.messageQuery(in.messages, in.locale)
+		query.questions = r.questions
+		page, err = readPanelMessages(ctx, db, r.SwarmID, query)
+	} else {
+		err = readPanelUnread(ctx, db, r.SwarmID, &page)
 	}
-	var page panelMessagePage
-	err := readPanelUnread(ctx, db, id, &page)
+	page.questions = r.questions
 	return page, err
 }
 

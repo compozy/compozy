@@ -23,6 +23,7 @@ func talkPart(ctx context.Context, c call, req *panelPartRequest) (contracts.Pan
 		return contracts.PanelPart{}, unknownPart()
 	}
 	query := panelMessageQuery{locale: req.status.locale, edge: pair, flat: true, budget: req.budget - partEnvelope}
+	query.questions = req.status.questions
 	if req.cursor != "" {
 		if query.last = messageNumber(req.cursor); query.last == 0 {
 			return contracts.PanelPart{}, wrongPartCursor()
