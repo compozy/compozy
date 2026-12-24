@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -2391,7 +2392,7 @@ func TestManagerDelete(t *testing.T) {
 	}
 }
 
-// Invariant: retries slow down only for partitions that need an operator action, and
+// Invariant: retries slow down only for tombstones whose partitions need an operator action, and
 // they report each distinct failure once.
 func TestDeletedSessionWindowRetryPacing(t *testing.T) {
 	t.Parallel()
@@ -2400,6 +2401,7 @@ func TestDeletedSessionWindowRetryPacing(t *testing.T) {
 	cases := []struct {
 		name        string
 		failure     func(elapsed time.Duration) error
+		ceiling     time.Duration
 		minAttempts int32
 		maxAttempts int32
 		warnings    int
@@ -2409,6 +2411,14 @@ func TestDeletedSessionWindowRetryPacing(t *testing.T) {
 			failure:     func(time.Duration) error { return unavailable },
 			minAttempts: 10,
 			maxAttempts: 20,
+			warnings:    1,
+		},
+		{
+			name:        "Should keep frequent retries for unavailable partitions without a tombstone",
+			failure:     func(time.Duration) error { return unavailable },
+			ceiling:     deletedSessionWindowRetryMaxDelay,
+			minAttempts: 1000,
+			maxAttempts: 2000,
 			warnings:    1,
 		},
 		{
@@ -2450,7 +2460,8 @@ func TestDeletedSessionWindowRetryPacing(t *testing.T) {
 				manager.windowReconciliationCtx, manager.windowReconciliationCancel = ctx, cancel
 				started := time.Now()
 				var attempts atomic.Int32
-				manager.scheduleWindowRetry("target", func(context.Context) error {
+				ceiling := cmp.Or(tc.ceiling, deletedSessionWindowUnavailableRetryMaxDelay)
+				manager.scheduleWindowRetry("target", ceiling, func(context.Context) error {
 					attempts.Add(1)
 					return tc.failure(time.Since(started))
 				})
