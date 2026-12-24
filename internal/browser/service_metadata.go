@@ -77,20 +77,10 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 		}
 		return metadataRetry{}
 	}
-	t.mu.Lock()
-	url := t.values.Scrub(state.URL)
-	firstPopup := t.info.OpenerTabID != "" && t.info.URL == blankURL && !strings.HasPrefix(url, chromeErrorPrefix)
-	if version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
-		t.mu.Unlock()
+	version, applied := t.applyMetadata(version, state.URL, state.Title)
+	if !applied {
 		return metadataRetry{}
 	}
-	if firstPopup && url != blankURL && !t.nav.pendingVisit {
-		t.nav.trackVisit(true)
-		version = t.pageVersionLocked()
-	}
-	t.info.Title = t.values.Scrub(state.Title)
-	t.info.URL = url
-	t.mu.Unlock()
 	m.mu.Lock()
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()
@@ -100,4 +90,22 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 		}
 	}
 	return metadataRetry{}
+}
+
+// applyMetadata stores a read only if it still describes the committed page.
+func (t *liveTab) applyMetadata(version pageVersion, rawURL, title string) (pageVersion, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	url := t.values.Scrub(rawURL)
+	firstPopup := t.info.OpenerTabID != "" && t.info.URL == blankURL && !strings.HasPrefix(url, chromeErrorPrefix)
+	if version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
+		return version, false
+	}
+	if firstPopup && url != blankURL && !t.nav.pendingVisit {
+		t.nav.trackVisit(true)
+		version = t.pageVersionLocked()
+	}
+	t.info.Title = t.values.Scrub(title)
+	t.info.URL = url
+	return version, true
 }
