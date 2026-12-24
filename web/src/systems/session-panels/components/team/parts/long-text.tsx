@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_overview";
-import { Button, Markdown, Spinner } from "@compozy/ui";
+import { Button, cn, Markdown, Spinner } from "@compozy/ui";
 
 import { useTeamPart } from "../../../hooks/use-team-part";
 import type { TeamPartState } from "../../../lib/team-run/part-types";
@@ -32,14 +32,15 @@ export interface LongTextProps {
   text: TeamText;
   /** Loads the rest of a cut text. */
   complete: boolean;
+  className?: string;
 }
 
 /** A Markdown text of an agent. The short part shows until the complete text is here. */
-export function LongText({ text, complete }: LongTextProps) {
+export function LongText({ text, complete, className }: LongTextProps) {
   const part = useTeamPart("text", complete && text.truncated ? text.part : undefined);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Markdown className="text-small-body" compact>
+      <Markdown className={cn("text-small-body", className)} compact>
         {part.content ?? text.text}
       </Markdown>
       <TextStatus part={part} />
