@@ -2281,6 +2281,25 @@ it.each([
     expect(get).toHaveBeenCalledTimes(2);
   }
 );
+it("reads the tab again when an annotation restarts during the read of its end", async () => {
+  const { free, client, get, control } = await showFreePage();
+  const operator = { owner: "human:operator", epoch: 2 };
+  const read = (annotating: boolean): BrowserTab => ({
+    ...free,
+    control: { ...free.control, ...operator, annotating },
+    viewer: { can_close: true, can_drive: !annotating, driving: true },
+  });
+  const key = browserKeys.tab(app, tab.tab_id);
+  await control({ ...operator, driving: true, annotating: true });
+  const older = createDeferred<BrowserTab>();
+  get.mockReturnValueOnce(older.promise).mockResolvedValue(read(true));
+  await control({ ...operator, driving: true, annotating: false });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  await control({ ...operator, driving: true, annotating: true });
+  await act(async () => older.resolve(read(false)));
+  await waitFor(() => expect(client.getQueryData(key)).toEqual(read(true)));
+  expect(get).toHaveBeenCalledTimes(2);
+});
 describe("The annotation of a streamed page", () => {
   const operator = { owner: "human:operator", epoch: 2 };
   async function annotate() {

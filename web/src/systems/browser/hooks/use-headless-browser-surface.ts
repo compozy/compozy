@@ -188,10 +188,11 @@ export function useHeadlessBrowserSurface({
           const old = client.getQueryData<BrowserTab>(queryKey);
           const next = old && controlledTab(old, event);
           client.setQueryData(queryKey, next);
-          // A snapshot in progress can be older than this change, so it starts again.
+          // A snapshot in progress can be older than this change, so it starts again. An annotation
+          // that starts after another one can leave the cache equal, but not the snapshot.
           const outdated =
             event.driving !== undefined &&
-            changesControl(old, next) &&
+            (event.annotating || changesControl(old, next)) &&
             client.isFetching({ queryKey, exact: true });
           if (outdated || (old && mayEndAnnotation(old, event))) refresh();
         }
