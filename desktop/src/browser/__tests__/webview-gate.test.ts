@@ -380,6 +380,23 @@ describe("product webview gate", () => {
     );
   });
 
+  it("removes the attach document from the history after the first page", async () => {
+    const f = await attachedGate();
+    const history = f.guest.navigationHistory;
+    const commit = (index: number, first: string) => {
+      history.getActiveIndex.mockReturnValue(index);
+      history.getEntryAtIndex.mockReturnValue({ url: first, title: "" });
+      f.guest.emit("did-navigate");
+    };
+    // A new empty tab has no other page, and a site can open a blank page itself.
+    commit(0, attachURL(approved));
+    commit(1, "about:blank");
+    commit(1, site + "/home");
+    expect(history.removeEntryAtIndex).not.toHaveBeenCalled();
+    commit(1, attachURL(approved));
+    expect(history.removeEntryAtIndex).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
   it("rejects direct guests, subframes and malformed IPC before any transport opens", async () => {
     const f = gateFixture();
     for (const src of ["https://a.invalid", "about:blank#tab=tab_1", attachURL(approved)]) {

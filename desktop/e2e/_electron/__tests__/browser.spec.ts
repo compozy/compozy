@@ -471,11 +471,11 @@ test.describe("A page that the app hosts", () => {
     const density = () => inPage<number>(desktop, second, "devicePixelRatio");
     const native = await density();
     await browser.getByRole("button", { name: "More", exact: true }).click();
+    // The address field has a second Reset zoom while the zoom is not 100%.
+    const more = product.getByRole("menu", { name: "More", exact: true });
     for (const level of ["110%", "125%", "150%"]) {
-      await product.getByRole("button", { name: "Zoom in", exact: true }).click();
-      await expect(product.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(
-        level
-      );
+      await more.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect(more.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(level);
     }
     await product.keyboard.press("Escape");
     await expect.poll(zooms).toEqual([1, 1.5]);
@@ -903,6 +903,8 @@ test.describe("A page that the app hosts", () => {
     );
     try {
       const desktop = await launchDesktop({ environment: foreground });
+      // Playwright takes a webview for a page of its own. Without a listener, it answers the dialogs.
+      desktop.app.context().on("dialog", () => undefined);
       // The app of an operator would show these boxes over CompozyOS.
       await desktop.app.evaluate(({ dialog }) => {
         const boxes: unknown[] = [];
@@ -1051,6 +1053,8 @@ test.describe("A page that the app hosts", () => {
     const opened = await openWorkspacePages(desktop, site, "/first");
     const [tab = ""] = opened.pages;
     await showDesktopPage(opened.product, opened.browser, tab, "/first");
+    // The document of the attach is not a page of the operator.
+    await expect(opened.browser.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
     const address = opened.browser.getByRole("combobox", { name: "Address", exact: true });
     for (const pathname of ["/second", "/third"]) {
       await address.fill(site.url(pathname));

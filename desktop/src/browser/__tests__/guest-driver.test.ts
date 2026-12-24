@@ -91,6 +91,13 @@ it("keeps a stalled guest and acknowledges only after the last command settles",
   }
 });
 
+it("gives control to the operator while a navigation waits for its server", async () => {
+  const { driver, emit } = makeGuest(vi.fn().mockReturnValue(new Promise(() => {})));
+  void driver.call({ ...command, method: "Page.navigate", params: { url: "https://a.invalid" } });
+  await driver.drain(2, { human: true });
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+});
+
 it("pauses automation during DevTools and reattaches without a navigation", async () => {
   const sendCommand = vi.fn().mockResolvedValue({});
   const { contents, emit, driver } = makeGuest(sendCommand);

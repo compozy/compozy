@@ -12,7 +12,7 @@ import {
   type Page,
 } from "@playwright/test";
 
-import { readDiagnosticFile } from "./helpers";
+import { attachAppState, readDiagnosticFile } from "./helpers";
 
 const repositoryRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 
@@ -326,8 +326,9 @@ async function createTestHome(nativeRelaunch = false): Promise<string> {
 }
 
 export const test = base.extend<DesktopFixtures>({
-  launchDesktop: async ({ playwright: _playwright }, use) => {
+  launchDesktop: async ({ playwright: _playwright }, use, testInfo) => {
     const instances: DesktopInstance[] = [];
+    const reports: (() => Promise<void>)[] = [];
     const homes = new Set<string>();
     await use(async (options = {}) => {
       const home = options.home ?? (await createTestHome(options.nativeRelaunch));
@@ -395,6 +396,13 @@ export const test = base.extend<DesktopFixtures>({
       let closed = false;
       app.on("close", () => {
         closed = true;
+      });
+      reports.push(async () => {
+        if (closed) return;
+        await attachAppState(app, testInfo, {
+          "desktop.log": await readDiagnosticFile(join(home, "logs", "desktop.log")),
+          "process-output.txt": processOutput.join("").slice(-16_384),
+        });
       });
       const instance: DesktopInstance = {
         app,
@@ -484,6 +492,14 @@ export const test = base.extend<DesktopFixtures>({
       return instance;
     });
     let cleanupError: unknown;
+    if (testInfo.status !== testInfo.expectedStatus)
+      for (const report of reports) {
+        try {
+          await report();
+        } catch (error) {
+          cleanupError = error;
+        }
+      }
     for (const instance of instances.reverse()) {
       try {
         await instance.closeShell();

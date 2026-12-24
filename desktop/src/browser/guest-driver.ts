@@ -49,6 +49,12 @@ export interface GuestOptions {
 
 const mutation = /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u;
 
+/**
+ * Chromium starts a navigation at once, but it replies only after the server answers. A sign-in
+ * delays that answer until the operator has control, so the fence cannot wait for the reply.
+ */
+const waitsForServer = ({ method }: Command) => method === "Page.navigate";
+
 const blankPage = "about:blank";
 
 /** Settings of the daemon that Chromium drops with the debugger session. */
@@ -397,7 +403,7 @@ export class GuestDriver {
           this.#gestures?.agentActed(presses.has(command.params?.type));
       }
       const pending = this.#execute(command);
-      if (command.expected_epoch) this.#fence.add(pending);
+      if (command.expected_epoch && !waitsForServer(command)) this.#fence.add(pending);
       try {
         const result = await pending;
         this.#guard(command);

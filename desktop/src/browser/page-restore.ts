@@ -21,6 +21,20 @@ export function validPagePosition(raw: unknown): raw is PagePosition {
   );
 }
 
+/**
+ * A webview needs a document before its first address, and Chromium keeps that document in the
+ * history. Without this, **Back** from the first page and a restored history show a blank page.
+ */
+export function dropAttachEntry(guest: WebContents): void {
+  guest.on("did-navigate", () => {
+    const history = guest.navigationHistory;
+    if (history.getActiveIndex() < 1) return;
+    // The address of `attachURL`, also from an earlier run of the app.
+    if (history.getEntryAtIndex(0).url.startsWith("about:blank#tab="))
+      history.removeEntryAtIndex(0);
+  });
+}
+
 /** Scrolls the restored entry. A redirect, an error page or a blank page keeps its own place. */
 function restoreScroll(guest: WebContents, position: PagePosition): void {
   const { scroll_x: left = 0, scroll_y: top = 0 } = position;
