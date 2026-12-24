@@ -291,6 +291,14 @@ never return credential values. A `rate_limited` capabilities or status result m
 the daemon then calls that provider for no forge read until that time (one minute when absent), and
 reuses an available capabilities answer per remote set for ten minutes.
 
+## Tool Visibility
+
+`visibility` of a tool is `model` or `operator`. Use `operator` for an action that only a person can do. A tool that omits
+`visibility` has `operator`, so set `model` on each tool that an agent calls. An `operator` tool does not enter the tool list
+of a session. A person calls it from a session panel or with `compozy tool invoke`. A call from an agent, an app, an
+automation or the daemon returns `tool_denied` with the reason `visibility_denied`. Deny lists, source policy and approval
+still apply to the person.
+
 ## Contributed Commands
 
 A command is presentation metadata on a tool. Add a `command` block to the tool registration
