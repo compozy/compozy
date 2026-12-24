@@ -6,6 +6,15 @@ import { browserApi } from "../browser-api";
 import { BrowserApiError, browserStreamUrl } from "../browser-http";
 
 const scope = { workspaceId: "store 2", computerId: "runner", profile: "testing" };
+const page = {
+  browser_profile: "default",
+  url: "https://example.com",
+  runtime: "auto",
+  ephemeral: false,
+  reuse_existing: false,
+  reveal: true,
+  viewport: { mode: "fill", width: 0, height: 0 },
+};
 function respond(body: unknown, status = 200) {
   return vi.spyOn(api, "daemonFetch").mockResolvedValue(Response.json(body, { status }));
 }
@@ -217,18 +226,26 @@ describe("browserApi", () => {
   it("keeps a 202 install response separate from an open tab", async () => {
     const installing = { code: "installing", status: { engine: { state: "installing" } } };
     respond(installing, 202);
-    await expect(
-      browserApi.open(scope, {
-        browser_profile: "default",
-        url: "https://example.com",
-        runtime: "auto",
-        ephemeral: false,
-        reuse_existing: false,
-        reveal: true,
-        viewport: { mode: "fill", width: 0, height: 0 },
-      })
-    ).resolves.toEqual(installing);
+    await expect(browserApi.open(scope, page)).resolves.toEqual(installing);
   });
+  it.each([
+    { computer: "a remote computer", computerId: "runner", code: "invalid_request", sent: 2 },
+    { computer: "this computer", computerId: "local", code: "invalid_request", sent: 1 },
+    { computer: "a remote computer", computerId: "runner", code: "browser_timeout", sent: 1 },
+  ])(
+    "asks $computer $sent time(s) for a tab that does not wait, after $code",
+    async ({ computerId, code, sent }) => {
+      const tab = browserTabFixture();
+      const request = respond(tab);
+      request.mockResolvedValueOnce(Response.json({ code, message: "Refused." }, { status: 400 }));
+      const opened = browserApi.open({ ...scope, computerId }, page);
+      if (sent === 2) await expect(opened).resolves.toEqual(tab);
+      else await expect(opened).rejects.toMatchObject({ code });
+      const bodies = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+      // A computer on an older release does not know the field.
+      expect(bodies).toEqual([{ ...page, readiness: "none" }, page].slice(0, sent));
+    }
+  );
   it("does not turn an invalid or auto placement into a local request", () => {
     const request = respond({});
     expect(() => browserApi.get(scope, "..")).toThrow(BrowserApiError);

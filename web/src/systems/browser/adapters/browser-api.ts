@@ -1,4 +1,5 @@
 import type { OperationRequestBody as Body, OperationResponse as Result } from "@/lib/api-contract";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import type {
   BrowserScope,
   BrowserProfileScope,
@@ -13,12 +14,20 @@ import type {
   BrowserTabPage,
 } from "../types";
 import { browserHomeApi, readBrowserTab, readBrowserTabPage } from "./browser-home-api";
-import { binary, json, segment } from "./browser-http";
+import { binary, BrowserApiError, json, segment } from "./browser-http";
 
 const tab = (id: string) => "/browsers/" + segment(id);
 const profile = (id: string) => "/api/browser-profiles/" + segment(id);
 const annotation = (tabId: string, id: string) => tab(tabId) + "/annotations/" + segment(id);
 const login = (tabId: string, id: string) => tab(tabId) + "/login-requests/" + segment(id);
+
+function openRequestRefused(scope: BrowserScope, error: unknown) {
+  return (
+    isRemoteComputerId(scope.computerId) &&
+    error instanceof BrowserApiError &&
+    error.code === "invalid_request"
+  );
+}
 
 export const browserApi = {
   ...browserHomeApi,
@@ -68,12 +77,22 @@ export const browserApi = {
       await json<BrowserTabPage>(scope, "/browsers", { params: filters, signal })
     );
   },
-  open(scope: BrowserScope, body: Body<"browserOpen">, signal?: AbortSignal) {
-    return json<Result<"browserOpen", 200> | Result<"browserOpen", 202>>(scope, "/browsers", {
-      method: "POST",
-      body,
-      signal,
-    });
+  /** Opens a tab that shows its page while the page loads. */
+  async open(scope: BrowserScope, body: Body<"browserOpen">, signal?: AbortSignal) {
+    const send = (request: Body<"browserOpen">) =>
+      json<Result<"browserOpen", 200> | Result<"browserOpen", 202>>(scope, "/browsers", {
+        method: "POST",
+        body: request,
+        signal,
+      });
+    try {
+      return await send({ ...body, readiness: "none" });
+    } catch (error) {
+      // A remote computer from before v0.8.18 refuses `readiness`, and it opens no tab.
+      // Remove this fallback in v0.8.19.
+      if (!openRequestRefused(scope, error)) throw error;
+      return send(body);
+    }
   },
   get(scope: BrowserScope, tabId: string, signal?: AbortSignal) {
     // Chromium holds a second read of one URL in its HTTP cache until the first read ends. The read
