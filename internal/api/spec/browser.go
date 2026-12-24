@@ -439,6 +439,9 @@ func browserResponses(operationID string, body any) []ResponseSpec {
 		description := "Browser operation failed"
 		if status == 409 && (operationID == "browserAct" || operationID == browserUploadsID) {
 			description = "Conflict. A stale prompt returns " + string(browser.ErrorCodeStaleRef) + "."
+			if operationID == "browserAct" {
+				description += " Operator input can cause browser_operator_typing."
+			}
 		}
 		responses = append(
 			responses,

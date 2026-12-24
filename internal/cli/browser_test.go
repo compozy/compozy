@@ -14,6 +14,24 @@ import (
 )
 
 func TestBrowserCommands(t *testing.T) {
+	t.Run("Should show stream metrics only for a viewed tab", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			body  string
+			lines int
+		}{
+			{`{"runtime":"headless","stream":{"width":2880,"height":1720,"density":2,"fps":29.6,"max_fps":30}}`, 1},
+			{`{"runtime":"desktop"}`, 0}, {`{"runtime":"headless"}`, 0},
+		} {
+			cmd, out := newOutputTestCommand(t, OutputHuman)
+			if err := browserOperationOutput(cmd, "get", json.RawMessage(tc.body)); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(out.String(), "Stream   density") != tc.lines {
+				t.Fatal(out.String())
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should list User tabs for a User agent with an explicit workspace selector", func(t *testing.T) {
 		t.Parallel()

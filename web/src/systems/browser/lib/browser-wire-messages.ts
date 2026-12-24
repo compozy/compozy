@@ -1,3 +1,4 @@
+import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
 import type { BrowserControl, BrowserTab, BrowserViewport } from "../types";
 
 export type FrameMeta = { revision: number; generation: number; scale: number };
@@ -5,9 +6,19 @@ export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
 export type BrowserPoint = { x: number; y: number };
 /** Actions that the daemon does for one page menu. */
 export type BrowserContextAction = "paste" | "select_all" | "copy_image" | "save_image" | "inspect";
+/** What this client can do. The daemon then changes the stream for it. */
+export type BrowserClientFeature = "wide_window";
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
-  | { type: "display"; dpr: number; css_width: number; css_height: number; theme?: string }
+  | {
+      type: "display";
+      dpr: number;
+      css_width: number;
+      css_height: number;
+      theme?: string;
+      /** Only for a daemon that offers `client_features`. */
+      features?: BrowserClientFeature[];
+    }
   | { type: "frame_cap"; max_fps?: number; max_width?: number; max_quality?: number }
   | ({
       type: "mouse";
@@ -122,3 +133,16 @@ export type BrowserWireEvent =
   | { type: "key_report"; shortcut_id: string; used: boolean }
   | { type: "find_result"; count: number; active_index: number; truncated: boolean }
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
+
+/** Returns nothing for a message that this client does not know. */
+export function parseBrowserEvent(data: string): BrowserWireEvent | undefined {
+  const event: unknown = JSON.parse(data);
+  if (
+    !event ||
+    typeof event !== "object" ||
+    !("type" in event) ||
+    !BROWSER_WIRE.server.includes(event.type as BrowserServerMessageType)
+  )
+    return;
+  return event as BrowserWireEvent;
+}

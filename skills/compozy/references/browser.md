@@ -135,3 +135,10 @@ A wake supplies event data. It grants no new authority.
 - Recovery covers eligible tabs among the last 50 closed in each Browser for up to seven days.
 - Reopen returns the same `tab_id` with a new `life` and `state: "dormant"`.
   The next tool that needs the page loads it. Obtain a new snapshot before you act.
+
+## Stream measurements
+
+Read `stream` with `compozy__browser_get`, `browser/get` or `compozy browser get <tab_id> -o json`.
+Only a streamed tab with visible viewers returns this field. Lists omit it.
+`viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
+`fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.

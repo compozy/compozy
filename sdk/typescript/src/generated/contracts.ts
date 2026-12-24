@@ -1235,6 +1235,7 @@ export type ActionOutcome = string;
 export type ErrorCode = string;
 
 export interface BrowserActResult {
+  leave?: string;
   popup_tab_id?: string;
   outcome?: ActionOutcome;
   error_code?: ErrorCode;
@@ -1264,6 +1265,22 @@ export interface BrowserCloseParams {
   mine?: boolean;
   workspace_id: string;
   tab_id?: string;
+}
+
+export interface StreamStats {
+  viewers: number;
+  density: number;
+  width: number;
+  height: number;
+  fps: number;
+  max_fps: number;
+  frames_sent: number;
+  frames_dropped: number;
+  screenshots: number;
+  capture_p95_ms: number;
+  send_p95_ms: number;
+  input_p95_ms: number;
+  backlogged: boolean;
 }
 
 export interface TabGroup {
@@ -1333,6 +1350,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  stream?: StreamStats;
   attach_cause?: string;
   home_session_id: string;
   group: TabGroup;

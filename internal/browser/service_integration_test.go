@@ -36,6 +36,10 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 
 func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
+	return chromiumServiceAtDensity(t, sitePerProcess, 0)
+}
+func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*Manager, Actor, *workspacedb.DB) {
+	t.Helper()
 	ctx := t.Context()
 	actor := Actor{
 		Kind:          ActorAgent,
@@ -61,7 +65,7 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 		Installer:      installer,
 		ProfileRoot:    t.TempDir(),
 		DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
-		SitePerProcess: sitePerProcess,
+		SitePerProcess: sitePerProcess, RenderDensity: density,
 	})
 	m := NewService(
 		&ServiceConfig{

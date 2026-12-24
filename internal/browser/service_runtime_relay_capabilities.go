@@ -26,6 +26,7 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 		"page_open",
 		"gesture",
 		"audio_state",
+		"input_lease", "page_dialogs", "http_auth", "hook_workspaces",
 	}
 	for value := range strings.SplitSeq(header, ",") {
 		name := strings.TrimSpace(value)
