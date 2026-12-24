@@ -2400,6 +2400,11 @@ func TestImportedLoginShutdown(t *testing.T) {
 					t.Error("The shutdown did not close the driver of the page.")
 				}
 				release()
+				start = time.Now()
+				requireOK(t, m.Shutdown(t.Context()))
+				if elapsed := time.Since(start); elapsed != 0 {
+					t.Errorf("Second shutdown time = %v, want 0", elapsed)
+				}
 			})
 		})
 	}
