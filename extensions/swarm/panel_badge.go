@@ -96,7 +96,7 @@ func (p *provider) refreshPanelBadges(
 		if row.Annotation.Kind == roleLead && r.State != stateFinished {
 			params.OpenOnce = firstSwarmForLead(ctx, c.db, sessionID)
 		}
-		if !p.publishPanelBadge(ctx, c, params) {
+		if !p.publishPanelBadge(ctx, c, publishedBadge{swarmID: row.Annotation.Key, params: params}) {
 			allPublished = false
 		}
 	}
@@ -110,9 +110,16 @@ func firstSwarmForLead(ctx context.Context, db *swarmStore, sessionID string) bo
 	return err == nil && count == 1
 }
 
+// publishedBadge has the swarm, because the host shows a badge only for the annotation that it was set for.
+type publishedBadge struct {
+	swarmID string
+	params  contracts.PanelsBadgeParams
+}
+
 // Reconciliation owns the cache. An unsuccessful publication is retried on the next refresh.
-func (p *provider) publishPanelBadge(ctx context.Context, c call, params contracts.PanelsBadgeParams) bool {
-	if p.panelBadges[params.SessionID] == params {
+func (p *provider) publishPanelBadge(ctx context.Context, c call, badge publishedBadge) bool {
+	params := badge.params
+	if p.panelBadges[params.SessionID] == badge {
 		return true
 	}
 	err := c.host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &contracts.EmptyResult{})
@@ -121,8 +128,8 @@ func (p *provider) publishPanelBadge(ctx context.Context, c call, params contrac
 		return false
 	}
 	if p.panelBadges == nil {
-		p.panelBadges = make(map[string]contracts.PanelsBadgeParams)
+		p.panelBadges = make(map[string]publishedBadge)
 	}
-	p.panelBadges[params.SessionID] = params
+	p.panelBadges[params.SessionID] = badge
 	return true
 }
