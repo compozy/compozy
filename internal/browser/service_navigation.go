@@ -151,14 +151,20 @@ func (t *liveTab) completeNavigation(
 	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
 		return t.currentNavigation(), nil
 	}
-	if n := attemptFor(ctx); n != nil && err == nil && before == t.blockedCount() {
+	if n := attemptFor(ctx); n != nil && before == t.blockedCount() {
 		t.mu.Lock()
-		aborted := n.aborted
+		aborted, committed := n.aborted, n.committed
 		t.mu.Unlock()
-		if aborted {
-			t.finishNavigation(revision, true)
+		// A command deadline leaves Chromium loading. Stop still needs this revision.
+		if !aborted && !committed && errors.Is(err, context.DeadlineExceeded) {
+			return t.currentNavigation(), driverError(err)
 		}
-		return t.currentNavigation(), nil
+		if err == nil {
+			if aborted {
+				t.finishNavigation(revision, true)
+			}
+			return t.currentNavigation(), nil
+		}
 	}
 	return t.navigationResult(ctx, r, NavigateResult{TabID: t.id}, before, revision, err)
 }

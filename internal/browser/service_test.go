@@ -4352,6 +4352,39 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let Stop interrupt a request after the navigation deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		page := &servicePage{}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{
+				PageDriver: page,
+				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+					if method == "Page.navigate" {
+						return context.DeadlineExceeded
+					}
+					return page.Call(ctx, sid, epoch, method, params, out)
+				},
+			}, nil
+		}
+		v, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: "https://slow.test/"})
+		requireCode(t, err, ErrorCodeTimeout)
+		state, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if !state.Loading || state.LoadError != nil || state.NavigationID == 0 {
+			t.Fatalf("Page at the deadline = %+v", state)
+		}
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: "stop", NavigationID: state.NavigationID})
+		requireOK(t, err)
+		state, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if state.Loading || state.LoadError != nil || !slices.Contains(page.recordedMethods(), "Page.stopLoading") {
+			t.Fatal("Stop did not reach the pending document.")
+		}
+	})
 	t.Run("Should keep the next navigation pending when the previous document commits and stops", func(t *testing.T) {
 		t.Parallel()
 		s := testInputStream(t, AttachOperate, &servicePage{})
