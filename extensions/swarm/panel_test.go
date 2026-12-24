@@ -925,6 +925,13 @@ func testPanelMemberPart(t *testing.T) {
 	if part := view.tree.Detail; part == nil || part.Ref != ref || part.Error == nil || len(part.Blocks) != 0 {
 		t.Fatalf("a late answer has content of the previous Swarm: %+v", part)
 	}
+	assertOpenTab(t, view.tree, messagesTab)
+	view.updates = updates
+	p.refreshPanelViews(t.Context(), c.workspace, nil)
+	assertOpenTab(t, view.tree, messagesTab)
+	if view.tree.Detail != nil {
+		t.Fatalf("the refused member stays in the view: %+v", view.tree.Detail)
+	}
 	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
 		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref},
 	})

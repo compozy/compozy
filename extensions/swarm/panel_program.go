@@ -91,9 +91,14 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	err = view.handleEvent(ctx, event)
 	// Older clients omit swarm_id, so fence delayed callbacks when an event changes the Swarm.
 	if err == nil && view.input.selection.swarmID != previous {
-		view.memberSeq = max(view.memberSeq, event.Seq)
+		view.fenceSelection(event.Seq)
 	}
 	return err
+}
+
+// fenceSelection drops the earlier callbacks that select a member or a part, because their Swarm is not open.
+func (v *swarmPanelView) fenceSelection(seq int64) {
+	v.memberSeq, v.detailSeq, v.partSeq = max(v.memberSeq, seq), max(v.detailSeq, seq), max(v.partSeq, seq)
 }
 
 // panelView does not find a view that closed before its last callbacks.
@@ -263,8 +268,8 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 	if err := v.updateInput(ctx, input, event.Updates); err != nil {
 		return err
 	}
-	// Explicit history selection also clears focus when the same Swarm is reselected.
-	v.memberSeq = max(v.memberSeq, event.Seq)
+	// Explicit history selection also clears focus and parts when the same Swarm is reselected.
+	v.fenceSelection(event.Seq)
 	return nil
 }
 
