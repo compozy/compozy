@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -74,17 +75,44 @@ func requestUsage(
 }
 
 // requestOlderTurns asks for the pages after the first one. Each check asks for all the pages, so the newest
-// turns without an answer do not hide the report of an older turn.
+// turns without an answer do not hide the report of an older turn. The pages have their own time limit.
 func requestOlderTurns(
 	ctx context.Context, c call, id string, windows []contracts.SessionUsageWindow,
 	pages [][]contracts.SessionUsageTurns,
 ) error {
+	ctx, cancel := context.WithTimeout(ctx, c.db.limits().olderTurnsTimeout)
+	defer cancel()
 	for _, turns := range pages[1:] {
 		if _, err := requestUsage(ctx, c, id, windows, turns); err != nil {
 			return fmt.Errorf("swarm %s: read the tokens of older turns: %w", id, err)
 		}
 	}
 	return nil
+}
+
+// readOlderTurns reads the reports that readSwarmUsage did not ask for.
+func readOlderTurns(ctx context.Context, c call, id string) error {
+	pages, err := unreportedTurns(ctx, c.db, id)
+	if err != nil {
+		return err
+	}
+	return requestOlderTurns(ctx, c, id, nil, pages)
+}
+
+// readOlderSwarmTurns runs after the lifecycle decisions. A slow host can then delay only the tokens of old turns.
+func readOlderSwarmTurns(ctx context.Context, c call, swarms []swarmCheck) {
+	for i := range swarms {
+		s := &swarms[i]
+		if ctx.Err() != nil {
+			return
+		}
+		if s.state == stateStarting || s.state == stateFinished {
+			continue
+		}
+		if err := readOlderTurns(ctx, c, s.id); err != nil {
+			slog.WarnContext(ctx, "Could not read the tokens of all Swarm turns", "swarm_id", s.id, "error", err)
+		}
+	}
 }
 
 // storeTurnUsage keeps the first report of a turn. A turn without an answer stays open for the next check.

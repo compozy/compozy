@@ -81,6 +81,7 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 			sweepFinishedSwarms(historyCtx, db, now),
 			backfillFinishedUsage(historyCtx, c, now),
 		)
+		readOlderSwarmTurns(ctx, c, swarms)
 	}
 	if id != "" {
 		return catalog, false, result
