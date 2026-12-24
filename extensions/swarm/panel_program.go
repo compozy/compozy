@@ -34,10 +34,12 @@ type swarmPanelView struct {
 	needsReset bool
 	tabSeq     int64
 	memberSeq  int64
+	detailSeq  int64
+	partSeq    int64
 }
 
 func (p *provider) panelHandlers() sdk.PanelHandlers {
-	return sdk.PanelHandlers{Open: p.openPanel, Event: p.panelEvent, Close: p.closePanel}
+	return sdk.PanelHandlers{Open: p.openPanel, Event: p.panelEvent, Parts: p.panelPartEvent, Close: p.closePanel}
 }
 
 func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (contracts.Panel, error) {
@@ -74,23 +76,32 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 }
 
 func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
-	value, found := p.panelViews.Load(event.ViewSession)
-	if !found {
-		return nil
-	}
-	view, ok := value.(*swarmPanelView)
-	if !ok {
-		return errors.New("swarm: invalid registered panel view")
+	view, found, err := p.panelView(event.ViewSession)
+	if !found || err != nil {
+		return err
 	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
 	previous := view.input.selection.swarmID
-	err := view.handleEvent(ctx, event)
+	err = view.handleEvent(ctx, event)
 	// Older clients omit swarm_id, so fence delayed callbacks when an event changes the Swarm.
 	if err == nil && view.input.selection.swarmID != previous {
 		view.memberSeq = max(view.memberSeq, event.Seq)
 	}
 	return err
+}
+
+// panelView does not find a view that closed before its last callbacks.
+func (p *provider) panelView(id string) (view *swarmPanelView, found bool, err error) {
+	value, found := p.panelViews.Load(id)
+	if !found {
+		return nil, false, nil
+	}
+	view, ok := value.(*swarmPanelView)
+	if !ok {
+		return nil, false, errors.New("swarm: invalid registered panel view")
+	}
+	return view, true, nil
 }
 
 func (v *swarmPanelView) handleEvent(ctx context.Context, event sdk.PanelEvent) error {

@@ -83,6 +83,10 @@ func newSessionPanelReadCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The default limit belongs to a tab read. The daemon refuses a limit with a part.
+			if query.Part != "" && !cmd.Flags().Changed("limit") {
+				query.Limit = 0
+			}
 			value, err := client.ReadSessionPanel(cmd.Context(), args[0], args[1], query)
 			if err != nil {
 				return err
@@ -94,6 +98,8 @@ func newSessionPanelReadCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&query.Tab, "tab", "", "Select one panel tab")
 	cmd.Flags().Int64Var(&query.After, "after", 0, "Read after this collection sequence")
 	cmd.Flags().IntVar(&query.Limit, "limit", 50, "Maximum collection items")
+	cmd.Flags().StringVar(&query.Part, "part", "", "Read one part of the panel")
+	cmd.Flags().StringVar(&query.Cursor, "cursor", "", "Continue the part from its next value")
 	return cmd
 }
 
@@ -129,11 +135,28 @@ func (c *daemonClient) ReadSessionPanel(
 	if err != nil {
 		return value, err
 	}
-	params := url.Values{
-		"tab": {query.Tab}, "after": {strconv.FormatInt(query.After, 10)}, listLimitField: {strconv.Itoa(query.Limit)},
-	}
-	err = c.doJSON(ctx, http.MethodGet, path, params, nil, &value)
+	err = c.doJSON(ctx, http.MethodGet, path, sessionPanelReadParams(query), nil, &value)
 	return value, err
+}
+
+func sessionPanelReadParams(query sessionpanel.PanelReadQuery) url.Values {
+	params := url.Values{}
+	if query.Cursor != "" {
+		params.Set("cursor", query.Cursor)
+	}
+	if query.Part != "" {
+		params.Set("part", query.Part)
+	}
+	if query.Part == "" || query.Tab != "" {
+		params.Set("tab", query.Tab)
+	}
+	if query.Part == "" || query.After != 0 {
+		params.Set("after", strconv.FormatInt(query.After, 10))
+	}
+	if query.Part == "" || query.Limit != 0 {
+		params.Set(listLimitField, strconv.Itoa(query.Limit))
+	}
+	return params
 }
 
 type sessionPanelAPIError struct {

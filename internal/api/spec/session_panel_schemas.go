@@ -12,6 +12,7 @@ import (
 var recursivePanelSchemaTypes = []reflect.Type{
 	reflect.TypeFor[extensionprotocol.Panel](),
 	reflect.TypeFor[extensionprotocol.PanelBlock](),
+	reflect.TypeFor[extensionprotocol.PanelPart](),
 	reflect.TypeFor[extensionprotocol.PanelTab](),
 	reflect.TypeFor[extensionprotocol.PanelRow](),
 	reflect.TypeFor[extensionprotocol.PanelRowGroup](),
@@ -50,6 +51,10 @@ func normalizePanelSchema(t reflect.Type, schema *openapi3.Schema) {
 		schema.Properties["header"] = panelSchemaRef("PanelBlock")
 		setPanelSchemaArray(schema, "blocks", "PanelBlock")
 		setPanelSchemaArray(schema, "tabs", "PanelTab")
+		schema.Properties["detail"] = panelSchemaRef("PanelPart")
+		schema.Properties["part"] = panelSchemaRef("PanelPart")
+	case reflect.TypeFor[extensionprotocol.PanelPart]():
+		setPanelSchemaArray(schema, "blocks", "PanelBlock")
 	case reflect.TypeFor[extensionprotocol.PanelBlock]():
 		schema.Description = "Fields are selected by type. The stage_track, critical_path, budget_meter, dag, " +
 			"activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types " +

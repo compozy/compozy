@@ -79,6 +79,8 @@ type ReadSessionPanelParams struct {
 	Tab         *string `url:"tab"`
 	After       *int64  `url:"after"`
 	Limit       *int    `url:"limit"`
+	Part        *string `url:"part"`
+	Cursor      *string `url:"cursor"`
 	Profile     *string `url:"profile"`
 }
 
@@ -97,6 +99,12 @@ func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelPa
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Part != nil {
+		query.Set("part", *params.Part)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -439,11 +447,4 @@ func (c *Client) RefreshSessionSoul(ctx context.Context, params RefreshSessionSo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// RefreshSessionWorkLinkParams carries the path, query, and header parameters.
-type RefreshSessionWorkLinkParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

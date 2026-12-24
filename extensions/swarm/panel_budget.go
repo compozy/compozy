@@ -87,3 +87,12 @@ func panelFitsBudget(value any, limit int) (bool, error) {
 	wire, err := json.Marshal(value)
 	return len(wire) <= limit, err
 }
+
+// panelPartBytes measures the open parts, so the tabs use only the rest of the frame.
+func panelPartBytes(open *contracts.Panel) (int, error) {
+	if open.Detail == nil && open.Part == nil {
+		return 0, nil
+	}
+	wire, err := json.Marshal(open)
+	return len(wire), err
+}

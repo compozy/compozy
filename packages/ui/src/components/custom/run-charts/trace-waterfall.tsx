@@ -14,9 +14,10 @@ import { cn } from "../../../lib/utils";
 import { Pill } from "../pill";
 import { PillGroup } from "../pill-group";
 import { useTraceWaterfall } from "./hooks/use-trace-waterfall";
+import { formatChartTick } from "./shared/format";
 import { axisPercent, type TraceAxis } from "./trace-axis-model";
 import type { TraceCounts, TraceRoot } from "./trace-model";
-import { clockText, TRACE_STATE_TEXT, TRACE_STATE_TONE } from "./trace-texts";
+import { TRACE_STATE_TEXT, TRACE_STATE_TONE } from "./trace-texts";
 import type { TraceFilter, TraceRow, TraceTarget, TraceTurnState } from "./trace-types";
 import { TraceWaterfallDetails } from "./trace-waterfall-details";
 import { TraceWaterfallLine } from "./trace-waterfall-line";
@@ -131,7 +132,7 @@ function WaterfallGrid({
           style={{ left: `${axisPercent(axis, tick)}%` }}
         >
           <span className="absolute top-1.75 left-1.5 text-meta leading-4 whitespace-nowrap text-muted-foreground tabular-nums">
-            {clockText(tick, locale, axis.seconds)}
+            {formatChartTick(tick, axis.step, locale)}
           </span>
         </span>
       ))}

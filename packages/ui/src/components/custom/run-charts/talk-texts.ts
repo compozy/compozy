@@ -2,10 +2,9 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/ui_trace_charts";
 
 import { localeFormatter } from "../../../lib/locale-formatter";
+import { formatChartNames } from "./shared/format";
 
 const MAX_NAMES = 3;
-
-const listFormat = new Map<Locale, Intl.ListFormat>();
 
 /** "a, b and c" in the words of the language. */
 export function namesText(names: readonly string[], locale: Locale): string {
@@ -16,9 +15,7 @@ export function namesText(names: readonly string[], locale: Locale): string {
           m.ui_trace_charts_more_names({ count: names.length - MAX_NAMES + 1 }, { locale }),
         ]
       : names;
-  const format = listFormat.get(locale) ?? new Intl.ListFormat(locale, { type: "conjunction" });
-  listFormat.set(locale, format);
-  return format.format(shown);
+  return formatChartNames(shown, locale);
 }
 
 const plurals = new Map<Locale, Intl.PluralRules>();

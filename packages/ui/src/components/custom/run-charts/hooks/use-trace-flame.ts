@@ -1,9 +1,12 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 
 import { useMeasure } from "../../../../hooks/use-measure";
-import { lengthTicks } from "../trace-axis-model";
+import { lengthTicks } from "../shared/time-scale";
 import { flameDomain, flameLayout } from "../trace-flame-model";
 import type { TraceTurn } from "../trace-types";
+
+/** Width before the first measurement. */
+const FALLBACK_WIDTH = 600;
 
 export interface UseTraceFlameOptions {
   turn: TraceTurn;
@@ -60,7 +63,7 @@ export function useTraceFlame({ turn, color, now }: UseTraceFlameOptions) {
     blocks,
     lanes,
     domain,
-    ticks: lengthTicks(domain.range, width),
+    ticks: lengthTicks({ from: 0, to: domain.range, width: width || FALLBACK_WIDTH }),
     width,
     measureRef,
     zoomed,
