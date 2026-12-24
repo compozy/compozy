@@ -77,6 +77,10 @@ Use scoped diagnostics when:
 - an agent-specific toolset is narrower than the operator view
 - a policy decision depends on the active session context
 
+A tool with the `operator` visibility is only for a person. In the shell of a managed session, the
+`compozy tool` commands and `compozy extension exec` treat the caller as an agent. A call to
+the tool returns `tool_denied` with the reason `visibility_denied`.
+
 ## Approval-gated tools
 
 Some tools may require approval before execution. When a tool requires approval, the descriptor and
