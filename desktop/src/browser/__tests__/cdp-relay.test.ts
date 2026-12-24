@@ -764,7 +764,6 @@ describe("the owner of page prompts", () => {
   it.each([
     ["Page.navigate", { url: site + "/next" }],
     ["Page.navigateToHistoryEntry", { entryId: 2 }],
-    ["Page.reload", {}],
   ])("repeats %s one time after Leave", async (method, params) => {
     const f = await prompts();
     f.call("operation", method, params);
@@ -781,6 +780,48 @@ describe("the owner of page prompts", () => {
     expect(f.leaves()).toBe(false);
   });
 
+  // Chromium reloads the CompozyOS window for `Page.reload` of a webview.
+  it("reloads only the page, and one more time after Leave", async () => {
+    const f = await prompts();
+    f.guest.debugger.sendCommand.mockClear();
+    f.call("operation", "Page.reload");
+    expect(await f.next()).toEqual(reply("operation", {}));
+    expect(f.guest.reload).toHaveBeenCalledOnce();
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(true);
+    expect(await f.next()).toEqual(event(closed, { result: true, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", { leave: "continued" }));
+    expect(f.guest.reload).toHaveBeenCalledTimes(2);
+    expect(f.leaves()).toBe(true);
+    f.call("fresh", "Page.reload", { ignoreCache: true });
+    expect(await f.next()).toEqual(reply("fresh", {}));
+    expect(f.guest.reloadIgnoringCache).toHaveBeenCalledOnce();
+    expect(f.guest.reload).toHaveBeenCalledTimes(2);
+    expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { methods: ["POST"], again: "address" },
+    // The server redirects the form to a page.
+    { methods: ["POST", "GET"], again: "reload" },
+  ])("never sends a form again on a reload after $methods", async ({ methods, again }) => {
+    const f = await prompts();
+    for (const method of methods) {
+      const sent = { type: "Document", loaderId: "saved", request: { method } };
+      f.report("Network.requestWillBeSent", sent);
+      await f.next();
+    }
+    f.report("Page.frameNavigated", { frame: { id: "main", loaderId: "saved", url: site } });
+    await f.next();
+    f.guest.debugger.sendCommand.mockClear();
+    f.call("operation", "Page.reload");
+    expect(await f.next()).toEqual(reply("operation", {}));
+    const address = [["Page.navigate", { url: site + "/home" }]];
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual(again === "address" ? address : []);
+    expect(f.guest.reload).toHaveBeenCalledTimes(again === "reload" ? 1 : 0);
+  });
+
   it("keeps the page after Stay and does not repeat the operation", async () => {
     const f = await prompts();
     f.call("operation", "Page.reload");
@@ -788,10 +829,12 @@ describe("the owner of page prompts", () => {
     f.leaves();
     await f.next();
     f.guest.debugger.sendCommand.mockClear();
+    f.guest.reload.mockClear();
     f.answer(false);
     expect(await f.next()).toEqual(event(closed, { result: false, userInput: "" }));
     expect(await f.next()).toEqual(reply("answer", {}));
     expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+    expect(f.guest.reload).not.toHaveBeenCalled();
   });
 
   /** The operator closes the tab. */

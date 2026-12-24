@@ -84,6 +84,8 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
       Verify that the server receives nothing and that the notice asks you to repeat the action.
       Submit it again within 30 seconds. Verify one request with the original method and body, and no second question.
     - Repeat with a typed address, **Back** and **Reload**. Verify that **Leave** continues each one without a notice.
+    - On **This computer**, select **Reload** on a page. Verify that only the page loads again. The windows and the other tabs of CompozyOS stay as they are.
+    - On **This computer**, submit a form with `POST` and select **Reload** on the result. Verify that the server receives one `GET` for that address and no second `POST`.
     - On **This computer**, edit the form and close the tab with ×. Expect the tab to return with the **Leave this page?** question.
       Select **Stay**. Verify that the tab keeps your text. Close it again and select **Leave**.
       Verify that the tab closes one time and that **Reopen closed tab** finds it.

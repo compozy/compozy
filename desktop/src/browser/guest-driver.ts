@@ -12,6 +12,7 @@ import type { InputLease } from "./input-lease";
 import { sendLeased, sendRelease } from "./leased-input";
 import type { ModifierKey } from "./modifier-keys";
 import { PageDialogs, rootNavigations } from "./page-dialogs";
+import { PageReload } from "./page-reload";
 import { type PagePosition, type PageRestore, restorePage } from "./page-restore";
 import type { WebContents } from "electron";
 
@@ -76,6 +77,7 @@ export class GuestDriver {
   readonly #lease: GuestOptions["lease"];
   readonly #dialogs: PageDialogs | undefined;
   readonly #tools: GuestDevTools;
+  readonly #reload: PageReload;
   #navigating: string | undefined = "";
   #humanActive = false;
   readonly #display: GuestDisplay;
@@ -93,6 +95,7 @@ export class GuestDriver {
     this.#gestures = gestures;
     this.#guest = guest;
     this.#emit = emit;
+    this.#reload = new PageReload(guest);
     if (reportsInput) this.#activity = new GuestActivity(emit);
     this.#fence = new GuestFence((method, params) =>
       this.#input.command(params, () => {
@@ -118,6 +121,7 @@ export class GuestDriver {
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
+      if (!session) this.#reload.observe(method, params);
       if (!session && method === "Page.frameResized") {
         this.#display.report();
         return;
@@ -240,6 +244,7 @@ export class GuestDriver {
     this.#activity?.documentChanged(loader);
     this.#gestures?.documentChanged(loader);
     this.#dialogs?.documentChanged(loader);
+    this.#reload.documentChanged(loader);
   }
 
   #record(frame: Frame) {
@@ -382,7 +387,11 @@ export class GuestDriver {
     // The app can end a press before the daemon does, for example when a page dialog closes.
     if (params && this.#fence.ended(method, params)) return {};
     if (!session && rootNavigations.has(method)) this.#restoring?.replace();
-    const send = () => this.#send(method, params, session);
+    const send = (): Promise<unknown> => {
+      if (session || method !== "Page.reload") return this.#send(method, params, session);
+      this.#reload.start(params);
+      return Promise.resolve({});
+    };
     if (!session) this.#dialogs?.started(method, () => void send().catch(() => undefined));
     if (!session && method === "Emulation.clearDeviceMetricsOverride")
       return this.#display.clearMetrics(send);
