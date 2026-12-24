@@ -4,6 +4,7 @@ import { useContext } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import { useComputers } from "@/systems/computers";
 
+import { sessionRowKey } from "../lib/session-row-ref";
 import { sessionSearchOptions } from "../lib/session-search-options";
 import {
   joinAnswers,
@@ -21,7 +22,7 @@ export interface SessionSearchCount extends Pick<
 > {
   /** The number of sessions. `null` until every computer answers. */
   readonly count: number | null;
-  /** There are more sessions than the count. */
+  /** There can be more sessions than the count: an answer is cut, incomplete or absent. */
   readonly truncated: boolean;
 }
 
@@ -69,18 +70,35 @@ export function useSessionSearchCounts({
         source.text === text ? [{ ...source, query: queries[index] }] : []
       );
       const waiting = asked.some(({ enabled, query }) => enabled && query?.isPending !== false);
-      const answers = asked.map(({ computer, query }) => ({ computer, answer: query?.data }));
+      const answers = asked.map(({ computer, query }) => ({
+        computer,
+        answer: query?.data,
+        failed: query?.isError === true,
+      }));
       const answered = !waiting && answers.some(({ answer }) => answer !== undefined);
       return [text, countOf(joinAnswers(answers), answered)] as const;
     })
   );
 }
 
-function countOf(
-  { sessions, messages, targets, query, truncated }: ReturnType<typeof joinAnswers>,
-  answered: boolean
-): SessionSearchCount {
-  // A session can have a message and a use, and it is still one session.
-  const found = new Set([...sessions, ...messages, ...targets].map(row => row.session.id));
-  return { sessions, messages, targets, query, truncated, count: answered ? found.size : null };
+function countOf(joined: ReturnType<typeof joinAnswers>, answered: boolean): SessionSearchCount {
+  const { sessions, messages, targets, query, index } = joined;
+  // A session can have a message and a use, and it is still one session of its computer.
+  const found = new Set(
+    [...sessions, ...messages, ...targets].map(({ session, computer }) =>
+      sessionRowKey({ sessionId: session.id, computerId: computer?.id })
+    )
+  );
+  return {
+    sessions,
+    messages,
+    targets,
+    query,
+    truncated:
+      joined.truncated ||
+      joined.incompleteComputers.length > 0 ||
+      joined.olderComputers.length > 0 ||
+      (index !== null && index.state !== "ready"),
+    count: answered ? found.size : null,
+  };
 }

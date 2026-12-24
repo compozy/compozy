@@ -41,6 +41,9 @@ export type OwnedSessionSearchTarget = Omit<SessionSearchTargetResult, "session"
   session: SessionPayload;
 };
 
+/** The groups that have more rows than the answer, or that the search did not read to the end. */
+export type SessionSearchTruncation = Readonly<SessionSearchResponse["truncated"]>;
+
 /** What one computer answered. */
 export interface SessionSearchAnswer {
   /** `null`: this computer is too old to search messages, so it answered with titles only. */
@@ -50,7 +53,7 @@ export interface SessionSearchAnswer {
   readonly messages: readonly OwnedSessionSearchMessage[];
   /** Sessions that used a file or a command that the text names with `file:` or `cmd:`. */
   readonly targets: readonly OwnedSessionSearchTarget[];
-  readonly truncated: boolean;
+  readonly truncated: SessionSearchTruncation;
 }
 
 /**
@@ -113,7 +116,7 @@ function answerOf(response: SessionSearchResponse, computerId: ComputerId): Sess
       ...row,
       session: withSessionComputer<SessionPayload>(row.session, computerId),
     })),
-    truncated: truncated.sessions || truncated.messages || truncated.targets,
+    truncated,
   };
 }
 
@@ -159,7 +162,7 @@ async function searchTitles(
     }),
     messages: [],
     targets: [],
-    truncated: page.page.has_more,
+    truncated: { sessions: page.page.has_more, messages: false, targets: false },
   };
 }
 

@@ -6918,16 +6918,19 @@ describe("SessionList search field", () => {
       },
     ];
     let answer: Promise<void>;
+    let truncated = { sessions: false, messages: false, targets: false };
     let fetcher: MockInstance<typeof globalThis.fetch>;
     beforeEach(() => {
       answer = Promise.resolve();
+      truncated = { sessions: false, messages: false, targets: false };
       fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
         const url = new URL((input as Request).url);
         if (url.pathname !== "/api/sessions/search") {
           return Response.json({ error: "not found" }, { status: 404 });
         }
         await answer;
-        return Response.json(searchSessionFixtures(corpus, url.searchParams.get("q") ?? ""));
+        const found = searchSessionFixtures(corpus, url.searchParams.get("q") ?? "");
+        return Response.json({ ...found, truncated });
       });
     });
     afterEach(() => {
@@ -7074,6 +7077,19 @@ describe("SessionList search field", () => {
         sequence: 41,
         text: "",
       });
+    });
+
+    it("Should say that a cut search without results did not read everything", async () => {
+      truncated = { sessions: false, messages: true, targets: false };
+      renderList({ sessions: [], view: filteredOut("ci") });
+
+      expect(await screen.findByTestId("session-sidebar-filter-empty")).toBeVisible();
+      const limit = "The search didn't read everything. Try a longer word or add a filter.";
+      // One is the note on screen, and one is in the region that a screen reader reads.
+      expect(screen.getAllByText(limit)).toHaveLength(2);
+      expect(document.querySelector("[data-slot='session-list-search-count']")).toHaveTextContent(
+        limit
+      );
     });
 
     it("Should wait for the messages before it says that nothing matches", async () => {

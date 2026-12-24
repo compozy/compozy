@@ -25,12 +25,17 @@ export function SessionListSearchNotes({ search }: { search: SessionListMessages
           : count === 1
             ? m.session_list_search_one_result({}, { locale })
             : m.session_list_search_results({ count: count.toLocaleString(locale) }, { locale })}
+        {search.settledCount !== null && search.limited ? (
+          <span className="block">{m.session_list_search_limited({}, { locale })}</span>
+        ) : null}
       </p>
       <SessionSearchNote
         className="px-4 pt-0 pb-2"
         filterProblems={search.filterProblems}
+        incompleteComputers={search.incompleteComputers}
         index={search.index}
         olderComputers={search.olderComputers}
+        truncated={search.limited}
       />
     </>
   );

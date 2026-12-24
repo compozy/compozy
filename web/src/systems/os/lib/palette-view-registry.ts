@@ -139,6 +139,8 @@ export interface PaletteViewContent {
   readonly notice?: ReactNode;
   /** The number of results after a search settles, for a screen reader. */
   readonly resultCount?: number | null;
+  /** The search has more results than the count, or it did not read everything. */
+  readonly resultsTruncated?: boolean;
   /**
    * Trailing truth about the list itself — what the view matched but did not
    * render, or which sources failed. Never a control, never selectable.

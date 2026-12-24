@@ -161,6 +161,8 @@ const paletteMocks = vi.hoisted(() => {
     sessions: [] as PaletteSessionFixture[],
     /** Sessions where a message has the words, with the sentence that has them. */
     messages: [] as Array<{ session: PaletteSessionFixture; sequence: number; text: string }>,
+    /** The search did not read everything. */
+    searchTruncated: false,
     /** The match that the preview is on, with one more after it. `null`: no preview. */
     previewSequence: null as number | null,
     nextMatch: vi.fn(),
@@ -334,7 +336,8 @@ vi.mock("@/systems/session", async importOriginal => ({
       query: { terms: [{ text }], filters: paletteMocks.searchFilters },
       index: null,
       olderComputers: [],
-      truncated: false,
+      incompleteComputers: [],
+      truncated: paletteMocks.searchTruncated,
       pending: false,
       stale: false,
       settled: true,
@@ -876,6 +879,7 @@ function resetPaletteHarness() {
   paletteMocks.agentOptions = [];
   paletteMocks.sessions = [];
   paletteMocks.messages = [];
+  paletteMocks.searchTruncated = false;
   paletteMocks.previewSequence = null;
   paletteMocks.nextMatch.mockClear();
   paletteMocks.previousMatch.mockClear();
@@ -1126,6 +1130,23 @@ describe("useOsPaletteRoot", () => {
       workspaceId: "workspace:alpha",
       find: { text: "webhook", sequence: 4 },
     });
+  });
+
+  it("Should say that a cut search without results did not read everything", async () => {
+    const user = userEvent.setup();
+    const limit = "The search didn't read everything. Try a longer word or add a filter.";
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.searchTruncated = true;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "zq"
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("os-palette-result-count")).toHaveTextContent(limit)
+    );
+    expect(screen.getAllByText(limit)).toHaveLength(2);
   });
 
   it("Should offer the sessions that used the file named in the root", async () => {

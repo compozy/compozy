@@ -426,6 +426,8 @@ belong to one computer, project, and profile. Use the nouns `folder`, `project`,
 - Authors: "You" · the agent name · "From {title}" · "From another session" · "Automation" · "{author} in {title}" for a child session.
 - Uses: "Read" · "Changed" · "Deleted" · "Moved" · "Ran", each with "once" or "{n} times".
 - Index notes: "Preparing message search · {n} of {total} sessions" · "Message search is missing some sessions · {n} of {total} sessions" · "Message search isn't available right now. These are title matches." · "{computer} shows title matches only. Update it to search messages."
+- Index notes of a linked computer: "{computer} is preparing message search · {n} of {total} sessions" · "Message search on {computer} is missing some sessions · {n} of {total} sessions" · "Message search isn't available on {computer} right now. It shows title matches only." · "{computer} didn't answer. These results don't include its sessions."
+- Limit note, also without results: "The search didn't read everything. Try a longer word or add a filter."
 - Filter problems name the value and the correction: "No project named “{name}”" · "No agent named “{name}”" · "“{value}” isn't a date. Use before:2026-12-31 or before:7d." · "“{value}” isn't an author. Use from:me or from:agent." · "“{value}” isn't a state. Use is:active, is:later or is:archived." · "Add a word to search, or use file: or cmd:."
 - No result: "No sessions match “{query}”" · "No archived sessions match “{query}”" · "No sessions in Later match “{query}”".
 - Preview: "{position} of {count}" · "No messages yet." · "This message is no longer in the session." · "The preview isn't available right now."

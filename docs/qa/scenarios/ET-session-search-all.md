@@ -84,9 +84,13 @@ Walk — scope, computers and language:
     an older version: its title matches show, with "{computer} shows title matches only. Update it to search messages.".
     In a project that the second computer does not have, its rows are absent from the palette root and from the Sessions view.
     "Search all projects" adds them.
-    Search in All projects and then select one project: no row of another project shows while the new results come.
+    Rebuild the index of the second computer and search: a note names it and shows the progress. Stop its answers: the note reads
+    "{computer} didn't answer. These results don't include its sessions.". Search in All projects and then select one
+    project: no row of another project shows while the new results come.
 27. Change the language to Brazilian Portuguese. Repeat steps 1, 9, 13 and 19. All text is Portuguese and the filter keys stay English.
 28. Repeat step 9 with a screen reader. It announces the result count, and the marked words read as part of the sentence.
+    Search for a two-letter text that is only in an old message of a home with more than 20,000 messages. The note "The search didn't
+    read everything. Try a longer word or add a filter." shows without results, and the screen reader announces it.
 
 Walk — CLI and native tool:
 

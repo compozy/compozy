@@ -250,11 +250,16 @@ export function OsPaletteRootFrame({
       {search === undefined ? null : (
         <SessionSearchNote
           className={paletteFrameNoteClass}
+          incompleteComputers={search.incompleteComputers}
           index={search.index}
           olderComputers={search.olderComputers}
+          truncated={search.truncated}
         />
       )}
-      <OsPaletteResultCount count={search?.settled ? search.total : null} />
+      <OsPaletteResultCount
+        count={search?.settled ? search.total : null}
+        truncated={search?.truncated}
+      />
       <OsPaletteFooter
         className={paletteFrameFooterClass}
         {...(view.actionsChord === undefined ? {} : { actionsChord: view.actionsChord })}

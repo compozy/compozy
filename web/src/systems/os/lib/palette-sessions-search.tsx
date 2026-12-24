@@ -111,12 +111,16 @@ export function paletteSessionsSearchContent({
     notice: (
       <SessionSearchNote
         className={paletteFrameNoteClass}
-        index={search.index}
+        incompleteComputers={search.incompleteComputers}
+        // Without rows, the empty state already says that the search failed.
+        index={search.failed && rows.length === 0 ? null : search.index}
         olderComputers={search.olderComputers}
+        truncated={search.truncated}
       />
     ),
     note: null,
     resultCount: search.settled && !waiting ? rows.length : null,
+    resultsTruncated: search.truncated,
     backHint: m.shell_commands_back({}, { locale }),
     // The rows of a new answer start at the first one, as a new text does.
     resetKey: `search:${filter.id}:${scopeKey}:${search.pending || search.stale}`,

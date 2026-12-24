@@ -42,6 +42,9 @@ export interface SessionListMessages {
   readonly settledCount: number | null;
   readonly index: SessionSearchIndexSummary | null;
   readonly olderComputers: readonly string[];
+  readonly incompleteComputers: SessionSearchResults["incompleteComputers"];
+  /** A group that the search gives has more rows, or the search did not read everything for it. */
+  readonly limited: boolean;
   /** Why a filter word of the text gave no result. */
   readonly filterProblems: readonly string[];
 }
@@ -56,6 +59,8 @@ const OFF: SessionListMessages = {
   settledCount: null,
   index: null,
   olderComputers: [],
+  incompleteComputers: [],
+  limited: false,
   filterProblems: [],
 };
 
@@ -125,6 +130,12 @@ function filterProblems({ query }: SessionSearchResults, locale: Locale): string
   return query.filters.flatMap(filter => sessionSearchFilterProblem(filter, locale) ?? []);
 }
 
+/** Without a filter, the groups of the list have every title match, so a cut there hides nothing. */
+function isLimited({ query, truncatedGroups }: SessionSearchResults): boolean {
+  const { sessions, messages, targets } = truncatedGroups;
+  return messages || (query.filters.length > 0 && (sessions || targets));
+}
+
 /**
  * Searches the messages of the sessions that the list shows: the same computers, the same shelf and
  * the same filters, in any worktree. `text` is the text in the field, before it settles.
@@ -171,6 +182,8 @@ export function useSessionListMessages(
     settledCount: !waiting && search.settled ? search.sessions.length + matches : null,
     index: search.failed ? NO_ANSWER : search.index,
     olderComputers: search.olderComputers,
+    incompleteComputers: search.incompleteComputers,
+    limited: isLimited(search),
     filterProblems: filterProblems(search, locale),
   };
 }

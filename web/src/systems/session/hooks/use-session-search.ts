@@ -18,6 +18,7 @@ import {
   type OwnedSessionSearchSession,
   type OwnedSessionSearchTarget,
   type SessionSearchAnswer,
+  type SessionSearchTruncation,
 } from "../lib/session-search-options";
 import { sessionSearchRemovalStore } from "../lib/session-search-removal";
 import type { SessionListFilters, SessionSearchIndexSummary, SessionSearchRequest } from "../types";
@@ -47,6 +48,14 @@ export type SessionSearchTargetRow = OwnedSessionSearchTarget & {
   readonly computer?: SessionSearchComputer;
 };
 
+/** A computer whose answer is not complete, beside the one that `index` is about. */
+export interface SessionSearchIncompleteComputer {
+  readonly id: ComputerId;
+  readonly name: string;
+  /** The state of its message index. `null`: it did not answer. */
+  readonly index: SessionSearchIndexSummary | null;
+}
+
 export interface SessionSearchResults {
   /** Sessions whose title, agent, branch or pull request matches. Best first. */
   readonly sessions: readonly SessionSearchSessionRow[];
@@ -56,12 +65,19 @@ export interface SessionSearchResults {
   readonly targets: readonly SessionSearchTargetRow[];
   /** What the text was read as. Empty until the first answer. */
   readonly query: SessionSearchAnswer["query"];
-  /** The state of the message index of this computer, or of the only one that was searched. */
+  /**
+   * The state of the message index of this computer, or of the only one that was searched. It is
+   * `unavailable` when that computer did not answer.
+   */
   readonly index: SessionSearchIndexSummary | null;
   /** Names of the computers that can only search titles. */
   readonly olderComputers: readonly string[];
+  /** The other connected computers that miss some sessions or did not answer. */
+  readonly incompleteComputers: readonly SessionSearchIncompleteComputer[];
   /** One computer or more had more rows than it sent. */
   readonly truncated: boolean;
+  /** The same for each group. */
+  readonly truncatedGroups: SessionSearchTruncation;
   /** The answer is on its way and there are no earlier rows to show. */
   readonly pending: boolean;
   /** The rows still answer an earlier text or scope. */
@@ -94,6 +110,8 @@ export interface SearchSource {
 export interface SourceAnswer {
   readonly computer: SessionSearchComputer;
   readonly answer: SessionSearchAnswer | undefined;
+  /** The last request to this computer failed. */
+  readonly failed: boolean;
 }
 
 /** The last complete answers, with the sessions that they searched. */
@@ -105,6 +123,11 @@ interface HeldAnswers {
 const NOTHING_HELD: HeldAnswers = { population: "", answers: [] };
 const NO_ANSWERS: readonly SourceAnswer[] = [];
 const NO_QUERY: SessionSearchAnswer["query"] = { terms: [], filters: [] };
+const NO_INDEX: SessionSearchIndexSummary = {
+  state: "unavailable",
+  indexed_sessions: 0,
+  total_sessions: 0,
+};
 const LOCAL_SOURCE: SessionSearchComputer = {
   id: LOCAL_COMPUTER_ID,
   name: "",
@@ -155,13 +178,13 @@ export function useSessionSearch({
   const answers = sources.map((source, index) => ({
     computer: source.computer,
     answer: queries[index]?.data,
+    failed: queries[index]?.isError === true,
   }));
   const ready = sources.map((source, index) => isReady(source, queries[index]));
   const answered = isAnswered(sources, queries, ready);
   const shown = useShownAnswers(sources, answers, answered);
-  const failed = sources.some(
-    (source, index) =>
-      source.computer.id === sources[0]?.computer.id && queries[index]?.isError === true
+  const failed = answers.some(
+    entry => entry.failed && entry.computer.id === sources[0]?.computer.id
   );
   const joined = joinAnswers(shown);
   const hasRows =
@@ -256,17 +279,55 @@ function sameAnswers(left: readonly SourceAnswer[], right: readonly SourceAnswer
     left.length === right.length &&
     left.every(
       (entry, index) =>
-        entry.computer.id === right[index]?.computer.id && entry.answer === right[index]?.answer
+        entry.computer.id === right[index]?.computer.id &&
+        entry.answer === right[index]?.answer &&
+        entry.failed === right[index]?.failed
     )
   );
 }
 
+/** The computer that `index` is about: this one, or the only one. The others need their name. */
+function unnamedComputer(answers: readonly SourceAnswer[]): ComputerId | null {
+  const first = answers[0]?.computer.id;
+  if (first === undefined) return null;
+  const alone = answers.every(({ computer }) => computer.id === first);
+  return alone || !isRemoteComputerId(first) ? first : null;
+}
+
+/** What the answers of each computer lack. A computer can have more than one answer. */
+function joinIndexes(
+  answers: readonly SourceAnswer[]
+): Pick<SessionSearchResults, "index" | "incompleteComputers"> {
+  const unnamed = unnamedComputer(answers);
+  const incomplete = new Map<ComputerId, SessionSearchIncompleteComputer>();
+  let index: SessionSearchIndexSummary | null = null;
+  for (const { computer, answer, failed } of answers) {
+    if (computer.id === unnamed) {
+      if (failed) index = NO_INDEX;
+      else if (index === null) index = answer?.index ?? null;
+    } else if (failed) {
+      incomplete.set(computer.id, { id: computer.id, name: computer.name, index: null });
+    } else if (answer?.index && answer.index.state !== "ready" && !incomplete.has(computer.id)) {
+      incomplete.set(computer.id, { id: computer.id, name: computer.name, index: answer.index });
+    }
+  }
+  return { index, incompleteComputers: [...incomplete.values()] };
+}
+
+function joinTruncation(
+  answers: readonly SessionSearchAnswer[]
+): Pick<SessionSearchResults, "truncated" | "truncatedGroups"> {
+  const truncatedGroups = {
+    sessions: answers.some(({ truncated }) => truncated.sessions),
+    messages: answers.some(({ truncated }) => truncated.messages),
+    targets: answers.some(({ truncated }) => truncated.targets),
+  };
+  return { truncated: Object.values(truncatedGroups).includes(true), truncatedGroups };
+}
+
 export function joinAnswers(
   answers: readonly SourceAnswer[]
-): Pick<
-  SessionSearchResults,
-  "sessions" | "messages" | "targets" | "query" | "index" | "olderComputers" | "truncated"
-> {
+): Omit<SessionSearchResults, "pending" | "stale" | "settled" | "failed"> {
   const sessions: SessionSearchSessionRow[] = [];
   const messages: SessionSearchMessageRow[] = [];
   const targets: SessionSearchTargetRow[] = [];
@@ -285,15 +346,14 @@ export function joinAnswers(
   sessions.sort((left, right) => right.score - left.score);
   messages.sort((left, right) => right.score - left.score);
   targets.sort((left, right) => right.score - left.score);
-  const first = received[0]?.answer;
   return {
+    ...joinIndexes(answers),
+    ...joinTruncation(received.map(({ answer }) => answer)),
     sessions,
     messages,
     targets,
     query: joinQueries(received.map(({ answer }) => answer.query)),
-    index: first?.index ?? null,
     olderComputers: [...olderComputers],
-    truncated: received.some(({ answer }) => answer.truncated),
   };
 }
 

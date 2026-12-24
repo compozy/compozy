@@ -41,6 +41,23 @@ export const Unavailable: Story = {
 /** A connected computer whose version has no message search. */
 export const OlderComputer: Story = { args: { olderComputers: ["devbox"] } };
 
+/** Linked computers with an incomplete answer, or without one. */
+export const IncompleteComputers: Story = {
+  args: {
+    incompleteComputers: [
+      {
+        id: "cmp_studio",
+        name: "studio",
+        index: { state: "building", indexed_sessions: 310, total_sessions: 900 },
+      },
+      { id: "cmp_devbox", name: "devbox", index: null },
+    ],
+  },
+};
+
+/** The search has a limit and did not read every message. */
+export const Limited: Story = { args: { truncated: true } };
+
 /** A filter word with a value that nobody has. */
 export const UnknownFilter: Story = {
   args: { filterProblems: ["No project named “nope”"] },

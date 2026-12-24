@@ -3,7 +3,8 @@
 //            replaces the rows of the new one, the earlier rows stay until the new answer comes,
 //            and a computer without the search route gives titles and its name.
 //            Earlier rows and messages stay only for the same sessions, computer, profile and text,
-//            and never after a removal.
+//            and never after a removal. Each computer says what its answer lacks, and the same id on
+//            two computers is two sessions.
 //            A computer with several scopes answers when all of them do.
 //            The preview follows the selection when it rests and drops a late answer, and its steps
 //            change the match and never the selected session.
@@ -28,6 +29,7 @@ import type {
   SessionSearchResponse,
 } from "../../types";
 import { useSessionSearch, type SessionSearchScope } from "../use-session-search";
+import { useSessionSearchCounts } from "../use-session-search-counts";
 import { useSessionSearchPreview } from "../use-session-search-preview";
 
 vi.mock("../../adapters/session-search-api", () => ({
@@ -282,6 +284,125 @@ describe("useSessionSearch", () => {
     act(() => withdrawSessionSearches(client));
     await waitFor(() => expect(result.current).toMatchObject({ messages: [], pending: true }));
   });
+
+  it.each(["building", "degraded", "unavailable"] as const)(
+    "Should name a linked computer whose index is %s beside a complete local answer",
+    async state => {
+      const index = { state, indexed_sessions: 1, total_sessions: 9 };
+      search.mockImplementation(async (_request, _signal, computerId) =>
+        computerId === undefined ? response() : response({ index })
+      );
+      const { result } = setup(["studio"]);
+
+      await waitFor(() => expect(result.current.settled).toBe(true));
+      expect(result.current.index?.state).toBe("ready");
+      expect(result.current.incompleteComputers).toEqual([
+        { id: "cmp_studio", name: "studio", index },
+      ]);
+    }
+  );
+
+  it("Should name a linked computer that did not answer", async () => {
+    search.mockImplementation(async (_request, _signal, computerId) => {
+      if (computerId !== undefined) throw new SessionApiError("Failed", 500);
+      return response();
+    });
+    const { result } = setup(["studio"]);
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.incompleteComputers).toEqual([
+      { id: "cmp_studio", name: "studio", index: null },
+    ]);
+  });
+
+  it("Should say that this computer did not answer beside the rows of a linked one", async () => {
+    search.mockImplementation(async (_request, _signal, computerId) => {
+      if (computerId === undefined) throw new SessionApiError("Failed", 500);
+      return response({ messages: [messageRow("studio-row", 1)] });
+    });
+    const { result } = setup(["studio"]);
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(result.current).toMatchObject({
+      failed: true,
+      settled: false,
+      index: { state: "unavailable" },
+      incompleteComputers: [],
+    });
+  });
+
+  it("Should keep the cut of each group", async () => {
+    search.mockImplementation(async (_request, _signal, computerId) =>
+      response({
+        truncated: {
+          sessions: false,
+          messages: computerId !== undefined,
+          targets: computerId === undefined,
+        },
+      })
+    );
+    const { result } = setup(["studio"]);
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current).toMatchObject({
+      truncated: true,
+      truncatedGroups: { sessions: false, messages: true, targets: true },
+    });
+  });
+});
+
+describe("useSessionSearchCounts", () => {
+  beforeEach(() => {
+    search.mockReset();
+  });
+
+  function setupCounts() {
+    const { wrapper } = searchHarness(["studio"]);
+    return renderHook(
+      () =>
+        useSessionSearchCounts({
+          texts: ["gateway"],
+          local: { all_workspaces: true },
+          remote: everyProject,
+        }),
+      { wrapper }
+    );
+  }
+
+  it("Should count the same id on two computers as two sessions", async () => {
+    search.mockImplementation(async () =>
+      response({ sessions: [titleRow("twin", 2)], messages: [messageRow("twin", 1)] })
+    );
+    const { result } = setupCounts();
+
+    await waitFor(() =>
+      expect(result.current.get("gateway")).toMatchObject({ count: 2, truncated: false })
+    );
+  });
+
+  it.each([
+    [
+      "is building",
+      async () =>
+        response({ index: { state: "building", indexed_sessions: 1, total_sessions: 9 } }),
+    ],
+    ["did not answer", () => Promise.reject(new SessionApiError("Failed", 500))],
+  ] as const)(
+    "Should not give a complete count when a linked computer %s",
+    async (_state, answer) => {
+      search.mockImplementation((_request, _signal, computerId) =>
+        computerId === undefined
+          ? Promise.resolve(response({ messages: [messageRow("local", 1)] }))
+          : answer()
+      );
+      const { result } = setupCounts();
+
+      await waitFor(() =>
+        expect(result.current.get("gateway")).toMatchObject({ count: 1, truncated: true })
+      );
+    }
+  );
 });
 
 function previewMessage(sequence: number, selected: boolean): SessionSearchPreviewMessage {

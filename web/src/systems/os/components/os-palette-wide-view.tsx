@@ -213,7 +213,10 @@ export function OsPaletteWideView({
           {filters}
         </div>
         <WideBody content={content} />
-        <OsPaletteResultCount count={content.resultCount ?? null} />
+        <OsPaletteResultCount
+          count={content.resultCount ?? null}
+          truncated={content.resultsTruncated}
+        />
         <OsPaletteFooter
           backHint={backHint}
           className={paletteFrameFooterClass}

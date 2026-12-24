@@ -48,6 +48,7 @@ export interface OsPaletteSessionSearch {
   readonly truncated: boolean;
   readonly index: SessionSearchIndexSummary | null;
   readonly olderComputers: readonly string[];
+  readonly incompleteComputers: SessionSearchResults["incompleteComputers"];
 }
 
 export interface OsPaletteSessionResults {
@@ -230,6 +231,7 @@ function searchedSessions(
       truncated: search.truncated,
       index: search.index,
       olderComputers: search.olderComputers,
+      incompleteComputers: search.incompleteComputers,
     },
     sessions: withBusy(titles.slice(0, titleLimit), busy),
     sessionTotal: titles.length,
@@ -247,6 +249,7 @@ const STARTING_SEARCH: OsPaletteSessionSearch = {
   truncated: false,
   index: null,
   olderComputers: [],
+  incompleteComputers: [],
 };
 
 /** Rows of an earlier answer stay on screen, and nothing opens from them. */
