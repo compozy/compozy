@@ -332,6 +332,98 @@ func TestFenceTakeover(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should transfer control during sign-in and ignore the old navigation reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			call := async(func() error { return c.Call(ctx, "page", 1, "Page.navigate", nil, nil) })
+			nav := p.next(t, "Page.navigate")
+			p.send(t, `{"method":"Fetch.authRequired","sessionId":"page",`+
+				`"params":{"requestId":"a","resourceType":"Document"}}`)
+			synctest.Wait()
+			cancel()
+			if err := <-call; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if err := c.FenceTakeover(
+				t.Context(),
+				2,
+			); err != nil || time.Since(start) != 0 ||
+				c.DriverGeneration() != 1 {
+				t.Fatalf("Takeover took %v with error %v", time.Since(start), err)
+			}
+			if err := c.Call(t.Context(), "page", 1, "Page.navigate", nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Stale navigation = %v", err)
+			}
+			answer := async(func() error {
+				return c.Call(
+					t.Context(),
+					"page",
+					2,
+					"Fetch.continueWithAuth",
+					map[string]string{"requestId": "a"},
+					nil,
+				)
+			})
+			cmd := p.next(t, "Fetch.continueWithAuth")
+			p.ack(t, nav)
+			synctest.Wait()
+			select {
+			case err := <-answer:
+				t.Fatalf("The navigation reply completed the answer with %v", err)
+			default:
+			}
+			p.ack(t, cmd)
+			if err := <-answer; err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("Should fence other mutations when sign-in starts during takeover", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			nav := async(func() error { return c.Call(ctx, "page", 1, "Page.navigate", nil, nil) })
+			p.next(t, "Page.navigate")
+			script := async(func() error { return c.Call(ctx, "page", 1, "Runtime.evaluate", nil, nil) })
+			cmd := p.next(t, "Runtime.evaluate")
+			fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+			synctest.Wait()
+			challenge := func(sid, resource string) {
+				t.Helper()
+				p.send(t, fmt.Sprintf(`{"method":"Fetch.authRequired","sessionId":%q,`+
+					`"params":{"resourceType":%q,"requestId":"a"}}`, sid, resource))
+				synctest.Wait()
+			}
+			challenge("other", "Document")
+			challenge("page", "Image")
+			select {
+			case err := <-nav:
+				t.Fatalf("An unrelated challenge released the navigation with %v", err)
+			default:
+			}
+			challenge("page", "Document")
+			if err := <-nav; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-fence:
+				t.Fatalf("Takeover ignored the script with %v", err)
+			default:
+			}
+			p.ack(t, cmd)
+			if err := <-script; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			if err := <-fence; err != nil || c.DriverGeneration() != 1 {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should pause a script fence only until its dialog closes", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

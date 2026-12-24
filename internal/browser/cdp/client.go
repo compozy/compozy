@@ -42,20 +42,21 @@ type message struct {
 }
 
 type request struct {
-	ctx             context.Context
-	scope           *Session
-	id, epoch       uint64
-	session, method string
-	frame           []byte
-	reply           chan response
-	mutation        bool
-	dialogPaused    bool
-	fenceRelease    *inputKey
-	releaseForClose bool
-	releaseObserved bool
-	pausedRequestID string
-	lateMetrics     func()
-	stopLate        func() bool
+	ctx              context.Context
+	scope            *Session
+	id, epoch        uint64
+	session, method  string
+	frame            []byte
+	reply            chan response
+	mutation         bool
+	dialogPaused     bool
+	waitingForSignIn bool
+	fenceRelease     *inputKey
+	releaseForClose  bool
+	releaseObserved  bool
+	pausedRequestID  string
+	lateMetrics      func()
+	stopLate         func() bool
 }
 
 type response struct {
@@ -224,6 +225,9 @@ func (c *Client) observeReleaseLocked(e Event) {
 	sid := e.SessionID
 	release := true
 	switch e.Method {
+	case "Fetch.authRequired":
+		c.navigationSignInLocked(e)
+		return
 	case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
 		c.dialogChangedLocked(sid, e.Method == "Page.javascriptDialogOpening")
 		return
@@ -278,6 +282,9 @@ func (c *Client) retirePageLocked(sid string) {
 			r.reply <- response{err: ErrInputInterrupted}
 		case r.stopLate != nil:
 			r.stopLate()
+		case r.waitingForSignIn:
+			c.retireMutationLocked(r)
+			continue
 		case r.dialogPaused:
 			r.reply <- response{err: ErrControlLost}
 		default:
