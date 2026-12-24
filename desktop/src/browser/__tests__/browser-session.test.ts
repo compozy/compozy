@@ -97,18 +97,12 @@ function attachedSession(grants = new PartitionGrants("", "incognito-0123456789a
   session.attach(electron.contents, guestPolicy);
   function certificate(data: string, main = true, url = a, error = "expired") {
     const event = { preventDefault: vi.fn() };
-    const result = new Promise<boolean>(resolve => {
-      electron.guest.emit(
-        "certificate-error",
-        event,
-        url,
-        error,
-        certificateOf(data),
-        resolve,
-        main
-      );
-    });
+    const { promise: result, resolve } = Promise.withResolvers<boolean>();
+    const answer = vi.fn(resolve);
+    electron.guest.emit("certificate-error", event, url, error, certificateOf(data), answer, main);
     expect(event.preventDefault).toHaveBeenCalledOnce();
+    // Electron still uses the request after the event, and the answer deletes it.
+    expect(answer).not.toHaveBeenCalled();
     return result;
   }
   return { ...electron, session, grants, gestures, guestPolicy, certificate };
