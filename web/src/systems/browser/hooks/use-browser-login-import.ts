@@ -84,6 +84,8 @@ interface PhaseInput {
   result?: BrowserLoginOperation["result"];
   failure?: BrowserLoginImportFailure;
   asksForSource: boolean;
+  /** The surface shows one sign-in request, and only its own import. */
+  forRequest: boolean;
   status?: BrowserLoginImportStatus;
 }
 
@@ -93,8 +95,9 @@ function importPhase(input: PhaseInput): BrowserLoginImportPhase {
   if (input.starting) return "starting";
   if (input.running) return status?.needs_macos_prompt ? "prompt" : "importing";
   if (failure && !needsPromptNotice(failure)) return "failed";
-  // The counts of the result arrive with the next status.
-  if (status?.state === "importing") return "importing";
+  // The counts of the result arrive with the next status. A request shows no counts, and the status
+  // can be older than its result or belong to the import of another surface.
+  if (!input.forRequest && status?.state === "importing") return "importing";
   if (result === "done") return "done";
   return input.asksForSource ? "source" : "idle";
 }
@@ -298,19 +301,28 @@ function needsNotice(
  */
 export function useBrowserLoginImport(
   scope: BrowserProfileScope,
-  options: LoginImportOptions = {}
+  { enabled = true, interval }: LoginImportOptions = {}
 ) {
   const [target, setTarget] = useState<BrowserLoginImportTarget | null>(null);
   const [sitesOpen, setSitesOpen] = useState(false);
   const [sitesOpening, setSitesOpening] = useState(0);
   const [keepInSync, setKeepInSync] = useState(true);
   const proof = useWindowProof();
-  const { current: status, unavailable, reload } = useLoginStatus(scope, options);
-  const imported = hasLoginImport(status);
+  const run = useLoginRun(scope, proof);
   const asked = target !== null || sitesOpen;
+  const active = asked || run.known;
+  const {
+    current: status,
+    unavailable,
+    reload,
+  } = useLoginStatus(scope, {
+    interval,
+    // The offer can end before the action that it started, and the action still needs the status.
+    enabled: enabled || active,
+  });
+  const imported = hasLoginImport(status);
   const source = useLoginSource(scope, status, proof, asked);
   const sites = useLoginSites(scope, source, proof, { open: sitesOpen, opening: sitesOpening });
-  const run = useLoginRun(scope, proof);
   const removal = useLoginRemoval(scope, status, proof);
 
   const starting = run.starting || source.loading;
@@ -323,6 +335,7 @@ export function useBrowserLoginImport(
     result: run.result,
     failure,
     asksForSource: target !== null && source.choice !== undefined && !run.known,
+    forRequest: target?.kind === "request",
     status,
   });
   const notice = needsNotice(status, failure, run.changeFailure);
@@ -364,7 +377,7 @@ export function useBrowserLoginImport(
     reload,
     imported,
     /** This surface started an action, and its result is still on screen. */
-    active: asked || run.known,
+    active,
     phase,
     busy: busyPhases.has(phase),
     failure: needsPromptNotice(failure) ? undefined : failure,

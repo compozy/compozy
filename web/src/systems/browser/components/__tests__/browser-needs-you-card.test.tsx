@@ -155,8 +155,11 @@ describe("BrowserSignInCard", () => {
   const pageNotLoaded =
     "Your Chrome login is imported, but the page did not load. Open the tab, load the page, then select Done signing in.";
 
-  /** The import ends, and the daemon still has to say if the request waits. */
-  async function endImport() {
+  /**
+   * An import of the request. The status says that an import runs, also after the end of this one.
+   * The daemon still has to say if the request waits.
+   */
+  async function startImport(result: "running" | "done") {
     let answer: (status: string) => void = () => undefined;
     const read = vi.spyOn(browserApi, "getLogin").mockReturnValue(
       new Promise<BrowserLoginRequest>(resolve => {
@@ -178,12 +181,12 @@ describe("BrowserSignInCard", () => {
           });
       })
     );
-    const { run, operation, user, show } = signIn();
-    run.mockResolvedValue({ ...importedLoginStatusFixture(), operation_id: "op_1" });
-    operation.mockResolvedValue({ operation_id: "op_1", result: "done" });
-    await user.click(await screen.findByRole("button", importAction));
-    await waitFor(() => expect(read).toHaveBeenCalledOnce());
-    return { answer, read, show };
+    const { status, operation, user, show } = signIn();
+    operation.mockResolvedValue({ operation_id: "op_1", result });
+    const action = await screen.findByRole("button", importAction);
+    status.mockResolvedValue(loginStatusFixture({ state: "importing", needs_macos_prompt: false }));
+    await user.click(action);
+    return { answer, read, operation, show };
   }
 
   it.each<[string, Parameters<typeof signIn>[0]]>([
@@ -247,8 +250,10 @@ describe("BrowserSignInCard", () => {
   });
 
   it("says how to continue only when the request still waits after the import", async () => {
-    const { answer, read } = await endImport();
-    expect(read).toHaveBeenCalledWith(scope, "brw_staging", "login", expect.any(AbortSignal));
+    const { answer, read } = await startImport("done");
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith(scope, "brw_staging", "login", expect.any(AbortSignal))
+    );
     expect(screen.queryByText(pageNotLoaded)).toBeNull();
     answer("pending");
     expect(await screen.findByText(pageNotLoaded)).toBeInTheDocument();
@@ -256,8 +261,24 @@ describe("BrowserSignInCard", () => {
     expect(screen.queryByRole("button", importAction)).toBeNull();
   });
 
+  it("follows its import to the end after the request says that the site is imported", async () => {
+    const { answer, operation, show } = await startImport("running");
+    expect(await screen.findByText("Allow access in the macOS prompt")).toBeInTheDocument();
+    show({ loginImport: "imported" });
+    expect(
+      await screen.findByText("Importing logins from Chrome", undefined, { timeout: 5_000 })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open tab" })).toBeDisabled();
+    operation.mockResolvedValue({ operation_id: "op_1", result: "done" });
+    answer("pending");
+    expect(
+      await screen.findByText(pageNotLoaded, undefined, { timeout: 5_000 })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open tab" })).toBeEnabled();
+  });
+
   it("says nothing about an earlier import on a new request for the imported site", async () => {
-    const { answer, read, show } = await endImport();
+    const { answer, read, show } = await startImport("done");
     answer("pending");
     await screen.findByText(pageNotLoaded);
     show({ id: "login-two", loginImport: "imported" });
