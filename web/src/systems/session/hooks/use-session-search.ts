@@ -312,24 +312,47 @@ function unnamedComputer(answers: readonly SourceAnswer[]): ComputerId | null {
   return alone || !isRemoteComputerId(first) ? first : null;
 }
 
-/** What the answers of each computer lack. A computer can have more than one answer. */
+const INDEX_SEVERITY: Readonly<Record<SessionSearchIndexSummary["state"], number>> = {
+  ready: 0,
+  building: 1,
+  degraded: 2,
+  unavailable: 3,
+};
+
+/** One index for two profiles of a computer: the worst state, and the sessions of both. */
+function joinIndexParts(
+  left: SessionSearchIndexSummary | undefined,
+  right: SessionSearchIndexSummary
+): SessionSearchIndexSummary {
+  if (left === undefined) return right;
+  return {
+    state: INDEX_SEVERITY[right.state] > INDEX_SEVERITY[left.state] ? right.state : left.state,
+    indexed_sessions: left.indexed_sessions + right.indexed_sessions,
+    total_sessions: left.total_sessions + right.total_sessions,
+  };
+}
+
+/** What the answers of each computer lack. A computer has one answer for each profile. */
 function joinIndexes(
   answers: readonly SourceAnswer[]
 ): Pick<SessionSearchResults, "index" | "incompleteComputers"> {
   const unnamed = unnamedComputer(answers);
+  const indexes = new Map<ComputerId, SessionSearchIndexSummary>();
   const incomplete = new Map<ComputerId, SessionSearchIncompleteComputer>();
-  let index: SessionSearchIndexSummary | null = null;
   for (const { computer, answer, failed } of answers) {
-    if (computer.id === unnamed) {
-      if (failed) index = NO_INDEX;
-      else if (index === null) index = answer?.index ?? null;
-    } else if (failed) {
-      incomplete.set(computer.id, { id: computer.id, name: computer.name, index: null });
-    } else if (answer?.index && answer.index.state !== "ready" && !incomplete.has(computer.id)) {
-      incomplete.set(computer.id, { id: computer.id, name: computer.name, index: answer.index });
-    }
+    const { id, name } = computer;
+    const part = failed ? NO_INDEX : answer?.index;
+    if (!part) continue;
+    const index = joinIndexParts(indexes.get(id), part);
+    indexes.set(id, index);
+    if (id === unnamed || index.state === "ready") continue;
+    const silent = failed || incomplete.get(id)?.index === null;
+    incomplete.set(id, { id, name, index: silent ? null : index });
   }
-  return { index, incompleteComputers: [...incomplete.values()] };
+  return {
+    index: unnamed === null ? null : (indexes.get(unnamed) ?? null),
+    incompleteComputers: [...incomplete.values()],
+  };
 }
 
 function joinTruncation(

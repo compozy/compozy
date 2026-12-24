@@ -305,6 +305,32 @@ describe("useSessionSearch", () => {
     }
   );
 
+  it("Should join the index states of all the profiles of a computer", async () => {
+    const states = { work: "degraded", home: "ready", lab: "building" } as const;
+    const scopes = (["home", "work", "lab"] as const).map(profile => ({ profile }));
+    search.mockImplementation(async ({ profile }) =>
+      response({
+        index: {
+          state: states[profile as keyof typeof states],
+          indexed_sessions: 3,
+          total_sessions: 4,
+        },
+      })
+    );
+    const { wrapper } = searchHarness(["studio"]);
+    const { result } = renderHook(
+      () => useSessionSearch({ text: "gateway", local: scopes, remote: () => scopes }),
+      { wrapper }
+    );
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    const index = { state: "degraded", indexed_sessions: 9, total_sessions: 12 };
+    expect(result.current.index).toEqual(index);
+    expect(result.current.incompleteComputers).toEqual([
+      { id: "cmp_studio", name: "studio", index },
+    ]);
+  });
+
   it("Should name a linked computer that did not answer", async () => {
     search.mockImplementation(async (_request, _signal, computerId) => {
       if (computerId !== undefined) throw new SessionApiError("Failed", 500);
