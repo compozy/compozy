@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionsearch"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -316,22 +318,7 @@ func (h *BaseHandlers) PreviewSessionSearch(c *gin.Context) {
 		h.respondSessionSearchError(c, err)
 		return
 	}
-	scope, err := h.resolveProfileReadScope(c)
-	if err != nil {
-		h.respondProfileReadScopeError(c, err)
-		return
-	}
-	info, err := h.Sessions.Status(c.Request.Context(), request.SessionID)
-	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return
-	}
-	if !h.requireSessionInProfile(c, info, scope) {
-		return
-	}
-	// A search never shows these sessions, so a preview does not read them either.
-	if isInternalSessionInfo(info.Lineage) || info.VerdictOnly && info.Type == session.SessionTypeSystem {
-		h.respondError(c, http.StatusNotFound, errWorkspaceScopedResourceNotFound)
+	if !h.requirePreviewSession(c, request.SessionID) {
 		return
 	}
 	preview, err := h.SessionSearchIndex.Preview(c.Request.Context(), request)
@@ -344,6 +331,54 @@ func (h *BaseHandlers) PreviewSessionSearch(c *gin.Context) {
 		Messages: sessionSearchPreviewMessages(preview.Messages),
 		Matches:  sessionSearchPreviewMessages(preview.Matches),
 	})
+}
+
+// requirePreviewSession admits a session that a search can show to the caller. The route names no
+// project, so an agent needs access to the project that owns the session. Each refusal is equal to the
+// answer for a session that does not exist.
+func (h *BaseHandlers) requirePreviewSession(c *gin.Context, sessionID string) bool {
+	scope, err := h.resolveProfileReadScope(c)
+	if err != nil {
+		h.respondProfileReadScopeError(c, err)
+		return false
+	}
+	info, err := h.Sessions.Status(c.Request.Context(), sessionID)
+	if err != nil {
+		status := StatusForSessionError(err)
+		if status == http.StatusNotFound {
+			err = errWorkspaceScopedResourceNotFound
+		}
+		h.respondError(c, status, err)
+		return false
+	}
+	if !h.requireSessionInProfile(c, info, scope) {
+		return false
+	}
+	hidden := isInternalSessionInfo(info.Lineage) || info.VerdictOnly && info.Type == session.SessionTypeSystem
+	if hidden || !h.callerReachesProject(c, info) {
+		h.respondError(c, http.StatusNotFound, errWorkspaceScopedResourceNotFound)
+		return false
+	}
+	return true
+}
+
+// callerReachesProject reports that the operator, or the agent session of the request, can read the
+// project and the profile of a session.
+func (h *BaseHandlers) callerReachesProject(c *gin.Context, info *session.Info) bool {
+	credentials := agentCallerCredentialsFromRequest(c)
+	if !hasAgentCallerIdentityCredentials(credentials) {
+		return true
+	}
+	caller, err := h.resolveAgentCaller(c.Request.Context(), credentials, "session.search.preview")
+	if err != nil {
+		return false
+	}
+	if caller.Session.WorkspaceID == info.WorkspaceID && caller.Session.ProfileID == info.ProfileID {
+		return true
+	}
+	// An empty project selects the project of the caller, so work outside a project needs its name.
+	owner := cmp.Or(info.WorkspaceID, workspaceaccess.UserSelector)
+	return h.authorizeGrantedProfile(c, caller, owner, info.ProfileID, false) == nil
 }
 
 func parseSessionSearchPreview(c *gin.Context) (sessionsearch.PreviewRequest, error) {

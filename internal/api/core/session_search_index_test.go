@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
@@ -19,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionsearch"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
@@ -436,6 +439,82 @@ func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
 			}
 			if len(service.previews) != 0 {
 				t.Fatalf("previews = %+v, want no read", service.previews)
+			}
+		})
+	}
+
+	// The two transports share the handlers and differ only in the origin of the caller.
+	for _, transport := range []string{"httpapi", "udsapi"} {
+		t.Run("Should give an agent only the projects that it can reach over "+transport, func(t *testing.T) {
+			t.Parallel()
+			service := &searchIndexStub{preview: sessionsearch.Preview{SessionID: "sess-a", MatchCount: 1}}
+			projects := map[string]string{
+				"sess-caller": "ws-a",
+				"sess-near":   "ws-a",
+				"sess-far":    "ws-b",
+				"sess-user":   "",
+			}
+			f := newSearchFixture(t, service, &searchCatalogStub{StubSessionManager: &apitestutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					project, ok := projects[id]
+					if !ok {
+						return nil, fmt.Errorf("%w: %s", session.ErrSessionNotFound, id)
+					}
+					return newInfo(func(info *session.Info) {
+						info.ID, info.WorkspaceID, info.State = id, project, session.StateActive
+					}), nil
+				},
+			}})
+			f.Handlers.TransportName = transport
+			var asked []workspaceaccess.TargetRef
+			reach := false
+			f.Handlers.WorkspaceAccess = apitestutil.StubWorkspaceAccessPolicy{AuthorizeFn: func(
+				_ context.Context, request workspaceaccess.Request,
+			) (workspaceaccess.Decision, error) {
+				if request.Actor.SessionID != "sess-caller" || !request.ReadOnly {
+					t.Errorf("access request = %+v, want a read of the caller", request)
+				}
+				asked = append(asked, request.Target)
+				return workspaceaccess.Decision{Allowed: reach}, nil
+			}}
+			read := func(id string) (int, string) {
+				recorder := apitestutil.PerformRequestWithHeaders(
+					t, f.Engine, http.MethodGet, "/search/preview?session_id="+id, nil, map[string]string{
+						agentidentity.HeaderSessionID: "sess-caller", agentidentity.HeaderAgent: "coder",
+					},
+				)
+				return recorder.Code, recorder.Body.String()
+			}
+
+			if code, body := read("sess-near"); code != http.StatusOK || len(asked) != 0 {
+				t.Fatalf("same project = %d %s, want a preview", code, body)
+			}
+			missing, missingBody := read("sess-missing")
+			for _, id := range []string{"sess-far", "sess-user"} {
+				if code, body := read(id); code != http.StatusNotFound || code != missing || body != missingBody {
+					t.Fatalf(
+						"%s = %d %s, want the answer for a missing session: %d %s",
+						id,
+						code,
+						body,
+						missing,
+						missingBody,
+					)
+				}
+			}
+			if len(service.previews) != 1 {
+				t.Fatalf("previews = %+v, want only the readable session", service.previews)
+			}
+			want := []workspaceaccess.TargetRef{
+				workspaceaccess.ScopeTarget("ws-b", store.DefaultProfileID),
+				workspaceaccess.ScopeTarget("", store.DefaultProfileID),
+			}
+			if !slices.Equal(asked, want) {
+				t.Fatalf("access targets = %+v, want %+v", asked, want)
+			}
+			reach = true
+			if code, body := read("sess-far"); code != http.StatusOK {
+				t.Fatalf("permitted project = %d %s, want a preview", code, body)
 			}
 		})
 	}
