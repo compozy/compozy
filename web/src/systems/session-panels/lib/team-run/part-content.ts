@@ -8,7 +8,7 @@ import type { TeamActivityPage } from "./activity-types";
 import type { TeamLane } from "./types";
 import { type WireContext } from "./wire";
 import { wireMemberDetail } from "./wire-detail";
-import { wireMessages } from "./wire-feed";
+import { mediaImages, wireMessages } from "./wire-feed";
 
 /** An answer proves that the program has parts. */
 const PARTS: WireContext = { parts: true };
@@ -38,7 +38,10 @@ function joinMessages(pages: readonly PanelPart[]): readonly TeamMessage[] {
 const CONTENT: {
   [K in TeamPartKind]: (pages: readonly PanelPart[]) => TeamPartContent[K] | undefined;
 } = {
-  text: pages => pages.map(page => page.text ?? "").join(""),
+  text: pages => ({
+    text: pages.map(page => page.text ?? "").join(""),
+    images: pages.flatMap(page => mediaImages(page.media)),
+  }),
   member: pages => wireMemberDetail(pages.at(-1)?.blocks, PARTS),
   activity: joinActivity,
   pairs: pages =>

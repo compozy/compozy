@@ -29,7 +29,7 @@ function MessageText({ run, mark }: { run: TeamRun; mark: TeamMark }) {
   const body = heldMessage(run, mark.number)?.body;
   const complete = body !== undefined && !body.truncated;
   const part = useTeamPart("text", complete ? undefined : (body?.part ?? mark.part));
-  const text = part.content ?? body?.text;
+  const text = part.content?.text ?? body?.text;
   return (
     <>
       {text && text.trim() !== mark.headline ? (

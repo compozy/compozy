@@ -26,6 +26,13 @@ type sessionTraceRow struct {
 	first bool
 }
 
+// sessionTracePage has the cursors for --before and --after. HasMore reports more changes after NextAfter.
+type sessionTracePage struct {
+	NextBefore string `json:"next_before,omitempty"`
+	NextAfter  string `json:"next_after,omitempty"`
+	HasMore    bool   `json:"has_more"`
+}
+
 func newSessionTraceCommand(deps commandDeps) *cobra.Command {
 	query := transcript.TraceQuery{}
 	var since, until string
@@ -121,7 +128,18 @@ func sessionTraceBundle(result contract.SessionTraceResponse) outputBundle {
 		sessionTraceToonRow,
 	)
 	bundle.jsonl = func(cmd *cobra.Command) error { return writeJSONLines(cmd, result.Turns) }
-	return bundle
+	page := sessionTracePage{NextBefore: result.NextBefore, NextAfter: result.NextAfter, HasMore: result.HasMore}
+	return withListPageOutput(
+		bundle,
+		page,
+		[]keyValue{
+			{Label: "Older Cursor", Value: stringOrDash(page.NextBefore)},
+			{Label: "Newer Cursor", Value: stringOrDash(page.NextAfter)},
+			{Label: listHasMoreLabel, Value: humanBool(page.HasMore)},
+		},
+		[]string{"next_before", "next_after", listHasMoreField},
+		[]string{page.NextBefore, page.NextAfter, strconv.FormatBool(page.HasMore)},
+	)
 }
 
 func sessionTraceHumanRow(row sessionTraceRow) []string {

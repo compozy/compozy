@@ -16,8 +16,14 @@ export interface TeamMemberDetail {
   modelForm?: PanelBlock;
 }
 
-export interface TeamPartContent {
+/** A complete text. A message also has all its images, because its list item can have fewer. */
+export interface TeamTextContent {
   text: string;
+  images: readonly TeamImage[];
+}
+
+export interface TeamPartContent {
+  text: TeamTextContent;
   member: TeamMemberDetail;
   activity: TeamActivityPage;
   pairs: readonly TeamPair[];

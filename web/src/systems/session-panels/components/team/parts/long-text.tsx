@@ -41,7 +41,7 @@ export function LongText({ text, complete, className }: LongTextProps) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <Markdown className={cn("text-small-body", className)} compact>
-        {part.content ?? text.text}
+        {part.content?.text ?? text.text}
       </Markdown>
       <TextStatus part={part} />
     </div>
