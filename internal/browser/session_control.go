@@ -38,6 +38,7 @@ type SessionControl struct {
 	changed     chan struct{}
 	invalid     bool
 	ackEpoch    uint64
+	pending     *fenceWait
 	generation  uint64
 	onTransfer  func(context.Context, uint64)
 }
@@ -298,6 +299,7 @@ func (c *SessionControl) transfer(ctx context.Context, to Actor) error {
 
 func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Viewer) error {
 	c.stopIdle()
+	c.stopFenceLocked()
 	epoch := c.state.Epoch + 1
 	c.refs.takeover(epoch)
 	c.state.Epoch = epoch
@@ -331,12 +333,13 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 	c.mu.Lock()
 	if c.state.Epoch != epoch {
 		c.mu.Unlock()
+		cancelFence(err)
 		return controlLost()
 	}
 	if err != nil {
 		err = &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release control.", Err: err}
 		if c.ackEpoch != epoch {
-			c.invalid = true
+			c.failedFenceLocked(err, viewer)
 			c.mu.Unlock()
 			return err
 		}
@@ -472,6 +475,7 @@ func (c *SessionControl) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stopIdle()
+	c.stopFenceLocked()
 	c.state.Draining = true
 	c.closed = true
 	c.signalLocked()

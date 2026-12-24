@@ -41,6 +41,7 @@ func TestSessionControl(t *testing.T) {
 	t.Parallel()
 	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
 	human := Actor{Kind: ActorHuman, ID: "h"}
+	testControlRecovery(t, agent, human)
 	t.Run("Should transfer control during a lease wait before target resolution", func(t *testing.T) {
 		t.Parallel()
 		for _, action := range []string{actionClick, actionDoubleClick, actionHover, actionDrag, actionPress, actionType, actionFill, actionSelect, actionScroll} {

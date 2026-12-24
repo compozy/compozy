@@ -55,6 +55,8 @@ type request struct {
 	releaseForClose  bool
 	releaseObserved  bool
 	pausedRequestID  string
+	lateFence        bool
+	inputRelease     bool
 	lateMetrics      func()
 	stopLate         func() bool
 }
@@ -202,6 +204,12 @@ func (c *Client) receive(m message) error {
 		}
 		return nil
 	}
+	if r.lateFence {
+		m.Result = nil
+	}
+	if m.Error != nil && r.inputRelease && r.scope.fence != nil {
+		r.scope.fence.cancel()
+	}
 	res := response{result: m.Result}
 	if m.Error != nil {
 		res.err = &CommandError{
@@ -274,6 +282,9 @@ func (c *Client) retirePageLocked(sid string) {
 	for id, r := range c.pending {
 		if r.session != sid {
 			continue
+		}
+		if r.scope != nil && r.scope.fence != nil {
+			r.scope.fence.cancel()
 		}
 		switch {
 		case r.fenceRelease != nil:

@@ -115,6 +115,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 
 func (d *Driver) forward(ctx context.Context, events <-chan cdp.Event) {
 	defer close(d.eventsDone)
+	defer d.control.EndTarget()
 	defer d.cancel()
 	defer func() {
 		d.mu.Lock()

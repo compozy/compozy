@@ -43,6 +43,13 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 14. Verify the tab remains unclaimed and the search creates no journal entry.
 15. While the agent controls a streamed page, scroll with the wheel, use Find, change zoom and copy selected text.
     Verify that each action works. Check that the agent retains control and its next action succeeds.
+16. Open a streamed fixture with a text field and a button that blocks on `mousedown` for 1.5 seconds.
+    Enter text without saving it. Connect a second viewer with read access.
+    Have the agent press the button. Select **Take control** during the press.
+    Record the owner and epoch before the request, during the wait and after the reply from Chromium.
+    Verify that both viewers stay connected and show the operator in control when the page responds.
+    Check that the page keeps its text without a reload. Verify one release and no later agent input.
+    Verify that the operator gets the full idle period after recovery. Repeat with 250 ms and with no delay.
 
 ## Read the control state in the toolbar
 

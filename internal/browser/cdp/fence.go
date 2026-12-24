@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"strings"
 	"time"
 )
@@ -61,7 +60,7 @@ func (c *Client) interruptInputsLocked(sid string) {
 	// First identify any interrupted presses, independent of map order.
 	for _, r := range c.pending {
 		if r.session == sid && r.mutation && r.fenceRelease == nil && strings.HasPrefix(r.method, inputPrefix) &&
-			(r.scope.fencing || r.ctx.Err() != nil) {
+			(r.scope.fence != nil || r.ctx.Err() != nil) {
 			r.scope.deferInputLocked(sid, nil)
 			c.retireMutationLocked(r)
 		}
@@ -106,7 +105,7 @@ func (c *Client) navigationSignInLocked(e Event) {
 		return
 	}
 	navigation.waitingForSignIn = true
-	if navigation.scope.fencing {
+	if navigation.scope.fence != nil {
 		c.retireMutationLocked(navigation)
 	}
 }
@@ -194,7 +193,8 @@ func displayMetrics(method string) bool {
 type Session struct {
 	client                  *Client
 	fencedEpoch, generation uint64
-	fencing, invalid        bool
+	invalid                 bool
+	fence                   *pendingFence
 	drain                   chan struct{}
 	active                  int
 	held                    map[inputKey]release
@@ -246,7 +246,9 @@ func (s *Session) DriverGeneration() uint64 {
 	return s.generation
 }
 
-func (s *Session) reject(epoch uint64) bool { return s.fencing || epoch > 0 && epoch < s.fencedEpoch }
+func (s *Session) reject(epoch uint64) bool {
+	return s.fence != nil || epoch > 0 && epoch < s.fencedEpoch
+}
 
 func (s *Session) startMutation() {
 	if s.active == 0 {
@@ -276,12 +278,17 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 		c.mu.Unlock()
 		return ErrControlLost
 	}
-	s.fencedEpoch = newEpoch
-	if s.fencing {
+	if s.fence != nil {
+		if newEpoch > s.fencedEpoch {
+			s.fence.cancel()
+		}
 		c.mu.Unlock()
 		return ErrControlLost
 	}
-	s.fencing = true
+	s.fencedEpoch = newEpoch
+	work, stop := context.WithCancel(context.Background())
+	f := &pendingFence{session: s, ctx: work, cancel: stop, done: make(chan struct{})}
+	s.fence = f
 	for _, r := range c.pending {
 		if r.scope == s && r.waitingForSignIn {
 			c.retireMutationLocked(r)
@@ -303,63 +310,11 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 			failure = deadline.Err()
 		case <-c.done:
 			failure = c.err
+		case <-work.Done():
+			failure = work.Err()
 		}
 	}
-	failure = s.finishDrain(deadline, failure)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s.fencing = false
-	if failure != nil || c.err != nil {
-		clear(s.held)
-		delete(c.holders, s)
-		s.invalid = true
-		s.generation++
-		return errors.Join(ErrControlLost, failure, c.err)
-	}
-	return nil
-}
-
-func (s *Session) finishDrain(ctx context.Context, failure error) error {
-	c := s.client
-	c.mu.Lock()
-	held := maps.Clone(s.held)
-	// Only a new cancellation can now change the release decision at admission.
-	for key, p := range held {
-		if p.dialog != nil {
-			p.dialog = nil
-			s.held[key] = p
-		}
-	}
-	var stalled []*request
-	if errors.Is(failure, context.DeadlineExceeded) && len(held) != 0 {
-		for _, r := range c.pending {
-			if r.scope == s && r.mutation && !r.dialogPaused {
-				stalled = append(stalled, r)
-			}
-		}
-	}
-	c.mu.Unlock()
-	if failure == nil {
-		return s.releaseHeld(ctx, held)
-	}
-	// Keep the press registered while the emergency release can still meet
-	// its dialog. Reserve part of the cleanup deadline for a real renderer hang.
-	rescue, stop := context.WithTimeout(context.WithoutCancel(ctx), 100*time.Millisecond)
-	defer stop()
-	if len(stalled) != 0 {
-		release, cancel := context.WithTimeout(rescue, 50*time.Millisecond)
-		err := s.releaseHeld(release, held)
-		cancel()
-		if err == nil && s.stoppedForDialog(stalled) {
-			return nil
-		}
-		failure = errors.Join(failure, err)
-		held = nil
-	}
-	for session := range s.interrupt() {
-		failure = errors.Join(failure, s.call(rescue, session, 0, "Runtime.terminateExecution", nil, nil, false))
-	}
-	return errors.Join(failure, s.releaseHeld(rescue, held))
+	return f.finishDrain(deadline, failure)
 }
 
 // A late reply alone cannot recover a timeout. Each outstanding operation
@@ -373,19 +328,4 @@ func (s *Session) stoppedForDialog(stalled []*request) bool {
 		}
 	}
 	return len(stalled) != 0
-}
-
-func (s *Session) interrupt() map[string]struct{} {
-	c := s.client
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	sessions := make(map[string]struct{})
-	for id, r := range c.pending {
-		if r.scope == s && r.mutation && !r.dialogPaused {
-			sessions[r.session] = struct{}{}
-			r.reply <- response{err: ErrControlLost}
-			delete(c.pending, id)
-		}
-	}
-	return sessions
 }

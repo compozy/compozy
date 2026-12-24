@@ -346,6 +346,7 @@ func TestPipe(t *testing.T) {
 }
 
 func TestFenceTakeover(t *testing.T) {
+	testFenceRecovery(t)
 	t.Run("Should release held inputs and reject stale mutations only on this page", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, MaxFrameSize)
