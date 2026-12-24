@@ -228,6 +228,7 @@ export type ActResult = {
   tab_id: string;
   title: string;
   url: string;
+  warning?: string;
 };
 
 export type Action = {
@@ -1630,6 +1631,7 @@ export type BrowserError = {
   cause?: string;
   clear_result?: BrowserClearedProfile | null;
   code: string;
+  cover?: TargetCover | null;
   effect_may_have_committed?: boolean | null;
   held_by?: string;
   limit?: number;
@@ -5507,13 +5509,17 @@ export type LocalComputer = {
 };
 
 export type LogEntry = {
+  column?: number;
   duration_ms?: number;
   error_text?: string;
   failed?: boolean;
   kind: string;
   level?: string;
+  line?: number;
   method?: string;
   seq: number;
+  source?: string;
+  stack?: string;
   status?: number;
   text?: string;
   timestamp: string;
@@ -14209,6 +14215,12 @@ export type TabViewer = {
   can_close: boolean;
   can_drive: boolean;
   driving: boolean;
+};
+
+export type TargetCover = {
+  name: string;
+  ref?: string;
+  role: string;
 };
 
 export type TerminalActivityPayload = {

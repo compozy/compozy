@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 )
@@ -53,13 +54,13 @@ func (t *liveTab) nodeAtPoint(ctx context.Context, sid string, epoch uint64, poi
 	return hit, nil
 }
 
-func (t *liveTab) checkHit(ctx context.Context, node NodeRef, epoch uint64, point cursorPoint) error {
+func (t *liveTab) checkHit(ctx context.Context, a Actor, node NodeRef, epoch uint64, point cursorPoint) error {
 	hit, err := t.nodeAtPoint(ctx, node.CDPSessionID, epoch, point)
 	if err != nil {
 		return err
 	}
 	if hit.BackendNodeID != node.BackendNodeID {
-		if err := t.checkDescendant(ctx, node, hit, epoch); err != nil {
+		if err := t.checkDescendant(ctx, a, node, hit, epoch); err != nil {
 			return err
 		}
 	}
@@ -134,16 +135,17 @@ func (t *liveTab) frameOffset(ctx context.Context, sid string, point *cursorPoin
 }
 
 // Walk from the actual hit so a closed shadow root can lead to its host.
-// An associated label outside the target is not a descendant.
+// A checkbox can also receive a click through its associated label.
 const hitInsideTarget = `function(hit) {
   if (!this.isConnected || !hit.isConnected || this.ownerDocument !== hit.ownerDocument) return false;
   for (let n = hit; n; n = n.assignedSlot || n.parentNode || (n instanceof ShadowRoot ? n.host : null)) {
     if (n === this) return true;
+    if (this.type === "checkbox" && n instanceof HTMLLabelElement && n.control === this) return true;
   }
   return false;
 }`
 
-func (t *liveTab) checkDescendant(ctx context.Context, node, hit NodeRef, epoch uint64) (err error) {
+func (t *liveTab) checkDescendant(ctx context.Context, a Actor, node, hit NodeRef, epoch uint64) (err error) {
 	if hit.FrameID == "" || node.FrameID != "" && node.FrameID != hit.FrameID {
 		return staleRef()
 	}
@@ -184,8 +186,11 @@ func (t *liveTab) checkDescendant(ctx context.Context, node, hit NodeRef, epoch 
 	if err := t.driver.Call(ctx, sid, epoch, cdpCallFunctionOn, args, &reply); err != nil {
 		return err
 	}
-	if reply.ExceptionDetails != nil || !reply.Result.Value {
+	if reply.ExceptionDetails != nil {
 		return staleRef()
+	}
+	if !reply.Result.Value {
+		return t.covered(ctx, a, node, hit, epoch)
 	}
 	return nil
 }
@@ -194,4 +199,50 @@ func (t *liveTab) releaseObjectGroup(ctx context.Context, sid, group string) err
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	return t.driver.Call(clean, sid, 0, "Runtime.releaseObjectGroup", map[string]string{fieldObjectGroup: group}, nil)
+}
+
+// Follow only ancestors. A sibling in the AX response cannot describe the hit.
+func (t *liveTab) covered(ctx context.Context, a Actor, node, hit NodeRef, epoch uint64) error {
+	registry := t.control.Refs()
+	stamp := registry.Begin(a)
+	var ax struct{ Nodes []axRecord }
+	params := map[string]any{fieldBackendNodeID: hit.BackendNodeID, "fetchRelatives": true}
+	if err := t.driver.Call(ctx, hit.CDPSessionID, epoch, "Accessibility.getPartialAXTree", params, &ax); err != nil || len(ax.Nodes) == 0 {
+		return staleRef()
+	}
+	parents := make(map[string]*axRecord, len(ax.Nodes))
+	for i := range ax.Nodes {
+		parents[ax.Nodes[i].NodeID] = &ax.Nodes[i]
+	}
+	chosen := &ax.Nodes[0]
+	for current, depth := chosen, 0; current != nil && depth < 32; current, depth = parents[current.ParentID], depth+1 {
+		if current.BackendDOMNodeID <= 0 || current.Ignored {
+			continue
+		}
+		role := current.Role.text()
+		if role == "dialog" || role == "alertdialog" {
+			chosen = current
+			break
+		}
+		if chosen.Ignored || chosen.Role.text() == "generic" && current.Name.text() != "" && role != "RootWebArea" {
+			chosen = current
+		}
+	}
+	if chosen.BackendDOMNodeID > 0 {
+		hit.BackendNodeID = chosen.BackendDOMNodeID
+	}
+	cover := &TargetCover{Role: capChars(t.values.Scrub(chosen.Role.text()), 80), Name: capChars(t.values.Scrub(chosen.Name.text()), 240)}
+	if cover.Role == "" || cover.Role == "none" {
+		cover.Role = "element"
+	}
+	target := "target"
+	if record, ok := t.accessibleTarget(ctx, node); ok {
+		target = fmt.Sprintf("%s %q", capChars(t.values.Scrub(record.Role.text()), 80), capChars(t.values.Scrub(record.Name.text()), 240))
+	}
+	cover.Ref = registry.coverRef(stamp, hit)
+	if cover.Ref == "" {
+		return staleRef()
+	}
+	return &Error{Code: ErrorCodeStaleRef, Cause: "target_covered", Cover: cover, Phase: "execute", Retryable: new(true), EffectMayHaveCommitted: new(false),
+		Message: fmt.Sprintf("The %s %q covers the %s. Close it or act on it first.", cover.Role, cover.Name, target)}
 }

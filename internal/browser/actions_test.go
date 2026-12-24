@@ -114,6 +114,21 @@ func TestValidateActRequest(t *testing.T) {
 
 func TestEvaluate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should return the redacted script error and its position within one KiB", func(t *testing.T) {
+		t.Parallel()
+		values := new(RedactedValues)
+		values.Register("private")
+		driver := mockPage{call: func(_ context.Context, _ string, _ uint64, _ string, _, result any) error {
+			raw := `{"exceptionDetails":{"lineNumber":0,"columnNumber":29,"exception":{"description":"TypeError: private ` + strings.Repeat("x", 5120) + `"}}}`
+			return json.Unmarshal([]byte(raw), result)
+		}}
+		_, err := Evaluate(t.Context(), driver, 1, EvaluateRequest{Expression: "document.missing.click()"}, false, values)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		e := err.(*Error)
+		if len(e.Message) > 1024 || !strings.HasPrefix(e.Message, "TypeError: [redacted]") || !strings.HasSuffix(e.Message, "at line 1, column 30") {
+			t.Fatal(e)
+		}
+	})
 	t.Run("Should apply both byte limits and deny tainted evaluation before dispatch", func(t *testing.T) {
 		t.Parallel()
 		req := EvaluateRequest{Expression: strings.Repeat("a", 65536)}

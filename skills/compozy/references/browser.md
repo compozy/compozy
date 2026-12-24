@@ -105,7 +105,12 @@ For a later wake, use `compozy__monitor_create`. Replace the sample ID with the 
 }
 ```
 
-Use `console_error` for console failures. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
+Use `console_error` for console failures, uncaught exceptions, unhandled promise rejections and browser errors.
+The `browser.console_error` hook receives the same events. A failed resource remains a network entry.
+Read `source`, `url`, `line`, `column` and `stack` in `compozy__browser_logs` when available.
+For `browser_stale_ref` with `cause: "target_covered"`, inspect `cover.role`, `cover.name` and `cover.ref` before another action.
+A failed evaluation gives the exception text and position. For `press`, correct a deprecated key name when the result includes `warning`.
+The next release rejects unlisted names. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
 A monitor protects its tab from idle cleanup. Leave the tab open while the watch is active.
 On `browser_closed` or `browser_unavailable`, inspect the current tab list before you act.
 Check `close_reason` on a `browser_closed` wake or a `tab_closed` sign-in result.

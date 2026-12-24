@@ -281,6 +281,7 @@ type ActRequest struct {
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`
 }
 type ActResult struct {
+	Warning             string        `json:"warning,omitempty"`
 	Leave               string        `json:"leave,omitempty"`
 	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`
@@ -318,6 +319,10 @@ type LogsRequest struct {
 	Limit      int    `json:"limit"`
 }
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`

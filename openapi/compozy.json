@@ -871,6 +871,9 @@
           },
           "url": {
             "type": "string"
+          },
+          "warning": {
+            "type": "string"
           }
         },
         "required": [
@@ -6055,6 +6058,19 @@
           },
           "code": {
             "type": "string"
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetCover"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "effect_may_have_committed": {
             "nullable": true,
@@ -19913,6 +19929,9 @@
       },
       "LogEntry": {
         "properties": {
+          "column": {
+            "type": "integer"
+          },
           "duration_ms": {
             "format": "int64",
             "type": "integer"
@@ -19929,6 +19948,9 @@
           "level": {
             "type": "string"
           },
+          "line": {
+            "type": "integer"
+          },
           "method": {
             "type": "string"
           },
@@ -19936,6 +19958,12 @@
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stack": {
+            "type": "string"
           },
           "status": {
             "type": "integer"
@@ -51552,6 +51580,24 @@
           "can_close",
           "can_drive",
           "driving"
+        ],
+        "type": "object"
+      },
+      "TargetCover": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
         ],
         "type": "object"
       },

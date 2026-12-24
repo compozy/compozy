@@ -163,6 +163,20 @@ Respect an operator close with reason `closed_by_user`. An ineligible tab return
 Use `control_available: true` as the only condition in `compozy__browser_wait`. The wait does not reserve control.
 Obtain a new snapshot after the wait or after a tab wakes. Previous references can expire.
 
+## Inspect a failed action
+
+For `browser_stale_ref` with `cause: "target_covered"`, read `cover.role`, `cover.name` and `cover.ref`.
+Use the reference to act on the cover. A removed target has no cover.
+A script error in `evaluate` includes the exception text, line and column.
+
+For `press`, supply one character or a key name.
+Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` or `F1` through `F24`.
+Other names still reach the page with a `warning`. The next release rejects them.
+
+Uncaught exceptions, rejected promises and browser errors trigger `console_error` and `browser.console_error`.
+Console logs include the source and available script position. The stack contains at most ten frames and 2 KiB.
+The Browser combines duplicate errors in one document for one second. Failed resource requests stay in the network log.
+
 ## Handle a dialog or popup
 
 Check `ActResult.human_action_required` after each `compozy__browser_act` call, even when `ok` is true.

@@ -31,10 +31,6 @@ type pageEvent struct {
 		RemoteIPAddress string
 		Status          int
 	}
-	Args []struct {
-		Value       json.RawMessage
-		Description string
-	}
 }
 
 func (t *liveTab) start(ctx context.Context, cfg *ServiceConfig) error {
@@ -119,7 +115,7 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 	for _, domain := range []struct {
 		method string
 		params any
-	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}} {
+	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}, {"Log.enable", nil}} {
 		if err := t.driver.Call(ctx, sid, 0, domain.method, domain.params, nil); err != nil {
 			return err
 		}
@@ -134,6 +130,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
+	case "Runtime.exceptionThrown", "Log.entryAdded", "Runtime.consoleAPICalled":
+		return t.consoleEvent(e)
 	case "Page.windowOpen", "Page.frameRequestedNavigation":
 		t.handleWindowRequest(e)
 		return nil
@@ -164,7 +162,6 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		cdpTargetDetachedFromTarget,
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
-		"Runtime.consoleAPICalled",
 		cdpNetworkRequestWillBeSent,
 		cdpNetworkResponseReceived,
 		cdpNetworkLoadingFailed,
@@ -217,21 +214,6 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
-	case "Runtime.consoleAPICalled":
-		if p.Type == eventError {
-			t.observe("console_error", "", 0)
-		}
-		parts := make([]string, 0, len(p.Args))
-		for _, arg := range p.Args {
-			text := arg.Description
-			if len(arg.Value) > 0 {
-				if err := json.Unmarshal(arg.Value, &text); err != nil {
-					text = string(arg.Value)
-				}
-			}
-			parts = append(parts, text)
-		}
-		return t.logs.Append(LogEntry{Kind: logConsole, Level: p.Type, Text: strings.Join(parts, " ")})
 	}
 	t.observePageEvent(e, p)
 	return t.updatePageEvent(e, p)
@@ -265,6 +247,9 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if sid == "" && p.Frame.ParentID == "" {
+			if t.logs != nil {
+				t.logs.newDocument()
+			}
 			t.observe("url_match", p.Frame.URL, 0)
 		}
 	case cdpPageNavigatedWithinDocument:
