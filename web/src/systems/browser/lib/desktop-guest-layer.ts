@@ -329,10 +329,11 @@ export function watchDesktopSlots(listener: () => void) {
 
 /** Whether one of these windows has a native page. */
 export function holdsDesktopGuest(windowIds: readonly string[]) {
+  const members = new Set(windowIds);
   return Array.from(guests.values()).some(({ slots }) =>
     Array.from(slots).some(({ element }) => {
       const window = element.closest<HTMLElement>("[data-window-id]");
-      return windowIds.includes(window?.dataset.windowId ?? "");
+      return members.has(window?.dataset.windowId ?? "");
     })
   );
 }
