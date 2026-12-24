@@ -1,6 +1,14 @@
 import { useLocale } from "@compozy/i18n/react";
 import { cn, StateGlyph } from "@compozy/ui";
-import { Circle, CircleMinus, Hand, Hourglass, OctagonX, type LucideIcon } from "@compozy/ui/icons";
+import {
+  Circle,
+  CircleHelp,
+  CircleMinus,
+  Hand,
+  Hourglass,
+  OctagonX,
+  type LucideIcon,
+} from "@compozy/ui/icons";
 
 import type { WorkState } from "../../../lib/team-run/types";
 import { WORK_STATE_LOOK, workStateWord } from "../../../lib/team-run/work-state";
@@ -13,6 +21,7 @@ const STATE_ICON: Partial<Record<WorkState, LucideIcon>> = {
   idle: Circle,
   ready: Circle,
   closed: CircleMinus,
+  unknown: CircleHelp,
 };
 
 export interface StateMarkProps {
@@ -50,12 +59,14 @@ export function StateMark({ state, label, live = false, className }: StateMarkPr
 
 export interface StateBadgeProps {
   state: WorkState;
+  /** The words of the program for an unknown state. */
+  text?: string;
   live?: boolean;
   className?: string;
 }
 
 /** The glyph with its word on a tint. */
-export function StateBadge({ state, live, className }: StateBadgeProps) {
+export function StateBadge({ state, text, live, className }: StateBadgeProps) {
   const locale = useLocale();
   return (
     <span
@@ -66,7 +77,7 @@ export function StateBadge({ state, live, className }: StateBadgeProps) {
       )}
     >
       <StateMark live={live} state={state} />
-      {workStateWord(state, locale)}
+      {workStateWord(state, locale, text)}
     </span>
   );
 }

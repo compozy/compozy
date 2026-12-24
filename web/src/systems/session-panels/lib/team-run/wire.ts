@@ -88,9 +88,10 @@ const WORK_STATES: ReadonlySet<string> = new Set<WorkState>([
   "closed",
 ]);
 
-/** A word that this Web does not know reads as a member that stands still. */
-export function workStateOf(status: string | undefined): WorkState {
-  return status && WORK_STATES.has(status) ? (status as WorkState) : "idle";
+/** `absent` is the state of a row without a status. A status that this Web does not know is `unknown`. */
+export function workStateOf(status: string | undefined, absent: WorkState = "idle"): WorkState {
+  if (!status) return absent;
+  return WORK_STATES.has(status) ? (status as WorkState) : "unknown";
 }
 
 const GROUP_KINDS: ReadonlySet<string> = new Set<TeamGroupKind>([

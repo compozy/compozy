@@ -82,5 +82,5 @@ export function personStateText(
   if (live && state === "waiting" && person.waitingFor) {
     return m.swarm_activity_waits_for({ member: person.waitingFor }, { locale });
   }
-  return workStateWord(state, locale);
+  return workStateWord(state, locale, person.stateText);
 }

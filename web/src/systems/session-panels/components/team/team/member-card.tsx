@@ -78,7 +78,7 @@ export function MemberCard({ run, member, nav, now, showParent = false }: Member
             onOpen={nav.openMember}
           />
         </span>
-        <StateBadge live={run.state === "open"} state={member.state} />
+        <StateBadge live={run.state === "open"} state={member.state} text={member.stateText} />
       </div>
       {facts ? (
         <p className="m-0 truncate text-meta text-muted-foreground" title={facts}>
@@ -128,7 +128,7 @@ function HelperRow({ run, member, nav }: Pick<MemberCardProps, "run" | "member" 
         </span>
       </span>
       <StateMark
-        label={workStateWord(member.state, locale)}
+        label={workStateWord(member.state, locale, member.stateText)}
         live={run.state === "open"}
         state={member.state}
       />
@@ -180,7 +180,10 @@ export function MemberChip({ member, nav }: Pick<MemberCardProps, "member" | "na
     >
       <MemberMark className={cn(quiet && "opacity-60")} name={member.name} size={18} />
       <MemberLink member={member} onOpen={nav.openMember} />
-      <StateMark label={workStateWord(member.state, locale)} state={member.state} />
+      <StateMark
+        label={workStateWord(member.state, locale, member.stateText)}
+        state={member.state}
+      />
     </span>
   );
 }

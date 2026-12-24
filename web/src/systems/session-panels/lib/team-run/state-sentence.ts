@@ -2,7 +2,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_overview";
 
-import type { TeamPauseCause, TeamRun } from "./types";
+import type { TeamMember, TeamPauseCause, TeamRun } from "./types";
 import { waitCycle } from "./waits";
 import { countWorkStates } from "./work-state";
 
@@ -70,7 +70,9 @@ function cycleSentence(names: readonly string[], locale: Locale): string {
 function nobodyWorks(run: TeamRun): boolean {
   if (run.state === "quiet") return true;
   const open = run.tasks.total - run.tasks.finished - run.tasks.closed;
-  return open > 0 && !run.members.some(member => member.state === "working");
+  // A member with an unknown state can be at work.
+  const mayWork = ({ state }: TeamMember) => state === "working" || state === "unknown";
+  return open > 0 && !run.members.some(mayWork);
 }
 
 /** The first match wins. The text is empty when the tree has too little to tell. */

@@ -21,6 +21,7 @@ const BAR_ORDER: readonly WorkState[] = [
   "needs_you",
   "failed",
   "waiting",
+  "unknown",
   "idle",
   "closed",
   "ready",
@@ -64,7 +65,7 @@ interface TaskSegmentProps {
 
 function TaskSegment({ member, faded, live, onOpen }: TaskSegmentProps) {
   const locale = useLocale();
-  const word = workStateWord(member.state, locale);
+  const word = workStateWord(member.state, locale, member.stateText);
   return (
     <Tooltip>
       <TooltipTrigger

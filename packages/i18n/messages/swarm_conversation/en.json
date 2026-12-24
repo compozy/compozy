@@ -73,6 +73,7 @@
     "swarm_conversation_receipt_not_notified": "Not notified: {members}",
     "swarm_conversation_receipt_not_confirmed": "Notification not confirmed: {members}",
     "swarm_conversation_receipt_not_delivered": "Not delivered: {members}",
+    "swarm_conversation_receipt_unknown": "State not known: {members}",
     "swarm_conversation_receipt_cause": "Reason: {cause}",
     "swarm_conversation_cause_stopped": "the session of the member is stopped",
     "swarm_conversation_cause_not_active": "the session of the member is not active",

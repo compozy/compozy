@@ -6,6 +6,7 @@ import {
   Activity,
   CircleCheck,
   CircleDashed,
+  CircleHelp,
   CircleMinus,
   Hand,
   Hourglass,
@@ -42,6 +43,7 @@ const LIST_ICON: Record<WorkState, LucideIcon> = {
   ready: CircleDashed,
   finished: CircleCheck,
   closed: CircleMinus,
+  unknown: CircleHelp,
 };
 
 function memberLine(member: TeamMember, locale: Locale): string {

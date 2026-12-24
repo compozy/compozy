@@ -38,6 +38,7 @@ const MONITOR_STATE: Record<WorkState, RunMonitorState> = {
   working: "work",
   waiting: "wait",
   idle: "idle",
+  unknown: "idle",
   ready: "idle",
   finished: "done",
   closed: "idle",
@@ -153,7 +154,7 @@ export function MemberMonitor({
       icon={tool ? createElement(getToolIcon(tool)) : undefined}
       line={monitorLine(member, locale)}
       state={MONITOR_STATE[member.state]}
-      stateLabel={wait ?? workStateWord(member.state, locale)}
+      stateLabel={wait ?? workStateWord(member.state, locale, member.stateText)}
       steps={calls.slice(-STEP_LIMIT).map(call => stepOf(call, now))}
       title={m.swarm_team_does_now({ member: member.name }, { locale })}
     />

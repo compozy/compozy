@@ -18,9 +18,8 @@ import type {
   TeamSpan,
   TeamSpanKind,
   TeamTokenRow,
-  WorkState,
 } from "./types";
-import { WORK_STATE_ORDER } from "./work-state";
+import { workStateOf } from "./wire";
 
 const MESSAGE_KIND: Readonly<Record<string, TeamMessageKind>> = {
   question: "question",
@@ -107,16 +106,12 @@ export function toTeamPairs(edges: readonly PanelEdge[] | undefined): readonly T
   return [...pairs.values()];
 }
 
-function toWorkState(status: string | undefined): WorkState {
-  return WORK_STATE_ORDER.find(state => state === status) ?? "ready";
-}
-
 function toTokenRow(row: PanelRow): TeamTokenRow {
   return {
     member: row.title,
     groupId: row.group,
     model: row.model || undefined,
-    state: toWorkState(row.status),
+    state: workStateOf(row.status, "ready"),
     tokens: row.tokens ?? undefined,
     unassigned: row.code === "unassigned" || undefined,
   };

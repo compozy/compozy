@@ -14,17 +14,19 @@ export interface MemberMarkProps {
 
 /** The face of a member. The same face stands for it in every view. */
 export function MemberMark({ name, state, provider, size = 24, className }: MemberMarkProps) {
+  // The face has no pose for a state that this Web does not know.
+  const look = state && state !== "unknown" ? WORK_STATE_LOOK[state] : undefined;
   return (
     <AgentAvatar
       // Without a state the mark only repeats the name next to it.
-      aria-hidden={state ? undefined : "true"}
+      aria-hidden={look ? undefined : "true"}
       appearance={{ avatar: "generated", seed: name }}
       className={className}
       label={name}
       provider={provider}
       quietIdle
       size={size}
-      state={state ? WORK_STATE_LOOK[state].avatar : "idle"}
+      state={look?.avatar ?? "idle"}
     />
   );
 }
