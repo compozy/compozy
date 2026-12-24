@@ -9,7 +9,7 @@ import (
 )
 
 // notesPart answers the messages of a fold row. Ref: notes:<swarm>:<first>:<last>, and then the names of the
-// authors when the feed has a member filter. The cursor is the number of the next message.
+// members when the feed has a member filter. The cursor is the number of the next message.
 func notesPart(ctx context.Context, c call, req *panelPartRequest) (contracts.PanelPart, error) {
 	if len(req.args) < 2 {
 		return contracts.PanelPart{}, unknownPart()
@@ -21,8 +21,8 @@ func notesPart(ctx context.Context, c call, req *panelPartRequest) (contracts.Pa
 	query := panelMessageQuery{
 		locale: req.status.locale, first: first, last: last, notesOnly: true, budget: req.budget - partEnvelope,
 	}
-	for _, author := range req.args[2:] {
-		query.filters = append(query.filters, memberFilterPrefix+author)
+	for _, name := range req.args[2:] {
+		query.filters = append(query.filters, memberFilterPrefix+name)
 	}
 	if req.cursor != "" {
 		query.first = messageNumber(req.cursor)

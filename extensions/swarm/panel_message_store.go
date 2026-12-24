@@ -28,7 +28,9 @@ type panelMessageQuery struct {
 	edge        panelMention
 	// flat shows each message, for example around a citation. notesOnly has the messages of a fold row.
 	flat, notesOnly bool
-	budget          int
+	// authored limits a member filter to the messages that the member sent.
+	authored bool
+	budget   int
 	// textLimit is for the encoded text of one message. Zero selects panelMessageBytes.
 	textLimit int
 }
@@ -46,7 +48,9 @@ type panelMessagePage struct {
 }
 
 const panelMessageWhere = `m.swarm_id = ?1
-	AND (?2 IS NULL OR m.author_name IN (SELECT value FROM json_each(?2)))
+	AND (?2 IS NULL OR m.author_name IN (SELECT value FROM json_each(?2))
+		OR NOT ?11 AND EXISTS (SELECT 1 FROM json_each(m.mentions_json)
+			WHERE value IN (SELECT value FROM json_each(?2))))
 	AND (?3 IS NULL OR m.kind IN (SELECT value FROM json_each(?3)))
 	AND (NOT ?4 OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = 'operator'))
 	AND (?6 = '' OR m.author_name = ?6 OR ?6 IN (SELECT value FROM json_each(m.mentions_json)))
@@ -78,22 +82,22 @@ func usesTrigramSearch(search string) bool {
 }
 
 func panelMessageArgs(id string, q panelMessageQuery) []any {
-	var authors, kinds []string
+	var members, kinds []string
 	var mentions bool
 	for _, filter := range q.filters {
 		category, value, _ := strings.Cut(filter, ":")
 		switch category {
 		case roleMember:
-			authors = append(authors, value)
+			members = append(members, value)
 		case "kind":
 			kinds = append(kinds, value)
 		case mentionsOperator:
 			mentions = true
 		}
 	}
-	var authorFilter, kindFilter any
-	if len(authors) > 0 {
-		authorFilter = string(panelJSON(authors))
+	var memberFilter, kindFilter any
+	if len(members) > 0 {
+		memberFilter = string(panelJSON(members))
 	}
 	if len(kinds) > 0 {
 		kindFilter = string(panelJSON(kinds))
@@ -113,7 +117,7 @@ func panelMessageArgs(id string, q panelMessageQuery) []any {
 	}
 	return []any{
 		id,
-		authorFilter,
+		memberFilter,
 		kindFilter,
 		mentions,
 		q.search,
@@ -122,6 +126,7 @@ func panelMessageArgs(id string, q panelMessageQuery) []any {
 		q.edge.To,
 		include,
 		exclude,
+		q.authored,
 	}
 }
 
@@ -270,7 +275,7 @@ func countShortMessageSearch(
 		}
 		var count, first, last int64
 		var unread *int64
-		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?11 AND m.seq <= ?12`,
+		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?12 AND m.seq <= ?13`,
 			append(scope, after, *through)...).Scan(&count, &first, &last, &unread)
 		if err != nil {
 			return bounds, fmt.Errorf("count matches on short search page: %w", err)
@@ -308,11 +313,11 @@ func readPanelMessageItems(
 	case q.folded():
 		query += " AND " + highlightSQL
 	}
-	query += " AND m.seq >= ?11 AND (?12 = 0 OR m.seq <= ?12) ORDER BY m.seq"
+	query += " AND m.seq >= ?12 AND (?13 = 0 OR m.seq <= ?13) ORDER BY m.seq"
 	if q.first == 0 {
 		query += " DESC"
 	}
-	rows, err := tx.QueryContext(ctx, query+" LIMIT ?13", append(scope, q.first, q.last, q.limit)...)
+	rows, err := tx.QueryContext(ctx, query+" LIMIT ?14", append(scope, q.first, q.last, q.limit)...)
 	if err != nil {
 		return nil, false, err
 	}
