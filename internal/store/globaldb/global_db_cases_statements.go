@@ -180,8 +180,12 @@ func caseStatementStrength(kind string) int64 {
 	}
 }
 
-// WithdrawOperatorOutcome takes back the standing statement of the operator and returns it.
-func (r *CaseRepo) WithdrawOperatorOutcome(ctx context.Context, caseID string) (withdrawn *cases.Outcome, err error) {
+// WithdrawOperatorOutcome takes back the standing statement of the operator and returns it. With statedAt,
+// it leaves a statement of another time in place and returns that one.
+func (r *CaseRepo) WithdrawOperatorOutcome(
+	ctx context.Context,
+	caseID, statedAt string,
+) (result cases.WithdrawnResult, err error) {
 	err = r.withImmediateTransaction(ctx, "withdraw case outcome", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		rows, err := q.ListCaseStatements(
@@ -201,7 +205,11 @@ func (r *CaseRepo) WithdrawOperatorOutcome(ctx context.Context, caseID string) (
 			if err != nil {
 				return err
 			}
-			withdrawn = &outcome
+			result.Outcome = &outcome
+			if statedAt != "" && standing[index].At != statedAt {
+				return nil
+			}
+			result.Withdrawn = true
 			if err := insertCaseStatement(
 				ctx, q, withdrawalOf(&standing[index], at, ""), []string{standing[index].ID},
 			); err != nil {
@@ -210,7 +218,7 @@ func (r *CaseRepo) WithdrawOperatorOutcome(ctx context.Context, caseID string) (
 		}
 		return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: at})
 	})
-	return withdrawn, err
+	return result, err
 }
 
 // callerCaseAttempt is the attempt of the active turn in one case, with its signals.

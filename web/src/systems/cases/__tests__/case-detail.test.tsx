@@ -347,7 +347,15 @@ function serveStatements(): Writes {
         { status: 201 }
       );
     }),
-    http.delete("*/api/cases/:id/outcome", () => {
+    http.delete("*/api/cases/:id/outcome", ({ request }) => {
+      const standing = current.outcome;
+      if (standing?.at !== new URL(request.url).searchParams.get("stated_at")) {
+        return HttpResponse.json({
+          withdrawn: false,
+          outcome: standing,
+          case: { id: "case-1", state: current.state },
+        });
+      }
       writes.withdrawn += 1;
       current = caseFixture();
       return HttpResponse.json({ withdrawn: true, case: { id: "case-1", state: "settled" } });

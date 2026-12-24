@@ -5,6 +5,9 @@ import (
 	"slices"
 )
 
+// eventReplyLimit bounds the reply that an event quotes. The attempt keeps the longer text.
+const eventReplyLimit = 500
+
 func assembleEvents(snapshot *Snapshot, attempts []AttemptRecord) []Event {
 	events := slices.Clone(snapshot.Events)
 	steps := map[string]string{}
@@ -83,8 +86,12 @@ func attemptEndEvent(a *AttemptRecord, summary, evidence string) (Event, bool) {
 	} else if a.EndEvidence != "" {
 		evidence = a.EndEvidence
 	}
-	if !a.Denied && a.Error != nil {
+	switch {
+	case a.Denied:
+	case a.Error != nil:
 		summary += ": " + a.Error.Detail
+	case kind == kindReturned && a.Returned != "":
+		summary, _ = BoundText(a.Returned, eventReplyLimit)
 	}
 	return Event{
 		ID: "end_" + a.ID, Kind: kind, At: a.EndedAt, AttemptID: a.ID, Summary: summary, Evidence: evidence,

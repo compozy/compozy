@@ -97,14 +97,18 @@ func TestCaseStatements(t *testing.T) {
 		if value := readStatedCase(t, db, id); value.State != "resolved" || len(value.OtherOutcomes) != 0 {
 			t.Fatalf("state=%s others=%+v", value.State, value.OtherOutcomes)
 		}
-		withdrawn, err := service.Withdraw(t.Context(), id, statementAccess())
+		older, err := service.Withdraw(t.Context(), id, first.Outcome.At, statementAccess())
+		if err != nil || older.Withdrawn || older.Outcome == nil || older.Outcome.Kind != "resolved" {
+			t.Fatalf("older=%+v err=%v, want the newer statement in place", older, err)
+		}
+		withdrawn, err := service.Withdraw(t.Context(), id, "", statementAccess())
 		if err != nil || !withdrawn.Withdrawn || withdrawn.Outcome.Kind != "resolved" {
 			t.Fatalf("withdrawn=%+v err=%v", withdrawn, err)
 		}
 		if value := readStatedCase(t, db, id); value.Outcome != nil {
 			t.Fatalf("outcome = %+v, want none", value.Outcome)
 		}
-		again, err := service.Withdraw(t.Context(), id, statementAccess())
+		again, err := service.Withdraw(t.Context(), id, "", statementAccess())
 		if err != nil || again.Withdrawn {
 			t.Fatalf("again=%+v err=%v", again, err)
 		}
@@ -127,7 +131,7 @@ func TestCaseStatements(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			nothing, err := service.Withdraw(t.Context(), id, statementAccess())
+			nothing, err := service.Withdraw(t.Context(), id, "", statementAccess())
 			if err != nil || nothing.Withdrawn {
 				t.Fatalf("withdrawn=%+v err=%v, want the earlier period untouched", nothing, err)
 			}

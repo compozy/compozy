@@ -2,6 +2,7 @@ package spec
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
@@ -100,7 +101,10 @@ func caseOutcomeOperations(errors []ResponseSpec) []OperationSpec {
 			Tags:        []string{casesTag},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			AppAccess:   AppAccessDenied,
-			Parameters:  params,
+			Parameters: append(
+				slices.Clone(params),
+				queryParam("stated_at", "Withdraw only the statement made at this time, as the case gives it", false),
+			),
 			Responses: append(
 				[]ResponseSpec{{Status: 200, Description: "Statement withdrawn", Body: cases.WithdrawnResult{}}},
 				refusals...),

@@ -18,10 +18,6 @@ export const STATEMENT_LABEL: Record<StatementKind, Message> = {
 export const operatorStatement = (data: Case): CaseOutcome | null =>
   outcomesIn(data).find(outcome => outcome.stated_by === "operator") ?? null;
 
-/** The wire gives a statement no id, so its kind, time and note tell it from a newer one. */
-export const sameStatement = (a: CaseOutcome, b: CaseOutcome) =>
-  a.stated_by === b.stated_by && a.kind === b.kind && a.at === b.at && a.note === b.note;
-
 /** "No action needed" would not change a case that already has a stronger result. */
 export const statementKinds = (data: Case): StatementKind[] =>
   outcomesIn(data).some(outcome => outcome.strength > 1) ? ["resolved"] : ["resolved", "no_action"];

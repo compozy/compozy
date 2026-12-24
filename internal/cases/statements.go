@@ -72,7 +72,8 @@ type StatedResult struct {
 	Case    CaseState `json:"case"`
 }
 
-// WithdrawnResult is the answer to an operator withdrawal.
+// WithdrawnResult is the answer to an operator withdrawal. When nothing was withdrawn because a newer
+// statement stands, Outcome is that statement.
 type WithdrawnResult struct {
 	Withdrawn bool      `json:"withdrawn"`
 	Outcome   *Outcome  `json:"outcome,omitempty"`
@@ -101,7 +102,8 @@ type AgentStatementResult struct {
 // StatementStore writes stated results. A statement is the request itself, so every failure is returned.
 type StatementStore interface {
 	StateOperatorOutcome(context.Context, OperatorStatement) (Outcome, bool, error)
-	WithdrawOperatorOutcome(context.Context, string) (*Outcome, error)
+	// WithdrawOperatorOutcome withdraws only the statement made at statedAt, or the standing one when it is empty.
+	WithdrawOperatorOutcome(ctx context.Context, caseID, statedAt string) (WithdrawnResult, error)
 	StateAgentOutcome(context.Context, AgentStatement) (AgentStatementResult, error)
 }
 
@@ -127,18 +129,23 @@ func (s *Service) Conclude(ctx context.Context, in OperatorStatement, access Acc
 	return StatedResult{Created: created, Outcome: &outcome, Case: state}, err
 }
 
-// Withdraw takes back the statement of the operator. A case without one answers with Withdrawn false.
-func (s *Service) Withdraw(ctx context.Context, caseID string, access AccessFilter) (WithdrawnResult, error) {
+// Withdraw takes back the statement of the operator. A case without one answers with Withdrawn false, and
+// so does a case whose statement is not the one made at statedAt.
+func (s *Service) Withdraw(
+	ctx context.Context,
+	caseID, statedAt string,
+	access AccessFilter,
+) (WithdrawnResult, error) {
 	store, err := s.operatorStore(ctx, caseID, access)
 	if err != nil {
 		return WithdrawnResult{}, err
 	}
-	outcome, err := store.WithdrawOperatorOutcome(ctx, caseID)
+	result, err := store.WithdrawOperatorOutcome(ctx, caseID, statedAt)
 	if err != nil {
 		return WithdrawnResult{}, err
 	}
-	state, err := s.stateAfter(ctx, caseID, access)
-	return WithdrawnResult{Withdrawn: outcome != nil, Outcome: outcome, Case: state}, err
+	result.Case, err = s.stateAfter(ctx, caseID, access)
+	return result, err
 }
 
 // ConcludeAttempt records what an agent states about the attempt of its active turn.

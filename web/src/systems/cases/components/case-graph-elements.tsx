@@ -35,6 +35,9 @@ export interface CaseNodeData extends Record<string, unknown> {
   selected: boolean;
 }
 
+/** From the line to the center of its number. */
+const LABEL_OFFSET = 14;
+
 export interface CaseEdgeData extends Record<string, unknown> {
   evidence: Evidence;
   /** Shown on the line. Absent for one request: the arrow says it. */
@@ -230,12 +233,18 @@ export function CaseEdgeView({ id, markerEnd, data, ...ends }: EdgeProps<Edge<Ca
   const locale = useLocale();
   if (!data) return null;
   const { sourceX, sourceY, targetX, targetY } = ends;
-  const [path, x, y] = getSmoothStepPath({
+  const bendX = (sourceX + targetX) / 2 + data.bend;
+  const bendY = (sourceY + targetY) / 2 + data.bend;
+  const [path] = getSmoothStepPath({
     ...ends,
     borderRadius: 8,
-    centerX: data.vertical ? undefined : (sourceX + targetX) / 2 + data.bend,
-    centerY: data.vertical ? (sourceY + targetY) / 2 + data.bend : undefined,
+    centerX: data.vertical ? undefined : bendX,
+    centerY: data.vertical ? bendY : undefined,
   });
+  // Lines of one agent share the way to the bend, so the number goes beside the last stretch.
+  const [x, y] = data.vertical
+    ? [targetX + LABEL_OFFSET, (bendY + targetY) / 2]
+    : [(bendX + targetX) / 2, targetY - LABEL_OFFSET];
   return (
     <>
       <BaseEdge

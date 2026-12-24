@@ -11,14 +11,12 @@ import { createClientId } from "@/lib/client-id";
 
 import {
   CasesApiError,
-  fetchCase,
   stateCaseOutcome,
   withdrawCaseOutcome,
   type Statement,
 } from "../adapters/cases-api";
 import { outcomeLabel } from "../lib/labels";
 import { caseKeys } from "../lib/query-options";
-import { operatorStatement, sameStatement } from "../lib/statement";
 import type { CaseOutcome, StatementKind } from "../types";
 
 /** The case, its pages, its events and the lists all show the statement, so all read again. */
@@ -34,8 +32,8 @@ function refusalText(error: unknown, fallback: string, locale: Locale): string {
 }
 
 /**
- * Takes back `stated` and nothing newer: the case is read first, because the withdraw route takes
- * no identity. Outside React on purpose, so Undo works after the case screen closed.
+ * Takes back `stated` and nothing newer: the daemon compares the time of the statement in the same
+ * write. Outside React on purpose, so Undo works after the case screen closed.
  */
 async function withdrawStatement(
   client: QueryClient,
@@ -44,18 +42,15 @@ async function withdrawStatement(
   locale: Locale
 ): Promise<boolean> {
   try {
-    const standing = operatorStatement(await fetchCase(caseId, undefined));
-    if (!standing || !sameStatement(standing, stated)) {
-      await readAgain(client);
-      const nothing = standing ? m.cases_result_newer : m.cases_result_none;
-      toast.info(nothing({}, { locale }));
-      return false;
-    }
-    const { withdrawn } = await withdrawCaseOutcome(caseId);
+    const { withdrawn, outcome } = await withdrawCaseOutcome(caseId, stated.at);
     await readAgain(client);
-    const done = withdrawn ? m.cases_result_withdrawn : m.cases_result_none;
-    toast.success(done({}, { locale }));
-    return true;
+    if (withdrawn) {
+      toast.success(m.cases_result_withdrawn({}, { locale }));
+      return true;
+    }
+    const nothing = outcome ? m.cases_result_newer : m.cases_result_none;
+    toast.info(nothing({}, { locale }));
+    return false;
   } catch (error) {
     const fallback = m.cases_result_withdraw_failed({}, { locale });
     toast.error(refusalText(error, fallback, locale));

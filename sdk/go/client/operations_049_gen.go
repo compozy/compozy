@@ -297,8 +297,9 @@ func (c *Client) WakeAgentHeartbeat(ctx context.Context, params WakeAgentHeartbe
 
 // WithdrawCaseOutcomeParams carries the path, query, and header parameters.
 type WithdrawCaseOutcomeParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
+	ID       string  `url:"id"`
+	Profile  *string `url:"profile"`
+	StatedAt *string `url:"stated_at"`
 }
 
 // WithdrawCaseOutcome Withdraw the result that you stated
@@ -308,6 +309,9 @@ func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOut
 	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
+	}
+	if params.StatedAt != nil {
+		query.Set("stated_at", *params.StatedAt)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

@@ -40947,6 +40947,8 @@ export interface operations {
       query?: {
         /** @description Act as this profile by name */
         profile?: string;
+        /** @description Withdraw only the statement made at this time, as the case gives it */
+        stated_at?: string;
       };
       header?: never;
       path: {

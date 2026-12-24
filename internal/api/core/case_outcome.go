@@ -36,13 +36,13 @@ func (h *BaseHandlers) PostCaseOutcome(c *gin.Context) {
 	c.JSON(status, result)
 }
 
-// DeleteCaseOutcome withdraws the statement of the operator.
+// DeleteCaseOutcome withdraws the statement of the operator, or only the one that stated_at names.
 func (h *BaseHandlers) DeleteCaseOutcome(c *gin.Context) {
 	access, ok := h.caseOperatorAccess(c)
 	if !ok {
 		return
 	}
-	result, err := h.caseService().Withdraw(c.Request.Context(), c.Param("id"), access)
+	result, err := h.caseService().Withdraw(c.Request.Context(), c.Param("id"), c.Query("stated_at"), access)
 	if err != nil {
 		h.caseError(c, err)
 		return

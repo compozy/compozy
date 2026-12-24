@@ -25652,6 +25652,10 @@ export type WithdrawCaseOutcomeData = {
      * Act as this profile by name
      */
     profile?: string;
+    /**
+     * Withdraw only the statement made at this time, as the case gives it
+     */
+    stated_at?: string;
   };
   url: "/api/cases/{id}/outcome";
 };

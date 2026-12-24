@@ -32,6 +32,22 @@ func TestCaseHistoryEvents(t *testing.T) {
 			t.Fatalf("next=%+v", next)
 		}
 	})
+	t.Run("Should quote the reply and not repeat the request", func(t *testing.T) {
+		t.Parallel()
+		s := historySnapshot(t, 1)
+		s.Attempts[0].Title, s.Attempts[0].Returned = "Find the cause", "The client waits 2 seconds"
+		s.Attempts[0].Status, s.Attempts[0].EndedAt = "completed", "2026-01-01T00:05:00Z"
+		page, err := NewService(&caseLedgerStub{snapshot: s}).Events(
+			t.Context(), s.Summary.ID, EventsQuery{}, AccessFilter{AllProfiles: true, AllWorkspaces: true},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		end := slices.IndexFunc(page.Events, func(e Event) bool { return e.Kind == "returned" })
+		if end < 0 || page.Events[end].Summary != "The client waits 2 seconds" {
+			t.Fatalf("events=%+v", page.Events)
+		}
+	})
 	t.Run("Should link a return only for work that ran", func(t *testing.T) {
 		t.Parallel()
 		for _, session := range []string{"", "child-session"} {

@@ -80246,6 +80246,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Withdraw only the statement made at this time, as the case gives it",
+            "in": "query",
+            "name": "stated_at",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

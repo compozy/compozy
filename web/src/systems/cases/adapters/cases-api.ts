@@ -144,11 +144,11 @@ export async function stateCaseOutcome(id: string, body: Statement): Promise<Sta
   return requireResponseData(data, response, fallback);
 }
 
-/** Withdraws whatever statement of the operator stands. The route takes no identity. */
-export async function withdrawCaseOutcome(id: string): Promise<WithdrawnResult> {
+/** Withdraws the statement made at `statedAt`. A newer one stays and comes back in the answer. */
+export async function withdrawCaseOutcome(id: string, statedAt?: string): Promise<WithdrawnResult> {
   const fallback = m.cases_result_withdraw_failed({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.DELETE("/api/cases/{id}/outcome", {
-    params: { path: { id } },
+    params: { path: { id }, query: { stated_at: statedAt } },
   });
   if (apiRequestFailed(response, error)) {
     throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);
