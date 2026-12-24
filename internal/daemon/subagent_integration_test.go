@@ -6420,8 +6420,28 @@ func TestMonitorIdleReleaseIntegration(t *testing.T) {
 			addIdleReleaseNativeTurn(t, d, readPrompt, "compozy__terminal_read", map[string]any{
 				"terminal_id": terminals[0].ID, "view": "tail",
 			})
-			if output := runIdleReleaseTurn(t, manager, target.ID, readPrompt); !strings.Contains(output, marker) {
-				t.Fatalf("terminal read after release = %s, want %q", output, marker)
+			runIdleReleaseTurn(t, manager, target.ID, readPrompt)
+			// The prompt stream drops tool output. The stored result keeps it.
+			rows, err := manager.Events(
+				t.Context(),
+				target.ID,
+				store.EventQuery{Type: acp.EventTypeToolResult, Limit: 100},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			results := make([]string, 0, 1)
+			for _, row := range rows {
+				event, err := transcript.UnmarshalAgentEvent(row.Content)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if event.ToolCallID == "compozy__terminal_read" {
+					results = append(results, row.Content)
+				}
+			}
+			if len(results) != 1 || !strings.Contains(results[0], marker) {
+				t.Fatalf("terminal read after release = %q, want one result with %q", results, marker)
 			}
 			live, err = d.terminals.Get(t.Context(), workspace, target.ProfileID, terminals[0].ID)
 			if err != nil || live.Exit != nil {
@@ -6454,21 +6474,18 @@ func addIdleReleaseNativeTurn(t *testing.T, d *Daemon, prompt, toolID string, in
 	writeSessionOriginFixture(t, path, fixture)
 }
 
-// runIdleReleaseTurn completes one turn without errors and returns the raw provider events.
-func runIdleReleaseTurn(t *testing.T, manager *session.Manager, sessionID, prompt string) string {
+// runIdleReleaseTurn completes one turn and fails on a turn error or a tool error.
+func runIdleReleaseTurn(t *testing.T, manager *session.Manager, sessionID, prompt string) {
 	t.Helper()
 	events, err := manager.Prompt(t.Context(), sessionID, prompt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var output strings.Builder
 	for event := range events {
 		if event.Type == acp.EventTypeError || event.ToolError() {
 			t.Fatalf("turn %q: %+v %s", prompt, event, event.ToolErrorDetail())
 		}
-		output.Write(event.Raw)
 	}
-	return output.String()
 }
 
 func TestInstanceContextExhaustionIntegration(t *testing.T) {
