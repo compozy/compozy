@@ -1209,6 +1209,46 @@ describe("panel tab selection", () => {
       ["people", "r2"],
     ]);
   });
+
+  it("Should ask again for the selected tab after each attempt is refused, until another selection", async () => {
+    const view = await openEventHost("ext.swarm.swarm", "sw-a");
+    const send = vi.mocked(sendPanelViewEvent);
+    const selections = () => send.mock.calls.map(([, , { args }]) => args?.[0]);
+    vi.useFakeTimers();
+
+    refuseEvents(3);
+    act(() => view.current.selectTab("log"));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(selections()).toEqual(["log", "log", "log", "log"]);
+
+    refuseEvents(3);
+    act(() => view.current.selectTab("log"));
+    await act(() => vi.advanceTimersByTimeAsync(460));
+    act(() => view.current.selectTab("people"));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(selections().slice(4)).toEqual(["log", "log", "log", "people"]);
+  });
+
+  it("Should not go back to a message when the operator selected another tab before its answer", async () => {
+    const onSelectTab = vi.fn();
+    const tree = teamTree({ deferred: ["activity", "messages", "members"] });
+    const view = await openEventHost("ext.swarm.swarm", "sw_1", fullFrame("r1", tree), onSelectTab);
+    const focused = (revision: string, ref: number) =>
+      act(() => {
+        view.current.connection.store.trigger.frameReceived({
+          frame: fullFrame(revision, { ...tree, focus: { tab: "messages", ref } }),
+        });
+      });
+
+    act(() => view.current.selectTab("messages", 41));
+    act(() => view.current.selectTab("members"));
+    focused("r2", 41);
+    expect(onSelectTab.mock.calls).toEqual([["messages"], ["members"]]);
+
+    // No selection asked for this item, so the program moves the operator.
+    focused("r3", 50);
+    expect(onSelectTab).toHaveBeenLastCalledWith("messages");
+  });
 });
 
 /** Aggregate work from progress blocks, including collapsed groups, without reading labels as state. */
