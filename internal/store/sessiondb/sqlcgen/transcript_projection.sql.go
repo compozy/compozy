@@ -277,21 +277,22 @@ func (q *Queries) LastReplyRevision(ctx context.Context, whitespace string) (int
 }
 
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE archived = 0 AND transcript_entry_key = ?1
 ORDER BY sequence ASC
 `
 
 type ListEventsForTranscriptEntryRow struct {
-	ID        string `json:"id"`
-	Sequence  int64  `json:"sequence"`
-	TurnID    string `json:"turn_id"`
-	Type      string `json:"type"`
-	AgentName string `json:"agent_name"`
-	Content   string `json:"content"`
-	Archived  int64  `json:"archived"`
-	Timestamp string `json:"timestamp"`
+	ID              string `json:"id"`
+	Sequence        int64  `json:"sequence"`
+	TurnID          string `json:"turn_id"`
+	Type            string `json:"type"`
+	AgentName       string `json:"agent_name"`
+	Content         string `json:"content"`
+	Archived        int64  `json:"archived"`
+	Timestamp       string `json:"timestamp"`
+	ContentEncoding int64  `json:"content_encoding"`
 }
 
 func (q *Queries) ListEventsForTranscriptEntry(ctx context.Context, transcriptEntryKey string) ([]ListEventsForTranscriptEntryRow, error) {
@@ -312,6 +313,7 @@ func (q *Queries) ListEventsForTranscriptEntry(ctx context.Context, transcriptEn
 			&i.Content,
 			&i.Archived,
 			&i.Timestamp,
+			&i.ContentEncoding,
 		); err != nil {
 			return nil, err
 		}
@@ -742,7 +744,7 @@ func (q *Queries) ListTranscriptEntriesThrough(ctx context.Context, arg ListTran
 }
 
 const listTranscriptEntryEventsThrough = `-- name: ListTranscriptEntryEventsThrough :many
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE archived = 0 AND transcript_entry_key = ?1 AND sequence <= ?2
 ORDER BY sequence ASC
@@ -754,14 +756,15 @@ type ListTranscriptEntryEventsThroughParams struct {
 }
 
 type ListTranscriptEntryEventsThroughRow struct {
-	ID        string `json:"id"`
-	Sequence  int64  `json:"sequence"`
-	TurnID    string `json:"turn_id"`
-	Type      string `json:"type"`
-	AgentName string `json:"agent_name"`
-	Content   string `json:"content"`
-	Archived  int64  `json:"archived"`
-	Timestamp string `json:"timestamp"`
+	ID              string `json:"id"`
+	Sequence        int64  `json:"sequence"`
+	TurnID          string `json:"turn_id"`
+	Type            string `json:"type"`
+	AgentName       string `json:"agent_name"`
+	Content         string `json:"content"`
+	Archived        int64  `json:"archived"`
+	Timestamp       string `json:"timestamp"`
+	ContentEncoding int64  `json:"content_encoding"`
 }
 
 func (q *Queries) ListTranscriptEntryEventsThrough(ctx context.Context, arg ListTranscriptEntryEventsThroughParams) ([]ListTranscriptEntryEventsThroughRow, error) {
@@ -782,6 +785,7 @@ func (q *Queries) ListTranscriptEntryEventsThrough(ctx context.Context, arg List
 			&i.Content,
 			&i.Archived,
 			&i.Timestamp,
+			&i.ContentEncoding,
 		); err != nil {
 			return nil, err
 		}
@@ -847,15 +851,16 @@ func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTr
 }
 
 const listTranscriptEntryParts = `-- name: ListTranscriptEntryParts :many
-SELECT part_index, field, content FROM transcript_entry_parts
+SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
 WHERE entry_key = ?1
 ORDER BY part_index, field, sequence
 `
 
 type ListTranscriptEntryPartsRow struct {
-	PartIndex int64  `json:"part_index"`
-	Field     int64  `json:"field"`
-	Content   string `json:"content"`
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
 }
 
 func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string) ([]ListTranscriptEntryPartsRow, error) {
@@ -867,7 +872,12 @@ func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string)
 	items := []ListTranscriptEntryPartsRow{}
 	for rows.Next() {
 		var i ListTranscriptEntryPartsRow
-		if err := rows.Scan(&i.PartIndex, &i.Field, &i.Content); err != nil {
+		if err := rows.Scan(
+			&i.PartIndex,
+			&i.Field,
+			&i.Content,
+			&i.ContentEncoding,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1265,7 +1275,8 @@ SET updated_sequence = ?1,
     message_json = ?3,
     event_type = ?4,
     marker_json = ?5,
-    part_count = ?6
+    part_count = ?6,
+    content_encoding = 0
 WHERE entry_key = ?7
 `
 
@@ -1279,6 +1290,7 @@ type UpdateTranscriptEntryContentsParams struct {
 	EntryKey        string         `json:"entry_key"`
 }
 
+// An append publishes the message header only. The parts hold the tool literals.
 func (q *Queries) UpdateTranscriptEntryContents(ctx context.Context, arg UpdateTranscriptEntryContentsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateTranscriptEntryContents,
 		arg.UpdatedSequence,
@@ -1317,12 +1329,14 @@ func (q *Queries) UpdateTranscriptProjectionState(ctx context.Context, arg Updat
 const upsertTranscriptEntry = `-- name: UpsertTranscriptEntry :exec
 INSERT INTO transcript_entries (
     entry_key, kind, logical_id, turn_id, base_message_id, message_id,
-    start_sequence, updated_sequence, complete, message_json, event_type, marker_json, part_count
+    start_sequence, updated_sequence, complete, message_json, event_type, marker_json, part_count,
+    content_encoding
 ) VALUES (
     ?1, ?2, ?3, ?4,
     ?5, NULLIF(CAST(?6 AS TEXT), ''),
     ?7, ?8, ?9,
-    ?10, ?11, ?12, ?13
+    ?10, ?11, ?12, ?13,
+    ?14
 )
 ON CONFLICT(entry_key) DO UPDATE SET
     logical_id = excluded.logical_id,
@@ -1334,7 +1348,8 @@ ON CONFLICT(entry_key) DO UPDATE SET
     message_json = excluded.message_json,
     event_type = excluded.event_type,
     marker_json = excluded.marker_json,
-    part_count = excluded.part_count
+    part_count = excluded.part_count,
+    content_encoding = excluded.content_encoding
 `
 
 type UpsertTranscriptEntryParams struct {
@@ -1351,6 +1366,7 @@ type UpsertTranscriptEntryParams struct {
 	EventType       string         `json:"event_type"`
 	MarkerJson      sql.NullString `json:"marker_json"`
 	PartCount       int64          `json:"part_count"`
+	ContentEncoding int64          `json:"content_encoding"`
 }
 
 func (q *Queries) UpsertTranscriptEntry(ctx context.Context, arg UpsertTranscriptEntryParams) error {
@@ -1368,22 +1384,27 @@ func (q *Queries) UpsertTranscriptEntry(ctx context.Context, arg UpsertTranscrip
 		arg.EventType,
 		arg.MarkerJson,
 		arg.PartCount,
+		arg.ContentEncoding,
 	)
 	return err
 }
 
 const upsertTranscriptEntryPart = `-- name: UpsertTranscriptEntryPart :exec
-INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content)
-VALUES (?1, ?2, ?3, ?4, ?5)
-ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET content = excluded.content
+INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content, content_encoding)
+VALUES (?1, ?2, ?3, ?4, ?5,
+        ?6)
+ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET
+    content = excluded.content,
+    content_encoding = excluded.content_encoding
 `
 
 type UpsertTranscriptEntryPartParams struct {
-	EntryKey  string `json:"entry_key"`
-	PartIndex int64  `json:"part_index"`
-	Field     int64  `json:"field"`
-	Sequence  int64  `json:"sequence"`
-	Content   string `json:"content"`
+	EntryKey        string `json:"entry_key"`
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Sequence        int64  `json:"sequence"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
 }
 
 func (q *Queries) UpsertTranscriptEntryPart(ctx context.Context, arg UpsertTranscriptEntryPartParams) error {
@@ -1393,6 +1414,7 @@ func (q *Queries) UpsertTranscriptEntryPart(ctx context.Context, arg UpsertTrans
 		arg.Field,
 		arg.Sequence,
 		arg.Content,
+		arg.ContentEncoding,
 	)
 	return err
 }

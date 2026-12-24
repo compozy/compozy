@@ -8,7 +8,7 @@ import (
 
 var persistedEventContentFields = []string{
 	"authored_text", "body", "command", "content", "description", "detail", sessionEventPayloadErrorKey,
-	"message", "output", "payload", "raw", "raw_input", "raw_output", "reason",
+	"message", sessionEventPayloadOutputKey, "payload", "raw", "raw_input", "raw_output", "reason",
 	"result", "stderr", "stdout", "summary", sessionEventPayloadTextKey, sessionEventPayloadTitleKey, "tool_input",
 	sessionEventPayloadToolResultKey,
 }
@@ -19,7 +19,10 @@ var componentEventContentFields = redact.NewJSONFieldSet(
 	append(slices.Clone(persistedEventContentFields), "props", "input", "url"),
 )
 
-const sessionEventPayloadTitleKey = "title"
+const (
+	sessionEventPayloadOutputKey = "output"
+	sessionEventPayloadTitleKey  = "title"
+)
 
 // persistedDirectiveTokenParents are the input-event lists whose entries carry a `token`: the raw
 // `/skill` or `@mention` text of the authored message at its offsets. The transcript renders a chip
