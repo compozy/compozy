@@ -93,7 +93,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	go func() {
 		defer close(done)
 		defer cancel()
-		readBrowserInput(ctx, conn, stream)
+		readBrowserInput(ctx, conn, stream, window, cancel)
 	}()
 	defer func() {
 		cancel()
@@ -136,16 +136,30 @@ func closeReplacedBrowser(c *gin.Context, conn *websocket.Conn) {
 	recordBrowserCloseError(c, conn.WriteControl(websocket.CloseMessage, reason, time.Now().Add(time.Second)))
 }
 
-func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser.Stream) {
+func readBrowserInput(
+	ctx context.Context,
+	conn *websocket.Conn,
+	stream *browser.Stream,
+	window *wire.FrameWindow,
+	cancel context.CancelFunc,
+) {
+	q := newBrowserInputQueue(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); defer cancel(); q.run(ctx, stream) }()
+	defer func() { cancel(); q.stop(); <-done }()
 	for {
 		kind, data, err := conn.ReadMessage()
 		if err != nil || kind != websocket.TextMessage {
 			return
 		}
-		if err := stream.Handle(ctx, data); err != nil {
-			if !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
-				return
-			}
+		if err := q.receive(
+			stream,
+			window,
+			data,
+			time.Now(),
+		); err != nil &&
+			!errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			return
 		}
 	}
 }

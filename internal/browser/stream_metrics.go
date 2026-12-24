@@ -78,7 +78,7 @@ func (s *Stream) RecordSent(data []byte, now time.Time) {
 
 func (s *Stream) stats(now time.Time) StreamStats {
 	s.viewer.mu.Lock()
-	fps := s.limits.fps
+	fps := s.fpsLocked()
 	s.viewer.mu.Unlock()
 	m := &s.metrics
 	m.mu.Lock()
