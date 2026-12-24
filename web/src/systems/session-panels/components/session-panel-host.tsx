@@ -40,6 +40,7 @@ import {
   PanelOpeningSkeleton,
   PanelReconnectingCue,
 } from "./session-panel-states";
+import { SwarmPanelScope } from "./swarm-panel-scope";
 import { TeamPanelHost } from "./team/team-panel-host";
 
 const BLOCKED_PHASES: ReadonlySet<PanelPhase> = new Set([
@@ -274,14 +275,16 @@ function SwarmInspection({
   // A remote panel has no client attachment: the remote daemon binds its view to this device.
   const attached = isRemoteComputerId(scope.computerId) || Boolean(attachment.current);
   return (
-    <MemberInspectorHost
-      scope={scope}
-      swarmId={tree.header?.id}
-      tabs={view.tabs}
-      viewSession={state.phase === "open" && attached ? viewSession : undefined}
-    >
-      {children}
-    </MemberInspectorHost>
+    <SwarmPanelScope scope={scope} swarmId={tree.header?.id}>
+      <MemberInspectorHost
+        scope={scope}
+        swarmId={tree.header?.id}
+        tabs={view.tabs}
+        viewSession={state.phase === "open" && attached ? viewSession : undefined}
+      >
+        {children}
+      </MemberInspectorHost>
+    </SwarmPanelScope>
   );
 }
 

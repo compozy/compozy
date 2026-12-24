@@ -2,7 +2,6 @@ import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
 import { PanelBlockHostContext } from "../../contexts/panel-block-context";
-import { useHistoryFocus } from "../../hooks/use-history-focus";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import {
   useMemberInspectorHost,
@@ -13,23 +12,8 @@ import { MemberInspector } from "./member-inspector";
 
 type HostProps = MemberInspectorSource & { children: ReactNode };
 
-/** The same lead and backend view can follow a new Swarm. Retire the old selection and timers. */
+/** `SwarmPanelScope` mounts this again for another Swarm, so the old selection does not stay. */
 export function MemberInspectorHost(props: HostProps) {
-  const { scope, swarmId } = props;
-  const scopeKey = JSON.stringify([scope.workspaceId, scope.profile, scope.sessionId]);
-  const historyFocus = useHistoryFocus(scopeKey);
-  return (
-    <div
-      className="relative isolate h-full min-h-0 min-w-0 overflow-hidden"
-      key={JSON.stringify([scopeKey, swarmId])}
-      ref={historyFocus}
-    >
-      <MemberInspectorScope {...props} />
-    </div>
-  );
-}
-
-function MemberInspectorScope(props: HostProps) {
   const host = usePanelBlockHost();
   const memberInspector = useStore(memberInspectorLogic);
   return (

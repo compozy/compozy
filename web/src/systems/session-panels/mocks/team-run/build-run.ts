@@ -9,6 +9,7 @@ import type {
   TeamSpan,
   TeamTabInfo,
 } from "../../lib/team-run/types";
+import type { TeamDelivery } from "../../lib/team-run/overview-types";
 import type { PanelAction } from "../../types";
 import {
   MINUTE,
@@ -51,6 +52,9 @@ export interface FixtureRun {
   attention?: readonly TeamAttention[];
   tokens: number;
   limit: number | null;
+  /** A member has no token report. */
+  partial?: boolean;
+  delivery?: TeamDelivery;
   memberLimit?: number;
   unread?: boolean;
   images?: readonly TeamImage[];
@@ -139,7 +143,8 @@ export function buildTeamRun(input: FixtureRun): TeamRun {
     groups,
     members: roster.map(member => toTeamMember(member, start)),
     attention: input.attention ?? [],
-    usage: { tokens: input.tokens, limit: input.limit },
+    usage: { tokens: input.tokens, limit: input.limit, partial: input.partial },
+    delivery: input.delivery,
     memberLimit: input.memberLimit ?? 12,
     controls: finished
       ? undefined

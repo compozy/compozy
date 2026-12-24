@@ -165,7 +165,7 @@ function FeedEmpty({ feed, block }: { feed: PanelFeed; block: PanelBlock }) {
  * Earlier ranges load on demand, the unread divider marks the first unread item, long bodies
  * clamp, a citation jumps to its item, flashes it and marks it, and new items never move a
  * reader who scrolled up; "Go to newest" brings them back. The feed runs edge to edge across the
- * panel body, as in `swarm-07-messages`; only its own container cancels the body padding.
+ * panel body; only its own container cancels the body padding.
  */
 export function FeedBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
