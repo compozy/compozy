@@ -25,6 +25,8 @@ interface UseCodeBlockOptions {
 }
 
 interface CodeHighlightResult {
+  /** The cache takes the result only while this is its revision of the language. */
+  cacheRevision: number | null;
   code: string;
   codeLines: string[];
   language: string;
@@ -108,7 +110,15 @@ function readCachedHighlight(
 ): CodeHighlightResult | null {
   const lines = codeHighlightCache.read({ code, language, theme });
   if (!lines) return null;
-  return { code, codeLines: code.split("\n"), language, lines, state: "highlighted", theme };
+  return {
+    cacheRevision: codeHighlightCache.revision(language),
+    code,
+    codeLines: code.split("\n"),
+    language,
+    lines,
+    state: "highlighted",
+    theme,
+  };
 }
 
 async function loadCodeHighlight(
@@ -119,17 +129,18 @@ async function loadCodeHighlight(
 ): Promise<CodeHighlightResult> {
   const cached = readCachedHighlight(code, language, theme);
   if (cached) return cached;
-  const codeLines = code.split("\n");
+  const block = { cacheRevision: null, code, codeLines: code.split("\n"), language, theme };
   try {
     const { highlightCompozyCode } = await import("../../../lib/shiki-highlighter");
     const result = await highlightCompozyCode({ code, language, stream, theme });
     if (!result) {
-      return { code, codeLines, language, lines: null, state: "plain", theme };
+      return { ...block, lines: null, state: "plain" };
     }
-    return { code, codeLines, language, lines: result.lines, state: "highlighted", theme };
+    const { cacheRevision, lines } = result;
+    return { ...block, cacheRevision, lines, state: "highlighted" };
   } catch (error: unknown) {
     console.error("Failed to highlight code block", error);
-    return { code, codeLines, language, lines: null, state: "failed", theme };
+    return { ...block, lines: null, state: "failed" };
   }
 }
 
@@ -205,6 +216,7 @@ export function useCodeBlock({
   React.useEffect(() => {
     if (!settledResult?.lines) return;
     highlightStreamRef.current = { completed: null };
+    if (settledResult.cacheRevision !== codeHighlightCache.revision(settledResult.language)) return;
     codeHighlightCache.write(settledResult, settledResult.lines);
   }, [settledResult]);
 

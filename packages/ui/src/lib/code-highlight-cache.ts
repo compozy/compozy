@@ -38,6 +38,7 @@ function cacheKey({ code, language, theme }: CodeHighlightKey): string {
 /** Settled highlight results, least recently written first, bounded by entries and by bytes. */
 export function createCodeHighlightCache({ maxBytes, maxEntries }: CodeHighlightCacheLimits) {
   const entries = new Map<string, CodeHighlightEntry>();
+  const revisions = new Map<string, number>();
   let totalBytes = 0;
 
   const remove = (key: string) => {
@@ -64,7 +65,10 @@ export function createCodeHighlightCache({ maxBytes, maxEntries }: CodeHighlight
         remove(oldest);
       }
     },
+    /** Changes when the results of a language become stale, also for a pass that already ran. */
+    revision: (language: string): number => revisions.get(language) ?? 0,
     removeLanguage: (language: string): void => {
+      revisions.set(language, (revisions.get(language) ?? 0) + 1);
       for (const [key, entry] of entries) {
         if (entry.language === language) remove(key);
       }

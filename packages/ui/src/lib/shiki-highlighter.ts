@@ -23,6 +23,8 @@ const FONT_STYLE_BOLD = 2;
 const FONT_STYLE_UNDERLINE = 4;
 const FONT_STYLE_STRIKETHROUGH = 8;
 
+const LINE_TIME_LIMIT_MS = 1_000;
+
 type LanguageModule = { default: LanguageRegistration[] };
 type LanguageLoader = () => Promise<LanguageModule>;
 
@@ -64,6 +66,8 @@ export interface HighlightedCodeLine {
 }
 
 export interface HighlightedCodeResult {
+  /** The cache revision this pass belongs to, or null when a line may have hit the time limit. */
+  cacheRevision: number | null;
   language: CompozyCodeLanguage;
   lines: HighlightedCodeLine[];
   themeName: CompozyCodeThemeName;
@@ -112,10 +116,14 @@ export async function highlightCompozyCode({
   await ensureLanguage(highlighter, normalizedLanguage);
   const themeName = resolveCompozyCodeThemeName(theme);
 
+  const cacheRevision = codeHighlightCache.revision(normalizedLanguage);
+  const pass = highlightAfterCompleted(highlighter, code, normalizedLanguage, themeName, stream);
+
   return {
+    cacheRevision: pass.hitTimeLimit ? null : cacheRevision,
     language: normalizedLanguage,
     themeName,
-    lines: highlightAfterCompleted(highlighter, code, normalizedLanguage, themeName, stream),
+    lines: pass.lines,
   };
 }
 
@@ -125,13 +133,17 @@ function highlightAfterCompleted(
   language: CompozyCodeLanguage,
   themeName: CompozyCodeThemeName,
   stream: CodeHighlightStream
-): HighlightedCodeLine[] {
+): { hitTimeLimit: boolean; lines: HighlightedCodeLine[] } {
+  const startedAt = Date.now();
+  // The tokenizer gives up on a line that takes longer than the limit and does not report it. Its
+  // tokens and its state are then partial, so nothing from a pass this slow may be kept.
+  const hitTimeLimit = () => Date.now() - startedAt >= LINE_TIME_LIMIT_MS;
   const tokenize = (text: string, from: CompletedCode) => {
     const result = highlighter.codeToTokens(text, {
       lang: language,
       theme: themeName,
       grammarState: from.grammarState,
-      tokenizeTimeLimit: 1_000,
+      tokenizeTimeLimit: LINE_TIME_LIMIT_MS,
       tokenizeMaxLineLength: 20_000,
     });
     const lines = result.tokens.map((tokens, index) => ({
@@ -166,8 +178,9 @@ function highlightAfterCompleted(
       text: code.slice(0, completedLength),
     };
   }
-  stream.completed = completed;
-  return [...completed.lines, ...tokenize(code.slice(completedLength), completed).lines];
+  if (!hitTimeLimit()) stream.completed = completed;
+  const tail = tokenize(code.slice(completedLength), completed);
+  return { hitTimeLimit: hitTimeLimit(), lines: [...completed.lines, ...tail.lines] };
 }
 
 async function ensureLanguage(

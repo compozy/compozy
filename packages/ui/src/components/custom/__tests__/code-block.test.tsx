@@ -476,6 +476,61 @@ describe("incremental highlighting", () => {
     expect(await highlight(code, "markdown", stream)).toEqual(await highlight(code, "markdown"));
   });
 
+  it("Should color an embedded language that loads before the first result settles", async () => {
+    const code = "```go\nfunc run() {}\n```";
+    const pass = vi.mocked(highlightCompozyCode).getMockImplementation()!;
+    vi.mocked(highlightCompozyCode).mockImplementationOnce(async options => {
+      const result = await pass(options);
+      await highlight("package main", "go");
+      return result;
+    });
+    const mount = async () => {
+      const { container, unmount } = render(
+        <CodeBlock code={code} language="markdown" themeMode="dark" />
+      );
+      const root = container.querySelector('[data-slot="code-block"]');
+      await waitFor(() => expect(root).toHaveAttribute("data-highlight-state", "highlighted"), {
+        timeout: 5_000,
+      });
+      const tokens = container.querySelectorAll(
+        '[data-line-number="2"] [data-slot="code-block-token"]'
+      );
+      unmount();
+      return Array.from(tokens, token => token.textContent);
+    };
+    const beforeLoad = await mount();
+    const colored = (await highlight(code, "markdown"))[1]!.tokens.map(token => token.content);
+
+    expect(beforeLoad).not.toEqual(colored);
+    expect(await mount()).toEqual(colored);
+  });
+
+  it("Should not keep a pass that the time limit may have cut", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const code = "const a = `1\n2`;\n";
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const cut = await highlightCompozyCode({ code, language: "typescript", stream, theme: "dark" });
+    clock.mockRestore();
+    expect(cut?.cacheRevision).toBeNull();
+
+    const grown = `${code}let b = 3;`;
+    expect(await highlight(grown, "typescript", stream)).toEqual(
+      await highlight(grown, "typescript")
+    );
+  });
+
+  it("Should equal a full pass after a line that is too long to highlight", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const opened = "const a = `\n";
+    const long = `${opened}${"x".repeat(20_000)}\n`;
+    for (const code of [opened, long, `${long}end`, `${long}end\`;\nconst b = 1;\n`]) {
+      expect(await highlight(code, "typescript", stream)).toEqual(
+        await highlight(code, "typescript")
+      );
+    }
+  });
+
   it("Should bound the settled results by entries and by bytes, oldest first", () => {
     const key = (code: string) => ({ code, language: "typescript", theme: "dark" as const });
     const lines = (content: string): HighlightedCodeLine[] => [
