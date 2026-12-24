@@ -1192,11 +1192,11 @@ describe("a page with a saved position", () => {
     f.call("DOM.getDocument");
     return f;
   }
-  const reply = (method: string) => ({
+  const reply = (method: string, result: object = { method }) => ({
     ...identity,
     type: "cdp_reply",
     request_id: method,
-    result: { method },
+    result,
   });
 
   // Chromium connects the debugger to an empty page only after a navigation ends.
@@ -1263,10 +1263,12 @@ describe("a page with a saved position", () => {
   it.each([
     { method: "Page.navigate", end: "did-navigate", blank: [] },
     { method: "Page.navigateToHistoryEntry", end: "did-navigate", blank: [] },
-    { method: "Page.reload", end: "did-navigate", blank: [] },
+    // The app reloads the page without the debugger.
+    { method: "Page.reload", end: "did-navigate", blank: [], result: {} },
     // For example, the new address is a download.
     { method: "Page.navigate", end: "did-stop-loading", blank: [["about:blank"]] },
-  ])("lets $method replace the saved entry at once, until $end", async ({ method, end, blank }) => {
+  ])("lets $method replace the saved entry at once, until $end", async options => {
+    const { method, end, blank, result } = options;
     const f = await restored();
     f.receive({
       ...identity,
@@ -1276,7 +1278,7 @@ describe("a page with a saved position", () => {
       params: {},
       expected_epoch: 1,
     });
-    expect(await f.next()).toEqual(reply(method));
+    expect(await f.next()).toEqual(reply(method, result));
     f.load.reject(new Error("ERR_ABORTED"));
     await expect(f.load.promise).rejects.toThrow("ERR_ABORTED");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
