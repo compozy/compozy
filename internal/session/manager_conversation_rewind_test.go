@@ -54,7 +54,7 @@ func TestConversationRewindReplayBaselinePreservesEmptyState(t *testing.T) {
 			fakeEventRecorder: &fakeEventRecorder{},
 			state:             store.ConversationRewindState{MessagesJSON: "null"},
 		}
-		messages, found, err := conversationRewindReplayBaseline(t.Context(), recorder)
+		messages, _, found, err := conversationRewindReplayBaseline(t.Context(), recorder)
 		if err != nil {
 			t.Fatalf("conversationRewindReplayBaseline() error = %v", err)
 		}
