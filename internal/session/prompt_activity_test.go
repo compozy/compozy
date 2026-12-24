@@ -1844,9 +1844,10 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 				})
 			}
 			superviseFor(t, h, clock, advance, 3)
-			if tt.other.Kind != "" && !slices.ContainsFunc(target.Info().Supervision.WorkSignals, func(s WorkSignal) bool {
-				return s.Kind == tt.other.Kind && s.Ref == tt.other.Ref
-			}) {
+			if tt.other.Kind != "" &&
+				!slices.ContainsFunc(target.Info().Supervision.WorkSignals, func(s WorkSignal) bool {
+					return s.Kind == tt.other.Kind && s.Ref == tt.other.Ref
+				}) {
 				t.Fatalf("signal %q left the session view: %+v", tt.other.Kind, target.Info().Supervision)
 			}
 			if tt.held {
