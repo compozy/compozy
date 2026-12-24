@@ -180,7 +180,8 @@ export function CaseGraphCanvas({
 
   return (
     <GraphCanvas
-      key={`${placement.density}-${placement.direction}-${Math.round(width)}-${nodes.length}`}
+      // The canvas refits on a width change by itself; a remount would drop focus and hover.
+      key={`${placement.density}-${placement.direction}-${nodes.length}`}
       label={m.cases_graph_label({}, { locale })}
       nodes={nodes}
       edges={edges}
