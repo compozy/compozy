@@ -91,7 +91,7 @@ export function MessageDetail({ run, model, mark, nav, store }: MessageDetailPro
             )}
           </span>
         </div>
-        {mark.kind === "system" ? null : <TalkKindIcon className="size-4" kind={mark.kind} />}
+        {mark.kind === "system" ? null : <TalkKindIcon kind={mark.kind} withWord />}
         <Button
           aria-label={m.swarm_activity_message_close({}, { locale })}
           className="-mr-1.5"
