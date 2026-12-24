@@ -12,13 +12,12 @@ import {
   blocksOf,
   causeOf,
   groupKindOf,
+  LIST_BLOCKS,
   partRef,
   timeOf,
   workStateOf,
   type WireContext,
 } from "./wire";
-
-const LIST: ReadonlySet<string> = new Set(["list"]);
 
 export interface WireTeam {
   groups: readonly TeamGroup[];
@@ -56,7 +55,7 @@ export function wireTeam(
   context: WireContext,
   role = "team"
 ): WireTeam | undefined {
-  const lists = blocksOf(blocks, role, LIST);
+  const lists = blocksOf(blocks, role, LIST_BLOCKS);
   if (lists.length === 0) return undefined;
   const groups = new Map<string, TeamGroup>();
   const members = new Map<string, TeamMember>();
@@ -179,7 +178,7 @@ export function wireAttention(
   blocks: readonly PanelBlock[] | undefined,
   members: readonly TeamMember[]
 ): readonly TeamAttention[] {
-  const lists = blocksOf(blocks, "needs", LIST);
+  const lists = blocksOf(blocks, "needs", LIST_BLOCKS);
   if (lists.length > 0) {
     return lists.flatMap(block =>
       (block.groups ?? []).flatMap(group => group.rows.map(row => attentionOfRow(row, members)))
@@ -200,7 +199,7 @@ export function wireAskSessions(blocks: readonly PanelBlock[] | undefined): read
 export function wireTokens(
   blocks: readonly PanelBlock[] | undefined
 ): readonly TeamTokenRow[] | undefined {
-  const lists = blocksOf(blocks, "tokens", LIST);
+  const lists = blocksOf(blocks, "tokens", LIST_BLOCKS);
   if (lists.length === 0) return undefined;
   return lists.flatMap(block =>
     (block.groups ?? []).flatMap(group =>
