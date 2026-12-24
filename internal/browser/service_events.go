@@ -354,12 +354,22 @@ func (t *liveTab) detachFrameLocked(sid string) {
 	}
 }
 
+func (p pageEvent) restoredMainFrame(e CDPEvent) bool {
+	return e.SessionID == "" && p.Frame.ParentID == "" && p.Type == cacheRestore
+}
+
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	t.mu.Lock()
 	key := t.requestKeyLocked(e, p.RequestID)
 	switch e.Method {
-	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
+	case cdpPageFrameNavigated:
+		// A cached document can return without firstPaint or frameStoppedLoading.
+		if p.restoredMainFrame(e) {
+			defer t.finishUnpainted()
+		}
+		defer t.notifyNavigation()
+	case frameLoading, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
 	case frameStopped, cdpNetworkLoadingFailed:
 		if e.Method == frameStopped {

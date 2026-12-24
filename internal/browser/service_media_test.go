@@ -1447,6 +1447,156 @@ func TestBrowserMediaEvents(t *testing.T) {
 
 func TestStreamDocumentPaint(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the source frame usable until the commit", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.nav.document = 3
+		_, err := s.tab.beginNavigation(t.Context())
+		requireOK(t, err)
+		if generation, ready := s.tab.streamStamp(); !ready || generation != 3 {
+			t.Fatalf("The request froze the source document: %d, %t", generation, ready)
+		}
+		_, revision := s.tab.media.viewport.Current()
+		for _, kind := range []string{inputMouse, inputWheel, fieldKey, fieldText} {
+			requireOK(t, s.validateFrame(kind, &streamInput{Revision: &revision, Generation: 3}))
+		}
+	})
+	t.Run("Should recover a static picture after first paint during a pending load", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			frame := testStreamJPEG(t)
+			encoded := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(frame) + `"}`)
+			shots := 0
+			s := testInputStream(t, AttachOperate, mockPage{
+				PageDriver: &servicePage{},
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == "Page.captureScreenshot" {
+						shots++
+						return json.Unmarshal(encoded, out)
+					}
+					return nil
+				},
+			})
+			tab := s.tab
+			tab.hub.viewers[s.viewer] = struct{}{}
+			s.window.SetPageInfo(true)
+			tab.info.Runtime = RuntimeHeadless
+			tab.info.NavigationID = 1
+			tab.nav.document, tab.nav.committedID, tab.nav.published.document = 1, 1, 1
+			defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+			_, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{FrameID: "root"}))
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Still scheduled before commit: active=%t err=%v", active, err)
+			}
+			_, err = s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if shots != 0 {
+				t.Fatal("A pending timer captured the source document.")
+			}
+			var commit pageEvent
+			commit.Frame.ID, commit.Frame.LoaderID, commit.Frame.URL = "root", "next", "https://example.org/"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+			requireOK(t, tab.deliverCast(ctx, CDPEvent{Method: headless.ScreencastFrameEvent,
+				Params: []byte(`{"sessionId":2,"data":"before","metadata":{"deviceWidth":1280,"deviceHeight":800}}`)}))
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active || s.latest.Load() != nil {
+				t.Fatalf("Picture before paint: active=%t err=%v", active, err)
+			}
+			requireOK(
+				t,
+				tab.lifecycleEvent(
+					CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`)},
+				),
+			)
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay != 250*time.Millisecond {
+				t.Fatalf("Recovery delay = %v, active = %t", delay, active)
+			}
+			time.Sleep(delay)
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if shots != 1 || !tab.snapshot().Loading || len(messages) == 0 || !messages[len(messages)-1].Binary {
+				t.Fatalf("Missing recovery picture during load: shots=%d messages=%d", shots, len(messages))
+			}
+			s.window.Ack(time.Now())
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Repeated recovery: active=%t err=%v", active, err)
+			}
+		})
+	})
+	t.Run("Should finish Back within a document without a stop event", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "main"
+		tab.info.URL = "https://example.org/#entry"
+		tab.nav.document = 1
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		n.historyURL = "https://example.org/"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageNavigatedWithinDocument},
+			pageEvent{FrameID: "main", URL: n.historyURL}))
+		if !n.committed || tab.info.Loading || tab.nav.awaitingStart || tab.nav.document != 1 {
+			t.Fatal("Back did not finish within the same document.")
+		}
+	})
+	for _, failure := range []string{cdpCreateWorld, cdpEvaluate} {
+		t.Run("Should retry the cached document proof after a failed "+failure, func(t *testing.T) {
+			t.Parallel()
+			attempts := 0
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == cdpCreateWorld {
+						attempts++
+					}
+					if attempts == 1 && method == failure {
+						return errors.New("the context is unavailable")
+					}
+					switch method {
+					case cdpCreateWorld:
+						return json.Unmarshal([]byte(`{"executionContextId":4}`), out)
+					case cdpEvaluate:
+						return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+					}
+					return invalidAction()
+				},
+			})
+			tab := s.tab
+			tab.info.Runtime = RuntimeHeadless
+			tab.info.Loading = true
+			tab.info.NavigationID = 2
+			var commit pageEvent
+			commit.Type = cacheRestore
+			commit.Frame.ID, commit.Frame.LoaderID, commit.Frame.URL = "root", "A", "https://example.org/"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+			tab.workers.Wait()
+			if _, ready := tab.streamStamp(); ready || attempts != 1 || tab.snapshot().Loading {
+				t.Fatalf("The failed proof changed the fence: attempts=%d ready=%t", attempts, ready)
+			}
+			if failure == cdpCreateWorld {
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "root"}))
+			} else {
+				_, err := tab.stopNavigation(
+					t.Context(),
+					s.viewer.actor,
+					NavigateRequest{Direction: "stop", NavigationID: 2},
+				)
+				requireOK(t, err)
+			}
+			tab.workers.Wait()
+			if gen, ready := tab.streamStamp(); !ready || gen != 1 || attempts != 2 {
+				t.Fatalf("The second proof failed: attempts=%d generation=%d ready=%t", attempts, gen, ready)
+			}
+		})
+	}
 	for _, masked := range []bool{false, true} {
 		for _, oldFirst := range []bool{false, true} {
 			t.Run(

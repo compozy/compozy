@@ -27,9 +27,11 @@ A page that does not load now shows the cause:
 
 - **Local server.** Browser shows **Waiting for** and the address, then opens the page when the
   server starts. It waits for 10 minutes or until you select **Stop**.
-- **Local certificate.** A streamed page on `localhost` with a self-signed certificate shows its
-  fingerprint and **Trust and open**. Browser asks again when the certificate changes or after you
-  clear the browser profile. Agents cannot trust a certificate.
+- **Certificate.** A page with an untrusted certificate shows its fingerprint and **Trust and open**.
+  On **This computer**, this replaces the message box, except in a sign-in pop-up. Your decision also
+  covers images and data from the same origin. A streamed page can trust only local addresses, such
+  as `localhost`. Browser asks again when the certificate changes or after you clear the browser
+  profile. Agents cannot trust a certificate.
 - **Blocked page.** When a Browser rule or a hook blocks a link, **Go back** returns to the page that
   had the link.
 
