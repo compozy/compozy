@@ -58,6 +58,7 @@ export function turnTexts(locale: Locale): TurnTexts {
     unavailable: m.swarm_activity_details_unavailable({}, { locale }),
     notLoaded: m.swarm_activity_details_not_loaded({}, { locale }),
     failed: m.swarm_activity_details_failed({}, { locale }),
+    lead: m.swarm_activity_leads({}, { locale }),
     turn: m.swarm_activity_turn({}, { locale }),
   };
 }

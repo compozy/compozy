@@ -66,13 +66,14 @@ function sideLabel({ view, turn }: ActivityModel, locale: Locale): string {
     : m.swarm_activity_side_turn({}, { locale });
 }
 
-/** A narrow panel shows the column under the map and the tokens, and the turn over the chart. */
+/**
+ * A narrow panel shows the column under the map and the tokens, and the turn over the chart. The turn
+ * holds its own place there, so the column leaves no box.
+ */
 function sideClass({ view, turn, moment }: ActivityModel): string {
   if (view === "map" || view === "tokens") return "px-5 pb-6";
   const picked = view !== "messages" && moment.spans.some(span => span.id === turn);
-  return picked
-    ? "sticky bottom-0 z-20 px-3 pb-3 @min-[56rem]/team-panel:bottom-auto"
-    : "hidden @min-[56rem]/team-panel:block";
+  return picked ? "contents @min-[56rem]/team-panel:block" : "hidden @min-[56rem]/team-panel:block";
 }
 
 export interface ActivityViewProps {
