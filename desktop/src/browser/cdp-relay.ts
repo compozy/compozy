@@ -123,7 +123,6 @@ export class CdpRelay {
       this.#opens.get(tab) !== generation ||
       (generation !== undefined && reply.driver_gen !== generation) ||
       !reply.attach_nonce ||
-      (reply.position !== undefined && !validPagePosition(reply.position)) ||
       this.#purges.has(reply.partition) ||
       this.#guests.has(tab)
     ) {
@@ -256,7 +255,7 @@ export class CdpRelay {
           dependent: effects.dependent,
           dependents: effects.dependents,
           pressed: effects.pressed,
-          operatorActed: () => effects.gestures.operatorActed,
+          operatorActed: pressedAt => effects.gestures.operatorActed(pressedAt),
           untrusted: certificates && (certificate => certificates.report(certificate)),
           prompt: async message => {
             if (window.isDestroyed() || !window.isVisible()) return false;
@@ -295,9 +294,13 @@ export class CdpRelay {
         moveKeyboard: page => this.#tellProduct("browser:keyboard", { tab_id, page }),
       });
       if (this.#capabilities.has("http_auth"))
-        ownSignIn(contents, async request => {
+        ownSignIn(contents, async (request, unneeded) => {
           const frame = { type: "http_auth_req", ...identity, ...request };
-          const reply = await this.#requests.send(frame, signInLimit, life.signal);
+          const signal = unneeded ? AbortSignal.any([life.signal, unneeded]) : life.signal;
+          const reply = await this.#requests.send(frame, signInLimit, signal, request_id => {
+            // The end of the page also ends its sign-in in the daemon.
+            if (!life.signal.aborted) emit("http_auth_end", { request_id });
+          });
           const valid = reply.tab_id === tab_id && reply.driver_gen === driver_gen;
           return valid && reply.type === "http_auth_res" ? reply : {};
         });
@@ -328,8 +331,6 @@ export class CdpRelay {
           window.webContents.send("browser:crash", { tab_id, ...decision });
       });
       emit("attached", { partition, attach_nonce, product_wc_id });
-      // The daemon checks the address of the first request, and it needs the attached page for it.
-      if (grant.position) driver.restore(grant.position);
       return true;
     } catch {
       return false;
@@ -394,6 +395,14 @@ export class CdpRelay {
     switch (frame.type) {
       case "cdp_call":
         void guest.driver.call(frame);
+        break;
+      case "restore_page":
+        // The page is still empty, so without a history it has nothing to show.
+        if (validPagePosition(frame.position)) guest.driver.restore(frame.position);
+        else guest.driver.close("crashed");
+        break;
+      case "close_page":
+        guest.driver.closePage();
         break;
       case "input_lease_req":
         if (frame.request_id) void guest.lease?.request(frame.request_id, frame.timeout_ms ?? 0);

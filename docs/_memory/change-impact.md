@@ -51,7 +51,7 @@
     needs a daemon decision. The relay runs at most 32 guard checks, and 8 for one tab.
   - `page_position`: the app restores the saved history of a page, and the daemon restores its scroll position.
   - `certificate_trust`: the certificate card of the page replaces the Electron message box. A dependent window, such as a sign-in pop-up, has
-    no card and keeps the box.
+    no card and keeps the box. The app saves the exception only when the load after the decision fails on the same certificate.
 - **Logs.** `browser.stream.closed`, `browser.stream.legacy_client`, `browser.density.unavailable`, `browser.server_wait.ended` and
   `browser.certificate.trusted`. None has a credential or a page address with a path.
 - **CI.** `go-integration.yml` gets a stream report on Linux, macOS and Windows. The web E2E lane keeps the browser stream trace.

@@ -276,7 +276,7 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, 
 		return true, nil
 	}
 	if target.ready && target.tab != nil && !target.unloading {
-		if err := m.flushHistory(ctx, target.tab); err != nil {
+		if err := m.flushHistory(ctx, target.tab); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
 	}
@@ -296,6 +296,9 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, 
 		}
 	} else {
 		row, err = db.CloseBrowserTabLife(ctx, a.ProfileID, target.view.TabID, max(1, target.view.Life), string(reason))
+		if target.ready && errors.Is(err, sql.ErrNoRows) {
+			return true, nil
+		}
 		if err != nil {
 			return false, err
 		}

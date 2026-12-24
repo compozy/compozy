@@ -49,6 +49,16 @@ export interface GuestOptions {
 
 const mutation = /^(Input\.|Page\.navigate|DOM\.(focus|setFileInputFiles)|Runtime\.evaluate)/u;
 
+const blankPage = "about:blank";
+
+/** Settings of the daemon that Chromium drops with the debugger session. */
+const sessionSettings = new Set([
+  "DOM.enable",
+  "Overlay.enable",
+  "Emulation.setEmulatedMedia",
+  "Emulation.setTouchEmulationEnabled",
+]);
+
 const presses = new Set<unknown>(["mousePressed", "keyDown", "rawKeyDown"]);
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
@@ -59,6 +69,7 @@ export class GuestDriver {
   readonly #fence: GuestFence;
   #pageBinding: Record<string, unknown> | undefined;
   #pageScript: Record<string, unknown> | undefined;
+  readonly #settings = new Map<string, Record<string, unknown>>();
   readonly #documents = new Map<string, { loader: string; generation: number }>();
   #epoch = 1;
   #inputSeq = 0;
@@ -80,8 +91,8 @@ export class GuestDriver {
   readonly #display: GuestDisplay;
   /** Set until a page with a saved position has a document. */
   #restoring: Promise<void> | undefined;
-  /** The page got its document before the daemon could see its navigation. */
-  #documentUnseen = false;
+  /** The operator closes the page, and the page did not ask to stay. */
+  #leaving = false;
 
   constructor(
     guest: WebContents,
@@ -103,7 +114,9 @@ export class GuestDriver {
       this.#dialogs = new PageDialogs(guest, {
         gestures,
         actor: () => (this.#agentActive ? "agent" : "operator"),
+        control: () => (this.#agentActive ? this.#epoch : 0),
         report: (method, params) => {
+          this.#leaving = false;
           if (!this.#closed) emit("cdp_event", { method, params });
         },
       });
@@ -120,6 +133,7 @@ export class GuestDriver {
         return;
       }
       if (!session && this.#dialogs?.takes(method, params)) return;
+      if (!session && this.#leaving && this.#left(method, params)) return;
       if (method === "Page.frameNavigated") {
         this.#record(params.frame);
         if (!session && !params.frame.parentId) this.#documentChanged(params.frame.loaderId);
@@ -200,14 +214,18 @@ export class GuestDriver {
       for (const [method, params] of [
         ["Network.enable", networkMetadataOnly],
         ["Runtime.enable", {}],
+        ["Log.enable", {}],
         ["Runtime.addBinding", this.#pageBinding],
         ["Page.addScriptToEvaluateOnNewDocument", this.#pageScript],
         ["Page.setInterceptFileChooserDialog", { enabled: true }],
+        ...this.#settings,
       ] as const) {
         if (!params) continue;
         await debug.sendCommand(method, params);
         if (this.#closed || revision !== this.#toolsRevision) return;
       }
+      await this.#display.restore();
+      if (this.#closed || revision !== this.#toolsRevision) return;
       this.#devTools = false;
       this.#emit("devtools", { open: false });
       this.#display.report();
@@ -220,7 +238,7 @@ export class GuestDriver {
    * The daemon resets the page context on navigation. Runtime.enable then reports the isolated
    * worlds that already exist in the current document.
    */
-  async #reportDocument(revision = this.#toolsRevision) {
+  async #reportDocument(revision: number) {
     const { frameTree } = await this.#guest.debugger.sendCommand("Page.getFrameTree");
     if (this.#closed || revision !== this.#toolsRevision || !frameTree?.frame) return;
     this.#record(frameTree.frame);
@@ -231,12 +249,37 @@ export class GuestDriver {
     });
   }
 
-  /** The daemon reads a page at once, so its commands wait for the document. */
+  /** The daemon reads the page next, so its commands wait for the document. */
   restore(position: PagePosition): void {
-    this.#documentUnseen = true;
+    if (this.#closed) return;
     this.#restoring = restorePage(this.#guest, position).finally(() => {
       this.#restoring = undefined;
     });
+  }
+
+  /**
+   * Closes the page as the operator does, so the page can ask first. `close` of Electron never asks
+   * in a webview, but a navigation does. An empty page then replaces the page before the close.
+   */
+  closePage(): void {
+    const debug = this.#guest.debugger;
+    // The debugger reports the question. Without it, nobody could answer.
+    if (!this.#dialogs || this.#devTools || !debug.isAttached()) return this.close();
+    const leave = () => {
+      this.#leaving = true;
+      void debug.sendCommand("Page.navigate", { url: blankPage }).catch(() => undefined);
+    };
+    this.#dialogs.started("Page.navigate", leave);
+    leave();
+  }
+
+  /** Tells if an event belongs to the empty page of a close. The daemon does not see that page. */
+  #left(method: string, params: Record<string, unknown>): boolean {
+    if (method.startsWith("Page.frameStarted")) return true;
+    const frame = method === "Page.frameNavigated" ? (params.frame as Frame) : undefined;
+    if (frame?.url !== blankPage || frame.parentId) return false;
+    this.close();
+    return true;
   }
 
   setDisplay(fill: boolean, zoom: number) {
@@ -343,7 +386,8 @@ export class GuestDriver {
   async call(command: Command): Promise<void> {
     const request_id = command.request_id;
     try {
-      if (this.#restoring) await this.#restoring;
+      // Stop ends the load of a server that does not answer.
+      if (this.#restoring && command.method !== "Page.stopLoading") await this.#restoring;
       this.#guard(command);
       if (command.expected_epoch) {
         // The daemon can send a command before it knows about the dialog.
@@ -394,10 +438,7 @@ export class GuestDriver {
     if (!session && method === "Emulation.clearDeviceMetricsOverride")
       return this.#display.clearMetrics(send);
     const result = await send();
-    if (!session && method === "Page.enable" && this.#documentUnseen) {
-      this.#documentUnseen = false;
-      await this.#reportDocument();
-    }
+    if (!session && sessionSettings.has(method)) this.#settings.set(method, params ?? {});
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
       !session &&

@@ -37,6 +37,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 16. Leave one tab asleep and one awake. Verify that **Close idle tabs** closes only the tab that is asleep.
 17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 18. Open the address of a local server that does not run. Verify **Waiting for** with that address and **Stop**.
+    - Enter the address without a trailing slash. Check that the retry address matches the original input.
     - Read the tab as JSON. Verify the address and the start time in `waiting_for_server`.
     - Compare the `Waiting` line of `compozy browser get <tab-id>` with the JSON timestamp in local time.
     - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
@@ -47,6 +48,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.
     Verify a different icon and title for each one. The blocked page shows **Go back** and no **Retry**.
 20. Open an HTTPS server on `localhost` with a self-signed certificate, on a streamed page and on **This computer**.
+    - Start with a new Incognito tab. Verify that the first request shows the certificate error.
     - Compare the fingerprint with the certificate file. Select **Trust and open**. Verify that the page loads.
     - Repeat after the agent that opened the tab releases control. Verify that the agent does not regain control.
     - Open the address again. Verify that Browser does not ask.
@@ -61,5 +63,8 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 21. Open a site with an untrusted certificate on another host in a streamed tab. Verify that the card has no **Trust and open**.
     - Open the same site on **This computer**. Verify that the card has **Trust and open**, that no message box appears,
       and that the page loads with its images and styles after the decision.
+    - Clear the browser profile and open the site again. Replace the certificate while the card is open.
+      Select **Trust and open**. Verify that the card shows the new certificate.
+      Restore the first certificate and reload. Verify that Browser asks again.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.

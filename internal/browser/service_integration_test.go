@@ -522,7 +522,7 @@ func TestBrowserPersistence(t *testing.T) {
 		requireOK(t, err)
 		if view.LoadError == nil || view.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
 			view.LoadError.URL != unavailable.URL || view.TabID == "" {
-			t.Fatalf("Missing initial load failure: %+v", view)
+			t.Fatalf("Missing initial load failure at %s: %+v", unavailable.URL, view.LoadError)
 		}
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, "<title>Recovered</title>")
@@ -942,7 +942,7 @@ func TestBrowserInteractions(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(
 				w,
-				`<button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
+				`<!doctype html><button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
 			)
 		}))
 		defer site.Close()

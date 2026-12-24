@@ -4,6 +4,8 @@ import type { WebContents } from "electron";
 export interface PagePosition {
   entries: { url: string; title: string }[];
   index: number;
+  scroll_x?: number;
+  scroll_y?: number;
 }
 
 export function validPagePosition(raw: unknown): raw is PagePosition {
@@ -19,8 +21,21 @@ export function validPagePosition(raw: unknown): raw is PagePosition {
   );
 }
 
+/** Scrolls the restored entry. A redirect, an error page or a blank page keeps its own place. */
+function restoreScroll(guest: WebContents, position: PagePosition): void {
+  const { scroll_x: left = 0, scroll_y: top = 0 } = position;
+  if (!left && !top) return;
+  const url = JSON.stringify(position.entries[position.index]?.url);
+  const target = JSON.stringify({ left, top, behavior: "instant" });
+  guest.once("dom-ready", () => {
+    void guest.mainFrame
+      .executeJavaScript(`location.href === ${url} && scrollTo(${target})`)
+      .catch(() => undefined);
+  });
+}
+
 /**
- * Gives a new page its saved history and loads the current entry with GET. Settles when the page
+ * Gives an empty page its saved history and loads the current entry with GET. Settles when the page
  * has a document: the entry, the error page of Chromium, or a blank page after an entry without a
  * document, such as a download.
  */
@@ -30,6 +45,7 @@ export async function restorePage(guest: WebContents, position: PagePosition): P
   const failed = (_event: unknown, _code: number, _text: string, _url: string, main: boolean) => {
     if (main) loaded.resolve(true);
   };
+  restoreScroll(guest, position);
   guest.on("did-navigate", navigated);
   guest.on("did-fail-provisional-load", failed);
   try {

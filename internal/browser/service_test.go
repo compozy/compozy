@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -4351,6 +4352,68 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let Stop interrupt a request after the navigation deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		page := &servicePage{}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{
+				PageDriver: page,
+				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+					if method == "Page.navigate" {
+						return context.DeadlineExceeded
+					}
+					return page.Call(ctx, sid, epoch, method, params, out)
+				},
+			}, nil
+		}
+		v, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: "https://slow.test/"})
+		requireCode(t, err, ErrorCodeTimeout)
+		state, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if !state.Loading || state.LoadError != nil || state.NavigationID == 0 {
+			t.Fatalf("Page at the deadline = %+v", state)
+		}
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: "stop", NavigationID: state.NavigationID})
+		requireOK(t, err)
+		state, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if state.Loading || state.LoadError != nil || !slices.Contains(page.recordedMethods(), "Page.stopLoading") {
+			t.Fatal("Stop did not reach the pending document.")
+		}
+	})
+	t.Run("Should keep the next navigation pending when the previous document commits and stops", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		tab.nav.loader = "A"
+		tab.info.NavigationID, tab.info.Loading = 1, true
+		_, err := tab.stopNavigation(t.Context(), s.viewer.actor, NavigateRequest{Direction: "stop", NavigationID: 1})
+		requireOK(t, err)
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		id, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://a.test", "A"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "root"}))
+		if n.committed || !tab.info.Loading || !tab.nav.awaitingStart || tab.info.URL != commit.Frame.URL {
+			t.Fatal("The previous document ended the new navigation.")
+		}
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{FrameID: "root"}))
+		commit.Frame.URL, commit.Frame.LoaderID = "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" || tab.info.NavigationID != id || tab.nav.committedID != id {
+			t.Fatalf("The new document lost its navigation: %+v", n)
+		}
+	})
 	t.Run("Should ignore replaceState while a new document waits for its server", func(t *testing.T) {
 		t.Parallel()
 		s := testInputStream(t, AttachOperate, &servicePage{})
@@ -4558,6 +4621,37 @@ func TestSavedPagePosition(t *testing.T) {
 			t.Fatalf("Saved bytes = %d", len(got.encode()))
 		}
 	})
+	t.Run("Should skip only the initial blank entry of a restored target", func(t *testing.T) {
+		t.Parallel()
+		const history = `{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://b.test"}]}`
+		tab := &liveTab{
+			driver: mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				if method != getHistory {
+					return errors.New("unexpected browser command")
+				}
+				return json.Unmarshal([]byte(history), out)
+			}},
+		}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(&PagePosition{
+			Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}},
+			Index:   1,
+		})
+		tab.refreshHistory(t.Context(), 0)
+		for direction, want := range map[string]string{"back": "https://a.test", directionForward: "https://c.test"} {
+			target, err := tab.historyEntry(t.Context(), 1, direction, NavGuard{})
+			requireOK(t, err)
+			if target.saved == nil || !target.saved.current(want) || len(target.saved.Entries) != 3 {
+				t.Fatalf("Restored %s = %+v", direction, target)
+			}
+		}
+		tab.nav.history = tabHistory{}
+		target, err := tab.historyEntry(t.Context(), 1, "back", NavGuard{})
+		requireOK(t, err)
+		if target.id != 1 || target.url != blankURL {
+			t.Fatal("A new tab lost a real blank entry.")
+		}
+	})
 	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
 		t.Parallel()
 		tab := &liveTab{}
@@ -4639,32 +4733,10 @@ func TestLocalPageRecovery(t *testing.T) {
 					requireOK(t, tab.control.Take(ctx, opener))
 					requireOK(t, tab.control.Release(ctx, opener))
 				}
-				tab.mu.Lock()
-				tab.info.NavigationID = 17
-				tab.info.Loading = false
-				tab.nav.retryURL = "http://localhost:3000/"
-				if end == "public" {
-					tab.nav.retryURL = "https://example.org/"
-				}
-				tab.info.LoadError = &TabLoadError{Code: "net::ERR_CONNECTION_REFUSED", URL: tab.nav.retryURL}
-				tab.updateServerWaitLocked()
-				w := tab.nav.wait
-				tab.mu.Unlock()
-				if end == "public" {
-					if w != nil {
-						t.Fatal("public wait")
-					}
-					return
-				}
-				if w == nil {
-					t.Fatal("missing wait")
-				}
-				var probes int
+				var probes atomic.Int32
 				released := make(chan struct{})
-				synctest.Wait()
-				w.probe = func(ctx context.Context) bool {
-					probes++
-					if probes == 1 || end == "timeout" {
+				probe := func(ctx context.Context) bool {
+					if probes.Add(1) == 1 || end == "timeout" {
 						return false
 					}
 					if end != "transfer" {
@@ -4675,6 +4747,30 @@ func TestLocalPageRecovery(t *testing.T) {
 						}
 					}
 					return true
+				}
+				tab.mu.Lock()
+				tab.info.NavigationID = 17
+				tab.info.Loading = false
+				tab.nav.retryURL = "http://localhost:3000/"
+				if end == "public" {
+					tab.nav.retryURL = "https://example.org/"
+				}
+				tab.info.LoadError = &TabLoadError{Code: "net::ERR_CONNECTION_REFUSED", URL: tab.nav.retryURL}
+				tab.updateServerWaitLocked()
+				w := tab.nav.wait
+				if w != nil {
+					w.probe = probe
+				}
+				tab.mu.Unlock()
+				synctest.Wait()
+				if end == "public" {
+					if w != nil {
+						t.Fatal("public wait")
+					}
+					return
+				}
+				if w == nil {
+					t.Fatal("missing wait")
 				}
 				if end == "transfer" {
 					tab.control.mu.Lock()
@@ -4687,8 +4783,8 @@ func TestLocalPageRecovery(t *testing.T) {
 				}
 				time.Sleep(2100 * time.Millisecond)
 				synctest.Wait()
-				if probes != 2 {
-					t.Fatalf("probes=%d", probes)
+				if got := probes.Load(); got != 2 {
+					t.Fatalf("probes=%d", got)
 				}
 				switch end {
 				case "stop":
@@ -4739,6 +4835,24 @@ func TestLocalPageRecovery(t *testing.T) {
 
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the certificate error when the denied request aborts", func(t *testing.T) {
+		t.Parallel()
+		const address = "https://untrusted.example.test/"
+		const code = "net::ERR_CERT_AUTHORITY_INVALID"
+		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
+		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
+		tab.nav.documentRequest = "first"
+		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		if tab.inspectCertificate(t.Context(), address, code, "first", 1, 1) {
+			t.Fatal("An unknown certificate passed.")
+		}
+		tab.finishRequestLocked("first", LogEntry{URL: address, ErrorText: loadAborted})
+		failure := tab.info.LoadError
+		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
+			failure.Certificate == nil || failure.Certificate.Trustable {
+			t.Fatalf("Denied certificate = %+v", failure)
+		}
+	})
 	t.Run("Should process later events during a stalled TLS handshake", func(t *testing.T) {
 		t.Parallel()
 		listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")

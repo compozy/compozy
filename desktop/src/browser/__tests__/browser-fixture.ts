@@ -85,7 +85,11 @@ export function electronFixture() {
   const guest = Object.assign(new EventEmitter(), {
     session,
     id: 42,
-    mainFrame: { origin: site, frames: [] },
+    mainFrame: {
+      origin: site,
+      frames: [],
+      executeJavaScript: vi.fn(async (_code: string) => {}),
+    },
     hostWebContents: product,
     ipc: new EventEmitter(),
     isFocused: vi.fn(() => true),
@@ -145,10 +149,10 @@ export function electronFixture() {
       const [check] = partition.setPermissionCheckHandler.mock.calls[0]!;
       return check(wc, permission, site, { ...details, ...options });
     },
-    request(permission: string, options: Partial<PermissionDetails> = {}) {
+    request(permission: string, options: Partial<PermissionDetails> = {}, wc = contents) {
       const [ask] = partition.setPermissionRequestHandler.mock.calls[0]!;
       return new Promise<boolean>(resolve =>
-        ask(contents, permission, resolve, { ...details, ...options })
+        ask(wc, permission, resolve, { ...details, ...options })
       );
     },
     intercept(request: Request) {
@@ -164,6 +168,8 @@ export function electronFixture() {
       const wc = Object.assign(new EventEmitter(), {
         session,
         id: 43,
+        isFocused: () => true,
+        getURL: () => site + "/child",
         setWindowOpenHandler:
           vi.fn<(handler: (request: WindowRequest) => { action: string }) => void>(),
       });
@@ -177,6 +183,8 @@ export function electronFixture() {
       guest.emit("did-create-window", child);
       return {
         child,
+        contents: wc as unknown as WebContents,
+        navigate: () => wc.emit("did-navigate"),
         press: () => wc.emit("before-mouse-event", {}, { type: "mouseDown" }),
         popup: (url: string, request: Omit<WindowRequest, "url"> = {}) =>
           wc.setWindowOpenHandler.mock.lastCall![0]({ url, ...request }),

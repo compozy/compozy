@@ -23,6 +23,15 @@ interface TabFailure {
   message: string;
 }
 
+interface CloseResult {
+  failures: TabFailure[];
+  /** The tab whose page asks the operator before it closes. */
+  asking?: BrowserTab;
+}
+
+/** Shows a tab. The Browser of all projects also names the project that owns it. */
+type ShowTab = (tabId: string, ownerWorkspaceId?: string) => void;
+
 function tabOwner(scope: BrowserScope, tab: Pick<BrowserTab, "workspace_id">): BrowserScope {
   return { ...scope, workspaceId: tab.workspace_id || scope.workspaceId };
 }
@@ -36,8 +45,8 @@ async function closesAnswered({ computerId }: BrowserScope) {
   await Promise.all([...unanswered].flatMap(([close, of]) => (of === computer ? [close] : [])));
 }
 
-function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
-  const close: Promise<TabFailure[]> = requestClose(scope, tabs).finally(() =>
+function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<CloseResult> {
+  const close: Promise<CloseResult> = requestClose(scope, tabs).finally(() =>
     unanswered.delete(close)
   );
   unanswered.set(close, normalizeComputerId(scope.computerId));
@@ -45,27 +54,29 @@ function closeOwned(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure
   return close;
 }
 
-async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<TabFailure[]> {
+async function requestClose(scope: BrowserScope, tabs: BrowserTab[]): Promise<CloseResult> {
   try {
     const [only] = tabs;
     if (only && tabs.length === 1) {
-      await browserApi.closeTab(scope, only);
-      return [];
+      return { failures: [], asking: await browserApi.closeTab(scope, only) };
     }
-    const failures = await browserApi.closeTabs(scope, tabs);
-    return failures.flatMap(({ tab_id, message }) => {
+    const refused = await browserApi.closeTabs(scope, tabs);
+    const failures = refused.flatMap(({ tab_id, message }) => {
       const tab = tabs.find(item => item.tab_id === tab_id);
       return tab ? [{ tab, message }] : [];
     });
+    return { failures };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    return tabs.map(tab => ({ tab, message }));
+    return { failures: tabs.map(tab => ({ tab, message })) };
   }
 }
 
 interface CloseOptions {
   /** The window goes with these tabs, so it cannot show that one stayed open. */
   leaving?: boolean;
+  /** Shows the tab whose page asks the operator before it closes. */
+  onAsk?: ShowTab;
 }
 
 /** Whether a view shows the failures of the Browser that holds this tab. */
@@ -95,14 +106,15 @@ function toastFailures(failures: TabFailure[], retry: () => void) {
  * Closes tabs for good. They leave every surface of this client now, and the daemon follows.
  * The daemon closes them one by one and lists them by id, so they go in strip order. Reopen then
  * starts with the last one of the strip.
- * A tab that stays open returns to its place, and one message offers to try again: in the window
- * that shows its Browser, else in a toast.
+ * A tab that could not close returns to its place, and one message offers to try again: in the
+ * window that shows its Browser, else in a toast. A tab whose page asks first also returns, and
+ * `onAsk` shows it with its question.
  */
 async function closeBrowserTabs(
   client: QueryClient,
   scope: BrowserScope,
   closing: readonly BrowserTab[],
-  { leaving = false }: CloseOptions = {}
+  { leaving = false, onAsk }: CloseOptions = {}
 ) {
   if (!closing.length) return;
   const tabs = orderBrowserTabs(closing);
@@ -118,8 +130,9 @@ async function closeBrowserTabs(
       )
     )
   );
-  const failures = results.flat();
-  const failed = new Set(failures.map(failure => failure.tab.tab_id));
+  const failures = results.flatMap(result => result.failures);
+  const asking = results.flatMap(result => result.asking ?? []);
+  const open = new Set([...failures.map(failure => failure.tab), ...asking].map(tab => tab.tab_id));
   if (failures.length) {
     const hasView = (failure: TabFailure) => !leaving && failureHasView(scope, failure.tab);
     const shown = failures.filter(hasView);
@@ -133,19 +146,33 @@ async function closeBrowserTabs(
         void closeBrowserTabs(
           client,
           scope,
-          unshown.map(failure => failure.tab)
+          unshown.map(failure => failure.tab),
+          { onAsk }
         );
       });
     }
   }
+  for (const tab of asking) returnAsking(client, scope, tab, onAsk);
   for (const tab of tabs) {
-    if (failed.has(tab.tab_id)) continue;
+    if (open.has(tab.tab_id)) continue;
     client.removeQueries({
       queryKey: browserKeys.tab(tabOwner(scope, tab), tab.tab_id),
       type: "inactive",
     });
   }
   await refreshBrowserCatalog(client, scope);
+}
+
+/** The page asked, so its tab returns to its place at once, with the question that it asks. */
+function returnAsking(client: QueryClient, scope: BrowserScope, tab: BrowserTab, show?: ShowTab) {
+  const owner = tabOwner(scope, tab);
+  client.setQueryData(browserKeys.tab(owner, tab.tab_id), tab);
+  writeBrowserTab(client, owner, tab);
+  browserTabViewStore.trigger.closeFailed({
+    keys: [browserTabKey(scope, tab.tab_id)],
+    shown: [],
+  });
+  show?.(tab.tab_id, scope.workspaceId === "global" ? owner.workspaceId : undefined);
 }
 
 function restored(client: QueryClient, scope: BrowserScope, tab: BrowserTab) {
@@ -184,13 +211,14 @@ export function useBrowserTabCommands({ workspaceId, computerId, profile }: Brow
   const client = useQueryClient();
   const scope = { workspaceId, computerId, profile };
   return {
-    closeTabs: (tabs: readonly BrowserTab[]) => void closeBrowserTabs(client, scope, tabs),
+    closeTabs: (tabs: readonly BrowserTab[], onAsk?: ShowTab) =>
+      void closeBrowserTabs(client, scope, tabs, { onAsk }),
     /** Closes a tab after its window. A window that stays open answers false and keeps the tab. */
-    closeWithWindow: (tab: BrowserTab, window: Promise<boolean>) =>
+    closeWithWindow: (tab: BrowserTab, window: Promise<boolean>, onAsk?: ShowTab) =>
       pageCloses(
         browserTabKey(scope, tab.tab_id),
         window.then(closed =>
-          closed ? closeBrowserTabs(client, scope, [tab], { leaving: true }) : undefined
+          closed ? closeBrowserTabs(client, scope, [tab], { leaving: true, onAsk }) : undefined
         )
       ),
     reopenTab: async (tabId: string) =>

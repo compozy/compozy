@@ -47,8 +47,6 @@ func (t *liveTab) commitStreamLocked(p pageEvent) {
 		previous.cancel()
 	}
 	t.nav.document++
-	t.nav.committedID = t.info.NavigationID
-	t.nav.awaitingStart = false
 	t.nav.paint = nil
 	if t.info.Runtime == RuntimeHeadless {
 		t.nav.paint = &paintFence{frame: p.Frame.ID, loader: p.Frame.LoaderID}

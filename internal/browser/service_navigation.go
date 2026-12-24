@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -150,14 +151,20 @@ func (t *liveTab) completeNavigation(
 	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
 		return t.currentNavigation(), nil
 	}
-	if n := attemptFor(ctx); n != nil && err == nil && before == t.blockedCount() {
+	if n := attemptFor(ctx); n != nil && before == t.blockedCount() {
 		t.mu.Lock()
-		aborted := n.aborted
+		aborted, committed := n.aborted, n.committed
 		t.mu.Unlock()
-		if aborted {
-			t.finishNavigation(revision, true)
+		// A command deadline leaves Chromium loading. Stop still needs this revision.
+		if !aborted && !committed && errors.Is(err, context.DeadlineExceeded) {
+			return t.currentNavigation(), driverError(err)
 		}
-		return t.currentNavigation(), nil
+		if err == nil {
+			if aborted {
+				t.finishNavigation(revision, true)
+			}
+			return t.currentNavigation(), nil
+		}
 	}
 	return t.navigationResult(ctx, r, NavigateResult{TabID: t.id}, before, revision, err)
 }
@@ -183,7 +190,11 @@ func (t *liveTab) navigationResult(
 	err error,
 ) (NavigateResult, error) {
 	blocked := before != t.blockedCount()
-	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+	defer func() {
+		if !errors.Is(context.Cause(ctx), errOpeningSignIn) {
+			t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+		}
+	}()
 	if blocked {
 		return result, navigationBlocked()
 	}
@@ -265,12 +276,20 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 	if entry.ErrorText == "" || entry.ErrorText == loadAborted {
 		return
 	}
+	// Chromium adds a slash to a bare origin. Keep the address of a failed
+	// first load identical to the command reply and the persisted tab.
+	if entry.URL == t.info.URL+"/" && t.nav.certificates.challenge == nil {
+		if requested, err := url.Parse(t.info.URL); err == nil && requested.RequestURI() == "/" {
+			entry.URL = t.info.URL
+		}
+	}
 	t.info.Loading = false
 	t.info.LoadError = &TabLoadError{Code: networkCode(entry.ErrorText), URL: journalLocation(entry.URL, t.values)}
 	t.nav.retryURL = t.values.Scrub(entry.URL)
 }
 
 type tabNavigation struct {
+	openWait        context.CancelCauseFunc
 	paint           *paintFence
 	paintOrder      uint64
 	blankDocument   uint64
@@ -342,6 +361,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 	t.info.NavigationID++
 	if n := attemptFor(ctx); n != nil {
 		n.revision = t.info.NavigationID
+		n.previousLoader = t.nav.loader
 	}
 	t.nav.documentRequest = ""
 	t.info.Loading = true
@@ -355,7 +375,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 }
 
 func (t *liveTab) startFrameLocked() {
-	if !t.nav.awaitingStart {
+	if !t.nav.awaitingStart && t.pendingNavigationLocked() == nil {
 		t.nav.certificates.challenge = nil
 		t.nav.retrySince = time.Time{}
 		t.info.NavigationID++
@@ -443,11 +463,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
-			t.settleLocked(p.Frame.LoaderID, false)
-			t.commitStreamLocked(p)
-			if p.Type == cacheRestore {
-				t.info.Loading = false
-			}
+			t.commitNavigationLocked(p)
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""

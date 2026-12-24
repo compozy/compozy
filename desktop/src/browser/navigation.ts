@@ -13,8 +13,8 @@ export interface NavigationPolicy {
 export interface RequestingPage {
   /** Unset until the daemon names the workspace of the tab. */
   workspace: () => string | undefined;
-  /** Whether the daemon itself permitted the current document. */
-  permitted: boolean;
+  /** The policy version under which the daemon itself permitted the current document. */
+  permittedBy: number | undefined;
 }
 
 function host(url: URL): string {
@@ -99,9 +99,10 @@ export class NavigationGuard {
     );
   }
 
-  /** Whether no hook can decide about a resource, and the daemon already permitted its document. */
+  /** Whether no hook can decide about a resource, and this policy already permitted its document. */
   #needsNoCheck(policy: NavigationPolicy, page: RequestingPage | undefined): boolean {
-    const workspace = page?.permitted ? page.workspace() : undefined;
+    if (page?.permittedBy !== policy.policy_version) return false;
+    const workspace = page.workspace();
     if (!workspace || !policy.hook_workspaces) return false;
     return !policy.hook_workspaces.includes(workspace);
   }
@@ -139,7 +140,7 @@ export class NavigationGuard {
     if (this.#stale || policy !== this.#policy) return false;
     // Only an optional hook can be late without an effect. Its silence never opens a protected port.
     const allowed = permitted || (late && !guarded && !policy.has_required_pre_navigate_hook);
-    if (top && page && allowed) page.permitted = permitted;
+    if (top && page && allowed) page.permittedBy = permitted ? policy.policy_version : undefined;
     return allowed;
   }
 }

@@ -69,11 +69,18 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Enter the correct password. Verify that the page loads in the same tab.
       Search the daemon logs and the tab events for the username and the password. Expect no result.
     - Request the page again without the saved credentials and select **Cancel**. Verify the 401 content of the site.
+    - Let the form expire after five minutes. Reload and sign in. Verify that the expired answer cannot affect the new form.
+    - Navigate away during sign-in. Return to the site and verify that a new form opens.
     - Close the tab with the form open. Verify that the tab closes.
     - Edit a form on a page with a `beforeunload` handler. Submit it and select **Leave**.
       Verify that the server receives nothing and that the notice asks you to repeat the action.
       Submit it again within 30 seconds. Verify one request with the original method and body, and no second question.
     - Repeat with a typed address, **Back** and **Reload**. Verify that **Leave** continues each one without a notice.
+    - On **This computer**, edit the form and close the tab with ×. Expect the tab to return with the **Leave this page?** question.
+      Select **Stay**. Verify that the tab keeps your text. Close it again and select **Leave**.
+      Verify that the tab closes one time and that **Reopen closed tab** finds it.
+    - Close the tab of a page without a `beforeunload` handler. Verify that it closes at once, without a question.
+    - Repeat the edit and select **Close all** on Start. Verify that the tab closes without a question.
     - Accept the **Leave** question of the form and of the reload with the HTTP API. Expect `leave: "repeat_action"` for the form and `leave: "continued"` for the reload.
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.
@@ -109,6 +116,8 @@ Check its address and confirm that the source stays selected. Close the new tab 
 46. Triple-click the same paragraph. Copy the selection and verify that it contains the entire paragraph.
     - On **This computer**, right-click the selection and select **Copy**. Check the clipboard.
     - Right-click a text field and select **Paste**. Verify the text in the field.
+    - On **This computer**, click a button that opens a window with an opener. Let that window copy text without a click.
+      Verify that the clipboard stays unchanged. Then click the copy button in that window and check the clipboard.
 47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
 
 **Agent input while you type**
