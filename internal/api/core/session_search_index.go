@@ -10,6 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const sessionSearchIndexSurface = "session search index"
+
 var errSessionSearchIndexUnavailable = errors.New("api: session search index is unavailable")
 
 // SessionSearchIndexService searches the text of every session, reports its index and builds it again.
@@ -23,7 +25,11 @@ type SessionSearchIndexService interface {
 }
 
 // GetSessionSearchIndex returns the state and the totals of the text index.
+// The totals cover every profile of the computer, so agents do not read them.
 func (h *BaseHandlers) GetSessionSearchIndex(c *gin.Context) {
+	if !h.requireOperatorSurface(c, sessionSearchIndexSurface) {
+		return
+	}
 	if h.SessionSearchIndex == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errSessionSearchIndexUnavailable)
 		return
@@ -32,7 +38,11 @@ func (h *BaseHandlers) GetSessionSearchIndex(c *gin.Context) {
 }
 
 // RebuildSessionSearchIndex accepts a new build. During a build it changes nothing.
+// The build covers every profile of the computer, so agents do not start it.
 func (h *BaseHandlers) RebuildSessionSearchIndex(c *gin.Context) {
+	if !h.requireOperatorSurface(c, sessionSearchIndexSurface) {
+		return
+	}
 	if h.SessionSearchIndex == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errSessionSearchIndexUnavailable)
 		return

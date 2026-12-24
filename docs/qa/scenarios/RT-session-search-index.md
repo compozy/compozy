@@ -40,7 +40,8 @@ Walk:
 8. Fork a session. A search for a text from before the fork gives only the source session.
 9. Run `compozy session search-index rebuild`. The command returns at once, the state is `building`, and
    `session.search.index_reset` has the reason `rebuild_requested`. Run it again during the build: it has no effect. After the build, the
-   results of a fixed query are the same as before, and the session list did not change.
+   results of a fixed query are the same as before, and the session list did not change. In an agent session, `status` and
+   `rebuild` give the error `agent_scope_denied`, and no build starts.
 10. Stop the daemon and delete `compozy.db.search.db` with its companions. Start it. The index builds again and every session is present.
 11. Stop the daemon, write random bytes over the start of the file, and start it. The daemon starts. The event has the reason `damaged`
     and the index builds again.

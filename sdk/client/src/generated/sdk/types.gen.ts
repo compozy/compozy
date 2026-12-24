@@ -35586,6 +35586,10 @@ export type GetSessionSearchIndexData = {
 
 export type GetSessionSearchIndexErrors = {
   /**
+   * Operator surface
+   */
+  403: ErrorPayload;
+  /**
    * Internal server error
    */
   500: ErrorPayload;
@@ -35616,6 +35620,10 @@ export type RebuildSessionSearchIndexData = {
 };
 
 export type RebuildSessionSearchIndexErrors = {
+  /**
+   * Operator surface
+   */
+  403: ErrorPayload;
   /**
    * Internal server error
    */

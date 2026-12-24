@@ -76,6 +76,7 @@
 - **Public surfaces, additive.** HTTP and UDS: `GET /api/sessions/search`, `GET /api/sessions/search/preview`, `GET /api/sessions/search/index`
   and `POST /api/sessions/search/index/rebuild`. The transcript search route gets `match=literal|words`. CLI: `session search --all`,
   `session search --match` and `session search-index status|rebuild`. OpenAPI and both SDK clients carry the routes.
+  The two index routes and `search-index` are operator-only: an agent identity receives `403 agent_scope_denied`.
 - **Changed match of an existing parameter.** `q` of `GET /api/sessions` and `session list --query` now need each word in any order, ignore
   accents, and also match a branch and a pull request number. Filter words are plain text there. The archive and Later defaults do not change.
 - **User state (SD-013, L-040).** No migration of the global, telemetry or session databases. The new file `<global db>.search.db` has its own

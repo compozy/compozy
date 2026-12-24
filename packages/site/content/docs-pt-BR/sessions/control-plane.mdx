@@ -116,12 +116,12 @@ O comando busca no projeto atual. `--workspace` seleciona outro projeto, `--all-
 
 HTTP e UDS oferecem a mesma busca:
 
-| Requisição                                      | Resultado                                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /api/sessions/search?q=flaky%20playwright` | Os grupos de resultados, como cada filtro foi lido e o estado do índice.                   |
-| `GET /api/sessions/search/preview`              | Até cinco mensagens ao redor de um resultado e até 50 resultados da sessão em volta dele.  |
-| `GET /api/sessions/search/index`                | O estado, a contagem de sessões e o tamanho do índice.                                     |
-| `POST /api/sessions/search/index/rebuild`       | `202`. A criação ocorre em segundo plano. A requisição não tem efeito durante uma criação. |
+| Requisição                                      | Resultado                                                                                                      |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/sessions/search?q=flaky%20playwright` | Os grupos de resultados, como cada filtro foi lido e o estado do índice.                                       |
+| `GET /api/sessions/search/preview`              | Até cinco mensagens ao redor de um resultado e até 50 resultados da sessão em volta dele.                      |
+| `GET /api/sessions/search/index`                | Só para o operador. O estado, a contagem de sessões e o tamanho do índice.                                     |
+| `POST /api/sessions/search/index/rebuild`       | Só para o operador. `202`. A criação ocorre em segundo plano. A requisição não tem efeito durante uma criação. |
 
 A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. Uma linha de `sessions` tem `match` quando `match_count` é maior que 0. `truncated` informa quais grupos têm mais resultados.
 

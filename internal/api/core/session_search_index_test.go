@@ -74,8 +74,8 @@ func (s *searchIndexStub) Rebuild(context.Context) error {
 
 func TestBaseHandlersSessionSearchIndex(t *testing.T) {
 	t.Parallel()
-	perform := func(
-		t *testing.T, service core.SessionSearchIndexService, method, path string,
+	performAs := func(
+		t *testing.T, service core.SessionSearchIndexService, method, path string, headers map[string]string,
 	) *httptest.ResponseRecorder {
 		t.Helper()
 		gin.SetMode(gin.TestMode)
@@ -86,9 +86,19 @@ func TestBaseHandlersSessionSearchIndex(t *testing.T) {
 		router := gin.New()
 		router.GET("/index", handlers.GetSessionSearchIndex)
 		router.POST("/index/rebuild", handlers.RebuildSessionSearchIndex)
+		request := httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody)
+		for name, value := range headers {
+			request.Header.Set(name, value)
+		}
 		recorder := httptest.NewRecorder()
-		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), method, path, http.NoBody))
+		router.ServeHTTP(recorder, request)
 		return recorder
+	}
+	perform := func(
+		t *testing.T, service core.SessionSearchIndexService, method, path string,
+	) *httptest.ResponseRecorder {
+		t.Helper()
+		return performAs(t, service, method, path, nil)
 	}
 
 	for _, tc := range []struct {
@@ -121,6 +131,23 @@ func TestBaseHandlersSessionSearchIndex(t *testing.T) {
 			}
 			if got != want {
 				t.Fatalf("body = %#v, want %#v", got, want)
+			}
+		})
+
+		t.Run("Should refuse an agent that asks to "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			service := &searchIndexStub{status: sessionsearch.Status{TotalSessions: 9}}
+			recorder := performAs(t, service, tc.method, tc.path, map[string]string{
+				agentidentity.HeaderSessionID: "sess-agent", agentidentity.HeaderAgent: "coder",
+			})
+			var body contract.ErrorPayload
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode error: %v", err)
+			}
+			if recorder.Code != http.StatusForbidden || body.Code != "agent_scope_denied" ||
+				!strings.Contains(body.Error, "operator surface") || service.rebuilds != 0 {
+				t.Fatalf("status = %d, rebuilds = %d, body = %s, want 403 without a rebuild",
+					recorder.Code, service.rebuilds, recorder.Body)
 			}
 		})
 

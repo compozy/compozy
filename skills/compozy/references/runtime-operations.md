@@ -2083,9 +2083,10 @@ keep both.
 A connected phone cannot use these routes.
 
 The index is a derived file, `<global db>.search.db`, with mode `0600`. Do not edit it.
-`compozy session search-index status -o json` shows its state, its session counts and its size.
-`compozy session search-index rebuild` deletes only the index and reads the sessions again. The command returns
-when the daemon accepts it. Rebuild only when the operator asks or when the state stays `degraded`.
+Its two commands and their routes are operator-only, because the index covers every profile. An agent identity receives
+`403 agent_scope_denied`. The `index` field of a search answer has the state for your scope. When it stays `degraded`,
+tell the operator to run `compozy session search-index status` and then `compozy session search-index rebuild`. The
+rebuild deletes only the index and reads the sessions again.
 
 ### Navigate a session's retained history
 

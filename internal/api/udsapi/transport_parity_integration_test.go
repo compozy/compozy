@@ -3774,6 +3774,26 @@ func assertTransportSearchAcrossSessions(
 	if got := invoke(created.ID); !maps.Equal(got, map[string]int{other.ID: 1}) {
 		t.Fatalf("tool sessions for the caller = %v, want only the other session", got)
 	}
+
+	// The index belongs to the operator: an agent neither reads its totals nor starts a build.
+	agent := map[string]string{
+		agentidentity.HeaderSessionID: created.ID, agentidentity.HeaderAgent: created.AgentName,
+	}
+	for _, denied := range []struct{ method, path string }{
+		{http.MethodGet, "/api/sessions/search/index"},
+		{http.MethodPost, "/api/sessions/search/index/rebuild"},
+	} {
+		response := mustUnixRequest(t, h.UDSClient, denied.method, h.UDSURL(denied.path), nil, agent)
+		var refusal compozycontract.ErrorPayload
+		err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&refusal)
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || response.StatusCode != http.StatusForbidden || refusal.Code != "agent_scope_denied" {
+			t.Fatalf("%s %s = %d %+v, error = %v, want agent_scope_denied",
+				denied.method, denied.path, response.StatusCode, refusal, err)
+		}
+	}
 }
 
 func writeTransportNavigationFixture(t *testing.T) string {

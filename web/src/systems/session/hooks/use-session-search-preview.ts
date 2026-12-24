@@ -1,6 +1,6 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useSelector } from "@xstate/store-react";
-import { useState } from "react";
+import { useSelector, useStore } from "@xstate/store-react";
+import { useEffect, useState } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -18,6 +18,7 @@ import {
 } from "../lib/session-search-preview-options";
 import { sessionSearchRemovalStore } from "../lib/session-search-removal";
 import { distinctNeedles } from "../lib/session-search-text";
+import { sessionSearchMatchLogic } from "../stores/session-search-match-store";
 import type {
   SessionSearchPreviewMessage,
   SessionSearchPreviewRequest,
@@ -131,19 +132,20 @@ function useMatchEnd(
  * When that read fails, the step ends there, and the next one reads the end again.
  */
 function useSelectedMatch(shown: SessionSearchPreviewTarget, query: PreviewQuery, key: string) {
-  const [pick, setPick] = useState<(SessionSearchMatchStep & { key: string }) | null>(null);
+  const store = useStore(sessionSearchMatchLogic);
+  const pick = useSelector(store, state => state.context.pick);
   const picked = pick?.key === key ? pick : undefined;
   const start = shown.sequence === undefined ? "first" : undefined;
   const { reached, failed, windows } = useMatchEnd(shown, query, picked ? picked.wrap : start);
-  // From here it is a match as any other one, so a newer match does not move the reader.
-  if (picked?.wrap && (reached !== undefined || failed)) {
-    setPick({ key, sequence: reached ?? picked.sequence });
-  }
+  const settled = picked?.wrap !== undefined && (reached !== undefined || failed);
+  useEffect(() => {
+    if (settled) store.trigger.endSettled({ key, sequence: reached });
+  }, [settled, key, reached, store]);
   return {
     sequence: reached ?? picked?.sequence ?? shown.sequence,
     windows,
     stepped: picked !== undefined,
-    select: (step: SessionSearchMatchStep) => setPick({ ...step, key }),
+    select: (step: SessionSearchMatchStep) => store.trigger.stepped({ pick: { ...step, key } }),
   };
 }
 

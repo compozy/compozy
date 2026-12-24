@@ -99731,6 +99731,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator surface"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -99776,6 +99786,16 @@
               }
             },
             "description": "Accepted: the build runs in the background. During a build the request changes nothing."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator surface"
           },
           "500": {
             "content": {

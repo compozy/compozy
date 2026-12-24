@@ -206,12 +206,12 @@ rows of each group, from 1 to 50. The default is 20.
 
 HTTP and UDS expose the same search:
 
-| Request                                         | Result                                                                                 |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /api/sessions/search?q=flaky%20playwright` | The result groups, how each filter was read, and the state of the index.               |
-| `GET /api/sessions/search/preview`              | Up to five messages around a match, and up to 50 matches of one session around it.     |
-| `GET /api/sessions/search/index`                | The state, the session counts, and the size of the index.                              |
-| `POST /api/sessions/search/index/rebuild`       | `202`. The build runs in the background. The request has no effect while a build runs. |
+| Request                                         | Result                                                                                                |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /api/sessions/search?q=flaky%20playwright` | The result groups, how each filter was read, and the state of the index.                              |
+| `GET /api/sessions/search/preview`              | Up to five messages around a match, and up to 50 matches of one session around it.                    |
+| `GET /api/sessions/search/index`                | Operator only. The state, the session counts, and the size of the index.                              |
+| `POST /api/sessions/search/index/rebuild`       | Operator only. `202`. The build runs in the background. The request has no effect while a build runs. |
 
 The answer has one row for each top-level session, in three groups. `sessions` match by title,
 `messages` match by their text, and `targets` used a file or ran a command. `targets` has rows only when
