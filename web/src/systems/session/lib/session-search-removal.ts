@@ -82,11 +82,30 @@ function isFirstLoad({ state }: Query): boolean {
   return state.fetchStatus === "fetching" && state.data === undefined;
 }
 
+/**
+ * Loads one read again. Its rows stay on screen until the new answer comes. Without a new answer they
+ * can still have removed text, so then they leave, and the read shows as a failed one.
+ */
+async function reread(queryClient: QueryClient, query: Query): Promise<void> {
+  const { dataUpdateCount, errorUpdateCount } = query.state;
+  await queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+  const { state } = query;
+  if (state.dataUpdateCount !== dataUpdateCount || state.data === undefined) return;
+  if (query.getObserversCount() === 0) {
+    // The screen left before the answer, and it can come back to this entry.
+    queryClient.getQueryCache().remove(query);
+  } else if (state.errorUpdateCount !== errorUpdateCount) {
+    query.setState({ data: undefined });
+    sessionSearchRemovalStore.trigger.textRemoved();
+  }
+}
+
 /** Drops the reads that no screen shows, and loads the other ones again. */
-function rereadShown(queryClient: QueryClient, reads: ReadonlySet<Query>): Promise<void> {
-  if (reads.size === 0) return Promise.resolve();
+async function rereadShown(queryClient: QueryClient, reads: ReadonlySet<Query>): Promise<void> {
+  if (reads.size === 0) return;
   dropUnseen(queryClient, reads);
-  return queryClient.invalidateQueries({ predicate: query => reads.has(query) });
+  const shown = [...reads].filter(query => query.getObserversCount() > 0);
+  await Promise.all(shown.map(query => reread(queryClient, query)));
 }
 
 /** What a catalog event tells about a session: it changed, or it is gone. */
@@ -101,7 +120,7 @@ async function rereadSessions(
     queryClient,
     searchReads(queryClient, undefined, query => showsSession(query, deleted))
   );
-  // An event does not say if the change removed text. The rows on screen stay until the new answer.
+  // An event does not say if the change removed text, so the rows on screen wait for the new read.
   const changed = new Set(changes.keys());
   const reads = searchReads(
     queryClient,

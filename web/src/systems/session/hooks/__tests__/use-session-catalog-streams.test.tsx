@@ -1613,6 +1613,53 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  // Invariant: a changed session keeps its rows during the new read. When that read fails, the rows
+  // can have text that is gone, so they do not stay. Lost events of a reconnection are the same.
+  it.each([
+    ["a change", "session_catalog_changed"],
+    ["a reconnection", "open"],
+  ])("Should drop the rows of a search when the read after %s fails", async (_cause, event) => {
+    const queryClient = createQueryClient();
+    const answer = {
+      sessions: [],
+      messages: [{ session: { id: "root" }, match: { session_id: SESSION_ID } }],
+      targets: [],
+    };
+    const second = createDeferred<typeof answer>();
+    const read = vi.fn(() => second.promise).mockResolvedValueOnce(answer);
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        const { data, isError } = useQuery({
+          queryKey: sessionKeys.search({ q: "shown" }),
+          queryFn: read,
+          staleTime: Infinity,
+        });
+        return { data, isError };
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    await waitFor(() => expect(result.current.data).toEqual(answer));
+
+    act(() =>
+      source.emit(
+        event,
+        event === "open"
+          ? undefined
+          : { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: SESSION_ID }
+      )
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(result.current).toEqual({ data: answer, isError: false });
+
+    await act(async () => second.reject(new Error("search unavailable")));
+    await waitFor(() => expect(result.current).toEqual({ data: undefined, isError: true }));
+    unmount();
+    queryClient.clear();
+  });
+
   it("Should preserve a final catalog wake after an in-flight snapshot finishes", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();
