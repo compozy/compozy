@@ -66,9 +66,13 @@ func TestCaseMissingWrites(t *testing.T) {
 			db,
 			`CREATE TRIGGER fail_prompted BEFORE INSERT ON case_attempts WHEN NEW.kind='prompted' BEGIN SELECT RAISE(FAIL,'fixture'); END`,
 		)
+		before := caseUpdatedAt(t, db, caseID)
 		admit(t, db, workspace, "recipient", "message", parent, at.Add(time.Minute))
 		for range 3 {
 			repair(t, db, 100, at.Add(2*time.Minute))
+		}
+		if updated := caseUpdatedAt(t, db, caseID); updated != before {
+			t.Fatalf("updated=%s, want %s: a missing record is no work", updated, before)
 		}
 		if missing, repaired := count(t, db, caseID, caseFactWriteMissing),
 			count(t, db, caseID, caseFactWriteRepaired); missing != 1 || repaired != 0 {
@@ -111,12 +115,8 @@ func TestCaseMissingWrites(t *testing.T) {
 		if repaired := count(t, db, caseID, caseFactWriteRepaired); repaired != 1 {
 			t.Fatalf("repaired=%d, want the healthy message", repaired)
 		}
-		var updated string
-		if err := db.DB().QueryRowContext(t.Context(), `SELECT updated_at FROM cases WHERE id=?`, caseID).
-			Scan(&updated); err != nil {
-			t.Fatal(err)
-		}
-		if want := store.FormatTimestamp(at.Add(2 * time.Minute)); updated != want {
+		want := store.FormatTimestamp(at.Add(2 * time.Minute))
+		if updated := caseUpdatedAt(t, db, caseID); updated != want {
 			t.Fatalf("updated=%s, want the time of the message %s and not of its repair", updated, want)
 		}
 	})
@@ -149,4 +149,14 @@ func TestCaseMissingWrites(t *testing.T) {
 			t.Fatalf("open=%+v", open)
 		}
 	})
+}
+
+func caseUpdatedAt(t *testing.T, db *GlobalDB, caseID string) string {
+	t.Helper()
+	var updated string
+	if err := db.DB().QueryRowContext(t.Context(), `SELECT updated_at FROM cases WHERE id=?`, caseID).
+		Scan(&updated); err != nil {
+		t.Fatal(err)
+	}
+	return updated
 }

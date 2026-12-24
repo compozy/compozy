@@ -11,7 +11,6 @@ import (
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/heartbeat/source"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
@@ -232,7 +231,8 @@ func recordCaseChild(ctx context.Context, exec globalSQLExecutor, id, childID st
 			); err != nil {
 				return err
 			}
-			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(at)})
+			// The delegation gave the time of this work. A repair can add the link long after it.
+			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: ""})
 		})
 	}
 }

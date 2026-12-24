@@ -129,15 +129,15 @@ func recordCaseMissingWrite(
 	if err != nil {
 		return err
 	}
-	at := store.FormatTimestamp(now)
 	if err := q.InsertCaseFact(ctx, sqlcgen.InsertCaseFactParams{
 		ID:     id,
 		CaseID: missing.caseID,
 		Kind:   caseFactWriteMissing,
-		At:     at,
+		At:     store.FormatTimestamp(now),
 		Detail: string(detail),
 	}); err != nil {
 		return err
 	}
-	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: missing.caseID, UpdatedAt: at})
+	// A missing record is no work. The write gives the time of its work when a repair replays it.
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: missing.caseID, UpdatedAt: ""})
 }
