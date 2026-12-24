@@ -14,6 +14,9 @@ import (
 const (
 	deletedSessionWindowRetryInitialDelay = 250 * time.Millisecond
 	deletedSessionWindowRetryMaxDelay     = 5 * time.Second
+	// An unavailable partition needs an operator action, so its retries can be rare.
+	// Each daemon start also retries every retained tombstone.
+	deletedSessionWindowUnavailableRetryMaxDelay = 30 * time.Minute
 )
 
 var errDeletedSessionWindowReconciliationPending = errors.New(
@@ -99,6 +102,7 @@ func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context)
 	go func() {
 		defer m.windowReconciliationWG.Done()
 		delay := deletedSessionWindowRetryInitialDelay
+		lastFailure := ""
 		for {
 			if !waitForDeletedSessionWindowRetry(base, delay) {
 				return
@@ -110,23 +114,29 @@ func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context)
 			if (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && base.Err() != nil {
 				return
 			}
-			logger := m.logger
-			if logger == nil {
-				logger = slog.Default()
-			}
-			logger.Warn(
-				"session: deleted-session window reconciliation retry failed",
-				"target", target,
-				"error", err,
-			)
-			if delay < deletedSessionWindowRetryMaxDelay {
-				delay *= 2
-				if delay > deletedSessionWindowRetryMaxDelay {
-					delay = deletedSessionWindowRetryMaxDelay
+			delay = nextDeletedSessionWindowRetryDelay(delay, err)
+			if failure := err.Error(); failure != lastFailure {
+				lastFailure = failure
+				logger := m.logger
+				if logger == nil {
+					logger = slog.Default()
 				}
+				logger.Warn(
+					"session: deleted-session window reconciliation retry failed",
+					"target", target,
+					"error", err,
+				)
 			}
 		}
 	}()
+}
+
+func nextDeletedSessionWindowRetryDelay(delay time.Duration, err error) time.Duration {
+	ceiling := deletedSessionWindowRetryMaxDelay
+	if errors.Is(err, ErrWindowPartitionsUnavailable) {
+		ceiling = deletedSessionWindowUnavailableRetryMaxDelay
+	}
+	return min(delay*2, ceiling)
 }
 
 func deletedSessionWindowRetryPath(entry stagedSessionDelete) string {
