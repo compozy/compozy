@@ -118,22 +118,49 @@ func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target hist
 	if err := t.navigateURL(ctx, epoch, p.Entries[p.Index].URL); err != nil {
 		return err
 	}
-	t.mu.Lock()
 	n := attemptFor(ctx)
-	ok := n != nil && n.committed && t.info.NavigationID == n.revision
-	t.mu.Unlock()
-	if !ok {
+	t.mu.Lock()
+	if n == nil || !n.committed || t.info.NavigationID != n.revision || t.info.LoadError != nil {
+		t.mu.Unlock()
 		return nil
+	}
+	version := t.pageVersionLocked()
+	previousID := t.nav.history.lastID
+	t.mu.Unlock()
+
+	// Blink sends frameNavigated before the browser updates its controller.
+	// An earlier reset would keep the page we left as a live Back entry.
+	var entryID int
+	if err := t.until(ctx, func() (bool, error) {
+		var h pageHistory
+		if err := t.driver.Call(ctx, "", epoch, getHistory, nil, &h); err != nil {
+			return false, err
+		}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if version != t.pageVersionLocked() || t.nav.attempt != n {
+			return false, errReplacedNavigation
+		}
+		if h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
+			return false, nil
+		}
+		entry := h.Entries[h.CurrentIndex]
+		entryID = entry.ID
+		// A redirect or a fragment can change the URL. A reload can retain the entry ID.
+		return previousID != 0 && entry.ID != previousID || t.values.Scrub(entry.URL) == t.info.URL, nil
+	}); err != nil {
+		return err
 	}
 	if err := t.driver.Call(ctx, "", epoch, "Page.resetNavigationHistory", nil, nil); err != nil {
 		return err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.info.NavigationID == n.revision {
+	if version == t.pageVersionLocked() {
 		p.Entries[p.Index] = HistoryEntry{URL: t.info.URL, Title: t.info.Title}
 		t.nav.history.restore(p)
 		t.nav.history.restoring = nil
+		t.nav.history.lastID = entryID
 		t.info.CanGoBack = p.Index > 0
 		t.info.CanGoForward = p.Index < len(p.Entries)-1
 	}
@@ -143,6 +170,11 @@ func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target hist
 func (t *liveTab) refreshHistory(ctx context.Context, id uint64) {
 	var h pageHistory
 	t.mu.Lock()
+	// A reply from before the reset can arrive after crossing becomes false.
+	if t.nav.history.crossing {
+		t.mu.Unlock()
+		return
+	}
 	version := t.pageVersionLocked()
 	t.mu.Unlock()
 	if err := t.driver.Call(ctx, "", 0, getHistory, nil, &h); err != nil {
