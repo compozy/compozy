@@ -132,15 +132,19 @@ func pairsBlock(
 }
 
 // hasMentions tells if the member exists, or if a message goes from one member of the pair to the other.
-func hasMentions(ctx context.Context, q rowQuery, id, node string, edge panelMention) (found bool, err error) {
+// With a number, only the message with that number counts.
+func hasMentions(
+	ctx context.Context, q rowQuery, id, node string, edge panelMention, seq int64,
+) (found bool, err error) {
 	if node != "" {
 		err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE swarm_id = ? AND name = ?
 			AND state NOT IN ('adding', 'add_failed'))`, id, node).Scan(&found)
 	} else {
 		err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages m WHERE m.swarm_id = ?1 AND (
 			m.author_name = ?2 AND ?3 IN (SELECT value FROM json_each(m.mentions_json))
-			OR m.author_name = ?3 AND ?2 IN (SELECT value FROM json_each(m.mentions_json))))`,
-			id, edge.From, edge.To).Scan(&found)
+			OR m.author_name = ?3 AND ?2 IN (SELECT value FROM json_each(m.mentions_json)))
+			AND (?4 = 0 OR m.seq = ?4))`,
+			id, edge.From, edge.To, seq).Scan(&found)
 	}
 	if err != nil {
 		return false, fmt.Errorf("swarm %s: find the messages of a member or a pair: %w", id, err)

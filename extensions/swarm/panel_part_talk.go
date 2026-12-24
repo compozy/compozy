@@ -15,7 +15,7 @@ func talkPart(ctx context.Context, c call, req *panelPartRequest) (contracts.Pan
 		return contracts.PanelPart{}, unknownPart()
 	}
 	pair := panelMention{From: req.args[0], To: req.args[1]}
-	found, err := hasMentions(ctx, c.db, req.status.SwarmID, "", pair)
+	found, err := hasMentions(ctx, c.db, req.status.SwarmID, "", pair, 0)
 	if err != nil {
 		return contracts.PanelPart{}, err
 	}
@@ -25,6 +25,12 @@ func talkPart(ctx context.Context, c call, req *panelPartRequest) (contracts.Pan
 	query := panelMessageQuery{locale: req.status.locale, edge: pair, flat: true, budget: req.budget - partEnvelope}
 	if req.cursor != "" {
 		if query.last = messageNumber(req.cursor); query.last == 0 {
+			return contracts.PanelPart{}, wrongPartCursor()
+		}
+		// The page before this one starts at the next number, so that message is in the pair.
+		if found, err = hasMentions(ctx, c.db, req.status.SwarmID, "", pair, query.last+1); err != nil {
+			return contracts.PanelPart{}, err
+		} else if !found {
 			return contracts.PanelPart{}, wrongPartCursor()
 		}
 	}

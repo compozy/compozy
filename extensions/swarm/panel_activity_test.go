@@ -149,15 +149,23 @@ func testPanelActivityCursors(t *testing.T) {
 	c, id, _ := messageFixture(t, "api")
 	requirePost(t, memberCall(c, "api"), postInput{Text: "@lead The schema is ready.", RequestID: "one"})
 	requirePost(t, memberCall(c, "api"), postInput{Text: "@lead The routes are ready.", RequestID: "two"})
-	last := strconv.Itoa(number(t, c.db, "SELECT MAX(seq) FROM messages WHERE swarm_id = ?", id))
+	newest := number(t, c.db, "SELECT MAX(seq) FROM messages WHERE swarm_id = ?", id)
+	last := strconv.Itoa(newest)
+	oldest := number(t, c.db, "SELECT MIN(seq) FROM messages WHERE swarm_id = ? AND author_kind <> 'system'", id)
+	entries := readActivityPart(t, c, panelPartRef(partKindActivity, id), "").Blocks[0]
+	first := activityKey{at: entries.Marks[0].At, kind: activityMessage, id: fmt.Sprintf("%012d", oldest)}
 	for _, part := range []struct{ kind, cursor string }{
 		{partKindActivity, "-1:1:x"},
 		{partKindActivity, "1:1:000000000001"},
+		{partKindActivity, first.cursor()},
 		{partKindPairs, "999:1"},
 		{partKindPairs, last + ":1"},
 		{partKindTalk, ""},
 		{partKindTalk + ":api:lead", "0"},
 		{partKindTalk + ":api:lead", "x"},
+		{partKindTalk + ":api:lead", "999"},
+		{partKindTalk + ":api:lead", last},
+		{partKindTalk + ":api:lead", strconv.Itoa(newest - 2)},
 		{partKindTalk + ":api:nobody", ""},
 	} {
 		kind, pair, _ := strings.Cut(part.kind, ":")
