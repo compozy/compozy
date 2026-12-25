@@ -114,6 +114,43 @@ describe("Chart", () => {
     }
   );
 
+  it.each(["line", "bar"] as const)("Should name the limit beside the plot of a %s chart", kind => {
+    const { container } = render(
+      <Chart
+        ariaLabel="Spend per day"
+        kind={kind}
+        labels={["Monday", "Tuesday"]}
+        limit={{ value: 600, label: "Daily cap" }}
+        series={[{ label: "Spend", values: [420, 640] }]}
+      />
+    );
+
+    const names = container.querySelector('[data-slot="chart-end-labels"]');
+    expect(names).toHaveTextContent(/^Daily cap$/);
+    expect(container.querySelector('[data-slot="chart-limit"]')).toBeEmptyDOMElement();
+  });
+
+  it("Should keep the names beside the plot apart when their lines meet at the bottom", () => {
+    const { container } = render(
+      <Chart
+        ariaLabel="Requests per day"
+        kind="line"
+        labels={["Monday", "Tuesday"]}
+        limit={{ value: 3, label: "Quota" }}
+        series={[{ label: "Requests", values: [100, 1], previous: [80, 2] }]}
+      />
+    );
+
+    const names = container.querySelectorAll<HTMLElement>('[data-slot="chart-end-labels"] > span');
+    const tops = Array.from(names, name => Number.parseFloat(name.style.top)).sort((a, b) => a - b);
+    expect(tops).toHaveLength(3);
+    // One 14 px line of text in the default plot height of 152 px.
+    const line = (14 / 152) * 100;
+    const gaps = tops.slice(1).map((top, index) => top - (tops[index] ?? 0));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(line);
+    expect(Math.max(...tops)).toBeLessThanOrEqual(100);
+  });
+
   describe("keyboard heatmap inspection", () => {
     afterEach(() => {
       vi.restoreAllMocks();

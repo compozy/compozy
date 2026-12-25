@@ -201,7 +201,7 @@ export function HeatmapChart({
           {series.map((entry, row) => (
             <span
               className={cn(
-                "flex items-center truncate text-transcript-caption transition-colors duration-100",
+                "truncate text-transcript-caption leading-5 transition-colors duration-100",
                 active?.row === row ? "font-medium text-fg-strong" : "text-muted-foreground"
               )}
               key={`${row}:${entry.label}`}

@@ -71,6 +71,22 @@ export const BarWithLimit: Story = {
   },
 };
 
+/** A long limit name takes two lines beside the plot and does not cover the newest bar. */
+export const LongLimitName: Story = {
+  tags: ["play-fn"],
+  args: {
+    ...BarWithLimit.args,
+    limit: { value: 600, label: "Daily cap of the team" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const plot = canvas.getByRole("group", { name: /Spend per weekday/ }).getBoundingClientRect();
+    const name = canvas.getByText("Daily cap of the team").getBoundingClientRect();
+    await expect(name.left).toBeGreaterThanOrEqual(plot.right);
+    await expect(name.height).toBeLessThanOrEqual(28);
+  },
+};
+
 export const Stacked: Story = {
   tags: ["play-fn"],
   args: {

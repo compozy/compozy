@@ -2,28 +2,24 @@ import * as m from "@compozy/i18n/messages/ui_content";
 import { useLocale } from "@compozy/i18n/react";
 /**
  * Overlays for `TrendChart`: the limit reference line, the hairline hover guide with ringed
- * points, direct end-of-line labels, and the clamped tooltip (popover, or a dark tag for
+ * points, the end labels beside the plot, and the clamped tooltip (popover, or a dark tag for
  * sparklines).
  */
 import type { RefObject } from "react";
 
 import { cn } from "../../../lib/utils";
 import type { ChartLimit, PlotSeries } from "./chart-types";
-import type { DirectSeriesLabel, TooltipSeriesRow } from "./trend-chart-model";
+import type { TooltipSeriesRow, TrendEndLabel } from "./trend-chart-model";
 
-export function TrendLimitLine({ limitY, label }: { limitY: number; label: string }) {
+/** The dashed reference. Its name stands beside the plot, in `TrendEndLabels`. */
+export function TrendLimitLine({ limitY }: { limitY: number }) {
   return (
-    <div
+    <span
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 z-10 flex items-center"
+      className="pointer-events-none absolute inset-x-0 z-10 border-t border-dashed border-warning/65"
       data-slot="chart-limit"
       style={{ top: `${limitY}%` }}
-    >
-      <span className="w-full border-t border-dashed border-warning/65" />
-      <span className="absolute right-0 -translate-y-1/2 rounded-xxs bg-card/95 px-1.5 py-px text-count font-medium whitespace-nowrap text-warning shadow-hairline">
-        {label}
-      </span>
-    </div>
+    />
   );
 }
 
@@ -77,7 +73,15 @@ export function TrendHoverMarker({
   );
 }
 
-export function TrendDirectLabels({ items }: { items: readonly DirectSeriesLabel[] }) {
+const END_LABEL_CLASS: Record<TrendEndLabel["kind"], string> = {
+  current: "truncate whitespace-nowrap text-muted-foreground",
+  previous: "truncate whitespace-nowrap text-subtle",
+  // The tooltip names every series but not always the limit, so a long limit gets a second line.
+  limit: "line-clamp-2 w-max wrap-anywhere text-warning",
+};
+
+/** Names in the gutter on the right of the plot, so that no name covers the newest data. */
+export function TrendEndLabels({ items }: { items: readonly TrendEndLabel[] }) {
   return (
     <div
       aria-hidden="true"
@@ -87,8 +91,8 @@ export function TrendDirectLabels({ items }: { items: readonly DirectSeriesLabel
       {items.map(item => (
         <span
           className={cn(
-            "absolute left-2 max-w-[72px] -translate-y-1/2 truncate text-count leading-3.5 font-medium whitespace-nowrap",
-            item.previous ? "text-subtle" : "text-muted-foreground"
+            "absolute left-2 max-w-[72px] -translate-y-1/2 text-count leading-3.5 font-medium",
+            END_LABEL_CLASS[item.kind]
           )}
           key={item.key}
           style={{ top: `${item.y}%` }}
