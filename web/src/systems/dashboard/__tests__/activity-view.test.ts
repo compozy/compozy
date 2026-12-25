@@ -67,6 +67,16 @@ describe("activity view", () => {
     expect(model.pulse.buckets.reduce((sum, cell) => sum + cell.events, 0)).toBe(5);
   });
 
+  it("Should state one action in the singular under both filters", () => {
+    const rollup = activityRollupFixture(true);
+    const sentence = (filter: "unattended" | "all") =>
+      deriveActivityModel(filter, rollup.rollups.slice(0, 1), [], new Date(rollup.until), NOW)
+        .sentence;
+
+    expect(sentence("unattended")).toBe("1 action ran with nobody in the conversation.");
+    expect(sentence("all")).toBe("1 action in the last 14 days.");
+  });
+
   it("Should word a refused action as wanted, not done", () => {
     const refused = activityEntriesFixture(true).find(row => row.decision === "reject-once");
     expect(activityRow(refused!, NOW)).toMatchObject({

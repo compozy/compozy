@@ -109,9 +109,16 @@ scenario retains its existing verdict until a separate walk is recorded.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Home no longer queries `/api/observe/tasks/dashboard` or renders Task runs/approvals. Outcomes reads `GET /api/loop-executions/summary`, Finished today reads `GET /api/sessions/finished-summary`, Working now surfaces live sessions and Loop executions, and Needs you includes quarantined Loop nodes (`GET /api/loop-nodes?attention=true`) plus retired `task.run.pre_claim` safety notices (preserved across Clear all until individually dismissed). Status stays `untested`.
 
+QA impact 2026-12-25: not walked. Stop the live-work reads. The **Working now** tile shows a dash and
+"Couldn't load live work", never "0, no live work". The section shows no count and offers **Retry**,
+which reads the sessions and the Loop runs again. When only one source fails, the tile counts the other
+one and names the gap ("2 sessions · Loops unavailable"). One event reads "1 event". Token totals from
+one billion use **B** (**bi** in Portuguese). Home and Agents show their dock icons in the window head and
+in the first-run state.
+
 ### Narrow Home windows
 
-With a populated Home window on a wide desktop, resize only the window through 1024, 640 and 360 px of content width. Compare loading and loaded layouts. Paired sections should stack before data collides. Usage keeps the time range above the value and sparkline. With four tiles in a 768 px grid and 1,234,567,890 tokens, confirm the full 1234.6M remains visible and the daily series can move below it. Check that Active and Runtime stay labeled when the Agents panel drops secondary columns. In Needs you, find an expiring request and confirm its deadline and action remain visible. Tab through the linked metrics and row actions, checking that the focus indicator stays visible.
+With a populated Home window on a wide desktop, resize only the window through 1024, 640 and 360 px of content width. Compare loading and loaded layouts. Paired sections should stack before data collides. Usage keeps the time range above the value and sparkline. With four tiles in a 768 px grid and 1,234,567,890 tokens, confirm that 1.2B is visible, that its line is level with the other three figures, and that the daily series can move below it. Check that Active and Runtime stay labeled when the Agents panel drops secondary columns. In Needs you, find an expiring request and confirm its deadline and action remain visible. Tab through the linked metrics and row actions, checking that the focus indicator stays visible.
 
 Use a long session title, a long attention reason and a narrow System summary. Confirm that the
 text wraps without obscuring times or actions. Expand the quieter Activity events and System with

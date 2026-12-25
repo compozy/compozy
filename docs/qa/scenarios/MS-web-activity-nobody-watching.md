@@ -23,6 +23,10 @@ exact.
 
 QA impact 2026-11-01 (always-on F3): Focused suites own the states. Not walked.
 
+QA impact 2026-12-25: not walked. **No answer** is amber in its figure, in the chart and in the log.
+**Declined** is neutral in the same three places. No outcome is red. With one action, the sentence reads
+"1 action ran with nobody in the conversation."
+
 ### Activity in a tiled window
 
 Find an entry with a long file path and automation ID. Copy the complete command from What and

@@ -1,8 +1,10 @@
 // Suite: home outcomes, finished-today projections, and KPI strip rules
 // Invariant: Outcomes zero-fills 14 local days from loop-executions/summary; Finished today combines
 // sessions and Loop steps without claiming zero on partial failures and omits itself when nothing
-// ended today; the Needs you KPI tile appears only when nothing waits.
-// Boundary IN: home-summaries projections, HomeOutcomesChart, and HomeKpiStrip.
+// ended today; the Needs you KPI tile appears only when nothing waits; compact figures and counts
+// read correctly at their limits.
+// Boundary IN: home-summaries projections, home-formatters, HomeOutcomesChart, HomePulseHeatmap, and
+// HomeKpiStrip.
 // Boundary OUT: dashboard orchestration (use-home-dashboard.test.tsx).
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -25,6 +27,8 @@ import {
 } from "../adapters/home-summary-api";
 import { HomeKpiStrip } from "../components/home-kpi-strip";
 import { HomeOutcomesChart } from "../components/home-outcomes-chart";
+import { HomePulseHeatmap } from "../components/home-pulse-heatmap";
+import { formatHomeTokens } from "../lib/home-formatters";
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
@@ -171,6 +175,42 @@ describe("home-summaries projections", () => {
       sessionsKnown: true,
       loopsKnown: false,
     });
+  });
+});
+
+describe("home figures", () => {
+  it("Should move token totals to the next unit before they round to a thousand", () => {
+    const labels = [
+      950, 1_000, 999_499, 999_500, 1_400_000, 999_949_999, 999_950_000, 1_234_567_890,
+    ];
+
+    expect(labels.map(total => formatHomeTokens(total, "en"))).toEqual([
+      "950",
+      "1K",
+      "999K",
+      "1M",
+      "1.4M",
+      "999.9M",
+      "1B",
+      "1.2B",
+    ]);
+    expect(formatHomeTokens(1_234_567_890, "pt-BR")).toBe("1,2 bi");
+  });
+
+  it("Should count one event in the singular in the heatmap and its busiest hour", () => {
+    render(
+      <HomePulseHeatmap
+        pulse={{
+          window_days: 14,
+          buckets: [{ weekday: 2, hour: 14, events: 1 }],
+          busiest: { weekday: 2, hour: 14, events: 1 },
+        }}
+      />
+    );
+
+    expect(screen.getByText("1 event")).toBeInTheDocument();
+    expect(screen.getByTitle(/14:00 · 1 event$/)).toBeInTheDocument();
+    expect(screen.getAllByTitle(/ · 0 events$/)).toHaveLength(7 * 24 - 1);
   });
 });
 

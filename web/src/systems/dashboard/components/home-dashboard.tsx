@@ -9,6 +9,7 @@ import { cn, DataSurface, PAGE_CONTENT_GUTTER } from "@compozy/ui";
 import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
 
 import { useHomeDashboard, type HomeDashboardModel } from "../hooks/use-home-dashboard";
+import { homeWorkingNowDetail, homeWorkingNowTotal } from "../lib/home-working-now";
 import type { HomeOverview, HomeSurfaceStatus } from "../types";
 import { HomeActivityFeed } from "./home-activity-feed";
 import { HomeAgentsPanel } from "./home-agents-panel";
@@ -110,10 +111,10 @@ function HomeDashboardZones({
         finishedToday={model.finishedToday}
         overview={overview}
         showEmptyNeedsYou={showEmptyNeedsYou}
-        workingNowDetail={workingNowDetail(workingNow.sessionCount, workingNow.loopCount, locale)}
+        workingNowDetail={homeWorkingNowDetail(workingNow, locale)}
         workingNowLoading={workingNow.status === "loading"}
         workingNowLoopsOnly={workingNowLoopsOnly}
-        workingNowTotal={workingNow.total}
+        workingNowTotal={homeWorkingNowTotal(workingNow)}
       />
       <HomeWorkingNow
         cards={workingNow.cards}
@@ -121,6 +122,7 @@ function HomeDashboardZones({
         liveEnabled={liveEnabled}
         loopCount={workingNow.loopCount}
         loops={workingNow.loops}
+        onRetry={workingNow.retry}
         sessionCount={workingNow.sessionCount}
         sessions={workingNow.sessions}
         status={workingNow.status}
@@ -209,25 +211,4 @@ export function HomeDashboard({
       </DataSurface>
     </div>
   );
-}
-
-function workingNowDetail(sessions: number, loops: number, locale: Locale = getLocale()): string {
-  if (sessions + loops === 0) {
-    return m.dashboard_no_live_work({}, { locale });
-  }
-  const sessionLabel =
-    sessions === 1
-      ? m.dashboard_one_sessions({}, { locale })
-      : m.dashboard_many_sessions({ count: sessions }, { locale });
-  const loopLabel =
-    loops === 1
-      ? m.dashboard_one_loops({}, { locale })
-      : m.dashboard_many_loops({ count: loops }, { locale });
-  if (loops === 0) {
-    return sessionLabel;
-  }
-  if (sessions === 0) {
-    return loopLabel;
-  }
-  return `${sessionLabel} · ${loopLabel}`;
 }
