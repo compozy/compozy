@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,9 @@ const (
 	eventStreamWriteTimeout = 10 * time.Second
 	eventStreamPingInterval = 30 * time.Second
 	eventStreamPongTimeout  = 60 * time.Second
+	// eventStreamHeartbeat is an SSE comment. Browsers hide protocol pings from the page, so this
+	// frame is the only sign that a stream without events is alive. The web client matches the text.
+	eventStreamHeartbeat = ": heartbeat\n\n"
 )
 
 // prepareEventStream keeps the public SSE representation on both transports.
@@ -82,7 +86,7 @@ func (h *BaseHandlers) prepareEventStream(c *gin.Context) (FlushWriter, func(), 
 	})
 	workers.Go(func() {
 		defer cancel()
-		ticker := time.NewTicker(eventStreamPingInterval)
+		ticker := time.NewTicker(cmp.Or(h.eventStreamPingInterval, eventStreamPingInterval))
 		defer ticker.Stop()
 		for {
 			select {
@@ -95,6 +99,7 @@ func (h *BaseHandlers) prepareEventStream(c *gin.Context) (FlushWriter, func(), 
 					time.Now().Add(eventStreamWriteTimeout)); err != nil {
 					return
 				}
+				socket.writeFrame([]byte(eventStreamHeartbeat))
 			}
 		}
 	})
@@ -124,40 +129,62 @@ func (h *BaseHandlers) ShutdownEventStreams(ctx context.Context) error {
 	return h.eventStreams.shutdown(ctx)
 }
 
+// eventStreamSocket gives a stream handler the SSE writer surface over a WebSocket. Only the
+// handler uses the buffer.
 type eventStreamSocket struct {
 	connection *websocket.Conn
 	cancel     context.CancelFunc
 	buffer     bytes.Buffer
-	writeErr   error
+	// writeMu orders the frames of the handler and the heartbeats of the ping worker: the
+	// connection supports one data writer at a time. It also guards writeErr.
+	writeMu  sync.Mutex
+	writeErr error
 }
 
 func (s *eventStreamSocket) Write(data []byte) (int, error) {
-	if s.writeErr != nil {
-		return 0, s.writeErr
+	if err := s.writeFailure(); err != nil {
+		return 0, err
 	}
 	return s.buffer.Write(data)
 }
 
 func (s *eventStreamSocket) Flush() {
-	if s.writeErr != nil || s.buffer.Len() == 0 {
+	if s.buffer.Len() == 0 {
 		return
 	}
-	s.writeErr = s.connection.SetWriteDeadline(time.Now().Add(eventStreamWriteTimeout))
-	if s.writeErr == nil {
-		s.writeErr = s.connection.WriteMessage(websocket.TextMessage, s.buffer.Bytes())
-	}
+	s.writeFrame(s.buffer.Bytes())
 	s.buffer.Reset()
-	if s.writeErr != nil {
-		s.cancel()
-	}
 }
 
 func (s *eventStreamSocket) FlushError() error {
 	s.Flush()
-	if s.writeErr != nil {
-		return fmt.Errorf("flush event stream: %w", s.writeErr)
+	if err := s.writeFailure(); err != nil {
+		return fmt.Errorf("flush event stream: %w", err)
 	}
 	return nil
+}
+
+func (s *eventStreamSocket) writeFailure() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.writeErr
+}
+
+// writeFrame sends one complete SSE frame. The first failure ends the stream, and each later Write
+// or FlushError reports it.
+func (s *eventStreamSocket) writeFrame(frame []byte) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.writeErr != nil {
+		return
+	}
+	s.writeErr = s.connection.SetWriteDeadline(time.Now().Add(eventStreamWriteTimeout))
+	if s.writeErr == nil {
+		s.writeErr = s.connection.WriteMessage(websocket.TextMessage, frame)
+	}
+	if s.writeErr != nil {
+		s.cancel()
+	}
 }
 
 func eventStreamCursor(c *gin.Context) string {

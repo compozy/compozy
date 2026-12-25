@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -2433,6 +2434,58 @@ func TestBaseHandlersStreamAccountTransports(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: an upgraded event stream sends heartbeat comments that a browser page can see, and a
+// heartbeat never mixes with the frame of an event.
+// Owner: shared HTTP/UDS handlers; canonical stream handler edge suite.
+func TestBaseHandlersEventStreamHeartbeat(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send complete heartbeats between the events of an upgraded stream", func(t *testing.T) {
+		t.Parallel()
+		const total = 200
+		events := make(chan account.Event)
+		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+			EventStreamPingInterval: time.Millisecond,
+			Account: accountStreamStub{subscribe: func(string) (account.Subscription, error) {
+				return account.Subscription{Events: events, Close: func() {}}, nil
+			}},
+		})
+		router := gin.New()
+		router.GET("/account/stream", handlers.StreamAccount)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		connection := dialEventStream(t, server.URL, "/account/stream")
+		if err := connection.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for index := range total {
+				select {
+				case events <- account.Event{ID: strconv.Itoa(index), Event: "account_changed"}:
+				case <-t.Context().Done():
+					return
+				}
+			}
+		}()
+
+		var received, heartbeats int
+		for received < total || heartbeats == 0 {
+			_, payload, err := connection.ReadMessage()
+			if err != nil {
+				t.Fatalf("read frame after %d events and %d heartbeats: %v", received, heartbeats, err)
+			}
+			switch frame := string(payload); {
+			case frame == ": heartbeat\n\n":
+				heartbeats++
+			case strings.HasPrefix(frame, fmt.Sprintf("id: %d\n", received)) &&
+				strings.Count(frame, "\n\n") == 1 && strings.HasSuffix(frame, "\n\n"):
+				received++
+			default:
+				t.Fatalf("frame after %d events = %q", received, frame)
+			}
+		}
+	})
 }
 
 // Invariant: explicit refresh distinguishes missing branches, unavailable providers and cached facts.

@@ -77,6 +77,8 @@ type BaseHandlerConfig struct {
 	Worktrees                    WorktreeService
 	WorkspaceAccess              workspaceaccess.Policy
 	WindowManager                WindowManagerProvider
+	// EventStreamPingInterval spaces event stream pings and heartbeats; zero keeps the default.
+	EventStreamPingInterval time.Duration
 	// WindowManagerPingInterval spaces stream pings and heartbeat frames; zero keeps the default.
 	WindowManagerPingInterval time.Duration
 	Terminal                  TerminalProvider
@@ -246,6 +248,7 @@ type BaseHandlers struct {
 	eventStreams              *streamLifecycle
 	commandEventDrains        *CommandEventDrain
 	windowManagerPingInterval time.Duration
+	eventStreamPingInterval   time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
 	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
@@ -276,6 +279,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.eventStreams = newStreamLifecycle("event")
 	handlers.commandEventDrains = NewCommandEventDrain()
 	handlers.windowManagerPingInterval = cfg.WindowManagerPingInterval
+	handlers.eventStreamPingInterval = cfg.EventStreamPingInterval
 	handlers.terminalStreams = newTerminalStreamLifecycle()
 	if cfg.Terminal != nil {
 		handlers.terminalCatalog = newTerminalCatalog(cfg.Terminal)
