@@ -379,10 +379,14 @@ func TestRuntimeMemoryProbe(t *testing.T) {
 				CapturedAt:              capturedAt,
 				Phase:                   "periodic",
 				ResidentMemoryBytes:     4096,
+				ResidentMemoryPeakBytes: 8192,
 				ResidentMemoryKind:      "current",
 				ResidentMemoryAvailable: true,
 				HeapAllocBytes:          2048,
 				HeapInUseBytes:          3072,
+				HeapIdleBytes:           1024,
+				HeapReleasedBytes:       512,
+				RuntimeSysBytes:         5120,
 				Goroutines:              9,
 				UptimeSeconds:           60,
 			},
@@ -402,7 +406,11 @@ func TestRuntimeMemoryProbe(t *testing.T) {
 		if item.Evidence["phase"] != "periodic" ||
 			item.Evidence["captured_at"] != capturedAt.Format(time.RFC3339Nano) ||
 			item.Evidence["resident_memory_bytes"] != uint64(4096) ||
+			item.Evidence["resident_memory_peak_bytes"] != uint64(8192) ||
 			item.Evidence["heap_alloc_bytes"] != uint64(2048) ||
+			item.Evidence["heap_idle_bytes"] != uint64(1024) ||
+			item.Evidence["heap_released_bytes"] != uint64(512) ||
+			item.Evidence["runtime_sys_bytes"] != uint64(5120) ||
 			item.Evidence["goroutines"] != 9 {
 			t.Fatalf("Run() evidence = %#v, want populated periodic snapshot", item.Evidence)
 		}

@@ -4,22 +4,56 @@ package daemon
 
 import (
 	"fmt"
+	"os"
+	"sync"
 
-	"golang.org/x/sys/unix"
+	"github.com/ebitengine/purego"
 )
 
-const runtimeMemoryResidentKindPeak = "peak"
+const (
+	systemLibrary      = "/usr/lib/libSystem.B.dylib"
+	processUsageFlavor = 4 // RUSAGE_INFO_V4
+)
 
-func collectResidentMemory() (uint64, string, error) {
-	var usage unix.Rusage
-	if err := unix.Getrusage(unix.RUSAGE_SELF, &usage); err != nil {
-		return 0, runtimeMemoryResidentKindPeak, fmt.Errorf("get process resource usage: %w", err)
+// processUsage has the layout of struct rusage_info_v4. sys/resource.h owns it.
+type processUsage struct {
+	_             [16]byte
+	_             [7]uint64
+	footprint     uint64 // ri_phys_footprint
+	_             [20]uint64
+	peakFootprint uint64 // ri_lifetime_max_phys_footprint
+	_             [6]uint64
+}
+
+type processUsageReader func(pid, flavor int32, usage *processUsage) int32
+
+var loadProcessUsageReader = sync.OnceValues(func() (processUsageReader, error) {
+	library, err := purego.Dlopen(systemLibrary, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return nil, fmt.Errorf("load %s: %w", systemLibrary, err)
 	}
-	if usage.Maxrss < 0 {
-		return 0, runtimeMemoryResidentKindPeak, fmt.Errorf(
-			"get process resource usage: negative max resident bytes: %d",
-			usage.Maxrss,
-		)
+	address, err := purego.Dlsym(library, "proc_pid_rusage")
+	if err != nil {
+		return nil, fmt.Errorf("find proc_pid_rusage: %w", err)
 	}
-	return uint64(usage.Maxrss), runtimeMemoryResidentKindPeak, nil
+	var read processUsageReader
+	purego.RegisterFunc(&read, address)
+	return read, nil
+})
+
+// collectResidentMemory reads the physical footprint, the value that Activity Monitor shows. The
+// maximum resident size of getrusage never goes down, so it cannot show a leak.
+func collectResidentMemory() (residentMemory, error) {
+	memory := residentMemory{kind: runtimeMemoryResidentKindCurrent}
+	read, err := loadProcessUsageReader()
+	if err != nil {
+		return memory, err
+	}
+	var usage processUsage
+	if status := read(int32(os.Getpid()), processUsageFlavor, &usage); status != 0 {
+		return memory, fmt.Errorf("read process resource usage: status %d", status)
+	}
+	memory.bytes = usage.footprint
+	memory.peakBytes = max(usage.peakFootprint, usage.footprint)
+	return memory, nil
 }

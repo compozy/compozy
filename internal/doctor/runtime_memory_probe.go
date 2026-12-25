@@ -10,17 +10,22 @@ import (
 
 const RuntimeMemoryProbeID = "runtime.memory"
 
-// RuntimeMemorySnapshot is one immutable daemon process-memory observation.
+// RuntimeMemorySnapshot is one immutable daemon process-memory observation. A leak raises
+// ResidentMemoryBytes. A short load leaves only ResidentMemoryPeakBytes high.
 type RuntimeMemorySnapshot struct {
 	Enabled                 bool
 	Active                  bool
 	CapturedAt              time.Time
 	Phase                   string
 	ResidentMemoryBytes     uint64
+	ResidentMemoryPeakBytes uint64
 	ResidentMemoryKind      string
 	ResidentMemoryAvailable bool
 	HeapAllocBytes          uint64
 	HeapInUseBytes          uint64
+	HeapIdleBytes           uint64
+	HeapReleasedBytes       uint64
+	RuntimeSysBytes         uint64
 	Goroutines              int
 	UptimeSeconds           int64
 }
@@ -98,16 +103,20 @@ func runtimeMemoryEvidence(snapshot RuntimeMemorySnapshot) map[string]any {
 		capturedAt = snapshot.CapturedAt.UTC().Format(time.RFC3339Nano)
 	}
 	return map[string]any{
-		"enabled":                   snapshot.Enabled,
-		"active":                    snapshot.Active,
-		"captured_at":               capturedAt,
-		"phase":                     snapshot.Phase,
-		"resident_memory_bytes":     snapshot.ResidentMemoryBytes,
-		"resident_memory_kind":      snapshot.ResidentMemoryKind,
-		"resident_memory_available": snapshot.ResidentMemoryAvailable,
-		"heap_alloc_bytes":          snapshot.HeapAllocBytes,
-		"heap_in_use_bytes":         snapshot.HeapInUseBytes,
-		"goroutines":                snapshot.Goroutines,
-		"uptime_seconds":            snapshot.UptimeSeconds,
+		"enabled":                    snapshot.Enabled,
+		"active":                     snapshot.Active,
+		"captured_at":                capturedAt,
+		"phase":                      snapshot.Phase,
+		"resident_memory_bytes":      snapshot.ResidentMemoryBytes,
+		"resident_memory_peak_bytes": snapshot.ResidentMemoryPeakBytes,
+		"resident_memory_kind":       snapshot.ResidentMemoryKind,
+		"resident_memory_available":  snapshot.ResidentMemoryAvailable,
+		"heap_alloc_bytes":           snapshot.HeapAllocBytes,
+		"heap_in_use_bytes":          snapshot.HeapInUseBytes,
+		"heap_idle_bytes":            snapshot.HeapIdleBytes,
+		"heap_released_bytes":        snapshot.HeapReleasedBytes,
+		"runtime_sys_bytes":          snapshot.RuntimeSysBytes,
+		"goroutines":                 snapshot.Goroutines,
+		"uptime_seconds":             snapshot.UptimeSeconds,
 	}
 }

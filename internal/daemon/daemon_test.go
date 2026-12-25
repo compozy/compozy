@@ -119,7 +119,9 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 			slog.Default(),
 			func(options *runtimeMemoryMonitorOptions) {
 				options.now = func() time.Time { return now }
-				options.residentMemory = func() (uint64, string, error) { return 8192, "current", nil }
+				options.residentMemory = func() (residentMemory, error) {
+					return residentMemory{bytes: 8192, peakBytes: 16384, kind: runtimeMemoryResidentKindCurrent}, nil
+				}
 				options.newTicker = func(time.Duration) runtimeMemoryTicker { return ticker }
 				options.report = func(snapshot doctor.RuntimeMemorySnapshot) { reports <- snapshot }
 			},
@@ -130,6 +132,9 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 		baseline := receiveRuntimeMemorySnapshot(t, reports)
 		if baseline.Phase != runtimeMemoryPhaseBaseline || !baseline.Active || baseline.ResidentMemoryBytes != 8192 {
 			t.Fatalf("baseline snapshot = %#v, want active populated baseline", baseline)
+		}
+		if baseline.ResidentMemoryPeakBytes != 16384 {
+			t.Fatalf("baseline peak = %d, want 16384 apart from the current value", baseline.ResidentMemoryPeakBytes)
 		}
 
 		now = startedAt.Add(time.Minute)
@@ -159,6 +164,35 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 		}
 		if got := runtime.NumGoroutine(); got > baselineGoroutines {
 			t.Fatalf("goroutines after shutdown = %d, want at most baseline %d", got, baselineGoroutines)
+		}
+	})
+
+	t.Run("Should log the current memory of the process apart from its peak", func(t *testing.T) {
+		t.Parallel()
+
+		var output bytes.Buffer
+		monitor := newRuntimeMemoryMonitor(
+			time.Minute, time.Now(), slog.New(slog.NewJSONHandler(&output, nil)),
+		)
+		monitor.capture(runtimeMemoryPhaseBaseline, true)
+
+		var record struct {
+			Kind         string `json:"resident_memory_kind"`
+			Resident     uint64 `json:"resident_memory_bytes"`
+			Peak         uint64 `json:"resident_memory_peak_bytes"`
+			HeapInUse    uint64 `json:"heap_in_use_bytes"`
+			HeapIdle     uint64 `json:"heap_idle_bytes"`
+			HeapReleased uint64 `json:"heap_released_bytes"`
+			RuntimeSys   uint64 `json:"runtime_sys_bytes"`
+		}
+		if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+			t.Fatalf("json.Unmarshal(%q) error = %v", output.String(), err)
+		}
+		if record.Kind != runtimeMemoryResidentKindCurrent || record.Resident == 0 || record.Peak < record.Resident {
+			t.Fatalf("memory record = %+v, want a current value and a peak that is not lower", record)
+		}
+		if record.HeapReleased > record.HeapIdle || record.RuntimeSys < record.HeapInUse+record.HeapIdle {
+			t.Fatalf("memory record = %+v, want the idle, released and total memory of the Go runtime", record)
 		}
 	})
 
