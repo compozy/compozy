@@ -6,7 +6,7 @@ import { SessionComposerLinkPlugin } from "./session-composer-link-plugin";
 import { use, type ReactNode } from "react";
 import { SessionMessageEditContext } from "./session-message-edit-context";
 
-import { InputGroup } from "@compozy/ui";
+import { InputGroup, isImeKey } from "@compozy/ui";
 
 import { notifyUser } from "@/lib/user-feedback";
 import { cn } from "@/lib/utils";
@@ -260,7 +260,7 @@ function SessionComposerEditor() {
           onKeyDown={event => {
             if (event.key !== "Escape" || !edit?.active) return;
             // An open menu, an input method, or a popup of the composer took this Escape.
-            if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+            if (event.defaultPrevented || isImeKey(event)) return;
             if (!(event.target instanceof Node && event.currentTarget.contains(event.target)))
               return;
             event.preventDefault();

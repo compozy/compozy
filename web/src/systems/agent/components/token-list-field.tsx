@@ -16,6 +16,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  isImeKey,
 } from "@compozy/ui";
 
 import { appendAgentCreateTokens, removeAgentCreateToken } from "../lib/agent-create-draft";
@@ -59,6 +60,7 @@ export function TokenListField({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Enter" || event.key === ",") {
       event.preventDefault();
       commit();

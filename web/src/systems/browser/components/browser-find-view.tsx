@@ -1,7 +1,17 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { Button, Kbd, SearchInput, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import {
+  Button,
+  isImeKey,
+  Kbd,
+  SearchInput,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@compozy/ui";
 import { ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
+
+import { findStepOf } from "@/lib/find-step";
 
 export function BrowserFindView({
   text,
@@ -22,14 +32,22 @@ export function BrowserFindView({
 
   const disabled = !text.trim() || busy;
   return (
-    <div className="pointer-events-auto absolute top-2 right-3 z-20 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop">
+    <div
+      className="pointer-events-auto absolute top-2 right-3 z-20 flex max-w-full items-center gap-1 rounded-md border border-line bg-popover p-2 shadow-pop"
+      onKeyDown={event => {
+        const step = findStepOf(event);
+        if (step === null) return;
+        event.preventDefault();
+        if (!disabled) onMove(step);
+      }}
+    >
       <SearchInput
         autoFocus
         aria-label={m.browser_find_on_page({}, { locale })}
         value={text}
         onChange={onChange}
         onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
+          if (isImeKey(event)) return;
           if (event.key === "Escape") onClose();
           if (event.key === "Enter" && !disabled) onMove(event.shiftKey ? -1 : 1);
         }}

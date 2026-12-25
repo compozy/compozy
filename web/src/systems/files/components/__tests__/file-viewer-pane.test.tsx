@@ -1096,6 +1096,32 @@ describe("FileViewerPane", () => {
       scrollTo.mockRestore();
     });
 
+    it("Should step with Cmd+G from the code while find is open, and keep Ctrl+G for Go to line", async () => {
+      stubLongFile();
+      renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("big.ts")} />);
+      const viewer = await screen.findByTestId("file-viewer-focus");
+      viewer.focus();
+      fireEvent.keyDown(viewer, { key: "f", code: "KeyF", metaKey: true });
+      const input = await screen.findByTestId("viewer-find-input");
+      fireEvent.change(input, { target: { value: "foo" } });
+      const count = screen.getByTestId("viewer-find-count");
+
+      expect(fireEvent.keyDown(viewer, { key: "g", code: "KeyG", metaKey: true })).toBe(false);
+      expect(count).toHaveTextContent("2 of 17");
+      const back = { key: "G", code: "KeyG", metaKey: true, shiftKey: true };
+      fireEvent.keyDown(input, back);
+      fireEvent.keyDown(input, back);
+      expect(count).toHaveTextContent("17 of 17");
+      // The input method uses these two to end a composition.
+      fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+      fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+      expect(count).toHaveTextContent("17 of 17");
+
+      fireEvent.keyDown(viewer, { key: "g", code: "KeyG", ctrlKey: true });
+      expect(screen.queryByTestId("viewer-find-bar")).toBeNull();
+      expect(screen.getByTestId("viewer-line-input")).toBeInTheDocument();
+    });
+
     // UT-095
     it("Should leave Cmd+F to the browser while the viewer is not focused", async () => {
       stubLongFile();

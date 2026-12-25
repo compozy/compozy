@@ -446,6 +446,13 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(previous).toHaveBeenCalledWith("test.*", expect.objectContaining({ regex: true }));
     fireEvent.keyDown(field, { key: "Enter" });
     expect(next).toHaveBeenLastCalledWith("test.*", expect.objectContaining({ regex: true }));
+    next.mockClear();
+    previous.mockClear();
+    const regexToggle = screen.getByRole("button", { name: "Use regular expression" });
+    expect(fireEvent.keyDown(regexToggle, { key: "g", code: "KeyG", metaKey: true })).toBe(false);
+    expect(next).toHaveBeenCalledOnce();
+    fireEvent.keyDown(field, { key: "G", code: "KeyG", metaKey: true, shiftKey: true });
+    expect(previous).toHaveBeenCalledOnce();
     fireEvent.keyDown(field, { key: "Escape" });
     expect(screen.queryByRole("searchbox")).toBeNull();
     renderer.getSelection = () => "many\nlines";

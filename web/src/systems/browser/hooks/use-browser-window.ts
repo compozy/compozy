@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { hashKey, useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "@compozy/ui";
+import { isImeKey, toast } from "@compozy/ui";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope, BrowserTab, BrowserViewport, BrowserWindowAppProps } from "../types";
@@ -372,7 +372,7 @@ export function useBrowserShortcuts(
     if (bound && bound.kind !== "back") return;
     if (
       event.defaultPrevented ||
-      event.isComposing ||
+      isImeKey(event) ||
       (event.altKey && !bound) ||
       app.focused === false ||
       app.visible === false

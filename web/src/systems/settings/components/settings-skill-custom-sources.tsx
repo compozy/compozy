@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { FolderPlus } from "@compozy/ui/icons";
 import { useId, useState } from "react";
 
-import { Button, Input, MonoId } from "@compozy/ui";
+import { Button, Input, isImeKey, MonoId } from "@compozy/ui";
 
 import type { SkillSourceEntryError } from "../lib/skill-source-draft";
 import type { SkillSourceView } from "../lib/skill-sources-view";
@@ -93,7 +93,7 @@ export function SettingsSkillCustomSources({
             if (error !== null) setError(null);
           }}
           onKeyDown={event => {
-            if (event.key !== "Enter") return;
+            if (event.key !== "Enter" || isImeKey(event)) return;
             event.preventDefault();
             commit();
           }}

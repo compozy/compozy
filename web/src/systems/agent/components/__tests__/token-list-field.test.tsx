@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -40,5 +40,27 @@ describe("TokenListField", () => {
     onChange.mockClear();
     await user.click(screen.getByLabelText("Remove mcp__github__*"));
     expect(onChange).toHaveBeenCalledWith(["compozy__skill_view"]);
+  });
+
+  it("Should keep the text of a composition in the field until its own Enter", () => {
+    const onChange = vi.fn();
+    render(
+      <TokenListField
+        description="Sources"
+        label="Sources"
+        onChange={onChange}
+        placeholder="Add source"
+        testId="sources"
+        values={[]}
+      />
+    );
+    const input = screen.getByTestId("sources-input");
+    fireEvent.change(input, { target: { value: "報告" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input).toHaveValue("報告");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith(["報告"]);
   });
 });

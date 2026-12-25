@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
-import { Input } from "@compozy/ui";
+import { Input, isImeKey } from "@compozy/ui";
 
 import type { AliasCellState } from "../../hooks/use-window-manager-alias-editor";
 
@@ -52,6 +52,7 @@ export function WindowManagerAliasCell({
         onBlur={() => onCommit(commandId)}
         onChange={event => onChange(commandId, event.target.value)}
         onKeyDown={event => {
+          if (isImeKey(event)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             onCommit(commandId);

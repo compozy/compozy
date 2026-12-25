@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type KeyboardEvent } from "react";
 
-import { cn, Eyebrow, KindIcon, SearchInput, type KindIconRegistry } from "@compozy/ui";
+import { cn, Eyebrow, isImeKey, KindIcon, SearchInput, type KindIconRegistry } from "@compozy/ui";
 
 import {
   LOOP_CALL_TOOL_ICON,
@@ -59,6 +59,7 @@ export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPal
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveIndex(index => Math.min(index + 1, Math.max(matches.length - 1, 0)));

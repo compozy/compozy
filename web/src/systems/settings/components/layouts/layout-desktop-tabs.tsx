@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { Input, cn } from "@compozy/ui";
+import { Input, cn, isImeKey } from "@compozy/ui";
 
 import type { WindowManagerLayoutDesktop } from "../../lib/window-manager-layout-types";
 
@@ -96,6 +96,7 @@ function DesktopNameInput({ name, onCommit }: { name: string; onCommit: (name: s
       defaultValue={name}
       onBlur={event => onCommit(event.target.value.trim() || name)}
       onKeyDown={event => {
+        if (isImeKey(event)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           event.currentTarget.blur();

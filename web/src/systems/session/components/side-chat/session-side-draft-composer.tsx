@@ -11,6 +11,7 @@ import {
   InputGroup,
   InputGroupButton,
   InputGroupTextarea,
+  isImeKey,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -245,8 +246,7 @@ function DraftComposerSurface({
               readOnly={model.opening}
               ref={questionRef}
               onKeyDown={event => {
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
-                  return;
+                if (event.key !== "Enter" || event.shiftKey || isImeKey(event)) return;
                 event.preventDefault();
                 model.send();
               }}

@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/marketplace";
 import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
 
-import { ListingToolbar, PillGroup } from "@compozy/ui";
+import { isImeKey, ListingToolbar, PillGroup } from "@compozy/ui";
 
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
 import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
@@ -81,7 +81,7 @@ function useMarketplaceSearchStrip({
           data-testid={testId}
           onChange={draft.setDraftValue}
           onKeyDown={event => {
-            if (event.key === "Escape" && draft.draftValue !== "") {
+            if (event.key === "Escape" && draft.draftValue !== "" && !isImeKey(event)) {
               event.preventDefault();
               draft.clear();
             }

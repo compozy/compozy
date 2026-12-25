@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
+  isImeKey,
   SearchInput,
   Toggle,
   Tooltip,
@@ -14,6 +15,8 @@ import {
 } from "@compozy/ui";
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, WholeWord, X } from "@compozy/ui/icons";
 import { useEffect, useState, type RefObject } from "react";
+
+import { findStepOf } from "@/lib/find-step";
 
 import { useTerminalSearchResults } from "../hooks/use-terminal-search";
 
@@ -70,6 +73,12 @@ export function TerminalSearch({
     <search
       aria-label={label}
       className="absolute inset-x-2 top-2 z-20 ms-auto flex max-w-md flex-wrap items-center gap-0.5 rounded-lg border border-line bg-popover p-1 shadow-pop"
+      onKeyDown={event => {
+        const delta = findStepOf(event);
+        if (delta === null) return;
+        event.preventDefault();
+        step(delta < 0);
+      }}
     >
       <SearchInput
         ref={inputRef}
@@ -81,7 +90,7 @@ export function TerminalSearch({
         containerClassName="min-w-24 flex-1"
         onChange={setQuery}
         onKeyDown={event => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          if (event.key !== "Enter" || isImeKey(event)) return;
           event.preventDefault();
           event.stopPropagation();
           step(event.shiftKey);

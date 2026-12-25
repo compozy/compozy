@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { mentionSuggestions } from "../lib/panel-mentions";
 import type { PanelBlock } from "../types";
@@ -64,7 +65,7 @@ export function useTeamComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event)) return;
     const { key } = event;
     const name = names[active];
     if (name !== undefined) {

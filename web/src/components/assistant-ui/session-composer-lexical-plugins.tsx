@@ -22,6 +22,7 @@ import {
 } from "lexical";
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { claimSessionComposerFocus, sessionComposerFocusStore } from "@/systems/session";
 import { readClipboardPaste } from "@/systems/session/lib/session-attachment-paste";
@@ -111,7 +112,7 @@ export function SessionBusyEnterPlugin({
     return editor.registerCommand(
       KEY_ENTER_COMMAND,
       event => {
-        if (!event || event.isComposing) return false;
+        if (!event || isImeKey(event)) return false;
         if (event.shiftKey) return false;
         const opposite = event.ctrlKey || event.metaKey;
         if (!opposite && pluginRegistry) {
@@ -312,8 +313,7 @@ export function SessionMentionTriggerPlugin({
       },
       COMMAND_PRIORITY_CRITICAL
     );
-    const yieldToComposition = (event: KeyboardEvent | null) =>
-      event !== null && (event.isComposing || event.keyCode === 229);
+    const yieldToComposition = (event: KeyboardEvent | null) => event !== null && isImeKey(event);
     const unregisterCompositionKeys = [
       KEY_ARROW_DOWN_COMMAND,
       KEY_ARROW_UP_COMMAND,

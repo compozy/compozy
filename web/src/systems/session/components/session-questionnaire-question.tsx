@@ -10,6 +10,7 @@ import {
   ChoiceKey,
   ChoiceList,
   ChoiceRow,
+  isImeKey,
   Pill,
   cn,
 } from "@compozy/ui";
@@ -265,7 +266,7 @@ function QuestionnaireWrittenAnswer({
             return;
           }
           // Enter runs the primary action (Next or Send); Shift+Enter keeps a line break.
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && !event.shiftKey && !isImeKey(event)) {
             event.preventDefault();
             model.advance();
           }

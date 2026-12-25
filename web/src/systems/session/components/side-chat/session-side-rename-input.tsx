@@ -1,6 +1,6 @@
 import * as sideMessages from "@compozy/i18n/messages/composer_states";
 import { useLocale } from "@compozy/i18n/react";
-import { Input, Tooltip, TooltipContent } from "@compozy/ui";
+import { Input, isImeKey, Tooltip, TooltipContent } from "@compozy/ui";
 import { useRef, useState } from "react";
 
 import { SIDE_CHAT_TITLE_MAX } from "../../lib/session-side";
@@ -47,7 +47,7 @@ export function SessionSideRenameInput({
         onFocus={event => event.currentTarget.select()}
         onKeyDown={event => {
           // An IME owns Enter and Escape while it composes: they confirm or drop the candidate.
-          if (event.nativeEvent.isComposing) return;
+          if (isImeKey(event)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             commit();

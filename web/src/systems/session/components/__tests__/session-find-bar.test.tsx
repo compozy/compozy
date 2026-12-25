@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -244,6 +244,26 @@ describe("SessionFindBar", () => {
     expect(loadOlderUntil).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("session-find-count")).toHaveTextContent("3 of 3");
     expect(input).toHaveFocus();
+  });
+
+  it("Should step with ⌘G and ⇧⌘G, and leave the Enter of a composition to the input method", async () => {
+    const user = userEvent.setup();
+    searchResponses.push(url =>
+      jsonResponse(matchesFor(url.searchParams.get("q") ?? "", [12, 40, 95]))
+    );
+    const jumpToSequence = vi.fn();
+    renderFindBar({ jumpToSequence });
+    const input = screen.getByRole("searchbox");
+    await user.type(input, "lifecycle");
+    await waitFor(() => expect(screen.getAllByTestId("session-find-match")).toHaveLength(3));
+
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    // A prevented event reads false here: the browser does not open its own find bar.
+    expect(fireEvent.keyDown(input, { key: "g", code: "KeyG", metaKey: true })).toBe(false);
+    await waitFor(() => expect(jumpToSequence).toHaveBeenLastCalledWith(12));
+    expect(jumpToSequence).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(input, { key: "G", code: "KeyG", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(jumpToSequence).toHaveBeenLastCalledWith(95));
   });
 
   it("Should move the selection with the arrows without jumping and jump on click", async () => {

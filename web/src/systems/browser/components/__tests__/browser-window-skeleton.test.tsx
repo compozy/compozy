@@ -763,11 +763,17 @@ it("finds text on a free page without evaluating code or taking control", async 
   await screen.findByText("3/3+");
   fireEvent.keyDown(search, { key: "Enter" });
   await screen.findByText("No match");
+  find.mockResolvedValueOnce({ active_index: 2, count: 3, truncated: false });
+  fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+  const back = { key: "G", code: "KeyG", metaKey: true, shiftKey: true };
+  expect(fireEvent.keyDown(search, back)).toBe(false);
+  await screen.findByText("2/3");
   fireEvent.keyDown(search, { key: "Escape" });
   expect(find.mock.calls.map(([, id, body]) => [id, body])).toEqual([
     [tab.tab_id, { query: "price", direction: "forward" }],
     [tab.tab_id, { query: "price", direction: "backward" }],
     [tab.tab_id, { query: "price", direction: "forward" }],
+    [tab.tab_id, { query: "price", direction: "backward" }],
     [tab.tab_id, { direction: "close" }],
   ]);
   expect(evaluate).not.toHaveBeenCalled();
