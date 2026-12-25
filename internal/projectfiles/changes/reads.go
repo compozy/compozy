@@ -149,7 +149,7 @@ func (e *GitEngine) Bases(ctx context.Context, root projectfiles.Root, q string,
 		if stateErr := e.workTreeError(ctx, root, err); stateErr != nil {
 			return result, stateErr
 		}
-		return result, unavailable(err)
+		return result, gitUnavailable(err)
 	}
 	base, baseErr := e.resolveBase(ctx, root, "")
 	if baseErr == nil {

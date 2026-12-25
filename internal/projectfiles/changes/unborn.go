@@ -27,7 +27,7 @@ func (e *GitEngine) headCommit(ctx context.Context, root projectfiles.Root) (str
 	}
 	// HEAD names a branch that has no commit. Without a branch, HEAD itself is not readable.
 	if _, refErr := e.git(ctx, root, 4096, "symbolic-ref", "--quiet", "HEAD"); refErr != nil {
-		return "", unavailable(err)
+		return "", gitUnavailable(err)
 	}
 	return "", nil
 }
@@ -36,14 +36,14 @@ func (e *GitEngine) headCommit(ctx context.Context, root projectfiles.Root) (str
 // when Git can read the working tree, so the cause has another reason.
 func (e *GitEngine) workTreeError(ctx context.Context, root projectfiles.Root, cause error) error {
 	if exit, ok := errors.AsType[*exec.ExitError](cause); !ok || exit.ExitCode() != gitFatalExitCode {
-		return unavailable(cause)
+		return gitUnavailable(cause)
 	}
 	inside, err := e.git(ctx, root, 64, "rev-parse", "--is-inside-work-tree")
 	if err != nil {
 		if outsideRepository(root.AbsPath, err) {
 			return ErrNotARepository
 		}
-		return unavailable(err)
+		return gitUnavailable(err)
 	}
 	// A bare repository has no files to compare.
 	if strings.TrimSpace(string(inside)) != "true" {
@@ -85,10 +85,11 @@ func (e *GitEngine) resolveUnborn(
 	// The Git process has an empty input, and the tree of an empty input is the empty tree.
 	tree, err := e.git(ctx, root, 256, "hash-object", "-t", "tree", "--stdin")
 	if err != nil {
-		return s, unavailable(err)
+		return s, gitUnavailable(err)
 	}
 	s.MergeBaseSHA = strings.TrimSpace(string(tree))
 	return pinned(s, req)
 }
 
-func unavailable(cause error) error { return fmt.Errorf("%w: %w", ErrUnavailable, cause) }
+// gitUnavailable marks a failed Git read that can succeed later.
+func gitUnavailable(cause error) error { return fmt.Errorf("%w: %w", ErrUnavailable, cause) }
