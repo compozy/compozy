@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/swarm_conversation";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Spinner, Textarea } from "@compozy/ui";
 import { ArrowUp, AtSign, PauseCircle, Users } from "@compozy/ui/icons";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { useTeamComposer } from "../../../hooks/use-team-composer";
 import { useTeamDraft } from "../../../hooks/use-team-draft";
@@ -59,11 +59,23 @@ interface MentionListProps {
 
 function MentionList({ id, names, active, run, onActive, onPick }: MentionListProps) {
   const locale = useLocale();
+  const listRef = useRef<HTMLDivElement>(null);
+  const pointedRef = useRef(false);
+
+  // The keyboard can reach a hidden name. The pointer is already on its name, and a scroll would
+  // put another name there.
+  useEffect(() => {
+    if (!pointedRef.current)
+      listRef.current?.children[active]?.scrollIntoView({ block: "nearest" });
+    pointedRef.current = false;
+  }, [active]);
+
   return (
     <div
       aria-label={m.swarm_conversation_mention({}, { locale })}
       className="absolute right-3 bottom-full left-3 z-20 mb-1.5 flex max-h-68 flex-col overflow-y-auto rounded-lg bg-popover p-1 shadow-pop @min-[56rem]/team-panel:right-auto @min-[56rem]/team-panel:left-6 @min-[56rem]/team-panel:w-[28rem]"
       id={id}
+      ref={listRef}
       role="listbox"
     >
       {names.map((name, index) => (
@@ -77,8 +89,10 @@ function MentionList({ id, names, active, run, onActive, onPick }: MentionListPr
           key={name}
           onClick={() => onPick(name)}
           onMouseDown={event => event.preventDefault()}
-          onMouseEnter={() => onActive(index)}
-          ref={index === active ? node => node?.scrollIntoView({ block: "nearest" }) : undefined}
+          onMouseEnter={() => {
+            pointedRef.current = index !== active;
+            onActive(index);
+          }}
           role="option"
           tabIndex={-1}
           type="button"

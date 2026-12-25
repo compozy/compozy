@@ -13598,6 +13598,49 @@ describe("SessionThread composer mentions", () => {
     expect(composerText()).toBe("@read");
   });
 
+  it("Should scroll to the row of the arrow keys and stay still under the pointer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createMentionFetchMock({
+        files: [
+          { path: "README.md", name: "README.md", kind: "file" },
+          { path: "docs/readme-notes.md", name: "readme-notes.md", kind: "file" },
+          { path: "docs/readme-old.md", name: "readme-old.md", kind: "file" },
+        ],
+        sessions: [],
+      })
+    );
+    renderComposer({});
+
+    const editable = await findComposerEditable();
+    await setComposerText("@read");
+    const menu = await screen.findByRole("listbox", { name: "Mentions" });
+    const first = await within(menu).findByRole("option", { name: /README\.md/ });
+    const middle = await within(menu).findByRole("option", { name: /readme-notes\.md/ });
+    const last = await within(menu).findByRole("option", { name: /readme-old\.md/ });
+    await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+
+    await act(async () => {
+      fireEvent.mouseMove(last);
+    });
+    await waitFor(() => expect(last).toHaveAttribute("data-highlighted"));
+    expect(scroll).not.toHaveBeenCalled();
+
+    // The arrow keys can go back to the row that the pointer left.
+    for (const [key, row] of [
+      ["ArrowUp", middle],
+      ["ArrowDown", last],
+    ] as const) {
+      await act(async () => {
+        fireEvent.keyDown(editable, { key });
+      });
+      await waitFor(() => expect(row).toHaveAttribute("data-highlighted"));
+      expect(scroll.mock.contexts.at(-1)).toBe(row);
+    }
+  });
+
   // VC-04 / US-004.AC-3: the first load has nothing to pick, so the listbox
   // stays closed — the loading row shows in status mode and Enter sends.
   it("Should send on Enter while the first file search is still loading", async () => {

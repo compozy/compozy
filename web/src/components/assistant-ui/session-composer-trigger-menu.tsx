@@ -37,7 +37,10 @@ export function TriggerMenuRow({
   trailing,
   highlightable = true,
   ...props
-}: Omit<ComponentProps<typeof ComposerPrimitive.Unstable_TriggerPopoverItem>, "item" | "index"> & {
+}: Omit<
+  ComponentProps<typeof ComposerPrimitive.Unstable_TriggerPopoverItem>,
+  "item" | "index" | "onMouseMove"
+> & {
   item: Unstable_TriggerItem;
   flatIndex: number;
   icon?: LucideIcon;
@@ -56,9 +59,13 @@ export function TriggerMenuRow({
   const { highlightedIndex } = useTriggerPopoverScopeContext();
   const isHighlighted = highlightable && highlightedIndex === flatIndex;
   const rowRef = useRef<HTMLButtonElement>(null);
+  const pointedRef = useRef(false);
 
+  // The primitive highlights a row for the arrow keys and for the pointer. Only the arrow keys can
+  // reach a hidden row: a scroll under the pointer would put another row there.
   useEffect(() => {
-    if (isHighlighted) rowRef.current?.scrollIntoView({ block: "nearest" });
+    if (!isHighlighted) pointedRef.current = false;
+    else if (!pointedRef.current) rowRef.current?.scrollIntoView({ block: "nearest" });
   }, [isHighlighted]);
 
   return (
@@ -76,6 +83,9 @@ export function TriggerMenuRow({
       )}
       {...props}
       {...(highlightable ? {} : UNHIGHLIGHTABLE_ROW_PROPS)}
+      onMouseMove={() => {
+        pointedRef.current = highlightable;
+      }}
     >
       <span
         className={cn(
