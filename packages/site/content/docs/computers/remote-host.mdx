@@ -210,12 +210,14 @@ lease window. Revoking a phone also deletes its push registration.
 ## Push notifications
 
 This computer sends a notification to the account's phones when a permission request or an agent
-question becomes pending, and when it is answered. A phone can also receive a notification when a
-turn finishes in a session of the default profile. Requests and questions send a notification in every
-profile. The computer encrypts the text for each phone with a push key that the phone's device
-key signed. Compozy Cloud relays the encrypted message to Apple or Google. None of them can read the
-text. They see the type of the event, the computer name, the push token, the time, and IDs of the
-event, session, project, and request. The phone shows its own words in the language of the app.
+question becomes pending, and when it is answered. When a visible CompozyOS window shows the
+session, the computer waits 30 seconds, and an answer in that time sends nothing. A phone can also
+receive a notification when a turn finishes in a session of the default profile. Requests and
+questions send a notification in every profile. The computer encrypts the text for each phone with a
+push key that the phone's device key signed. Compozy Cloud relays the encrypted message to Apple or
+Google. None of them can read the text. They see the type of the event, the computer name, the push
+token, the time, and IDs of the event, session, project, and request. The phone shows its own words
+in the language of the app.
 
 The recipients are the phones that this computer admits now: not revoked, approved when approval is
 required, with `sessions:operate`, and with the hosted route on. A phone without a valid push key

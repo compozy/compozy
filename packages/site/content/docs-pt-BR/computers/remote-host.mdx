@@ -200,13 +200,14 @@ dele.
 ## Notificações push
 
 Este computador envia uma notificação aos celulares da conta quando um pedido de permissão ou uma
-pergunta do agente fica pendente e quando alguém responde. Um celular também pode receber uma
-notificação ao fim de um turno em uma sessão do perfil padrão. Os pedidos e as perguntas geram
-notificação em todos os perfis. O computador criptografa o texto para cada celular com uma chave push
-assinada pela chave do dispositivo do celular. O Compozy Cloud repassa a mensagem criptografada à
-Apple ou ao Google. Nenhum deles consegue ler o texto. Eles veem o tipo do evento, o nome do
-computador, o token push, o horário e os IDs do evento, da sessão, do projeto e do pedido. O celular
-mostra as próprias palavras no idioma do app.
+pergunta do agente fica pendente e quando alguém responde. Quando uma janela visível do CompozyOS
+mostra a sessão, o computador espera 30 segundos, e uma resposta nesse tempo não envia nada. Um
+celular também pode receber uma notificação ao fim de um turno em uma sessão do perfil padrão. Os
+pedidos e as perguntas geram notificação em todos os perfis. O computador criptografa o texto para
+cada celular com uma chave push assinada pela chave do dispositivo do celular. O Compozy Cloud
+repassa a mensagem criptografada à Apple ou ao Google. Nenhum deles consegue ler o texto. Eles veem
+o tipo do evento, o nome do computador, o token push, o horário e os IDs do evento, da sessão, do
+projeto e do pedido. O celular mostra as próprias palavras no idioma do app.
 
 Os destinatários são os celulares que este computador aceita agora: não revogados, aprovados quando a
 aprovação é exigida, com `sessions:operate` e com a rota hospedada ativada. Um celular sem uma

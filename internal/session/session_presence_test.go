@@ -33,11 +33,11 @@ func TestSessionPresenceKeepsPerClientLeasesIndependent(t *testing.T) {
 	if _, err := manager.SessionPresence(ctx, "sess-1", leaseB, false); err != nil {
 		t.Fatalf("SessionPresence(release B) error = %v", err)
 	}
-	manager.presenceMu.Lock()
-	liveA := manager.hasLivePresenceLocked("sess-1", now)
-	manager.presenceMu.Unlock()
-	if !liveA {
+	if !manager.SessionWatched("sess-1") {
 		t.Fatal("releasing client B cleared client A's live lease")
+	}
+	if manager.SessionWatched("sess-2") {
+		t.Fatal("SessionWatched(sess-2) = true without a lease")
 	}
 
 	if _, err := manager.SessionPresence(ctx, "sess-2", leaseA, false); !errors.Is(
@@ -61,6 +61,9 @@ func TestSessionPresenceKeepsPerClientLeasesIndependent(t *testing.T) {
 	}
 
 	now = now.Add(SessionPresenceLeaseTTL + time.Millisecond)
+	if manager.SessionWatched("sess-1") {
+		t.Fatal("SessionWatched() = true after the lease expired")
+	}
 	if err := manager.settleSessionAttention(ctx, "sess-1", now); err != nil {
 		t.Fatalf("settleSessionAttention(expired) error = %v", err)
 	}

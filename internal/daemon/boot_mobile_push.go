@@ -50,6 +50,11 @@ type mobilePushCatalog interface {
 	SubscribeSessionCatalogEvents(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error)
 }
 
+// mobilePushPresence tells which sessions an operator has on a screen.
+type mobilePushPresence interface{ SessionWatched(sessionID string) bool }
+
+var _ mobilePushPresence = (*session.Manager)(nil)
+
 // mobilePushChanges forwards the ID of each changed session. The catalog wakes on every committed row change,
 // so a computer without phones skips the reload. The first change after a phone appears closes the stream, and
 // the source then replays the window that holds the skipped changes.
@@ -179,6 +184,9 @@ func (d *Daemon) newMobilePush(
 		Observe: func(ctx context.Context, observation mobilepush.Observation) {
 			d.observeMobilePush(ctx, state, observation)
 		},
+	}
+	if presence, ok := state.sessions.(mobilePushPresence); ok {
+		options.Watched = presence.SessionWatched
 	}
 	reader, readable := state.registry.(mobilePushStore)
 	catalog, live := state.sessions.(mobilePushCatalog)
