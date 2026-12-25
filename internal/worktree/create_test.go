@@ -6,12 +6,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +45,28 @@ type createTestFixture struct {
 	// `git worktree add` leaves behind and reports its deadline.
 	interruptWorktreeAdd atomic.Bool
 	failCheckoutRemoval  atomic.Bool
+}
+
+// stubBootstrapList replaces the Git listing of the copy_list files.
+func (f *createTestFixture) stubBootstrapList(output string) {
+	previous := f.runner.run
+	f.runner.run = func(call gitInvocation) gitResponse {
+		if strings.HasPrefix(strings.Join(call.args, " "), "ls-files --others --ignored --exclude-standard -z --") {
+			return gitResponse{stdout: []byte(output)}
+		}
+		return previous(call)
+	}
+}
+
+// countingWorkspaceResolver counts the reads of all registered workspaces.
+type countingWorkspaceResolver struct {
+	WorkspaceResolver
+	lists atomic.Int64
+}
+
+func (r *countingWorkspaceResolver) ListWorktreeWorkspaces(ctx context.Context) ([]Workspace, error) {
+	r.lists.Add(1)
+	return r.WorkspaceResolver.ListWorktreeWorkspaces(ctx)
 }
 
 // lockedLogBuffer collects structured logs written by detached creations.
@@ -1088,6 +1112,157 @@ func TestServiceCreate(t *testing.T) {
 			t.Fatalf("existing bootstrap target = %q, %v, want untouched", contents, err)
 		}
 	})
+
+	t.Run("Should copy the other files when a listed file has no content", func(t *testing.T) {
+		t.Parallel()
+		worktreesConfig := config.DefaultWorktreesConfig()
+		worktreesConfig.CopyList = []string{"*.env"}
+		fixture := newCreateTestFixture(t, worktreesConfig)
+		fixture.stubBootstrapList("dangling.env\x00vanished.env\x00kept.env\x00")
+		if err := os.Symlink("absent-target", filepath.Join(fixture.workspace.Root, "dangling.env")); err != nil {
+			t.Fatalf("create dangling link: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(fixture.workspace.Root, "kept.env"), []byte("kept"), 0o600); err != nil {
+			t.Fatalf("write bootstrap source: %v", err)
+		}
+		item, err := fixture.service.Create(
+			t.Context(), fixture.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: "Missing Source"},
+		)
+		if err != nil {
+			t.Fatalf("Create(missing bootstrap source) error = %v", err)
+		}
+		contents, err := os.ReadFile(filepath.Join(item.Path, "kept.env"))
+		if err != nil || string(contents) != "kept" {
+			t.Fatalf("copied file = %q, %v, want the source content", contents, err)
+		}
+		for _, name := range []string{"dangling.env", "vanished.env"} {
+			if _, err := os.Lstat(filepath.Join(item.Path, name)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("Lstat(%s) error = %v, want no destination", name, err)
+			}
+		}
+	})
+
+	t.Run("Should refuse a copy list that Git output cut", func(t *testing.T) {
+		t.Parallel()
+		worktreesConfig := config.DefaultWorktreesConfig()
+		worktreesConfig.CopyList = []string{".env"}
+		fixture := newCreateTestFixture(t, worktreesConfig)
+		fixture.stubBootstrapList(strings.Repeat(".env\x00", maxGitOutputBytes)[:maxGitOutputBytes])
+		if err := os.WriteFile(filepath.Join(fixture.workspace.Root, ".env"), []byte("source"), 0o600); err != nil {
+			t.Fatalf("write bootstrap source: %v", err)
+		}
+		_, err := fixture.service.Create(
+			t.Context(), fixture.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: "Cut List"},
+		)
+		if err == nil || !strings.Contains(err.Error(), "copy_list") {
+			t.Fatalf("Create(cut copy list) error = %v, want a copy_list failure", err)
+		}
+	})
+
+	t.Run("Should read the registry the same number of times for one file and for many files", func(t *testing.T) {
+		t.Parallel()
+		registryReads := func(files int) int64 {
+			worktreesConfig := config.DefaultWorktreesConfig()
+			worktreesConfig.CopyList = []string{"*.env"}
+			fixture := newCreateTestFixture(t, worktreesConfig)
+			var list strings.Builder
+			for index := range files {
+				name := strconv.Itoa(index) + ".env"
+				list.WriteString(name + "\x00")
+				if err := os.WriteFile(filepath.Join(fixture.workspace.Root, name), []byte(name), 0o600); err != nil {
+					t.Fatalf("write bootstrap source: %v", err)
+				}
+			}
+			fixture.stubBootstrapList(list.String())
+			resolver := &countingWorkspaceResolver{WorkspaceResolver: fixture.service.resolver}
+			WithWorkspaceResolver(resolver)(fixture.service)
+			item, err := fixture.service.Create(
+				t.Context(), fixture.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: "Many Files"},
+			)
+			if err != nil {
+				t.Fatalf("Create(%d files) error = %v", files, err)
+			}
+			copied, err := filepath.Glob(filepath.Join(item.Path, "*.env"))
+			if err != nil || len(copied) != files {
+				t.Fatalf("copied files = %d, %v, want %d", len(copied), err, files)
+			}
+			return resolver.lists.Load()
+		}
+		if one, many := registryReads(1), registryReads(25); one != many {
+			t.Fatalf("registry reads = %d for one file and %d for many files, want the same", one, many)
+		}
+	})
+
+	for _, testCase := range []struct {
+		name  string
+		clone fileCloner
+		want  string
+	}{
+		{
+			name:  "share the blocks of a copied file where the filesystem can do it",
+			clone: func(_, destination string) error { return os.WriteFile(destination, []byte("shared"), 0o600) },
+			want:  "shared",
+		},
+		{
+			name:  "copy the bytes when the filesystem cannot share blocks",
+			clone: func(string, string) error { return errCloneUnsupported },
+			want:  "source",
+		},
+	} {
+		t.Run("Should "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			fixture.service.cloneFile = testCase.clone
+			targetRoot := t.TempDir()
+			if err := os.WriteFile(filepath.Join(fixture.workspace.Root, "tool"), []byte("source"), 0o700); err != nil {
+				t.Fatalf("write bootstrap source: %v", err)
+			}
+			if err := fixture.service.copyBootstrapFile(fixture.workspace.Root, targetRoot, "tool"); err != nil {
+				t.Fatalf("copyBootstrapFile() error = %v", err)
+			}
+			target := filepath.Join(targetRoot, "tool")
+			contents, err := os.ReadFile(target)
+			if err != nil || string(contents) != testCase.want {
+				t.Fatalf("copied content = %q, %v, want %q", contents, err, testCase.want)
+			}
+			info, err := os.Stat(target)
+			if err != nil || info.Mode().Perm() != 0o700 {
+				t.Fatalf("copied mode = %v, %v, want the source mode", info, err)
+			}
+		})
+	}
+
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprintf(
+			"Should create a worktree beside registered folders that do not resolve with an explicit path %t", explicit,
+		), func(t *testing.T) {
+			t.Parallel()
+			fixture := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+			loop := filepath.Join(t.TempDir(), "loop")
+			if err := os.Symlink(loop, loop); err != nil {
+				t.Fatalf("create unreadable folder: %v", err)
+			}
+			foreign := Workspace{ID: "ws-foreign", Name: "Foreign", Root: filepath.Join(loop, "project")}
+			WithWorkspaceResolver(staticWorkspaceResolver{workspaces: map[string]Workspace{
+				fixture.workspace.ID: fixture.workspace, foreign.ID: foreign,
+			}})(fixture.service)
+			now := time.Date(2026, 8, 12, 11, 0, 0, 0, time.UTC)
+			if err := fixture.store.Insert(t.Context(), Worktree{
+				ID: "wt-foreign", WorkspaceID: foreign.ID, Name: "foreign", Path: filepath.Join(loop, "worktree"),
+				State: StateReady, Origin: OriginManual, SetupState: SetupNone, CreatedAt: now, UpdatedAt: now,
+			}); err != nil {
+				t.Fatalf("seed foreign worktree: %v", err)
+			}
+			options := CreateOptions{ProfileID: testWorktreeProfileID, Name: "Beside Unreadable"}
+			if explicit {
+				options.Path = filepath.Join(t.TempDir(), "explicit")
+			}
+			item, err := fixture.service.Create(t.Context(), fixture.workspace.ID, options)
+			if err != nil || item.State != StateReady {
+				t.Fatalf("Create(unreadable foreign folder) = %#v, %v, want a ready worktree", item, err)
+			}
+		})
+	}
 
 	t.Run("Should cancel only a pending creation and unwind recorded artifacts", func(t *testing.T) {
 		t.Parallel()

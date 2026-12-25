@@ -50,6 +50,11 @@ list and setup command apply only during managed creation, not adoption. Only ig
 files matching `copy_list` are candidates, so keep secret-bearing pathspecs narrow and never copy a
 file that the new checkout should not receive.
 
+A copy has no limit on the number of files. `checkout_timeout` also limits the time that Git has to list
+the files. When Git cannot return the complete list, creation fails and no part of the list is copied. A
+symbolic link whose target is missing is skipped. On a filesystem that can share blocks, such as APFS, a copy
+uses no extra disk space until one of the two files changes.
+
 ## Apply and verify
 
 `[worktrees]` keys have `live` lifecycle. Reload after a file change:

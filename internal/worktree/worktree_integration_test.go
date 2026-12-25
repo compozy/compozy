@@ -624,6 +624,41 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should copy each file of a copy list that is larger than the Git output cap", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		folder := filepath.Join("vendor", strings.Repeat("a", 240), strings.Repeat("b", 240))
+		files := maxGitOutputBytes/len(folder) + 1
+		if err := os.WriteFile(
+			filepath.Join(f.workspace.Root, ".git", "info", "exclude"), []byte("vendor/\n"), 0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(f.workspace.Root, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for index := range files {
+			path := filepath.Join(f.workspace.Root, folder, fmt.Sprintf("%06d", index))
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.settings.CopyList = []string{"vendor"}
+		f.service.Reconfigure(f.settings, f.worktreesRoot)
+		item, err := f.service.Create(
+			t.Context(),
+			f.workspace.ID,
+			CreateOptions{ProfileID: testWorktreeProfileID, Name: "Large Copy List"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied, err := os.ReadDir(filepath.Join(item.Path, folder))
+		if err != nil || len(copied) != files {
+			t.Fatalf("copied files = %d, %v, want %d", len(copied), err, files)
+		}
+	})
+
 	t.Run("Should bind complete selected index identities beyond the Git output cap", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
