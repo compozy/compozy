@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -463,7 +464,7 @@ func TestExitPlan(t *testing.T) {
 			Branch: "feature/prefill", BaseRef: "main", State: StateReady,
 			CreatedAt: statusTestClock(), UpdatedAt: statusTestClock(),
 		}
-		newRunner := func() *recordingGitRunner {
+		newRunner := func(remote string) *recordingGitRunner {
 			return &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 				command := strings.Join(call.args, " ")
 				switch command {
@@ -475,7 +476,7 @@ func TestExitPlan(t *testing.T) {
 					"status --porcelain=v2 -z --untracked-files=all":
 					return gitResponse{}
 				case "remote get-url --all origin":
-					return gitResponse{stdout: []byte("git@github.com:acme/repo.git\n")}
+					return gitResponse{stdout: []byte(remote + "\n")}
 				case "config --get branch.feature/prefill.gh-merge-base":
 					return gitResponse{stdout: []byte("main\n")}
 				case "rev-list --count main..HEAD",
@@ -503,7 +504,7 @@ func TestExitPlan(t *testing.T) {
 		}
 		provider := &recordingExitForge{capabilities: capabilities}
 		withForge := NewService(
-			newStore(), newRunner(), WithCapabilityGate(readyCapabilityGate()),
+			newStore(), newRunner("git@github.com:acme/repo.git"), WithCapabilityGate(readyCapabilityGate()),
 			WithForge(provider),
 		)
 		cold, err := withForge.ExitPlan(t.Context(), item.WorkspaceID, item.ID)
@@ -533,13 +534,21 @@ func TestExitPlan(t *testing.T) {
 			t.Fatalf("PR prefill = %#v, want branch title and base template", plan.PRPrefill)
 		}
 
-		withoutForge := NewService(newStore(), newRunner(), WithCapabilityGate(readyCapabilityGate()))
+		withoutForge := NewService(
+			newStore(), newRunner("git@github.com-work:acme/repo.git"), WithCapabilityGate(readyCapabilityGate()),
+		)
+		withoutForge.hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
 		plan, err = withoutForge.ExitPlan(t.Context(), item.WorkspaceID, item.ID)
 		if err != nil {
 			t.Fatalf("ExitPlan(without forge) error = %v", err)
 		}
 		if plan.PRPrefill != nil {
 			t.Fatalf("PR prefill without forge = %#v, want nil", plan.PRPrefill)
+		}
+		// The browser opens the forge of an SSH host alias. The plan keeps the remote that Git uses.
+		if plan.BrowserURL != "https://github.com/acme/repo/compare/main...feature%2Fprefill?expand=1" ||
+			!slices.Equal(plan.RemoteURLs, []string{"git@github.com-work:acme/repo.git"}) {
+			t.Fatalf("browser URL = %q, remotes = %q", plan.BrowserURL, plan.RemoteURLs)
 		}
 	})
 }

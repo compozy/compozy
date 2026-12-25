@@ -62,6 +62,7 @@ type PullRequestService struct {
 	store   PullRequestStore
 	forge   ForgeProvider
 	runner  GitRunner
+	hosts   *sshHosts
 	ctx     context.Context
 	cancel  context.CancelFunc
 	now     func() time.Time
@@ -92,6 +93,7 @@ func NewPullRequestService(
 		store:    store,
 		forge:    forge,
 		runner:   runner,
+		hosts:    newSSHHosts(),
 		ctx:      ctx,
 		cancel:   cancel,
 		now:      time.Now,

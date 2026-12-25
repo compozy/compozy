@@ -57,6 +57,10 @@ func (w moveTestWorktrees) MoveOrigin(context.Context, string) (string, error) {
 	return "https://github.com/acme/project.git", nil
 }
 
+func (w moveTestWorktrees) OriginKey(_ context.Context, origin string) (string, error) {
+	return worktree.NormalizeRepoKey(origin)
+}
+
 func (w moveTestWorktrees) CountMoveIgnored(
 	context.Context,
 	worktree.Worktree,

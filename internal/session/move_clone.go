@@ -44,7 +44,13 @@ func (s *MoveService) AddProject(ctx context.Context, repository, origin, reques
 	if err := s.worktrees.ValidateMoveOrigin(origin); err != nil {
 		return MoveTarget{}, err
 	}
-	if key, err := worktree.NormalizeRepoKey(origin); err != nil || key != repository {
+	key, err := s.worktrees.OriginKey(ctx, origin)
+	if err == nil && key != repository {
+		// The SSH host alias of the source is not in the SSH configuration of this computer.
+		origin = worktree.ForgeOrigin(origin, repository)
+		key, err = worktree.NormalizeRepoKey(origin)
+	}
+	if err != nil || key != repository {
 		return MoveTarget{}, moveError("invalid_request")
 	}
 	if s.env.ResolveProjectProfile == nil || s.env.RegisterProject == nil {

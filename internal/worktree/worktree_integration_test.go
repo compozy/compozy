@@ -1812,9 +1812,11 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				if err != nil || plan.Cleanup.Safe || plan.Cleanup.Source != cleanupLocalSource {
 					t.Fatalf("exit plan = (%#v, %v), want conservative local evidence", plan, err)
 				}
-				if provider, ok := f.service.forge.(*recordingExitForge); ok &&
-					(provider.capabilityCalls != 0 || provider.statusCalls != 0) {
-					t.Fatalf("plan invoked forge: %#v", provider)
+				if forge, ok := f.service.forge.(aliasForge); ok {
+					provider, ok := forge.ForgeProvider.(*recordingExitForge)
+					if !ok || provider.capabilityCalls != 0 || provider.statusCalls != 0 {
+						t.Fatalf("plan invoked forge: %#v", forge.ForgeProvider)
+					}
 				}
 				for _, action := range plan.Actions {
 					if scenario == "dirty" && action.Action == ExitActionCommit && !action.Enabled {

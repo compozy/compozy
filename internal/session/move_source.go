@@ -113,7 +113,7 @@ func (s *MoveService) inspect(ctx context.Context, id string, known []string) (M
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
-	repository, err := worktree.NormalizeRepoKey(origin)
+	repository, err := s.worktrees.OriginKey(ctx, origin)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}

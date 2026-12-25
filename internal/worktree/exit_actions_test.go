@@ -789,6 +789,47 @@ func TestExitActions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send the forge address of an SSH host alias to the provider", func(t *testing.T) {
+		t.Parallel()
+		item := Worktree{
+			ID: "wt-pr-alias", WorkspaceID: "ws-pr", Path: "/repo", Branch: "feature/pr", State: StateReady,
+		}
+		provider := &recordingExitForge{
+			create: &ForgePRResult{Status: "opened", Number: 54, URL: "https://github.com/acme/repo/pull/54"},
+			status: &ForgeStatus{Provider: "github"},
+		}
+		remote := []gitResponse{{stdout: []byte("git@github.com-work:acme/repo.git\n")}}
+		service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: remote}, WithForge(provider))
+		service.hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
+		remotes, err := service.readOriginRemoteURLs(t.Context(), item.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := &ExitPlan{Base: "main", RemoteURLs: remotes, Forge: &ForgeCapabilities{Provider: "github"}}
+		request := ExitActionRequest{Action: ExitActionOpenPR, Title: "Exit", Body: "Ready"}
+		if _, err := service.runExitPR(t.Context(), item, plan, request); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.forge.Status(t.Context(), ForgeStatusRequest{RemoteURLs: remotes}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.forge.Capabilities(t.Context(), remotes); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"ssh://git@github.com/acme/repo.git"}
+		for _, got := range [][]string{
+			provider.lastCreate.RemoteURLs, provider.lastStatus.RemoteURLs, provider.lastCapabilities,
+		} {
+			if !slices.Equal(got, want) {
+				t.Fatalf("provider remotes = %q, want %q", got, want)
+			}
+		}
+		// Git must push with the alias, because the alias selects the SSH key.
+		if !slices.Equal(plan.RemoteURLs, []string{"git@github.com-work:acme/repo.git"}) {
+			t.Fatalf("plan remotes = %q, want the original remote", plan.RemoteURLs)
+		}
+	})
+
 	t.Run("Should send a branch name when the caller names a remote-tracking base", func(t *testing.T) {
 		t.Parallel()
 		item := Worktree{
@@ -853,20 +894,22 @@ func TestExitActions(t *testing.T) {
 }
 
 type recordingExitForge struct {
-	capabilities    *ForgeCapabilities
-	capabilityCalls int
-	status          *ForgeStatus
-	statusErr       error
-	statusCalls     int
-	lastStatus      ForgeStatusRequest
-	create          *ForgePRResult
-	createErr       error
-	createCalls     int
-	lastCreate      ForgePRRequest
+	capabilities     *ForgeCapabilities
+	capabilityCalls  int
+	lastCapabilities []string
+	status           *ForgeStatus
+	statusErr        error
+	statusCalls      int
+	lastStatus       ForgeStatusRequest
+	create           *ForgePRResult
+	createErr        error
+	createCalls      int
+	lastCreate       ForgePRRequest
 }
 
-func (f *recordingExitForge) Capabilities(context.Context, []string) (*ForgeCapabilities, error) {
+func (f *recordingExitForge) Capabilities(_ context.Context, remotes []string) (*ForgeCapabilities, error) {
 	f.capabilityCalls++
+	f.lastCapabilities = remotes
 	return f.capabilities, nil
 }
 

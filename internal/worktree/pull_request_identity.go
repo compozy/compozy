@@ -58,7 +58,7 @@ func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return NormalizeRepoKey(string(out))
+	return s.OriginKey(ctx, string(out))
 }
 
 func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, error) {
@@ -74,7 +74,7 @@ func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, 
 	}
 	key := ""
 	if err == nil {
-		key, err = NormalizeRepoKey(string(out))
+		key, err = NormalizeRepoKey(s.hosts.remote(ctx, string(out)))
 	}
 	// Cancellation belongs to this reader, not to the repository's identity.
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

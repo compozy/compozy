@@ -32,11 +32,11 @@ func browserCompareURL(remotes []string, base, head string, forge *ForgeCapabili
 	root := strings.TrimRight(remote.String(), "/")
 	basePath, headPath := url.PathEscape(base), url.PathEscape(head)
 	switch strings.ToLower(remote.Hostname()) {
-	case "github.com":
+	case gitHubHost:
 		return root + "/compare/" + basePath + "..." + headPath + "?expand=1"
-	case "gitlab.com":
+	case gitLabHost:
 		return root + "/-/compare/" + basePath + "..." + headPath
-	case "bitbucket.org":
+	case bitbucketHost:
 		return root + "/branches/compare/" + headPath + ".." + basePath
 	}
 	return root
