@@ -66,6 +66,18 @@ Para verificar o arquivo pelo terminal, execute o comando a seguir.
 compozy config validate
 ```
 
+## Um comando informa que a configuração não carrega
+
+| Campo       | O que verificar                                                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | O comando mostra o arquivo de configuração, o erro e a sugestão de executar `compozy config validate`. Alguns comandos avisam que usam os valores padrão e continuam.                       |
+| Diagnóstico | Um arquivo de configuração deste diretório inicial não carrega. Um daemon já ativo mantém a configuração dele, por isso os comandos ainda o acessam. Um daemon parado não consegue iniciar. |
+| Solução     | Execute `compozy config validate` para ver o arquivo e a opção. Corrija o valor com `compozy config set` ou edite o arquivo quando o TOML for inválido. Em seguida, inicie o daemon.        |
+
+Os comandos `compozy config`, `compozy doctor` e `compozy uninstall` não precisam de uma configuração válida nem de um daemon em execução. `compozy daemon stop` também funciona quando a configuração não carrega.
+
+Sem um daemon, os comandos `compozy config` usam a pasta atual como workspace e o perfil padrão. Eles mostram uma nota quando isso acontece. Outro perfil exige o daemon.
+
 ## O aplicativo para desktop aguarda outra atualização ou reinicialização
 
 | Campo       | O que verificar                                                                                                                                                                                                                                    |

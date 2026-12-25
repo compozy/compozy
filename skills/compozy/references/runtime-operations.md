@@ -1770,7 +1770,9 @@ use `--queue` to wait), and no provider-usage collector.
 ## Automatic continuation after daemon restart
 
 Use `compozy daemon restart` for a restart that should preserve running work. An explicit
-`compozy daemon stop` or session stop cancels work and never automatically continues it. A crash
+`compozy daemon stop` or session stop cancels work and never automatically continues it. When the user
+service owns the daemon, the command stops the service, and the daemon stays stopped until the next login or
+the next `compozy daemon start`. A crash
 or SIGKILL is recovered from the continuously persisted turn boundary, not from a shutdown-only
 snapshot. Boot reconciles interruptions, surviving processes, unknown-outcome tool calls and
 pending interactions before reopening new-work admission. Public `undrain` cannot bypass this boot
@@ -1852,6 +1854,23 @@ observation, MCP health is `unknown` with `probe: skipped` and reason `not_obser
 this does not prove the server is unavailable. Settings MCP diagnostics and Doctor probe and refresh
 this observation. Explicit native MCP diagnostics still probe independently. Authorization changes
 and known runtime failures take precedence over a previous successful probe.
+
+Read `.health.reasons` before you act on `.health.status`. Each reason has a stable `code`
+(`session_<failure kind>`, `agent_command_<probe status>`, `retention_sweep_failed`), a `severity`, a
+`count`, `last_at`, and a `message`. Only a `warn` reason makes the status `degraded`. Session failures count
+for 24 hours, and a canceled session is not a failure.
+
+Each entry of `.providers` has `enabled`, `in_use`, and `unverified`. `in_use` is true for the default
+provider, the provider of an agent or role, and each provider with a session in the last 30 days.
+`unverified` is true when no live check confirmed `state`: run
+`compozy provider auth status <name> -o json` before you report a sign-in problem.
+
+`compozy doctor -o json` also has the local items `local.config`, `local.daemon`, `local.service`, and, when
+free space is low, `local.disk`. Without a daemon it prints only these items on stdout, writes the daemon error to stderr, and
+exits with an error. `--only` and `--exclude` accept a check id or a category, and an unknown value gets HTTP
+400 with the valid names. With `--exit-code`, exit code 70 means a warning and 71 means an error. Without it,
+read `.status`. When the configuration does not load, repair it with `compozy config validate` and
+`compozy config set`, which work without a daemon.
 
 Inspect `.subprocess_health` in `compozy status -o json` and run
 `compozy doctor --only runtime.subprocess_health -o json` for active ACP subprocess verdicts. With the

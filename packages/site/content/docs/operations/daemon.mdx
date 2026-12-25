@@ -60,6 +60,47 @@ The doctor command reports probe results with stable codes, severity, remediatio
 optional suggested commands. Use `compozy status --output json` when an agent needs the raw runtime
 health fields.
 
+Four checks run in the command itself, so they also work when no daemon answers:
+
+| Check           | Result                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| `local.config`  | The configuration files of this home load.                                                          |
+| `local.daemon`  | A daemon process owns this home, and its socket exists.                                             |
+| `local.service` | A user service starts the daemon at login.                                                          |
+| `local.disk`    | The disk of `$COMPOZY_HOME` has less than 2 GiB free. Without this problem, doctor omits the check. |
+
+When no daemon answers, the command prints these results and the last lines of the start log. Then it
+exits with an error.
+
+`--only` and `--exclude` accept a check id or a category. The daemon refuses an unknown name with HTTP
+400 and lists the valid names.
+
+`--exit-code` makes the result usable in a script. The command exits with `70` when the worst result is a
+warning, and with `71` when a result is an error:
+
+```bash
+compozy doctor --quiet --exit-code
+```
+
+A provider is an error only when CompozyOS uses it: the default provider, the provider of an agent or
+role, or a provider with a session in the last 30 days. Doctor omits a provider that you switched off. A
+sign-in that no live check confirmed is an `info` item.
+
+### Read the health status
+
+`health.status` is `degraded` when at least one item in `health.reasons` is a warning. Each item has a
+stable `code`, a `severity`, a `count`, the time of the last event, and a message:
+
+```bash
+compozy status --output json | jq '.health.status, .health.reasons'
+```
+
+| Code                     | Meaning                                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `session_<kind>`         | Sessions failed in the last 24 hours. A canceled session does not count.                                                    |
+| `agent_command_<status>` | A command that starts an agent did not pass its check. A missing command that no session used in the last 7 days is `info`. |
+| `retention_sweep_failed` | The last cleanup of old records failed.                                                                                     |
+
 If HTTP is enabled on the default host and port, the same data is available over HTTP:
 
 ```bash
@@ -180,8 +221,12 @@ Stop the daemon cleanly:
 compozy daemon stop
 ```
 
-The CLI reads `$COMPOZY_HOME/daemon.json`, verifies that the PID is alive, sends `SIGTERM`, and waits up
-to 15 seconds for the daemon to disappear.
+The CLI reads `$COMPOZY_HOME/daemon.json`, verifies that the PID is alive, asks the daemon to stop, and
+waits until the daemon releases its home. This command also works when `config.toml` does not load.
+
+When the user service owns the daemon, the command stops the service. The daemon stays stopped until the
+next login or the next `compozy daemon start`. The command tells you when the service starts the daemon
+again at login. To remove the service, run `compozy service uninstall`.
 
 Restart the daemon and wait for the replacement to become ready:
 
@@ -200,7 +245,8 @@ The desktop app uses the user service when it is enabled for the same home.
 During a coordinated upgrade, the daemon saves active turns so they can resume after restart.
 Some older daemons cannot restart through the service manager. The app leaves those daemons running.
 To upgrade an older service, run `compozy drain` and wait for active turns to end.
-Stop the user service, then reopen the app to install the bundled runtime.
+Run `compozy daemon stop`, then reopen the app to install the bundled runtime. With v0.8.17 or earlier, stop
+the user service with its manager instead:
 
 - On Linux, run `systemctl --user stop compozy.service`.
 - On macOS, run `launchctl bootout "gui/$(id -u)/com.compozy.daemon"`.

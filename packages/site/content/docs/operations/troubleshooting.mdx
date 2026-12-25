@@ -68,6 +68,20 @@ To check the file from a terminal:
 compozy config validate
 ```
 
+## A command reports that the configuration does not load
+
+| Field      | What to check                                                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A command prints the config file and its error, then "run `compozy config validate`". Some commands print a warning that defaults apply, and continue.                        |
+| Diagnosis  | A configuration file of this home does not load. A daemon that already runs keeps its configuration, so commands still reach it. A daemon that is stopped cannot start.       |
+| Resolution | Run `compozy config validate` to see the file and the setting. Correct the value with `compozy config set`, or edit the file when its TOML is invalid. Then start the daemon. |
+
+These commands do not need a valid configuration or a running daemon: `compozy config`, `compozy doctor`,
+and `compozy uninstall`. `compozy daemon stop` also works while the configuration does not load.
+
+Without a daemon, the `compozy config` commands use the current folder as the workspace and the default
+profile. They print a note when they do this. Another profile needs the daemon.
+
 ## Desktop app waits for another update or restart
 
 | Field      | What to check                                                                                                                                                                               |

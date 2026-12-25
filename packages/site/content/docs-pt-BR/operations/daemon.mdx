@@ -51,6 +51,41 @@ compozy doctor --output json
 
 O comando doctor informa os resultados das verificações com códigos estáveis, gravidade, instruções de correção e possíveis sugestões de comandos. Use `compozy status --output json` quando um agente precisar dos campos brutos de integridade do runtime.
 
+O próprio comando executa quatro verificações, que funcionam mesmo quando nenhum daemon responde.
+
+| Verificação     | Resultado                                                                                              |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| `local.config`  | Os arquivos de configuração deste diretório inicial carregam.                                          |
+| `local.daemon`  | Um processo do daemon usa este diretório inicial e o socket existe.                                    |
+| `local.service` | Um serviço de usuário inicia o daemon no login.                                                        |
+| `local.disk`    | O disco de `$COMPOZY_HOME` tem menos de 2 GiB livres. Sem esse problema, o doctor omite a verificação. |
+
+Quando nenhum daemon responde, o comando mostra esses resultados e as últimas linhas do log de inicialização. Em seguida, termina com um erro.
+
+`--only` e `--exclude` aceitam o id de uma verificação ou uma categoria. O daemon recusa um nome desconhecido com HTTP 400 e lista os nomes válidos.
+
+`--exit-code` permite usar o resultado em um script. O comando termina com `70` quando o pior resultado é um aviso e com `71` quando há um erro.
+
+```bash
+compozy doctor --quiet --exit-code
+```
+
+Um provedor só aparece como erro quando o CompozyOS o usa. É o caso do provedor padrão, do provedor de um agente ou papel e de um provedor com uma sessão nos últimos 30 dias. O doctor omite os provedores que você desativou. Um login que nenhuma verificação confirmou aparece como `info`.
+
+### Como ler o status de integridade
+
+`health.status` é `degraded` quando pelo menos um item de `health.reasons` é um aviso. Cada item tem um `code` estável, a gravidade em `severity`, a quantidade em `count`, a hora do último evento e uma mensagem.
+
+```bash
+compozy status --output json | jq '.health.status, .health.reasons'
+```
+
+| Código                   | Significado                                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_<kind>`         | Sessões falharam nas últimas 24 horas. Uma sessão cancelada não conta.                                                                        |
+| `agent_command_<status>` | Um comando que inicia um agente não passou na verificação. Um comando ausente que nenhuma sessão usou nos últimos 7 dias aparece como `info`. |
+| `retention_sweep_failed` | A última limpeza de registros antigos falhou.                                                                                                 |
+
 Se o HTTP estiver ativado no host e na porta padrão, você também pode consultar os mesmos dados por HTTP.
 
 ```bash
@@ -139,7 +174,9 @@ Para encerrar o daemon de forma controlada, execute o comando a seguir.
 compozy daemon stop
 ```
 
-A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, envia `SIGTERM` e aguarda até 15 segundos pelo encerramento do daemon.
+A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, pede ao daemon que pare e aguarda até que ele libere o diretório inicial. Este comando também funciona quando `config.toml` não carrega.
+
+Quando o daemon pertence ao serviço de usuário, o comando para o serviço. O daemon continua parado até o próximo login ou o próximo `compozy daemon start`. O comando avisa quando o serviço vai iniciar o daemon novamente no login. Para remover o serviço, execute `compozy service uninstall`.
 
 Reinicie o daemon e aguarde a nova instância ficar pronta.
 
@@ -151,7 +188,7 @@ Se você instalou o daemon com `compozy service install`, o systemd ou o launchd
 
 Executar `compozy service install` novamente substitui a unidade ou o arquivo LaunchAgent existente pelo arquivo gerado, mesmo que o modo seja `0644` ou `0664`. O comando também substitui um link simbólico no caminho do serviço pelo arquivo gerado.
 
-O app desktop usa o serviço do usuário se ele estiver ativo para o mesmo diretório inicial. Durante uma atualização coordenada, o daemon salva os turnos ativos para que possam continuar após o reinício. Alguns daemons antigos não permitem reinício pelo gerenciador de serviços. O app mantém esses daemons em execução. Para atualizar um serviço antigo, execute `compozy drain` e aguarde o fim dos turnos ativos. Pare o serviço do usuário e reabra o app para instalar o runtime incluído.
+O app desktop usa o serviço do usuário se ele estiver ativo para o mesmo diretório inicial. Durante uma atualização coordenada, o daemon salva os turnos ativos para que possam continuar após o reinício. Alguns daemons antigos não permitem reinício pelo gerenciador de serviços. O app mantém esses daemons em execução. Para atualizar um serviço antigo, execute `compozy drain` e aguarde o fim dos turnos ativos. Execute `compozy daemon stop` e reabra o app para instalar o runtime incluído. Na v0.8.17 ou em uma versão anterior, pare o serviço do usuário pelo gerenciador de serviços.
 
 - No Linux, execute `systemctl --user stop compozy.service`.
 - No macOS, execute `launchctl bootout "gui/$(id -u)/com.compozy.daemon"`.

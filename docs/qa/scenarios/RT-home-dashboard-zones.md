@@ -129,3 +129,11 @@ closes, then reopen it on a different cell.
 3. Focus the chart. Use the arrow keys to inspect a day. Press Escape to end the announcement.
 4. Reload each chart. Press End first on a trend, sparkline, or stacked chart. Use ArrowLeft on a heatmap.
 5. Verify that the existing polite region announces only the selected point. Blur the plot and verify the region is empty.
+
+QA impact 2026-12-24: the System zone counts only providers that are enabled and set up.
+
+1. Sign in to one provider and leave the other built-in providers without a key. Verify "1 of 1 ready" and
+   "All systems normal".
+2. Remove the key of a provider that an agent uses. Verify the warning and the name of the provider in the tile.
+3. Switch that provider off. Verify that the warning goes away.
+4. Set the app to Portuguese on a computer that uses English. Verify the 24-hour time of the next automation.

@@ -199,8 +199,9 @@ check. Managed installs defer to their package manager and return the command to
 mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, or
 the hosted installer (<CurrentReleaseTag />). Windows direct-binary installs remain manual in this
 first cut.
-`compozy uninstall` removes runtime launch artifacts and preserves `~/.compozy` unless you
-explicitly pass `--purge --force`. You can uninstall while signed out or with the daemon stopped.
+`compozy uninstall` stops the daemon, removes the user service of this home, and removes runtime launch
+artifacts. It preserves `~/.compozy` unless you explicitly pass `--purge --force`. You can uninstall while
+signed out or with the daemon stopped.
 
 ## Sanity Check the Runtime Inputs
 

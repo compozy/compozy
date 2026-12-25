@@ -326,5 +326,6 @@ preparation so existing commands retain their behavior.
 An interrupted install can leave an npm lock. Retry the session: npm can recover
 its abandoned lock within the preparation budget. Do not delete your npm cache.
 If initialization still times out, the session failure and `compozy doctor`
-include recovery guidance. Run the configured adapter command locally to diagnose
+include recovery guidance. Doctor shows the failure for seven days, or until a later session of
+that provider starts. Run the configured adapter command locally to diagnose
 registry or filesystem failures, then retry; no CompozyOS restart is needed.
