@@ -308,6 +308,34 @@ func TestPutMCPSidecarServerPreservesUnknownTopLevelKeysAndUntouchedEntries(t *t
 	assertPrivatePathMode(t, target.path, 0o600)
 }
 
+func TestPutMCPSidecarServerAcceptsByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+	if err != nil {
+		t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+	}
+	target, err := ResolveMCPSidecarWriteTarget(homePaths, "", WriteScopeUser, "")
+	if err != nil {
+		t.Fatalf("ResolveMCPSidecarWriteTarget() error = %v", err)
+	}
+	writeFile(t, target.path, fileutil.UTF8ByteOrderMark+`{"mcpServers":{"alpha":{"command":"alpha-command"}}}`)
+
+	cfg, err := PutMCPSidecarServer(
+		t.Context(),
+		homePaths,
+		"",
+		target,
+		MCPServer{Name: "beta", Command: "beta-command"},
+	)
+	if err != nil {
+		t.Fatalf("PutMCPSidecarServer() error = %v", err)
+	}
+	if got, want := len(cfg.MCPServers), 2; got != want {
+		t.Fatalf("len(Config.MCPServers) = %d, want %d", got, want)
+	}
+}
+
 func TestPutMCPSidecarServerRejectsSymlinkWithoutReadingTarget(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
