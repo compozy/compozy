@@ -4141,6 +4141,7 @@ export type ExtensionPayload = {
   capabilities?: Array<string>;
   consecutive_failures: number;
   contents: ExtensionContentsPayload;
+  daemon_env?: Array<string>;
   daemon_running: boolean;
   declared_profiles?: Array<ExtensionDeclaredProfilePayload>;
   description?: string;
@@ -12121,7 +12122,19 @@ export type SessionPullRequestErrorPayload = {
 };
 
 export type SessionPullRequestLookupPayload = {
-  cause: string;
+  cause:
+    | "rate_limited"
+    | "access_denied"
+    | "sso_required"
+    | "repository_not_found"
+    | "credential_expired"
+    | "unsupported_remote"
+    | "credential_absent"
+    | ""
+    | "provider_disabled"
+    | "provider_failed"
+    | "pr_identity_changed"
+    | "repository_changed";
   observed_at: string | null;
   retry_after?: string | null;
   stale: boolean;
@@ -17343,9 +17356,11 @@ export type WorktreeExitCommitScope = {
 };
 
 export type WorktreeExitForgeCapabilities = {
+  base_repository?: string;
   compare_url_template?: string;
   credential_source?: string;
   default_branch?: string;
+  head_owner?: string;
   open_action_label: string;
   provider: string;
   request_noun: string;

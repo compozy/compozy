@@ -15069,6 +15069,7 @@ export interface components {
       capabilities?: string[];
       consecutive_failures: number;
       contents: components["schemas"]["ExtensionContentsPayload"];
+      daemon_env?: string[];
       daemon_running: boolean;
       declared_profiles?: components["schemas"]["ExtensionDeclaredProfilePayload"][];
       description?: string;
@@ -23180,7 +23181,20 @@ export interface components {
       unknown_keys?: string[];
     };
     SessionPullRequestLookupPayload: {
-      cause: string;
+      /** @enum {string} */
+      cause:
+        | "rate_limited"
+        | "access_denied"
+        | "sso_required"
+        | "repository_not_found"
+        | "credential_expired"
+        | "unsupported_remote"
+        | "credential_absent"
+        | ""
+        | "provider_disabled"
+        | "provider_failed"
+        | "pr_identity_changed"
+        | "repository_changed";
       /** Format: date-time */
       observed_at: string | null;
       /** Format: date-time */
@@ -29138,9 +29152,11 @@ export interface components {
       untracked_truncated?: boolean;
     };
     WorktreeExitForgeCapabilities: {
+      base_repository?: string;
       compare_url_template?: string;
       credential_source?: string;
       default_branch?: string;
+      head_owner?: string;
       open_action_label: string;
       provider: string;
       request_noun: string;
