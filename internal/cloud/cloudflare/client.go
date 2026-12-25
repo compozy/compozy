@@ -8,13 +8,13 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -46,6 +46,10 @@ type Client struct {
 	records string
 	token   string
 	http    *http.Client
+	now     func() time.Time
+
+	mu           sync.Mutex
+	limitedUntil time.Time
 }
 
 func New(cfg Config) (*Client, error) {
@@ -61,7 +65,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		domain: cfg.Domain, tunnels: base + "/accounts/" + cfg.AccountID + "/cfd_tunnel",
-		records: base + "/zones/" + cfg.ZoneID + "/dns_records", token: cfg.Token,
+		records: base + "/zones/" + cfg.ZoneID + "/dns_records", token: cfg.Token, now: time.Now,
 		http: &http.Client{
 			Timeout: 3 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -93,6 +97,9 @@ type response struct {
 func (c *Client) request(
 	ctx context.Context, method, endpoint string, input, output any,
 ) (err error) {
+	if c.limited() {
+		return &RequestError{Status: http.StatusTooManyRequests}
+	}
 	var body io.Reader
 	if input != nil {
 		payload, err := json.Marshal(input)
@@ -109,7 +116,7 @@ func (c *Client) request(
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return &RequestError{cause: err}
 	}
 	defer func() {
 		_, drainErr := io.Copy(io.Discard, resp.Body)
@@ -118,11 +125,17 @@ func (c *Client) request(
 	if resp.StatusCode == http.StatusNotFound {
 		return errNotFound
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		c.limit(rateLimitWait(resp.Header.Get("Retry-After")))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("unexpected HTTP %d from Cloudflare", resp.StatusCode)
+		return &RequestError{Status: resp.StatusCode}
 	}
 	var envelope response
-	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 1<<20), &envelope); err != nil || !envelope.Success {
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 1<<20), &envelope); err != nil {
+		return &RequestError{cause: err}
+	}
+	if !envelope.Success {
 		return errors.New("unsuccessful response from Cloudflare")
 	}
 	if output != nil {
