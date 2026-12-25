@@ -249,6 +249,9 @@ func (p *AgentProcess) interceptProviderNativePermissionRequest(
 	request acpsdk.RequestPermissionRequest,
 ) (bool, error) {
 	original, ok, err := decodeProviderNativePermissionRequest(request)
+	if !ok && p != nil && p.permissions.requireToolGateway {
+		return true, fmt.Errorf("%w: a required tool hook needs a valid provider tool call", ErrPermissionDenied)
+	}
 	if err != nil {
 		return false, err
 	}

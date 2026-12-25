@@ -30,6 +30,10 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
 	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
+	policy.requireToolGateway = normalized.PermissionPolicy != nil && normalized.PermissionPolicy.RequireToolGateway
+	if policy.requireToolGateway && (normalized.ToolGateway == nil || policy.nativeAgy) {
+		return nil, fmt.Errorf("%w: a required tool hook needs provider approval callbacks", ErrPermissionDenied)
+	}
 	launcher := d.launcherForStart(normalized)
 	identity := startOptsPreparedLaunchIdentity(normalized)
 

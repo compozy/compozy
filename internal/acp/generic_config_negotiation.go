@@ -45,6 +45,10 @@ func (d *Driver) applySessionConfigSelections(
 	selections []SessionConfigOptionSelection,
 ) error {
 	for _, selection := range selections {
+		// A generic selection must not replace the policy-derived approval mode.
+		if process.permissions.requireToolGateway && compozyconfig.IsPermissionACPOption(selection.ID) {
+			continue
+		}
 		options := process.CapsSnapshot().ConfigOptions
 		option, ok := findConfigOptionByID(options, selection.ID)
 		if !ok {

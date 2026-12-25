@@ -18327,6 +18327,32 @@ func TestNativeSessionResultViews(t *testing.T) {
 	}
 }
 
+func TestToolHookDeniesExternalBackends(t *testing.T) {
+	t.Parallel()
+	for _, backend := range []toolspkg.BackendKind{toolspkg.BackendMCP, toolspkg.BackendExtensionHost} {
+		t.Run(string(backend), func(t *testing.T) {
+			t.Parallel()
+			denied := errors.New("policy rejected the call")
+			call := toolspkg.CallRequest{ToolID: "sample__write", ProfileID: "profile-a", WorkspaceID: "project-a",
+				Input: json.RawMessage(`{"key":"value"}`)}
+			runner := &nativeToolHookRunner{
+				binder: &nativeWorkspaceInputBinder{},
+				hooks: &fakeHookRuntime{onToolPreCall: func(_ context.Context, payload hookspkg.ToolPreCallPayload) error {
+					if payload.ToolID != call.ToolID.String() || payload.ProfileID != call.ProfileID ||
+						payload.WorkspaceID != call.WorkspaceID || !bytes.Equal(payload.ToolInput, call.Input) {
+						t.Errorf("unexpected hook input: %#v", payload)
+					}
+					return denied
+				}},
+			}
+			descriptor := toolspkg.Descriptor{ID: call.ToolID, Backend: toolspkg.BackendRef{Kind: backend}}
+			if _, _, err := runner.PreCall(t.Context(), toolspkg.Scope{}, descriptor, call); !errors.Is(err, denied) {
+				t.Fatalf("PreCall() error = %v, want hook denial", err)
+			}
+		})
+	}
+}
+
 func TestNativeToolHookResultViews(t *testing.T) {
 	t.Parallel()
 	for _, view := range []toolspkg.ResultView{"", toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {

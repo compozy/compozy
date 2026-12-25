@@ -42,12 +42,13 @@ var (
 )
 
 type permissionPolicy struct {
-	rules     []compozyconfig.PermissionRule
-	mode      compozyconfig.PermissionMode
-	root      string
-	roots     []string
-	nativeAgy bool
-	homeRoot  bool
+	rules              []compozyconfig.PermissionRule
+	mode               compozyconfig.PermissionMode
+	root               string
+	roots              []string
+	nativeAgy          bool
+	homeRoot           bool
+	requireToolGateway bool
 }
 
 // ApproveRequest resolves one pending permission request.

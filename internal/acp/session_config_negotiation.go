@@ -37,6 +37,21 @@ func (d *Driver) applySessionMode(
 	}
 	modeID := preferredSessionMode(modes, process.permissions.fileMode(permissions), process.toolGateway != nil,
 		process.permissionModeProvider(), process.reviewerMode)
+	if process.permissions.requireToolGateway && process.executionPolicy != ExecutionPolicyTriage {
+		// A callback must run before permission policy, even for approve-all sessions.
+		if approval, ok := findConfigOptionByID(caps.ConfigOptions, compozyconfig.CopilotAllowAllOptionID); ok {
+			if approval.CurrentValueID == "off" {
+				return false, nil
+			}
+			err := d.applySessionConfigOption(ctx, process, SessionConfigOptionSelection{ID: approval.ID, ValueID: "off"})
+			return true, classifySessionModeRejection("off", err)
+		}
+		modeID = preferredSessionMode(modes, compozyconfig.PermissionModeApproveReads, true, process.permissionModeProvider(), "")
+		if modeID == "" {
+			return false, fmt.Errorf("%w: provider %q has no approval mode for a required tool hook",
+				ErrPermissionDenied, process.permissionModeProvider())
+		}
+	}
 	if process.executionPolicy == ExecutionPolicyTriage {
 		modeID = triageReadOnlyMode(process.permissionModeProvider(), modes)
 		if modeID == "" {

@@ -28,9 +28,6 @@ func (r *nativeToolHookRunner) PreCall(
 	call toolspkg.CallRequest,
 ) (toolspkg.CallRequest, toolspkg.EffectiveToolDecision, error) {
 	allowed := toolspkg.EffectiveToolDecision{Callable: true}
-	if descriptor.Backend.Kind != toolspkg.BackendNativeGo {
-		return call, allowed, nil
-	}
 	ctx, sessionCtx, err := r.context(ctx, call)
 	if err != nil {
 		return call, allowed, err
@@ -46,7 +43,8 @@ func (r *nativeToolHookRunner) PreCall(
 	if payload.ReadOnly != descriptor.ReadOnly {
 		return call, allowed, errors.New("native tool hook cannot change read-only classification")
 	}
-	if call.ForwardComputer != "" {
+	// Only native tools accept workspace binding. The dispatcher revalidates all patched inputs.
+	if call.ForwardComputer != "" || descriptor.Backend.Kind != toolspkg.BackendNativeGo {
 		call.ToolID, call.Input = toolspkg.ToolID(payload.ToolID), payload.ToolInput
 		return call, allowed, nil
 	}

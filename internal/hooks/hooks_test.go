@@ -1098,6 +1098,30 @@ func assertImmutableSessionWorkspacePayload(
 	}
 }
 
+func TestRequiredToolGatewayScope(t *testing.T) {
+	t.Parallel()
+	decl := HookDecl{
+		Name: "block-provider", Event: HookToolPreCall, Mode: HookModeSync, Required: true, ExecutorKind: HookExecutorNative,
+		Matcher: HookMatcher{WorkspaceID: "project-a", AgentName: "coder", ToolID: "Write"},
+	}
+	hooks := newTestHooks(t, WithNativeDeclarations([]HookDecl{decl}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
+		decl.Name: NewTypedNativeExecutor(
+			func(context.Context, RegisteredHook, ToolPreCallPayload) (ToolCallPatch, error) {
+				return ToolCallPatch{Deny: true}, nil
+			}),
+	})))
+	if err := hooks.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !hooks.RequiresToolGateway(SessionContext{WorkspaceID: "project-a", AgentName: "coder"}) {
+		t.Fatal("the matching session must use provider callbacks")
+	}
+	if hooks.RequiresToolGateway(SessionContext{WorkspaceID: "project-b", AgentName: "coder"}) ||
+		hooks.RequiresToolGateway(SessionContext{WorkspaceID: "project-a", AgentName: "author"}) {
+		t.Fatal("the hook policy crossed a session boundary")
+	}
+}
+
 func TestDispatchToolPreCallReturnsDenyError(t *testing.T) {
 	t.Parallel()
 
