@@ -85,7 +85,7 @@ func TestDaemonE2EExtensionErrorUXPreservesStructuredRemediationInHumanStderr(t 
 name = "stops-at-start"
 version = "1.0.0"
 description = "Extension whose process ends before the handshake"
-min_compozy_version = "0.5.0"
+min_compozy_version = "0.0.0"
 
 [capabilities]
 provides = []

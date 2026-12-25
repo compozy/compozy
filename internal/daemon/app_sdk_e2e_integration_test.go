@@ -27,6 +27,9 @@ import (
 )
 
 const appSDKAgent = "sdk-client"
+
+// The tutorial uses the agent of each installation.
+const appSDKQuickstartAgent = "general"
 const appSDKReply = "app sdk golden reply"
 const appSDKQuickstartPrompt = "List the three largest files in this repo."
 const appSDKQuickstartReply = "largest.txt (4096 bytes), middle.txt (3072 bytes), smallest.txt (2048 bytes)."
@@ -38,7 +41,7 @@ func TestDaemonE2EAppSDK(t *testing.T) {
 	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
 		MockAgents: []e2etest.MockAgentSpec{
 			{FixturePath: fixture, FixtureAgent: appSDKAgent, AgentName: appSDKAgent},
-			{FixturePath: fixture, FixtureAgent: appSDKAgent, AgentName: "claude"},
+			{FixturePath: fixture, FixtureAgent: appSDKAgent, AgentName: appSDKQuickstartAgent},
 		},
 	})
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -435,12 +438,12 @@ func appSDKRunQuickstart(t *testing.T, root string, harness *e2etest.RuntimeHarn
 	}
 	var matches []contract.SessionPayload
 	for _, session := range sessions.Sessions {
-		if session.AgentName == "claude" && session.WorkspaceID == harness.WorkspaceID {
+		if session.AgentName == appSDKQuickstartAgent && session.WorkspaceID == harness.WorkspaceID {
 			matches = append(matches, session)
 		}
 	}
 	if len(matches) != 1 {
-		t.Fatalf("quickstart persisted %d claude sessions in its workspace, want one", len(matches))
+		t.Fatalf("quickstart persisted %d %s sessions in its workspace, want one", len(matches), appSDKQuickstartAgent)
 	}
 	pageResponse, err := harness.SessionTranscript(ctx, matches[0].ID)
 	if err != nil {
