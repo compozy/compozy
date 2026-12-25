@@ -487,6 +487,8 @@
     "Event registry component": "Componente do registro de eventos",
     "Return warning and failure outcomes only": "Retornar apenas resultados de alerta e falha",
     "Return rows after this event summary sequence": "Retornar registros após esta sequência de resumo de eventos",
+    "Return the newest rows before this event summary sequence": "Retornar os registros mais recentes antes desta sequência de resumo de eventos",
+    "Maximum number of records in one page. Default 200, maximum 1000": "Número máximo de registros em uma página. O padrão é 200 e o máximo é 1.000",
     "Only logs emitted since this timestamp": "Apenas logs emitidos a partir deste instante",
     "Replay bounded retained logs before live polling": "Reproduzir um trecho limitado dos logs retidos antes da consulta contínua",
     "Resume after this composite log event id": "Retomar após este ID composto de evento de log",

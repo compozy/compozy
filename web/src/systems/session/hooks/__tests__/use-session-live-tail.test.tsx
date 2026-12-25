@@ -52,23 +52,9 @@ import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { useSessionLiveTail } from "../use-session-live-tail";
 import type { SessionStreamEventSource } from "../use-session-live-tail";
 
-interface StreamCursor {
-  afterSequence?: number;
-  epoch?: number;
-  generation?: number;
-}
-
-vi.mock("../../adapters/session-api", () => ({
-  buildSessionStreamUrl: (workspaceId: string, id: string, cursor: StreamCursor = {}) => {
-    const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/stream`;
-    const params = new URLSearchParams({ frames: "transcript" });
-    if (cursor.afterSequence !== undefined && cursor.afterSequence > 0) {
-      params.set("after_sequence", String(cursor.afterSequence));
-    }
-    if (cursor.epoch !== undefined) params.set("epoch", String(cursor.epoch));
-    if (cursor.generation !== undefined) params.set("generation", String(cursor.generation));
-    return `${path}?${params.toString()}`;
-  },
+vi.mock("../../adapters/session-api", async importOriginal => ({
+  buildSessionStreamUrl: (await importOriginal<typeof import("../../adapters/session-api")>())
+    .buildSessionStreamUrl,
   fetchSession: vi.fn(),
   fetchSessionEvents: vi.fn(),
   fetchSessionHistory: vi.fn(),
