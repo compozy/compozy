@@ -60,7 +60,7 @@ function rowNode(row: ProfileRow, meta?: string) {
 function actionNode(Icon: LucideIcon, label: string) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
-      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground group-aria-selected/command-item:text-fg">
         <Icon aria-hidden="true" className="size-3.5" />
       </span>
       <span className="truncate">{label}</span>
