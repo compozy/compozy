@@ -853,6 +853,36 @@ func TestDirectoryMoveToBindsTheHeldSourceIdentity(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should finish an interrupted removal only below its own prefix", func(t *testing.T) {
+		t.Parallel()
+
+		rootPath := t.TempDir()
+		interrupted := boundDirectoryRemovalPrefix + "interrupted"
+		for _, name := range []string{interrupted, "source"} {
+			candidate := filepath.Join(rootPath, name, boundDirectoryRemovalCandidate)
+			if err := os.MkdirAll(candidate, 0o700); err != nil {
+				t.Fatalf("os.MkdirAll(%q) error = %v", candidate, err)
+			}
+			if err := os.WriteFile(filepath.Join(candidate, "payload"), []byte("held"), 0o600); err != nil {
+				t.Fatalf("os.WriteFile(payload) error = %v", err)
+			}
+		}
+
+		if err := FinishBoundRemoval(rootPath, interrupted); err != nil {
+			t.Fatalf("FinishBoundRemoval() error = %v", err)
+		}
+		if err := FinishBoundRemoval(rootPath, "source"); !errors.Is(err, ErrInvalidPath) {
+			t.Fatalf("FinishBoundRemoval(source) error = %v, want %v", err, ErrInvalidPath)
+		}
+		entries, err := os.ReadDir(rootPath)
+		if err != nil {
+			t.Fatalf("os.ReadDir(root) error = %v", err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "source" {
+			t.Fatalf("remaining entries = %v, want only the source", entries)
+		}
+	})
 }
 
 // Invariant: regular-file move and removal operations mutate only the inode
