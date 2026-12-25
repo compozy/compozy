@@ -120,6 +120,9 @@ export function SessionListFolder({
           {count}
         </span>
       </button>
+      {holds === "projects" ? (
+        <span aria-hidden="true" className="ms-1 size-button-icon-xs shrink-0" />
+      ) : null}
     </div>
   );
   return (

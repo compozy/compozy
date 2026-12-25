@@ -692,5 +692,7 @@
     "computers_hosted_port_blocked": "A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)",
     "computers_hosted_route_tls_failed": "Falha na negociação TLS da rota hospedada. Verifique o certificado de borda.",
     "computers_hosted_dns_failed": "O host não conseguiu resolver o nome de host atribuído. O host tenta novamente de forma automática.",
-    "computers_hosted_descriptor_missing": "A rota hospedada não retornou o descritor deste computador por HTTPS."
+    "computers_hosted_descriptor_missing": "A rota hospedada não retornou o descritor deste computador por HTTPS.",
+    "computers_local_sessions_denied": "O acesso às sessões deste computador foi negado.",
+    "computers_local_sessions_failed": "Não foi possível carregar as sessões deste computador"
 }

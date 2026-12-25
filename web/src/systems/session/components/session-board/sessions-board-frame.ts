@@ -29,6 +29,8 @@ export const SESSION_BOARD_CARD_CHECKBOX = "absolute bottom-3.25 left-3 z-10";
 export const SESSIONS_BOARD_COLUMN_FRAME =
   "flex min-h-0 w-74 shrink-0 flex-col overflow-hidden rounded-lg bg-sunken";
 
+export const SESSIONS_BOARD_FILL_COLUMN = "min-w-64 max-w-96 grow shrink basis-74";
+
 export const SESSIONS_BOARD_COLUMN_HEADER = "flex shrink-0 items-center gap-2 px-3 pt-3 pb-2";
 
 /** A folded column: one full-height button stacking the mark, the vertical title and the count. */
@@ -45,7 +47,7 @@ export const SESSIONS_BOARD_COLUMN_BODY =
 
 /** The four columns side by side: stretched to the canvas (`fill`) or sized to their cards (`lane`). */
 export const SESSIONS_BOARD_COLUMNS_ROW = {
-  fill: "flex min-h-full w-max items-stretch gap-3",
+  fill: "flex min-h-full w-full items-stretch gap-3",
   lane: "flex w-max items-start gap-3",
 } as const;
 

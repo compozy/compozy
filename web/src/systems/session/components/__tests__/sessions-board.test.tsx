@@ -425,7 +425,7 @@ describe("SessionsBoard", () => {
     const retry = vi.fn();
     renderBoard(board({ in_review: { failure: "initial", retry } }));
     const error = screen.getByTestId("sessions-board-column-error-in_review");
-    expect(error).toHaveTextContent("Couldn't load in review sessions.");
+    expect(error).toHaveTextContent("Couldn't load the “In review” column.");
     await user.click(within(error).getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledOnce();
   });

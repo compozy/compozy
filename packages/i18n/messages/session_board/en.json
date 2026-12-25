@@ -29,7 +29,7 @@
     "session_board_expand_label": "Expand {label}",
     "session_board_access_to_sessions_on_region_prefix_was_denied": "Access to sessions on {region_prefix} was denied.",
     "session_board_access_to_value_sessions_was_denied": "Access to {value} sessions was denied.",
-    "session_board_couldnt_load_value_sessions": "Couldn't load {value} sessions.",
+    "session_board_couldnt_load_value_sessions": "Couldn't load the “{value}” column.",
     "session_board_couldnt_load_more_sessions": "Couldn't load more sessions.",
     "session_board_couldnt_refresh_showing_the_last_loaded_sessions": "Couldn't refresh. Showing the last loaded sessions.",
     "session_board_load_more": "Load more",

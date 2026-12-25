@@ -3516,7 +3516,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
 
       await waitFor(() => {
         expect(screen.getByTestId("sessions-board-column-error-working")).toHaveTextContent(
-          "Couldn't load working sessions."
+          "Couldn't load the “Working” column."
         );
       });
       expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
@@ -3667,7 +3667,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
         </UIProvider>
       </QueryClientProvider>
     );
-    expect(screen.getByText("Couldn't load working sessions.")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load the “Working” column.")).toBeInTheDocument();
     expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
 
     rendered.unmount();

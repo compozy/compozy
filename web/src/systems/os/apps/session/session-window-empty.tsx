@@ -32,7 +32,7 @@ export function SessionWindowEmpty({ windowId }: { windowId: string }) {
 
 function EmptySessionPane({ windowId }: { windowId: string }) {
   const locale = useLocale();
-  const { setBody, sidebar, manageComputers } = useEmptySessionPane(windowId);
+  const { setBody, sidebar, manageComputers, phone, showSessions } = useEmptySessionPane(windowId);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={setBody}>
       <SessionSidebarLayout
@@ -58,17 +58,28 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
         >
           <Empty
             action={
-              <Button
-                data-testid="session-window-empty-new"
-                onClick={() => sidebar.onNewSession()}
-                type="button"
-                variant="primary"
-              >
-                <Plus aria-hidden="true" data-icon="inline-start" />
-                {m.shell_apps_new_session({}, { locale })}
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {phone || !sidebar.open ? (
+                  <Button onClick={showSessions} variant="secondary" type="button">
+                    {m.shell_apps_show_sessions({}, { locale })}
+                  </Button>
+                ) : null}
+                <Button
+                  data-testid="session-window-empty-new"
+                  onClick={() => sidebar.onNewSession()}
+                  type="button"
+                  variant="primary"
+                >
+                  <Plus aria-hidden="true" data-icon="inline-start" />
+                  {m.shell_apps_new_session({}, { locale })}
+                </Button>
+              </div>
             }
-            description={m.shell_apps_pick_one_from_the_list_or_start_a({}, { locale })}
+            description={
+              !phone && sidebar.open
+                ? m.shell_apps_pick_one_from_the_list_or_start_a({}, { locale })
+                : undefined
+            }
             icon={MessagesSquare}
             title={m.shell_apps_no_session_selected({}, { locale })}
           />

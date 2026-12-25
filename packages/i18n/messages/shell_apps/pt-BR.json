@@ -247,5 +247,6 @@
     "shell_apps_no_sessions_here": "Nenhuma sessão aqui",
     "shell_apps_recent_sessions": "Sessões recentes",
     "shell_apps_search_sessions": "Buscar sessões",
-    "shell_apps_browser_of_session": "Navegador · {name}"
+    "shell_apps_browser_of_session": "Navegador · {name}",
+    "shell_apps_show_sessions": "Mostrar sessões"
 }

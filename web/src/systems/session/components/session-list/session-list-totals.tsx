@@ -52,12 +52,12 @@ export function SessionListTotals({
   const hasUncounted = (uncountedNames?.length ?? 0) > 0;
   if (shown.length === 0 && !hasUncounted) return null;
   return (
-    <>
+    <div className="shrink-0 border-t border-line">
       {totals && shown.length > 0 ? (
         <footer
           aria-label={m.session_sidebar_session_totals({}, { locale })}
           data-testid={`${testIdPrefix}-totals`}
-          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-micro text-subtle"
+          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-micro text-subtle"
         >
           {shown.map(item => (
             <span
@@ -78,12 +78,12 @@ export function SessionListTotals({
       ) : null}
       {hasUncounted ? (
         <p
-          className="m-0 px-4 pb-2 text-micro text-faint"
+          className="m-0 px-4 pb-2 text-micro text-faint first:pt-2"
           data-testid={`${testIdPrefix}-not-counted`}
         >
           {m.session_sidebar_not_counted({}, { locale })} {uncountedNames!.join(", ")}
         </p>
       ) : null}
-    </>
+    </div>
   );
 }

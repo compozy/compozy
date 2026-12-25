@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, RefreshCw } from "@compozy/ui/icons";
 
 import { Button, Skeleton, cn } from "@compozy/ui";
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 export interface ScopedComputerSkeletonProps {
   computerName: string;
@@ -86,15 +87,19 @@ export function ScopedComputerError({
       <span className="flex min-w-0 items-center gap-1.5">
         <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
         <span className="min-w-0 text-pretty wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
-          {denied
-            ? m.computers_access_to_sessions_on_computer_name_was_denied(
-                { computer_name: computerName },
-                { locale }
-              )
-            : m.computers_couldnt_load_sessions_from_computer_name(
-                { computer_name: computerName },
-                { locale }
-              )}
+          {computerId === LOCAL_COMPUTER_ID
+            ? denied
+              ? m.computers_local_sessions_denied({}, { locale })
+              : m.computers_local_sessions_failed({}, { locale })
+            : denied
+              ? m.computers_access_to_sessions_on_computer_name_was_denied(
+                  { computer_name: computerName },
+                  { locale }
+                )
+              : m.computers_couldnt_load_sessions_from_computer_name(
+                  { computer_name: computerName },
+                  { locale }
+                )}
         </span>
       </span>
       {denied ? null : (

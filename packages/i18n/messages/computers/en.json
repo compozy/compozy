@@ -692,5 +692,7 @@
     "computers_hosted_port_blocked": "Hosted route can't reach Cloudflare (port 7844 blocked)",
     "computers_hosted_route_tls_failed": "Hosted route TLS handshake failed. Check the edge certificate.",
     "computers_hosted_dns_failed": "The host could not resolve the assigned hostname. The host retries automatically.",
-    "computers_hosted_descriptor_missing": "Hosted route did not return this computer's descriptor over HTTPS."
+    "computers_hosted_descriptor_missing": "Hosted route did not return this computer's descriptor over HTTPS.",
+    "computers_local_sessions_denied": "Access to sessions on this computer was denied.",
+    "computers_local_sessions_failed": "Couldn't load sessions from this computer"
 }

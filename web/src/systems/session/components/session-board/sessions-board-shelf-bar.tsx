@@ -1,7 +1,7 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
-import { Archive, ChevronRight, CircleSlash, Bookmark, type LucideIcon } from "@compozy/ui/icons";
+import { Archive, ChevronRight, TriangleAlert, Bookmark, type LucideIcon } from "@compozy/ui/icons";
 import { use, useId, type ReactNode } from "react";
 
 import { Button, SkeletonRegion, SkeletonText, useMeasure } from "@compozy/ui";
@@ -101,7 +101,7 @@ export function SessionsBoardShelfBar({
   if (page.failure === "initial") {
     return (
       <SessionsBoardShelfStatus alert copy={copy} testId={testId}>
-        <CircleSlash aria-hidden="true" className="size-3.5 text-subtle" />
+        <TriangleAlert aria-hidden="true" className="size-3.5 text-warning" />
         <span>{copy.failed}</span>
         {page.canRetry !== false ? (
           <Button

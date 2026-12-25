@@ -5,6 +5,7 @@ import { Cpu, GitBranch, Lock } from "@compozy/ui/icons";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
+import { sessionBadgeWordClass } from "@/systems/session/lib/session-badge-classes";
 import { SessionBadgeMark } from "@/systems/session/components/session-badge-mark";
 
 import {
@@ -84,12 +85,7 @@ export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts;
     <span
       className={cn(
         "inline-flex min-w-0 items-center gap-1.5 text-meta font-medium text-muted-foreground",
-        {
-          "text-destructive": facts.failed,
-          "text-attn": facts.needsYou,
-          "text-brand-strong": facts.badge === "running",
-          "text-success": facts.badge === "done",
-        }
+        sessionBadgeWordClass(facts.badge, facts.waitingOn)
       )}
     >
       <SessionBadgeMark badge={facts.badge} waitingOn={facts.waitingOn} />
@@ -152,27 +148,29 @@ export function PanelSessionRowText({
   const facts = bound.kind === "live" ? panelSessionFacts(bound.session, locale) : null;
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span
-          className="min-w-0 max-w-full truncate text-item-title font-semibold text-fg-strong"
-          title={row.title}
-        >
-          {row.title}
-        </span>
-        {facts ? (
-          <MemberSessionState facts={facts} rowId={row.id} />
-        ) : (
-          <Skeleton className="h-2.5 w-14" />
-        )}
-        {row.secondary_state ? (
+      <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
           <span
-            className="inline-flex min-w-0 items-center gap-2 text-meta text-muted-foreground [overflow-wrap:anywhere]"
-            data-testid={`panel-list-row-${row.id}-secondary`}
+            className="min-w-0 max-w-full truncate text-item-title font-semibold text-fg-strong"
+            title={row.title}
           >
-            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-line-strong" />
-            {row.secondary_state}
+            {row.title}
           </span>
-        ) : null}
+          {facts ? (
+            <MemberSessionState facts={facts} rowId={row.id} />
+          ) : (
+            <Skeleton className="h-2.5 w-14" />
+          )}
+          {row.secondary_state ? (
+            <span
+              className="inline-flex min-w-0 items-center gap-2 text-meta text-muted-foreground [overflow-wrap:anywhere]"
+              data-testid={`panel-list-row-${row.id}-secondary`}
+            >
+              <span aria-hidden="true" className="h-3 w-px shrink-0 bg-line-strong" />
+              {row.secondary_state}
+            </span>
+          ) : null}
+        </span>
         {facts ? <SessionRowActivity facts={facts} /> : null}
       </span>
       {row.subtitle ? (

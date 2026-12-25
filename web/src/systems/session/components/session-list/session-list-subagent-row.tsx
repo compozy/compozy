@@ -90,7 +90,13 @@ export function SessionListSubagentRow({
           selecting={rowSelection.selecting}
         />
         <span className="flex min-w-0 flex-col gap-1">
-          <span className="truncate" title={subagent.title}>
+          <span
+            className={cn(
+              "truncate leading-5 font-medium",
+              (display.tone === "attention" || display.tone === "destructive") && "font-semibold"
+            )}
+            title={subagent.title}
+          >
             {subagent.title}
           </span>
           <SubagentRowWho
@@ -100,7 +106,10 @@ export function SessionListSubagentRow({
             runtime={runtime}
           />
         </span>
-        <SubagentElapsed className="self-start leading-5" clock={display.clock} />
+        <SubagentElapsed
+          className="self-start font-sans text-eyebrow leading-5"
+          clock={display.clock}
+        />
       </>
     ),
   });
@@ -198,7 +207,7 @@ function subagentRowTrigger({
       type="button"
       className={cn(
         rowClass,
-        "transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring"
+        "transition-colors hover:bg-surface-2 focus-visible:shadow-focus-inset"
       )}
       aria-label={label}
       aria-description={word}

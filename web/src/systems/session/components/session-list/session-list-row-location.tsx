@@ -33,15 +33,12 @@ export function SessionRowLocationLine({
   return (
     <span
       aria-hidden="true"
-      className={SESSION_ROW_LOCATION_FRAME}
+      className={cn(SESSION_ROW_LOCATION_FRAME, compact && "@max-[224px]/row:hidden")}
       data-testid={`session-row-location-${sessionId}`}
     >
       <Icon as={Folder} size="lg" />
       <span
-        className={cn(
-          "flex min-w-0 flex-auto overflow-hidden",
-          compact && "@max-[224px]/row:hidden"
-        )}
+        className="flex min-w-0 flex-auto overflow-hidden"
         data-slot="session-row-location-path"
       >
         {workspaceFolder ? (

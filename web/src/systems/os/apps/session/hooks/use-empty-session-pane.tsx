@@ -16,7 +16,7 @@ export function useEmptySessionPane(windowId: string) {
   const launcher = useOsAppLauncher();
   const sidebar = useSessionWindowSidebar({ windowId });
   const view = useSessionWindowViewState();
-  const { width: savedRailWidth } = useSessionSidebarState();
+  const { width: savedRailWidth, setOpen } = useSessionSidebarState();
   const { setBody, width: bodyWidth, phone } = useSessionWindowSize();
   const manageComputers = () => launcher.openSettingsSection("computers");
   // The rail never takes more than half the window, so neither does the head's divider.
@@ -36,5 +36,5 @@ export function useEmptySessionPane(windowId: string) {
     ),
   });
 
-  return { setBody, sidebar, manageComputers };
+  return { setBody, sidebar, manageComputers, phone, showSessions: () => setOpen(true) };
 }

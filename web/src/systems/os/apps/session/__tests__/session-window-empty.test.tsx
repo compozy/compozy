@@ -16,6 +16,7 @@ import { SessionDeriveContext } from "@/systems/session";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 const hostSpy = vi.fn();
+const setOpen = vi.fn();
 const openSettingsSection = vi.fn();
 let railOpen = true;
 let savedRailWidth = 360;
@@ -86,7 +87,7 @@ vi.mock("@/systems/session", async importOriginal => {
   return {
     ...actual,
     useSessionWindowViewState: () => ({ view: "list", setView: vi.fn() }),
-    useSessionSidebarState: () => ({ width: savedRailWidth }),
+    useSessionSidebarState: () => ({ width: savedRailWidth, setOpen }),
     SessionSidebarLayout: ({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) => (
       <div>
         {sidebar}
@@ -121,6 +122,7 @@ import { SessionWindowEmpty } from "../session-window-empty";
 describe("SessionWindowEmpty", () => {
   beforeEach(() => {
     hostSpy.mockClear();
+    setOpen.mockClear();
     openSettingsSection.mockClear();
     railOpen = true;
     savedRailWidth = 360;
@@ -222,6 +224,9 @@ describe("SessionWindowEmpty", () => {
       renderHeadStart();
       expect(screen.getByTestId("mock-rail-toggle")).toBeInTheDocument();
       expect(screen.queryByTestId("mock-view-controls")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pick one from the list/)).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show sessions" }));
+      expect(setOpen).toHaveBeenCalledWith(true);
       await user.click(screen.getByRole("button", { name: "Manage computers" }));
       expect(openSettingsSection).toHaveBeenCalledWith("computers");
     });

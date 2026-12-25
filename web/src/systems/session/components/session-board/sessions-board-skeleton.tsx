@@ -12,6 +12,7 @@ import {
   SESSIONS_BOARD_COLUMN_BODY,
   SESSIONS_BOARD_COLUMN_COUNT,
   SESSIONS_BOARD_COLUMN_FRAME,
+  SESSIONS_BOARD_FILL_COLUMN,
   SESSIONS_BOARD_COLUMN_HEADER,
   SESSIONS_BOARD_COLUMN_TITLE,
   SESSIONS_BOARD_COLUMNS_ROW,
@@ -153,18 +154,20 @@ export function SessionsBoardColumnCountSkeleton() {
 
 /** A whole column before any of it is known: the live panel and header over placeholder cards. */
 function SessionsBoardColumnSkeleton({
+  layout,
   id,
   label,
   count,
 }: {
   id: SessionBoardColumnId;
+  layout: keyof typeof SESSIONS_BOARD_COLUMNS_ROW;
   label: string;
   count?: number;
 }) {
   return (
     <div
       aria-hidden="true"
-      className={SESSIONS_BOARD_COLUMN_FRAME}
+      className={cn(SESSIONS_BOARD_COLUMN_FRAME, layout === "fill" && SESSIONS_BOARD_FILL_COLUMN)}
       data-slot="sessions-board-column-skeleton"
     >
       <div className={SESSIONS_BOARD_COLUMN_HEADER}>
@@ -199,6 +202,7 @@ function ColumnsRowSkeleton({
     <div className={cn(SESSIONS_BOARD_COLUMNS_ROW[layout], className)}>
       {sessionBoardColumns(locale).map(column => (
         <SessionsBoardColumnSkeleton
+          layout={layout}
           count={count}
           id={column.id}
           key={column.id}
