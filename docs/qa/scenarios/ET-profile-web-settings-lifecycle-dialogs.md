@@ -34,6 +34,7 @@ Walk:
    (#1220). Repeat with the rename made from a terminal while the browser stays open.
 5. Archive a profile with a scheduled automation and confirm the paused list; start a session in
    another profile and confirm archiving it is blocked with the running session named as a warning.
+   Archive can be undone, so its button is never red.
 6. Unarchive and confirm the reactivation list is reported and that each automation stays paused.
 7. Confirm delete appears only on an archived, empty profile, enumerates what will be removed, and
    that a profile still holding work routes to archive instead.
