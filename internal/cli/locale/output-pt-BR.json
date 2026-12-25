@@ -1,4 +1,6 @@
 {
+    "service: the registered service does not match COMPOZY_HOME. Select the original home first": "serviço: o serviço registrado não corresponde a COMPOZY_HOME. Selecione a pasta original primeiro",
+    "cli: run compozy install as your own user without sudo": "cli: execute compozy install com seu usuário, sem sudo",
     "Hidden events": "Eventos ocultos",
     "Events": "Eventos",
     "In progress": "Em andamento",

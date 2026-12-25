@@ -21,7 +21,7 @@ const serviceInstallVerb = "install"
 
 var (
 	errLocalDaemonAlreadyRunning = cliErrorf("cli: daemon already running")
-	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
+	errServiceKeepAlive          = errors.New("cli: service manager restart requested")
 	errServiceDaemonChanged      = cliErrorf("cli: the user service daemon changed before attachment. Retry bootstrap")
 	errServiceDidNotStart        = cliErrorf(
 		"cli: the user service did not start a daemon for this home. Check logs/compozy.log in the CompozyOS home",
@@ -362,7 +362,7 @@ func serviceDaemonExit(cmd *cobra.Command, err error, launchd bool) error {
 		return nil
 	case err == nil && launchd:
 		// launchd restarts after normal shutdown. A lock conflict is the only clean exit.
-		return withCommandExitCode(1, errLaunchdKeepAlive)
+		return withCommandExitCode(1, errServiceKeepAlive)
 	default:
 		return err
 	}

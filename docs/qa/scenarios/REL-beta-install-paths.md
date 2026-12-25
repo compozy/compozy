@@ -72,3 +72,10 @@ installed `compozy` with its default version. Walk on macOS and Linux:
    check. It stops with exit code 1, names both versions and changes nothing.
 3. Run the same script with `--version <older tag> --skip-bootstrap` in a test directory (`--dir`). It installs
    the older release. `COMPOZY_VERSION` does the same.
+
+## Preserve existing settings
+
+1. Set a custom default agent and `permissions.mode = "deny-all"`.
+2. Repeat the interactive and noninteractive installations. Check the review screen and the saved settings.
+3. Confirm that the agent and permissions stay unchanged. Check that the selected provider and model apply.
+4. Run `sudo compozy install` in a disposable home. Verify refusal before the command creates a file.

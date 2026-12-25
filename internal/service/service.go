@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,13 +18,14 @@ import (
 )
 
 const (
-	linuxPlatform         = "linux"
-	darwinPlatform        = "darwin"
-	linuxManager          = "systemd --user"
-	macManager            = "launchd"
-	LingerOff             = "linger_off"
-	NoManager             = "no_service_manager"
-	serviceCommandTimeout = 20 * time.Second
+	linuxPlatform          = "linux"
+	darwinPlatform         = "darwin"
+	linuxManager           = "systemd --user"
+	macManager             = "launchd"
+	LingerOff              = "linger_off"
+	NoManager              = "no_service_manager"
+	serviceCommandTimeout  = 20 * time.Second
+	serviceShutdownTimeout = 90 * time.Second
 
 	InstallOwnerFlag = "require-owner"
 	ConflictExitCode = 75
@@ -76,7 +78,35 @@ func executablePath(executable string) (string, error) {
 	return exec.LookPath(executable)
 }
 
+func (m *Manager) requireServiceHome(ctx context.Context) error {
+	var path string
+	switch m.platform {
+	case linuxPlatform:
+		path = m.unitPath()
+	case darwinPlatform:
+		path = m.plistPath()
+	default:
+		return nil
+	}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	registration, err := m.Registration(ctx)
+	if err != nil {
+		return err
+	}
+	if !registration.OwnsHome {
+		return errors.New("service: the registered service does not match COMPOZY_HOME. Select the original home first")
+	}
+	return nil
+}
+
 func (m *Manager) Install(ctx context.Context) (Result, error) {
+	if err := m.requireServiceHome(ctx); err != nil {
+		return Result{}, err
+	}
 	switch m.platform {
 	case linuxPlatform:
 		return m.installLinux(ctx)
@@ -88,6 +118,9 @@ func (m *Manager) Install(ctx context.Context) (Result, error) {
 }
 
 func (m *Manager) Uninstall(ctx context.Context) (Result, error) {
+	if err := m.requireServiceHome(ctx); err != nil {
+		return Result{}, err
+	}
 	switch m.platform {
 	case linuxPlatform:
 		return m.uninstallLinux(ctx)
@@ -197,7 +230,11 @@ func installed(path string) (bool, error) {
 }
 
 func run(ctx context.Context, program string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, serviceCommandTimeout)
+	timeout := serviceCommandTimeout
+	if program == "systemctl" && (slices.Contains(args, "restart") || slices.Contains(args, "--now")) {
+		timeout = serviceShutdownTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// #nosec G204 -- callers use fixed service-manager programs and structured arguments.
 	cmd := exec.CommandContext(ctx, program, args...)

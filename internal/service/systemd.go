@@ -43,7 +43,7 @@ func (m *Manager) unit() string {
 	if m.cloudURL != "" {
 		cfg += "Environment=" + systemdQuote("COMPOZY_CLOUD_URL="+m.cloudURL) + "\n"
 	}
-	return cfg + "Restart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n"
+	return cfg + "TimeoutStopSec=" + serviceShutdownTimeout.String() + "\nRestart=on-failure\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n"
 }
 
 func systemdQuote(s string) string {

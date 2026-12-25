@@ -1265,7 +1265,7 @@ API `runtime` fields) wins over them. A config layer that changes `provider` dro
 `reasoning_effort` inherited from lower layers, and writing a different `provider` with
 `compozy config set defaults.provider` or Settings removes that layer's saved model and reasoning, so a
 model chosen for one provider never runs on another. `compozy install` replaces both with its own model
-choice. Existing configs without these keys resolve exactly as before.
+choice. It keeps the existing values of `defaults.agent` and `permissions.mode`. Existing configs without these keys resolve exactly as before.
 
 Settings → General → **Session defaults** edits this section for the active profile: the agent, a
 runtime selector for provider, model and reasoning (**Automatic (recommended)** stores an empty

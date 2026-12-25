@@ -18,7 +18,7 @@ func newAppTokenCommand(deps commandDeps) *cobra.Command {
 		Use:   "app-token",
 		Short: "Manage app access tokens",
 		Long: "Manage tokens for browser and non-browser apps through the local daemon.\n\n" +
-			"Experimental in 0.4: names and shapes may change in 0.5 without a deprecation window. " +
+			"This interface is experimental. Names and formats can change without a deprecation period. " +
 			"Pin the exact version.",
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if err := validateOutputFormat(cmd); err != nil {
