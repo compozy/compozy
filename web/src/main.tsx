@@ -76,12 +76,18 @@ if (rootElement && !rootElement.innerHTML) {
           <TanStackQueryProvider {...TanStackQueryProviderContext}>
             <RouterProvider router={router} />
           </TanStackQueryProvider>
-          {/* Top-right, clear of the menubar: the shell's floating-chrome
-              region, and the one corner the dock never occupies. */}
+          {/* Top-right, 8px clear of the menubar: the shell's floating-chrome
+              region, and the one corner the dock never occupies. Below 600px
+              Sonner reads its own offset, and the toast takes the full width. */}
           <ThemeToaster
             position="top-right"
             visibleToasts={3}
-            offset={{ top: "3rem", right: "0.75rem" }}
+            offset={{ top: "calc(var(--height-menubar) + 0.5rem)", right: "0.75rem" }}
+            mobileOffset={{
+              top: "calc(var(--height-menubar) + 0.5rem)",
+              left: "0.5rem",
+              right: "0.5rem",
+            }}
           />
         </TooltipProvider>
       </UIProvider>

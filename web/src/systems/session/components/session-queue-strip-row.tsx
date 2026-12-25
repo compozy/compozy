@@ -217,7 +217,7 @@ function SessionQueuedSessionMessageActions({
     <div
       role="group"
       aria-label={m.composer_actions_for_message_suffix({ suffix }, { locale })}
-      className="flex shrink-0 items-center gap-px"
+      className="flex shrink-0 items-center gap-1"
     >
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer
@@ -330,7 +330,7 @@ function SessionQueuedOperatorActions({
     { locale }
   );
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-px">
+    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1">
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
       ) : null}
@@ -458,7 +458,7 @@ export function SessionUnconfirmedRow({
         )}
       </div>
       {retrying ? null : (
-        <div className="flex shrink-0 items-center gap-px">
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             variant="secondary"

@@ -316,7 +316,7 @@ export function ToolCallRowLine({
         {actions ? (
           <span
             data-slot="tool-call-row-actions"
-            className={cn("relative z-10 flex shrink-0 items-center", REVEAL_CLASS)}
+            className={cn("relative z-10 flex shrink-0 items-center gap-0.5", REVEAL_CLASS)}
             onClick={event => event.stopPropagation()}
             onKeyDown={event => event.stopPropagation()}
             onPointerDown={event => event.stopPropagation()}
