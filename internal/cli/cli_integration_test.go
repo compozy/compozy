@@ -3581,7 +3581,8 @@ func TestSessionCompactIntegration(t *testing.T) {
 // Invariant: session origin stamping from the CLI is opt-in this release: only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
-// --in-reply-to without a calling session are refused. session new uses the same opt-in for the creator. Owner: CLI integration (#760, #2336).
+// --in-reply-to without a calling session are refused. session new uses the same opt-in for the creator.
+// Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should stamp the calling session origin only when --from-session opts in", func(t *testing.T) {
