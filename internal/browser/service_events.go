@@ -130,6 +130,10 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 			return err
 		}
 	}
+	return t.interceptFileChooser(ctx, sid)
+}
+
+func (t *liveTab) interceptFileChooser(ctx context.Context, sid string) error {
 	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{fieldEnabled: true}, nil)
 }
 
@@ -326,9 +330,27 @@ func (t *liveTab) detachFrameLocked(sid string) {
 	parent, attached := t.frameParents[sid]
 	delete(t.frames, sid)
 	delete(t.frameParents, sid)
+	// The desktop app does not report the end of the frames inside this frame.
+	for child, owner := range t.frameParents {
+		if owner == sid {
+			t.detachFrameLocked(child)
+		}
+	}
+	if attached {
+		t.endFrameDocumentLocked(parent, frame)
+	}
+	for id := range t.requests {
+		if strings.HasPrefix(id, sid+"/") {
+			delete(t.requests, id)
+			t.networkAt = time.Now()
+		}
+	}
+}
+
+// endFrameDocumentLocked removes the document request of a frame from the session that started it.
+func (t *liveTab) endFrameDocumentLocked(parent, frame string) {
 	for id, request := range t.requests {
-		document := attached && frame != "" && request.documentFrame == frame && strings.HasPrefix(id, parent+"/")
-		if document || strings.HasPrefix(id, sid+"/") {
+		if frame != "" && request.documentFrame == frame && strings.HasPrefix(id, parent+"/") {
 			delete(t.requests, id)
 			t.networkAt = time.Now()
 		}

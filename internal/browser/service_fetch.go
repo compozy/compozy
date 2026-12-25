@@ -29,7 +29,17 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 		}
 	}
 	if sid == "" {
-		return t.enablePage(ctx, "")
+		if err := t.enablePage(ctx, ""); err != nil {
+			return err
+		}
+		if t.snapshot().Runtime == RuntimeDesktop {
+			if err := t.attachDesktopFrames(ctx, ""); err != nil {
+				// The page stays usable. The snapshot names each frame that it cannot read.
+				slog.WarnContext(ctx, "Cannot attach the frames of the browser page.", fieldTabID, t.id,
+					"error", pageFailure(err))
+			}
+		}
+		return nil
 	}
 	if err := t.attachChildren(ctx, sid); err != nil {
 		return err
@@ -65,14 +75,14 @@ const childGuardTimeout = 30 * time.Second
 // attachChild registers a frame before its first event and guards the child outside the event worker.
 // The worker must continue to answer the paused requests of the page.
 func (t *liveTab) attachChild(life context.Context, parent string, p pageEvent) {
+	if t.snapshot().Runtime == RuntimeDesktop {
+		t.attachDesktopFrame(life, parent, p)
+		return
+	}
 	sid, kind := p.SessionID, p.TargetInfo.Type
 	if kind == targetIFrame {
 		t.mu.Lock()
-		t.frames[sid] = p.TargetInfo.TargetID
-		if t.frameParents == nil {
-			t.frameParents = make(map[string]string)
-		}
-		t.frameParents[sid] = parent
+		t.registerFrameLocked(parent, p)
 		t.mu.Unlock()
 	}
 	t.workers.Go(func() {
@@ -86,6 +96,14 @@ func (t *liveTab) attachChild(life context.Context, parent string, p pageEvent) 
 		slog.WarnContext(life, "Cannot guard a browser child target. It stays paused.", fieldTabID, t.id,
 			"target_type", kind, "error", pageFailure(err))
 	})
+}
+
+func (t *liveTab) registerFrameLocked(parent string, p pageEvent) {
+	t.frames[p.SessionID] = p.TargetInfo.TargetID
+	if t.frameParents == nil {
+		t.frameParents = make(map[string]string)
+	}
+	t.frameParents[p.SessionID] = parent
 }
 
 // guardChild selects the commands that this type of target offers.
