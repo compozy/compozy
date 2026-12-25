@@ -328,11 +328,30 @@ func TestReader(t *testing.T) {
 			t.Fatalf("error = %v, want %v", err, ErrPathDenied)
 		}
 	})
+	t.Run("Should list and read percent names exactly as stored", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		r := NewReader()
+		names := []string{"100%.txt", "literal%20space", "literal space", "discount%25"}
+		for _, name := range names {
+			writeReaderFile(t, root, name, name)
+		}
+		listing, err := r.List(t.Context(), root, "", ListOptions{})
+		if err != nil || len(listing.Entries) != len(names) {
+			t.Fatalf("List() = %v, %v", listing, err)
+		}
+		for _, name := range names {
+			got, err := r.Read(t.Context(), root, name, ReadOptions{})
+			if err != nil || got.Text != name {
+				t.Fatalf("Read(%q) = %q, %v", name, got.Text, err)
+			}
+		}
+	})
 	t.Run("Should reject malformed paths for list and read", func(t *testing.T) {
 		t.Parallel()
 		root := readerRoot(t)
 		r := NewReader()
-		for _, path := range []string{"../x", "/etc/passwd", "a/../../x", "%2e%2e/x", "a\x00b", strings.Repeat("x", 1025), ".git/config", ".git"} {
+		for _, path := range []string{"../x", "/etc/passwd", "a/../../x", "%2e%2e/x", "%2Froot", "%2egit/config", "a%2f..%2fb", "a%00b", "a%5cb", "a\x00b", strings.Repeat("x", 1025), ".git/config", ".git"} {
 			_, err := r.List(t.Context(), root, path, ListOptions{})
 			if !errors.Is(err, ErrInvalidPath) {
 				t.Fatalf("error = %v, want %v", err, ErrInvalidPath)

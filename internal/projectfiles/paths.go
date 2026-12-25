@@ -14,8 +14,18 @@ import (
 )
 
 func ValidatePath(path string) error {
-	decoded, err := url.PathUnescape(path)
-	if err != nil || decoded != path || len(path) > 1024 || !utf8.ValidString(path) ||
+	if err := validateLiteralPath(path); err != nil {
+		return err
+	}
+	// Git names are literal. Check a decoded copy for traversal without changing the name.
+	if decoded, err := url.PathUnescape(path); err == nil && decoded != path {
+		return validateLiteralPath(decoded)
+	}
+	return nil
+}
+
+func validateLiteralPath(path string) error {
+	if len(path) > 1024 || !utf8.ValidString(path) ||
 		strings.ContainsAny(path, "\\\x00") ||
 		filepath.IsAbs(path) {
 		return ErrInvalidPath
