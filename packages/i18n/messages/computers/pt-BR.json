@@ -682,6 +682,7 @@
     "computers_ssh_route_connected": "Conectado {route}",
     "computers_ssh_granted": "Login com {count} permissões concedidas",
     "computers_compozy_cloud": "Compozy Cloud",
+    "computers_ssh_install_busy": "Outra instalação está em andamento neste computador. Tente novamente em alguns minutos.",
     "computers_ssh_setup_unavailable": "A configuração de computadores via SSH está indisponível.",
     "computers_remote_port_in_use": "Outro programa usa a porta do acesso remoto. Pare esse programa ou altere a porta em config.toml.",
     "computers_remote_address_unavailable": "Um endereço do acesso remoto não está disponível. Verifique a rede ou altere o endereço em config.toml.",

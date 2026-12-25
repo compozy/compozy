@@ -53,6 +53,11 @@ The controller needs the signed release assets for the version under test. Befor
     that the service PID on the host stays the same, and that the turn continues.
 15. Restart the controller again. Install and load an SSH key for the host, then select **Retry now**.
     Check that the computer connects within seconds without a prompt.
+16. On the SSH host, create the directory `~/.compozy/runtime/.ssh-setup-lock` and start the SSH setup.
+    Check that step `install` fails after four minutes with the code `ssh_install_busy`.
+    Check that Settings shows the message in English and in Portuguese.
+    Set the time of the directory to 20 minutes ago with `touch -d` or `touch -t`, then repeat the setup.
+    Check that the install continues after some seconds and that the directory is gone.
 
 ### Desktop daemon and user service
 

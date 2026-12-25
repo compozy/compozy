@@ -25,6 +25,8 @@ Quit the desktop app on the SSH host. If its daemon still runs, run `compozy dae
 Repeat the SSH add command on the controller. Reopen the desktop app after setup completes.
 The app attaches to the daemon that the user service runs.
 
+If step `install` reports `ssh_install_busy`, another install runs on the SSH host. Wait until it ends, then repeat the SSH add command. The next setup removes the lock of a stopped install after 15 minutes.
+
 ## Resume, cancel, or update
 
 - Repeat `compozy computer add ssh devbox` to resume an interrupted setup. On Free, the controller checks that the slot is available again before continuing.

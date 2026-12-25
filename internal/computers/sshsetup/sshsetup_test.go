@@ -1,11 +1,14 @@
 package sshsetup
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -155,6 +158,71 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 		}, errors.New("exit 22")))
 		if err.Code != "ssh_install_download_failed" || err.Details["last_line"] != "curl: (22) 404" {
 			t.Fatalf("download failure = %+v", err)
+		}
+	})
+
+	t.Run("Should install after a killed install and stop while another install runs", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("the installer runs on Linux and macOS")
+		}
+		home, tools := t.TempDir(), t.TempDir()
+		payload := []byte("#!/bin/sh\nexit 0\n")
+		var archive bytes.Buffer
+		zipper := gzip.NewWriter(&archive)
+		files := tar.NewWriter(zipper)
+		err := files.WriteHeader(&tar.Header{Name: "compozy", Mode: 0o755, Size: int64(len(payload))})
+		if err == nil {
+			_, err = files.Write(payload)
+		}
+		if err := errors.Join(err, files.Close(), zipper.Close()); err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(tools, testArchive)
+		for path, data := range map[string][]byte{
+			source: archive.Bytes(),
+			// The tools replace the network and the wait between two attempts.
+			filepath.Join(tools, "curl"):  []byte("#!/bin/sh\ncp '" + source + "' \"$5\"\n"),
+			filepath.Join(tools, "sleep"): []byte("#!/bin/sh\nexit 0\n"),
+		} {
+			if err := os.WriteFile(path, data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lock := filepath.Join(home, ".compozy", "runtime", ".ssh-setup-lock")
+		if err := os.MkdirAll(lock, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		install := func() error {
+			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-s", "--",
+				"https://example.test/"+testArchive, testVersion, fmt.Sprintf("%x", sha256.Sum256(archive.Bytes())))
+			cmd.Env = []string{"HOME=" + home, "PATH=" + tools + ":/usr/bin:/bin:/usr/sbin:/sbin"}
+			cmd.Stdin = strings.NewReader(installScript)
+			var output bytes.Buffer
+			cmd.Stderr = &output
+			err := cmd.Run()
+			code := -1
+			if cmd.ProcessState != nil {
+				code = cmd.ProcessState.ExitCode()
+			}
+			return installFailure(testTarget, commandResult{code: code, stderr: output.Bytes()}, err)
+		}
+		if err := install(); !errors.Is(err, errInstallBusy) {
+			t.Fatalf("install beside a running install = %v, want %v", err, errInstallBusy)
+		}
+		killed := time.Now().Add(-20 * time.Minute)
+		if err := os.Chtimes(lock, killed, killed); err != nil {
+			t.Fatal(err)
+		}
+		if err := install(); err != nil {
+			t.Fatalf("install after a killed install: %v", err)
+		}
+		installed, err := os.ReadFile(filepath.Join(home, ".compozy", "bin", "compozy"))
+		if err != nil || !bytes.Equal(installed, payload) {
+			t.Fatalf("installed program = %q, %v", installed, err)
+		}
+		if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("install lock after the install = %v, want none", err)
 		}
 	})
 

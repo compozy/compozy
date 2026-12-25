@@ -22,6 +22,8 @@ A configuração inicia um serviço do usuário pelo systemd ou pelo launchd. O 
 
 Se a etapa `service` informar `service_daemon_conflict`, um daemon independente controla o diretório de dados. Feche o app para desktop no host SSH. Se o daemon continuar em execução, execute `compozy daemon stop` nesse host. Repita o comando de adição via SSH no controlador. Reabra o app para desktop após concluir a configuração. O app se conecta ao daemon executado pelo serviço do usuário.
 
+Se a etapa `install` informar `ssh_install_busy`, outra instalação está em andamento no host SSH. Aguarde o término dela e repita o comando de adição via SSH. A próxima configuração remove o bloqueio de uma instalação interrompida depois de 15 minutos.
+
 ## Retome, cancele ou atualize
 
 - Repita `compozy computer add ssh devbox` para retomar uma configuração interrompida. No plano gratuito, o controlador verifica novamente a disponibilidade da vaga antes de continuar.

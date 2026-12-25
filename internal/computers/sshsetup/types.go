@@ -105,6 +105,8 @@ var (
 		"Couldn't verify this Compozy release. Nothing was installed.")
 	errChecksum = failure(http.StatusBadGateway, "ssh_install_checksum_mismatch",
 		"Download didn't match the published checksum.")
+	errInstallBusy = failure(http.StatusConflict, "ssh_install_busy",
+		"Another install is running on this computer. Try again in a few minutes.")
 	errPlatform = failure(http.StatusUnprocessableEntity, "ssh_platform_unsupported",
 		"This computer's system isn't supported over SSH. Link it with compozy remote link instead.")
 	errInterrupted = failure(http.StatusServiceUnavailable, "computer_setup_interrupted",
