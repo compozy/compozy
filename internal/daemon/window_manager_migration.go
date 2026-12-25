@@ -180,9 +180,11 @@ func (r *windowManagerRepository) AcknowledgeMigration(
 func (r *windowManagerRepository) migration(
 	ctx context.Context, workspace windowmanager.WorkspaceID, action string, replace bool, at time.Time,
 ) (windowmanager.MigrationStatus, error) {
-	lock := r.lockFor(workspace)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, workspace)
+	if err != nil {
+		return windowmanager.MigrationStatus{}, err
+	}
+	defer unlock()
 	r.writeMu.RLock()
 	defer r.writeMu.RUnlock()
 	if r.sealed {

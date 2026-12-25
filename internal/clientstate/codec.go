@@ -30,9 +30,10 @@ func encodeEntry(entry Entry) ([]byte, error) {
 	return encoded, nil
 }
 
-func decodeEntry(domain, key string, encoded []byte) (Entry, error) {
+// entryDeleted checks the envelope of an entry and reads only its header.
+func entryDeleted(domain, key string, encoded []byte) (bool, error) {
 	if len(encoded) < envelopeHeaderSize {
-		return Entry{}, fmt.Errorf(
+		return false, fmt.Errorf(
 			"clientstate: corrupt envelope for %s/%s: header is %d bytes",
 			domain,
 			key,
@@ -41,13 +42,21 @@ func decodeEntry(domain, key string, encoded []byte) (Entry, error) {
 	}
 	flags := encoded[16]
 	if flags & ^tombstoneFlag != 0 {
-		return Entry{}, fmt.Errorf("clientstate: corrupt envelope for %s/%s: flags=%d", domain, key, flags)
+		return false, fmt.Errorf("clientstate: corrupt envelope for %s/%s: flags=%d", domain, key, flags)
 	}
 	deleted := flags&tombstoneFlag != 0
-	value := append([]byte(nil), encoded[envelopeHeaderSize:]...)
-	if deleted && len(value) != 0 {
-		return Entry{}, fmt.Errorf("clientstate: corrupt tombstone for %s/%s: payload is present", domain, key)
+	if deleted && len(encoded) != envelopeHeaderSize {
+		return false, fmt.Errorf("clientstate: corrupt tombstone for %s/%s: payload is present", domain, key)
 	}
+	return deleted, nil
+}
+
+func decodeEntry(domain, key string, encoded []byte) (Entry, error) {
+	deleted, err := entryDeleted(domain, key, encoded)
+	if err != nil {
+		return Entry{}, err
+	}
+	value := append([]byte(nil), encoded[envelopeHeaderSize:]...)
 	var updatedAtNanos int64
 	if _, err := binary.Decode(encoded[17:25], binary.BigEndian, &updatedAtNanos); err != nil {
 		return Entry{}, fmt.Errorf("clientstate: decode updated_at for %s/%s: %w", domain, key, err)

@@ -146,53 +146,6 @@ func (m *Manager) cleanSessionBeforeDelete(
 	return m.deleteSideSessions(ctx, target, opts.onSideCommit)
 }
 
-func (m *Manager) deletePreparedSession(
-	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
-) error {
-	if err := m.lifecycleMu.LockContext(ctx); err != nil {
-		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
-	}
-	defer m.lifecycleMu.Unlock()
-
-	predecessor, err := m.sessionReplacementSource(ctx, target)
-	if err != nil {
-		return err
-	}
-	staged, err := m.stageSessionDirectoryDelete(ctx, target, info)
-	if err != nil {
-		return err
-	}
-
-	staged.replacementSourceID = predecessor
-	if m.sessionCatalog != nil {
-		if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
-			deleteErr := fmt.Errorf("session: delete catalog state for %q: %w", target, err)
-			if rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{staged}); rollbackErr != nil {
-				return errors.Join(deleteErr, rollbackErr)
-			}
-			return deleteErr
-		}
-	}
-	m.restoreReplacementAfterDelete(ctx, &staged)
-	m.replyWatchSessionDeleted(ctx, target)
-	m.reconcileStagedSessionDeleteWindows(ctx, &staged)
-	if cleanupErr := m.commitStagedSessionDeletes(ctx, []stagedSessionDelete{staged}); cleanupErr != nil {
-		// The catalog deletion is already committed. The tombstone is deliberately
-		// retained and retried during the next manager construction, while the
-		// logical deletion remains successful and cannot lose partially restored
-		// audit history.
-		m.logger.Warn(
-			"session: deferred deletion tombstone cleanup",
-			"session_id", target,
-			"error", cleanupErr,
-		)
-	}
-	if staged.windowReconciliationPending {
-		m.scheduleDeletedSessionWindowRetry(deletedSessionWindowRetryPath(staged))
-	}
-	return nil
-}
-
 func (m *Manager) reconcileBudgetSessionBeforeDeletion(ctx context.Context, target string) error {
 	if ready, ok := m.notifier.(interface {
 		ReconcileBudgetSessionBeforeDeletion(context.Context, string) error
@@ -263,36 +216,6 @@ func (m *Manager) deleteMissingSession(
 		return true, finishSubagent, err
 	}
 	return true, finishSubagent, m.deleteCatalogOnlySession(ctx, target, info, opts)
-}
-
-func (m *Manager) deleteCatalogOnlySession(
-	ctx context.Context,
-	target string,
-	info *Info,
-	opts sessionDeleteOptions,
-) error {
-	if err := m.lifecycleMu.LockContext(ctx); err != nil {
-		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
-	}
-	defer m.lifecycleMu.Unlock()
-	predecessor, err := m.sessionReplacementSource(ctx, target)
-	if err != nil {
-		return err
-	}
-	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
-		return err
-	}
-	m.replyWatchSessionDeleted(ctx, target)
-	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
-	if err := m.reconcileDeletedSessionWindows(
-		context.WithoutCancel(ctx),
-		info.ProfileID,
-		info.WorkspaceID,
-		target,
-	); err != nil {
-		m.logger.Warn("session: reconcile deleted missing session windows", "session_id", target, "error", err)
-	}
-	return nil
 }
 
 // requireArchivedDelete refuses an archived-only delete of a session that was

@@ -765,6 +765,47 @@ func TestWorkspaceIsolation(t *testing.T) {
 			t.Fatalf("workspace B commits=%d", len(environment.repository.Commits("workspace-b")))
 		}
 	})
+
+	t.Run("Should end the wait for a held layout with the deadline of the request", func(t *testing.T) {
+		t.Parallel()
+		e := newTestEnvironment(t, DefaultConfig(), "workspace-a", "workspace-b")
+		held, err := e.manager.lockFor("workspace-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held.Lock()
+		ctx, cancel := context.WithCancel(t.Context())
+		waits := map[string]func() error{
+			"snapshot": func() error {
+				_, err := e.manager.Snapshot(ctx, "workspace-a")
+				return err
+			},
+			"execute": func() error {
+				_, err := e.manager.Execute(ctx, CommandRequest{
+					WorkspaceID: "workspace-a", CommandID: CommandWindowOpen,
+					Payload: OpenWindowCommand{Window: WindowSpec{ID: "a", App: "Test", Route: testRoute("/a")}},
+				})
+				return err
+			},
+		}
+		results := make(chan error, len(waits))
+		for _, wait := range waits {
+			go func() { results <- wait() }()
+		}
+		if _, err := e.manager.Snapshot(t.Context(), "workspace-b"); err != nil {
+			t.Fatalf("Snapshot(other layout) error = %v", err)
+		}
+		cancel()
+		for range waits {
+			if err := <-results; !errors.Is(err, context.Canceled) {
+				t.Errorf("wait for a held layout = %v, want %v", err, context.Canceled)
+			}
+		}
+		e.manager.releaseWorkspaceLock("workspace-a", held)
+		if _, err := e.manager.Snapshot(t.Context(), "workspace-a"); err != nil {
+			t.Fatalf("Snapshot() after the release error = %v", err)
+		}
+	})
 }
 
 func TestSubscription(t *testing.T) {

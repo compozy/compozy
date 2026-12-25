@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,42 @@ func TestEngineShouldHonorStoreContract(t *testing.T) {
 		entries, err = engine.DomainEntriesByPrefix(t.Context(), []WorkspaceID{"w2"}, "window-manager", "migration:")
 		if err != nil || len(entries) != 1 || len(entries["w2"]) != 1 {
 			t.Fatalf("selected=%+v error=%v", entries, err)
+		}
+	})
+
+	t.Run("Should name the live keys of a domain in every workspace and report a damaged entry", func(t *testing.T) {
+		t.Parallel()
+		engine, resolver, _ := newTestEngine(t, testLimits())
+		resolver.register("w3", "w3-generation-1")
+		for _, ws := range []WorkspaceID{"w1", "w2"} {
+			applyPut(t, engine, ws, "window-manager", "snapshot:a", objectValue("layout"), 0, ApplyOptions{})
+			applyPut(t, engine, ws, "window-manager", "snapshot:b", objectValue("layout"), 0, ApplyOptions{})
+		}
+		applyPut(t, engine, "w3", "other", "snapshot:a", objectValue("unrelated"), 0, ApplyOptions{})
+		if _, err := engine.Apply(
+			t.Context(), "w2", "window-manager", []Op{{Kind: OpDelete, Key: "snapshot:a"}}, ApplyOptions{},
+		); err != nil {
+			t.Fatal(err)
+		}
+		partitions, err := engine.PartitionKeys(t.Context(), "window-manager")
+		want := []PartitionKeys{
+			{WorkspaceID: "w1", Keys: []string{"snapshot:a", "snapshot:b"}},
+			{WorkspaceID: "w2", Keys: []string{"snapshot:b"}},
+		}
+		if err != nil || !reflect.DeepEqual(partitions, want) {
+			t.Fatalf("PartitionKeys() = %+v, %v, want %+v", partitions, err, want)
+		}
+
+		if err := engine.store.db.Update(func(tx *bolt.Tx) error {
+			return tx.Bucket([]byte("ws:w2")).
+				Bucket([]byte("window-manager")).
+				Put([]byte("snapshot:b"), []byte("short"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := engine.PartitionKeys(t.Context(), "window-manager"); err == nil ||
+			!strings.Contains(err.Error(), "corrupt envelope") {
+			t.Fatalf("PartitionKeys(damaged entry) error = %v, want a corrupt envelope", err)
 		}
 	})
 

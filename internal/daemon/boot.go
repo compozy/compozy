@@ -190,8 +190,7 @@ type bootState struct {
 	info                  Info
 	deps                  RuntimeDeps
 
-	sessionWindowReconciler session.WindowReconciler
-	replyWatchRecoveryGate  chan struct{}
+	replyWatchRecoveryGate chan struct{}
 }
 
 type daemonMCPToolProvider interface {

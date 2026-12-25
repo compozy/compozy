@@ -1510,7 +1510,7 @@ func TestLifecycleTabRepair(t *testing.T) {
 				var err error
 				switch kind {
 				case "session":
-					err = e.manager.ReconcileDeletedSession(t.Context(), "workspace-a", "gone")
+					err = e.manager.ReconcileDeletedSessions(t.Context(), "workspace-a", []string{"gone"})
 				case "terminal":
 					err = e.manager.RetireTerminals(t.Context(), "workspace-a", map[string]bool{"gone": true})
 				case "workspace":
@@ -1611,6 +1611,58 @@ func TestLifecycleTabRepair(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should repair a layout when the project configuration cannot be read", func(t *testing.T) {
+		t.Parallel()
+		repairs := map[string]struct {
+			app, path string
+			repair    func(*Manager) error
+		}{
+			"session": {app: "session", path: "/sessions/gone", repair: func(m *Manager) error {
+				return m.ReconcileDeletedSessions(t.Context(), "workspace-a", []string{"other", "gone"})
+			}},
+			"terminal": {app: "terminal", path: "/terminal/gone", repair: func(m *Manager) error {
+				return m.RetireTerminals(t.Context(), "workspace-a", map[string]bool{"gone": true})
+			}},
+			"workspace": {app: "files", path: "/files/gone", repair: func(m *Manager) error {
+				return m.ReconcileUnregisteredWorkspace(t.Context(), "workspace-a", "gone")
+			}},
+		}
+		for kind, tc := range repairs {
+			e := newTestEnvironmentWithOptions(t, DefaultConfig(), []WorkspaceID{"workspace-a"},
+				WithWorkspaceConfigResolver(unreadableConfigResolver{}))
+			id := WindowID("bound")
+			s := DefaultSnapshot("workspace-a")
+			s.Desktops[0].ActiveTabID = "tab-bound"
+			s.Desktops[0].Tabs = []Tab{{
+				ID: "tab-bound", Root: LayoutNode{ID: "leaf-bound", Kind: NodeKindLeaf, WindowID: new(id)},
+			}}
+			s.Windows[id] = Window{
+				ID: id, App: tc.app, Route: testRoute(tc.path), NavStack: []RouteIntent{},
+				DesktopID: "desktop-default", TabID: "tab-bound",
+			}
+			seedTestSnapshot(t, e, s)
+			if err := tc.repair(e.manager); err != nil {
+				t.Fatalf("%s repair error = %v", kind, err)
+			}
+			repaired := mustSnapshot(t, e.manager, "workspace-a")
+			if window, open := repaired.Windows[id]; open && window.Route.Pathname == tc.path {
+				t.Fatalf("%s repair kept the window: %+v", kind, window)
+			}
+			if err := tc.repair(e.manager); err != nil {
+				t.Fatalf("second %s repair error = %v", kind, err)
+			}
+			if commits := e.repository.Commits("workspace-a"); len(commits) != 1 {
+				t.Fatalf("%s repair commits = %d, want 1 for the layout that names the entity", kind, len(commits))
+			}
+		}
+	})
+}
+
+type unreadableConfigResolver struct{}
+
+func (unreadableConfigResolver) ResolveWindowManagerConfig(context.Context, WorkspaceID, Config) (Config, error) {
+	return Config{}, errors.New("project folder is missing")
 }
 
 func TestRetiredWindowCommands(t *testing.T) {

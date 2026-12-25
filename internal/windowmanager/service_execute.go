@@ -118,7 +118,7 @@ func (m *Manager) reduceDurable(
 	if err != nil {
 		return Snapshot{}, reduction{}, Config{}, err
 	}
-	workspaceDefaults, err := m.resolveWorkspaceDefaults(ctx, request.WorkspaceID)
+	workspaceDefaults, err := m.commandDefaults(ctx, request.WorkspaceID, request.Payload)
 	if err != nil {
 		return Snapshot{}, reduction{}, Config{}, err
 	}

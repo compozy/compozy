@@ -42,8 +42,26 @@ func (m *Manager) lockFor(workspaceID WorkspaceID) (*workspaceLock, error) {
 	return lock, nil
 }
 
+// acquireWorkspaceLock waits for the lock until ctx ends, so a request behind a slow command keeps
+// its own deadline. The caller releases the lock with releaseWorkspaceLock.
+func (m *Manager) acquireWorkspaceLock(ctx context.Context, workspaceID WorkspaceID) (*workspaceLock, error) {
+	lock, err := m.lockFor(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := lock.LockContext(ctx); err != nil {
+		m.dropWorkspaceLock(workspaceID, lock)
+		return nil, fmt.Errorf("wait for the window layout %q: %w", workspaceID, err)
+	}
+	return lock, nil
+}
+
 func (m *Manager) releaseWorkspaceLock(workspaceID WorkspaceID, lock *workspaceLock) {
 	lock.Unlock()
+	m.dropWorkspaceLock(workspaceID, lock)
+}
+
+func (m *Manager) dropWorkspaceLock(workspaceID WorkspaceID, lock *workspaceLock) {
 	m.mu.Lock()
 	lock.references--
 	if lock.retired && lock.references == 0 && m.workspaceLocks[workspaceID] == lock {

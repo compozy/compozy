@@ -26,11 +26,10 @@ func (m *Manager) UpdateClientContext(
 	if err := m.resolveWorkspace(ctx, update.WorkspaceID); err != nil {
 		return ClientView{}, err
 	}
-	lock, err := m.lockFor(update.WorkspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, update.WorkspaceID)
 	if err != nil {
 		return ClientView{}, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(update.WorkspaceID, lock)
 	snapshot, err := m.loadSnapshot(ctx, update.WorkspaceID)
 	if err != nil {

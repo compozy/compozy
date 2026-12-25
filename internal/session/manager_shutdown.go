@@ -13,7 +13,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}
 	m.stopProviderAuthRecovery()
 	m.stopAttentionReconciliation()
-	m.stopDeletedSessionWindowReconciliation()
+	m.deletedSessions.stop()
 	var shutdownErr error
 	if err := m.shutdownHistoryCleanup(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down history cleanup: %w", err))
@@ -45,6 +45,8 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if err := m.shutdownQueryStoreRuntime(ctx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down query store runtime: %w", err))
 	}
-	m.waitForDeletedSessionWindowReconciliation()
+	if err := m.deletedSessions.wait(ctx); err != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("session: shut down deletion cleanup: %w", err))
+	}
 	return shutdownErr
 }

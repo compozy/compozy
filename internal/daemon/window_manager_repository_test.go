@@ -1638,7 +1638,7 @@ func TestWindowManagerSnapshotMigration(t *testing.T) {
 		err = f.registry.reconcilePartitions(
 			ctx,
 			true,
-			func(m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
+			func(ctx context.Context, m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
 				_, err := m.Snapshot(ctx, partition)
 				visited = visited || partition == windowmanager.UserDesktopWorkspaceID && err == nil
 				return err

@@ -41,12 +41,14 @@ func (m *Manager) markDaemonShutdown(restart bool) {
 // BeginDaemonShutdown closes agent-runtime admission the moment the daemon starts shutting down,
 // before it drains: no provider spawn or automatic recovery is admitted from here on, and an agent
 // exit is the daemon's interruption rather than a crash. PrepareDaemonShutdown later writes the
-// restart checkpoints with the same decision.
+// restart checkpoints with the same decision. The cleanup of deleted sessions also stops here, and the
+// next start continues it.
 func (m *Manager) BeginDaemonShutdown(restart bool) {
 	if m == nil {
 		return
 	}
 	m.markDaemonShutdown(restart)
+	m.deletedSessions.stop()
 }
 
 // interruptStartForDaemonShutdown settles a start that failed after shutdown began as the shutdown

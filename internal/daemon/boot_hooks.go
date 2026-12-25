@@ -70,9 +70,6 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 			return fmt.Errorf("daemon: reconcile stale window bindings: %w", err)
 		}
 	}
-	if readiness, ok := state.sessionWindowReconciler.(interface{ SetReady() }); ok {
-		readiness.SetReady()
-	}
 	return nil
 }
 

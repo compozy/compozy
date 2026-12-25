@@ -70,8 +70,6 @@ type SessionManagerDeps struct {
 }
 
 func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
-	reconciler := windowManagerSessionReconcilerDependency(state.windowManagers)
-	state.sessionWindowReconciler = reconciler
 	return SessionManagerDeps{
 		Checkpoints:            sessionCheckpointDependencies(state),
 		HomePaths:              d.homePaths,
@@ -108,7 +106,7 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 		MCPConsentFilter:        sessionMCPConsentFilter(state),
 		WorkspaceResolver:       state.workspaceResolver,
 		WorktreeResolver:        daemonSessionWorktreeResolver{state: state},
-		WindowReconciler:        reconciler,
+		WindowReconciler:        windowManagerSessionReconcilerDependency(state.windowManagers),
 		SessionSupervision:      state.cfg.Session.Supervision,
 		SessionStop:             state.cfg.Session.Stop,
 		SessionAuthRecovery:     state.cfg.Session.AuthRecovery,

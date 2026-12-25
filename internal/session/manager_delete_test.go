@@ -2,7 +2,6 @@ package session
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -163,15 +162,10 @@ func (*nonReentrantAttachmentScopeLeaseGuard) MarkDeleted() {}
 
 var _ attachmentScopeLease = (*nonReentrantAttachmentScopeLease)(nil)
 
-type sessionWindowReconcilerFunc func(context.Context, string, string, string) error
+type sessionWindowReconcilerFunc func(context.Context, []string) error
 
-func (f sessionWindowReconcilerFunc) ReconcileDeletedSession(
-	ctx context.Context,
-	profileID string,
-	workspaceID string,
-	sessionID string,
-) error {
-	return f(ctx, profileID, workspaceID, sessionID)
+func (f sessionWindowReconcilerFunc) ReconcileDeletedSessions(ctx context.Context, sessionIDs []string) error {
+	return f(ctx, sessionIDs)
 }
 
 func TestManagerDelete(t *testing.T) {
@@ -2210,178 +2204,6 @@ func TestManagerDelete(t *testing.T) {
 				}
 			},
 		},
-		{
-			name: "Should reconcile deleted session windows only after catalog commit",
-			run: func(t *testing.T) {
-				catalog := newRecordingSessionCatalog()
-				reconciled := false
-				var reconciledProfile, reconciledWorkspace, reconciledSession string
-				h := newHarness(
-					t,
-					WithSessionCatalog(catalog),
-					WithWindowReconciler(sessionWindowReconcilerFunc(
-						func(_ context.Context, profileID, workspaceID, sessionID string) error {
-							if _, exists := catalog.get(sessionID); exists {
-								t.Errorf("window reconciliation ran before catalog deletion for %q", sessionID)
-							}
-							reconciledProfile = profileID
-							reconciledWorkspace = workspaceID
-							reconciledSession = sessionID
-							reconciled = true
-							return nil
-						},
-					)),
-				)
-				session := createSession(t, h)
-				if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
-					t.Fatalf("Stop() error = %v", err)
-				}
-				if err := h.manager.Delete(testutil.Context(t), session.ID); err != nil {
-					t.Fatalf("Delete() error = %v", err)
-				}
-				if !reconciled || reconciledProfile != session.ProfileID ||
-					reconciledWorkspace != session.WorkspaceID || reconciledSession != session.ID {
-					t.Fatalf(
-						"deleted session window reconciliation scope=(%q,%q,%q), want (%q,%q,%q)",
-						reconciledProfile,
-						reconciledWorkspace,
-						reconciledSession,
-						session.ProfileID,
-						session.WorkspaceID,
-						session.ID,
-					)
-				}
-
-				failureCatalog := newRecordingSessionCatalog()
-				failureErr := errors.New("catalog delete failed")
-				failureCatalog.deleteErr = failureErr
-				failureCalls := 0
-				failureHarness := newHarness(
-					t,
-					WithSessionCatalog(failureCatalog),
-					WithWindowReconciler(sessionWindowReconcilerFunc(
-						func(context.Context, string, string, string) error {
-							failureCalls++
-							return nil
-						},
-					)),
-				)
-				failureSession := createSession(t, failureHarness)
-				if err := failureHarness.manager.Stop(testutil.Context(t), failureSession.ID); err != nil {
-					t.Fatalf("Stop(failure case) error = %v", err)
-				}
-				if err := failureHarness.manager.Delete(
-					testutil.Context(t),
-					failureSession.ID,
-				); !errors.Is(err, failureErr) {
-					t.Fatalf("Delete(failure case) error = %v, want %v", err, failureErr)
-				}
-				if failureCalls != 0 {
-					t.Fatalf("window reconciliation calls after catalog rollback = %d, want 0", failureCalls)
-				}
-			},
-		},
-		{
-			name: "Should retry failed deleted-session window reconciliation from a durable tombstone",
-			run: func(t *testing.T) {
-				catalog := newRecordingSessionCatalog()
-				var calls atomic.Int32
-				retryErr := errors.New("temporary window-manager failure")
-				h := newHarness(
-					t,
-					WithSessionCatalog(catalog),
-					WithWindowReconciler(sessionWindowReconcilerFunc(
-						func(context.Context, string, string, string) error {
-							if calls.Add(1) == 1 {
-								return retryErr
-							}
-							return nil
-						},
-					)),
-				)
-				cleanupTestManager(t, h.manager)
-				session := createSession(t, h)
-				if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
-					t.Fatalf("Stop() error = %v", err)
-				}
-				if err := h.manager.Delete(testutil.Context(t), session.ID); err != nil {
-					t.Fatalf("Delete() error = %v", err)
-				}
-				if _, _, err := sessionDeleteTombstoneForTest(h.homePaths.SessionsDir); err != nil {
-					t.Fatalf("session deletion tombstone after failed reconciliation: %v", err)
-				}
-
-				deadline := time.Now().Add(4 * time.Second)
-				for {
-					_, _, tombstoneErr := sessionDeleteTombstoneForTest(h.homePaths.SessionsDir)
-					if errors.Is(tombstoneErr, os.ErrNotExist) {
-						break
-					}
-					if tombstoneErr != nil {
-						t.Fatalf("scan deletion tombstone retry: %v", tombstoneErr)
-					}
-					if time.Now().After(deadline) {
-						t.Fatalf("deletion tombstone remained after retry; reconciliation calls=%d", calls.Load())
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
-				if got := calls.Load(); got < 2 {
-					t.Fatalf("window reconciliation calls = %d, want initial failure plus retry", got)
-				}
-			},
-		},
-		{
-			name: "Should retry a retained deleted-session tombstone during manager restart",
-			run: func(t *testing.T) {
-				catalog := newRecordingSessionCatalog()
-				var firstCalls atomic.Int32
-				retryErr := errors.New("window manager unavailable during shutdown")
-				h := newHarness(
-					t,
-					WithSessionCatalog(catalog),
-					WithWindowReconciler(sessionWindowReconcilerFunc(
-						func(context.Context, string, string, string) error {
-							firstCalls.Add(1)
-							return retryErr
-						},
-					)),
-				)
-				session := createSession(t, h)
-				if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
-					t.Fatalf("Stop() error = %v", err)
-				}
-				if err := h.manager.Delete(testutil.Context(t), session.ID); err != nil {
-					t.Fatalf("Delete() error = %v", err)
-				}
-				if firstCalls.Load() != 1 {
-					t.Fatalf("initial reconciliation calls = %d, want 1", firstCalls.Load())
-				}
-				if err := h.manager.Shutdown(testutil.Context(t)); err != nil {
-					t.Fatalf("Shutdown(initial manager) error = %v", err)
-				}
-
-				var restartCalls atomic.Int32
-				restarted := newManagerWithHarness(
-					t,
-					h,
-					WithSessionCatalog(catalog),
-					WithWindowReconciler(sessionWindowReconcilerFunc(
-						func(context.Context, string, string, string) error {
-							restartCalls.Add(1)
-							return nil
-						},
-					)),
-				)
-				cleanupTestManager(t, restarted)
-				_, _, err := sessionDeleteTombstoneForTest(h.homePaths.SessionsDir)
-				if !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("session deletion tombstone after restart = %v, want os.ErrNotExist", err)
-				}
-				if restartCalls.Load() != 1 {
-					t.Fatalf("restart reconciliation calls = %d, want 1", restartCalls.Load())
-				}
-			},
-		},
 	}
 
 	for _, tc := range cases {
@@ -2392,84 +2214,316 @@ func TestManagerDelete(t *testing.T) {
 	}
 }
 
-// Invariant: retries slow down only for tombstones whose partitions need an operator action, and
-// they report each distinct failure once.
-func TestDeletedSessionWindowRetryPacing(t *testing.T) {
+// Invariant: a committed deletion always ends without windows, files and attachments, and it never holds
+// the work of another session.
+func TestDeletedSessionCleanup(t *testing.T) {
 	t.Parallel()
-	transient := errors.New("temporary window-manager failure")
-	unavailable := fmt.Errorf("%w: workspace root is missing", ErrWindowPartitionsUnavailable)
-	cases := []struct {
-		name        string
-		failure     func(elapsed time.Duration) error
-		ceiling     time.Duration
-		minAttempts int32
-		maxAttempts int32
-		warnings    int
+
+	t.Run("Should reconcile deleted session windows only after catalog commit", func(t *testing.T) {
+		t.Parallel()
+		catalog := newRecordingSessionCatalog()
+		var reconciled []string
+		h := newHarness(t, WithSessionCatalog(catalog), WithWindowReconciler(sessionWindowReconcilerFunc(
+			func(_ context.Context, sessionIDs []string) error {
+				for _, id := range sessionIDs {
+					if _, exists := catalog.get(id); exists {
+						t.Errorf("window reconciliation ran before catalog deletion for %q", id)
+					}
+				}
+				reconciled = append(reconciled, sessionIDs...)
+				return nil
+			},
+		)))
+		cleanupTestManager(t, h.manager)
+		h.manager.StartDeletedSessionCleanup()
+		deleted := createStoppedSession(t, h)
+		if err := h.manager.Delete(testutil.Context(t), deleted.ID); err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		if !slices.Equal(reconciled, []string{deleted.ID}) {
+			t.Fatalf("reconciled sessions = %v, want %q", reconciled, deleted.ID)
+		}
+		assertNoSessionDeleteTombstones(t, h.homePaths.SessionsDir)
+
+		reconciled = nil
+		failure := errors.New("catalog delete failed")
+		catalog.deleteErr = failure
+		retained := createStoppedSession(t, h)
+		if err := h.manager.Delete(testutil.Context(t), retained.ID); !errors.Is(err, failure) {
+			t.Fatalf("Delete(failure case) error = %v, want %v", err, failure)
+		}
+		if len(reconciled) != 0 {
+			t.Fatalf("reconciled sessions after catalog rollback = %v, want none", reconciled)
+		}
+	})
+
+	t.Run("Should erase the transcript and retry while the windows of a session cannot be removed",
+		func(t *testing.T) {
+			t.Parallel()
+			reconciler := newHeldWindowReconciler(errors.New("temporary window-manager failure"))
+			h := newHarness(t, WithSessionCatalog(newRecordingSessionCatalog()), WithWindowReconciler(reconciler))
+			cleanupTestManager(t, h.manager)
+			h.manager.StartDeletedSessionCleanup()
+			deleted := createStoppedSession(t, h)
+			attachment := writeSessionAttachmentFixture(t, h, deleted.ID, "private")
+			if err := h.manager.Delete(testutil.Context(t), deleted.ID); err != nil {
+				t.Fatalf("Delete() error = %v", err)
+			}
+			second := testutil.Receive(t, "second window pass", 5*time.Second, reconciler.held)
+			if !slices.Equal(second, []string{deleted.ID}) {
+				t.Fatalf("second pass sessions = %v, want %q", second, deleted.ID)
+			}
+			tombstone, _ := findSessionDeleteTombstone(t, h.homePaths.SessionsDir)
+			if entries, err := os.ReadDir(tombstone); err != nil || len(entries) != 0 {
+				t.Fatalf("retained deletion content = %v, %v, want an empty folder", entries, err)
+			}
+			if _, err := os.Stat(attachment); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("Stat(attachment) error = %v, want os.ErrNotExist", err)
+			}
+			close(reconciler.release)
+			eventuallyNoSessionDeleteTombstones(t, h.homePaths.SessionsDir)
+		})
+
+	t.Run("Should retry the windows of a session without files", func(t *testing.T) {
+		t.Parallel()
+		reconciler := newHeldWindowReconciler(errors.New("temporary window-manager failure"))
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithWindowReconciler(reconciler) })
+		cleanupTestManager(t, h.manager)
+		h.manager.StartDeletedSessionCleanup()
+		deleted := createStoppedSession(t, h.harness)
+		if err := os.RemoveAll(deleted.SessionDir()); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Delete(testutil.Context(t), deleted.ID); err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		second := testutil.Receive(t, "second window pass", 5*time.Second, reconciler.held)
+		if !slices.Equal(second, []string{deleted.ID}) {
+			t.Fatalf("second pass sessions = %v, want %q", second, deleted.ID)
+		}
+		close(reconciler.release)
+	})
+
+	t.Run("Should start another session while a layout holds the window cleanup", func(t *testing.T) {
+		t.Parallel()
+		reconciler := newHeldWindowReconciler(nil)
+		h := newHarness(t, WithSessionCatalog(newRecordingSessionCatalog()), WithWindowReconciler(reconciler))
+		cleanupTestManager(t, h.manager)
+		h.manager.StartDeletedSessionCleanup()
+		deleted := createStoppedSession(t, h)
+		ctx := testutil.Context(t)
+		done := make(chan error, 1)
+		go func() { done <- h.manager.Delete(ctx, deleted.ID) }()
+		testutil.Receive(t, "window pass", 5*time.Second, reconciler.held)
+		other := createSession(t, h)
+		close(reconciler.release)
+		if err := testutil.Receive(t, "session deletion", 5*time.Second, done); err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		if err := h.manager.Stop(testutil.Context(t), other.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+	})
+
+	t.Run("Should finish the retained deletions of a previous daemon with one pass after the start",
+		func(t *testing.T) {
+			t.Parallel()
+			catalog := newRecordingSessionCatalog()
+			h := newHarness(t, WithSessionCatalog(catalog), WithWindowReconciler(sessionWindowReconcilerFunc(
+				func(context.Context, []string) error { return nil },
+			)))
+			var deleted []string
+			for range 3 {
+				session := createStoppedSession(t, h)
+				if err := h.manager.Delete(testutil.Context(t), session.ID); err != nil {
+					t.Fatalf("Delete() error = %v", err)
+				}
+				deleted = append(deleted, session.ID)
+			}
+			if err := h.manager.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatalf("Shutdown(initial manager) error = %v", err)
+			}
+			slices.Sort(deleted)
+
+			reconciler := newHeldWindowReconciler(nil)
+			restarted := newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithWindowReconciler(reconciler))
+			cleanupTestManager(t, restarted)
+			if _, _, err := sessionDeleteTombstoneForTest(h.homePaths.SessionsDir); err != nil {
+				t.Fatalf("deletion tombstone before the start: %v", err)
+			}
+			restarted.StartDeletedSessionCleanup()
+			if pass := testutil.Receive(
+				t,
+				"window pass",
+				5*time.Second,
+				reconciler.held,
+			); !slices.Equal(
+				pass,
+				deleted,
+			) {
+				t.Fatalf("window pass sessions = %v, want %v", pass, deleted)
+			}
+			close(reconciler.release)
+			eventuallyNoSessionDeleteTombstones(t, h.homePaths.SessionsDir)
+			if got := reconciler.passes.Load(); got != 1 {
+				t.Fatalf("window passes = %d, want 1", got)
+			}
+		})
+
+	for _, test := range []struct {
+		name   string
+		remove func(string) bool
 	}{
 		{
-			name:        "Should back off to rare retries while partitions stay unavailable",
-			failure:     func(time.Duration) error { return unavailable },
-			minAttempts: 10,
-			maxAttempts: 20,
-			warnings:    1,
+			name:   "Should finish a committed deletion without an event store",
+			remove: func(name string) bool { return strings.HasPrefix(name, store.SessionDatabaseName) },
 		},
 		{
-			name:        "Should keep frequent retries for unavailable partitions without a tombstone",
-			failure:     func(time.Duration) error { return unavailable },
-			ceiling:     deletedSessionWindowRetryMaxDelay,
-			minAttempts: 1000,
-			maxAttempts: 2000,
-			warnings:    1,
+			name:   "Should finish a committed deletion without metadata",
+			remove: func(name string) bool { return name == store.SessionMetaName },
 		},
 		{
-			name:        "Should keep frequent retries for a transient failure",
-			failure:     func(time.Duration) error { return transient },
-			minAttempts: 1000,
-			maxAttempts: 2000,
-			warnings:    1,
+			name:   "Should finish a committed deletion with an empty folder",
+			remove: func(string) bool { return true },
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			catalog := newRecordingSessionCatalog()
+			h := newHarness(t, WithSessionCatalog(catalog))
+			h.manager.removeAllPath = func(string) error { return errors.New("removal interrupted") }
+			deleted := createStoppedSession(t, h)
+			if err := h.manager.Delete(testutil.Context(t), deleted.ID); err != nil {
+				t.Fatalf("Delete() error = %v", err)
+			}
+			tombstone, _ := findSessionDeleteTombstone(t, h.homePaths.SessionsDir)
+			entries, err := os.ReadDir(tombstone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			removed := 0
+			for _, entry := range entries {
+				if !test.remove(entry.Name()) {
+					continue
+				}
+				if err := os.RemoveAll(filepath.Join(tombstone, entry.Name())); err != nil {
+					t.Fatal(err)
+				}
+				removed++
+			}
+			if removed == 0 {
+				t.Fatalf("no file to remove in %v", entries)
+			}
+			cleanupTestManager(t, newManagerWithHarness(t, h, WithSessionCatalog(catalog)))
+			assertNoSessionDeleteTombstones(t, h.homePaths.SessionsDir)
+		})
+	}
+
+	t.Run("Should finish the folder removals that a forced stop interrupted", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		scope := filepath.Join(h.homePaths.SessionAttachmentsDir, h.workspaceID)
+		kept := filepath.Join(scope, "sess-kept", "attachment.bin")
+		interrupted := []string{
+			filepath.Join(h.homePaths.SessionsDir, ".compozy-remove-session"),
+			filepath.Join(h.homePaths.SessionAttachmentsDir, ".compozy-remove-scope"),
+			filepath.Join(scope, ".compozy-remove-attachments"),
+		}
+		files := []string{kept}
+		for _, folder := range interrupted {
+			files = append(files, filepath.Join(folder, "candidate", "private.bin"))
+		}
+		for _, file := range files {
+			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("private"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cleanupTestManager(t, newManagerWithHarness(t, h))
+		for _, folder := range interrupted {
+			if _, err := os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("Stat(%q) error = %v, want os.ErrNotExist", folder, err)
+			}
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("Stat(attachment of another session) error = %v", err)
+		}
+	})
+}
+
+// Invariant: one worker serves all committed deletions with bounded passes and summary logs.
+func TestDeletedSessionWorker(t *testing.T) {
+	t.Parallel()
+
+	transient := errors.New("temporary window-manager failure")
+	unavailable := fmt.Errorf("%w: layout version is not supported", ErrWindowPartitionsUnavailable)
+	for _, tc := range []struct {
+		name      string
+		path      string
+		failure   func(elapsed time.Duration) error
+		minPasses int32
+		maxPasses int32
+		warnings  int
+	}{
+		{
+			name:      "Should back off to rare passes while layouts stay unavailable",
+			path:      "folder",
+			failure:   func(time.Duration) error { return unavailable },
+			minPasses: 10,
+			maxPasses: 20,
+			warnings:  1,
 		},
 		{
-			name: "Should keep frequent retries when a close failure joins unavailable partitions",
-			failure: func(time.Duration) error {
-				return joinDeleteCleanupFailure(unavailable, errors.New("close tombstone directory"))
-			},
-			minAttempts: 1000,
-			maxAttempts: 2000,
-			warnings:    1,
+			name:      "Should keep more frequent passes for a deletion without a folder",
+			failure:   func(time.Duration) error { return unavailable },
+			minPasses: 100,
+			maxPasses: 150,
+			warnings:  1,
 		},
 		{
-			name: "Should resume frequent retries and report the new failure after partitions return",
+			name:      "Should back off from a transient failure",
+			path:      "folder",
+			failure:   func(time.Duration) error { return transient },
+			minPasses: 100,
+			maxPasses: 150,
+			warnings:  1,
+		},
+		{
+			name: "Should report the new failure and use its delay after the failure changes",
+			path: "folder",
 			failure: func(elapsed time.Duration) error {
 				if elapsed < time.Hour {
 					return unavailable
 				}
 				return transient
 			},
-			minAttempts: 300,
-			maxAttempts: 1000,
-			warnings:    2,
+			minPasses: 40,
+			maxPasses: 100,
+			warnings:  2,
 		},
-	}
-	for _, tc := range cases {
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				var logs bytes.Buffer
-				manager := &Manager{logger: slog.New(slog.NewTextHandler(&logs, nil))}
-				ctx, cancel := context.WithCancel(t.Context())
-				manager.windowReconciliationCtx, manager.windowReconciliationCancel = ctx, cancel
+				worker, logs := newTestDeletedSessionWorker(t)
 				started := time.Now()
-				var attempts atomic.Int32
-				ceiling := cmp.Or(tc.ceiling, deletedSessionWindowUnavailableRetryMaxDelay)
-				manager.scheduleWindowRetry("target", ceiling, func(context.Context) error {
-					attempts.Add(1)
+				var passes atomic.Int32
+				worker.sweep = func(context.Context, []string) error {
+					passes.Add(1)
 					return tc.failure(time.Since(started))
-				})
+				}
+				worker.enqueue(&deletedSession{id: "deleted", path: tc.path, phase: deletedSessionSweep})
+				worker.start()
 				time.Sleep(2 * time.Hour)
-				manager.stopDeletedSessionWindowReconciliation()
-				manager.waitForDeletedSessionWindowReconciliation()
-				if got := attempts.Load(); got < tc.minAttempts || got > tc.maxAttempts {
-					t.Errorf("attempts in two hours = %d, want %d to %d", got, tc.minAttempts, tc.maxAttempts)
+				synctest.Wait()
+				if got := passes.Load(); got < tc.minPasses || got > tc.maxPasses {
+					t.Errorf("passes in two hours = %d, want %d to %d", got, tc.minPasses, tc.maxPasses)
+				}
+				worker.stop()
+				if err := worker.wait(t.Context()); err != nil {
+					t.Fatalf("wait() error = %v", err)
 				}
 				if got := strings.Count(logs.String(), "level=WARN"); got != tc.warnings {
 					t.Errorf("warnings = %d, want %d:\n%s", got, tc.warnings, logs.String())
@@ -2477,6 +2531,150 @@ func TestDeletedSessionWindowRetryPacing(t *testing.T) {
 			})
 		})
 	}
+
+	t.Run("Should serve a new request while another deletion waits for a rare retry", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			worker, _ := newTestDeletedSessionWorker(t)
+			failure := unavailable
+			var passes [][]string
+			worker.sweep = func(_ context.Context, ids []string) error {
+				passes = append(passes, ids)
+				return failure
+			}
+			worker.enqueue(&deletedSession{id: "old", path: "old", phase: deletedSessionSweep})
+			worker.start()
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			passes, failure = nil, nil
+			requested := time.Now()
+			if id, err := worker.finish(
+				&deletedSession{id: "new", path: "new", phase: deletedSessionSweep},
+				&deletedSession{id: "new-without-folder", phase: deletedSessionSweep},
+			); err != nil {
+				t.Fatalf("finish() = %q, %v", id, err)
+			}
+			if elapsed := time.Since(requested); elapsed != 0 {
+				t.Errorf("finish() waited %v for the retry of another deletion", elapsed)
+			}
+			if want := [][]string{{"new", "new-without-folder", "old"}}; !slices.EqualFunc(passes, want, slices.Equal) {
+				t.Errorf("passes = %v, want %v", passes, want)
+			}
+		})
+	})
+
+	t.Run("Should limit the wait of a request when a pass does not end", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			worker, _ := newTestDeletedSessionWorker(t)
+			worker.sweep = func(ctx context.Context, _ []string) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			worker.start()
+			requested := time.Now()
+			id, err := worker.finish(&deletedSession{id: "deleted", path: "folder", phase: deletedSessionSweep})
+			if id != "deleted" || !errors.Is(err, errDeletedSessionCleanupContinues) {
+				t.Errorf("finish() = %q, %v, want a deletion that continues", id, err)
+			}
+			if elapsed := time.Since(requested); elapsed != deletedSessionFinishTimeout {
+				t.Errorf("finish() waited %v, want %v", elapsed, deletedSessionFinishTimeout)
+			}
+			worker.stop()
+			if err := worker.wait(t.Context()); err != nil {
+				t.Errorf("wait() after a stop during a pass = %v", err)
+			}
+		})
+	})
+
+	t.Run("Should summarize the failures of many folders and report their end", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			worker, logs := newTestDeletedSessionWorker(t)
+			attempts := make(map[string]int)
+			worker.finishFiles = func(_ context.Context, path string, _ bool) error {
+				if attempts[path]++; attempts[path] < 3 {
+					return fmt.Errorf("remove %q", path)
+				}
+				return nil
+			}
+			for _, path := range []string{"a", "b", "c"} {
+				worker.enqueue(&deletedSession{id: path, path: path, phase: deletedSessionSweep})
+			}
+			worker.start()
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			if got := strings.Count(logs.String(), "level=WARN"); got != 1 {
+				t.Errorf("warnings = %d, want 1:\n%s", got, logs.String())
+			}
+			if got := strings.Count(logs.String(), "level=INFO"); got != 2 {
+				t.Errorf("information lines = %d, want a start and an end:\n%s", got, logs.String())
+			}
+			if attempts["a"] != 3 || attempts["b"] != 3 || attempts["c"] != 3 {
+				t.Errorf("attempts = %v, want 3 for each folder", attempts)
+			}
+		})
+	})
+}
+
+func newTestDeletedSessionWorker(t *testing.T) (*deletedSessionWorker, *bytes.Buffer) {
+	t.Helper()
+	var logs bytes.Buffer
+	worker := newDeletedSessionWorker(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+	worker.sweep = func(context.Context, []string) error { return nil }
+	worker.finishFiles = func(context.Context, string, bool) error { return nil }
+	worker.eraseFiles = func(context.Context, string) error { return nil }
+	t.Cleanup(worker.stop)
+	return worker, &logs
+}
+
+// heldWindowReconciler fails its first pass with failure, when it is set. The next pass reports its
+// sessions and waits for release.
+type heldWindowReconciler struct {
+	failure error
+	held    chan []string
+	release chan struct{}
+	passes  atomic.Int32
+}
+
+func newHeldWindowReconciler(failure error) *heldWindowReconciler {
+	return &heldWindowReconciler{failure: failure, held: make(chan []string, 1), release: make(chan struct{})}
+}
+
+func (r *heldWindowReconciler) ReconcileDeletedSessions(ctx context.Context, sessionIDs []string) error {
+	pass := r.passes.Add(1)
+	if r.failure != nil {
+		pass--
+	}
+	switch pass {
+	case 0:
+		return r.failure
+	case 1:
+		r.held <- sessionIDs
+	}
+	select {
+	case <-r.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func createStoppedSession(t *testing.T, h *harness) *Session {
+	t.Helper()
+	session := createSession(t, h)
+	if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
+		t.Fatalf("Stop() error = %v", err)
+	}
+	return session
+}
+
+func eventuallyNoSessionDeleteTombstones(t *testing.T, sessionsDir string) {
+	t.Helper()
+	testutil.Eventually(t, "removal of the deletion tombstones", 5*time.Second, func() bool {
+		_, _, err := sessionDeleteTombstoneForTest(sessionsDir)
+		return errors.Is(err, os.ErrNotExist)
+	})
 }
 
 func withDefaultQueryStoreRuntime() Option {

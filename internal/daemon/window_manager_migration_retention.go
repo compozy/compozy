@@ -19,11 +19,12 @@ func (r *windowManagerRegistry) expireMigrationBackups(ctx context.Context, rele
 	if !semver.IsValid(release) || semver.Compare(release, "v0.8.0") < 0 {
 		return nil
 	}
-	workspaces, err := r.partitionWorkspaceIDs(ctx)
+	partitions, err := r.partitionKeys(ctx)
 	if err != nil {
 		return err
 	}
-	for _, workspace := range workspaces {
+	for _, partition := range partitions {
+		workspace := partition.WorkspaceID
 		entries, err := r.engine.List(ctx, workspace, windowManagerStateDomain)
 		if errors.Is(err, clientstate.ErrWorkspaceNotFound) {
 			continue
