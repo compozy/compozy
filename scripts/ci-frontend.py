@@ -26,30 +26,24 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-# A change of the check or of its configuration applies to every prototype.
-PROTO_GUARD_PATHS = ('scripts/ci-frontend.py', 'web/proto.config.ts')
-
-
 def changed_proto_paths():
-    """Return changed web-relative prototype/draft/flow paths for PRs, or None to check all."""
+    """Filter problems only for changes confined to prototypes, drafts, or flows."""
     if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
         return None
-    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-    base = event['pull_request']['base']['sha']
     try:
-        run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
         proc = subprocess.run(
-            ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD', '--',
-             'web/src/drafts/', 'web/flows/', ':(glob)web/src/**/*.proto.tsx',
-             *PROTO_GUARD_PATHS],
+            ['git', 'diff', '--name-only', '--no-renames', '-z', 'HEAD^1', 'HEAD', '--',
+             'web/', 'packages/', 'sdk/', 'bun.lock', 'package.json', 'scripts/ci-frontend.py'],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError:
         return None
     if proc is None or proc.stdout is None:
         return []
-    paths = [line for line in proc.stdout.splitlines() if line.strip()]
-    if any(path in PROTO_GUARD_PATHS for path in paths):
+    paths = [path for path in proc.stdout.split('\0') if path]
+    # Production modules can break any importing prototype. Keep every diagnostic.
+    if any(not (path.startswith(('web/src/drafts/', 'web/flows/')) or
+                (path.startswith('web/src/') and path.endswith('.proto.tsx'))) for path in paths):
         return None
     return [path.removeprefix('web/') for path in paths]
 

@@ -1,0 +1,45 @@
+name: Request full CI
+
+on:
+  pull_request_target:
+    types: [labeled]
+
+# Only query run and PR metadata. Never fetch or execute pull request code here.
+permissions:
+  actions: write
+  checks: read
+  pull-requests: read
+
+concurrency:
+  group: ci-full-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  request:
+    if: github.event.label.name == 'ci:full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Repeat CI for the current head with the live label
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$HEAD_SHA" |
+            jq -r '.workflow_runs[] | select((.head_repository.id | tostring) == env.HEAD_REPO_ID and .head_branch == env.HEAD_REF) | .id' |
+            sed -n '1p')
+          if [[ -z "$run" ]]; then
+            # The initial CI run reads live labels when it starts.
+            echo "This head has no CI run yet."
+            exit 0
+          fi
+          gh run watch "$run" --interval 60
+          if gh api "repos/$GH_REPO/pulls/$PR_NUMBER" |
+            jq -e '.state == "open" and .head.sha == env.HEAD_SHA and any(.labels[]; .name == "ci:full")' >/dev/null; then
+            gh run rerun "$run"
+          fi

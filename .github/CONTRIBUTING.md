@@ -47,6 +47,13 @@ documented at [compozy.com/download](https://compozy.com/download).
 - A pre-commit hook formats staged files for you (oxfmt for JS/TS/YAML/Markdown, `make fmt` for Go).
 - A pre-push hook checks format and lint on the files your branch changes, including type-aware Go lint on the changed packages. `COMPOZY_SKIP_PRE_PUSH=1` or `git push --no-verify` skips it, and it skips itself in CompozyOS agent sessions, whose checks run in CI.
 
+CI compares a PR merge commit with its first parent.
+Adding `ci:full` requests a repeat of the latest CI run after it finishes.
+The repeat reads current labels. Other labels do not restart CI.
+Production module changes run the complete prototype check.
+A separate Browser stream report runs nightly, on request, and for Browser backend changes.
+Review the report artifacts for regressions. The report does not gate merges.
+
 CI retries failed Go tests once (at most five failures per invocation) and failed Playwright
 scenarios once. A recovery emits a `FLAKY` annotation and a JSON receipt; a second failure
 still fails the job. A failed test that skips or disappears on retry also fails reporting; only a

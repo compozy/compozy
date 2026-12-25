@@ -26,6 +26,7 @@ classify() {
       ;;
     CLAUDE.md | AGENTS.md | */CLAUDE.md | */AGENTS.md | \
       .agents/* | .claude/* | .codex/* | .cursor/* | .vscode/* | .compozy/* | .husky/* | infra/* | \
+      docs/adr/* | docs/ideas/* | docs/prompts/* | docs/prs/* | docs/rfcs/* | \
       docs/_memory/* | docs/design/* | docs/gtm/* | docs/qa/* | docs/research/* | docs/runbooks/* | docs/superpowers/* | \
       .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE.md | .github/CONTRIBUTING.md | .github/CODEOWNERS | \
       CHANGELOG.md | COPY.md | DESIGN.md | MIGRATION_GUIDE.md | PRODUCT.md | SECURITY.md | LICENSE | imgs/* | \
@@ -68,7 +69,7 @@ classify() {
       echo "web desktop"
       return
       ;;
-    vitest.config.ts | knip.json | README.md | \
+    vitest.config.ts | README.md | \
       web/* | mobile/* | packages/* | scripts/* | sdk/* | lint-plugins/* | catalog/icons/* | docs/release/*)
       echo "web"
       return
@@ -158,6 +159,11 @@ CLAUDE.md|meta
 internal/CLAUDE.md|meta
 web/AGENTS.md|meta
 docs/qa/scenarios/TA-merge-gate.md|meta
+docs/adr/decision.md|meta
+docs/ideas/design.md|meta
+docs/prompts/review.md|meta
+docs/prs/change.md|meta
+docs/rfcs/proposal.md|meta
 infra/observability/compose.yaml|meta
 docs/release/homebrew-beta-notice.md|web
 README.md|web
@@ -379,23 +385,26 @@ with tempfile.TemporaryDirectory() as directory:
                 assert len(json.loads((root / '.turbo/ci-receipts.json').read_text())) == 3
             # A pull request reports the prototype problems of its own files, a compilation that names no
             # prototype, and every problem when the check itself changes.
-            (root / 'event.json').write_text('{"pull_request": {"base": {"sha": "base"}}}')
             other = {'code': 'markup', 'file': 'src/drafts/other/index.proto.tsx', 'slug': 'other'}
             for changed, problem, refused in [
                 ('web/src/drafts/mine/index.proto.tsx', other, False),
                 ('web/src/drafts/mine/index.proto.tsx', {'code': 'network_import', 'file': ''}, True),
                 ('web/proto.config.ts', other, True),
+                ('web/src/systems/session/components/thread.tsx', other, True),
+                ('packages/ui/src/components/button.tsx', other, True),
+                ('web/src/drafts/mine/index.proto.tsx\0web/src/main.tsx', other, True),
                 ('scripts/ci-frontend.py', other, True),
             ]:
                 def answer(args, **kwargs):
                     if args[:2] == ['git', 'diff']:
-                        return subprocess.CompletedProcess(args, 0, stdout=changed + '\n')
+                        assert 'HEAD^1' in args and 'HEAD' in args and '-z' in args
+                        return subprocess.CompletedProcess(args, 0, stdout=changed + '\0')
                     if args[:4] == ['bun', 'run', 'proto', 'check']:
                         return subprocess.CompletedProcess(args, 1, stdout=json.dumps({'problems': [problem]}))
                     if args[:4] == ['bun', 'run', 'proto', 'flow']:
                         return subprocess.CompletedProcess(args, 0, stdout='{}')
                     write_fresh_receipt()
-                with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', GITHUB_EVENT_PATH=str(root / 'event.json')), \
+                with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request'), \
                         patch('sys.argv', [frontend, 'web']), patch('sys.stderr'), patch('subprocess.run', side_effect=answer):
                     try:
                         runpy.run_path(frontend)
