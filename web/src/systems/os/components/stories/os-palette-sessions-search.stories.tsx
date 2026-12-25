@@ -143,6 +143,12 @@ export const Loading: Story = {
   parameters: paletteSearchHandlers({ loading: true }),
 };
 
+/** The search failed, and nobody knows if a session has the words. */
+export const Failed: Story = {
+  ...TitleSelected,
+  parameters: paletteSearchHandlers({ failed: true }),
+};
+
 /** The index is not complete, and the note stays under the results. */
 export const IndexBuilding: Story = {
   ...TitleSelected,
