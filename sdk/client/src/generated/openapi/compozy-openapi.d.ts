@@ -12825,6 +12825,7 @@ export interface components {
       turn_id?: string;
       waiting_for?: components["schemas"]["CaseWaitingFor"] | null;
       waiting_on?: string;
+      waits?: components["schemas"]["CaseWait"][];
     };
     CaseAttemptError: {
       code?: string;
@@ -13091,6 +13092,11 @@ export interface components {
       updated_at: string;
       worked: boolean;
       workspace_ids: string[];
+    };
+    CaseWait: {
+      ended_at: string;
+      kind: string;
+      started_at: string;
     };
     CaseWaitingFor: {
       kind: string;

@@ -173,6 +173,25 @@ export function stallMarks(data: Case, lanes: readonly AgentLane[], locale: Loca
   });
 }
 
+/** Each wait for the operator that is over leaves a mark where it began, with its length. */
+export function waitMarks(lanes: readonly AgentLane[], locale: Locale) {
+  return lanes.flatMap(lane =>
+    lane.rows.flatMap(({ attempt }) =>
+      (attempt.waits ?? []).map((wait, index) => {
+        const length = Date.parse(wait.ended_at) - Date.parse(wait.started_at);
+        return {
+          id: `wait-${attempt.id}-${index}`,
+          attemptId: attempt.id,
+          lane: rowLaneId(lane, attempt.id),
+          at: wait.started_at,
+          label: m.cases_waited_for_you({ duration: duration(length, locale) }, { locale }),
+          tone: "attention" as const,
+        };
+      })
+    )
+  );
+}
+
 const LINE = { recorded: "solid", derived: "dashed", unknown: "dotted" } as const;
 
 /** The lane of a link end: the sub-lane of an attempt, or the lane of a step. */

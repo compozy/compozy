@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
@@ -36,16 +37,19 @@ func (h *BaseHandlers) registerCaseDoctorProbe(registry *doctor.Registry) error 
 					Category: contract.CategoryDaemon,
 					Title:    "Case ledger",
 					Message: fmt.Sprintf(
-						"Backfill complete: %t. Awaiting repair: %d. Missing records that cannot be recovered: %d. Key conflicts: %d.",
+						"Backfill complete: %t. Cases that wait for repair: %d. "+
+							"Cases with a record that cannot be recovered: %d.%s%s",
 						health.BackfillComplete,
 						health.RepairPending,
 						health.Unrecoverable,
-						health.KeyConflicts,
+						caseKeyWarningText(health.KeyWarnings, "case_key_invalid", "an invalid"),
+						caseKeyWarningText(health.KeyWarnings, "case_key_conflict", "a conflicting"),
 					),
 					Severity:      contract.SeverityOK,
 					DataFreshness: contract.FreshnessLive,
 				}
-				if !health.BackfillComplete || health.RepairPending+health.Unrecoverable+health.KeyConflicts > 0 {
+				if !health.BackfillComplete || health.RepairPending+health.Unrecoverable > 0 ||
+					len(health.KeyWarnings) > 0 {
 					spec.Severity = contract.SeverityWarn
 					spec.Code = contract.CodeDaemonHealthUnavailable
 				}
@@ -53,4 +57,18 @@ func (h *BaseHandlers) registerCaseDoctorProbe(registry *doctor.Registry) error 
 			},
 		},
 	)
+}
+
+// caseKeyWarningText names each agent and source that sent such a case_key in its last poll.
+func caseKeyWarningText(warnings []cases.KeyWarning, code, kind string) string {
+	names := []string{}
+	for _, warning := range warnings {
+		if warning.Code == code {
+			names = append(names, warning.AgentName+"/"+warning.SourceID)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" Sources that send %s case_key: %s.", kind, strings.Join(names, ", "))
 }

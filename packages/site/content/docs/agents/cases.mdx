@@ -52,8 +52,9 @@ compozy case show <case-id>
 ```
 
 `case list` also takes `--state`, `--stage worked|no_work|all`, `--source`, `--agent`, `--workspace`,
-`--session`, `--since` and `--until` (RFC3339), `--limit` and `--cursor`. With no search and no
-session, the stage is `worked`. See the [`compozy case`](/docs/cli/case) reference.
+`--session`, `--since`, `--until`, `--limit` and `--cursor`. `--workspace` takes an ID, a name or a path.
+`--since` and `--until` take a date, a time or a duration such as `24h`. With no search and no session,
+the stage is `worked`. See the [`compozy case`](/docs/cli/case) reference.
 
 ## States and results
 
@@ -113,12 +114,18 @@ group always shows how many attempts it holds and its worst outcome, so a failur
 step groups the attempts of one agent, in one role, for one caller. Attempts with no known caller are
 under **Not linked to a step**.
 
-**Open session** opens the session, not the turn inside it.
+Each attempt shows who asked for it, the request and the reply. A text that was not stored reads **Not
+recorded**. While the reply is open, the attempt says for how long it waits. A reply that came after
+its asker or the case had ended is marked as late.
+
+**Open session** opens the session, not the turn inside it. When you return, the case opens where you
+left it.
 
 ### Lanes
 
 One lane for each agent and role over time, with the origin first and the result last. Open a lane to
-see one lane for each attempt. Stretches of more than 15 minutes with no open attempt are folded.
+see one lane for each attempt. A mark shows where a session waited for your answer or permission, and
+for how long. Stretches of more than 15 minutes with no open attempt are folded.
 When records are missing, the band reads "No recorded work" and claims no duration.
 
 ### Graph
@@ -188,5 +195,6 @@ sends only the ID and revision of a changed case. It does not report a case that
 
 A case stays for [`cases.retention`](/docs/configuration/config-toml#cases) after its work ends: 365
 days by default. Live work never expires. A signal that returns after its case expired opens a new
-case. `compozy doctor` reports whether the backfill of older cases is complete, and how many cases
-wait for repair or have a record that cannot be recovered.
+case. `compozy doctor` reports whether the backfill of older cases is complete, how many cases
+wait for repair or have a record that cannot be recovered, and which agent and source sent an invalid
+or conflicting `case_key` in the last poll.

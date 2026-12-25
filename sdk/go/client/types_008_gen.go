@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// ComputerMoveErrorPayload is a daemon API value.
+type ComputerMoveErrorPayload struct {
+	Code           string                      `json:"code"`
+	Message        string                      `json:"message"`
+	StoppedWriters []ComputerMoveWriterPayload `json:"stopped_writers,omitempty"`
+}
+
 // ComputerMoveListResponse is a daemon API value.
 type ComputerMoveListResponse struct {
 	Moves []ComputerMoveStatusResponse `json:"moves"`
@@ -438,12 +445,4 @@ type ContractCreateProfileRequest struct {
 	Icon     string            `json:"icon,omitempty"`
 	Emoji    string            `json:"emoji,omitempty"`
 	Activate *ProfileSelection `json:"activate,omitzero"`
-}
-
-// ControlAction is a daemon API value.
-type ControlAction string
-
-// ControlRequest is a daemon API value.
-type ControlRequest struct {
-	Action ControlAction `json:"action"`
 }

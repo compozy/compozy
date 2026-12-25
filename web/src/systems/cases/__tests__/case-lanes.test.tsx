@@ -140,6 +140,31 @@ describe("Lanes view (WT-013)", () => {
     expect(container.querySelector('[data-slot="lane-chart-loose-end"]')).toHaveTextContent("?");
   });
 
+  it.each([
+    { locale: "en" as const, name: /^Waited 5\s?m for you$/ },
+    { locale: "pt-BR" as const, name: /^Esperou você por 5\s?min$/ },
+  ])("Should mark a wait for the operator that is over in $locale", async ({ locale, name }) => {
+    act(() => setLocalePreference(locale));
+    const triage = stepFixture({
+      attempts: [
+        attemptFixture({
+          waits: [
+            {
+              kind: "permission",
+              started_at: "2026-03-10T10:05:00Z",
+              ended_at: "2026-03-10T10:10:00Z",
+            },
+          ],
+        }),
+      ],
+    });
+    const { user, bar } = await renderLanes(lanesCase({ steps: [ORIGIN, triage], links: [] }));
+
+    await user.click(screen.getByRole("button", { name }));
+
+    expect(bar("attempt-1")).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("Should keep the selection across views", async () => {
     const { user, bar, router } = await renderLanes();
 

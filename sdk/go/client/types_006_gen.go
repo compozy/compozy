@@ -266,6 +266,13 @@ type CaseSummary struct {
 	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
 }
 
+// CaseWait is a daemon API value.
+type CaseWait struct {
+	Kind      string `json:"kind"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+}
+
 // CaseWaitingFor is a daemon API value.
 type CaseWaitingFor struct {
 	Kind  string `json:"kind"`
@@ -437,11 +444,4 @@ type CheckInsPolicy struct {
 	AllowWrites   []string `json:"allow_writes,omitempty"`
 	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
 	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
-}
-
-// CheckSummary is a daemon API value.
-type CheckSummary struct {
-	Title    string   `json:"title"`
-	Body     string   `json:"body"`
-	ItemKeys []string `json:"item_keys,omitempty"`
 }

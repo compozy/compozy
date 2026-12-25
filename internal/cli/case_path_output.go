@@ -222,12 +222,16 @@ func caseGapText(value *cases.Case, gap cases.Gap) string {
 	return fmt.Sprintf(humanLabel("%s on %s"), text, at.Local().Format(layout))
 }
 
-// caseGapAgent names the step whose attempt started when the record went missing.
+// caseGapAgent names the step of the attempt that has no record of its start.
 func caseGapAgent(value *cases.Case, gap cases.Gap) string {
+	attempt := ""
+	if len(gap.Between) == 2 {
+		attempt = gap.Between[1]
+	}
 	for i := range value.Steps {
 		step := &value.Steps[i]
-		if step.Label != "" &&
-			slices.ContainsFunc(step.Attempts, func(a cases.Attempt) bool { return a.StartedAt == gap.At }) {
+		if step.Label != "" && attempt != "" &&
+			slices.ContainsFunc(step.Attempts, func(a cases.Attempt) bool { return a.ID == attempt }) {
 			return step.Label
 		}
 	}

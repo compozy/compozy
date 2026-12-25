@@ -1866,6 +1866,7 @@ export type CaseAttempt = {
   turn_id?: string;
   waiting_for?: CaseWaitingFor | null;
   waiting_on?: string;
+  waits?: Array<CaseWait>;
 };
 
 export type CaseAttemptError = {
@@ -2156,6 +2157,12 @@ export type CaseSummary = {
   updated_at: string;
   worked: boolean;
   workspace_ids: Array<string>;
+};
+
+export type CaseWait = {
+  ended_at: string;
+  kind: string;
+  started_at: string;
 };
 
 export type CaseWaitingFor = {

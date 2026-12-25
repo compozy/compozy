@@ -952,6 +952,7 @@ export type {
   CaseStatedResult,
   CaseStep,
   CaseSummary,
+  CaseWait,
   CaseWaitingFor,
   CaseWithdrawnResult,
   CatalogCursor,

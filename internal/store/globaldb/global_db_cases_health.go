@@ -39,11 +39,21 @@ func (r *CaseRepo) Health(ctx context.Context) (cases.Health, error) {
 	if err != nil {
 		return health, err
 	}
-	health.SummaryPending, health.KeyConflicts = stats.SummaryPending, stats.KeyConflicts
+	health.SummaryPending = stats.SummaryPending
+	warnings, err := r.readQueries.ListCaseKeyWarnings(ctx)
+	if err != nil {
+		return health, err
+	}
+	for _, w := range warnings {
+		health.KeyWarnings = append(
+			health.KeyWarnings, cases.KeyWarning{Code: w.Code, AgentName: w.AgentName, SourceID: w.SourceID},
+		)
+	}
 	facts, err := r.readQueries.ListCaseUnrepairedFacts(ctx)
 	if err != nil {
 		return health, err
 	}
+	pending, lost := map[string]bool{}, map[string]bool{}
 	for _, fact := range facts {
 		var detail struct {
 			Transition string `json:"transition"`
@@ -80,11 +90,12 @@ func (r *CaseRepo) Health(ctx context.Context) (cases.Health, error) {
 			return health, err
 		}
 		if repairable {
-			health.RepairPending++
+			pending[fact.CaseID] = true
 		} else {
-			health.Unrecoverable++
+			lost[fact.CaseID] = true
 		}
 	}
+	health.RepairPending, health.Unrecoverable = int64(len(pending)), int64(len(lost))
 	var age time.Duration
 	if stats.OldestPending != "" {
 		oldest, err := time.Parse(time.RFC3339Nano, stats.OldestPending)

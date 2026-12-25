@@ -102,16 +102,23 @@ func (b *stepBuilder) addEvidence(a *AttemptRecord) {
 	if a.WorkspaceID != "" && !a.Denied {
 		c.WorkspaceIDs = append(c.WorkspaceIDs, a.WorkspaceID)
 	}
+	place := []string{a.CallerAttemptID, a.ID}
 	if a.Deleted {
 		a.Session = nil
-		c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: gapSessionDeleted, At: a.DeletedAt})
+		c.Gaps = append(
+			c.Gaps,
+			Gap{ID: stableID("gap", a.ID), Kind: gapSessionDeleted, At: a.DeletedAt, Between: place},
+		)
 	}
 	if _, ok := b.byID[a.CallerAttemptID]; !ok && a.Kind == kindDelegated && !a.Denied {
-		c.Gaps = append(c.Gaps, Gap{ID: stableID("entry_gap", a.ID), Kind: "link_missing", At: a.StartedAt})
+		c.Gaps = append(
+			c.Gaps,
+			Gap{ID: stableID("entry_gap", a.ID), Kind: "link_missing", At: a.StartedAt, Between: place},
+		)
 	}
 	if a.Denied {
 		redactAttempt(&a.Attempt)
-		c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "access_denied"})
+		c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "access_denied", Between: place})
 	}
 }
 

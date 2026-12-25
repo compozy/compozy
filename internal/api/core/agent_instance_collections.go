@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -204,18 +205,24 @@ func (h *BaseHandlers) allowAgentDefinitionDeletion(c *gin.Context, profileID, w
 	}
 }
 
+// ResolveInstanceWorkspace gives the workspace ID of a reference. The global agents and an empty reference
+// have none.
+func (h *BaseHandlers) ResolveInstanceWorkspace(ctx context.Context, ref string) (string, error) {
+	if ref == "" || ref == userScopeWorkspaceRef {
+		return "", nil
+	}
+	resolved, err := h.Workspaces.Resolve(ctx, ref)
+	return resolved.ID, err
+}
+
 func (h *BaseHandlers) agentInstanceListQuery(
 	c *gin.Context,
 	scope profilepkg.ReadScope,
 	all bool,
 ) (agentinstance.ListQuery, error) {
-	workspaceID := ""
-	if ref := c.Query("workspace"); ref != "" && ref != userScopeWorkspaceRef {
-		resolved, err := h.Workspaces.Resolve(c.Request.Context(), ref)
-		if err != nil {
-			return agentinstance.ListQuery{}, err
-		}
-		workspaceID = resolved.ID
+	workspaceID, err := h.ResolveInstanceWorkspace(c.Request.Context(), c.Query("workspace"))
+	if err != nil {
+		return agentinstance.ListQuery{}, err
 	}
 	limit := 50
 	if value := c.Query("limit"); value != "" {

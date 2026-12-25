@@ -192,7 +192,10 @@ func applyCaseJournalGap(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
 		}
 	}
 	if !found {
-		snapshot.Gaps = append(snapshot.Gaps, cases.Gap{ID: gapID, Kind: caseFactJournalCleared, At: fact.At})
+		snapshot.Gaps = append(snapshot.Gaps, cases.Gap{
+			ID: gapID, Kind: caseFactJournalCleared, At: fact.At,
+			Between: []string{"", fact.AttemptID.String},
+		})
 	}
 }
 

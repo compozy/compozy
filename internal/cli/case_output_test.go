@@ -37,6 +37,19 @@ func TestCaseOutput(t *testing.T) {
 			t.Fatalf("list = %q", got)
 		}
 	})
+	t.Run("Should name the step whose start has no record", func(t *testing.T) {
+		t.Parallel()
+		value := &cases.Case{Steps: []cases.Step{
+			{Label: "Triage", Attempts: []cases.Attempt{{ID: "pick"}}},
+			{Label: "Builder", Attempts: []cases.Attempt{{ID: "lost"}}},
+		}}
+		for between, want := range map[string]string{"lost": "Builder", "unloaded": "a step"} {
+			got := caseGapAgent(value, cases.Gap{Kind: "link_missing", Between: []string{"pick", between}})
+			if got != want {
+				t.Fatalf("agent of %q = %q, want %q", between, got, want)
+			}
+		}
+	})
 	t.Run("Should show the result, the totals and the numbered path", func(t *testing.T) {
 		t.Parallel()
 		value := &cases.Case{

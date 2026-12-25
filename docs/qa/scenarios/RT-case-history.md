@@ -36,6 +36,10 @@ rows without replaying the message. Inject a stall/refusal/turn-end failure and 
 unrecoverable gap remains. Delete a parent while a delegation write is pending repair; repair
 runs before deletion, and a failed repair never prevents deletion.
 
+Read the same case with `compozy case show`, `case attempts` and `case events` without `-o json`: the path has a
+number for each step, and a missing record names its step. Send a source item with an invalid `case_key` and one with a
+conflicting key: `compozy doctor` names the agent and the source.
+
 2026-12-24 isolated-lab walk (synthetic provider): the attempt pages of a step with 150 attempts, the event filter,
 and a deleted session. The injected failures, stalls and repairs ran in the integration suite only. See
 `docs/qa/reports/2026-12-24-case-tracking.md`.

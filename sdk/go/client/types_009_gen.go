@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// ControlAction is a daemon API value.
+type ControlAction string
+
+// ControlRequest is a daemon API value.
+type ControlRequest struct {
+	Action ControlAction `json:"action"`
+}
+
 // ControlResult is a daemon API value.
 type ControlResult struct {
 	TabID   string       `json:"tab_id"`

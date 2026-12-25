@@ -35,6 +35,7 @@ type nativeCaseInput struct {
 
 type nativeQuietInput struct {
 	InstanceID string `json:"instance_id"`
+	Workspace  string `json:"workspace"`
 	Since      string `json:"since"`
 	Until      string `json:"until"`
 	Reason     string `json:"reason"`
@@ -213,8 +214,13 @@ func (n *daemonNativeTools) quietCheckIns(
 		HeartbeatStatus: n.deps.HeartbeatStatus,
 		AgentCatalog:    n.deps.AgentCatalog,
 	}
+	workspaceID, err := reader.ResolveInstanceWorkspace(ctx, input.Workspace)
+	if err != nil {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	}
 	result, err := reader.ReadQuietCheckIns(ctx, nativeCaseActor(scope), agentinstance.ListQuery{
-		ProfileID: readScope.ProfileID, AllProfiles: readScope.AllProfiles, AllWorkspaces: true,
+		ProfileID: readScope.ProfileID, AllProfiles: readScope.AllProfiles,
+		WorkspaceID: workspaceID, AllWorkspaces: input.Workspace == "",
 	}, input.InstanceID, filter)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInstanceError(req.ToolID, err, api.MaxActiveInstances)

@@ -23,6 +23,9 @@ type caseAttemptLoader struct {
 	queue     map[string]*sqlcgen.SessionInputQueue
 	links     []sqlcgen.CaseAttemptSignal
 	turns     []sqlcgen.CaseAttemptTurn
+	// interactions and native are the requests to the operator and the provider subagents of the sessions.
+	interactions []sqlcgen.ListCaseInteractionsRow
+	native       []sqlcgen.ListCaseNativeSubagentsRow
 	// work holds the start of each row and whether later work of its session replaced it.
 	work []cases.AttemptRecord
 }
@@ -60,7 +63,7 @@ func (l *caseAttemptLoader) read(ctx context.Context) (err error) {
 		return err
 	}
 	l.rankWork()
-	return nil
+	return l.readContext(ctx, id)
 }
 
 func (l *caseAttemptLoader) rankWork() {
@@ -136,7 +139,12 @@ func (l *caseAttemptLoader) add(ctx context.Context, index int) error {
 	l.applySubagent(row, &a)
 	l.applyQueue(row, &a)
 	l.applyTurns(row, &a)
+	if err := l.applyReceipt(ctx, row, &a); err != nil {
+		return err
+	}
 	l.applySession(row, &a)
+	l.applyInteractions(row, &a)
+	l.applyNativeSubagents(row, &a)
 	l.applySignals(&a)
 	if a.CallerAttemptID != "" && !a.Shared {
 		l.snapshot.Links = append(l.snapshot.Links, l.link(row, &a, sender))
@@ -285,9 +293,13 @@ func (l *caseAttemptLoader) applySession(row *sqlcgen.CaseAttempt, a *cases.Atte
 	if session.TranscriptEpoch > 0 {
 		l.snapshot.Gaps = append(
 			l.snapshot.Gaps,
-			cases.Gap{ID: caseJournalPrefix + row.ID, Kind: caseFactJournalCleared},
+			cases.Gap{
+				ID: caseJournalPrefix + row.ID, Kind: caseFactJournalCleared,
+				Between: []string{row.CallerAttemptID.String, row.ID},
+			},
 		)
 	}
+	l.applyCreatorGap(row, session)
 }
 
 func applyCaseSessionStatus(
@@ -316,7 +328,7 @@ func applyCaseSessionStatus(
 	}
 	if session.PendingPermissionCount > 0 || session.PendingClarifyCount > 0 {
 		a.Status = "waiting"
-		a.WaitingOn = "operator"
+		a.WaitingOn = caseActorOperator
 	}
 }
 

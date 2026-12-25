@@ -15,6 +15,7 @@ import {
   laneSpans,
   laneTick,
   stallMarks,
+  waitMarks,
   type AgentLane,
 } from "../lib/case-lanes";
 import { findRow } from "../lib/selectors";
@@ -59,8 +60,10 @@ export function CaseLanes({ model, now }: { model: CaseViewModel; now: number })
   const range = laneRange(data, now);
   const open = new Set(agents.flatMap(lane => (model.openGroups.has(lane.group) ? [lane.id] : [])));
   const selected = findRow(data, selectedId)?.attempt;
+  const waits = waitMarks(agents, locale);
   const selectItem = (id: string | null) => {
-    const attemptId = id === null ? null : attemptOfItem(data, id);
+    const waited = waits.find(mark => mark.id === id)?.attemptId;
+    const attemptId = id === null ? null : (waited ?? attemptOfItem(data, id));
     // A point with no attempt behind it keeps the selection; its tooltip says what it is.
     if (attemptId !== undefined) model.select(attemptId);
   };
@@ -73,7 +76,7 @@ export function CaseLanes({ model, now }: { model: CaseViewModel; now: number })
         formatTick={laneTick(range, locale)}
         label={m.cases_lanes_label({}, { locale })}
         lanes={lanes}
-        marks={[...marks, ...stallMarks(data, agents, locale)]}
+        marks={[...marks, ...stallMarks(data, agents, locale), ...waits]}
         onSelectSpan={selectItem}
         onToggleLane={laneId => {
           const lane = agents.find(item => item.id === laneId);

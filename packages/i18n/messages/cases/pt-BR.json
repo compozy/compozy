@@ -321,6 +321,7 @@
     "cases_event_no_time": "Horário não registrado",
     "cases_asks_permission": "Pede permissão",
     "cases_asks_question": "Faz uma pergunta",
+    "cases_waited_for_you": "Esperou você por {duration}",
     "cases_agent_current": "Agente atual",
     "cases_agent_last": "Último agente",
     "cases_agents_others_one": "Mais {count} agente trabalhando",

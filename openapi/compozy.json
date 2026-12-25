@@ -6952,6 +6952,12 @@
           },
           "waiting_on": {
             "type": "string"
+          },
+          "waits": {
+            "items": {
+              "$ref": "#/components/schemas/CaseWait"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -8066,6 +8072,25 @@
           "updated_at",
           "worked",
           "workspace_ids"
+        ],
+        "type": "object"
+      },
+      "CaseWait": {
+        "properties": {
+          "ended_at": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ended_at",
+          "kind",
+          "started_at"
         ],
         "type": "object"
       },

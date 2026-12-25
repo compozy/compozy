@@ -24,7 +24,7 @@ Put instructions, markup and bidirectional characters in a signal title. Each re
 untrusted model data, and each signal has `untrusted: true`.
 
 Read quiet heartbeats with a failed source and compare groups, failures and totals with
-`compozy agent instance quiet -o json`. Reads start no session and call no model, also with a paused
+`compozy agent instance quiet -o json`, also for one `workspace`. Reads start no session and call no model, also with a paused
 agent and an offline provider.
 
 2026-12-24 isolated-lab walk (synthetic provider): search by key and URL, compact and full view, newest events, an

@@ -321,6 +321,7 @@
     "cases_event_no_time": "Time not recorded",
     "cases_asks_permission": "Asks for permission",
     "cases_asks_question": "Asks a question",
+    "cases_waited_for_you": "Waited {duration} for you",
     "cases_agent_current": "Current agent",
     "cases_agent_last": "Last agent",
     "cases_agents_others_one": "{count} other agent is working",

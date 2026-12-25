@@ -376,6 +376,7 @@ type CaseAttempt struct {
 	Status            string            `json:"status"`
 	WaitingOn         string            `json:"waiting_on,omitempty"`
 	WaitingFor        *CaseWaitingFor   `json:"waiting_for,omitempty"`
+	Waits             []CaseWait        `json:"waits,omitempty"`
 	StartedAt         string            `json:"started_at,omitempty"`
 	EndedAt           string            `json:"ended_at,omitempty"`
 	Asked             string            `json:"asked,omitempty"`

@@ -65,6 +65,13 @@ type WaitingFor struct {
 	Since string `json:"since"`
 }
 
+// Wait is a settled request to the operator. The request itself stays in the session.
+type Wait struct {
+	Kind      string `json:"kind"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+}
+
 type Stated struct {
 	Kind string `json:"kind"`
 	By   string `json:"by"`
@@ -83,6 +90,7 @@ type Attempt struct {
 	Status            string        `json:"status"`
 	WaitingOn         string        `json:"waiting_on,omitempty"`
 	WaitingFor        *WaitingFor   `json:"waiting_for,omitempty"`
+	Waits             []Wait        `json:"waits,omitempty"`
 	StartedAt         string        `json:"started_at,omitempty"`
 	EndedAt           string        `json:"ended_at,omitempty"`
 	Asked             string        `json:"asked,omitempty"`
@@ -262,8 +270,9 @@ type Link struct {
 }
 
 type Gap struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	// Between has the attempt that asked, or an empty string, and the attempt that misses the record.
 	Between []string `json:"between,omitempty"`
 	At      string   `json:"at,omitempty"`
 	Detail  string   `json:"detail,omitempty"`

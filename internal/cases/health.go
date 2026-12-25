@@ -3,7 +3,15 @@ package cases
 type Health struct {
 	BackfillComplete bool
 	SummaryPending   int64
-	RepairPending    int64
-	Unrecoverable    int64
-	KeyConflicts     int64
+	// RepairPending and Unrecoverable count cases. One case can be in both.
+	RepairPending int64
+	Unrecoverable int64
+	KeyWarnings   []KeyWarning
+}
+
+// KeyWarning names a source whose last poll had an invalid or a conflicting case_key.
+type KeyWarning struct {
+	Code      string
+	AgentName string
+	SourceID  string
 }

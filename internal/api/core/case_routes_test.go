@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -45,6 +46,35 @@ func caseRouteFixture(t *testing.T) handlerFixture {
 
 func TestCaseRoutes(t *testing.T) {
 	t.Parallel()
+	t.Run("Should name the agent and the source of a bad key in the doctor report", func(t *testing.T) {
+		t.Parallel()
+		fixture := caseRouteFixture(t)
+		db, ok := fixture.Handlers.SessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatalf("SessionCatalog = %T", fixture.Handlers.SessionCatalog)
+		}
+		for _, statement := range []string{
+			`INSERT INTO agent_instances(id,profile_id,agent_name,state,permission_ceiling,created_by_kind,created_by_id,created_at,updated_at)
+				VALUES ('inst-triage','` + store.DefaultProfileID + `','Triage','active','{}','human','operator',
+				'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`,
+			`INSERT INTO agent_instance_source_states(instance_id,source_id,ref_digest,last_error_detail,updated_at)
+				VALUES ('inst-triage','alerts','digest','["case_key_invalid"]','2026-01-01T00:00:00Z')`,
+		} {
+			if _, err := db.DB().ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fixture.Engine.GET("/api/doctor", fixture.Handlers.GetDoctor)
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(
+			response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/doctor", http.NoBody),
+		)
+		if want := "Sources that send an invalid case_key: Triage/alerts."; !strings.Contains(
+			response.Body.String(), want,
+		) {
+			t.Fatalf("doctor = %s, want %q", response.Body.String(), want)
+		}
+	})
 	t.Run("Should share list and detail payloads through the core handlers", func(t *testing.T) {
 		t.Parallel()
 		fixture := caseRouteFixture(t)
