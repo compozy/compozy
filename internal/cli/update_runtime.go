@@ -22,6 +22,10 @@ type cliUpdateRuntime struct {
 	daemonBeforeUpdate compozydaemon.Info
 	// restartProgress receives replacement data-migration progress while RestartDaemon waits.
 	restartProgress func(contract.RestartProgress)
+	// restartStatus receives each state of the restart while RestartDaemon waits.
+	restartStatus func(contract.RestartOperationStatus)
+	// acceptServing lets RestartDaemon return when the replacement serves reads and is not ready yet.
+	acceptServing func(ctx context.Context, oldPID int) bool
 }
 
 var _ compozyupdate.CoordinatorRuntime = (*cliUpdateRuntime)(nil)
@@ -106,6 +110,7 @@ func (r *cliUpdateRuntime) restartRunningDaemon(ctx context.Context) error {
 		return err
 	}
 	progress := newRestartProgressWatch(r.deps, r.restartProgress)
+	progress.onStatus, progress.acceptServing = r.restartStatus, r.acceptServing
 	for {
 		_, err = waitForSettingsRestart(
 			ctx,

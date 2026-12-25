@@ -178,6 +178,8 @@ type bootstrapExecution struct {
 	runtimeVersion string
 	// bundleRequired forces provisioning after a newer desktop runtime rejected this app.
 	bundleRequired bool
+	// servingReplacement is the daemon of a coordinated restart that ended before it was ready.
+	servingReplacement *DaemonStatus
 }
 
 // resolveAndStart attaches to a compatible daemon or provisions and starts the selected runtime.

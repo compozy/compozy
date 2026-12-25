@@ -455,6 +455,9 @@ func waitForSettingsRestart(
 				if err := progress.observe(status); err != nil {
 					return status, true, err
 				}
+				if progress.serves(pollCtx, status) {
+					return status, true, nil
+				}
 				return SettingsRestartStatusRecord{}, false, nil
 			}
 		},

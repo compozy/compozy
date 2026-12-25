@@ -283,6 +283,11 @@ func (e *bootstrapExecution) attachRunning(status DaemonStatus) error {
 	if !replaced {
 		return writeAttachedBootstrap(e.cmd, e.options, status)
 	}
+	if serving := e.servingReplacement; serving != nil {
+		// The discovery record exists only at full readiness, so a start would launch a second daemon.
+		e.servingReplacement = nil
+		return e.writeStarted(*serving, bootstrapResolutionProvision, 1, true)
+	}
 	return e.start(bootstrapResolutionProvision, e.installedPath, true)
 }
 

@@ -69,6 +69,22 @@ func (e *bootstrapExecution) bootstrapUpdateRuntime() *cliUpdateRuntime {
 			e.cmd.PrintErrf(commandLabel(e.cmd, "cli: report runtime data upgrade progress: %v\n"), err)
 		}
 	}
+	runtime.restartStatus = func(status contract.RestartOperationStatus) {
+		if err := writeBootstrapRestartStatus(e.cmd, status); err != nil {
+			e.cmd.PrintErrf(commandLabel(e.cmd, "cli: report runtime readiness: %v\n"), err)
+		}
+	}
+	if e.options.readyPhase == bootstrapReadyPhaseServing {
+		probe := bootstrapServingProbe{execution: e}
+		runtime.acceptServing = func(ctx context.Context, oldPID int) bool {
+			status, ok := probe.status(ctx, 0)
+			if !ok || status.PID == oldPID {
+				return false
+			}
+			e.servingReplacement = &status
+			return true
+		}
+	}
 	return runtime
 }
 
