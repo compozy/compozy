@@ -258,6 +258,27 @@ func TestCloudDeviceGrant(t *testing.T) {
 		f.poll(t, g).expect(t, http.StatusBadRequest, "expired_token")
 	})
 
+	t.Run("Should keep the device code replay window and purge only after activation", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		grant := f.startGrant(t, "")
+		f.clock.Advance(time.Hour)
+		if err := f.replica.App.Store.CompactExpiredRecords(t.Context(), f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.poll(t, grant).expect(t, http.StatusBadRequest, "expired_token")
+		assertAuthRow(t, f, "SELECT count(*) FROM device_grants", 1)
+		f.clock.Advance(24 * time.Hour)
+		if err := f.replica.App.Auth.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM device_grants", 1)
+		if err := f.replica.App.Store.CompactExpiredRecords(t.Context(), f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM device_grants", 0)
+	})
+
 	t.Run("Should stop expired and denied grants (UT-117)", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixture(t)

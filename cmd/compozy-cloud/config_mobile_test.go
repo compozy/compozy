@@ -88,6 +88,23 @@ func TestLoadGoogleEndpoints(t *testing.T) {
 func TestLoadServeConfig(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should require an explicit decision to remove expired cloud records", func(t *testing.T) {
+		t.Parallel()
+		for _, value := range []string{"", "false", "true", "yes"} {
+			env := productionEnv()
+			env[envCompactExpired] = value
+			settings, err := loadServeConfig(testEnv(env))
+			if value == "yes" {
+				requireConfigError(t, err, envCompactExpired)
+				continue
+			}
+			requireConfigError(t, err, "")
+			if settings.Cloud.Auth.CompactExpiredRecords != (value == "true") {
+				t.Fatalf("unexpected retention for %q", value)
+			}
+		}
+	})
+
 	t.Run("Should start production without the Apple, push, and RevenueCat credentials", func(t *testing.T) {
 		t.Parallel()
 		settings, err := loadServeConfig(testEnv(productionEnv()))

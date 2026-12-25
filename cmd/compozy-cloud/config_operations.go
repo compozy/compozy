@@ -17,6 +17,7 @@ const (
 	envGrafanaToken    = "COMPOZY_CLOUD_GRAFANA_PROM_TOKEN" // #nosec G101 -- environment variable name.
 	envSentryDSN       = "COMPOZY_CLOUD_SENTRY_DSN"
 	envInstance        = "COMPOZY_CLOUD_INSTANCE"
+	envCompactExpired  = "COMPOZY_CLOUD_EXPIRED_RECORD_CLEANUP"
 	envExpectedRestore = "COMPOZY_CLOUD_EXPECTED_RESTORE_POINT"
 )
 
@@ -26,6 +27,16 @@ func configureOperations(cfg *cloud.Config, env string, getenv func(string) stri
 	var err error
 	cfg.Revision = cloudRevision
 	cfg.Instance = getenv(envInstance)
+	switch getenv(envCompactExpired) {
+	case "", "false":
+	case "true":
+		if cfg.Auth == nil {
+			return fmt.Errorf("%s requires cloud authentication", envCompactExpired)
+		}
+		cfg.Auth.CompactExpiredRecords = true
+	default:
+		return fmt.Errorf("%s must be true or false", envCompactExpired)
+	}
 	cfg.DeployedAt = getenv("COMPOZY_CLOUD_DEPLOYED_AT")
 	if dsn := getenv(envSentryDSN); dsn != "" {
 		cfg.Reporter, err = observe.NewSentry(dsn, env)

@@ -127,3 +127,14 @@ Check that the zone redirects HTTP to HTTPS. Keep the zone limit of 10 requests 
 The Worker redirects HTTP reads and refuses HTTP writes. It sends a one-year HSTS header over HTTPS.
 The Worker allows 300 requests per minute per IPv4 address or IPv6 /64 at each location. Stripe and RevenueCat webhooks share a separate limit of 1,200. Check namespace IDs 301–304 for conflicts before deployment. These [limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) are approximate.
 Only public assets and gate policy responses can enter the edge cache. Signing keys and private routes stay outside it.
+
+## Expired cloud records
+
+Automatic cleanup is disabled by default. Leave `COMPOZY_CLOUD_EXPIRED_RECORD_CLEANUP` empty until the operator approves the retention policy and backup schedule.
+Set the environment variable to `true` to enable cleanup. Remove it or set it to `false` to stop future batches.
+
+The minute job removes up to 500 records per table. It skips locked rows and preserves active references.
+Web sessions qualify at expiry. Sign-in grants and enrollment tokens qualify 24 hours after expiry.
+Link tokens and reservations qualify 30 days after expiry. Closed approvals qualify 30 days after the decision or expired request.
+Stripe and RevenueCat receipts qualify 90 days after processing. Keep backup retention separate.
+A pending purchase, an unapplied receipt and a subscription never qualify for this job.
