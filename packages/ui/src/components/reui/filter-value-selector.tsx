@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/ui";
 import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { ButtonGroupText } from "../button-group";
@@ -88,6 +89,11 @@ function SelectOptionsMenuContent<T = unknown>({
             onBlur={() => open && searchInputRef.current?.focus()}
             onClick={event => event.stopPropagation()}
             onKeyDown={event => {
+              // A modified key edits the text or is a chord. It never moves the highlight.
+              if (hasKeyModifier(event)) {
+                event.stopPropagation();
+                return;
+              }
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 moveHighlight(

@@ -69,6 +69,16 @@ describe("RadioCardGroup", () => {
     );
   });
 
+  it("Should leave a modified arrow to the shortcuts of the host", () => {
+    render(<Harness />);
+    const ask = screen.getByRole("radio", { name: "Ask first" });
+    ask.focus();
+    const chord = { key: "ArrowLeft", ctrlKey: true, altKey: true };
+    expect(fireEvent.keyDown(ask, chord)).toBe(true);
+    expect(ask).toHaveAttribute("aria-checked", "true");
+    expect(ask).toHaveFocus();
+  });
+
   it("Should disable every card when the group is disabled", () => {
     render(<Harness disabled />);
     for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();

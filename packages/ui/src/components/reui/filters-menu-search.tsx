@@ -1,5 +1,6 @@
 import type * as React from "react";
 
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { DropdownMenuSeparator } from "../dropdown-menu";
 import { Input } from "../input";
@@ -70,6 +71,11 @@ function FiltersMenuSearchInput<T = unknown>({
           }
           onClick={event => event.stopPropagation()}
           onKeyDown={event => {
+            // A modified key edits the text or is a chord. It never moves the highlight.
+            if (hasKeyModifier(event)) {
+              event.stopPropagation();
+              return;
+            }
             if (event.key === "ArrowDown") {
               event.preventDefault();
               if (filteredFields.length > 0) {

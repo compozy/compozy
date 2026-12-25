@@ -7,6 +7,7 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { XIcon } from "../../icons";
 import { defaultDialogInitialFocus } from "../../lib/dialog-initial-focus";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { Button } from "../button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../sheet";
 import { useContainerInlineLayout, useInlineLayout } from "./hooks/use-inline-layout";
@@ -105,6 +106,12 @@ export function ResizableDrawer({
               ref={popup}
               finalFocus={finalFocus}
               initialFocus={initialFocus ?? (() => defaultDialogInitialFocus(popup.current))}
+              // The dialog stops every arrow key. A chord still belongs to the shortcuts of the host.
+              onKeyDown={event => {
+                if (event.key.startsWith("Arrow") && hasKeyModifier(event)) {
+                  event.preventBaseUIHandler();
+                }
+              }}
               className="relative flex min-h-0 min-w-0 shrink-0 flex-col border-l border-line bg-canvas outline-none"
               style={{ width: Math.max(minWidth, Math.min(maxWidth, width)), maxWidth: "70%" }}
             >
@@ -140,6 +147,7 @@ export function ResizableDrawer({
                   drag.current = null;
                 }}
                 onKeyDown={event => {
+                  if (hasKeyModifier(event)) return;
                   const next =
                     event.key === "ArrowLeft"
                       ? width + 16

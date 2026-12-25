@@ -1,6 +1,7 @@
 import type React from "react";
 import { useId, useRef, useState } from "react";
 
+import { hasKeyModifier } from "../../../lib/key-modifier";
 import type { FilterFieldConfig } from "../filter-types";
 import { scheduleFilterDomSync, scrollFilterOptionIntoView } from "./use-filter-context";
 
@@ -80,6 +81,11 @@ export function useFilterSubmenuContent<T = unknown>({
   };
 
   const handleNavigationKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    // A modified key edits the text or is a chord. It never moves the highlight.
+    if (hasKeyModifier(event)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (filteredOptions.length > 0) {

@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { useMeasure } from "../../../hooks/use-measure";
+import { hasKeyModifier } from "../../../lib/key-modifier";
 import type { SymbolIconOption } from "../../../lib/symbol-palette";
 
 export interface SymbolPickerGridMetrics {
@@ -137,6 +138,7 @@ export function useSymbolPickerIconGrid(
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Enter" || event.key === " ") {
       const icon = icons[active];
       if (icon) {

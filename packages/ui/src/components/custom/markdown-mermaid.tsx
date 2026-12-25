@@ -196,6 +196,8 @@ function MermaidFullscreen({ src }: { src: string | null }) {
             tabIndex={0}
             className="flex min-h-0 touch-none items-center justify-center overflow-hidden cursor-grab outline-none focus-visible:shadow-focus-inset active:cursor-grabbing"
             onKeyDown={event => {
+              // Modified keys stay with the browser, app shortcuts, and page zoom.
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
               let x = 0;
               let y = 0;
               switch (event.key) {
@@ -216,8 +218,6 @@ function MermaidFullscreen({ src }: { src: string | null }) {
                   event.preventDefault();
                   return;
                 default: {
-                  // Modified keys stay with the browser, app shortcuts, and page zoom.
-                  if (event.ctrlKey || event.metaKey || event.altKey) return;
                   if (event.key === "+" || event.key === "=") zoomBy(ZOOM_STEP);
                   else if (event.key === "-") zoomBy(-ZOOM_STEP);
                   else if (event.key === "0") reset();

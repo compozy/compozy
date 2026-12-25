@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ChangeEvent, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 import type { UseFilesSearchResult } from "./use-files-search";
 import type { UseFilesSearchPrefsResult } from "./use-files-search-prefs";
 import { useSearchHistoryCursor } from "./use-search-history-cursor";
@@ -24,7 +26,7 @@ export function useFilesSearchInput(
       event.preventDefault();
       search.submit();
       if (search.draft.trim()) prefs.recordQuery(search.draft);
-    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    } else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !hasKeyModifier(event)) {
       event.preventDefault();
       history.step(event.key === "ArrowUp" ? 1 : -1);
     }

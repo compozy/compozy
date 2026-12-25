@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { indexAtRatio } from "../trend-chart-model";
 
 interface HoverPoint {
@@ -23,7 +24,7 @@ export function useChartHover(count: number, bars: boolean, empty: boolean) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (count === 0 || empty) return;
+    if (count === 0 || empty || hasKeyModifier(event)) return;
     const from = point.active ?? (event.key === "ArrowLeft" ? count : -1);
     if (event.key === "ArrowRight") inspect(Math.min(count - 1, from + 1));
     else if (event.key === "ArrowLeft") inspect(Math.max(0, from - 1));

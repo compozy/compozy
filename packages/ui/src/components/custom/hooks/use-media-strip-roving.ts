@@ -1,6 +1,7 @@
 import { useReducedMotionConfig } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "../../../lib/key-modifier";
 import { clampMediaIndex } from "../media-model";
 
 interface RovingItem {
@@ -145,7 +146,7 @@ export function useMediaStripRoving<T extends RovingItem>({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (items.length === 0) return;
+    if (items.length === 0 || hasKeyModifier(event)) return;
     const moves: Record<string, number> = {
       ArrowRight: activeIndex + 1,
       ArrowLeft: activeIndex - 1,

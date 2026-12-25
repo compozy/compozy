@@ -8,6 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  hasKeyModifier,
 } from "@compozy/ui";
 import { AlertCircle, ArrowLeft, ArrowRight, RefreshCw } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
@@ -91,6 +92,7 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
     if (next >= 0 && next < total && next !== safeIndex) onIndexChange(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (hasKeyModifier(event)) return;
     if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))
       return;
     const target =

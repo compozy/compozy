@@ -1,5 +1,6 @@
 // Utility
 export { cn } from "./lib/utils";
+export { hasKeyModifier } from "./lib/key-modifier";
 
 // Core components and foundational composites.
 export { Button } from "./components/button";

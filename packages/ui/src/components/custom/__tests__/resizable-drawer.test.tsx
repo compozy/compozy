@@ -89,6 +89,14 @@ describe("ResizableDrawer", () => {
     expect(separator).toHaveAttribute("aria-valuenow", "784");
     await user.keyboard("{Home}{ArrowRight}");
     expect(separator).toHaveAttribute("aria-valuenow", "360");
+    // A chord goes on to the shortcuts of the host.
+    const hostKeyDown = vi.fn();
+    document.addEventListener("keydown", hostKeyDown);
+    const chord = { key: "ArrowLeft", ctrlKey: true, altKey: true };
+    expect(fireEvent.keyDown(separator, chord)).toBe(true);
+    document.removeEventListener("keydown", hostKeyDown);
+    expect(hostKeyDown).toHaveBeenCalledOnce();
+    expect(separator).toHaveAttribute("aria-valuenow", "360");
   });
   it.each([true, false])(
     "Should preserve the parent and restore focus after Escape (inline=%s)",

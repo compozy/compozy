@@ -418,6 +418,8 @@ export function useOsSplitSeam(seam: ProjectedSeam | undefined) {
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (seam === undefined) return;
+    // A chord belongs to the shell. Shift alone takes a larger step.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const direction = keyDirection(event.key);
     if (direction === null) return;
     event.preventDefault();

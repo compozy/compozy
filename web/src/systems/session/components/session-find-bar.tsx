@@ -6,6 +6,7 @@ import { useEffect, useRef, type ComponentProps, type KeyboardEvent } from "reac
 
 import {
   Button,
+  hasKeyModifier,
   Kbd,
   KbdGroup,
   SearchInput,
@@ -145,7 +146,7 @@ export function SessionFindBar({
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (!hasMatches) return;
+      if (!hasMatches || hasKeyModifier(event)) return;
       event.preventDefault();
       const delta = event.key === "ArrowDown" ? 1 : -1;
       const next = (activeIndex + delta + find.matches.length) % find.matches.length;

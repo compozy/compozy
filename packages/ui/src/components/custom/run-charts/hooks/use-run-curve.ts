@@ -1,5 +1,6 @@
 import type { KeyboardEvent, PointerEvent } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { clampToRange, type RunChartRange } from "../shared/time-scale";
 
 /** Steps of the arrow keys from one end to the other. */
@@ -28,6 +29,7 @@ export function useRunCurve({ range, position, onSeek, onLive, onPreview }: UseR
 
   return {
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (hasKeyModifier(event)) return;
       const at = position ?? range.to;
       const step = Math.max(1, length / KEY_STEPS);
       if (event.key === "ArrowLeft" || event.key === "ArrowDown") seek(at - step);

@@ -1,5 +1,7 @@
 import { useState, type FocusEvent, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
+
 const STEP: Partial<Record<string, number>> = {
   ArrowRight: 1,
   ArrowDown: 1,
@@ -23,6 +25,7 @@ export function useRovingItems(count: number) {
         if (index) setCurrent(Number(index));
       },
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        if (hasKeyModifier(event)) return;
         const step = STEP[event.key];
         const wanted =
           event.key === "Home"
