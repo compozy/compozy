@@ -63,6 +63,12 @@ Resolve `compozy__tool_info` for the exact descriptor and schema before the firs
 operations are observational. Opening, executing, typing, signaling, and closing follow their
 declared mutation and approval policy.
 
+`compozy__terminal_list` lists running terminals in your session by default.
+Use `scope: "project"` and `state: "all"` to include every terminal in the current profile.
+Set `limit` to restrict the number of rows. Read `omitted` for counts by filter.
+The compact view returns `title_preview` for titles longer than 80 characters.
+Use `result_view: "full"` for complete titles and run details.
+
 ## Session worktree directory
 
 When your session is bound to a managed worktree, terminal `open` and `exec` default to that

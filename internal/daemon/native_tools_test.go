@@ -145,6 +145,61 @@ func TestNativeTerminalProviderShouldUseBootStateDependency(t *testing.T) {
 	})
 }
 
+func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
+	t.Parallel()
+	owner := &terminalpkg.Owner{SessionID: "mine", HomeSessionID: "mine", OpenedBy: terminalpkg.ActorKindAgent}
+	items := []terminalpkg.Info{
+		{ID: "other", State: "running", Owner: &terminalpkg.Owner{SessionID: "other", HomeSessionID: "mine"}},
+		{ID: "human", State: "running"},
+		{ID: "exited", State: "exited", Owner: owner},
+		{ID: "first", State: "running", Owner: owner, Title: strings.Repeat("界", 80) + "extra"},
+		{ID: "second", State: "running", Owner: owner},
+	}
+	limit := 1
+	input := terminalListInput{Scope: "session", State: "running", Limit: &limit}
+	rows, omitted := input.selectTerminals(items, "mine")
+	if len(rows) != 1 || rows[0].ID != "first" || omitted != (terminalListOmissions{Scope: 2, State: 1, Limit: 1}) {
+		t.Fatalf("rows = %+v, omissions = %+v", rows, omitted)
+	}
+	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+	payload, err := adapter.terminalToolInfos(t.Context(), rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, err := terminalListResult(toolspkg.ResultViewCompact, payload, omitted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(compact.Structured, []byte(strings.Repeat("界", 80))) || bytes.Contains(compact.Structured, []byte("extra")) {
+		t.Fatalf("compact title = %s", compact.Structured)
+	}
+	all, counts := (terminalListInput{Scope: "project", State: "all"}).selectTerminals(items, "mine")
+	if !reflect.DeepEqual(all, items) || counts != (terminalListOmissions{}) {
+		t.Fatalf("full list = %+v, omissions = %+v", all, counts)
+	}
+}
+
+func nativeTerminalListViewFixtures(t *testing.T) []nativeResultViewFixture {
+	t.Helper()
+	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+	code := 0
+	items, err := adapter.terminalToolInfos(t.Context(), []terminalpkg.Info{{
+		ID: "term-aaaaaaaaaaaa", State: "exited", Title: strings.Repeat("界", 81), Mode: terminalpkg.ModePTY,
+		Owner: &terminalpkg.Owner{SessionID: "mine", HomeSessionID: "mine", OpenedBy: terminalpkg.ActorKindAgent},
+		Exit:  &terminalpkg.Exit{Code: &code, Cause: "exit", At: time.Now().UTC()}, CreatedAt: time.Now().UTC(),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []nativeResultViewFixture{{
+		ToolID: toolspkg.ToolIDTerminalList, Name: "exited",
+		Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) {
+			return terminalListResult(view, items, terminalListOmissions{})
+		},
+		MustKeep: []string{"terminals.0.title_preview", "terminals.0.owner.session_id", "terminals.0.exit.code", "omitted.limit"},
+	}}
+}
+
 func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 	t *testing.T,
 ) { // UT-068, UT-089, UT-090, IT-008, IT-034, IT-036
@@ -154,6 +209,8 @@ func TestNativeTerminalBodiesShouldEnforceScopeAndUntrustedResults(
 			ID:        "term-aaaaaaaaaaaa",
 			WS:        "workspace-a",
 			ProfileID: "profile-a",
+			State:     "running",
+			Owner:     &terminalpkg.Owner{SessionID: "session-a", HomeSessionID: "session-a", OpenedBy: terminalpkg.ActorKindAgent},
 		},
 		read: &terminalpkg.ReadResult{Content: "terminal bytes", Seq: 12, Untrusted: true},
 	}
@@ -18091,6 +18148,7 @@ func nativeResultSchemaAcceptsPath(schema map[string]any, path []string) bool {
 
 var nativeResultViewFixtureFamilies = []func(*testing.T) []nativeResultViewFixture{
 	nativeCaseViewFixtures,
+	nativeTerminalListViewFixtures,
 	nativeResultViewFixturesSession,
 	nativeResultViewFixturesSubagent,
 	nativeResultViewFixturesAgent,

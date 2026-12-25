@@ -132,9 +132,9 @@ var terminalToolSpecs = []terminalDescriptorSpec{
 		id:         toolspkg.ToolIDTerminalList,
 		nativeName: "terminal_list",
 		title:      "Terminal List",
-		description: "List terminals visible to the acting profile, including interactive availability and " +
-			"originating run provenance. Check it before opening a new terminal.",
-		inputSchema:  emptyInputSchema,
+		description: "List running terminals in this session. Set scope to project and state to all for the complete profile list. " +
+			"Use limit to restrict rows. Read omitted for counts by filter.",
+		inputSchema:  terminalListInputSchema,
 		outputSchema: terminalListOutputSchema,
 		risk:         toolspkg.RiskRead,
 		readOnly:     true,
@@ -183,6 +183,9 @@ func terminalDescriptor(spec terminalDescriptorSpec) toolspkg.Descriptor {
 	)
 	descriptor.OutputSchema = json.RawMessage(spec.outputSchema)
 	descriptor.ConcurrencySafe = spec.concurrent
+	if spec.id == toolspkg.ToolIDTerminalList {
+		descriptor = withResultViews(descriptor, terminalListCompactOutputSchema, terminalListOutputSchema)
+	}
 	return withRequiredCapabilities(descriptor, spec.capability)
 }
 
@@ -224,7 +227,11 @@ const deliveredOutputSchema = `{"type":"object","required":["delivered"],"additi
 
 const terminalCloseOutputSchema = `{"type":"object","required":["exit"],"additionalProperties":false,"properties":{"exit":{"type":"object","required":["cause","at"],"additionalProperties":false,"properties":{"cause":{"type":"string"},"code":{"type":["integer","null"]},"signal":{"type":["string","null"]},"at":{"type":"string","format":"date-time"}}}}}`
 
-const terminalListOutputSchema = `{"type":"object","required":["terminals"],"additionalProperties":false,"properties":{"terminals":{"type":"array","items":{"type":"object","required":["id","workspace_id","profile_id","profile_name","title","shell","cwd","mode","state","viewers","bound_run","capabilities","created_at"],"additionalProperties":false,"properties":{"id":{"type":"string"},"workspace_id":{"type":"string"},"profile_id":{"type":"string"},"profile_name":{"type":"string"},"title":{"type":"string"},"shell":{"type":"string"},"cwd":{"type":"string"},"mode":{"enum":["pty","pipe"]},"state":{"type":"string"},"viewers":{"type":"integer"},"bound_run":{"type":["object","null"],"required":["session_id","run_id","generation"],"additionalProperties":false,"properties":{"session_id":{"type":"string"},"run_id":{"type":"string"},"generation":{"type":"integer"}}},"owner":{"type":"object","required":["session_id","home_session_id","opened_by"],"additionalProperties":false,"properties":{"session_id":{"type":"string"},"home_session_id":{"type":"string"},"opened_by":{"enum":["human","agent","system"]}}},"foreground":{"type":"object","required":["command","started_at"],"additionalProperties":false,"properties":{"command":{"type":"string"},"started_at":{"type":"string","format":"date-time"}}},"capabilities":{"type":"object","required":["interactive"],"additionalProperties":false,"properties":{"interactive":{"type":"boolean"}}},"created_at":{"type":"string","format":"date-time"},"exit":{"type":"object","required":["cause","at"],"additionalProperties":false,"properties":{"cause":{"type":"string"},"code":{"type":"integer"},"signal":{"type":"string"},"at":{"type":"string","format":"date-time"}}}}}}}}`
+const terminalListInputSchema = `{"type":"object","additionalProperties":false,"properties":{"scope":{"enum":["session","project"],"default":"session"},"state":{"enum":["running","exited","all"],"default":"running"},"limit":{"type":"integer","minimum":1}}}`
+
+const terminalListCompactOutputSchema = `{"type":"object","required":["terminals","omitted"],"additionalProperties":false,"properties":{"terminals":{"type":"array","items":{"type":"object","required":["id","cwd","mode","state"],"additionalProperties":false,"properties":{"id":{"type":"string"},"cwd":{"type":"string"},"mode":{"enum":["pty","pipe"]},"state":{"type":"string"},"title":{"type":"string","maxLength":80},"title_preview":{"type":"string","maxLength":80},"owner":{"type":"object","additionalProperties":false,"properties":{"session_id":{"type":"string"}},"required":["session_id"]},"exit":{"type":"object","additionalProperties":false,"properties":{"code":{"type":"integer"}},"required":["code"]}}}},"omitted":{"type":"object","additionalProperties":false,"properties":{"scope":{"type":"integer","minimum":0},"state":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":0}},"required":["scope","state","limit"]}}}`
+
+const terminalListOutputSchema = `{"type":"object","required":["terminals","omitted"],"additionalProperties":false,"properties":{"terminals":{"type":"array","items":{"type":"object","required":["id","workspace_id","profile_id","profile_name","title","shell","cwd","mode","state","viewers","bound_run","capabilities","created_at"],"additionalProperties":false,"properties":{"id":{"type":"string"},"workspace_id":{"type":"string"},"profile_id":{"type":"string"},"profile_name":{"type":"string"},"title":{"type":"string"},"shell":{"type":"string"},"cwd":{"type":"string"},"mode":{"enum":["pty","pipe"]},"state":{"type":"string"},"viewers":{"type":"integer"},"bound_run":{"type":["object","null"],"required":["session_id","run_id","generation"],"additionalProperties":false,"properties":{"session_id":{"type":"string"},"run_id":{"type":"string"},"generation":{"type":"integer"}}},"owner":{"type":"object","required":["session_id","home_session_id","opened_by"],"additionalProperties":false,"properties":{"session_id":{"type":"string"},"home_session_id":{"type":"string"},"opened_by":{"enum":["human","agent","system"]}}},"foreground":{"type":"object","required":["command","started_at"],"additionalProperties":false,"properties":{"command":{"type":"string"},"started_at":{"type":"string","format":"date-time"}}},"capabilities":{"type":"object","required":["interactive"],"additionalProperties":false,"properties":{"interactive":{"type":"boolean"}}},"created_at":{"type":"string","format":"date-time"},"exit":{"type":"object","required":["cause","at"],"additionalProperties":false,"properties":{"cause":{"type":"string"},"code":{"type":"integer"},"signal":{"type":"string"},"at":{"type":"string","format":"date-time"}}},"title_preview":{"type":"string","maxLength":80}}}},"omitted":{"type":"object","additionalProperties":false,"properties":{"scope":{"type":"integer","minimum":0},"state":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":0}},"required":["scope","state","limit"]}}}`
 
 const terminalRequestInputSchema = `{"type":"object","required":["terminal_id","reason","prompt_excerpt"],"additionalProperties":false,"properties":{"terminal_id":` + terminalIDPropertySchema + `,"reason":{"type":"string"},"prompt_excerpt":{"type":"string"},"redact":{"type":"boolean"}}}`
 

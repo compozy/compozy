@@ -38,15 +38,89 @@ func (n *daemonNativeTools) terminalList(
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
+	input := terminalListInput{Scope: "session", State: "running"}
+	if err := decodeNativeInput(req, &input); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	if (input.Scope != "session" && input.Scope != "project") ||
+		(input.State != "running" && input.State != "exited" && input.State != "all") ||
+		(input.Limit != nil && *input.Limit < 1) {
+		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, req.ToolID,
+			"Specify a valid terminal scope, state and positive limit.", toolspkg.ErrToolInvalidInput, toolspkg.ReasonSchemaInvalid)
+	}
 	items, err := manager.List(ctx, workspaceID, store.ReadScope{ProfileID: actor.ProfileID})
 	if err != nil {
 		return toolspkg.ToolResult{}, terminalToolError(req.ToolID, err)
 	}
-	projected, err := n.terminalToolInfos(ctx, items)
+	selected, omitted := input.selectTerminals(items, actor.SessionID)
+	projected, err := n.terminalToolInfos(ctx, selected)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return untrustedTerminalResult(map[string]any{"terminals": projected}, fmt.Sprintf("%d terminals", len(projected)))
+	return terminalListResult(req.View, projected, omitted)
+}
+
+type terminalListInput struct {
+	Scope string `json:"scope"`
+	State string `json:"state"`
+	Limit *int   `json:"limit"`
+}
+
+type terminalListOmissions struct {
+	Scope int `json:"scope"`
+	State int `json:"state"`
+	Limit int `json:"limit"`
+}
+
+func (input terminalListInput) selectTerminals(items []terminalpkg.Info, sessionID string) ([]terminalpkg.Info, terminalListOmissions) {
+	var omitted terminalListOmissions
+	var selected []terminalpkg.Info
+	for _, item := range items {
+		switch {
+		case input.Scope == "session" && (item.Owner == nil || item.Owner.SessionID != sessionID):
+			omitted.Scope++
+		case input.State != "all" && item.State != input.State:
+			omitted.State++
+		case input.Limit != nil && len(selected) >= *input.Limit:
+			omitted.Limit++
+		default:
+			selected = append(selected, item)
+		}
+	}
+	return selected, omitted
+}
+
+func terminalListResult(view toolspkg.ResultView, items []terminalToolInfo, omitted terminalListOmissions) (toolspkg.ToolResult, error) {
+	type fullRow struct {
+		terminalToolInfo
+		TitlePreview string `json:"title_preview,omitempty"`
+	}
+	rows := make([]any, 0, len(items))
+	for _, item := range items {
+		// Keep compact fields identical to their full counterparts, including long titles.
+		var preview string
+		if title := []rune(item.Title); len(title) > 80 {
+			preview = string(title[:80])
+		}
+		if view == toolspkg.ResultViewFull {
+			rows = append(rows, fullRow{terminalToolInfo: item, TitlePreview: preview})
+			continue
+		}
+		row := map[string]any{"id": item.ID, "cwd": item.Cwd, "mode": item.Mode, "state": item.State}
+		if preview == "" {
+			row["title"] = item.Title
+		} else {
+			row["title_preview"] = preview
+		}
+		if item.Owner != nil {
+			row["owner"] = map[string]any{"session_id": item.Owner.SessionID}
+		}
+		if item.Exit != nil && item.Exit.Code != nil {
+			row["exit"] = map[string]any{"code": *item.Exit.Code}
+		}
+		rows = append(rows, row)
+	}
+	return untrustedTerminalResult(map[string]any{"terminals": rows, "omitted": omitted}, fmt.Sprintf("%d terminals", len(rows)))
 }
 
 func (n *daemonNativeTools) terminalRequestInput(
