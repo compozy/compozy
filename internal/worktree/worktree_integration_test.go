@@ -1399,6 +1399,84 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep new files when the Git configuration hides them", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		f.git(f.workspace.Root, "config", "status.showUntrackedFiles", "no")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Hidden Work",
+		})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		work := filepath.Join(item.Path, "new.txt")
+		if err := os.WriteFile(work, []byte("only copy\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refusalResult, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false)
+		if !errors.Is(err, ErrDirtyRequiresForce) || refusalResult == nil || refusalResult.Risk.ChangedFiles != 1 {
+			t.Fatalf("Remove(hidden file) = (%#v, %v), want a dirty refusal", refusalResult, err)
+		}
+		// A file can appear after the last check of the service, so the check of Git must see it too.
+		commonDir, err := f.service.commonDir(t.Context(), f.workspace.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.service.runFencedRemoval(
+			t.Context(), f.workspace.Root, *item, commonDir, false,
+		); !errors.Is(err, ErrRemovalFailed) {
+			t.Fatalf("runFencedRemoval(hidden file) error = %v, want the refusal of Git", err)
+		}
+		if _, err := os.Stat(work); err != nil {
+			t.Fatalf("Stat(new file) error = %v, want it kept", err)
+		}
+	})
+
+	t.Run("Should publish a worktree and target a branch whatever the start point is", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		bare := filepath.Join(t.TempDir(), "base-origin.git")
+		if err := os.MkdirAll(bare, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.git(bare, "init", "--bare")
+		f.git(f.workspace.Root, "remote", "add", "origin", bare)
+		f.git(f.workspace.Root, "push", "-u", "origin", "main")
+		head := f.git(f.workspace.Root, "rev-parse", "HEAD")
+		for _, testCase := range []struct{ name, baseRef, recorded string }{
+			{name: "From Branch", baseRef: "main", recorded: "main"},
+			{name: "From Remote", baseRef: "origin/main", recorded: "main"},
+			{name: "From Commit", baseRef: head},
+		} {
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: testCase.name, BaseRef: testCase.baseRef,
+			})
+			if err != nil {
+				t.Fatalf("Create(%s) error = %v", testCase.name, err)
+			}
+			if item.BaseRef != testCase.baseRef {
+				t.Fatalf("%s BaseRef = %q, want the requested start point", testCase.name, item.BaseRef)
+			}
+			recorded := f.git(item.Path, "config", "--default", "", "--get", "branch."+item.Branch+".gh-merge-base")
+			if recorded != testCase.recorded {
+				t.Fatalf("%s gh-merge-base = %q, want %q", testCase.name, recorded, testCase.recorded)
+			}
+			if err := os.WriteFile(filepath.Join(item.Path, "work.txt"), []byte("work\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.git(item.Path, "add", "work.txt")
+			f.git(item.Path, "commit", "-m", testCase.name)
+			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item)
+			if err != nil || step.Upstream != "origin/"+item.Branch {
+				t.Fatalf("%s push = %#v, %v, want the published branch", testCase.name, step, err)
+			}
+			plan, err := f.service.ExitPlan(t.Context(), f.workspace.ID, item.ID)
+			if err != nil || plan.Base != "main" {
+				t.Fatalf("%s exit plan = %#v, %v, want base main", testCase.name, plan, err)
+			}
+		}
+	})
+
 	t.Run("Should apply the normal removal policy after the base branch is deleted", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

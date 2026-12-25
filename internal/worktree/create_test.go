@@ -126,6 +126,10 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{}
 		case strings.HasPrefix(command, "ls-files --others --ignored --exclude-standard -z --"):
 			return gitResponse{stdout: []byte(".env\x00")}
+		case strings.HasPrefix(command, "for-each-ref --format=%(refname) %(symref) refs/heads/main "):
+			return gitResponse{stdout: []byte("refs/heads/main \n")}
+		case strings.HasPrefix(command, "for-each-ref --format=%(refname) %(symref) refs/heads/"):
+			return gitResponse{}
 		case strings.HasPrefix(command, "for-each-ref --format=%(objectname) refs/heads/"):
 			return gitResponse{stdout: []byte("created-head\n")}
 		case strings.Contains(command, "worktree remove --force"):
@@ -598,7 +602,7 @@ func TestServiceCreate(t *testing.T) {
 		}
 		commands := invocationCommands(fixture.runner.invocations())
 		for _, want := range []string{
-			"branch docs-refresh main",
+			"branch docs-refresh main --no-track",
 			"worktree add " + item.Path + " docs-refresh",
 			"config branch.docs-refresh.gh-merge-base main",
 		} {
@@ -762,7 +766,7 @@ func TestServiceCreate(t *testing.T) {
 		baseRun := fixture.runner.run
 		fixture.runner.run = func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch -z":
+			case "status --porcelain=v2 --branch --untracked-files=normal -z":
 				return gitResponse{
 					stdout: []byte("# branch.oid created-head\x00# branch.head canceled-after-ready\x00"),
 				}
@@ -1228,6 +1232,27 @@ func TestServiceCreate(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should let a setup command clean up when it reaches its limit", func(t *testing.T) {
+		t.Parallel()
+		item := Worktree{ID: "wt-setup-stop", Path: t.TempDir(), Branch: "feature/setup-stop"}
+		settings := config.DefaultWorktreesConfig()
+		settings.SetupCommand = "trap 'rm -f setup.lock; exit 1' TERM; : >setup.lock; while :; do sleep 0.1; done"
+		settings.SetupTimeout = time.Second
+		service := NewService(
+			newMemoryWorktreeStore(), &recordingGitRunner{}, WithConfig(settings, t.TempDir()),
+		)
+		service.getenv = func(string) string { return defaultPOSIXShell }
+		state, detail := service.runSetup(
+			t.Context(), Workspace{ID: "ws-setup-stop", Root: t.TempDir()}, item, true,
+		)
+		if state != SetupFailed || !strings.Contains(detail, context.DeadlineExceeded.Error()) {
+			t.Fatalf("runSetup(limit) = (%q, %q), want a failed setup that names the deadline", state, detail)
+		}
+		if _, err := os.Stat(filepath.Join(item.Path, "setup.lock")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(setup lock) error = %v, want the command to remove it", err)
+		}
+	})
 
 	t.Run("Should reject explicit paths that overlap workspace or live worktree roots", func(t *testing.T) {
 		t.Parallel()

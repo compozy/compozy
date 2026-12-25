@@ -26,7 +26,7 @@ func (s *Service) pushManagedDelivery(ctx context.Context, j *managedDeliveryJou
 		)
 	}
 	destination := j.RemoteURLs[0]
-	remote, err := s.deliveryGitValue(ctx, j.Item, "ls-remote", "--heads", destination, ref)
+	remote, err := s.deliveryRemoteHead(ctx, j.Item, destination, ref)
 	if err != nil {
 		return step, err
 	}
@@ -39,10 +39,12 @@ func (s *Service) pushManagedDelivery(ctx context.Context, j *managedDeliveryJou
 			return step, nil
 		}
 	}
-	if _, stderr, err := s.runner.Run(ctx, j.Item.Path, "push", destination, j.Head+":"+ref); err != nil {
+	if _, stderr, err := s.runDeliveryGit(
+		ctx, j.Item.Path, nil, string(ExitPhasePush), destination, j.Head+":"+ref,
+	); err != nil {
 		return step, refusal(ErrSafetyCheckFailed, exitCommandOutput(nil, stderr, err))
 	}
-	remote, err = s.deliveryGitValue(ctx, j.Item, "ls-remote", "--heads", destination, ref)
+	remote, err = s.deliveryRemoteHead(ctx, j.Item, destination, ref)
 	if err != nil {
 		return step, err
 	}
@@ -50,4 +52,13 @@ func (s *Service) pushManagedDelivery(ctx context.Context, j *managedDeliveryJou
 		return step, refusal(ErrSafetyCheckFailed, "Pushed branch does not match delivery HEAD.")
 	}
 	return step, nil
+}
+
+// deliveryRemoteHead reads one branch of the remote, so the network sets its duration.
+func (s *Service) deliveryRemoteHead(ctx context.Context, item Worktree, destination, ref string) (string, error) {
+	output, stderr, err := s.runDeliveryGit(ctx, item.Path, nil, "ls-remote", "--heads", destination, ref)
+	if err != nil {
+		return "", refusal(ErrSafetyCheckFailed, exitCommandOutput(output, stderr, err))
+	}
+	return strings.TrimSpace(string(output)), nil
 }

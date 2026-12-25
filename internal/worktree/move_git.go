@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/procutil"
 )
 
 const moveHeadsPrefix = "refs/heads/"
@@ -90,6 +91,10 @@ func (g moveGit) run(ctx context.Context, args ...string) (string, error) {
 	var output bytes.Buffer
 	g.options.output = &output
 	err := g.runner.runMoveGit(ctx, g.path, g.options, args...)
+	if errors.Is(err, procutil.ErrCommandNotReaped) {
+		// The process can still write to the buffer, so it is not safe to read.
+		return "", err
+	}
 	return output.String(), err
 }
 

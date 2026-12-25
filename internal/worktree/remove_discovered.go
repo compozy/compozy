@@ -275,12 +275,9 @@ func (s *Service) runDiscoveredRemoval(
 	target discoveredRemovalTarget,
 	force bool,
 ) (*RemovalRefusal, error) {
-	args := []string{gitDirFlag, commonDir, worktreeDescriptorName, exitRemoveAction}
-	if force {
+	args := liveCheckoutRemovalArgs(commonDir, force)
+	if force && target.entry.Locked {
 		args = append(args, "--force")
-		if target.entry.Locked {
-			args = append(args, "--force")
-		}
 	}
 	args = append(args, target.entry.Path)
 	_, stderr, err := s.runCheckoutRemoval(ctx, workspaceRoot, args...)

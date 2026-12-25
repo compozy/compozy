@@ -206,10 +206,11 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	runner, err := worktree.NewRealGitRunner(0)
 	if err != nil {
 		state.logger.Warn("daemon: Git unavailable for worktree operations", "error", err)
-		runner = nil
+		runner = worktree.NewDeferredGitRunner(0)
 	}
+	// The pull request refresh saves an empty branch when Git fails, so it runs only when Git was found at start.
 	var pulls *worktree.PullRequestService
-	if cache, ok := registry.WorktreeStore().(worktree.PullRequestStore); ok && runner != nil {
+	if cache, ok := registry.WorktreeStore().(worktree.PullRequestStore); ok && err == nil {
 		pulls = worktree.NewPullRequestService(
 			ctx,
 			cache,

@@ -294,7 +294,7 @@ export const exitPlanCleanupBlockedFixture = plan({
   cleanup: {
     safe: false,
     source: "local",
-    blocker: "3 commits exist nowhere else.",
+    blocker: "3 commits are not pushed yet.",
   },
   actions: [COMMIT_ENABLED],
 });

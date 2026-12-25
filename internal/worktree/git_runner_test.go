@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -28,10 +30,40 @@ func (r *scriptedGitRunner) Run(context.Context, string, ...string) ([]byte, []b
 	return append([]byte(nil), r.stdout...), append([]byte(nil), r.stderr...), r.err
 }
 
+func (r *scriptedGitRunner) setResponse(stdout []byte, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stdout, r.err = stdout, err
+}
+
 func (r *scriptedGitRunner) callCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.calls
+}
+
+// Invariant: a daemon that starts without Git uses it after its installation. PATH belongs to the process, so
+// this case cannot run in parallel with the suite below.
+func TestDeferredGitRunner(t *testing.T) {
+	t.Run("Should find Git after its installation", func(t *testing.T) {
+		git, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := t.TempDir()
+		t.Setenv("PATH", bin)
+		runner := NewDeferredGitRunner(10 * time.Second)
+		if _, _, err := runner.Run(t.Context(), "", "--version"); !errors.Is(err, ErrGitUnavailable) {
+			t.Fatalf("Run(no Git) error = %v, want ErrGitUnavailable", err)
+		}
+		if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+			t.Fatal(err)
+		}
+		stdout, _, err := runner.Run(t.Context(), "", "--version")
+		if err != nil || !strings.HasPrefix(string(stdout), "git version ") {
+			t.Fatalf("Run(installed Git) = %q, %v, want the Git version", stdout, err)
+		}
+	})
 }
 
 // Canonical suite: Git capability and subprocess trust contract.
@@ -195,6 +227,30 @@ func TestGitCapabilityAndRunner(t *testing.T) {
 		}
 	})
 
+	t.Run("Should probe again when a failed probe expires", func(t *testing.T) {
+		t.Parallel()
+		runner := &scriptedGitRunner{err: errors.New("probe timed out")}
+		gate := NewCapabilityGateWithLookPath(runner, func(string) (string, error) { return "/usr/bin/git", nil })
+		now := statusTestClock()
+		gate.now = func() time.Time { return now }
+		check := func(step string, available bool, calls int) {
+			t.Helper()
+			diagnostic, err := gate.Check(t.Context())
+			if diagnostic.Available != available || (err == nil) != available || runner.callCount() != calls {
+				t.Fatalf("%s: Check() = (%#v, %v) after %d probes, want available %t after %d",
+					step, diagnostic, err, runner.callCount(), available, calls)
+			}
+		}
+		check("first probe", false, 1)
+		runner.setResponse([]byte("git version 2.45.0\n"), nil)
+		now = now.Add(capabilityRetryInterval - time.Second)
+		check("before the retry", false, 1)
+		now = now.Add(time.Second)
+		check("at the retry", true, 2)
+		now = now.Add(24 * time.Hour)
+		check("after a success", true, 2)
+	})
+
 	t.Run("Should retry a capability probe canceled by its caller", func(t *testing.T) {
 		t.Parallel()
 		runner := &scriptedGitRunner{stdout: []byte("git version 2.45.0\n")}
@@ -344,6 +400,50 @@ func TestGitCapabilityAndRunner(t *testing.T) {
 		stdout, _, err := runner.RunWithTimeout(t.Context(), "", 10*time.Second, "-c", "sleep 0.4; echo finished")
 		if err != nil || strings.TrimSpace(string(stdout)) != "finished" {
 			t.Fatalf("RunWithTimeout() = %q, %v, want the slow command to finish", stdout, err)
+		}
+	})
+
+	t.Run("Should let a stopped command remove its lock file", func(t *testing.T) {
+		t.Parallel()
+		const script = `trap 'rm -f "$1"; exit 1' TERM; : >"$1"; echo locked; while :; do sleep 0.1; done`
+		for _, testCase := range []struct {
+			name    string
+			timeout time.Duration
+			cancel  bool
+			want    error
+		}{
+			{name: "after a cancel", timeout: time.Minute, cancel: true, want: context.Canceled},
+			{name: "after its limit", timeout: time.Second, want: context.DeadlineExceeded},
+		} {
+			t.Run("Should clean up "+testCase.name, func(t *testing.T) {
+				t.Parallel()
+				lock := filepath.Join(t.TempDir(), "index.lock")
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				runner := &RealGitRunner{executable: "/bin/sh", environ: os.Environ}
+				_, _, err := runner.RunStreamingWithTimeout(ctx, "", testCase.timeout, func(GitOutput) {
+					if testCase.cancel {
+						cancel()
+					}
+				}, "-c", script, "sh", lock)
+				if !errors.Is(err, testCase.want) {
+					t.Fatalf("RunStreamingWithTimeout() error = %v, want %v", err, testCase.want)
+				}
+				if _, statErr := os.Stat(lock); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("Stat(lock) error = %v, want the command to remove it", statErr)
+				}
+			})
+		}
+	})
+
+	t.Run("Should accept a command whose background child keeps the output open", func(t *testing.T) {
+		t.Parallel()
+		runner := &RealGitRunner{
+			executable: "/bin/sh", timeout: 5 * time.Second, drainLimit: 500 * time.Millisecond, environ: os.Environ,
+		}
+		stdout, _, err := runner.Run(t.Context(), "", "-c", "sleep 8 & echo committed")
+		if err != nil || strings.TrimSpace(string(stdout)) != "committed" {
+			t.Fatalf("Run(background child) = %q, %v, want the result of the command", stdout, err)
 		}
 	})
 

@@ -47,14 +47,11 @@ func (s *Service) exitCleanupEvidence(ctx context.Context, item Worktree, forge 
 		evidence.Summary = "No commits unique to this branch."
 		return evidence
 	}
-	remote, _, remoteErr := s.runner.Run(ctx, item.Path, "branch", "-r", "--list", "*/"+item.Branch)
-	if remoteErr == nil && strings.TrimSpace(string(remote)) != "" {
-		evidence.Safe, evidence.Source, evidence.Downgraded = true, cleanupLocalSource, true
-		evidence.Summary = "Unique commits are already on a remote branch."
-		return evidence
-	}
 	evidence.Source = cleanupLocalSource
-	evidence.Blocker = fmt.Sprintf("%d commits exist nowhere else.", unique)
+	evidence.Blocker = fmt.Sprintf("%d commits are not pushed yet.", unique)
+	if unique == 1 {
+		evidence.Blocker = "1 commit is not pushed yet."
+	}
 	return evidence
 }
 
