@@ -91,6 +91,7 @@ the job has never run. The human table shows it as the **Last Run** column, for 
 | `enabled`                    | No                  | Defaults to `true` for parsed config definitions. Disabled jobs stay stored but are not registered with the scheduler.                                                                      |
 | `retry`                      | No                  | Defaults to `{ strategy = "none" }`.                                                                                                                                                        |
 | `fire_limit`                 | No                  | Defaults to `max = 12`, `window = "1h"` unless the automation default is changed.                                                                                                           |
+| `failure_limit`              | No                  | Failed scheduled runs in a row that pause the job. `0` never pauses it. See [Failure limit](#failure-limit).                                                                                |
 
 ## Schedule a check for an always-on agent
 
@@ -294,8 +295,16 @@ Cron expressions use five fields. CompozyOS does not accept a seconds field.
 0 9 * * 1-5
 ```
 
-The scheduler skips a one-time `at` job if its timestamp is already in the past when the job is
-registered. After an `at` job fires, CompozyOS unregisters it from the scheduler.
+CompozyOS refuses a new one-time `at` schedule whose time is in the past. HTTP and UDS answer `422`
+with the code `invalid_schedule_time`. A job in `config.toml` with a past time stays listed and does not
+run. After an `at` job fires, CompozyOS unregisters it from the scheduler.
+
+If the daemon was off at the time of an `at` job, the job does not run later. CompozyOS records a
+`canceled` run with the reason `misfire_grace_exceeded`, and the job shows its last run as **Missed**.
+
+When the local clock goes back, one hour of the day occurs two times. A `cron` job with a fixed hour,
+such as `30 1 * * *`, runs in the first one only. A job with a wildcard hour, such as `*/15 * * * *`,
+runs in both.
 
 ## Durable scheduler state
 
@@ -508,6 +517,49 @@ definitions:
 [automation]
 default_fire_limit = { max = 6, window = "1h" }
 ```
+
+## Failure limit
+
+A job that fails each time uses time and money without a result. The failure limit stops it.
+
+`failure_limit` is the number of scheduled runs that fail in a row before CompozyOS pauses the job. The
+job stays stored and turned off. The attention bell shows **Paused after 5 failed runs** on the last
+failed run. Correct the cause, then turn the job on:
+
+```bash
+compozy automation jobs update <job-id> --enabled
+```
+
+| Job                                                                     | Limit when you do not set one                       |
+| ----------------------------------------------------------------------- | --------------------------------------------------- |
+| New job from the Web UI, CLI, HTTP, UDS, a native tool, or an extension | `5`                                                 |
+| Job from before this setting, from `config.toml`, or from a package     | None. The job keeps its schedule after failed runs. |
+
+A job without a limit is never paused. After 5 failed runs in a row, the bell shows
+**5 runs failed in a row** one time for that series.
+
+Set the limit with `--failure-limit`, or use `0` to turn it off:
+
+```bash
+compozy automation jobs update <job-id> --failure-limit 3
+```
+
+In `config.toml`, add the key to the job:
+
+```toml
+[[automation.jobs]]
+name = "nightly-report"
+failure_limit = 5
+```
+
+These rules decide which runs count:
+
+- A run counts after its last retry fails.
+- A completed run, a Loop that starts, and a pause each start the count again.
+- A manual run does not count.
+- A run that a daemon restart interrupted does not count.
+- For a Loop, only a run whose Loop does not start counts. The result of the Loop does not count.
+- For an always-on agent, only a check that the queue refuses counts.
 
 ## Worked example: daily code review
 

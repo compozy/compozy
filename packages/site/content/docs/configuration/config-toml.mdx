@@ -2814,6 +2814,7 @@ See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always
 | `retry.max_retries`     | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
 | `retry.base_delay`      | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
 | `fire_limit`            | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
+| `failure_limit`         | integer | `0`                                                                  | `0` to `1000`                                                        | Failed scheduled runs in a row that pause this job. `0` never pauses it.          |
 
 ## `[[automation.triggers]]`
 

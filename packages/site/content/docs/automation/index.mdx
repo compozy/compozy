@@ -82,6 +82,11 @@ User and registered projects. A failure can appear when you next open CompozyOS.
 to open the job or trigger. Marking it as read records the acknowledgement for the current
 profile and operator without changing the run history.
 
+A new scheduled automation pauses after 5 failed runs in a row. The row in the bell then reads
+**Paused after 5 failed runs**. Fix the cause and turn the automation on. A scheduled automation without
+a [failure limit](/docs/automation/schedules#failure-limit) keeps running, and its row reads
+**5 runs failed in a row**.
+
 Every job and trigger carries its most recent run as `last_run`. It is the same run that the detail
 page lists first, and it is absent when the automation has never run.
 
@@ -110,6 +115,8 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 | `started_at`     | When the run started, if it did                                                                              |
 | `ended_at`       | When it ended; absent while it is still running                                                              |
 | `skip_reason`    | `self_overlap` or `misfire_grace_exceeded`, only when the fire was skipped (the run is stored as `canceled`) |
+| `failure_streak` | Failed runs in a row, only on the run that reached the failure limit                                         |
+| `paused_job`     | `true` only on the run that paused its job                                                                   |
 
 The human tables of `compozy automation jobs` and `compozy automation triggers` add a **Last Run**
 column: the status and how long ago it started ("failed 7h ago"), or `—` when it never ran. A

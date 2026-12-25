@@ -64,6 +64,8 @@ Cada linha mostra a frase, a próxima execução para agendamentos ou a última 
 
 Falhas de jobs e gatilhos de todos os perfis aparecem em **Precisa de você** no sino de notificações de Usuário e dos projetos registrados. Uma falha pode aparecer na próxima vez que você abrir o CompozyOS. Selecione a linha para abrir o job ou gatilho. Marcar como lida registra a confirmação para o perfil e o operador atuais sem mudar o histórico.
 
+Uma nova automação agendada é pausada após 5 falhas seguidas. A linha no sino passa a mostrar **Pausada após 5 falhas seguidas**. Corrija a causa e ative a automação. Uma automação agendada sem [limite de falhas](/docs/automation/schedules#failure-limit) continua em execução, e a linha mostra **5 execuções seguidas falharam**.
+
 Cada job e gatilho inclui a execução mais recente em `last_run`. É a primeira execução da página de detalhes. Se a automação nunca foi executada, o campo fica ausente.
 
 ```bash
@@ -91,6 +93,8 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 | `started_at`        | Horário de início da execução, se ela começou                                                                                    |
 | `ended_at`          | Horário de término. Ausente enquanto a execução está em andamento                                                                |
 | `skip_reason`       | `self_overlap` ou `misfire_grace_exceeded`, somente quando o disparo foi ignorado. O sistema registra a execução como `canceled` |
+| `failure_streak`    | Falhas seguidas, somente na execução que atingiu o limite de falhas                                                              |
+| `paused_job`        | `true` somente na execução que pausou o job                                                                                      |
 
 As tabelas para leitura de `compozy automation jobs` e `compozy automation triggers` incluem a coluna **Last Run**. Ela mostra o status e há quanto tempo a execução começou (“failed 7h ago”) ou `—` se nunca houve execução. Um disparo ignorado aparece como `skipped` por sobreposição ou `missed` se o CompozyOS estava desligado no horário de início. Ele nunca aparece como `canceled`. No JSON, `skip_reason` distingue os dois casos. A opção `-o toon` acrescenta `last_run_status` (status bruto) e `last_run_started_at`.
 

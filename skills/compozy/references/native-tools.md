@@ -1292,7 +1292,13 @@ mutation, toggles, and manual trigger. Config/package definitions only toggle en
 deleted; dynamic definitions are fully mutable. List and get items carry `last_run` (`id`, `status`,
 `started_at`, `ended_at`, `skip_reason` for a skipped fire stored as `canceled`), equal to the first
 run of the owner's history and absent when it never ran; read it to answer "did it work?" without a
-history call.
+history call. On the run that reached the failure limit of its job, `failure_streak` gives the count
+of failed runs in a row, and `paused_job: true` says that this run paused the job.
+
+`compozy__automation_jobs_create` and `compozy__automation_jobs_update` accept `failure_limit`: the
+number of failed scheduled runs in a row that pauses the job. Create uses `5` when you omit it, and
+`0` never pauses the job. Before you turn a paused job on, read its last run and correct the cause.
+A new `at` schedule with a past time fails with `invalid_schedule_time`.
 
 `compozy__automation_suggestions_{list,accept,dismiss}` accepts optional `workspace`; list, accept, or
 dismiss; retry CAS conflicts.

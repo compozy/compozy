@@ -2139,6 +2139,7 @@ Cada camada acrescenta tarefas. Use um nome exclusivo para cada tarefa no respec
 | `retry.max_retries`     | inteiro  | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                    | Número máximo de novas tentativas.                                               |
 | `retry.base_delay`      | string   | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                         | Intervalo inicial entre tentativas.                                              |
 | `fire_limit`            | objeto   | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                              | Limite de disparos por tarefa.                                                   |
+| `failure_limit`         | inteiro  | `0`                                                                        | De `0` a `1000`                                                                               | Falhas seguidas de execuções agendadas que pausam esta tarefa. `0` nunca pausa.  |
 
 ## `[[automation.triggers]]`
 

@@ -49,3 +49,10 @@ Compare a narrow window and a maximized one for an event that starts a Loop. Use
 mapped paths and fixed inputs. Check that each input retains its source, value and label, and
 that the Loop link and CLI text are readable. Open a run with reduced motion. In a webhook
 automation, compare the full displayed POST path with the copied path.
+
+### Failure limit
+
+QA impact 2026-12-25: the rail shows Pauses (After 5 failed runs in a row, or Never). When a failed run
+paused the job, the pause line below the head gives the count and tells the operator to correct the cause.
+The On switch removes the line. In the editor, Options shows Pause after failed runs with 5 for a new
+job, and an older job shows 0. Check both locales and a compact window.
