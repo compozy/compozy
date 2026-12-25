@@ -24,6 +24,7 @@ import { getToolLabel, getToolSettledLabel, toolHeadingName } from "../lib/tool-
 import { ToolCallInspector, type InspectorPermissions } from "./tool-call-inspector";
 import { TranscriptToolIcon } from "./tool-renderers/tool-icon";
 import { toolIdentity, toolArguments, mcpServerName } from "../lib/tool-identity";
+import { resolveRowStatus } from "../lib/tool-row-status";
 import { toolExitCode } from "../lib/tool-exit-code";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import type { UIMessage } from "../types";
@@ -125,30 +126,6 @@ function failureText(message: UIMessage, locale: Locale): string {
 
 function diffStatLabel(additions: number, deletions: number, locale: Locale): string {
   return `${additions} ${additions === 1 ? m.transcript_cards_addition({}, { locale }) : m.transcript_cards_additions({}, { locale })}, ${deletions} ${deletions === 1 ? m.transcript_cards_deletion({}, { locale }) : m.transcript_cards_deletions({}, { locale })}`;
-}
-
-function resolveRowStatus({
-  outcome,
-  interrupted,
-  turnFailed,
-  derivedStatus,
-  hasMessagingState,
-}: {
-  outcome: string | undefined;
-  interrupted: boolean;
-  turnFailed: boolean;
-  derivedStatus: ToolCallStatus;
-  hasMessagingState: boolean;
-}): ToolCallStatus {
-  if (outcome === "declined" || outcome === "timed_out") return outcome;
-  if (outcome === "canceled" || interrupted) return "stopped";
-  if (outcome === "failed") return turnFailed ? "failed" : "absorbed";
-  if (outcome === "completed" || outcome === "success") {
-    return derivedStatus === "empty" && !hasMessagingState ? "empty" : "success";
-  }
-  if (derivedStatus === "failed" && !turnFailed) return "absorbed";
-  if (derivedStatus === "empty" && hasMessagingState) return "success";
-  return derivedStatus;
 }
 
 function hasExtraReadInput(args: Record<string, unknown> | undefined): boolean {

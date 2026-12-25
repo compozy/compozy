@@ -81,11 +81,12 @@ export function DeletedSessionRow({ row }: { row: PanelRow }) {
 
 /** The badge word and glyph come from the same workspace-bound session. */
 export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts; rowId?: string }) {
+  const locale = useLocale();
   return (
     <span
       className={cn(
         "inline-flex min-w-0 items-center gap-1.5 text-meta font-medium text-muted-foreground",
-        sessionBadgeWordClass(facts.badge, facts.waitingOn)
+        sessionBadgeWordClass(facts.badge, facts.waitingOn, locale)
       )}
     >
       <SessionBadgeMark badge={facts.badge} waitingOn={facts.waitingOn} />
