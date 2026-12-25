@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Markdown } from "../markdown";
 import { INLINE_CODE_CLASS } from "../markdown-prose-constants";
 import { composeMarkdownSlots, type StreamMarkdownSlots } from "../markdown-slots";
 import { StreamMarkdown } from "../stream-markdown";
@@ -200,6 +201,42 @@ describe("StreamMarkdown", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Reference")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="code-block"]')).not.toBeNull();
+  });
+
+  // Invariant: finished text shows exactly the marks that its author wrote. Only text that is still
+  // arriving gets the closing marks that it does not have yet.
+  it.each([
+    "what does *args do in Python?",
+    "pass **kwargs to it",
+    "the _private field",
+    "Files: src/**/*.ts",
+    "~~100 dollars",
+    "price is $$ and more",
+    "run `make",
+  ])("Should keep the unclosed marks of finished text as written: %s", text => {
+    const { container } = render(<StreamMarkdown>{text}</StreamMarkdown>);
+    expect(proseRoot(container)?.textContent?.trim()).toBe(text);
+  });
+
+  it("Should close an open mark only while the text is still arriving", () => {
+    const { container, rerender } = render(
+      <StreamMarkdown streaming>pass **kwargs to it</StreamMarkdown>
+    );
+    expect(proseRoot(container)).toHaveTextContent("pass kwargs to it");
+    rerender(<StreamMarkdown>pass **kwargs to it</StreamMarkdown>);
+    expect(proseRoot(container)).toHaveTextContent("pass **kwargs to it");
+  });
+
+  it("Should close an open mark in nested Markdown only while the message is still arriving", () => {
+    const nested = { blockquote: () => <Markdown>use **kwargs</Markdown> };
+    const { container, rerender } = render(
+      <StreamMarkdown streaming components={nested}>
+        {"> card"}
+      </StreamMarkdown>
+    );
+    expect(proseRoot(container)).toHaveTextContent("use kwargs");
+    rerender(<StreamMarkdown components={nested}>{"> card"}</StreamMarkdown>);
+    expect(proseRoot(container)).toHaveTextContent("use **kwargs");
   });
 
   it("Should render the reading density by default", () => {

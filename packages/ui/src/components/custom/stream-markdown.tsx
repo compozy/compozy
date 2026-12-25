@@ -14,6 +14,7 @@ import { INLINE_CODE_CLASS } from "./markdown-components";
 import { MarkdownAuthoredAnchor } from "./markdown-authored-anchor";
 import { remarkAuthoredLineBreaks } from "./markdown-line-breaks";
 import { remarkRelativeUrls } from "./markdown-relative-urls";
+import { MarkdownStreamingContext } from "./markdown-streaming-context";
 import {
   MARKDOWN_LOCAL_LINK_TAG,
   rehypeMarkdownLocalLinks,
@@ -52,7 +53,6 @@ export type StreamMarkdownLocalLinkComponent = React.ComponentType<{
   children: React.ReactNode;
 }>;
 
-const StreamMarkdownStreamingContext = React.createContext(false);
 const StreamMarkdownInlineCodeContext = React.createContext<
   StreamMarkdownInlineCodeDecorator | undefined
 >(undefined);
@@ -97,7 +97,7 @@ function StreamMarkdownCode({
   "data-block": dataBlock,
   ...props
 }: StreamMarkdownCodeProps) {
-  const streaming = React.use(StreamMarkdownStreamingContext);
+  const streaming = React.use(MarkdownStreamingContext);
   const decorateInlineCode = React.use(StreamMarkdownInlineCodeContext);
   const openUI = React.use(StreamMarkdownOpenUIContext);
   const code = toCodeString(children);
@@ -367,7 +367,7 @@ function StreamMarkdown({
     </Markdown>
   );
   return (
-    <StreamMarkdownStreamingContext value={streaming}>
+    <MarkdownStreamingContext value={streaming}>
       <StreamMarkdownSlotsContext value={slots ?? NO_SLOTS}>
         <StreamMarkdownInlineCodeContext value={inlineCodeDecorator}>
           <StreamMarkdownLocalLinkContext value={localLinkRenderer(LocalLink)}>
@@ -379,7 +379,7 @@ function StreamMarkdown({
           </StreamMarkdownLocalLinkContext>
         </StreamMarkdownInlineCodeContext>
       </StreamMarkdownSlotsContext>
-    </StreamMarkdownStreamingContext>
+    </MarkdownStreamingContext>
   );
 }
 
