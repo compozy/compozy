@@ -190,7 +190,9 @@ workspace_id = "ws_checkout"
 loop_name = "release-*"
 ```
 
-Declarações salvas com eventos descontinuados `task.*` ou `coordinator.*` ou chaves antigas de matcher (`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`, `matcher.autonomy`) permanecem salvas e inativas. Elas nunca disparam e aparecem como `retired` em `compozy hooks list`. Novos hooks para eventos descontinuados retornam `hook_event_retired`.
+A configuração salva também aceita esses três campos de Loop em `matcher.autonomy`. O valor direto tem prioridade.
+
+Declarações salvas com eventos descontinuados `task.*` ou `coordinator.*` ou chaves antigas de matcher (`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`) permanecem salvas e inativas. Elas nunca disparam e aparecem como `retired` em `compozy hooks list`. Novos hooks para eventos descontinuados retornam `hook_event_retired`.
 
 ## Executores
 

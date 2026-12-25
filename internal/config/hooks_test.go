@@ -194,6 +194,53 @@ env = { PHASE = "pre" }
 	}
 }
 
+func TestLoopHookMatchers(t *testing.T) {
+	for _, form := range []string{"flat", "nested"} {
+		t.Run("Should retain "+form+" filters through a config load and a rewrite", func(t *testing.T) {
+			root, home := prepareHookConfigTestEnv(t)
+			path := "hooks.declarations.matcher"
+			if form == "nested" {
+				path += ".autonomy"
+			}
+			writeFile(t, home.ConfigFile, `
+[[hooks.declarations]]
+name = "release-claims"
+event = "loop.execution.pre_claim"
+mode = "sync"
+command = "/bin/echo"
+[`+path+`]
+loop_name = "release-*"
+loop_run_id = "run-1"
+node_id = "verify"
+`)
+			cfg, err := Load(WithWorkspaceRoot(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			decls, err := HookDeclarations(cfg.Hooks, nil)
+			if err != nil || len(decls) != 1 {
+				t.Fatalf("declarations %v, %v", decls, err)
+			}
+			parsed, err := parsedHookMatcherFromHookMatcher(decls[0].Matcher, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := parsed.toHookMatcher("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := hookspkg.LoopContext{LoopName: "release-api", LoopRunID: "run-1", NodeID: "verify"}
+			if !m.MatchesLoop(payload) {
+				t.Fatalf("matcher lost a valid run: %#v", m.Autonomy)
+			}
+			payload.NodeID = "publish"
+			if m.MatchesLoop(payload) {
+				t.Fatal("matcher lost its node filter")
+			}
+		})
+	}
+}
+
 func TestLoadParsesMinimalConfigHookAndAppliesDefaults(t *testing.T) {
 	workspaceRoot, homePaths := prepareHookConfigTestEnv(t)
 	writeFile(t, homePaths.ConfigFile, `

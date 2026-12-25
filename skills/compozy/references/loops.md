@@ -1144,3 +1144,5 @@ pin. Start a new run from the definition with `compozy loop run --name <name>`; 
 not refresh its pins. Definitions and completed runs are unchanged.
 
 Time and token limits apply between steps. An active step can finish over budget. To clear a stored limit, send `null` in `PUT /config`. Omitted fields keep their values.
+
+Filter Loop hooks with `matcher.loop_name`, `matcher.loop_run_id` or `matcher.node_id`. A new coordinator, worker or Goal segment emits `loop.execution.enqueued` after commit.

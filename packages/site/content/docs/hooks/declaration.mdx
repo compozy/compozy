@@ -218,8 +218,10 @@ workspace_id = "ws_checkout"
 loop_name = "release-*"
 ```
 
+You can also use these three Loop fields under `matcher.autonomy` in saved configuration. A flat value takes precedence.
+
 Saved declarations using retired `task.*` / `coordinator.*` events or retired matcher keys
-(`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`, `matcher.autonomy`) remain
+(`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`) remain
 preserved and inert, never fire, and show as `retired` in `compozy hooks list`. New hooks on
 retired events return `hook_event_retired`.
 

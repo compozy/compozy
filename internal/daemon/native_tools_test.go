@@ -7824,6 +7824,41 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should store Loop matchers from the native hook tool", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{
+				HomePaths:    home,
+				Observer:     &nativeObserverStub{},
+				HookBindings: &nativeHookBindingsStub{},
+			},
+			nativeApproveAllPolicyInputs(),
+		)
+		_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDHooksCreate,
+			Input: json.RawMessage(
+				`{"name":"release-loop","event":"loop.execution.enqueued","command":"/bin/echo","matcher":{"loop_name":"release-*","loop_run_id":"run","node_id":"verify"}}`,
+			),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := compozyconfig.LoadForHome(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decls, err := compozyconfig.HookDeclarations(cfg.Hooks, nil)
+		if err != nil || len(decls) != 1 {
+			t.Fatalf("hook declarations=%v, %v", decls, err)
+		}
+		m := decls[0].Matcher.Autonomy
+		if m == nil || m.LoopName != "release-*" || m.LoopRunID != "run" || m.NodeID != "verify" {
+			t.Fatalf("loop filters = %+v", m)
+		}
+	})
+
 	t.Run("Should reject immutable hook sources and secret hook executor inputs", func(t *testing.T) {
 		t.Parallel()
 

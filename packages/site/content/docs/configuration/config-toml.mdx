@@ -3141,7 +3141,7 @@ name.
 
 Supported matcher fields are `agent_name`, `agent_type`, `workspace_id`, `workspace_root`,
 `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`,
-`tool_read_only`, `decision_class`, `message_role`, `message_delta_type`, and `compaction_trigger`.
+`tool_read_only`, `decision_class`, `message_role`, `message_delta_type`, `loop_name`, `loop_run_id`, `node_id`, and `compaction_trigger`.
 Each event family accepts only some of them. `compaction_trigger` is `requested` or `agent` and
 narrows `context.pre_compact` and `context.post_compact`, which observe real agent compactions;
 `compaction_reason` and `compaction_strategy` are retired and archived on load. See

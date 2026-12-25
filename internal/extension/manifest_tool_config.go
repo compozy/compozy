@@ -93,6 +93,10 @@ func normalizeHooks(src []HookConfig) []HookConfig {
 			Priority: cloneIntPointer(hook.Priority),
 			Timeout:  hook.Timeout,
 			Matcher: HookMatcherConfig{
+				LoopName:  strings.TrimSpace(hook.Matcher.LoopName),
+				LoopRunID: strings.TrimSpace(hook.Matcher.LoopRunID),
+				NodeID:    strings.TrimSpace(hook.Matcher.NodeID),
+
 				AgentName:         strings.TrimSpace(hook.Matcher.AgentName),
 				AgentType:         strings.TrimSpace(hook.Matcher.AgentType),
 				WorkspaceID:       strings.TrimSpace(hook.Matcher.WorkspaceID),

@@ -109,15 +109,15 @@ func parseMCPServerDecls(skill *Skill, raw any) []MCPServerDecl {
 }
 
 type parsedSkillHookDecl struct {
-	Event     string               `yaml:"event"`
-	Command   string               `yaml:"command"`
-	Args      []string             `yaml:"args,omitempty"`
-	Timeout   time.Duration        `yaml:"timeout,omitempty"`
-	Env       map[string]string    `yaml:"env,omitempty"`
-	SecretEnv map[string]string    `yaml:"secret_env,omitempty"`
-	Mode      hookspkg.HookMode    `yaml:"mode,omitempty"`
-	Priority  *int                 `yaml:"priority,omitempty"`
-	Matcher   hookspkg.HookMatcher `yaml:"matcher,omitempty"`
+	Event     string                    `yaml:"event"`
+	Command   string                    `yaml:"command"`
+	Args      []string                  `yaml:"args,omitempty"`
+	Timeout   time.Duration             `yaml:"timeout,omitempty"`
+	Env       map[string]string         `yaml:"env,omitempty"`
+	SecretEnv map[string]string         `yaml:"secret_env,omitempty"`
+	Mode      hookspkg.HookMode         `yaml:"mode,omitempty"`
+	Priority  *int                      `yaml:"priority,omitempty"`
+	Matcher   hookspkg.HookMatcherInput `yaml:"matcher,omitempty"`
 }
 
 func parseHookDecls(skill *Skill, raw any) ([]hookspkg.HookDecl, error) {
@@ -197,7 +197,7 @@ func buildSkillHookDecl(
 		Mode:        mode,
 		Priority:    0,
 		Timeout:     decoded.Timeout,
-		Matcher:     decoded.Matcher,
+		Matcher:     decoded.Matcher.Matcher(),
 		Command:     strings.TrimSpace(decoded.Command),
 		Args:        append([]string(nil), decoded.Args...),
 		Env:         cloneStringMap(decoded.Env),
