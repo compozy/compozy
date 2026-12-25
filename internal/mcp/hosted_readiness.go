@@ -161,7 +161,7 @@ func (s *HostedService) ToolDigest(ctx context.Context, sessionID string) (strin
 	launch := s.launches[sessionID]
 	var record *hostedBindRecord
 	ready := false
-	if launch != nil {
+	if launch != nil && !s.lostBindLocked(launch) {
 		record = s.binds[launch.bindID].clone()
 		ready = launch.readyBindID == launch.bindID
 	}

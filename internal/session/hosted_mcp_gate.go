@@ -9,7 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-const hostedToolsUnavailableSummary = "CompozyOS tools did not load. The agent works without them until your next message."
+const hostedToolsUnavailableSummary = "CompozyOS tools did not load. " +
+	"The agent works without them until your next message."
 
 // hostedMCPBindState reports whether an agent already connects its tools.
 type hostedMCPBindState interface {
