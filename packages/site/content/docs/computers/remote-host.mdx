@@ -36,9 +36,27 @@ The computer saves the new name on your account with its own key, keeps it acros
 
 The SSH forward targets the loopback listener at `127.0.0.1:47823` by default. To also accept connections on your local network or tailnet, set `remote.direct.enabled = true`. You can restrict it to individual addresses in `remote.direct.addresses`. The computer verifies device grants and proof of possession inside the encrypted tunnel on both routes.
 
+When the network of the computer changes, the daemon opens the new addresses and sends the current list to Compozy Cloud within about one minute. An address that is not available does not stop the other addresses.
+
+Each listener limits the connections that wait for a sign-in and the sign-in attempts with invalid credentials. At a limit, a new connection receives `429 remote_tunnel_limit`. A computer or a phone that is already signed in keeps its connection.
+
 Local HTTP and UDS share the same remote routes, including `GET /api/remote`, for status, link settings, and devices. `compozy__remote_status` gives agents the same status that the CLI prints as JSON.
 
 Use local HTTP or UDS on the computer to call `POST /api/remote/link` or `DELETE /api/remote/link`. You can also remove the computer's link from its account in Compozy Cloud.
+
+### When remote access does not start
+
+If remote access cannot start, the daemon and your local sessions continue. **Settings → Computers** and `compozy remote status` show the reason. `compozy remote status --json` returns it as `diagnosis` with a `code` and a `message`. The daemon tries again automatically.
+
+| `diagnosis.code`               | Cause and action                                                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `remote_port_in_use`           | Another program uses the port of `remote.listener`. Stop that program or change the port.                                                                              |
+| `remote_address_unavailable`   | The computer cannot use the address of `remote.listener`. Check the network or change the address.                                                                     |
+| `remote_keys_missing`          | The keys of the link are not on this computer, for example after a copy of the CompozyOS home folder. Run `compozy remote link`, or turn **Remote access** off and on. |
+| `remote_key_store_unavailable` | The credential store of the operating system is locked or not available. Unlock it.                                                                                    |
+| `remote_start_failed`          | Another error stopped the start. Read the daemon log.                                                                                                                  |
+
+A link without its keys cannot work again on this computer. A new link gives this computer a new ID and its hostname as the name, and the devices add it again. The computer that still has the keys keeps its link.
 
 ## Operator scopes
 
@@ -66,7 +84,7 @@ A device with terminal access can run commands as the daemon's OS user. Across a
 
 On a linked computer with Compozy Pro, run `compozy remote cloud-route enable`. Compozy Cloud assigns a hostname under `compozy.run`, and the daemon downloads and verifies the connector on first use. The connector makes an outbound connection to Cloudflare and forwards requests to the hosted listener on `127.0.0.1:47824` by default.
 
-Read the assigned hostname and route state with `compozy remote status --json`. The route reports `ready` after the public hostname passes TLS verification and returns this computer's descriptor. The daemon retries if TLS fails and reports the problem in `cloud_route.diagnosis`. If it reports **Hosted route can't reach Cloudflare (port 7844 blocked)**, allow the outbound connection on port 7844.
+Read the assigned hostname and route state with `compozy remote status --json`. The route reports `ready` after the public hostname passes TLS verification and returns this computer's descriptor. The daemon retries after a failure and reports the problem in `cloud_route.diagnosis`, with a stable name in `cloud_route.diagnosis_code`. The daemon log has one line for each change of the route state. If it reports **Hosted route can't reach Cloudflare (port 7844 blocked)**, allow the outbound connection on port 7844.
 
 If the system resolver returns a negative DNS answer for the assigned hostname, the daemon retries through Cloudflare's public resolver. Only the readiness probe uses this fallback. If the probe cannot resolve the hostname, check `cloud_route.diagnosis`.
 
