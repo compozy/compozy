@@ -35,12 +35,12 @@ export const sessionPanelKeys = {
     ] as const,
 };
 
-export function sessionPanelsOptions(scope: PanelScope, enabled = true) {
+export function sessionPanelsOptions(scope: PanelScope, enabled = true, liveEnabled = true) {
   return queryOptions({
     queryKey: sessionPanelKeys.list(scope),
     queryFn: ({ signal }) => listSessionPanels(scope, signal),
     enabled: enabled && scope.workspaceId !== "" && scope.sessionId !== "",
-    refetchInterval: SESSION_PANELS_REFETCH_MS,
+    refetchInterval: liveEnabled ? SESSION_PANELS_REFETCH_MS : false,
     refetchOnWindowFocus: false,
     staleTime: 5_000,
     retry: false,

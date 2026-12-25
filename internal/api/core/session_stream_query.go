@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
@@ -15,7 +14,7 @@ func (h *BaseHandlers) parseSessionStreamEventQuery(c *gin.Context) (store.Event
 	if err != nil {
 		return store.EventQuery{}, err
 	}
-	if lastEventID := strings.TrimSpace(c.GetHeader("Last-Event-ID")); lastEventID != "" {
+	if lastEventID := eventStreamCursor(c); lastEventID != "" {
 		query.Forward = true
 		query.AfterSequence, err = parseLastEventID(lastEventID, h.transportName())
 		if err != nil {

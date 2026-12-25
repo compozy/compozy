@@ -309,3 +309,8 @@ QA impact 2026-12-24 (parts of the app that do not load):
 6. Reload, then open **Rename** and **Move to Later** from a session row. Each dialog opens at once on its first use.
 
 Not walked yet. Automated: `page-guards.test.tsx`, `os-window-error-boundary.test.tsx`, `sessions-modal.test.tsx`, `session-window-empty.test.tsx`.
+
+## Live connections
+
+1. Hide a tab with open live views. Confirm that the tab releases streams and stops periodic reads.
+2. Return to that tab. Confirm that its data updates and only one stream opens per view.

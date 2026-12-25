@@ -80,11 +80,11 @@ func (h *BaseHandlers) StreamSessionComponentLive(c *gin.Context) {
 		return
 	}
 	defer cancel()
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondComponentLiveError(c, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 	ctx := c.Request.Context()
 	writeFrame := func(frame cmdpalette.ViewFrame) error {
 		return WriteSSE(writer, SSEMessage{Name: componentLiveFrameEvent, Data: service.LiveFrame(ctx, info, frame)})

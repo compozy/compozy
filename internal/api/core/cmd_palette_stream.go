@@ -2,7 +2,6 @@ package core
 
 import (
 	"errors"
-	"net/http"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -43,11 +42,11 @@ func (h *BaseHandlers) StreamCmdPalette(c *gin.Context) {
 		h.respondCmdPaletteError(c, workspaceID, err)
 		return
 	}
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 	if err := writeCmdPaletteCatalogChanged(writer, profileLens, workspaceID, catalog.Revision); err != nil {
 		h.logSSEWriteFailure(string(cmdpalette.EventCatalogChanged), err)
 		return

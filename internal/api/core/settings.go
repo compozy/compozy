@@ -400,11 +400,11 @@ func (h *BaseHandlers) StreamSettingsObservabilityLogTail(c *gin.Context) {
 		}
 	}()
 
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 
 	reader := bufio.NewReader(file)
 	var partial string

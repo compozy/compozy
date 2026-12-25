@@ -319,9 +319,11 @@ func streamWorktreeOperationSpec() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: append(worktreeRouteParams(),
 			afterSequenceQueryParam("Replay events after this durable sequence"),
+			lastEventIDQueryParam(),
 			optionalLastEventIDHeaderParam("Resume after this durable sequence"),
 		),
 		Responses: []ResponseSpec{
+			{Status: 101, Description: specEventStreamUpgrade},
 			{
 				Status:      200,
 				Description: "Canonical worktree event stream",

@@ -227,7 +227,7 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	afterSeq, err := parseLastEventID(c.GetHeader("Last-Event-ID"), h.transportName())
+	afterSeq, err := parseLastEventID(eventStreamCursor(c), h.transportName())
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, fmt.Errorf("%w: %v", looppkg.ErrValidation, err))
 		return
@@ -238,11 +238,11 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 		return
 	}
 	afterSeq = max(afterSeq, querySeq)
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.logSSEWriteFailure("loop_events", err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 
 	pollInterval := h.PollInterval
 	if pollInterval <= 0 {

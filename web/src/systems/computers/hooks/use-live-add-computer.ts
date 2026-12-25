@@ -1,8 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/computers";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useCurrentWindowLiveDataEnabled } from "@/systems/os/hooks/use-window-live-data-enabled";
 import { toast } from "@compozy/ui";
 
 import {
@@ -87,6 +88,9 @@ export function useLiveAddComputer({
   onPlanRequired,
 }: UseLiveAddComputerInput) {
   const locale = useLocale();
+  const live = useCurrentWindowLiveDataEnabled();
+  const showSecretPrompt = useEffectEvent(() => onOpenModal?.());
+  const setupStreamEnabled = signedIn && live && (open || onOpenModal !== undefined);
 
   const queryClient = useQueryClient();
 
@@ -112,7 +116,7 @@ export function useLiveAddComputer({
   const sshHostsQuery = useQuery(computerSSHHostsOptions(open && signedIn));
   const availableQuery = useQuery({
     ...availableComputersOptions(open && signedIn),
-    refetchInterval: open && method === "command" ? 3000 : false,
+    refetchInterval: live && open && method === "command" ? 3000 : false,
   });
 
   const sshSuggestions = useMemo<SshHostSuggestionFixture[]>(() => {
@@ -172,7 +176,7 @@ export function useLiveAddComputer({
   // Listen to `/api/computers/stream` for `computer.setup` events — including agent-initiated
   // secret handoffs (`needs_operator_secret`) even when the dialog starts closed.
   useEffect(() => {
-    if (!signedIn) return;
+    if (!setupStreamEnabled) return;
     return openComputersStream({
       onComputerSetup: change => {
         const incomingSetupId = change.setup_id;
@@ -204,7 +208,7 @@ export function useLiveAddComputer({
               name: prev.name || change.prompt?.host || "",
             }));
           }
-          onOpenModal?.();
+          showSecretPrompt();
           return;
         }
 
@@ -234,12 +238,12 @@ export function useLiveAddComputer({
         }
       },
     });
-  }, [signedIn, onOpenModal, queryClient, syncSetupStatus]);
+  }, [setupStreamEnabled, queryClient, syncSetupStatus]);
 
   // Poll setup status gently while actively running in case SSE frames are coalesced/missed.
   const sshStage = toLiveSshStage(setupStatus, { isAgentInitiated });
   useEffect(() => {
-    if (!open || !setupId) return;
+    if (!live || !open || !setupId) return;
     if (
       sshStage !== "running" &&
       sshStage !== "trust_host" &&
@@ -252,7 +256,7 @@ export function useLiveAddComputer({
       void syncSetupStatus(setupId);
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [open, setupId, sshStage, syncSetupStatus]);
+  }, [live, open, setupId, sshStage, syncSetupStatus]);
 
   // Countdown timer for active secret prompts.
   useEffect(() => {

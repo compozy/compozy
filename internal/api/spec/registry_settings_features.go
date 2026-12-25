@@ -120,6 +120,7 @@ func streamSettingsObservabilityLogTailOperationSpec() OperationSpec {
 		Tags:        []string{specSettingsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Responses: []ResponseSpec{
+			{Status: 101, Description: specEventStreamUpgrade},
 			{
 				Status:      200,
 				Description: "SSE stream established",

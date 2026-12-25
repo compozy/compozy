@@ -58,7 +58,7 @@ export function worktreeStreamURL(
 }
 
 function defaultEventSourceFactory(url: string): WorktreeEventSource {
-  return createStreamEventSource(url, { resumeWithLastEventId: true });
+  return createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
 }
 
 interface WorktreeStreamBinding {

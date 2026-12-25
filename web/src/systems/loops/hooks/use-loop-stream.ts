@@ -48,7 +48,7 @@ function isRequestKind(kind: string): boolean {
 }
 
 function defaultEventSourceFactory(url: string): LoopStreamEventSource {
-  return createStreamEventSource(url);
+  return createStreamEventSource(url, { transport: "websocket", resumeWithLastEventId: true });
 }
 
 function attachLoopStreamSource(

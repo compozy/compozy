@@ -87,11 +87,11 @@ func (h *BaseHandlers) StreamWorktree(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 	if err := WriteSSEComment(writer, "worktree stream ready"); err != nil {
 		h.logSSEWriteFailure("worktree_stream", err)
 		return
@@ -206,7 +206,7 @@ func (h *BaseHandlers) replayWorktreeEvents(
 
 func (h *BaseHandlers) parseWorktreeAfterSequence(c *gin.Context) (int64, error) {
 	raw := strings.TrimSpace(c.Query("after_sequence"))
-	if lastEventID := strings.TrimSpace(c.GetHeader("Last-Event-ID")); lastEventID != "" {
+	if lastEventID := eventStreamCursor(c); lastEventID != "" {
 		raw = lastEventID
 	}
 	if raw == "" {

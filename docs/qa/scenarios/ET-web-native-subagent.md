@@ -135,3 +135,8 @@ both show that run's figure. Reload and confirm the reading survives. Usage is a
 identified new run reports it. `TestSubagentNativeLifecycle`, `TestSubagentNativeRecoveryEdges`, and
 `TestGlobalDBSubagentNativeRecovery` cover the projection and replay with a deterministic two-run fixture.
 Validation for this change runs in CI. The real Claude and browser walkthrough remains pending.
+
+## Live connections
+
+1. Hide a subagent transcript during a turn. Confirm that its socket closes.
+2. Return to the tab. Confirm that the transcript resumes without duplicate text.

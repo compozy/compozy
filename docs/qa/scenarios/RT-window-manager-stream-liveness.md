@@ -55,3 +55,8 @@ Walk: observe the comment in the network inspector. Block the daemon port for 90
 from the CLI, and unblock the port. The sidebar must show the change without a reload. Put the
 computer to sleep for five minutes and confirm the same on wake. Open the page of an older daemon,
 which sends no heartbeat, and confirm that its quiet streams stay open.
+
+## Live connections
+
+1. Connect two sessions with live cards and panels over HTTP/1.1. Confirm that each stream upgrades and an approval still completes.
+2. Disconnect one bridged stream. Confirm that it resumes from its cursor without duplicate rows.

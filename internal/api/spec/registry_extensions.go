@@ -212,6 +212,7 @@ func getExtensionLogsOperationSpec() OperationSpec {
 			queryParam("stream_epoch", "Opaque ring identity; required when after is greater than zero", false),
 		},
 		Responses: []ResponseSpec{
+			{Status: 101, Description: specEventStreamUpgrade},
 			{Status: 200, Description: "OK", Body: contract.ExtensionLogsResponse{}},
 			{Status: 400, Description: "Invalid extension log cursor", Body: contract.ErrorPayload{}},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},

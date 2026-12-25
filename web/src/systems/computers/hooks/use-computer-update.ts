@@ -32,6 +32,9 @@ export function useComputerUpdate() {
           prompt: change.prompt ?? null,
           error: change.error ?? null,
         }));
+        if (change.state === "done" || change.state === "failed" || change.state === "canceled") {
+          setUpdateSetupId(null);
+        }
         if (change.state === "done") {
           void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
         }
@@ -53,7 +56,16 @@ export function useComputerUpdate() {
           error: null,
         });
         const polled = await fetchComputerSetupStatus(started.setup_id).catch(() => null);
-        if (polled) setUpdateStatus(polled);
+        if (polled) {
+          setUpdateStatus(current =>
+            current?.setup_id === started.setup_id && current.state === "running" ? polled : current
+          );
+          if (["done", "failed", "canceled"].includes(polled.state)) {
+            setUpdateSetupId(id => (id === started.setup_id ? null : id));
+            if (polled.state === "done")
+              void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
+          }
+        }
       } catch (err) {
         setUpdateStatus({
           setup_id: "error",
@@ -70,7 +82,7 @@ export function useComputerUpdate() {
         });
       }
     },
-    [locale]
+    [locale, queryClient]
   );
 
   const clearUpdate = useCallback(() => {

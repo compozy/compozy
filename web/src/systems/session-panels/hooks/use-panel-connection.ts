@@ -308,9 +308,10 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
 
   useEffect(() => {
     if (!session) return undefined;
-    const source = (eventSourceFactory ?? createStreamEventSource)(
-      panelViewStreamURL(session.viewSession, session.streamToken, computerId)
-    );
+    const url = panelViewStreamURL(session.viewSession, session.streamToken, computerId);
+    const source = eventSourceFactory
+      ? eventSourceFactory(url)
+      : createStreamEventSource(url, { transport: "websocket" });
     const identity = session;
     const live = () =>
       sessionRef.current === identity && identity.epoch === store.getSnapshot().context.openEpoch;

@@ -218,3 +218,8 @@ annotated lead there. Use this computer as the controller.
 5. Close the panel. Verify the remote daemon closes the view. Disconnect the
    stream without a close and verify the remote daemon expires the view after
    its grace period.
+
+## Live connections
+
+1. Open a panel through the computer bridge. Hide its tab and confirm that the panel stream closes.
+2. Return to the tab. Confirm that the same panel opens with current rows and a fresh stream token.

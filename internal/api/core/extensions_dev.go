@@ -175,11 +175,11 @@ func (h *BaseHandlers) streamExtensionLogs(
 	requestedEpoch string,
 	initial contract.ExtensionLogsResponse,
 ) {
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondExtensionError(c, http.StatusInternalServerError, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 	// An empty ring emits no events; the ready comment pushes body bytes through
 	// buffering proxies so EventSource clients leave the connecting state.
 	if err := WriteSSEComment(writer, "extension log stream ready"); err != nil {

@@ -1945,6 +1945,62 @@ func TestWorktreeStreams(t *testing.T) {
 		}
 	})
 
+	t.Run("Should upgrade a worktree stream and replay only after its browser cursor", func(t *testing.T) {
+		t.Parallel()
+		observed := make(chan int64, 1)
+		handlers := NewBaseHandlers(&BaseHandlerConfig{
+			Observer: worktreeObserverStub{queryEvents: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
+				observed <- query.AfterSequence
+				return []store.EventSummary{worktreeEventSummaryWithContent(
+					store.EventSummary{Sequence: 3, Type: worktree.EventRemoved}, json.RawMessage(`{"state":"removed"}`),
+				)}, nil
+			}},
+			Workspaces: workspaceServiceStub{resolve: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
+				return workspacepkg.ResolvedWorkspace{ID: "registry-a", Name: ref, WorkspaceID: "workspace-a"}, nil
+			}},
+			Worktrees: worktreeServiceStub{inspect: func(context.Context, string, string) (*worktree.Inspection, error) {
+				return &worktree.Inspection{Worktree: worktree.Worktree{ID: "wt-a", WorkspaceID: "registry-a"}}, nil
+			}},
+		})
+		handlers.PollInterval = time.Hour
+		router := gin.New()
+		router.GET("/workspaces/:workspace_id/worktrees/:worktree_id/stream", handlers.StreamWorktree)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		url := "ws" + strings.TrimPrefix(server.URL, "http") + "/workspaces/workspace-a/worktrees/parity/stream?after_sequence=1&last_event_id=2"
+		conn, response, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+		if response != nil && response.Body != nil {
+			if closeErr := response.Body.Close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if closeErr := conn.Close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		})
+		if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{": worktree stream ready", "id: 3\n"} {
+			kind, frame, err := conn.ReadMessage()
+			if err != nil || kind != websocket.TextMessage || !strings.Contains(string(frame), want) {
+				t.Fatalf("stream frame = %q, error = %v, want %s", frame, err, want)
+			}
+		}
+		if after := <-observed; after != 2 {
+			t.Fatalf("worktree cursor = %d, want 2", after)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := handlers.ShutdownEventStreams(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should replay canonical worktree events by name in order after the requested sequence", func(t *testing.T) {
 		t.Parallel()
 

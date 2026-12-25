@@ -25,6 +25,7 @@ export interface SessionPanelsHostInput {
   computerId?: ComputerId;
   /** Panels need a session with a project; other windows show none. */
   enabled: boolean;
+  liveEnabled?: boolean;
   attachment: PanelAttachmentSource;
   /** The effective `session.panel.toggle` chord, for the menu tooltip. */
   shortcut?: string;
@@ -55,12 +56,13 @@ export function useSessionPanelsHost(input: SessionPanelsHostInput): SessionPane
     profile: input.profile,
     computerId: input.computerId,
   };
-  const query = useQuery(sessionPanelsOptions(scope, input.enabled));
+  const query = useQuery(sessionPanelsOptions(scope, input.enabled, input.liveEnabled));
   const panels = (input.enabled ? query.data : undefined) ?? NO_PANELS;
   const region = useSessionRightRegion(input.sessionId);
   const openId = region.extensionPanel;
   const listed = query.isSuccess && input.enabled;
-  const autoOpenId = panels.find(panel => panel.badge?.open_once)?.id;
+  const autoOpenId =
+    input.liveEnabled === false ? undefined : panels.find(panel => panel.badge?.open_once)?.id;
 
   const sessionId = input.sessionId;
   useEffect(() => {
@@ -96,22 +98,23 @@ export function useSessionPanelsHost(input: SessionPanelsHostInput): SessionPane
     panels,
     panelsControl,
     activePanelIds: panels.map(panel => panel.id),
-    extensionPanel: open
-      ? {
-          title: open.title,
-          defaultSize: open.default_size,
-          content: (
-            <SessionPanelHost
-              activeTab={region.value.tabs[open.id]}
-              attachment={input.attachment}
-              descriptor={open}
-              key={open.id}
-              onClose={() => region.close("extension", open.id)}
-              onSelectTab={tab => region.selectTab(open.id, tab)}
-              scope={scope}
-            />
-          ),
-        }
-      : null,
+    extensionPanel:
+      open && input.liveEnabled !== false
+        ? {
+            title: open.title,
+            defaultSize: open.default_size,
+            content: (
+              <SessionPanelHost
+                activeTab={region.value.tabs[open.id]}
+                attachment={input.attachment}
+                descriptor={open}
+                key={open.id}
+                onClose={() => region.close("extension", open.id)}
+                onSelectTab={tab => region.selectTab(open.id, tab)}
+                scope={scope}
+              />
+            ),
+          }
+        : null,
   };
 }

@@ -71,7 +71,8 @@ export function openCmdPaletteStream(
   workspaceId: string,
   profileKey: string,
   handlers: CmdPaletteStreamHandlers,
-  eventSourceFactory: CmdPaletteEventSourceFactory = createStreamEventSource
+  eventSourceFactory: CmdPaletteEventSourceFactory = url =>
+    createStreamEventSource(url, { transport: "websocket" })
 ): () => void {
   const workspace = workspaceId.trim();
   const handleOpen: EventListener = () => {

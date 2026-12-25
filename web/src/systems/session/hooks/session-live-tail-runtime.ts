@@ -421,7 +421,14 @@ export function createSessionLiveTailRuntime({
     applyTerminal,
     invalidateClarifications: () =>
       invalidateExact(keys.clarifications(workspaceId, sessionId), "clarifications"),
-    invalidateMCP: () => invalidateExact(keys.mcp(workspaceId, sessionId), "session MCP"),
+    invalidateMCP: () => {
+      void queryClient
+        .invalidateQueries(
+          { queryKey: keys.mcp(workspaceId, sessionId), exact: true },
+          { cancelRefetch: false }
+        )
+        .catch(error => reportInvalidationFailure("session MCP", error));
+    },
     applyMoveEvents: events =>
       applySessionMoveEventsToCache(queryClient, workspaceId, sessionId, events, computerId),
     invalidateCommands: () =>

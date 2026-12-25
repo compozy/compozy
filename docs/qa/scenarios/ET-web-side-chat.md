@@ -143,3 +143,8 @@ the icon-only actions stay visible without horizontal scrolling. Tab from the sw
 readable while each status mark stays visible.
 
 Record API responses, screenshots, provider versions, and the integrated commit in the QA report.
+
+## Live connections
+
+1. Hide a tab during a side chat. Confirm that the transcript socket closes.
+2. Return to the tab. Confirm that the missing replies appear once.

@@ -84,11 +84,11 @@ func (h *BaseHandlers) StreamCmdPaletteView(c *gin.Context) {
 		return
 	}
 	defer cancel()
-	writer, err := PrepareSSE(c)
-	if err != nil {
-		h.respondCmdPaletteViewError(c, workspaceID, err)
+	writer, closeStream, ok := h.prepareEventStream(c)
+	if !ok {
 		return
 	}
+	defer closeStream()
 	if err := WriteSSEComment(writer, "command palette view stream ready"); err != nil {
 		h.logSSEWriteFailure(cmdPaletteViewPatchEvent, err)
 		return

@@ -282,9 +282,11 @@ describe("ticketed event source", () => {
     );
 
     const source = defaultEventSourceFactory("/api/sessions/session-1/stream");
-    await settled();
+    await FakeWebSocket.opened.waitForCount(1);
 
-    expect(FakeEventSource.instances[0].url).toBe(
+    expect(FakeEventSource.instances).toHaveLength(0);
+    const url = new URL(FakeWebSocket.instances[0].url);
+    expect(url.pathname + url.search).toBe(
       "/api/sessions/session-1/stream?remote_ticket=session-ticket"
     );
     source.close();

@@ -50,6 +50,7 @@ func sessionTranscriptOperations() []OperationSpec {
 			Parameters: []ParameterSpec{
 				pathParam("workspace_id", "Workspace id"),
 				pathParam("session_id", "Session id"),
+				lastEventIDQueryParam(),
 				optionalLastEventIDHeaderParam(
 					"Resume after the last applied SSE cursor; transcript reconnects also require epoch and generation",
 				),
@@ -68,6 +69,7 @@ func sessionTranscriptOperations() []OperationSpec {
 				toolImagesQueryParam(),
 			},
 			Responses: []ResponseSpec{
+				{Status: 101, Description: specEventStreamUpgrade},
 				{
 					Status:      200,
 					Description: "Session event stream",

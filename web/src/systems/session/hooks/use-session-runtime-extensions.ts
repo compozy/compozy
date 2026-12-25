@@ -27,12 +27,10 @@ import { useSubagentRosterControlPoll } from "./use-subagent-roster-control-poll
 import type { SessionStreamEventSourceFactory } from "./use-session-live-tail";
 
 /**
- * While a prompt POST streams, the transcript SSE stays closed (HTTP/1.1 pool)
- * and the POST owns active-turn data; a bounded 1s control poll — session
- * detail, queue, pending decisions, subagent roster — owns control-plane freshness until the
- * live tail reopens at the durable cursor on settle (Part II topology).
+ * The prompt POST owns the active turn. Refresh controls less often while it streams.
+ * The transcript reopens at the durable cursor when the prompt settles.
  */
-export const PROMPT_POST_CONTROL_POLL_MS = 1_000;
+export const PROMPT_POST_CONTROL_POLL_MS = 3_000;
 
 type RuntimeSessionDetailPlan = {
   useDetailQuery: boolean;
@@ -222,9 +220,7 @@ export function useSessionRuntimeExtensions({
   const transcript = useMergedSessionRuntimeTranscript({
     eventSourceFactory,
     hasLocalRuntimeTail,
-    // The prompt response is already the live source for its turn. Suspending
-    // the parallel transcript SSE leaves an HTTP/1.1 connection available for
-    // approval, clarification, cancel, and other control requests.
+    // The prompt response owns this turn. A parallel transcript could append the same text twice.
     liveTailEnabled: liveTailEnabled && !promptPending && !liveTailSuppressed,
     resetGeneration: streamResetGeneration,
     sessionId,

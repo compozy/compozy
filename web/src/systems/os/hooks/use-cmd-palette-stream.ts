@@ -41,7 +41,9 @@ export function useCmdPaletteStream({
   // reconnect: a caller passing an inline function would otherwise tear the
   // socket down and rebuild it on every render.
   const createSource = useEffectEvent((url: string) =>
-    (eventSourceFactory ?? createStreamEventSource)(url)
+    eventSourceFactory
+      ? eventSourceFactory(url)
+      : createStreamEventSource(url, { transport: "websocket" })
   );
 
   useEffect(() => {

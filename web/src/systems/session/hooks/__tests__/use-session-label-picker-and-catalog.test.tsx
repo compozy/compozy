@@ -269,6 +269,11 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       if (event === "closed stream") {
         const onSetup = vi.fn(() => undefined);
         const stopSetup = openComputersStream({ onComputerSetup: onSetup });
+        const second = vi.fn();
+        const release = openComputersStream({ onComputerSetup: second });
+        expect(setups).toHaveLength(1);
+        release();
+        release();
         const setup = setups[0]!;
         const data = { setup_id: "setup-1" };
         try {
@@ -276,6 +281,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
             new MessageEvent("computer.setup", { lastEventId: "7", data: JSON.stringify(data) })
           );
           expect(onSetup).toHaveBeenCalledTimes(1);
+          expect(second).not.toHaveBeenCalled();
           setup.dispatchEvent(new Event("error"));
           await reconnect();
           expect(setups).toHaveLength(1);
