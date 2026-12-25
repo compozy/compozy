@@ -96,18 +96,25 @@ export function PostArticle({
           HAIRLINE
         )}
       >
-        <dl className="m-0 flex flex-wrap items-center gap-x-12 gap-y-4">
+        <div className="flex flex-wrap items-center gap-x-12 gap-y-4">
           <AuthorLink author={author}>
             <AuthorAvatar author={author} className="size-10 text-[15px]" />
-            <Fact label={m.site_blog_by({}, { locale })}>{author.name}</Fact>
+            <span>
+              <span className="block text-[13px] text-subtle">
+                {m.site_blog_by({}, { locale })}
+              </span>
+              <span className="mt-1 block text-[15px] text-fg">{author.name}</span>
+            </span>
           </AuthorLink>
-          <Fact label={m.site_blog_published({}, { locale })}>
-            {formatPostDate(entry.date, locale)}
-          </Fact>
-          <Fact label={m.site_blog_time({}, { locale })}>
-            {entry.minutes.toLocaleString(locale)} min
-          </Fact>
-        </dl>
+          <dl className="m-0 flex flex-wrap items-center gap-x-12 gap-y-4">
+            <Fact label={m.site_blog_published({}, { locale })}>
+              {formatPostDate(entry.date, locale)}
+            </Fact>
+            <Fact label={m.site_blog_time({}, { locale })}>
+              {entry.minutes.toLocaleString(locale)} min
+            </Fact>
+          </dl>
+        </div>
         <CopyLink permalink={entry.permalink} />
       </div>
       <div className="group/post relative mt-10 aspect-[16/9] overflow-hidden rounded-[24px] border border-site-light-090 bg-black md:aspect-[21/8]">
