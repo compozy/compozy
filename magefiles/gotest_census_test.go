@@ -1018,7 +1018,8 @@ func TestFlakeReceipts(t *testing.T) {
 	t.Parallel()
 	t.Run("Should report recovered Go tests and reject a skipped retry", func(t *testing.T) {
 		t.Parallel()
-		input := `{"Package":"p","Test":"TestFlaky/sub","Action":"fail"}
+		input := `{"Package":"p","Test":"TestFlaky/sub","Action":"output","Output":"   db_test.go:30: context deadline exceeded at /private/thing"}
+{"Package":"p","Test":"TestFlaky/sub","Action":"fail"}
 {"Package":"p","Test":"TestFlaky/sub","Action":"pass"}
 {"Package":"p","Test":"TestBroken","Action":"fail"}
 {"Package":"p","Test":"TestBroken","Action":"fail"}
@@ -1030,7 +1031,8 @@ func TestFlakeReceipts(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "TestSkipped ended with skip after failure") {
 			t.Fatalf("skipped retry was not rejected: %v", err)
 		}
-		if len(got) != 1 || got[0].Test != "p#TestFlaky/sub" || got[0].Attempt != 2 {
+		if len(got) != 1 || got[0].Test != "p#TestFlaky/sub" || got[0].Attempt != 2 ||
+			got[0].Failure != "db_test.go:30 context deadline exceeded" {
 			t.Fatalf("flakes = %+v", got)
 		}
 	})
@@ -1138,7 +1140,13 @@ func TestFlakeReceipts(t *testing.T) {
 		other.Job = "shard-2"
 		next := receipt
 		next.Run = "43"
-		body := renderFlakeCensus([]flakeReceipt{receipt, receipt, other, next}, "compozy/compozy")
+		next.Failure = "db_test.go:30 context deadline exceeded"
+		rare := receipt
+		rare.Test = "p#TestA"
+		body := renderFlakeCensus([]flakeReceipt{rare, receipt, receipt, other, next}, "compozy/compozy")
+		if !strings.Contains(body, next.Failure) || strings.Index(body, rare.Test) < strings.Index(body, receipt.Test) {
+			t.Fatal(body)
+		}
 		if !strings.Contains(body, "| go / p#TestFlaky | 3 |") || !strings.Contains(body, "actions/runs/43") {
 			t.Fatal(body)
 		}
