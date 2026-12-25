@@ -74,7 +74,10 @@ func Open(ctx context.Context, path string, options ...OpenOption) (*Store, erro
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	checkpoint, err := store.OpenPassiveCheckpointer(ctx, path, store.WithWALTruncation(walTruncationThreshold))
+	// An analysis of the ledger never fits the maintenance time limit; installPlannerStatistics replaces it.
+	checkpoint, err := store.OpenPassiveCheckpointer(
+		ctx, path, store.WithWALTruncation(walTruncationThreshold), store.WithoutStatistics(),
+	)
 	if err != nil {
 		return nil, errors.Join(err, readDB.Close(), db.Close())
 	}
@@ -187,6 +190,10 @@ func initializeTelemetryDB(ctx context.Context, db *sql.DB) error {
 	}
 	if err := store.Apply(ctx, db, MigrationStream()); err != nil {
 		return err
+	}
+	// The planner works without them, so a failure does not stop the daemon.
+	if err := installPlannerStatistics(ctx, db); err != nil {
+		slog.Warn("store: telemetry planner statistics are not installed", "error", err)
 	}
 	// Existing databases created under auto_vacuum=NONE require a one-time VACUUM for
 	// INCREMENTAL auto_vacuum to take effect and to reclaim existing freelist/dropped-index pages.
