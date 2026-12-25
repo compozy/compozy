@@ -223,6 +223,10 @@ describe("WindowManagerShortcutTable", () => {
         name: /Record global hotkey for palette\.summon\.global/,
       })
     );
+    // While it listens, the name says so in place of the keys.
+    expect(
+      screen.getByRole("button", { name: /Record global hotkey for .* Press keys…/ })
+    ).toBeInTheDocument();
     await user.keyboard("{Meta>}{Shift>}k{/Shift}{/Meta}");
 
     await waitFor(() => expect(updateWindowManagerBindingsMock()).toHaveBeenCalledTimes(1));
@@ -247,6 +251,27 @@ describe("WindowManagerShortcutTable", () => {
 
     expect(screen.getByTestId("window-manager-shortcut-ext.notes.capture")).toBeVisible();
     expect(screen.queryByTestId("window-manager-shortcut-session.new")).not.toBeInTheDocument();
+  });
+
+  it("Should name each recorder with its command and with what its chip shows", async () => {
+    const user = userEvent.setup();
+    renderTable(
+      sectionFrom(wire => {
+        wire.effective_shortcuts = {
+          ...wire.effective_shortcuts,
+          "window.close": ["alt+shift+KeyW"],
+        };
+      })
+    );
+
+    const close = screen.getByTestId("shortcut-recorder-window.close");
+    expect(close).toHaveAccessibleName("Close window shortcut ⌥⇧W");
+    expect(screen.getByTestId("shortcut-recorder-window.unsplit")).toHaveAccessibleName(
+      "Move to new tab shortcut unbound"
+    );
+
+    await user.click(close);
+    expect(close).toHaveAccessibleName("Close window shortcut Press keys…");
   });
 
   it("Should send the whole override map when a chord is recorded [UT-148]", async () => {

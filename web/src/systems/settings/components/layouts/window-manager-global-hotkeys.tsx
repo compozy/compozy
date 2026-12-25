@@ -2,6 +2,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle, ExternalLink, Globe2 } from "@compozy/ui/icons";
+import { useId } from "react";
 
 import { Alert, AlertActions, AlertDescription, AlertTitle, Button } from "@compozy/ui";
 
@@ -73,6 +74,7 @@ export function WindowManagerGlobalHotkeys({
   section: WindowManagerSettingsSection;
 }) {
   const locale = useLocale();
+  const sectionId = useId();
 
   const shell = isDesktopShell();
   const titleFor = (commandId: string) =>
@@ -148,6 +150,8 @@ export function WindowManagerGlobalHotkeys({
             const conflict =
               recorder.conflict?.commandId === registration.commandId ? recorder.conflict : null;
             const reason = reasonText(shell, registration, locale);
+            const recorderId = `${sectionId}-${registration.commandId}`;
+            const chordId = `${recorderId}-chord`;
             return (
               <div className="px-4 py-3" key={registration.commandId}>
                 <div className="flex flex-wrap items-center gap-3">
@@ -162,18 +166,23 @@ export function WindowManagerGlobalHotkeys({
                       { title_for: String(titleFor(registration.commandId)) },
                       { locale }
                     )}
+                    // The command and then what the button shows: its keys or "Press keys…".
+                    aria-labelledby={`${recorderId} ${chordId}`}
                     className="min-w-32 justify-center"
                     disabled={!shell || recorder.saving}
+                    id={recorderId}
                     size="sm"
                     type="button"
                     variant="secondary"
                     onClick={() => recorder.start(registration.commandId)}
                   >
-                    {recorder.recording === registration.commandId ? (
-                      m.settings_layout_press_keys({}, { locale })
-                    ) : (
-                      <ShortcutBindingKeys bindings={[shownChord]} compact />
-                    )}
+                    <span className="contents" id={chordId}>
+                      {recorder.recording === registration.commandId ? (
+                        m.settings_layout_press_keys({}, { locale })
+                      ) : (
+                        <ShortcutBindingKeys bindings={[shownChord]} compact />
+                      )}
+                    </span>
                   </Button>
                   <div className="w-44 max-w-full text-end wrap-anywhere">
                     <p className="text-form-hint text-subtle">
