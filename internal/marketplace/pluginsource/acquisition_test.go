@@ -345,6 +345,7 @@ func TestResolveRemotePackages(t *testing.T) {
 			client := &http.Client{
 				Transport: marketplaceRoundTripper(func(request *http.Request) (*http.Response, error) {
 					response := marketplaceHTTPResponse(t, request, http.StatusOK, string(archive))
+					response.Header.Set("Content-Type", "application/gzip")
 					response.Body = io.NopCloser(&slowArchive{
 						request: request,
 						content: bytes.NewReader(archive),

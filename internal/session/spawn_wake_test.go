@@ -715,7 +715,7 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		},
 		{
 			name: "Should audit self wake", notify: true, parentID: "child-1",
-			wantReason: "self_wake", wantLevel: slog.LevelWarn,
+			wantReason: "self_wake", wantLevel: slog.LevelDebug,
 		},
 		{
 			name: "Should audit a creator that is not live", notify: true, parentID: "parent-1",

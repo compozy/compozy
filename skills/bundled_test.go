@@ -70,6 +70,7 @@ var expectedCompozyReferences = []string{
 	"references/runtime-operations-always-on.md",
 	"references/runtime-operations-context-usage.md",
 	"references/runtime-operations-daemon.md",
+	"references/runtime-operations-diagnostics.md",
 	"references/runtime-operations-projects.md",
 	"references/runtime-operations-providers.md",
 	"references/runtime-operations-rewind-fork-move.md",
