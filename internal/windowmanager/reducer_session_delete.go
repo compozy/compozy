@@ -2,6 +2,7 @@ package windowmanager
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -9,6 +10,7 @@ import (
 const (
 	sessionWindowApp      = "session"
 	sessionEmptyRoutePath = "/sessions"
+	agentRoutePrefix      = "/agents/"
 )
 
 func (r *reducer) retireDeletedSessionWindows(snapshot *Snapshot, sessionIDs map[string]bool) (bool, error) {
@@ -105,13 +107,25 @@ func windowShowsSession(window Window, sessionIDs map[string]bool) bool {
 	return sessionIDs[valueOrZero(window.InstanceKey)] || routeShowsSession(window.Route, sessionIDs)
 }
 
+// routeShowsSession reads the session of "/agents/<agent>/sessions/<id>" and of "/sessions/<id>". A route
+// of a remote computer shows a session that this computer does not own.
 func routeShowsSession(route RouteIntent, sessionIDs map[string]bool) bool {
-	rest, ok := strings.CutPrefix(route.Pathname, sessionEmptyRoutePath+"/")
+	path := route.Pathname
+	if rest, ok := strings.CutPrefix(path, agentRoutePrefix); ok {
+		_, session, _ := strings.Cut(rest, "/")
+		path = "/" + session
+	}
+	rest, ok := strings.CutPrefix(path, sessionEmptyRoutePath+"/")
 	if !ok {
 		return false
 	}
-	sessionID, _, _ := strings.Cut(rest, "/")
-	return sessionIDs[sessionID]
+	segment, _, _ := strings.Cut(rest, "/")
+	sessionID, err := url.PathUnescape(segment)
+	if err != nil || !sessionIDs[sessionID] {
+		return false
+	}
+	computer, err := remoteRouteComputer(route)
+	return err != nil || computer == ""
 }
 
 func removeDeletedSessionClosedEntries(snapshot *Snapshot, sessionIDs map[string]bool) bool {

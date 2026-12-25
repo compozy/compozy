@@ -1612,6 +1612,46 @@ func TestLifecycleTabRepair(t *testing.T) {
 		}
 	})
 
+	t.Run("Should remove a deleted session from the agent routes of this computer only", func(t *testing.T) {
+		t.Parallel()
+		e := newTestEnvironment(t, DefaultConfig(), "workspace-a")
+		gone, kept := testRoute("/agents/builder/sessions/gone"), testRoute("/agents/builder/sessions/kept")
+		remote := gone
+		remote.Search = RouteSearch{"computer": json.RawMessage(`"cmp_remote1"`)}
+		for id, route := range map[WindowID]RouteIntent{
+			"shown": gone, "history": gone, "closed": gone, "remote": remote,
+		} {
+			executeTestCommand(t, e.manager, "workspace-a", nil, OpenWindowCommand{
+				Window: WindowSpec{ID: id, App: "session", Route: route},
+			})
+		}
+		executeTestCommand(t, e.manager, "workspace-a", nil, NavigateWindowCommand{
+			WindowID: "history", Mode: NavigatePush, Route: kept,
+		})
+		executeTestCommand(t, e.manager, "workspace-a", nil, CloseWindowCommand{WindowID: "closed"})
+		if closed := mustSnapshot(t, e.manager, "workspace-a").ClosedEntries; len(closed) != 1 {
+			t.Fatalf("closed entries before the deletion = %+v, want 1", closed)
+		}
+
+		if err := e.manager.ReconcileDeletedSessions(t.Context(), "workspace-a", []string{"gone"}); err != nil {
+			t.Fatal(err)
+		}
+		got := mustSnapshot(t, e.manager, "workspace-a")
+		requireValidSnapshot(t, got)
+		if path := got.Windows["shown"].Route.Pathname; path != sessionEmptyRoutePath {
+			t.Errorf("window of the deleted session shows %q, want %q", path, sessionEmptyRoutePath)
+		}
+		if window := got.Windows["history"]; len(window.NavStack) != 0 || !routeIntentsEqual(window.Route, kept) {
+			t.Errorf("window with the deleted session in its history = %+v", window)
+		}
+		if window := got.Windows["remote"]; !routeIntentsEqual(window.Route, remote) {
+			t.Errorf("window of a remote computer = %+v, want route %+v", window, remote)
+		}
+		if len(got.ClosedEntries) != 0 {
+			t.Errorf("closed entries = %+v, want none", got.ClosedEntries)
+		}
+	})
+
 	t.Run("Should repair a layout when the project configuration cannot be read", func(t *testing.T) {
 		t.Parallel()
 		repairs := map[string]struct {
