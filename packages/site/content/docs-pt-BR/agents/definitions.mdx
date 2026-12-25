@@ -245,6 +245,14 @@ compozy agent update reviewer --expected-digest <digest> --clear-fallback-chain
 
 ## Servidores MCP
 
+Escolha **Remover** em um servidor salvo ou em uma referência inválida. Você também pode desmarcar a caixa de seleção.
+Salve o agente para desvincular o servidor nas próximas sessões. O CompozyOS mantém as credenciais no Vault.
+Computadores vinculados com um daemon antigo ocultam a opção de remoção até a atualização.
+
+Use `compozy agent update <name> --remove-mcp-server example`. Repita a flag para cada servidor.
+As atualizações HTTP e UDS aceitam uma lista de nomes em `agent.remove_mcp_servers`. Uma lista vazia preserva todos os servidores.
+Um nome desconhecido ou o vínculo simultâneo do mesmo nome retorna HTTP 422.
+
 Abra o painel **Ferramentas** do agente e escolha **Adicionar servidor MCP**. Selecione um servidor configurado para vinculá-lo pelo nome ou escolha **Adicionar um novo servidor** para configurar uma conexão exclusiva do agente. Salve o painel para aplicar a alteração. Agentes fornecidos por pacotes e extensões são somente leitura.
 
 O sistema grava novos vínculos no arquivo auxiliar `mcp.json` do agente. As declarações existentes no cabeçalho continuam válidas. Outras atualizações preservam todos os servidores. Uma referência a um servidor configurado acompanha as alterações na origem. Se a origem for removida, o agente mostrará **Referência inválida**.

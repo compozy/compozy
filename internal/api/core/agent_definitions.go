@@ -80,7 +80,7 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		h.respondError(c, statusForAgentDefinitionError(err), err)
 		return
 	}
-	if resolved.Entry.PackageOwned && len(req.Agent.MCPServers) > 0 {
+	if resolved.Entry.PackageOwned && len(req.Agent.MCPServers)+len(req.Agent.RemoveMCPServers) > 0 {
 		h.respondError(c, http.StatusForbidden, errors.New("package-owned agent MCP servers are read-only"))
 		return
 	}
@@ -110,7 +110,7 @@ func (h *BaseHandlers) updateAgent(c *gin.Context, req contract.UpdateAgentReque
 		c,
 		resolved.Entry.Def.SourcePath,
 		draft,
-		req.Agent.MCPServers,
+		&req.Agent,
 		agentMCPApprovalContext(h.Settings, resolved.OperationWorkspace, profileName, &warnings),
 	)
 	if err != nil {

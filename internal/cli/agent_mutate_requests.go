@@ -13,7 +13,7 @@ import (
 )
 
 type agentDefinitionFlags struct {
-	mcpServers                                                                   []string
+	mcpServers, removeMCPServers                                                 []string
 	displayName, description, kind, avatar, seed, color, icon, emoji, background string
 	generation                                                                   int
 
@@ -187,6 +187,7 @@ func updateAgentRequestFromFlags(
 	}
 	payload.Name = name
 	payload.MCPServers = agentMCPReferencesFromFlags(flags.mcpServers)
+	payload.RemoveMCPServers = normalizeAgentFlagValues(flags.removeMCPServers)
 	if err := applyAgentFallbackChainFlags(cmd, &payload, flags); err != nil {
 		return contract.UpdateAgentRequest{}, err
 	}

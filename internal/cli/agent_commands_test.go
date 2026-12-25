@@ -633,6 +633,9 @@ func TestAgentUpdateCommand(t *testing.T) {
 				if name != "coder" || request.Workspace != "ws-1" || request.ExpectedDigest != "digest-1" {
 					t.Fatalf("UpdateAgent() route/request = %q/%#v", name, request)
 				}
+				if !slices.Equal(request.Agent.RemoveMCPServers, []string{"old", "broken"}) {
+					t.Fatalf("MCP removals = %#v", request.Agent.RemoveMCPServers)
+				}
 				if len(request.Agent.MCPServers) != 1 || request.Agent.MCPServers[0].Name != "team-docs" ||
 					!request.Agent.MCPServers[0].Reference {
 					t.Fatalf("MCP reference = %#v", request.Agent.MCPServers)
@@ -659,6 +662,7 @@ func TestAgentUpdateCommand(t *testing.T) {
 			"--expected-digest", "digest-1", "--model", "new", "--prompt-file", promptPath, "-o", "json",
 			"--disable-skill", "security-audit", "--speed", "fast", "--acp-option", "context=1m",
 			"--acp-toggle", "thinking=true", "--mcp-server", " team-docs ",
+			"--remove-mcp-server", " old ", "--remove-mcp-server", "broken",
 		)
 		if err != nil || !strings.Contains(stdout, `"definition_digest": "digest-2"`) {
 			t.Fatalf("agent update = %q, %v", stdout, err)

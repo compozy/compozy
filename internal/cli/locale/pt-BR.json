@@ -771,6 +771,7 @@
     "Agent display name (up to 80 characters)": "Nome de exibição do agente (até 80 caracteres)",
     "Fallback route provider=<p>,model=<m>[,reasoning_effort=<r>][,speed=<s>][,command=<c>] (repeatable, ordered; command must be last and takes the rest verbatim)": "Rota alternativa provider=<p>,model=<m>[,reasoning_effort=<r>][,speed=<s>][,command=<c>] (repetível, em ordem. Use command por último com o restante literal)",
     "Agent kind: on_demand (default) or always_on; fixed at creation": "Tipo de agente: on_demand (padrão) ou always_on. Definido na criação",
+    "Detach a saved MCP server by name (repeatable)": "Desvincular um servidor MCP salvo pelo nome (repetível)",
     "Attach a configured MCP server by name (repeatable)": "Anexar um servidor MCP configurado pelo nome (repetível)",
     "Optional provider model": "Modelo opcional do provider",
     "Optional permission mode": "Modo de permissão opcional",

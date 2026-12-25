@@ -30,6 +30,9 @@ type CreateAgentPayload struct {
 	// MCPServers adds or replaces sidecar entries by name; omitted and empty preserve existing entries.
 	MCPServers []AgentMCPServerInput `json:"mcp_servers,omitempty"`
 
+	// RemoveMCPServers detaches saved servers by name on update. An empty list preserves the current servers.
+	RemoveMCPServers []string `json:"remove_mcp_servers,omitempty"`
+
 	DisplayName *string        `json:"display_name,omitempty"`
 	Description *string        `json:"description,omitempty"`
 	Kind        string         `json:"kind,omitempty"`

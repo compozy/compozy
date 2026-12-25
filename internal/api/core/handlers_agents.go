@@ -209,7 +209,7 @@ func statusForAgentWorkspaceError(err error) int {
 
 func statusForCreateAgentError(err error) int {
 	switch {
-	case errors.Is(err, compozyconfig.ErrAgentNameReserved):
+	case errors.Is(err, compozyconfig.ErrAgentNameReserved), errors.Is(err, compozyconfig.ErrAgentMCPRemoval):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, errCreateAgentRequestInvalid),
 		errors.Is(err, compozyconfig.ErrInvalidAgentDefinition):

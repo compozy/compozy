@@ -93,6 +93,8 @@ func newAgentUpdateCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().String(workspaceSkillSource, "", "Override workspace context (ID, name, or path)")
+	cmd.Flags().
+		StringArrayVar(&flags.removeMCPServers, "remove-mcp-server", nil, "Detach a saved MCP server by name (repeatable)")
 	cmd.Flags().StringVar(&expectedDigest, "expected-digest", "", "Definition digest from the last read")
 	addAgentDefinitionFlags(cmd, &flags)
 	cmd.Flags().

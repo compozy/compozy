@@ -182,6 +182,7 @@
     "agent_needs_sign_in": "Requer login",
     "agent_no_mcp_servers": "Nenhum servidor MCP",
     "agent_this_agent_does_not_declare_any_mcp_servers": "Este agente não declara servidores MCP.",
+    "agent_remove_saved_mcp": "Remover servidor MCP {name}",
     "agent_remove_pending_name": "Remover {name} pendente",
     "agent_broken_reference": "Referência inválida",
     "agent_reference": "Referência",

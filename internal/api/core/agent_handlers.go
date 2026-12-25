@@ -102,7 +102,7 @@ func (h *BaseHandlers) CreateAgent(c *gin.Context) {
 		path,
 		draft,
 		false,
-		req.Agent.MCPServers,
+		&req.Agent,
 		agentMCPApprovalContext(h.Settings, workspaceID, profileName, &warnings),
 	)
 	if err != nil {

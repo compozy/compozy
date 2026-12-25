@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -33,13 +34,46 @@ func AgentMCPReferenceBroken(server MCPServer, configured []MCPServer) bool {
 	return server.Reference && len(ResolveAgentMCPReferences([]MCPServer{server}, configured)) == 0
 }
 
-// prepareAgentMCPSidecar validates requested additions without rewriting unrelated sidecar data.
-func prepareAgentMCPSidecar(path string, content []byte, additions []MCPServer) ([]byte, []MCPServer, error) {
+// ErrAgentMCPRemoval identifies a missing server or a conflicting attachment.
+var ErrAgentMCPRemoval = errors.New("invalid agent MCP server removal")
+
+// Remove matching definitions from both sources so an override cannot reveal a server with the same name.
+func removeAgentMCPServers(
+	doc *editableMCPJSONDocument, draft *AgentDefinitionDraft, additions []MCPServer, removals []string,
+) error {
+	if len(removals) == 0 {
+		return nil
+	}
+	attached := indexMCPServersByName(additions)
+	frontmatter := slices.Clone(draft.MCPServers)
+	for _, raw := range removals {
+		name := normalizeMCPServerName(raw)
+		if _, ok := attached[name]; ok {
+			return fmt.Errorf("%w: cannot attach and remove %q in one update", ErrAgentMCPRemoval, name)
+		}
+		before := len(frontmatter)
+		frontmatter = slices.DeleteFunc(frontmatter, func(server MCPServer) bool {
+			return normalizeMCPServerName(server.Name) == name
+		})
+		if !doc.Delete(name) && before == len(frontmatter) {
+			return fmt.Errorf("%w: server %q is not attached to this agent", ErrAgentMCPRemoval, name)
+		}
+	}
+	draft.MCPServers = frontmatter
+	return nil
+}
+
+func prepareAgentMCPSidecar(
+	path string, content []byte, draft *AgentDefinitionDraft, additions []MCPServer, removals []string,
+) ([]byte, []MCPServer, error) {
 	if err := validateUniqueMCPJSONServerNames(additions, path); err != nil {
 		return nil, nil, errors.Join(ErrInvalidAgentDefinition, err)
 	}
 	doc, err := loadEditableMCPJSONDocument(content, path)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := removeAgentMCPServers(doc, draft, additions, removals); err != nil {
 		return nil, nil, err
 	}
 	for i, server := range additions {
@@ -68,18 +102,20 @@ func prepareAgentMCPSidecar(path string, content []byte, additions []MCPServer) 
 	return rendered, servers, err
 }
 
-// CreateAgentDefWithMCPServers co-ships an authored definition and additive sidecar entries.
+// CreateAgentDefWithMCPServers writes an authored definition and its sidecar changes together.
 func CreateAgentDefWithMCPServers(
 	path string,
 	draft AgentDefinitionDraft,
 	overwrite bool,
 	additions []MCPServer,
+	removals []string,
 ) (AgentDef, error) {
 	return createAgentDefWithMCPServers(
 		path,
 		draft,
 		overwrite,
 		additions,
+		removals,
 		CreateAgentDefFile,
 		writePersistedFileInDirectory,
 	)
@@ -91,10 +127,14 @@ func createAgentDefWithMCPServers(
 	draft AgentDefinitionDraft,
 	overwrite bool,
 	additions []MCPServer,
+	removals []string,
 	writeDefinition func(string, AgentDefinitionDraft, bool) (AgentDef, error),
 	writeFile func(*fileutil.Directory, string, string, []byte, bool) error,
 ) (result AgentDef, err error) {
-	if len(additions) == 0 {
+	if len(removals) != 0 && !overwrite {
+		return AgentDef{}, fmt.Errorf("%w: use an agent update to remove servers", ErrAgentMCPRemoval)
+	}
+	if len(additions) == 0 && len(removals) == 0 {
 		return writeDefinition(path, draft, overwrite)
 	}
 	if _, _, err := RenderAgentDefinition(draft); err != nil {
@@ -119,7 +159,7 @@ func createAgentDefWithMCPServers(
 	if err != nil {
 		return AgentDef{}, err
 	}
-	rendered, servers, err := prepareAgentMCPSidecar(sidecarPath, previousSidecar, additions)
+	rendered, servers, err := prepareAgentMCPSidecar(sidecarPath, previousSidecar, &draft, additions, removals)
 	if err != nil {
 		return AgentDef{}, err
 	}
@@ -142,6 +182,9 @@ func createAgentDefWithMCPServers(
 			return AgentDef{}, errors.Join(err, restoreErr)
 		}
 		return AgentDef{}, err
+	}
+	if !sidecarExisted && len(additions) == 0 {
+		return agent, nil
 	}
 	if err := writeFile(directory, MCPJSONName, sidecarPath, rendered, true); err != nil {
 		restoreErr := errors.Join(

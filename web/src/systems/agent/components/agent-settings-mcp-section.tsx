@@ -25,6 +25,8 @@ export function AgentSettingsMcpSection({
 
   const [adding, setAdding] = useState(false);
   const additions = draft.mcpAdditions ?? [];
+  const removals = draft.mcpRemovals ?? [];
+  const removedNames = new Set(removals);
   return (
     <FormSection
       data-testid="agent-settings-mcp"
@@ -36,7 +38,7 @@ export function AgentSettingsMcpSection({
         agent={{
           ...agent,
           mcp_servers: [
-            ...(agent.mcp_servers ?? []),
+            ...(agent.mcp_servers ?? []).filter(server => !removedNames.has(server.name)),
             ...additions.map(server => ({
               ...server,
               auth: server.auth
@@ -52,6 +54,7 @@ export function AgentSettingsMcpSection({
         readOnly={readOnly}
         onAdd={() => setAdding(true)}
         pendingNames={additions.map(server => server.name)}
+        onRemoveSaved={name => onPatch({ mcpRemovals: [...removals, name] })}
         onRemovePending={name =>
           onPatch({ mcpAdditions: additions.filter(server => server.name !== name) })
         }
@@ -61,9 +64,10 @@ export function AgentSettingsMcpSection({
           agent={agent}
           workspaceId={workspaceId}
           additions={additions}
+          removals={removals}
           onClose={() => setAdding(false)}
-          onSave={next => {
-            onPatch({ mcpAdditions: next });
+          onSave={(next, detached = []) => {
+            onPatch({ mcpAdditions: next, mcpRemovals: detached });
             setAdding(false);
           }}
         />

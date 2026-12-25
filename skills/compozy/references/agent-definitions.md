@@ -182,7 +182,11 @@ For standard ACP providers, CompozyOS applies model, replaces the option snapsho
 
 Providers that accept only remote MCP servers over ACP set `session_mcp_transport = "http"` (the `copilot` built-in does): CompozyOS serves each per-session stdio MCP server on a loopback endpoint with a per-session bearer token and closes it with the provider process. `approve-all` selects Copilot's `allow_all = on` option, and Copilot's Autopilot mode counts as unrestricted, so both require `approve-all`.
 
-Per-agent MCP servers load from AGENT.md or an agent-local mcp.json sidecar. The Tools sheet's **Add MCP server** action and the additive `mcp_servers` create/update payload write only the sidecar; existing frontmatter keeps loading. Omitted or empty additions preserve all current servers. Sidecar entries replace same-name frontmatter servers.
+Per-agent MCP servers load from AGENT.md or an agent-local mcp.json sidecar. The Tools sheet's **Add MCP server** action and the additive `mcp_servers` create/update payload write only the sidecar; existing frontmatter keeps loading. Omitted or empty additions preserve all servers unless the update requests removal. Sidecar entries replace same-name frontmatter servers.
+
+Detach each saved server with `compozy agent update <name> --remove-mcp-server example`. Repeat the flag as needed.
+HTTP and UDS updates accept `agent.remove_mcp_servers`. Check `can_remove_mcp_servers` on the agent before an update.
+A removal deletes that name from both sources and keeps Vault credentials. Do not attach and remove the same name together.
 
 Attach an existing configured server using `{"name":"example","reference":true}`. The sidecar retains that name reference, resolves the current scoped definition at launch, and reports `broken_reference` when the configured server disappears. A broken reference prevents launching that connection; it does not silently retain a copy. `compozy agent create|update --mcp-server example` attaches the same reference. Do not use allowed-tool patterns to attach servers.
 

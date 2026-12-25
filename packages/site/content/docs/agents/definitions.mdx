@@ -348,6 +348,14 @@ compozy agent update reviewer --expected-digest <digest> --clear-fallback-chain
 
 ## MCP servers
 
+Choose **Remove** on a saved server or a broken reference. You can also clear its checkbox in the picker.
+Save the agent to detach it for future sessions. CompozyOS keeps the credentials in Vault.
+Older linked computers hide removal controls until their daemon supports this update.
+
+Use `compozy agent update <name> --remove-mcp-server example`. Repeat the flag for each server.
+HTTP and UDS updates accept `agent.remove_mcp_servers` as a list of names. An empty list preserves all servers.
+An unknown name or a simultaneous attachment of the same name returns HTTP 422.
+
 Open the agent's **Tools** sheet and choose **Add MCP server**. Pick a configured server to attach a reference by name, or choose **Add a new server** to configure a connection for this agent. Save the sheet to apply it. Package- and extension-owned agents are read-only.
 
 New attachments are written to the agent's `mcp.json` sidecar. Existing frontmatter declarations keep loading, and unrelated updates preserve all servers. A configured server reference follows changes to its source; if the source is removed, the agent displays **Broken reference**.

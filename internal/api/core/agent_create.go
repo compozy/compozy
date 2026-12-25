@@ -57,7 +57,7 @@ func CreateAgentFromRequest(
 	if len(recorders) > 0 {
 		approval.Recorder = recorders[0]
 	}
-	agent, err := writeAgentDefinitionWithMCP(ctx, vault, target.Path, draft, false, req.Agent.MCPServers, approval)
+	agent, err := writeAgentDefinitionWithMCP(ctx, vault, target.Path, draft, false, &req.Agent, approval)
 	if err != nil {
 		return CreatedAgentDefinition{}, err
 	}

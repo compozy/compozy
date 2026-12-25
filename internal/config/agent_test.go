@@ -2497,7 +2497,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				SecretHeaders: map[string]string{"Authorization": "vault:mcp/shared/agent-attachments/test"},
 			},
 		}
-		agent, err := CreateAgentDefWithMCPServers(path, draft, true, additions)
+		agent, err := CreateAgentDefWithMCPServers(path, draft, true, additions, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2534,6 +2534,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			draft,
 			true,
 			[]MCPServer{{Name: "another", Command: "another-command"}},
+			nil,
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -2543,6 +2544,54 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			t.Fatalf("later addition lost servers: %#v, %v", loaded, err)
 		}
 	})
+	t.Run("Should detach both sources and restore both files if the sidecar write fails", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "agent", AgentDefinitionFileName)
+		draft := AgentDefinitionDraft{Name: "agent", Prompt: "Work.", MCPServers: []MCPServer{
+			{Name: "legacy", Command: "local"}, {Name: "keep", Command: "keep"},
+		}}
+		if _, err := CreateAgentDefWithMCPServers(path, draft, false, []MCPServer{
+			{Name: "legacy", Command: "override"}, {Name: "gone", Reference: true},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		failure := errors.New("sidecar write failed")
+		failed := false
+		write := func(dir *fileutil.Directory, name, full string, data []byte, overwrite bool) error {
+			if !failed && name == MCPJSONName {
+				failed = true
+				return failure
+			}
+			return writePersistedFileInDirectory(dir, name, full, data, overwrite)
+		}
+		remove := []string{"legacy", "gone"}
+		if _, err := createAgentDefWithMCPServers(
+			path,
+			draft,
+			true,
+			nil,
+			remove,
+			CreateAgentDefFile,
+			write,
+		); !errors.Is(
+			err,
+			failure,
+		) {
+			t.Fatalf("remove with write failure = %v", err)
+		}
+		before, err := LoadAgentDefFile(path)
+		if err != nil || len(before.MCPServers) != 3 || len(draft.MCPServers) != 2 {
+			t.Fatalf("failed removal changed the definition = %#v, %v", before, err)
+		}
+		if _, err := CreateAgentDefWithMCPServers(path, draft, true, nil, remove); err != nil {
+			t.Fatal(err)
+		}
+		after, err := LoadAgentDefFile(path)
+		if err != nil || len(after.MCPServers) != 1 || after.MCPServers[0].Name != "keep" {
+			t.Fatalf("remaining servers = %#v, %v", after.MCPServers, err)
+		}
+	})
+
 	t.Run("Should reject private and daemon-owned credential refs before changing files", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "agent", AgentDefinitionFileName)
@@ -2585,6 +2634,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 				draft,
 				true,
 				[]MCPServer{server},
+				nil,
 			); err == nil ||
 				!strings.Contains(err.Error(), "explicitly shared") {
 				t.Fatalf("private credential rejection for %s = %v", server.Name, err)
@@ -2666,6 +2716,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 						draft,
 						existing,
 						[]MCPServer{{Name: "new", Command: "new"}},
+						nil,
 						writeDefinition,
 						writeFile,
 					)
@@ -2719,6 +2770,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 						},
 					},
 				},
+				nil,
 				writeDefinition,
 				writeFile,
 			)
@@ -2775,6 +2827,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 					SecretHeaders: map[string]string{"Authorization": ref},
 				},
 			},
+			nil,
 			CreateAgentDefFile,
 			writeFile,
 		)
@@ -2800,6 +2853,7 @@ func TestAgentMCPSidecarAdditions(t *testing.T) {
 			draft,
 			true,
 			[]MCPServer{{Name: "invalid", Reference: true, Command: "copy"}},
+			nil,
 		)
 		if !errors.Is(err, ErrInvalidAgentDefinition) ||
 			!strings.Contains(err.Error(), "a reference must contain only name and reference") {

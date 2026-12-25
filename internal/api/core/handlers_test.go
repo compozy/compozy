@@ -5803,6 +5803,39 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				t.Fatalf("unrelated save lost effective servers or digest: %#v", response.Agent)
 			}
 		}
+		if !response.Agent.CanRemoveMCPServers {
+			t.Fatal("editable definition does not advertise MCP removal")
+		}
+		for _, tc := range []struct {
+			add    []contract.AgentMCPServerInput
+			remove []string
+			status int
+		}{
+			{nil, []string{"unknown"}, http.StatusUnprocessableEntity},
+			{[]contract.AgentMCPServerInput{{Name: "missing", Reference: true}}, []string{"missing"}, http.StatusUnprocessableEntity},
+			{nil, []string{"legacy", "missing", "private"}, http.StatusOK},
+		} {
+			next := performRequest(
+				t,
+				fixture.Engine,
+				http.MethodPut,
+				"/agents/coder",
+				mustJSON(t, contract.UpdateAgentRequest{
+					ExpectedDigest: response.Agent.DefinitionDigest,
+					Agent: contract.CreateAgentPayload{
+						Name: "coder", Provider: "codex", Prompt: "Work.", Tools: response.Agent.Tools,
+						MCPServers: tc.add, RemoveMCPServers: tc.remove,
+					},
+				}),
+			)
+			if next.Code != tc.status {
+				t.Fatalf("remove %q status = %d body = %s", tc.remove, next.Code, next.Body.String())
+			}
+		}
+		detached, err := compozyconfig.LoadAgentDefFile(path)
+		if err != nil || len(detached.MCPServers) != 0 || stored[ref] != "Bearer test-secret-value" {
+			t.Fatalf("removal failed or changed a Vault entry: %v", err)
+		}
 	})
 
 	t.Parallel()

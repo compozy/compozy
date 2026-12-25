@@ -76,16 +76,20 @@ func agentMCPServersFromPayload(payload []contract.AgentMCPServerInput) []compoz
 	return servers
 }
 
-// writeAgentDefinitionWithMCP persists sidecar additions and rolls back only uncommitted credentials.
+// writeAgentDefinitionWithMCP persists attachment changes and rolls back only uncommitted credentials.
 func writeAgentDefinitionWithMCP(
 	ctx context.Context,
 	secrets VaultService,
 	path string,
 	draft compozyconfig.AgentDefinitionDraft,
 	overwrite bool,
-	inputs []contract.AgentMCPServerInput,
-	approvals ...AgentMCPApprovalContext,
+	payload *contract.CreateAgentPayload,
+	approval AgentMCPApprovalContext,
 ) (compozyconfig.AgentDef, error) {
+	if !overwrite && len(payload.RemoveMCPServers) > 0 {
+		return compozyconfig.AgentDef{}, compozyconfig.ErrAgentMCPRemoval
+	}
+	inputs := payload.MCPServers
 	servers := agentMCPServersFromPayload(inputs)
 	for index, input := range inputs {
 		if err := validateAgentMCPSecretHeaderValues(input, servers[index].Auth.Enabled()); err != nil {
@@ -136,13 +140,15 @@ func writeAgentDefinitionWithMCP(
 		}
 	}
 	var agent compozyconfig.AgentDef
-	var approval AgentMCPApprovalContext
-	if len(approvals) > 0 {
-		approval = approvals[0]
-	}
 	err := commitAgentMCPDefinition(ctx, path, servers, func() error {
 		var writeErr error
-		agent, writeErr = compozyconfig.CreateAgentDefWithMCPServers(path, draft, overwrite, servers)
+		agent, writeErr = compozyconfig.CreateAgentDefWithMCPServers(
+			path,
+			draft,
+			overwrite,
+			servers,
+			payload.RemoveMCPServers,
+		)
 		return writeErr
 	}, func() (compozyconfig.AgentDef, error) { return compozyconfig.LoadAgentDefFile(path) }, approval)
 	if err != nil {
@@ -182,10 +188,10 @@ func (h *BaseHandlers) writeUpdatedAgentDefinition(
 	c *gin.Context,
 	path string,
 	draft compozyconfig.AgentDefinitionDraft,
-	servers []contract.AgentMCPServerInput,
+	payload *contract.CreateAgentPayload,
 	approval AgentMCPApprovalContext,
 ) (compozyconfig.AgentDef, error) {
-	return writeAgentDefinitionWithMCP(c.Request.Context(), h.Vault, path, draft, true, servers, approval)
+	return writeAgentDefinitionWithMCP(c.Request.Context(), h.Vault, path, draft, true, payload, approval)
 }
 
 // RollbackAgentMCPSecretValues removes only credentials minted by a failed create request.
