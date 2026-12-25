@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,13 @@ func TestAppControlLanguage(t *testing.T) {
 		if !ok || typed.code != invalidTargetPathCode ||
 			typed.Error() != "the app target must be an absolute product path" {
 			t.Fatalf("target error = %v", err)
+		}
+	})
+	t.Run("Should explain a refused control file in Portuguese and keep its path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		got, ok := renderHumanExecutionError(newAppControlPermissionError("app.sock", nil))
+		if !ok || !strings.Contains(got, "permissões inesperadas") || !strings.Contains(got, "app.sock") {
+			t.Fatalf("human error = %q", got)
 		}
 	})
 }
@@ -379,6 +387,34 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 		}
 		if report.Running || report.PID != 0 {
 			t.Fatalf("stale app status = %#v, want running=false without pid", report)
+		}
+	})
+
+	t.Run("Should name a refused control file instead of a stopped app", func(t *testing.T) {
+		t.Parallel()
+		homePaths := appTestHome(t)
+		writeAppTestRecord(t, homePaths, map[string]any{
+			"schema_version":    2,
+			"pid":               4242,
+			"started_at":        "2026-08-10T03:00:00Z",
+			"state":             "product",
+			"origin":            "http://localhost:2123/",
+			"owned":             true,
+			"diagnostic_report": appDiagnosticReportFixture(),
+		})
+		controlFile := filepath.Join(homePaths.HomeDir, "app", "app.sock")
+		deps := appTestDeps(homePaths)
+		deps.callAppControl = func(context.Context, string, string, any) (any, error) {
+			return nil, newAppControlPermissionError(controlFile, errors.New("another user has access"))
+		}
+		for _, verb := range []string{automationStatusKey, appDiagnoseMethod} {
+			args := []string{"app", verb, "-o", "json"}
+			_, err := executeAppTestCommand(t, deps, args...)
+			assertAppCommandError(t, err, appControlPermissionCode)
+			assertStructuredAppError(t, args, err, appControlPermissionCode)
+			if !strings.Contains(err.Error(), controlFile) {
+				t.Fatalf("app %s error = %v, want the path %s", verb, err, controlFile)
+			}
 		}
 	})
 
@@ -1249,6 +1285,42 @@ func TestAppOpenUsesValidatedProductTargets(t *testing.T) {
 		}
 		if launched || !navigated {
 			t.Fatalf("app open launched=%t navigated=%t, want authenticated navigation", launched, navigated)
+		}
+	})
+
+	t.Run("Should open the app link when the control file is refused", func(t *testing.T) {
+		t.Parallel()
+		homePaths := appTestHome(t)
+		writeAppTestRecord(t, homePaths, map[string]any{
+			"schema_version":    2,
+			"pid":               4242,
+			"started_at":        "2026-08-10T03:00:00Z",
+			"state":             "product",
+			"origin":            "http://localhost:2123/",
+			"owned":             true,
+			"diagnostic_report": appDiagnosticReportFixture(),
+		})
+		installed := true
+		deps := appTestDeps(homePaths)
+		deps.resolveAppInstallation = func(context.Context, compozyconfig.HomePaths) (appInstallation, error) {
+			return appInstallation{Installed: installed, Version: "0.3.0"}, nil
+		}
+		var opened []string
+		deps.openBrowser = func(_ context.Context, uri string) error {
+			opened = append(opened, uri)
+			return nil
+		}
+		deps.callAppControl = func(context.Context, string, string, any) (any, error) {
+			return nil, newAppControlPermissionError("app.sock", errors.New("another user has access"))
+		}
+		if _, err := executeAppTestCommand(t, deps, "app", "open", "/sessions/abc"); err != nil {
+			t.Fatalf("app open error = %v", err)
+		}
+		installed = false
+		_, err := executeAppTestCommand(t, deps, "app", "open", "/sessions/abc")
+		assertAppCommandError(t, err, appControlPermissionCode)
+		if !slices.Equal(opened, []string{"compozyos://open/sessions/abc"}) {
+			t.Fatalf("app open links = %q, want one link for the installed app", opened)
 		}
 	})
 

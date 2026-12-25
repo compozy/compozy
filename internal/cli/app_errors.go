@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -12,6 +13,13 @@ const (
 	invalidTargetPathCode     = "invalid_target_path"
 	appStateSchemaUnknownCode = "app_state_schema_unknown"
 	appControlUnavailableCode = "app_control_unavailable"
+	appControlPermissionCode  = "app_control_permission_denied"
+)
+
+// These messages end with a detail, so the catalog translates only the label.
+const (
+	appStateSchemaUnknownLabel = "unsupported app state schema version "
+	appControlPermissionLabel  = "unexpected permissions on the CompozyOS desktop app control file: "
 )
 
 type appCommandError struct {
@@ -33,6 +41,16 @@ func newAppCommandError(code string, message string, cause error) error {
 	return &appCommandError{code: code, message: message, cause: cause}
 }
 
+// newAppControlPermissionError names the control file that the CLI must not trust or cannot read.
+func newAppControlPermissionError(path string, cause error) error {
+	return newAppCommandError(appControlPermissionCode, appControlPermissionLabel+path, cause)
+}
+
+func isAppControlPermissionError(err error) bool {
+	appErr, ok := errors.AsType[*appCommandError](err)
+	return ok && appErr.code == appControlPermissionCode
+}
+
 func (e *appCommandError) Error() string {
 	if e == nil {
 		return "desktop app command failed"
@@ -41,9 +59,9 @@ func (e *appCommandError) Error() string {
 }
 
 func (e *appCommandError) humanMessage() string {
-	if e.code == appStateSchemaUnknownCode {
-		if version, ok := strings.CutPrefix(e.message, "unsupported app state schema version "); ok {
-			return humanLabel("unsupported app state schema version ") + version
+	for _, label := range []string{appStateSchemaUnknownLabel, appControlPermissionLabel} {
+		if detail, ok := strings.CutPrefix(e.message, label); ok {
+			return humanLabel(label) + detail
 		}
 	}
 	return humanAppErrorMessage(e.message)

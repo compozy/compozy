@@ -29,6 +29,7 @@ import { createControlHandler } from "./control/control-handler";
 import { ControlMethodError } from "./control/control-contract";
 import { ControlServer } from "./control/control-server";
 import { deleteControlToken, rotateControlToken } from "./control/control-token";
+import { publishLegacyControl, removeLegacyControl } from "./control/legacy-control";
 import {
   desktopProtocolName,
   parseDeepLink,
@@ -150,6 +151,7 @@ async function cleanup(): Promise<void> {
         if (controlServer) await controlServer.close();
       });
       await attempt("control token", async () => await deleteControlToken(paths.appToken));
+      await attempt("legacy control", async () => await removeLegacyControl(paths));
       // Shell resources are drained; a stuck renderer must not hold the final quit handshake.
       const productClosed = await attempt("product window", async () => await product?.close());
       if (productClosed) {
@@ -290,6 +292,7 @@ async function start(): Promise<void> {
   controlServer = await ControlServer.start(paths.appSocket, token, controlHandler, error => {
     logger.error("serve app control request", error);
   });
+  await publishLegacyControl(paths, error => logger.error("publish legacy control", error));
   const bootControl = createBootControl({
     openLogs: async () => await shell.openPath(paths.logs),
     openConfig: async () => await shell.openPath(paths.config),

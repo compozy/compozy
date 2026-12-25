@@ -12,6 +12,8 @@ compozy app diagnose -o json
 
 `compozy app diagnose` lê os dados da inicialização atual pelo socket de controle do aplicativo. Se o aplicativo estiver fechado, o comando lê o último relatório salvo. Assim, você pode diagnosticar uma falha de inicialização mesmo sem um daemon funcional. Se o socket existir e não responder, o comando retornará o erro de controle.
 
+No Windows, o aplicativo mantém os arquivos de controle em `$COMPOZY_HOME/app`. O aplicativo protege esse diretório e `$COMPOZY_HOME/logs`. Ele nunca altera as permissões de `$COMPOZY_HOME` nem dos seus worktrees. Se outro usuário puder ler um arquivo de controle, `compozy app status` e `compozy app diagnose` retornarão `app_control_permission_denied` com o caminho do arquivo. Feche o aplicativo e abra-o novamente para corrigir as permissões.
+
 ## Como copiar ou exportar o diagnóstico de inicialização
 
 Na janela de inicialização, selecione **Carregar diagnóstico**. **Copiar diagnóstico** copia o relatório com os dados sensíveis ocultos. **Exportar diagnóstico** só cria um arquivo local quando você seleciona essa opção. O aplicativo não envia dados.

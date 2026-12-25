@@ -3068,6 +3068,7 @@
     "app_state.skew": "versões incompatíveis",
     "app_state.error": "erro",
     "unsupported app state schema version ": "versão incompatível do esquema de estado do app: ",
+    "unexpected permissions on the CompozyOS desktop app control file: ": "permissões inesperadas no arquivo de controle do app do CompozyOS para desktop: ",
     "app_error.the CompozyOS desktop app is not installed": "o app do CompozyOS para desktop não está instalado",
     "app_error.the CompozyOS desktop app could not be launched": "não foi possível iniciar o app do CompozyOS para desktop",
     "app_error.the app target must be an absolute product path": "o destino do app deve ser um caminho absoluto do produto",

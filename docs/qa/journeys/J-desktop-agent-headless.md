@@ -54,7 +54,7 @@ journey:
       expected_observable: "Every read agrees; a desktop-owned joint update uses one app bundle and waits for its daemon; independent runtime requests keep their existing path; a closed app stages; `--cancel` releases only a dormant operation"
     - step: 5
       verb: "Probe failure vocabulary"
-      expected_observable: "`app_not_installed`, `app_not_running`, and `app_control_unavailable` are named, typed, and stable; runtime readiness failure never becomes success merely because the app version changed"
+      expected_observable: "`app_not_installed`, `app_not_running`, `app_control_unavailable`, and on Windows `app_control_permission_denied` are named, typed, and stable; runtime readiness failure never becomes success merely because the app version changed"
   goal:
     observable: "Full desktop lifecycle driven and observed from a terminal alone"
     side_effects: [app-launched, update-applied, diagnostic-report-returned]

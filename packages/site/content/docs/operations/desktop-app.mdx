@@ -14,6 +14,12 @@ compozy app diagnose -o json
 running, it reads the latest persisted report instead, so a failed start does not require a healthy
 daemon. A present but unresponsive socket returns its control error.
 
+On Windows, the app keeps its control files in `$COMPOZY_HOME/app`. The app protects that folder and
+`$COMPOZY_HOME/logs`, and never changes the permissions of `$COMPOZY_HOME` or of your worktrees. If
+another user can read a control file, `compozy app status` and `compozy app diagnose` return
+`app_control_permission_denied` with the path of the file. Quit the app and open it again to repair
+the permissions.
+
 ## Copy or export startup diagnostics
 
 In the boot window, select **Load diagnostics**. **Copy diagnostics** copies the redacted report.
