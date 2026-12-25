@@ -1017,6 +1017,51 @@ func TestAutomationResourceJobSwitchKeepsOtherRuns(t *testing.T) {
 	}
 }
 
+// Invariant: an edit replaces the scheduler while a failed run pauses its job, and the two never wait for
+// each other.
+func TestAutomationResourceEditJoinsJobPause(t *testing.T) {
+	t.Parallel()
+
+	h := newManagerResourceHarness(t)
+	h.sessions = newManagerSessionStub(sessionAttemptPlan{createErr: errors.New("provider is down")})
+	clock := clockwork.NewFakeClockAt(time.Date(2026, 7, 20, 8, 0, 0, 0, time.UTC))
+	manager := h.startFakeClockManager(t, clock)
+	job := testJob(AutomationScopeWorkspace, "failing", h.workspace.ID)
+	job.Schedule.Interval = "1h"
+	job, err := manager.CreateJob(h.ctx, job)
+	if err != nil {
+		t.Fatalf("manager.CreateJob() error = %v", err)
+	}
+	failed, paused := make(chan struct{}), make(chan error, 1)
+	manager.schedulerSnapshot().afterFailedRun = func(ctx context.Context, _ string) {
+		close(failed)
+		<-ctx.Done()
+		_, err := manager.SetJobEnabled(h.ctx, job.ID, false)
+		paused <- err
+	}
+	waitForTimers(t, clock, 1)
+	clock.Advance(time.Hour)
+	waitForAutomationSignal(t, failed, "the failed run")
+
+	edited := cloneJob(job)
+	edited.Prompt = "Review the release notes"
+	if _, err := manager.UpdateJob(h.ctx, edited); err != nil {
+		t.Fatalf("manager.UpdateJob() error = %v", err)
+	}
+	select {
+	case err := <-paused:
+		if err != nil {
+			t.Fatalf("SetJobEnabled(false) error = %v", err)
+		}
+	default:
+		t.Fatal("UpdateJob() returned before the failed run paused its job")
+	}
+	record, err := h.jobStore.Get(h.ctx, h.actor, job.ID)
+	if err != nil || record.Spec.Enabled || record.Spec.Prompt != edited.Prompt {
+		t.Fatalf("stored job = %#v, %v, want the edited job off", record.Spec, err)
+	}
+}
+
 func TestAutomationResourceManagerCRUDRollsBackCommittedMutationsOnApplyFailure(t *testing.T) {
 	t.Parallel()
 
