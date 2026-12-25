@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -149,6 +150,56 @@ func TestSupportBundleCommand(t *testing.T) {
 		}
 		if string(data) != "bundle-bytes" {
 			t.Fatalf("downloaded bundle = %q, want bundle-bytes", string(data))
+		}
+	})
+
+	t.Run("Should return the stored daemon archive when no output path is given", func(t *testing.T) {
+		t.Parallel()
+
+		const archive = "bundle-bytes"
+		operation := SupportBundleOperationRecord{
+			OperationID: "op_789",
+			Status:      "completed",
+			FileName:    "compozy-support-bundle-20260520T120000Z-1.tar.gz",
+			SizeBytes:   int64(len(archive)),
+			CreatedAt:   fixedTestNow,
+			UpdatedAt:   fixedTestNow,
+		}
+		client := &stubClient{
+			createSupportBundleFn: func(context.Context, CreateSupportBundleRequest) (SupportBundleOperationRecord, error) {
+				return operation, nil
+			},
+			getSupportBundleFn: func(context.Context, string) (SupportBundleOperationRecord, error) {
+				return operation, nil
+			},
+			downloadSupportBundleFn: func(context.Context, string, io.Writer) error {
+				return errors.New("unexpected download of the stored archive")
+			},
+		}
+		deps := newTestDeps(t, client)
+		deps.pollInterval = time.Millisecond
+		homePaths, err := deps.resolveHome()
+		if err != nil {
+			t.Fatalf("resolveHome() error = %v", err)
+		}
+		wantPath := filepath.Join(homePaths.HomeDir, supportBundlesDirName, operation.FileName)
+		if err := os.MkdirAll(filepath.Dir(wantPath), 0o700); err != nil {
+			t.Fatalf("MkdirAll() error = %v", err)
+		}
+		if err := os.WriteFile(wantPath, []byte(archive), 0o600); err != nil {
+			t.Fatalf("WriteFile(%q) error = %v", wantPath, err)
+		}
+
+		stdout, stderr, err := executeRootCommand(t, deps, "support", "bundle", "--yes", "--json")
+		if err != nil {
+			t.Fatalf("support bundle error = %v stderr=%s", err, stderr)
+		}
+		var result supportBundleResult
+		if err := json.Unmarshal([]byte(stdout), &result); err != nil {
+			t.Fatalf("json.Unmarshal(stdout) error = %v; stdout=%s", err, stdout)
+		}
+		if result.Path != wantPath {
+			t.Fatalf("result.Path = %q, want %q", result.Path, wantPath)
 		}
 	})
 
