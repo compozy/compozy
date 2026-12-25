@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/session_work";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, type KeyboardEvent } from "react";
 
@@ -99,6 +100,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
       <div className="flex min-h-0 min-w-0 flex-1 @max-[36rem]/review:flex-col">
         <DiffViewer
           ref={diffRef}
+          aria-label={m.session_work_file_changes({}, { locale })}
           className="min-w-0 flex-1"
           items={view.shownItems}
           mode={view.mode}

@@ -210,6 +210,7 @@ export function FileTextPreview({
     case "table":
       return (
         <FileTablePreview
+          aria-label={path}
           text={text}
           delimiter={delimiterForPath(path)}
           empty={<Unreadable title={m.files_this_file_has_no_rows({}, { locale })} />}

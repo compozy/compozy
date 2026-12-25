@@ -46,6 +46,7 @@
     "session_work_filter_changed_files": "Filtrar arquivos alterados",
     "session_work_filter_files": "Filtrar arquivos…",
     "session_work_changed_files": "Arquivos alterados",
+    "session_work_file_changes": "Alterações nos arquivos",
     "session_work_no_files_match": "Nenhum arquivo correspondente",
     "session_work_uncommitted": "Sem commit",
     "session_work_scope_value": "Escopo: {value}",

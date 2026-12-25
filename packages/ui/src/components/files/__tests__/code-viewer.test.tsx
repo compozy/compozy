@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
@@ -55,6 +56,15 @@ describe("CodeViewer", () => {
     );
     expect(Math.max(...scrolledTo)).toBeGreaterThan(0);
     expect(container.querySelector('[data-slot="code-viewer-past-end"]')).toBeNull();
+  });
+
+  // Invariant: the keyboard reaches the scroller, so the arrow and Page keys scroll the file.
+  it("Should make the scrolling code a tab stop named after the open file", async () => {
+    const { rerender } = render(<CodeViewer path="internal/a.go" text={sourceText(312)} />);
+    await userEvent.tab();
+    expect(screen.getByRole("group", { name: "internal/a.go" })).toHaveFocus();
+    rerender(<CodeViewer path="internal/b.go" text={sourceText(40)} />);
+    expect(screen.getByRole("group", { name: "internal/b.go" })).toHaveFocus();
   });
 
   // UT-042
@@ -522,6 +532,14 @@ describe("delimited text", () => {
     expect(table?.querySelector("table")?.getAttribute("aria-rowcount")).toBe("3");
     rerender(<FileTablePreview text="" delimiter="," empty={<p>No rows</p>} />);
     expect(getByText("No rows")).toBeInTheDocument();
+  });
+
+  it("Should make the scrolling table a named tab stop", async () => {
+    render(<FileTablePreview aria-label="people.csv" text={"id,name\n1,ada\n"} delimiter="," />);
+    await userEvent.tab();
+    const scroller = screen.getByRole("group", { name: "people.csv" });
+    expect(scroller).toHaveFocus();
+    expect(scroller).toContainElement(screen.getByRole("table"));
   });
 });
 

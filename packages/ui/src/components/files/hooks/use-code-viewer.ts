@@ -8,6 +8,7 @@ import { contentVersion, countLines, resolveTargetLine } from "../code-viewer-li
 import type { ResolvedTargetLine } from "../code-viewer-lines";
 import { PIERRE_CODE_THEMES } from "../pierre-theme";
 import { useCodeViewerFind, type CodeViewerMatch } from "./use-code-viewer-find";
+import { useScrollerFocus } from "./use-scroller-focus";
 
 export interface UseCodeViewerOptions {
   cacheKey?: string;
@@ -92,6 +93,7 @@ export function useCodeViewer({
   }, [path, targetLineNumber, targetKey]);
 
   const find = useCodeViewerFind(findMatches, activeFindMatch, wrap, targetKey);
+  useScrollerFocus(find.containerRef, path);
   const activeFind = activeFindMatch === null ? undefined : findMatches[activeFindMatch];
   // A location past the end has no line to show; the past-end notice covers it.
   const activeFindLine = activeFind && activeFind.line <= lineCount ? activeFind.line : null;
