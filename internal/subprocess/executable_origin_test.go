@@ -51,4 +51,44 @@ func TestResolveExecutablePermissionDistinction(t *testing.T) {
 			t.Fatalf("executable = %q, want %q", got, want)
 		}
 	})
+
+	t.Run("Should continue after a PATH entry that is a regular file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		entry := filepath.Join(dir, "entry")
+		if err := os.WriteFile(entry, []byte("x"), 0o755); err != nil {
+			t.Fatalf("WriteFile(entry) error = %v", err)
+		}
+		want := filepath.Join(dir, "tool")
+		if err := os.WriteFile(want, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatalf("WriteFile(tool) error = %v", err)
+		}
+		got, err := ResolveExecutable("tool", []string{"PATH=" + entry + string(os.PathListSeparator) + dir}, dir)
+		if err != nil {
+			t.Fatalf("ResolveExecutable() error = %v", err)
+		}
+		if got != filepath.Clean(want) {
+			t.Fatalf("executable = %q, want %q", got, want)
+		}
+		if _, err := ResolveExecutable(filepath.Join(entry, "tool"), nil, dir); err == nil ||
+			errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("explicit path error = %v, want the inspection cause", err)
+		}
+	})
+
+	t.Run("Should report not found when the only PATH entry is unsearchable", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("root can search each folder")
+		}
+		dir := t.TempDir()
+		closed := filepath.Join(dir, "closed")
+		if err := os.Mkdir(closed, 0o000); err != nil {
+			t.Fatalf("Mkdir(closed) error = %v", err)
+		}
+		_, err := ResolveExecutable("tool", []string{"PATH=" + closed}, dir)
+		if !errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("error = %v, want exec.ErrNotFound", err)
+		}
+	})
 }

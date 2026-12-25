@@ -16,6 +16,20 @@ const defaultWindowsPathExt = ".COM;.EXE;.BAT;.CMD"
 
 var errExecutableCandidateMissing = errors.New("subprocess: executable candidate is unavailable")
 
+// executableInspectionError reports a candidate that the system cannot inspect, for example below a
+// PATH entry that is a regular file, an unsearchable folder or a dead network mount.
+type executableInspectionError struct {
+	err error
+}
+
+func (e *executableInspectionError) Error() string {
+	return "subprocess: inspect executable candidate: " + e.err.Error()
+}
+
+func (e *executableInspectionError) Unwrap() error {
+	return e.err
+}
+
 // ResolveExecutable resolves command against the exact launch environment and
 // working directory that will be used by the child process.
 func ResolveExecutable(command string, env []string, dir string) (string, error) {
@@ -56,16 +70,15 @@ func ResolveExecutable(command string, env []string, dir string) (string, error)
 			}
 			return resolved, nil
 		}
-		if errors.Is(resolveErr, errExecutableCandidateMissing) {
+		// Like a shell, the search ignores an entry that it cannot inspect. Only a command that exists
+		// without the execute bit is worth a report.
+		if _, uninspected := errors.AsType[*executableInspectionError](resolveErr); uninspected ||
+			errors.Is(resolveErr, errExecutableCandidateMissing) {
 			continue
 		}
-		if errors.Is(resolveErr, os.ErrPermission) {
-			if permissionErr == nil {
-				permissionErr = resolveErr
-			}
-			continue
+		if permissionErr == nil {
+			permissionErr = resolveErr
 		}
-		return "", resolveErr
 	}
 	if permissionErr != nil {
 		return "", permissionErr
@@ -115,7 +128,7 @@ func resolveExecutableCandidate(candidate string, pathExt string, base string) (
 			continue
 		}
 		if statErr != nil {
-			return "", fmt.Errorf("subprocess: inspect executable candidate: %w", statErr)
+			return "", &executableInspectionError{err: statErr}
 		}
 		if info.IsDir() {
 			continue
