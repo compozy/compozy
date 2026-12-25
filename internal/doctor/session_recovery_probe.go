@@ -49,7 +49,7 @@ func (p *SessionRecoveryProbe) Run(context.Context, *ProbeEnv) ([]contract.Diagn
 			ID: SessionRecoveryProbeID, Code: contract.CodeDaemonHealthUnavailable, Category: contract.CategoryDaemon,
 			Title: "More sessions were held back",
 			Message: fmt.Sprintf("The last daemon start held %d sessions back. This report names the first %d. "+
-				"The daemon log names each of them.", len(failures), len(named)),
+				"Search the daemon log for \"daemon: session held back\" to see more.", len(failures), len(named)),
 			Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
 		}, diagnostics.WithEvidence(map[string]any{
 			"held_count": len(failures), "omitted_count": omitted,

@@ -85,13 +85,13 @@ func captureBootRestartInterruptions(
 	if err != nil {
 		return fmt.Errorf("daemon: capture interrupted sessions canceled: %w", err)
 	}
-	failed, err := state.holdFailedSessions(ctx, bootStepRestartCapture, candidates, captureErrs)
-	if err != nil {
-		return err
+	failures := bootSessionFailures(candidates, captureErrs)
+	for index := range failures {
+		state.holdSession(ctx, bootStepRestartCapture, failures[index])
 	}
 	state.logger.InfoContext(ctx, "daemon: boot restart capture complete",
 		"inspected_sessions", len(candidates),
-		"failed_sessions", failed,
+		"failed_sessions", len(failures),
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return nil

@@ -1884,7 +1884,8 @@ For sessions that the last start could not recover, run
 are `corrupt`, `missing_database`, `owner_mismatch`, `schema_ahead`, `legacy_database`, `io`, `timeout`,
 `stop_pending` and `other`. The daemon keeps the files of a held session and tries it again at the next start.
 Do not edit, move or delete these files to make the warning go away. The probe names at most 20 sessions; a
-summary item counts the rest, and each session has one `daemon: session held back` error in the daemon log.
+summary item counts the rest. The daemon log has a `daemon: session held back` error for each session, up to
+the limit of 300 equal messages in a minute.
 
 Event summaries live in the sibling `compozy.db.telemetry.db`, independently of the core writer. The lossless upgrade copies and verifies bounded batches and resumes after interruption. Preserve both files and their sidecars together; missing, uninitialized or mismatched telemetry identity is a startup error, not permission to create or rebind a database. Restore the complete matching family from a cold backup.
 

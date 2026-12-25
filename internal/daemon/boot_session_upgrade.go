@@ -163,15 +163,19 @@ func upgradeBootSessionDatabases(
 			ready = append(ready, infos[index])
 		}
 	}
-	refused, err := state.holdFailedSessions(ctx, bootStepDatabaseUpgrade, infos, refusals)
-	if err != nil {
+	failures := bootSessionFailures(infos, refusals)
+	// An unchanged session counts as readable, because its boot proof reads the database file.
+	if err := sharedSessionStorageFailure(len(ready), failures); err != nil {
 		return nil, err
+	}
+	for index := range failures {
+		state.holdSession(ctx, bootStepDatabaseUpgrade, failures[index])
 	}
 	state.logger.InfoContext(ctx, "daemon: retained session databases ready",
 		"sessions", len(infos),
 		"unchanged_sessions", counts[bootSessionUpgradeUnchanged],
 		"opened_sessions", counts[bootSessionUpgradeOpened],
-		"refused_sessions", refused,
+		"refused_sessions", len(failures),
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil

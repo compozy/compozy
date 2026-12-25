@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -539,6 +540,99 @@ func TestReconciliationPreservesWorktreeBinding(t *testing.T) {
 			t.Fatalf("sessions[0].WorktreeID = %q, want %q", got, want)
 		}
 	})
+}
+
+// Invariant: a session that the catalog refuses keeps its row, never hides the other sessions, and is named
+// in the result. Owner: observer reconcile.
+func TestReconciliationNamesRefusedSession(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name            string
+		creationProfile bool
+	}{
+		{name: "Should index the other sessions beside a session without its worktree"},
+		{name: "Should index the other sessions beside a foreign creation identity", creationProfile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			ctx := testutil.Context(t)
+			const refusedID, healthyID = "sess-refused", "sess-z-healthy"
+			if err := h.registry.RegisterSession(ctx, new(store.SessionInfo{
+				ID:            refusedID,
+				ProfileID:     store.DefaultProfileID,
+				AgentName:     "coder",
+				Provider:      "claude",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				WorkspaceID:   h.workspaceID,
+				SessionType:   "user",
+				State:         "stopped",
+				CreatedAt:     h.now,
+				UpdatedAt:     h.now,
+			})); err != nil {
+				t.Fatalf("RegisterSession() error = %v", err)
+			}
+			for _, id := range []string{refusedID, healthyID} {
+				meta := store.SessionMeta{
+					ID:            id,
+					ProfileID:     store.DefaultProfileID,
+					AgentName:     "coder",
+					Provider:      "claude",
+					RuntimeStatus: store.SessionRuntimeUnbound,
+					WorkspaceID:   h.workspaceID,
+					SessionType:   "user",
+					State:         "stopped",
+					CreatedAt:     h.now,
+					UpdatedAt:     h.now,
+				}
+				if id == refusedID {
+					meta.SetCWD(h.workspace)
+					meta.SetWorktreeID("wt-missing")
+				}
+				if id == refusedID && tc.creationProfile {
+					profile := store.SessionCreationProfile{
+						Version: store.SessionCreationProfileVersion, AgentName: "coder", Provider: "claude",
+						ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, CWD: h.workspace,
+						WorktreeRef: "wt-missing", Permissions: "approve-reads",
+					}
+					options := store.SessionCreationOptions{SessionID: id, SessionType: "user"}
+					ref, refErr := h.registry.PutSessionCreationProfile(ctx, profile)
+					policy, policyErr := profile.PolicySpecDigest()
+					digest, digestErr := profile.CreationDigest(options)
+					if err := errors.Join(refErr, policyErr, digestErr); err != nil {
+						t.Fatalf("creation identity error = %v", err)
+					}
+					meta.CreationProfile, meta.CreationOptions = &profile, &options
+					meta.CreationProfileRef, meta.PolicySpecDigest, meta.CreationDigest = ref, policy, digest
+				}
+				if err := store.WriteSessionMeta(
+					store.SessionMetaFile(filepath.Join(h.home.SessionsDir, id)), &meta,
+				); err != nil {
+					t.Fatalf("WriteSessionMeta(%s) error = %v", id, err)
+				}
+			}
+
+			result, err := h.observer.Reconcile(ctx)
+			if err != nil {
+				t.Fatalf("Reconcile() error = %v, want the other sessions reconciled", err)
+			}
+			if !slices.Equal(result.Indexed, []string{healthyID}) || len(result.Orphaned) != 0 {
+				t.Fatalf("result = %+v, want only the healthy session indexed and none orphaned", result)
+			}
+			if len(result.Refused) != 1 || result.Refused[0].SessionID != refusedID ||
+				result.Refused[0].WorkspaceID != h.workspaceID || result.Refused[0].Err == nil {
+				t.Fatalf("refused = %+v, want the refused session with its reason", result.Refused)
+			}
+			rows, err := h.registry.ListSessions(ctx, store.SessionListQuery{
+				ID: refusedID, ReadScope: store.ReadScope{AllProfiles: true},
+			})
+			if err != nil || len(rows) != 1 || rows[0].State != "stopped" || rows[0].WorktreeID != "" {
+				t.Fatalf("refused row = %+v, %v; want it unchanged", rows, err)
+			}
+		})
+	}
 }
 
 func TestReconciliationMarksMissingDirectoryAsOrphaned(t *testing.T) {

@@ -71,6 +71,9 @@ skill, one Loop, and one `tool.pre_call` hook that denies a tool. Give project B
 7. Let a session start a child session that has a time limit and does not stop with its parent. Stop the parent and
    damage its `meta.json`. Wait for two minutes. Check that the child still runs, that the log has one
    `daemon: spawn parent unreadable` warning, and that the child stops at its time limit.
+8. Stop the daemon and give the `meta.json` of session D a `worktree_id` that does not exist. Start the daemon.
+   Check that it reaches `ready`, that the log has one `daemon: session held back` error with the step
+   `catalog_reconcile` for session D, and that the probe names it. Restore the file.
 
 ## Folders without an owner in the extension directory
 
@@ -95,4 +98,4 @@ skill, one Loop, and one `tool.pre_call` hook that denies a tool. Give project B
 Owning suites: `TestHeldSourceTracker`, `TestAgentSkillPublisherHoldsBrokenSources`, the hook binding, tool,
 MCP and Loop publisher suites of the daemon package, the skills watcher suite, and the status and doctor
 handler suite. For sessions: `TestBootSessionRepair`, `TestBootSpawnReaper`, `TestSpawnReaperLiveInventory`,
-`TestManagerSessionHealthRecovery` and `TestSessionRecoveryProbe`.
+`TestManagerSessionHealthRecovery`, `TestReconciliationNamesRefusedSession` and `TestSessionRecoveryProbe`.

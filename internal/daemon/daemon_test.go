@@ -8917,6 +8917,47 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
+	// Invariant: the upgrade pass read these sessions, so a storage error of every capture is damage of the
+	// sessions and never stops boot.
+	t.Run("Should hold back every session whose capture failed with a storage error", func(t *testing.T) {
+		t.Parallel()
+		manager := &restartCaptureManager{
+			fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+				{ID: "sess-first", State: session.StateStopped, StopReason: store.StopShutdown},
+				{ID: "sess-second", State: session.StateStopped, StopReason: store.StopShutdown},
+				{ID: "sess-ready", State: session.StateStopped, StopReason: store.StopCompleted},
+			}},
+			capture: func(context.Context, string) error {
+				return &os.PathError{Op: "open", Path: store.SessionDatabaseName, Err: os.ErrPermission}
+			},
+		}
+		state := &bootState{sessions: manager, logger: discardLogger()}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil ||
+			!slices.Equal(manager.pendingRecoveryCalls, []string{"sess-ready"}) {
+			t.Fatalf("failed captures = %v, recovered = %v; want only the ready session",
+				err, manager.pendingRecoveryCalls)
+		}
+	})
+
+	// Invariant: a session that the catalog refuses never stops the start, and the operator sees which one it is.
+	t.Run("Should hold back a session that the catalog refuses", func(t *testing.T) {
+		t.Parallel()
+		manager := &databaseUpgradeManager{fakeSessionManager: &fakeSessionManager{}}
+		state := &bootState{
+			sessions: manager, logger: discardLogger(),
+			observer: &fakeObserver{result: store.ReconcileResult{Refused: []store.SessionReconcileRefusal{
+				{SessionID: "sess-refused", WorkspaceID: "ws-refused", Err: store.ErrSessionWorkspaceMismatch},
+			}}},
+		}
+		if err := reconcileBootDailyBudgetReceipts(t.Context(), state); err != nil {
+			t.Fatalf("reconcileBootDailyBudgetReceipts() error = %v, want the start to continue", err)
+		}
+		if len(manager.held) != 1 || manager.held[0].SessionID != "sess-refused" ||
+			manager.held[0].WorkspaceID != "ws-refused" || !errors.Is(manager.held[0].Err, store.ErrSessionWorkspaceMismatch) {
+			t.Fatalf("held sessions = %+v, want the refused session for doctor", manager.held)
+		}
+	})
+
 	// Invariant: only a session with an undecided interaction needs recovery, and a session that boot
 	// refused stays untouched.
 	t.Run("Should recover interactions only for the retained sessions that have one", func(t *testing.T) {

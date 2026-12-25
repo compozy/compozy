@@ -16,6 +16,7 @@ const (
 	bootStepDatabaseUpgrade = "database_upgrade"
 	bootStepRestartCapture  = "restart_capture"
 	bootStepInteraction     = "interaction_recovery"
+	bootStepCatalog         = "catalog_reconcile"
 
 	bootStorageCheckPattern = ".storage-check-*"
 	bootStorageCheckSize    = 64 << 10
@@ -28,8 +29,8 @@ type sessionRecoveryFailureRecorder interface {
 
 var _ sessionRecoveryFailureRecorder = (*session.Manager)(nil)
 
-// holdSession isolates one session that a recovery pass of the start could not finish. The later passes
-// skip it, so they change nothing in it, and the next start tries it again.
+// holdSession isolates one session that a recovery pass of the start could not finish. The later passes of
+// bootSessionRepair skip it, and the next start tries it again.
 func (s *bootState) holdSession(ctx context.Context, step string, failure session.RecoveryFailure) {
 	if s.heldSessions == nil {
 		s.heldSessions = make(map[string]session.RecoveryFailure)
@@ -74,32 +75,18 @@ func bootPassCanceled(ctx context.Context, err error) error {
 	return nil
 }
 
-// holdFailedSessions holds back each session that a pass could not finish and returns how many there are.
-// Both slices have the same order. A storage failure that the sessions share is returned instead. An
-// unchanged session has no error and counts as readable, because its boot proof reads the database file.
-func (s *bootState) holdFailedSessions(
-	ctx context.Context, step string, infos []*session.Info, errs []error,
-) (int, error) {
-	readable := 0
+// bootSessionFailures classifies the errors of one pass. Both slices have the same order.
+func bootSessionFailures(infos []*session.Info, errs []error) []session.RecoveryFailure {
 	failures := make([]session.RecoveryFailure, 0)
 	for index, info := range infos {
-		switch {
-		case errs[index] != nil:
+		if errs[index] != nil {
 			failures = append(failures, session.NewRecoveryFailure(info.ID, info.WorkspaceID, errs[index]))
-		case info != nil:
-			readable++
 		}
 	}
-	if err := sharedSessionStorageFailure(readable, failures); err != nil {
-		return 0, err
-	}
-	for index := range failures {
-		s.holdSession(ctx, step, failures[index])
-	}
-	return len(failures), nil
+	return failures
 }
 
-// sharedSessionStorageFailure reports a storage that does not work: the pass could read no session, and
+// sharedSessionStorageFailure reports a storage that does not work: the upgrade could read no session, and
 // two or more sessions failed with an input or output error. One damaged session never stops the start.
 func sharedSessionStorageFailure(readable int, failures []session.RecoveryFailure) error {
 	if readable > 0 || len(failures) < 2 {

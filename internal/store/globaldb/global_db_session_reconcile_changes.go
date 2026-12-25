@@ -18,7 +18,8 @@ var _ store.SessionChangeReconciler = (*SessionRepo)(nil)
 
 // ReconcileSessionChanges upserts the changed on-disk sessions in bounded transactions and marks
 // orphaned every catalog session that is neither changed nor listed as unchanged. It returns each
-// upserted row as read back inside the transaction that wrote it.
+// upserted row as read back inside the transaction that wrote it. A session that the catalog refuses
+// keeps its row and is reported in the result; only a failure of the database itself stops the pass.
 func (g *SessionRepo) ReconcileSessionChanges(
 	ctx context.Context,
 	changed []store.SessionInfo,
@@ -27,10 +28,7 @@ func (g *SessionRepo) ReconcileSessionChanges(
 	if err := g.checkReady(ctx, "reconcile session changes"); err != nil {
 		return store.SessionChangeReconcileResult{}, err
 	}
-	sessions, present, err := g.normalizeReconciledSessions(changed)
-	if err != nil {
-		return store.SessionChangeReconcileResult{}, err
-	}
+	sessions, refused, present := g.normalizeReconciledSessions(changed)
 	for _, id := range unchanged {
 		if id = strings.TrimSpace(id); id != "" {
 			present[id] = struct{}{}
@@ -42,12 +40,12 @@ func (g *SessionRepo) ReconcileSessionChanges(
 		Orphaned: make([]string, 0),
 		Written:  make([]store.SessionInfo, 0, len(sessions)),
 	}
+	result.Refused = refused
 	// The catalog IDs are read once, in the first write transaction; later chunks only add to them.
 	var existing map[string]struct{}
 	for start := 0; start < len(sessions); start += reconcileSessionChunkSize {
 		chunk := sessions[start:min(start+reconcileSessionChunkSize, len(sessions))]
-		var indexed []string
-		var written []store.SessionInfo
+		var reconciled store.SessionChangeReconcileResult
 		chunkErr := g.withImmediateTransaction(ctx, "reconcile session changes", func(exec globalSQLExecutor) error {
 			if existing == nil {
 				loaded, err := g.loadSessionIDs(ctx, exec)
@@ -57,20 +55,21 @@ func (g *SessionRepo) ReconcileSessionChanges(
 				existing = loaded
 			}
 			var err error
-			indexed, written, err = g.reconcileSessionChunk(ctx, exec, chunk, existing)
+			reconciled, err = g.reconcileSessionChunk(ctx, exec, chunk, existing)
 			return err
 		})
 		if chunkErr != nil {
 			return store.SessionChangeReconcileResult{}, chunkErr
 		}
-		result.Indexed = append(result.Indexed, indexed...)
-		result.Written = append(result.Written, written...)
-		for _, id := range indexed {
+		result.Indexed = append(result.Indexed, reconciled.Indexed...)
+		result.Written = append(result.Written, reconciled.Written...)
+		result.Refused = append(result.Refused, reconciled.Refused...)
+		for _, id := range reconciled.Indexed {
 			existing[id] = struct{}{}
 		}
 	}
 
-	err = g.withImmediateTransaction(ctx, "reconcile orphaned sessions", func(exec globalSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "reconcile orphaned sessions", func(exec globalSQLExecutor) error {
 		existing, err := g.loadSessionIDs(ctx, exec)
 		if err != nil {
 			return err
@@ -120,48 +119,65 @@ func markReconciledSessionOrphaned(
 }
 
 // reconcileSessionChunk upserts one chunk and reads every row back before the transaction
-// commits, so the returned rows are exactly what this reconcile wrote.
+// commits, so the returned rows are exactly what this reconcile wrote. A refused upsert changes nothing,
+// so the transaction keeps the other sessions of the chunk.
 func (g *SessionRepo) reconcileSessionChunk(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	chunk []store.SessionInfo,
 	existing map[string]struct{},
-) ([]string, []store.SessionInfo, error) {
-	indexed := make([]string, 0)
-	written := make([]store.SessionInfo, 0, len(chunk))
+) (store.SessionChangeReconcileResult, error) {
+	result := store.SessionChangeReconcileResult{Written: make([]store.SessionInfo, 0, len(chunk))}
 	now := g.now()
 	for index := range chunk {
 		session := &chunk[index]
-		if _, ok := existing[session.ID]; !ok {
-			indexed = append(indexed, session.ID)
-		}
 		if err := g.registerSession(ctx, exec, session); err != nil {
-			return nil, nil, fmt.Errorf("store: reconcile session %q: %w", session.ID, err)
+			err = fmt.Errorf("store: reconcile session %q: %w", session.ID, err)
+			if ctx.Err() != nil || store.IsStorageUnavailable(err) {
+				return store.SessionChangeReconcileResult{}, err
+			}
+			result.Refused = append(result.Refused, reconcileRefusal(session, err))
+			continue
+		}
+		if _, ok := existing[session.ID]; !ok {
+			result.Indexed = append(result.Indexed, session.ID)
 		}
 		row, err := scanSessionInfo(exec.QueryRowContext(ctx, sessionInfoSelectQuery+" WHERE id = ?", session.ID))
 		if err != nil {
-			return nil, nil, fmt.Errorf("store: read reconciled session %q: %w", session.ID, err)
+			return store.SessionChangeReconcileResult{}, fmt.Errorf(
+				"store: read reconciled session %q: %w", session.ID, err,
+			)
 		}
 		// Mirrors ListSessions, so the row compares equal to a later listing of an untouched row.
 		if expiry := row.AttachExpiresAtValue(); expiry != nil && !expiry.After(now) {
 			row.SetAttach("", nil)
 		}
-		written = append(written, row)
+		result.Written = append(result.Written, row)
 	}
-	return indexed, written, nil
+	return result, nil
 }
 
-// normalizeReconciledSessions validates and de-duplicates the sessions a reconcile writes.
+func reconcileRefusal(session *store.SessionInfo, err error) store.SessionReconcileRefusal {
+	return store.SessionReconcileRefusal{
+		SessionID: strings.TrimSpace(session.ID), WorkspaceID: strings.TrimSpace(session.WorkspaceID), Err: err,
+	}
+}
+
+// normalizeReconciledSessions validates and de-duplicates the sessions a reconcile writes. The set names
+// every session on disk, also a refused one, so none of them is marked orphaned.
 func (g *SessionRepo) normalizeReconciledSessions(
 	sessions []store.SessionInfo,
-) ([]store.SessionInfo, map[string]struct{}, error) {
+) ([]store.SessionInfo, []store.SessionReconcileRefusal, map[string]struct{}) {
+	var refused []store.SessionReconcileRefusal
 	normalized := make([]store.SessionInfo, 0, len(sessions))
 	workspaces := make(map[string]string, len(sessions))
 	present := make(map[string]struct{}, len(sessions))
 	for index := range sessions {
 		session := sessions[index]
 		if err := session.Validate(); err != nil {
-			return nil, nil, err
+			refused = append(refused, reconcileRefusal(&session, err))
+			present[strings.TrimSpace(session.ID)] = struct{}{}
+			continue
 		}
 		if session.CreatedAt.IsZero() {
 			session.CreatedAt = g.now()
@@ -171,7 +187,9 @@ func (g *SessionRepo) normalizeReconciledSessions(
 		}
 		if workspaceID, ok := workspaces[session.ID]; ok {
 			if workspaceID != session.WorkspaceID {
-				return nil, nil, fmt.Errorf("%w: %s", store.ErrSessionWorkspaceMismatch, session.ID)
+				refused = append(refused, reconcileRefusal(
+					&session, fmt.Errorf("%w: %s", store.ErrSessionWorkspaceMismatch, session.ID),
+				))
 			}
 			continue
 		}
@@ -179,5 +197,5 @@ func (g *SessionRepo) normalizeReconciledSessions(
 		present[session.ID] = struct{}{}
 		normalized = append(normalized, session)
 	}
-	return normalized, present, nil
+	return normalized, refused, present
 }
