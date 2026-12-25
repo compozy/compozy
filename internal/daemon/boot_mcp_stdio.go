@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 )
 
@@ -11,8 +12,15 @@ import (
 // held, so every home under the pool root belongs to an earlier generation of this daemon home.
 func (d *Daemon) bootMCPStdioPool(state *bootState, cleanup *bootCleanup) error {
 	settings := state.cfg.MCP.Stdio
+	operatorHome, err := compozyconfig.ResolveOperatorHomeDir(d.homePaths)
+	if err != nil && state.logger != nil {
+		// The pool then uses the home of the process.
+		state.logger.Warn("daemon: find the operator home for stdio MCP servers", "error", err)
+	}
 	pool, err := mcppkg.NewStdioSessionPool(mcppkg.StdioPoolConfig{
 		Root:               filepath.Join(d.homePaths.HomeDir, "cache", "mcp"),
+		HomesDir:           filepath.Join(d.homePaths.HomeDir, "mcp", "homes"),
+		OperatorHome:       operatorHome,
 		IdleTimeout:        settings.IdleTimeout,
 		ConnectTimeout:     settings.ConnectTimeout,
 		MaxConcurrentCalls: settings.MaxConcurrentCalls,

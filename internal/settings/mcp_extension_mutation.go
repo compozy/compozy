@@ -36,7 +36,7 @@ func (s *service) putExtensionMCPOverride(
 		return MutationResult{}, validationError(errors.New("settings: MCP override payload is required"))
 	}
 	if server.Transport != "" || server.Command != "" || server.CWD != "" || len(server.Args) != 0 ||
-		!server.Auth.IsZero() ||
+		server.HomePolicy != "" || server.ToolTimeout != "" || !server.Auth.IsZero() ||
 		len(server.SecretEnv) != 0 || len(server.SecretHeaders) != 0 || !req.MCPSecrets.Empty() ||
 		len(req.MCPSecretPreservation.SecretEnv) != 0 ||
 		req.MCPSecretPreservation.OAuthClientSecret || req.MCPSecretPreservation.Headers ||

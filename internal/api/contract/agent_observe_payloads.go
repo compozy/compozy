@@ -93,14 +93,17 @@ type AgentMCPServerJSON struct {
 	BrokenReference bool              `json:"broken_reference,omitzero"`
 	SecretHeaders   map[string]string `json:"secret_headers,omitempty"`
 
-	Name      string                            `json:"name"`
-	Transport string                            `json:"transport,omitempty"`
-	Command   string                            `json:"command,omitempty"`
-	Args      []string                          `json:"args,omitempty"`
-	Env       map[string]string                 `json:"env,omitempty"`
-	SecretEnv map[string]string                 `json:"secret_env,omitempty"`
-	URL       string                            `json:"url,omitempty"`
-	Auth      *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
+	Name        string                            `json:"name"`
+	Transport   string                            `json:"transport,omitempty"`
+	Command     string                            `json:"command,omitempty"`
+	Args        []string                          `json:"args,omitempty"`
+	Env         map[string]string                 `json:"env,omitempty"`
+	SecretEnv   map[string]string                 `json:"secret_env,omitempty"`
+	CWD         string                            `json:"cwd,omitempty"`
+	HomePolicy  string                            `json:"home_policy,omitempty"`
+	ToolTimeout string                            `json:"tool_timeout,omitempty"`
+	URL         string                            `json:"url,omitempty"`
+	Auth        *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
 }
 
 // AgentEventPayload is the shared raw agent-event streaming payload.
@@ -294,6 +297,9 @@ type AgentMCPServerInput struct {
 	Args               []string                      `json:"args,omitempty"`
 	Env                map[string]string             `json:"env,omitempty"`
 	SecretEnv          map[string]string             `json:"secret_env,omitempty"`
+	CWD                string                        `json:"cwd,omitempty"`
+	HomePolicy         string                        `json:"home_policy,omitempty"`
+	ToolTimeout        string                        `json:"tool_timeout,omitempty"`
 	URL                string                        `json:"url,omitempty"`
 	SecretHeaders      map[string]string             `json:"secret_headers,omitempty"`
 	Auth               *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`

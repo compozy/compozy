@@ -151,9 +151,14 @@ func (s *settingsRuntimeSurface) newMCPProbeExecutor(
 			ctx context.Context,
 			_ toolspkg.SourceRef, _ string,
 		) (mcppkg.ResolvedServer, error) {
+			projectDir, err := mcpProjectDir(ctx, s.state, target, server)
+			if err != nil {
+				return mcppkg.ResolvedServer{}, err
+			}
 			resolved := mcppkg.ResolvedServer{
 				Server:                 server,
 				Target:                 target,
+				ProjectDir:             projectDir,
 				ReadOnlyOverrideOrigin: new(toolspkg.MCPReadOnlyOverrideOperatorConfig),
 			}
 			if s.mcpHealthKey != nil {

@@ -570,9 +570,9 @@ func TestStdioSessionPool(t *testing.T) {
 		old := time.Now().Add(-2 * stdioHomeRetention)
 		homes := make(map[string]string)
 		for name, usedAt := range map[string]time.Time{"declared": old, "deleted": old, "recent": time.Now()} {
-			home, err := StdioHomeDir(homesDir, userMCPExecutorTarget(name))
+			home, err := stdioHomeDir(homesDir, userMCPExecutorTarget(name))
 			if err != nil {
-				t.Fatalf("StdioHomeDir(%s) error = %v", name, err)
+				t.Fatalf("stdioHomeDir(%s) error = %v", name, err)
 			}
 			if err := os.MkdirAll(home, 0o700); err != nil {
 				t.Fatal(err)
@@ -869,9 +869,9 @@ func (f *stdioPoolFixture) homes(t *testing.T) []os.DirEntry {
 func (f *stdioPoolFixture) home(t *testing.T) string {
 	t.Helper()
 
-	home, err := StdioHomeDir(filepath.Join(f.root, "homes"), f.target())
+	home, err := stdioHomeDir(filepath.Join(f.root, "homes"), f.target())
 	if err != nil {
-		t.Fatalf("StdioHomeDir() error = %v", err)
+		t.Fatalf("stdioHomeDir() error = %v", err)
 	}
 	return home
 }

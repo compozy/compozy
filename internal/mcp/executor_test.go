@@ -4707,9 +4707,9 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 
 		projectDir, configuredDir, operatorHome, homesDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 		target := userMCPExecutorTarget("local")
-		isolatedHome, err := StdioHomeDir(homesDir, target)
+		isolatedHome, err := stdioHomeDir(homesDir, target)
 		if err != nil {
-			t.Fatalf("StdioHomeDir() error = %v", err)
+			t.Fatalf("stdioHomeDir() error = %v", err)
 		}
 		for _, tc := range []struct {
 			name, cwd, project string

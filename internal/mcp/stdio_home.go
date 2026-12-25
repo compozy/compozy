@@ -49,8 +49,23 @@ type mcpStdioHome struct {
 	cleanup func() error
 }
 
-// StdioHomeDir returns the persistent home folder of an isolated stdio server below homesDir.
-func StdioHomeDir(homesDir string, target mcpauth.Target) (string, error) {
+// HomeDir returns the home folder that a stdio server gets from the pool. It is empty when each launch
+// gets a temporary home.
+func (p *StdioSessionPool) HomeDir(server compozyconfig.MCPServer, target mcpauth.Target) (string, error) {
+	switch {
+	case p == nil:
+		return "", nil
+	case server.EffectiveHomePolicy() == compozyconfig.MCPHomePolicyOperator:
+		return p.layout.operatorHomeDir()
+	case p.layout.homesDir == "":
+		return "", nil
+	default:
+		return stdioHomeDir(p.layout.homesDir, target)
+	}
+}
+
+// stdioHomeDir returns the persistent home folder of an isolated stdio server below homesDir.
+func stdioHomeDir(homesDir string, target mcpauth.Target) (string, error) {
 	key, err := target.Normalize().Key()
 	if err != nil {
 		return "", fmt.Errorf("mcp: derive stdio home identity: %w", err)
@@ -112,13 +127,21 @@ func (l mcpStdioLayout) prepareHome(spec mcpStdioSpec) (mcpStdioHome, error) {
 	return home, nil
 }
 
+func (l mcpStdioLayout) operatorHomeDir() (string, error) {
+	if l.operatorHome != "" {
+		return l.operatorHome, nil
+	}
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("mcp: find the operator home for a stdio server: %w", err)
+	}
+	return dir, nil
+}
+
 func (l mcpStdioLayout) prepareOperatorHome() (mcpStdioHome, error) {
-	dir := l.operatorHome
-	if dir == "" {
-		var err error
-		if dir, err = os.UserHomeDir(); err != nil {
-			return mcpStdioHome{}, fmt.Errorf("mcp: find the operator home for a stdio server: %w", err)
-		}
+	dir, err := l.operatorHomeDir()
+	if err != nil {
+		return mcpStdioHome{}, err
 	}
 	home := mcpStdioHome{dir: dir, env: []string{"HOME=" + dir}, cleanup: func() error { return nil }}
 	for _, name := range operatorHomeEnvNames {
@@ -255,7 +278,7 @@ func (p *StdioSessionPool) SweepUnusedHomes(declared []mcpauth.Target) (int, err
 	}
 	keep := make(map[string]struct{}, len(declared))
 	for _, target := range declared {
-		home, err := StdioHomeDir(p.layout.homesDir, target)
+		home, err := stdioHomeDir(p.layout.homesDir, target)
 		if err != nil {
 			return 0, err
 		}

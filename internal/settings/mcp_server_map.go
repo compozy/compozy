@@ -20,6 +20,15 @@ func mcpServerMap(server compozyconfig.MCPServer) map[string]any {
 	if len(server.Args) > 0 {
 		values["args"] = append([]string(nil), server.Args...)
 	}
+	if cwd := strings.TrimSpace(server.CWD); cwd != "" {
+		values["cwd"] = cwd
+	}
+	if server.HomePolicy != "" {
+		values["home_policy"] = string(server.HomePolicy)
+	}
+	if limit := strings.TrimSpace(server.ToolTimeout); limit != "" {
+		values["tool_timeout"] = limit
+	}
 	if len(server.Env) > 0 {
 		values[settingsCredentialSourceEnv] = cloneStringMap(server.Env)
 	}

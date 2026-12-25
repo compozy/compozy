@@ -49,10 +49,14 @@ func (s MCPServer) ToolTimeoutDuration() time.Duration {
 	return limit
 }
 
-// DeclaredHome returns the home folder that the environment of the server names, if any.
-// It returns the reference of a secret_env entry, because the value is private.
-func (s MCPServer) DeclaredHome() string {
-	return cmp.Or(strings.TrimSpace(s.SecretEnv[mcpHomeEnvNames[0]]), strings.TrimSpace(s.Env[mcpHomeEnvNames[0]]))
+// DeclaredHome reports the home folder that the environment of the server names. The folder of a
+// secret_env entry stays empty, because its value is private.
+func (s MCPServer) DeclaredHome() (folder string, declared bool) {
+	if _, secret := s.SecretEnv[mcpHomeEnvNames[0]]; secret {
+		return "", true
+	}
+	folder, declared = s.Env[mcpHomeEnvNames[0]]
+	return strings.TrimSpace(folder), declared
 }
 
 // digestHome identifies the home of a definition for its approval. The isolated default adds nothing,
@@ -91,11 +95,11 @@ func (s MCPServer) validateLaunchFields(path string, transport MCPServerTranspor
 			"%s.home_policy must be one of %q or %q", path, MCPHomePolicyIsolated, MCPHomePolicyOperator,
 		)
 	}
-	return validateMCPServerCWD(path+".cwd", s.CWD)
+	return ValidateMCPServerCWD(path+".cwd", s.CWD)
 }
 
-// validateMCPServerCWD accepts an absolute folder or a folder inside the project.
-func validateMCPServerCWD(path, cwd string) error {
+// ValidateMCPServerCWD accepts an absolute folder or a folder inside the project.
+func ValidateMCPServerCWD(path, cwd string) error {
 	cwd = strings.TrimSpace(cwd)
 	switch {
 	case cwd == "", filepath.IsAbs(cwd):

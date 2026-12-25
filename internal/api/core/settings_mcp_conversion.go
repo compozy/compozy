@@ -52,6 +52,10 @@ func settingsMCPServerItemPayloads(values []settingspkg.MCPServerItem) []contrac
 			Args:               cloneStrings(value.Args),
 			EnvKeys:            cloneStrings(value.EnvKeys),
 			SecretEnvKeys:      cloneStrings(value.SecretEnvKeys),
+			CWD:                value.CWD,
+			HomePolicy:         string(value.HomePolicy),
+			ToolTimeout:        value.ToolTimeout,
+			Launch:             settingsMCPLaunchPayload(value.Launch),
 			URL:                strings.TrimSpace(value.URL),
 			Auth:               settingsMCPAuthConfigPayload(value.Auth, value.ClientSecretConfigured),
 			AuthStatus:         settingsMCPAuthStatusPayload(value.AuthStatus),
@@ -65,6 +69,16 @@ func settingsMCPServerItemPayloads(values []settingspkg.MCPServerItem) []contrac
 		})
 	}
 	return payloads
+}
+
+func settingsMCPLaunchPayload(value *settingspkg.MCPLaunch) *contract.SettingsMCPLaunchPayload {
+	if value == nil {
+		return nil
+	}
+	return &contract.SettingsMCPLaunchPayload{
+		Folder: value.Folder, FolderError: value.FolderError,
+		Home: string(value.Home), HomeFolder: value.HomeFolder,
+	}
 }
 
 func settingsMCPServerRuntimeStatusPayload(

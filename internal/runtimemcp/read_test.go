@@ -134,6 +134,24 @@ func TestRuntimeDecoders(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep the folder and the tool time limit of a Codex server in its copy", func(t *testing.T) {
+		t.Parallel()
+		c := fixtureContext(t)
+		putFile(t, filepath.Join(c.Home, ".codex", "config.toml"),
+			"[mcp_servers.local]\ncommand = \"node\"\ncwd = \"/srv/tools\"\ntool_timeout_sec = 90\n")
+		resolved, err := (Reader{}).Resolve(t.Context(), Request{Context: c, Runtime: runtimeCodex}, "local", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied, err := resolved.CopyDefinition()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if copied.CWD != "/srv/tools" || copied.ToolTimeoutDuration() != 90*time.Second {
+			t.Fatalf("copy lost the start folder or the time limit: %+v", copied)
+		}
+	})
+
 	t.Run("Should block copying conflicting Antigravity URL aliases", func(t *testing.T) {
 		t.Parallel()
 		for _, alias := range []string{fieldURL, fieldHTTPURL} {
@@ -759,7 +777,11 @@ func TestRuntimeCopyability(t *testing.T) {
 			"URL query",
 			false,
 		},
-		{"Should reject cwd", `{"command":"echo","cwd":"/tmp"}`, "user", "cwd", false},
+		{"Should allow a folder", `{"command":"echo","cwd":"/tmp"}`, "user", "", true},
+		{"Should reject a folder outside the project", `{"command":"echo","cwd":"../other"}`, "project",
+			"can't represent", false},
+		{"Should reject a folder from the environment", `{"command":"echo","cwd":"${ROOT}/tools"}`, "project",
+			"environment indirection", false},
 		{
 			"Should reject headers helpers",
 			`{"url":"https://example.test","headersHelper":"secret command"}`,
