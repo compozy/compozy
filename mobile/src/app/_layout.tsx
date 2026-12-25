@@ -21,6 +21,7 @@ import { SessionNoticeHost } from "@/features/sessions/list/session-notice-bar";
 import { useNavigationTheme } from "@/features/shell/navigation-theme";
 import { RootStack } from "@/features/shell/root-stack";
 import { AppError, ScreenError } from "@/features/shell/screen-error";
+import { useShownOnce } from "@/features/shell/use-shown-once";
 import { useAppFonts } from "@/theme/fonts";
 
 void SplashScreen.preventAutoHideAsync();
@@ -41,6 +42,8 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
+  // The native splash stays until the screens come.
+  if (!useShownOnce()) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
