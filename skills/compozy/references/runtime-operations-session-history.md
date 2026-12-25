@@ -148,6 +148,10 @@ Search has these limits:
 - The index has no tool output, tool input or reasoning. Search one session with `match: "literal"` for them.
 - A message is searchable after it is complete. A fork has only its own messages, not the messages of its source.
 
+Use `badge: "running"` to find working sessions before the result limit.
+The HTTP and UDS parameter is `badge`. The CLI option is `--badge`.
+Separate several exact badges with commas. A session can match any selected badge.
+
 The CLI twin is `compozy session search --all "<query>" -o json`. It searches the current project.
 `--workspace <ref>` selects another project, `--all-workspaces` selects all projects, and `--all-profiles` reads all
 profiles. `--archive` and `--later` take `include`, `only` or `exclude`. Do not use `--match` with `--all`. HTTP and UDS use

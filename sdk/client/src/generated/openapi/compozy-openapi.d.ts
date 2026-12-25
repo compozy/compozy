@@ -24480,10 +24480,13 @@ export interface components {
       server: components["schemas"]["SettingsMCPServerItemPayload"];
     };
     SettingsMCPServerRuntimeStatusPayload: {
+      checking?: boolean;
       configured: boolean;
       diagnostic?: string;
       failure_class?: string;
       initialized: boolean;
+      /** Format: date-time */
+      observed_at?: string | null;
       probe: string;
       protocol_version?: string;
       reason?: string;
@@ -27467,6 +27470,116 @@ export interface components {
       resource_version?: string;
       scope?: string;
       workspace_id?: string;
+    };
+    ToolSummariesResponse: {
+      count: number;
+      has_more: boolean;
+      tools: components["schemas"]["ToolSummary"][];
+      total: number;
+    };
+    ToolSummary: {
+      availability: components["schemas"]["ToolAvailabilityPayload"];
+      decision: components["schemas"]["ToolSummaryDecision"];
+      descriptor: components["schemas"]["ToolSummaryDescriptor"];
+    };
+    ToolSummaryDecision: {
+      callable: boolean;
+      reason_codes?: (
+        | "approval_canceled"
+        | "approval_rejected"
+        | "approval_required"
+        | "approval_timed_out"
+        | "approval_token_expired"
+        | "approval_token_mismatch"
+        | "approval_token_missing"
+        | "approval_token_replayed"
+        | "approval_unreachable"
+        | "backend_not_executable"
+        | "backend_unhealthy"
+        | "call_canceled"
+        | "call_timed_out"
+        | "config_path_not_found"
+        | "conflicted_id"
+        | "conflicted_sanitized_name"
+        | "dependency_missing"
+        | "extension_capability_missing"
+        | "extension_inactive"
+        | "extension_runtime_mismatch"
+        | "generation_fenced"
+        | "handler_missing"
+        | "hook_denied"
+        | "id_empty"
+        | "id_empty_segment"
+        | "id_invalid_format"
+        | "id_too_long"
+        | "input_request_already_answered"
+        | "input_request_limit_reached"
+        | "input_request_not_found"
+        | "input_request_requires_hidden_input"
+        | "input_request_superseded"
+        | "invalid_cwd"
+        | "journal_unavailable"
+        | "loop_source_immutable"
+        | "loop_version_conflict"
+        | "mcp_auth_expired"
+        | "mcp_auth_invalid"
+        | "mcp_auth_refresh_failed"
+        | "mcp_auth_required"
+        | "mcp_auth_unconfigured"
+        | "mcp_unreachable"
+        | "policy_denied"
+        | "profile_archived"
+        | "profile_selection_conflict"
+        | "profile_session_conflict"
+        | "profile_unavailable"
+        | "recording_already_started"
+        | "recording_not_active"
+        | "recording_unavailable"
+        | "reserved_conflict"
+        | "reserved_namespace"
+        | "result_budget_exceeded"
+        | "result_persistence_failed"
+        | "runtime_descriptor_mismatch"
+        | "runtime_descriptor_missing"
+        | "schema_invalid"
+        | "secret_metadata"
+        | "session_denied"
+        | "session_required"
+        | "skill_definition_invalid"
+        | "skill_resource_not_found"
+        | "slow_consumer"
+        | "source_disabled"
+        | "spawn_budget_exhausted"
+        | "subscriber_limit_reached"
+        | "terminal_activity_changed"
+        | "terminal_exited"
+        | "terminal_expired"
+        | "terminal_interactive_unavailable"
+        | "terminal_limit_reached"
+        | "terminal_not_found"
+        | "terminal_not_interactive"
+        | "terminal_requires_workspace"
+        | "ticket_expired"
+        | "ticket_invalid"
+        | "timeout_out_of_range"
+        | "tool_artifact_corrupt"
+        | "tool_artifact_not_found"
+        | "tool_unknown"
+        | "toolset_cycle"
+        | "toolset_unknown"
+        | "visibility_denied"
+        | "worktree_missing"
+        | "worktree_not_found"
+        | "worktree_not_ready"
+      )[];
+    };
+    ToolSummaryDescriptor: {
+      access: string;
+      backend: components["schemas"]["ToolBackendRefPayload"];
+      check_in_writable: boolean;
+      display_title?: string;
+      source: components["schemas"]["ToolSourceRefPayload"];
+      tool_id: string;
     };
     ToolsResponse: {
       count: number;
@@ -57338,6 +57451,8 @@ export interface operations {
         archive?: "include" | "only" | "exclude";
         /** @description Later sessions */
         later?: "include" | "only" | "exclude";
+        /** @description Filter by comma-separated exact session badges before each group limit */
+        badge?: string;
         /** @description Workspace id or path */
         workspace_id?: string;
         /** @description Use the explicit all-workspaces aggregate */
@@ -60183,6 +60298,8 @@ export interface operations {
         workspace_id?: string;
         /** @description Select the profile layer */
         profile?: string;
+        /** @description Read cached status with background refresh or wait for a live probe (default) */
+        status?: "cached" | "live";
       };
       header?: never;
       path?: never;
@@ -63813,6 +63930,8 @@ export interface operations {
   listTools: {
     parameters: {
       query?: {
+        /** @description Use summary for pickers and tables. The default is full. */
+        view?: "summary" | "full";
         /** @description Effective workspace id */
         workspace_id?: string;
         /** @description Effective workspace reference */
@@ -63830,22 +63949,32 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description OK */
+      /** @description The default projection includes schemas. Use view=summary to get the compact JSON representation. */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["ToolsResponse"];
+          "application/vnd.compozy.tool-summary+json": components["schemas"]["ToolSummariesResponse"];
         };
       };
-      /** @description Invalid profile selection */
+      /** @description The visible registry projection has not changed */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid view or profile selection */
       400: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Agent or profile not found */

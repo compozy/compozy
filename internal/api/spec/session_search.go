@@ -102,6 +102,7 @@ func sessionSearchParameters() []ParameterSpec {
 		intQueryParam("limit", "Results in each group, 1 to 50; defaults to 20"),
 		archive,
 		later,
+		queryParam("badge", "Filter by comma-separated exact session badges before each group limit", false),
 		queryParam("workspace_id", "Workspace id or path", false),
 		boolQueryParam("all_workspaces", "Use the explicit all-workspaces aggregate"),
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),

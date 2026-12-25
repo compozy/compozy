@@ -1483,14 +1483,17 @@ describe("Heartbeat", () => {
         },
       });
       server.use(
-        http.get("*/api/tools", () =>
-          HttpResponse.json({
+        http.get("*/api/tools", ({ request }) => {
+          if (new URL(request.url).searchParams.get("view") !== "summary") {
+            return HttpResponse.json({ error: "Expected the tool summary." }, { status: 400 });
+          }
+          return HttpResponse.json({
             tools: [
               tool("compozy__notify", "Notify", "native_go"),
               tool("mcp__github__add_label", "Add a label", "mcp", "github"),
             ],
-          })
-        )
+          });
+        })
       );
     }
 

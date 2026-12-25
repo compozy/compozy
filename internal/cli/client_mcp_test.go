@@ -68,7 +68,7 @@ func TestUnixSocketClientMCPAuthRoutesCarryExactWorkspaceIdentity(t *testing.T) 
 				}
 				switch requestIndex {
 				case 1:
-					if req.Method != http.MethodGet || req.URL.Path != "/api/settings/mcp-servers" {
+					if req.Method != http.MethodGet || req.URL.Path != "/api/settings/mcp-servers" || req.URL.Query().Get("status") != "cached" {
 						return nil, fmt.Errorf("list request = %s %s", req.Method, req.URL.Path)
 					}
 					return newHTTPResponse(http.StatusOK, `{"mcp_servers":[]}`), nil

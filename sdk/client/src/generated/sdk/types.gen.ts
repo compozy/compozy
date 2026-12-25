@@ -13412,10 +13412,12 @@ export type SettingsMCPServerResponse = {
 };
 
 export type SettingsMCPServerRuntimeStatusPayload = {
+  checking?: boolean;
   configured: boolean;
   diagnostic?: string;
   failure_class?: string;
   initialized: boolean;
+  observed_at?: string | null;
   probe: string;
   protocol_version?: string;
   reason?: string;
@@ -16381,6 +16383,120 @@ export type ToolSourceRefPayload = {
   resource_version?: string;
   scope?: string;
   workspace_id?: string;
+};
+
+export type ToolSummariesResponse = {
+  count: number;
+  has_more: boolean;
+  tools: Array<ToolSummary>;
+  total: number;
+};
+
+export type ToolSummary = {
+  availability: ToolAvailabilityPayload;
+  decision: ToolSummaryDecision;
+  descriptor: ToolSummaryDescriptor;
+};
+
+export type ToolSummaryDecision = {
+  callable: boolean;
+  reason_codes?: Array<
+    | "approval_canceled"
+    | "approval_rejected"
+    | "approval_required"
+    | "approval_timed_out"
+    | "approval_token_expired"
+    | "approval_token_mismatch"
+    | "approval_token_missing"
+    | "approval_token_replayed"
+    | "approval_unreachable"
+    | "backend_not_executable"
+    | "backend_unhealthy"
+    | "call_canceled"
+    | "call_timed_out"
+    | "config_path_not_found"
+    | "conflicted_id"
+    | "conflicted_sanitized_name"
+    | "dependency_missing"
+    | "extension_capability_missing"
+    | "extension_inactive"
+    | "extension_runtime_mismatch"
+    | "generation_fenced"
+    | "handler_missing"
+    | "hook_denied"
+    | "id_empty"
+    | "id_empty_segment"
+    | "id_invalid_format"
+    | "id_too_long"
+    | "input_request_already_answered"
+    | "input_request_limit_reached"
+    | "input_request_not_found"
+    | "input_request_requires_hidden_input"
+    | "input_request_superseded"
+    | "invalid_cwd"
+    | "journal_unavailable"
+    | "loop_source_immutable"
+    | "loop_version_conflict"
+    | "mcp_auth_expired"
+    | "mcp_auth_invalid"
+    | "mcp_auth_refresh_failed"
+    | "mcp_auth_required"
+    | "mcp_auth_unconfigured"
+    | "mcp_unreachable"
+    | "policy_denied"
+    | "profile_archived"
+    | "profile_selection_conflict"
+    | "profile_session_conflict"
+    | "profile_unavailable"
+    | "recording_already_started"
+    | "recording_not_active"
+    | "recording_unavailable"
+    | "reserved_conflict"
+    | "reserved_namespace"
+    | "result_budget_exceeded"
+    | "result_persistence_failed"
+    | "runtime_descriptor_mismatch"
+    | "runtime_descriptor_missing"
+    | "schema_invalid"
+    | "secret_metadata"
+    | "session_denied"
+    | "session_required"
+    | "skill_definition_invalid"
+    | "skill_resource_not_found"
+    | "slow_consumer"
+    | "source_disabled"
+    | "spawn_budget_exhausted"
+    | "subscriber_limit_reached"
+    | "terminal_activity_changed"
+    | "terminal_exited"
+    | "terminal_expired"
+    | "terminal_interactive_unavailable"
+    | "terminal_limit_reached"
+    | "terminal_not_found"
+    | "terminal_not_interactive"
+    | "terminal_requires_workspace"
+    | "ticket_expired"
+    | "ticket_invalid"
+    | "timeout_out_of_range"
+    | "tool_artifact_corrupt"
+    | "tool_artifact_not_found"
+    | "tool_unknown"
+    | "toolset_cycle"
+    | "toolset_unknown"
+    | "visibility_denied"
+    | "worktree_missing"
+    | "worktree_not_found"
+    | "worktree_not_ready"
+  >;
+};
+
+export type ToolSummaryDescriptor = {
+  access: string;
+  backend: ToolBackendRefPayload;
+  check_in_writable: boolean;
+  display_title?: string;
+  source: ToolSourceRefPayload;
+  tool_id: string;
 };
 
 export type ToolsResponse = {
@@ -37334,6 +37450,10 @@ export type SearchSessionsData = {
      */
     later?: "include" | "only" | "exclude";
     /**
+     * Filter by comma-separated exact session badges before each group limit
+     */
+    badge?: string;
+    /**
      * Workspace id or path
      */
     workspace_id?: string;
@@ -39615,6 +39735,10 @@ export type ListSettingsMCPServersData = {
      * Select the profile layer
      */
     profile?: string;
+    /**
+     * Read cached status with background refresh or wait for a live probe (default)
+     */
+    status?: "cached" | "live";
   };
   url: "/api/settings/mcp-servers";
 };
@@ -42358,6 +42482,10 @@ export type ListToolsData = {
   path?: never;
   query?: {
     /**
+     * Use summary for pickers and tables. The default is full.
+     */
+    view?: "summary" | "full";
+    /**
      * Effective workspace id
      */
     workspace_id?: string;
@@ -42383,9 +42511,9 @@ export type ListToolsData = {
 
 export type ListToolsErrors = {
   /**
-   * Invalid profile selection
+   * Invalid view or profile selection
    */
-  400: ProfileErrorPayload;
+  400: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Agent or profile not found
    */
@@ -42408,7 +42536,7 @@ export type ListToolsError = ListToolsErrors[keyof ListToolsErrors];
 
 export type ListToolsResponses = {
   /**
-   * OK
+   * The default projection includes schemas. Use view=summary to get the compact JSON representation.
    */
   200: ToolsResponse;
 };

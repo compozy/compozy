@@ -1350,6 +1350,45 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 
 	// Invariant: passive MCP status never probes and only reuses fresh observations of the same identity.
 	// Owner: daemon Settings runtime; canonical suite: MCPServerRuntimeStatus.
+	t.Run("Should share a background probe after the first reader disconnects", func(t *testing.T) {
+		t.Parallel()
+		surface := &settingsRuntimeSurface{digestKey: []byte("test installation key")}
+		surface.mcpStatusCache.lifetime = t.Context()
+		target := globalMCPTestTarget("docs")
+		definition := compozyconfig.MCPServer{
+			Name: "docs", Transport: compozyconfig.MCPServerTransportHTTP, URL: "https://example.com/mcp",
+		}
+		entered := make(chan struct{}, 2)
+		release := make(chan struct{})
+		done := make(chan error, 2)
+		var calls atomic.Int64
+		probe := func(ctx context.Context) {
+			calls.Add(1)
+			entered <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			done <- ctx.Err()
+		}
+		first, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		for index, reader := range []context.Context{first, t.Context()} {
+			status, err := surface.MCPServerRefreshingRuntimeStatus(reader, target, definition, probe)
+			if err != nil || !status.Checking || status.ObservedAt != nil {
+				t.Fatalf("reader %d = %+v, %v", index, status, err)
+			}
+			if index == 0 {
+				<-entered
+				cancel()
+			}
+		}
+		close(release)
+		if err := <-done; err != nil || calls.Load() != 1 {
+			t.Fatalf("probes = %d, error = %v", calls.Load(), err)
+		}
+	})
+
 	t.Run("Should reuse bounded observations without network and invalidate changed identities", func(t *testing.T) {
 		t.Parallel()
 		var requests atomic.Int64
@@ -1394,6 +1433,12 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 			t.Fatalf("explicit status=%+v, %v", status, err)
 		}
 		passive(settingspkg.MCPServerRuntimeStateReady)
+		cached, err := surface.MCPServerRefreshingRuntimeStatus(t.Context(), target, definition, func(context.Context) {
+			t.Error("a fresh observation must not start a probe")
+		})
+		if err != nil || cached.Checking || cached.ObservedAt == nil || !cached.ObservedAt.Equal(now) {
+			t.Fatalf("cached observation = %+v, %v", cached, err)
+		}
 		observation := health.Begin(health.ResolveKey(runtime))
 		health.RecordFailure(observation, errors.New("live discovery failed"))
 		passive(settingspkg.MCPServerRuntimeStateRuntimeUnavailable)

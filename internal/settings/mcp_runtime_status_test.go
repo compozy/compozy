@@ -419,15 +419,15 @@ func TestMCPServerCollectionBoundsRuntimeProbes(t *testing.T) {
 			results <- listResult{envelope: envelope, err: err}
 		}()
 
-		for range maxConcurrentMCPRuntimeProbes {
+		for range MaxConcurrentMCPRuntimeProbes {
 			select {
 			case <-runtime.entered:
 			case <-time.After(time.Second):
 				t.Fatal("timed out waiting for bounded MCP runtime probes")
 			}
 		}
-		if got := runtime.maxInFlight(); got != maxConcurrentMCPRuntimeProbes {
-			t.Fatalf("max concurrent MCP runtime probes = %d, want %d", got, maxConcurrentMCPRuntimeProbes)
+		if got := runtime.maxInFlight(); got != MaxConcurrentMCPRuntimeProbes {
+			t.Fatalf("max concurrent MCP runtime probes = %d, want %d", got, MaxConcurrentMCPRuntimeProbes)
 		}
 		select {
 		case name := <-runtime.entered:
@@ -487,7 +487,7 @@ func TestMCPServerCollectionBoundsRuntimeProbes(t *testing.T) {
 			results <- listResult{envelope: envelope, err: err}
 		}()
 
-		for range maxConcurrentMCPRuntimeProbes {
+		for range MaxConcurrentMCPRuntimeProbes {
 			select {
 			case <-runtime.entered:
 			case <-time.After(time.Second):
@@ -1256,7 +1256,7 @@ type blockingMCPRuntimeProvider struct {
 
 func newBlockingMCPRuntimeProvider() *blockingMCPRuntimeProvider {
 	return &blockingMCPRuntimeProvider{
-		entered: make(chan string, maxConcurrentMCPRuntimeProbes+1),
+		entered: make(chan string, MaxConcurrentMCPRuntimeProbes+1),
 		release: make(chan struct{}),
 	}
 }

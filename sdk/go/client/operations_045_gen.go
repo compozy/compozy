@@ -16,6 +16,7 @@ type SearchSessionsParams struct {
 	Limit                *int      `url:"limit"`
 	Archive              *string   `url:"archive"`
 	Later                *string   `url:"later"`
+	Badge                *string   `url:"badge"`
 	WorkspaceID          *string   `url:"workspace_id"`
 	AllWorkspaces        *bool     `url:"all_workspaces"`
 	WorkspaceIds         *[]string `url:"workspace_ids"`
@@ -50,6 +51,9 @@ func (c *Client) SearchSessions(ctx context.Context, params SearchSessionsParams
 	}
 	if params.Later != nil {
 		query.Set("later", *params.Later)
+	}
+	if params.Badge != nil {
+		query.Set("badge", *params.Badge)
 	}
 	if params.WorkspaceID != nil {
 		query.Set("workspace_id", *params.WorkspaceID)

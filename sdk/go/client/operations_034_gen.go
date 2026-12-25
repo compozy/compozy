@@ -95,6 +95,7 @@ func (c *Client) ListToolApprovalGrants(ctx context.Context, params ListToolAppr
 
 // ListToolsParams carries the path, query, and header parameters.
 type ListToolsParams struct {
+	View        *string `url:"view"`
 	WorkspaceID *string `url:"workspace_id"`
 	Workspace   *string `url:"workspace"`
 	SessionID   *string `url:"session_id"`
@@ -106,6 +107,9 @@ type ListToolsParams struct {
 func (c *Client) ListTools(ctx context.Context, params ListToolsParams) (*ToolsResponse, error) {
 	path := "/api/tools"
 	query := url.Values{}
+	if params.View != nil {
+		query.Set("view", *params.View)
+	}
 	if params.WorkspaceID != nil {
 		query.Set("workspace_id", *params.WorkspaceID)
 	}

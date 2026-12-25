@@ -28,15 +28,17 @@ type SettingsMCPServerResponse struct {
 
 // SettingsMCPServerRuntimeStatusPayload is a daemon API value.
 type SettingsMCPServerRuntimeStatusPayload struct {
-	FailureClass    string `json:"failure_class,omitempty"`
-	Configured      bool   `json:"configured"`
-	Initialized     bool   `json:"initialized"`
-	State           string `json:"state"`
-	Probe           string `json:"probe"`
-	ToolCount       int    `json:"tool_count"`
-	ProtocolVersion string `json:"protocol_version,omitempty"`
-	Reason          string `json:"reason,omitempty"`
-	Diagnostic      string `json:"diagnostic,omitempty"`
+	ObservedAt      *time.Time `json:"observed_at,omitempty"`
+	Checking        bool       `json:"checking,omitempty"`
+	FailureClass    string     `json:"failure_class,omitempty"`
+	Configured      bool       `json:"configured"`
+	Initialized     bool       `json:"initialized"`
+	State           string     `json:"state"`
+	Probe           string     `json:"probe"`
+	ToolCount       int        `json:"tool_count"`
+	ProtocolVersion string     `json:"protocol_version,omitempty"`
+	Reason          string     `json:"reason,omitempty"`
+	Diagnostic      string     `json:"diagnostic,omitempty"`
 }
 
 // SettingsMCPServersResponse is a daemon API value.

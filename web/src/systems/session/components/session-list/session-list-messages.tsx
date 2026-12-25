@@ -2,11 +2,13 @@
 import * as m from "@compozy/i18n/messages/session_list";
 import * as sidebar from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
-import { useState, type ReactNode } from "react";
+import { useSelector, useStore } from "@xstate/store-react";
+import type { ReactNode } from "react";
 
 import type { SessionListMessages } from "../../hooks/use-session-list-messages";
 import { requestSessionFind } from "../../lib/session-find-request";
 import type { SessionListSearchRow } from "../../lib/session-list-messages";
+import { sessionSearchGroupLogic } from "../../stores/session-search-group-store";
 import type { SessionListTarget } from "../../types";
 import { SessionSearchNote } from "../session-search/session-search-note";
 import { SessionSearchResultRow } from "../session-search/session-search-result-row";
@@ -90,7 +92,8 @@ function SearchGroup({
   onSelectSession: (session: SessionListTarget) => void;
 }) {
   const locale = useLocale();
-  const [collapsed, setCollapsed] = useState(false);
+  const group = useStore(sessionSearchGroupLogic);
+  const collapsed = useSelector(group, state => state.context.collapsed);
   const count = rows.length.toLocaleString(locale);
   return (
     <section
@@ -104,7 +107,7 @@ function SearchGroup({
           collapsed={collapsed}
           count={truncated ? `${count}+` : count}
           identity={<span className="truncate font-medium text-fg">{title}</span>}
-          onToggle={() => setCollapsed(value => !value)}
+          onToggle={() => group.trigger.toggled()}
         />
       </div>
       {collapsed ? null : (

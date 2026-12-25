@@ -49284,6 +49284,9 @@
       },
       "SettingsMCPServerRuntimeStatusPayload": {
         "properties": {
+          "checking": {
+            "type": "boolean"
+          },
           "configured": {
             "type": "boolean"
           },
@@ -49295,6 +49298,11 @@
           },
           "initialized": {
             "type": "boolean"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "probe": {
             "type": "string"
@@ -58385,6 +58393,186 @@
         "required": [
           "kind",
           "owner"
+        ],
+        "type": "object"
+      },
+      "ToolSummariesResponse": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolSummary"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "has_more",
+          "tools",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ToolSummary": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/ToolAvailabilityPayload"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ToolSummaryDecision"
+          },
+          "descriptor": {
+            "$ref": "#/components/schemas/ToolSummaryDescriptor"
+          }
+        },
+        "required": [
+          "availability",
+          "decision",
+          "descriptor"
+        ],
+        "type": "object"
+      },
+      "ToolSummaryDecision": {
+        "properties": {
+          "callable": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "items": {
+              "enum": [
+                "approval_canceled",
+                "approval_rejected",
+                "approval_required",
+                "approval_timed_out",
+                "approval_token_expired",
+                "approval_token_mismatch",
+                "approval_token_missing",
+                "approval_token_replayed",
+                "approval_unreachable",
+                "backend_not_executable",
+                "backend_unhealthy",
+                "call_canceled",
+                "call_timed_out",
+                "config_path_not_found",
+                "conflicted_id",
+                "conflicted_sanitized_name",
+                "dependency_missing",
+                "extension_capability_missing",
+                "extension_inactive",
+                "extension_runtime_mismatch",
+                "generation_fenced",
+                "handler_missing",
+                "hook_denied",
+                "id_empty",
+                "id_empty_segment",
+                "id_invalid_format",
+                "id_too_long",
+                "input_request_already_answered",
+                "input_request_limit_reached",
+                "input_request_not_found",
+                "input_request_requires_hidden_input",
+                "input_request_superseded",
+                "invalid_cwd",
+                "journal_unavailable",
+                "loop_source_immutable",
+                "loop_version_conflict",
+                "mcp_auth_expired",
+                "mcp_auth_invalid",
+                "mcp_auth_refresh_failed",
+                "mcp_auth_required",
+                "mcp_auth_unconfigured",
+                "mcp_unreachable",
+                "policy_denied",
+                "profile_archived",
+                "profile_selection_conflict",
+                "profile_session_conflict",
+                "profile_unavailable",
+                "recording_already_started",
+                "recording_not_active",
+                "recording_unavailable",
+                "reserved_conflict",
+                "reserved_namespace",
+                "result_budget_exceeded",
+                "result_persistence_failed",
+                "runtime_descriptor_mismatch",
+                "runtime_descriptor_missing",
+                "schema_invalid",
+                "secret_metadata",
+                "session_denied",
+                "session_required",
+                "skill_definition_invalid",
+                "skill_resource_not_found",
+                "slow_consumer",
+                "source_disabled",
+                "spawn_budget_exhausted",
+                "subscriber_limit_reached",
+                "terminal_activity_changed",
+                "terminal_exited",
+                "terminal_expired",
+                "terminal_interactive_unavailable",
+                "terminal_limit_reached",
+                "terminal_not_found",
+                "terminal_not_interactive",
+                "terminal_requires_workspace",
+                "ticket_expired",
+                "ticket_invalid",
+                "timeout_out_of_range",
+                "tool_artifact_corrupt",
+                "tool_artifact_not_found",
+                "tool_unknown",
+                "toolset_cycle",
+                "toolset_unknown",
+                "visibility_denied",
+                "worktree_missing",
+                "worktree_not_found",
+                "worktree_not_ready"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "callable"
+        ],
+        "type": "object"
+      },
+      "ToolSummaryDescriptor": {
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "backend": {
+            "$ref": "#/components/schemas/ToolBackendRefPayload"
+          },
+          "check_in_writable": {
+            "type": "boolean"
+          },
+          "display_title": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ToolSourceRefPayload"
+          },
+          "tool_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access",
+          "backend",
+          "check_in_writable",
+          "source",
+          "tool_id"
         ],
         "type": "object"
       },
@@ -104780,6 +104968,14 @@
             }
           },
           {
+            "description": "Filter by comma-separated exact session badges before each group limit",
+            "in": "query",
+            "name": "badge",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Workspace id or path",
             "in": "query",
             "name": "workspace_id",
@@ -109365,6 +109561,18 @@
             "in": "query",
             "name": "profile",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read cached status with background refresh or wait for a live probe (default)",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "cached",
+                "live"
+              ],
               "type": "string"
             }
           }
@@ -114673,6 +114881,18 @@
         "operationId": "listTools",
         "parameters": [
           {
+            "description": "Use summary for pickers and tables. The default is full.",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "enum": [
+                "summary",
+                "full"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Effective workspace id",
             "in": "query",
             "name": "workspace_id",
@@ -114720,19 +114940,34 @@
                 "schema": {
                   "$ref": "#/components/schemas/ToolsResponse"
                 }
+              },
+              "application/vnd.compozy.tool-summary+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSummariesResponse"
+                }
               }
             },
-            "description": "OK"
+            "description": "The default projection includes schemas. Use view=summary to get the compact JSON representation."
+          },
+          "304": {
+            "description": "The visible registry projection has not changed"
           },
           "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Invalid profile selection"
+            "description": "Invalid view or profile selection"
           },
           "404": {
             "content": {

@@ -14,6 +14,7 @@ func (s *service) populateMCPServerStatuses(
 	item *MCPServerItem,
 	entry mcpSourceEntry,
 	skipRuntimeStatus, cachedRuntimeStatus bool,
+	refreshGeneration *uint64,
 ) error {
 	ctx = mcpauth.WithConsentScope(
 		ctx,
@@ -63,7 +64,16 @@ func (s *service) populateMCPServerStatuses(
 				Probe:      MCPServerProbeSkipped,
 				Reason:     "not_observed",
 			}
-			if reader, ok := s.mcpRuntime.(MCPCachedRuntimeProvider); ok {
+			if reader, ok := s.mcpRuntime.(MCPRefreshingRuntimeProvider); ok && refreshGeneration != nil {
+				status, statusErr = reader.MCPServerRefreshingRuntimeStatus(ctx, target, entry.Server, func(probe context.Context) {
+					s.mcpProbeMu.RLock()
+					defer s.mcpProbeMu.RUnlock()
+					if s.mcpProbeGeneration == *refreshGeneration && probe.Err() == nil {
+						// The runtime owns both the successful observation and failure accounting.
+						_, _ = s.mcpRuntime.MCPServerRuntimeStatus(probe, target, entry.Server)
+					}
+				})
+			} else if reader, ok := s.mcpRuntime.(MCPCachedRuntimeProvider); ok {
 				status, statusErr = reader.MCPServerCachedRuntimeStatus(ctx, target, entry.Server)
 			}
 		} else {

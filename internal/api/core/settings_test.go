@@ -3428,12 +3428,25 @@ func TestSettingsCollectionHandlersDelegateValidPayloads(t *testing.T) {
 			},
 		},
 		{
+			name:   "list cached mcp servers",
+			method: http.MethodGet,
+			path:   "/api/settings/mcp-servers?scope=user&status=cached",
+			assert: func(t *testing.T, service *stubSettingsService) {
+				t.Helper()
+				req := service.LastListCollectionRequest
+				if !req.CachedRuntimeStatus || !req.RefreshRuntimeStatus {
+					t.Fatalf("cached list request = %+v", req)
+				}
+			},
+		},
+		{
 			name:   "list mcp servers",
 			method: http.MethodGet,
 			path:   "/api/settings/mcp-servers?scope=workspace&workspace_id=ws-1",
 			assert: func(t *testing.T, service *stubSettingsService) {
 				t.Helper()
-				if service.LastListCollectionRequest.Collection != settingspkg.CollectionMCPServers ||
+				if service.LastListCollectionRequest.CachedRuntimeStatus || service.LastListCollectionRequest.RefreshRuntimeStatus ||
+					service.LastListCollectionRequest.Collection != settingspkg.CollectionMCPServers ||
 					service.LastListCollectionRequest.Scope != settingspkg.ScopeWorkspace ||
 					service.LastListCollectionRequest.WorkspaceID != "ws-1" {
 					t.Fatalf("LastListCollectionRequest = %#v", service.LastListCollectionRequest)

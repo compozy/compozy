@@ -62,7 +62,7 @@ func (s *service) mcpCheckItem(
 	if resolved.source.Kind != "" {
 		entry := mcpSourceEntry{Server: resolved.server, Source: resolved.source, AuthTarget: &resolved.target}
 		item := baseMCPServerItem(entry, []mcpSourceEntry{entry}, req.Scope, req.WorkspaceID, req.ProfileName)
-		err := s.populateMCPServerStatuses(ctx, &item, entry, true, false)
+		err := s.populateMCPServerStatuses(ctx, &item, entry, true, false, nil)
 		return item, err
 	}
 	return MCPServerItem{}, notFoundError(fmt.Errorf("settings: MCP server %q is unavailable", req.Name))

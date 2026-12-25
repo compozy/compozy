@@ -70,6 +70,7 @@ func (c *daemonClient) ListSettingsMCPServers(
 	if normalized := strings.TrimSpace(profile); normalized != "" {
 		query.Set(profileFlagName, normalized)
 	}
+	query.Set("status", "cached")
 	var response contract.SettingsMCPServersResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/api/settings/mcp-servers", query, nil, &response); err != nil {
 		return contract.SettingsMCPServersResponse{}, err

@@ -5,11 +5,13 @@ import (
 	"sync"
 )
 
-const maxConcurrentMCPRuntimeProbes = 4
+// MaxConcurrentMCPRuntimeProbes bounds live collection probes and background refreshes.
+const MaxConcurrentMCPRuntimeProbes = 4
 
 type mcpCollectionItem struct {
-	item  MCPServerItem
-	entry mcpSourceEntry
+	refreshGeneration *uint64
+	item              MCPServerItem
+	entry             mcpSourceEntry
 }
 
 func (s *service) populateMCPCollectionStatuses(
@@ -25,7 +27,7 @@ func (s *service) populateMCPCollectionStatuses(
 
 	jobs := make(chan int)
 	errs := make(chan error, 1)
-	workerCount := min(maxConcurrentMCPRuntimeProbes, len(items))
+	workerCount := min(MaxConcurrentMCPRuntimeProbes, len(items))
 	var workers sync.WaitGroup
 	for range workerCount {
 		workers.Go(func() {
@@ -84,7 +86,7 @@ func (s *service) populateMCPCollectionItem(
 		defer s.mcpProbeMu.RUnlock()
 		skip = s.mcpProbeGeneration != generation
 	}
-	return s.populateMCPServerStatuses(ctx, &item.item, item.entry, skip, cached)
+	return s.populateMCPServerStatuses(ctx, &item.item, item.entry, skip, cached, item.refreshGeneration)
 }
 
 func mcpCollectionProbeError(ctx context.Context, errs <-chan error) error {

@@ -96,3 +96,12 @@ QA impact 2026-12-24 (MCP calls): new steps, not walked. In Settings and in the 
 prints the same two lines before the approval. Set `home_policy` to `operator` in the project file: the server
 returns to "Changed since you allowed it", and the panel shows Your home folder. Remove the
 folder that `cwd` names: the panel shows that the server cannot start in it.
+
+
+## Cached observations
+
+1. Approve a slow server and open MCP settings in two windows.
+2. Confirm that both lists appear before the server answers. Only one check should start.
+3. Close one window. Wait for the observation time in the other window.
+4. Use **Check** and verify a new live observation.
+5. Revoke approval. Verify that neither window can reuse the old observation or start a new probe.

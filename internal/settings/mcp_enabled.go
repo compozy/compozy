@@ -214,7 +214,7 @@ func (s *service) setExtensionMCPServerEnabled(
 func (s *service) enrichMCPEnablementResult(
 	ctx context.Context, item *MCPServerItem, entry mcpSourceEntry,
 ) {
-	if err := s.populateMCPServerStatuses(ctx, item, entry, true, false); err != nil {
+	if err := s.populateMCPServerStatuses(ctx, item, entry, true, false, nil); err != nil {
 		status := MCPServerRuntimeStatus{
 			Configured: true, State: MCPServerRuntimeStateUnknown,
 			Probe: MCPServerProbeSkipped, Reason: "not_observed",

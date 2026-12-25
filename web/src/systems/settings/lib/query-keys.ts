@@ -156,6 +156,7 @@ export const settingsKeys = {
       filter.scope ?? "",
       normalizeText(filter.workspace_id),
       normalizeText(filter.profile),
+      ...(filter.status === "live" ? ["live"] : []),
     ] as const,
 
   // Under `mcpRoot` on purpose: every MCP mutation (approval, copy, runtime switch, manual edits)

@@ -334,6 +334,7 @@ type ListSettingsMCPServersParams struct {
 	Scope       *string `url:"scope"`
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
+	Status      *string `url:"status"`
 }
 
 // ListSettingsMCPServers List manual and extension-owned MCP servers
@@ -348,6 +349,9 @@ func (c *Client) ListSettingsMCPServers(ctx context.Context, params ListSettings
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
+	}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

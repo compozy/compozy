@@ -14,7 +14,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-const defaultSettingsMCPStatusMaxAge = 30 * time.Second
+const defaultSettingsMCPStatusMaxAge = 2 * time.Minute
 
 type settingsMCPStatusKey struct {
 	target         mcpauth.Target
@@ -31,11 +31,15 @@ type settingsMCPStatusEntry struct {
 }
 
 type settingsMCPStatusCache struct {
-	mu       sync.Mutex
-	entries  map[settingsMCPStatusKey]settingsMCPStatusEntry
-	sequence uint64
+	lifetime   context.Context
+	refreshing map[settingsMCPStatusKey]struct{}
+	workers    chan struct{}
+	mu         sync.Mutex
+	entries    map[settingsMCPStatusKey]settingsMCPStatusEntry
+	sequence   uint64
 }
 
+var _ settingspkg.MCPRefreshingRuntimeProvider = (*settingsRuntimeSurface)(nil)
 var _ settingspkg.MCPCachedRuntimeProvider = (*settingsRuntimeSurface)(nil)
 
 func (s *settingsRuntimeSurface) MCPServerRuntimeStatus(
@@ -60,7 +64,7 @@ func (s *settingsRuntimeSurface) MCPServerRuntimeStatus(
 				s.mcpStatusCache.entries = make(map[settingsMCPStatusKey]settingsMCPStatusEntry)
 			}
 			maps.DeleteFunc(s.mcpStatusCache.entries, func(_ settingsMCPStatusKey, entry settingsMCPStatusEntry) bool {
-				return now.Before(entry.observedAt) || now.Sub(entry.observedAt) >= s.mcpStatusMaxAgeOrDefault()
+				return now.Before(entry.observedAt) || now.Sub(entry.observedAt) >= 2*s.mcpStatusMaxAgeOrDefault()
 			})
 			if s.mcpStatusCache.entries[key].sequence < sequence {
 				s.mcpStatusCache.entries[key] = settingsMCPStatusEntry{
@@ -156,6 +160,7 @@ func (s *settingsRuntimeSurface) MCPServerCachedRuntimeStatus(
 		unknown.State, unknown.Reason = mcpWaitingApproval, mcpWaitingApproval
 		return unknown, nil
 	}
+	entry.status.ObservedAt = &entry.observedAt
 	return entry.status, nil
 }
 
@@ -220,4 +225,76 @@ func (s *settingsRuntimeSurface) mcpRuntimeFailureStatus(
 		}
 	}
 	return settingspkg.MCPServerRuntimeStatus{}, false
+}
+
+// MCPServerRefreshingRuntimeStatus returns immediately. Passive status consumers use the cached reader alone.
+func (s *settingsRuntimeSurface) MCPServerRefreshingRuntimeStatus(
+	ctx context.Context, target mcpauth.Target, server compozyconfig.MCPServer, probe func(context.Context),
+) (settingspkg.MCPServerRuntimeStatus, error) {
+	status, err := s.MCPServerCachedRuntimeStatus(ctx, target, server)
+	if err != nil || status.State != settingspkg.MCPServerRuntimeStateUnknown ||
+		(status.Reason != "stale" && status.Reason != "not_observed") {
+		return status, err
+	}
+	key, err := s.mcpStatusKey(ctx, target, server)
+	if err != nil {
+		return status, err
+	}
+	// Never reuse an observation after a change of credentials, profile, runtime, or definition.
+	if err := s.requireMCPConsent(ctx, target, server); err != nil {
+		status.State, status.Reason = mcpWaitingApproval, mcpWaitingApproval
+		return status, nil
+	}
+	cache := &s.mcpStatusCache
+	now := s.mcpStatusNow()
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if entry, ok := cache.entries[key]; ok && !now.Before(entry.observedAt) {
+		age := now.Sub(entry.observedAt)
+		if age < 2*s.mcpStatusMaxAgeOrDefault() {
+			status = entry.status
+			status.ObservedAt = &entry.observedAt
+		}
+		if age < s.mcpStatusMaxAgeOrDefault() {
+			return status, nil
+		}
+	}
+	if cache.refreshing == nil {
+		cache.refreshing = make(map[settingsMCPStatusKey]struct{})
+		cache.workers = make(chan struct{}, settingspkg.MaxConcurrentMCPRuntimeProbes)
+	}
+	status.Checking = true
+	if _, exists := cache.refreshing[key]; exists {
+		return status, nil
+	}
+	cache.refreshing[key] = struct{}{}
+	go s.refreshMCPStatus(key, server, probe)
+	return status, nil
+}
+
+func (s *settingsRuntimeSurface) refreshMCPStatus(
+	key settingsMCPStatusKey, server compozyconfig.MCPServer, probe func(context.Context),
+) {
+	cache := &s.mcpStatusCache
+	defer func() {
+		cache.mu.Lock()
+		delete(cache.refreshing, key)
+		cache.mu.Unlock()
+	}()
+	lifetime := cache.lifetime
+	if lifetime == nil {
+		lifetime = context.Background()
+	}
+	select {
+	case cache.workers <- struct{}{}:
+		defer func() { <-cache.workers }()
+	case <-lifetime.Done():
+		return
+	}
+	// The probe executor owns the configured timeout. Keep the parent context
+	// active so that a timed-out discovery can record its failure.
+	ctx := mcpauth.WithConsentScope(lifetime, key.lens)
+	if current, err := s.mcpStatusKey(ctx, key.target, server); err == nil && current == key {
+		probe(ctx)
+	}
 }

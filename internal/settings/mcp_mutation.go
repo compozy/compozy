@@ -349,7 +349,7 @@ func (s *service) finishMCPServerWrite(
 		_, committed, readErr := s.resolveMCPTargetContext(ctx, scope, workspaceID, profileName)
 		if readErr == nil {
 			if entry, ok := mcpSourceForTarget(name, target.Kind(), committed); ok {
-				readErr = s.populateMCPServerStatuses(ctx, result.MCPServer, entry, true, false)
+				readErr = s.populateMCPServerStatuses(ctx, result.MCPServer, entry, true, false, nil)
 			}
 		}
 		if readErr != nil {

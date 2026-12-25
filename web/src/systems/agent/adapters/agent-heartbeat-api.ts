@@ -447,6 +447,7 @@ export async function fetchAgentTools(
   const { data, error, response } = await apiClient.GET("/api/tools", {
     params: {
       query: {
+        view: "summary",
         agent_name: name,
         ...workspaceIdQuery(workspaceId),
         ...(profile ? { profile } : {}),

@@ -140,6 +140,16 @@ Use the canonical ID returned by tool discovery in approvals and policy selector
 each call, and `mcp__<server>__*` covers both encoded and ordinary IDs. A ready server can have a
 runtime diagnostic for names that could not be normalized or IDs shared by multiple tools.
 
+### Registry and server status
+
+Use `GET /api/tools?view=summary` for a picker. It omits schemas, schema digests, and output views.
+Use `view=full` or `compozy tool list -o json` for complete descriptors. Send the previous ETag
+in `If-None-Match` to reuse an unchanged response in the same scope.
+
+`GET /api/settings/mcp-servers?status=cached` returns configured rows while a shared probe refreshes
+old observations. Read `runtime_status.observed_at` for the last observation and `checking` for a
+pending probe. Use `status=live` or the Check action to wait for a fresh result. The default remains live.
+
 ### Runtime MCP Inventory
 
 Each runtime CLI (Claude Code, Codex, Gemini CLI, OpenCode, Kimi CLI, Qwen Code, GitHub Copilot CLI,

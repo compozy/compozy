@@ -709,7 +709,7 @@ describe("collection endpoints", () => {
     await listSettingsMCPServers({ scope: "workspace", workspace_id: "  ws_alpha  " });
 
     await expectFetchRequest({
-      path: "/api/settings/mcp-servers?scope=workspace&workspace_id=ws_alpha",
+      path: "/api/settings/mcp-servers?scope=workspace&workspace_id=ws_alpha&status=cached",
     });
   });
 
@@ -799,7 +799,7 @@ describe("collection endpoints", () => {
     mockJsonResponse({ collection: "mcp-servers", scope: "profile", mcp_servers: [] });
     await listSettingsMCPServers({ scope: "profile", profile: " marketing " });
     await expectFetchRequest({
-      path: "/api/settings/mcp-servers?scope=profile&profile=marketing",
+      path: "/api/settings/mcp-servers?scope=profile&profile=marketing&status=cached",
     });
 
     vi.mocked(globalThis.fetch).mockClear();

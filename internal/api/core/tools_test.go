@@ -306,6 +306,40 @@ func TestToolHandlersProjectSelectedProfileCatalog(t *testing.T) {
 		}
 	})
 
+	t.Run("Should revalidate only the same visible projection and omit schemas from summaries", func(t *testing.T) {
+		t.Parallel()
+		_, engine := newProfileScopedToolCoreEngine(t)
+		path := "/tools?profile=marketing&workspace_id=ws-owner"
+		summary := performRequest(t, engine, http.MethodGet, path+"&view=summary", nil)
+		tag := summary.Header().Get("ETag")
+		if summary.Code != http.StatusOK || tag == "" {
+			t.Fatalf("summary = %d %s", summary.Code, summary.Body)
+		}
+		var body contract.ToolSummariesResponse
+		decodeToolJSON(t, summary.Body.Bytes(), &body)
+		if len(body.Tools) != 2 || body.Count != 2 || body.Total != 2 || body.Tools[0].Descriptor.ToolID == "" {
+			t.Fatalf("summary = %+v", body)
+		}
+		for _, key := range []string{"input_schema", "output_schema", "output_views", "schema_digest"} {
+			if strings.Contains(summary.Body.String(), key) {
+				t.Fatalf("summary contains %q", key)
+			}
+		}
+		for url, status := range map[string]int{
+			path + "&view=summary": http.StatusNotModified, path: http.StatusOK,
+			"/tools?workspace_id=ws-owner&view=summary": http.StatusOK,
+			path + "&view=other":                        http.StatusBadRequest,
+		} {
+			request := httptest.NewRequest(http.MethodGet, url, nil)
+			request.Header.Set("If-None-Match", "W/"+tag)
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != status || status == http.StatusNotModified && response.Body.Len() != 0 {
+				t.Fatalf("%s with validator returned %d %s, want %d", url, response.Code, response.Body, status)
+			}
+		}
+	})
+
 	t.Run("Should isolate the default profile", func(t *testing.T) {
 		t.Parallel()
 		registry, engine := newProfileScopedToolCoreEngine(t)

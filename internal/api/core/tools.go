@@ -31,15 +31,20 @@ func (h *BaseHandlers) ListTools(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	views, err := h.Tools.List(c.Request.Context(), scope)
+	view := c.DefaultQuery("view", "full")
+	if view != "summary" && view != "full" {
+		h.respondToolError(c, toolspkg.NewToolError(
+			toolspkg.ErrorCodeInvalidInput, "", "Use view=summary or view=full.",
+			toolspkg.ErrToolInvalidInput, toolspkg.ReasonSchemaInvalid,
+		))
+		return
+	}
+	views, err := h.Tools.List(toolspkg.WithImmutableProjection(c.Request.Context()), scope)
 	if err != nil {
 		h.respondToolError(c, err)
 		return
 	}
-	c.JSON(
-		http.StatusOK,
-		contract.ToolsResponse{Tools: ToolPayloadsFromViews(views), Count: len(views), Total: len(views)},
-	)
+	h.writeToolList(c, views, view == "summary")
 }
 
 // SearchTools searches the operator-visible registry projection.

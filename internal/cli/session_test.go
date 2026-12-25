@@ -6029,6 +6029,11 @@ func TestSessionNavigationCommands(t *testing.T) {
 				want: SessionSearchAllQuery{Archive: "include", Later: "include", Limit: 20},
 			},
 			{
+				name: "multiple badges",
+				args: []string{"--badge", "idle,running", "--badge", "failed"},
+				want: SessionSearchAllQuery{Archive: "include", Later: "include", Badge: "idle,running,failed", Limit: 20},
+			},
+			{
 				name: "selected scope",
 				args: []string{"--workspace", "ws-a", "--archive", "exclude", "--later", "only", "--limit", "50"},
 				want: SessionSearchAllQuery{Workspace: "ws-a", Archive: "exclude", Later: "only", Limit: 50},

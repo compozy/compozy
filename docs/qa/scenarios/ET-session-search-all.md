@@ -125,3 +125,12 @@ web `use-os-palette-root.test.tsx`, `session-list.test.tsx` and `use-session-sea
 QA impact 2026-12-23 (session search): all steps are new and are not walked.
 
 QA impact 2026-12-25: step 31 is new and is not walked.
+
+
+## Badge filters
+
+1. Create 51 idle sessions with the same word in the title. Give an older working session the same word.
+2. Search for that word in the Sessions view. Check that a plus sign marks counts for incomplete groups.
+3. Select **Working**. Verify that the older session appears even when the first 50 matches were idle.
+4. Repeat with `compozy session search --all --badge running <word>` and `compozy__session_search_all`.
+5. Link an older computer. Verify that its results still filter locally and that no unknown parameter error appears.

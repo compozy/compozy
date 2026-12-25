@@ -19,6 +19,7 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 	if err != nil {
 		return fmt.Errorf("daemon: create settings runtime surface: %w", err)
 	}
+	surface.mcpStatusCache.lifetime = ctx
 	var applyRecords settingspkg.ApplyRecordStore
 	if dbSource, ok := state.registry.(settingspkg.ApplyRecordDBSource); ok {
 		applyRecords = settingspkg.NewConfigApplyRecordRepository(
