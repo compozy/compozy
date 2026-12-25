@@ -40,6 +40,15 @@ overlaps: ET-web-theme-toggle-persists; ET-web-session-composer-text-entry; ET-s
     Portuguese in the composer or in the transcript. In New agent, select a starter, change to English and select
     another. The new starter replaces the first one. On the Instructions page of an agent with the saved limit
     `Delete files`, the chip `Excluir arquivos` does not appear, and the saved limit does not change.
+16. Keep Português (Brasil). Cause these failures. Each message is a complete Portuguese sentence, without a code such
+    as `profile_name_taken` and without an English part before `Detalhes:`:
+    - Create a profile with the name of another profile: `Outro perfil já usa este nome.`
+    - Open the page of an installed extension in two tabs. Uninstall it in one tab, then turn it off in the other tab:
+      `Extensão não encontrada.`
+    - Delete the folder of a project on the computer, then open a terminal in that project. The message starts with
+      `Um terminal não pode usar esta pasta.` The cause from the daemon comes after `Detalhes:`.
+    - Send a message to a provider that refuses the request. The text of the provider stays as the provider wrote it.
+    Change to English and repeat one failure. The message is an English sentence, not a code.
 
 The Playwright suite in `web/e2e/__tests__/language.spec.ts` captures the menu and Appearance in both languages, themes, and widths.
 It also captures an active draft and a pending approval. Inspect the CI images before recording a verdict.

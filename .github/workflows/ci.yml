@@ -262,6 +262,9 @@ jobs:
       - name: Verify bundled extension languages
         run: bun packages/i18n/scripts/extension-catalogs.ts
 
+      - name: Verify the text of each daemon error
+        run: bun packages/i18n/scripts/daemon-codes.ts
+
       - name: Verify cloud source SPDX headers
         run: bash .github/scripts/cloud-license.sh
 

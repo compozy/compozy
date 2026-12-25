@@ -63,6 +63,19 @@ End a word or a key with `*` to match each longer one. A word matches in upperca
 Add a key to `allow` only when the message quotes a command, a setting or an external name, or when the grammar needs a different form.
 When two translations of one concept appear, choose one, correct the messages and add the other to `avoid` in the same change.
 
+## Give each daemon error a sentence
+
+A failed request of the daemon has a stable code and a cause in English. `web/src/lib/daemon-error-message.ts` replaces the known codes with a sentence of the `daemon_errors` domain.
+Preflight reads the error codes in `internal/` with `scripts/daemon-codes.ts`. It rejects a code without a sentence and names the code, its Go line and the catalog to change.
+
+When you add an error code in Go:
+
+1. Add `daemon_errors_<code>` to `messages/daemon_errors/en.json` and `messages/daemon_errors/pt-BR.json`. Write a complete sentence without inputs. Tell the user what to do next when an action can help.
+2. When the cause has facts that the sentence does not have, such as a path or a field, add the key to `causeCodes` in `web/src/lib/daemon-error-message.ts`. The web app then shows the cause as details.
+3. Use `codesWithoutSentence` in `scripts/daemon-codes.ts` only for a code that no person reads, and write the reason above it. The check also rejects an entry that has a sentence now or that is no longer in the Go source.
+
+An unknown code keeps the text of the daemon.
+
 ## Select the language
 
 The application calls `installLocaleRuntime` once in `web/src/main.tsx`.
