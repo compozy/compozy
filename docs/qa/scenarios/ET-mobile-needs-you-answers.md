@@ -82,3 +82,11 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 3. Open the session from the card. Check its transcript and profile name.
 4. Confirm that the menu hides lifecycle actions. Answer the question and check the result on the computer.
 5. Repeat from the notification. Group the session list by profile and find the session.
+
+### Grouped and multiple-choice requests
+
+1. Ask for a group with a text question, a single choice, and a multiple-choice question.
+2. Enter text, select one option, and mark two checkboxes. Return to the queue and reopen the card.
+3. Use **Back** to review the saved answers. Send once. Confirm one ordered answer on the computer.
+4. Repeat with a group of one and a separate multiple-choice request in the session dock.
+5. Connect an older computer without `mobile_answers.v1`. Check that the card directs you to that computer.

@@ -163,6 +163,7 @@ export function createNativeDataSource(): CompozyDataSource {
   });
 
   const needsYou = createComputerNeedsYouApi({
+    canAnswerSet: computers.canAnswerSet,
     computers,
     sessions,
     calls: createComputerCalls(bridgeFetch, computers.reportFailure),

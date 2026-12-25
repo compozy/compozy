@@ -11,6 +11,7 @@ import {
   permissionDecisionBody,
   questionAnswerBody,
   questionCardModel,
+  questionSetBody,
   type ClarificationPending,
 } from "../interaction-cards";
 import {
@@ -176,6 +177,35 @@ describe("permissionCardModel", () => {
 });
 
 describe("questionCardModel", () => {
+  it("Should submit ordered groups and reject missing, duplicate and out-of-range choices", () => {
+    const multiple = {
+      question: "Where?",
+      choices: ["A", "B", "C"],
+      multiple: true,
+      choices_only: true,
+    };
+    const single = { question: "Branch?" };
+    const source = { session_id: "session", questions: [single, multiple] };
+    expect(questionSetBody(source, [{ text: " main " }, { choiceIndices: [2, 0] }])).toEqual({
+      answers: [{ text: "main" }, { choice_indices: [0, 2] }],
+    });
+    expect(questionSetBody({ ...source, questions: [single] }, [{ text: "main" }])).toEqual({
+      answers: [{ text: "main" }],
+    });
+    expect(
+      questionSetBody({ ...multiple, session_id: "session" }, [{ choiceIndices: [0] }])
+    ).toEqual({ choice_indices: [0] });
+    expect(questionSetBody(source, [{ text: "main" }])).toBeNull();
+    for (const answer of [
+      { text: "one" },
+      { choiceIndex: 0 },
+      { choiceIndices: [1, 1] },
+      { choiceIndices: [] },
+      { choiceIndices: [3] },
+    ]) {
+      expect(questionSetBody(source, [{ text: "main" }, answer])).toBeNull();
+    }
+  });
   it("UT-067: Should enable free text only when the request allows it", () => {
     const choicesOnly = questionCardModel(
       interaction({

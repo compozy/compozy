@@ -196,6 +196,9 @@ export class ComputersService implements ComputersApi {
     if (computer) await this.connect(computer);
   }
 
+  canAnswerSet = (id: string): boolean =>
+    this.find(id)?.capabilities?.includes("mobile_answers.v1") === true;
+
   /** Older catalog streams count phones as readers of desktop notices. */
   canWatchAllProfiles = (id: string): boolean =>
     this.find(id)?.capabilities?.includes("mobile_catalog.v1") === true;

@@ -84,7 +84,7 @@ var mobileSessionOperations = []MobileOperation{
 	{
 		Method: http.MethodPost,
 		Route:  mobileSessionPath + "/clarifications/:request_id/answer",
-		Fields: []string{"choice_index", fieldText},
+		Fields: []string{"choice_index", "choice_indices", fieldText, "answers", "cancel"},
 	},
 	// Steer.
 	{Method: http.MethodPost, Route: mobilePromptRoute, Fields: []string{
@@ -223,6 +223,17 @@ func admitMobileFields(op MobileOperation, body []byte) error {
 		}
 		if _, err := admitMobileObject(raw, op.Nested[name], name+"."); err != nil {
 			return err
+		}
+	}
+	if raw, ok := fields["answers"]; ok {
+		var answers []jsontext.Value
+		if err := json.Unmarshal(raw, &answers); err != nil || answers == nil {
+			return errMobileBodyInvalid
+		}
+		for _, answer := range answers {
+			if _, err := admitMobileObject(answer, []string{"choice_index", "choice_indices", fieldText}, "answers."); err != nil {
+				return err
+			}
 		}
 	}
 	if op.Route == mobilePromptRoute {

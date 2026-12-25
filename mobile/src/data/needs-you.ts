@@ -57,11 +57,12 @@ export interface PermissionDecisionBody {
   decision: string;
 }
 
-/** The answer body. A phone sends one choice or one text. */
-export type QuestionAnswerBody = Pick<ClarificationAnswerRequest, "choice_index" | "text">;
+/** The computer capability selects the answer form. */
+export type QuestionAnswerBody = ClarificationAnswerRequest;
 
 /** Pending permission requests and agent questions (US-017 to US-019). Calls reject with `ComputerApiError`. */
 export interface NeedsYouApi {
+  canAnswerSet?(computerId: string): boolean;
   /**
    * Every computer the phone can use, with its pending requests. Request details that the computer
    * did not have yet wait for a later read. `readMissing` reads them now, for a user who refreshes.

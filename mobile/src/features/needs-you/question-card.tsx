@@ -17,13 +17,10 @@ import { Icon, Notice, Text } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import { QuestionForm } from "./question-form";
 import { AnswerProblemLine, AskBody, AskCount, OutcomeReceipt } from "./card-parts";
-import {
-  TEXT_ANSWER_CHOICE,
-  questionChoiceId,
-  type NeedsYouEntry,
-  type QuestionAnswer,
-} from "./needs-you-store";
+import { TEXT_ANSWER_CHOICE, questionChoiceId } from "./question-answer";
+import type { NeedsYouEntry, QuestionAnswer } from "./needs-you-store";
 
 export interface QuestionCardProps {
   entry: NeedsYouEntry;
@@ -33,7 +30,7 @@ export interface QuestionCardProps {
   count?: string | null;
   onAnswer?(answer: QuestionAnswer): void;
   /** Stores the text of the field. The card shows it as `entry.draft`. */
-  onDraft?(text: string): void;
+  onDraft?(text: NeedsYouEntry["draft"]): void;
 }
 
 /** M9: the agent's question, its choices, and a text field when it allows text (US-019). */
@@ -44,11 +41,27 @@ export function QuestionCard({
   onAnswer,
   onDraft,
 }: QuestionCardProps) {
-  const { phase, item, draft } = entry;
+  const { phase, item } = entry;
+  const draft = typeof entry.draft === "string" ? entry.draft : "";
   const card = questionCardModel(item.interaction);
   const batch = item.interaction.questions ?? [];
   const pending = phase.kind === "checking" || phase.kind === "sending" ? phase.choice : null;
   const [writing, setWriting] = useState(false);
+  if (
+    phase.kind !== "settled" &&
+    entry.canAnswerSet &&
+    (batch.length || item.interaction.multiple)
+  ) {
+    return (
+      <QuestionForm
+        entry={entry}
+        onDraft={onDraft}
+        onAnswer={onAnswer}
+        docked={docked}
+        count={count}
+      />
+    );
+  }
   // Without choices, the text is the only answer. A text that did not go out stays visible.
   const fieldOpen = writing || !card.allowsChoice || draft !== "";
   return (

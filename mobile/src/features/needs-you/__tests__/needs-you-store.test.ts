@@ -84,6 +84,35 @@ afterEach(() => {
 });
 
 describe("NeedsYouStore", () => {
+  it("Should check a complete group once and send a single ordered answer", async () => {
+    const answer = jest.fn(refuse(503, "access_unconfirmed"));
+    const confirm = jest.fn(pass);
+    const { store, wait } = await loadedStore(
+      [needsYouComputer(fixtureStudio, fixtureRequests.batch)],
+      { canAnswerSet: () => true, answer }
+    );
+    wait(MOVED_CARDS_GUARD_MS);
+    const entry = entryAt(store, 0);
+    await store.answer(entry, { answers: [{ text: "main" }] }, confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    store.setDraft(entry, { step: 2, answers: [{ text: "main" }, { choiceIndex: 0 }] });
+    await store.load();
+    expect(entryAt(store, 0).draft).toEqual({
+      step: 2,
+      answers: [{ text: "main" }, { choiceIndex: 0 }],
+    });
+    await store.answer(
+      entry,
+      { answers: [{ text: "main" }, { choiceIndex: 0 }, { text: "Iris" }] },
+      confirm
+    );
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledWith(
+      expect.objectContaining({ computerId: entry.item.computerId }),
+      { answers: [{ text: "main" }, { choice_index: 0 }, { text: "Iris" }] }
+    );
+  });
+
   it("Should count the waiting requests down to 0 as the user answers (US-017.AC-2)", async () => {
     const { store, wait } = await loadedStore([...twoRequests, needsYouComputer(fixtureHome)]);
     expect(store.getSnapshot().count).toBe(2);
