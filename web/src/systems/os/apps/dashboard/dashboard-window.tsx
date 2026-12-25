@@ -85,7 +85,12 @@ function DashboardHome({ windowId }: { windowId: string }) {
   useTopbarSlot({
     glyph: <Home />,
     status: (
-      <ConnectionIndicator data-testid="home-connection-indicator" status={connectionStatus} />
+      // A narrow head has room for the page name and the actions only.
+      <ConnectionIndicator
+        className="@max-md/topbar:sr-only"
+        data-testid="home-connection-indicator"
+        status={connectionStatus}
+      />
     ),
     actions: (
       <>

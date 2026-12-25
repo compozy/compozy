@@ -5,7 +5,7 @@ import { AlertCircle } from "@compozy/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 
 import { Empty, useTopbarSlot } from "@compozy/ui";
-import { loopRunsTrail } from "./loop-window-crumbs";
+import { loopRunCrumbLabel, loopRunsTrail } from "./loop-window-crumbs";
 import { useLoopRunDetail } from "./use-loop-run-detail";
 import { useLoopRunTopbar } from "./hooks/use-loop-run-topbar";
 
@@ -53,7 +53,16 @@ export function LoopRunDetailLocation({
   };
   useTopbarSlot(
     workspaceId === ""
-      ? loopRunsTrail({ level: "run", onBack: openRuns, openLoops, openRuns, runId }, locale)
+      ? loopRunsTrail(
+          {
+            level: "run",
+            onBack: openRuns,
+            openLoops,
+            openRuns,
+            runLabel: loopRunCrumbLabel(undefined, locale),
+          },
+          locale
+        )
       : null
   );
 
@@ -121,7 +130,7 @@ function LoopRunDetail({
     events,
     goalTurns,
   } = detail;
-  useLoopRunTopbar(detail, { runId, openLoops, openRuns, navigate, bindingSearch });
+  useLoopRunTopbar(detail, { openLoops, openRuns, navigate, bindingSearch });
 
   // "No run yet", not "fetching": a window outside the live-data budget has not started its
   // reads and must not read as a missing run.

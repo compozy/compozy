@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
   HelpTip,
   SkeletonRegion,
+  TopbarAction,
   TopbarOverflowIcon,
   useTopbarSlot,
 } from "@compozy/ui";
@@ -120,16 +121,14 @@ export function LoopDetailView({
     ...loopDetailTopbarIdentity(loop.name, backToLoops, locale),
     actions: (
       <div className="flex items-center gap-1.5" data-testid="loop-detail-actions">
-        <Button
+        <TopbarAction
           type="button"
           variant="secondary"
-          size="sm"
+          icon={<Play aria-hidden="true" />}
+          label={m.loops_run_loop({}, { locale })}
           onClick={onRun}
           data-testid="loop-run-action"
-        >
-          <Play aria-hidden="true" className="size-3.5" />
-          {m.loops_run_loop({}, { locale })}
-        </Button>
+        />
         <LoopAutomateMenu starts={loopAutomateStarts(declaredKinds)} onAutomate={onAutomate} />
       </div>
     ),
@@ -296,10 +295,15 @@ function LoopAutomateMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="loop-automate-action"
-        render={<Button type="button" variant="ghost" size="sm" />}
+        render={
+          <TopbarAction
+            type="button"
+            variant="ghost"
+            icon={<Zap aria-hidden="true" />}
+            label={m.loops_automate({}, { locale })}
+          />
+        }
       >
-        <Zap aria-hidden="true" className="size-3.5" />
-        {m.loops_automate({}, { locale })}
         <ChevronDown aria-hidden="true" className="size-3" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="loop-automate-menu">

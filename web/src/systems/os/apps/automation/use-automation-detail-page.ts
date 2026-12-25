@@ -118,7 +118,6 @@ export function useAutomationDetailPage(
     panel: {
       status,
       kind,
-      entityId: id,
       statusMessage: automationDetailStatusMessage(status, accessError, detailQuery.error, locale),
       entity,
       view,

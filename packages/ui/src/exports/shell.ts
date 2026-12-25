@@ -6,6 +6,7 @@ export {
   type TopbarProps,
   type TopbarSlotProviderProps,
 } from "../components/custom/topbar";
+export { TopbarAction, type TopbarActionProps } from "../components/custom/topbar-action";
 export {
   createTopbarSlotStore,
   useTopbarSlot,
