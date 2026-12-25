@@ -170,7 +170,8 @@ func isAgentOverrideMutationPath(path []string) bool {
 
 func requireOperatorForPermissionMutation(deps commandDeps, path []string) error {
 	defaultMode := len(path) == 2 && path[0] == "permissions" && path[1] == "mode"
-	if (!defaultMode && !isAgentOverrideMutationPath(path)) || !agentIdentityEnvironmentPresent(deps) {
+	networkAccess := len(path) == 2 && path[0] == "http" && path[1] == "enabled"
+	if (!defaultMode && !networkAccess && !isAgentOverrideMutationPath(path)) || !agentIdentityEnvironmentPresent(deps) {
 		return nil
 	}
 	return cliErrorf("cli: agent_override_operator_only: only the operator may change %q",

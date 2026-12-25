@@ -24089,6 +24089,7 @@ export interface components {
       status?: string;
     };
     SettingsHTTPPayload: {
+      enabled?: boolean | null;
       host: string;
       port: number;
     };

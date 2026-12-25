@@ -74,3 +74,8 @@ QA impact 2026-12-24: a config change says truthfully if it is active.
    `agents.heartbeat.max_interval`. Verify that both succeed.
 6. Write a retired key, for example `task.orchestration.max_active_runs_per_workspace`, in the user file. Verify that
    `compozy__config_unset` removes it and that `compozy__config_set` refuses it.
+
+For a socket-only host, set `http.enabled` to `false` in the user config and restart the daemon.
+Verify that CLI status reports port zero. Confirm that the local TCP listener is absent.
+Save an unrelated General setting with a client that omits `enabled`. Restart and verify that TCP stays off.
+Set `http.enabled` to `true` and restart. Verify the configured HTTP port and the private socket.

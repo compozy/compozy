@@ -30,8 +30,9 @@ func (e FileError) Unwrap() error {
 }
 
 type httpOverlay struct {
-	Host *string `toml:"host"`
-	Port *int    `toml:"port"`
+	Enabled *bool   `toml:"enabled"`
+	Host    *string `toml:"host"`
+	Port    *int    `toml:"port"`
 }
 
 type defaultsOverlay struct {

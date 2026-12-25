@@ -48129,6 +48129,10 @@
       },
       "SettingsHTTPPayload": {
         "properties": {
+          "enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "host": {
             "type": "string"
           },

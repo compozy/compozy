@@ -79,8 +79,12 @@ max_concurrent_agents = 20
 
 The mode of the socket does not protect the HTTP port. Each process of each account on the host can
 connect to `localhost:2123` and use the operator API without a sign-in. It can read your sessions, and
-start an agent or a terminal that runs as the daemon user. CompozyOS has no setting that turns off the
-port or adds a sign-in to it.
+start an agent or a terminal that runs as the daemon user. The port has no sign-in.
+
+To use only the private socket and Remote Computers, run
+`compozy config set http.enabled false --scope user`. Restart the daemon.
+The local web app, desktop app and other local TCP clients need this port.
+To restore the listener, set `http.enabled` to `true` and restart the daemon.
 
 If the host has accounts or services that you do not trust, do one of these:
 

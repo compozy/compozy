@@ -93,8 +93,9 @@ type SettingsPermissionsPayload struct {
 }
 
 type SettingsHTTPPayload struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	Enabled *bool  `json:"enabled,omitempty"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
 }
 
 type SettingsDaemonPayload struct {

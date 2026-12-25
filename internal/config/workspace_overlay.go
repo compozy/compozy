@@ -97,6 +97,9 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 			overlay.Providers[name] = provider
 		}
 	}
+	if overlay.HTTP.Enabled != nil {
+		return fmt.Errorf("workspace config %q: http.enabled is global-only", path)
+	}
 	if overlay.Session.AuthRecovery != (sessionAuthRecoveryOverlay{}) {
 		return fmt.Errorf("workspace config %q: session.auth_recovery settings are global-only", path)
 	}

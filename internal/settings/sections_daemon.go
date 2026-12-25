@@ -39,6 +39,9 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if cfg.Permissions.Mode != desired.Permissions.Mode {
 		changed = append(changed, "permissions.mode")
 	}
+	if desired.HTTP.Enabled != nil && cfg.HTTP.TCPEnabled() != *desired.HTTP.Enabled {
+		changed = append(changed, "http.enabled")
+	}
 	if cfg.HTTP.Host != desired.HTTP.Host {
 		changed = append(changed, "http.host")
 	}
@@ -108,6 +111,11 @@ func applyGeneralSettings(
 			value: settings.Daemon.MemoryReportInterval.String(),
 		},
 		{path: []string{"redact", sectionsEnabledKey}, value: settings.Redact.Enabled},
+	}
+	if settings.HTTP.Enabled != nil && slices.Contains(changed, "http.enabled") {
+		if err := editor.SetValue([]string{sectionsHTTPKey, sectionsEnabledKey}, *settings.HTTP.Enabled); err != nil {
+			return err
+		}
 	}
 	updates = append(updates, terminalSettingUpdates(settings.Terminal)...)
 	if settings.Browser != nil {

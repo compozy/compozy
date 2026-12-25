@@ -122,13 +122,14 @@ func daemonInfo(homePaths compozyconfig.HomePaths, deps commandDeps) (compozydae
 }
 
 func daemonStatusWithState(runtime *runtimeContext, info compozydaemon.Info, status string) DaemonStatus {
+	host, port := runtime.Config.HTTP.Endpoint(0)
 	return DaemonStatus{
 		Status:         status,
 		PID:            info.PID,
 		StartedAt:      info.StartedAt,
 		Socket:         runtime.Config.Daemon.Socket,
-		HTTPHost:       runtime.Config.HTTP.Host,
-		HTTPPort:       runtime.Config.HTTP.Port,
+		HTTPHost:       host,
+		HTTPPort:       port,
 		ActiveSessions: 0,
 		TotalSessions:  0,
 		Version:        version.Current().Version,

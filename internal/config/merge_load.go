@@ -290,6 +290,9 @@ func rejectRemovedProviderModelKeys(source string, keys []burnttoml.Key) error {
 }
 
 func (o httpOverlay) Apply(dst *HTTPConfig) {
+	if o.Enabled != nil {
+		dst.Enabled = new(*o.Enabled)
+	}
 	if o.Host != nil {
 		dst.Host = *o.Host
 	}

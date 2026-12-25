@@ -13009,6 +13009,7 @@ export type SettingsGlobalShortcutPayload = {
 };
 
 export type SettingsHTTPPayload = {
+  enabled?: boolean | null;
   host: string;
   port: number;
 };

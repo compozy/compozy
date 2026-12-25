@@ -814,6 +814,45 @@ func TestUpdateSectionMarketplaceRuntimeSource(t *testing.T) {
 	}
 }
 
+func TestGeneralHTTPListenerSettings(t *testing.T) {
+	t.Parallel()
+	home := testHomePaths(t)
+	writeFile(t, home.ConfigFile, baseSettingsConfig())
+	service := testService(t, home, Dependencies{})
+	load := func() GeneralSettings {
+		t.Helper()
+		cfg, err := compozyconfig.LoadForHome(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return generalSettingsFromConfig(&cfg)
+	}
+	general := load()
+	if !general.HTTP.TCPEnabled() {
+		t.Fatal("a missing http.enabled must preserve the listener")
+	}
+	general.HTTP.Enabled = new(false)
+	update := func() {
+		t.Helper()
+		result, err := service.UpdateSection(t.Context(), SectionUpdateRequest{Section: SectionGeneral, General: &general})
+		if err != nil || !result.RestartRequired {
+			t.Fatalf("general save = %+v, %v, want restart", result, err)
+		}
+	}
+	update()
+	general = load()
+	if general.HTTP.TCPEnabled() {
+		t.Fatal("the daemon did not persist the disabled listener")
+	}
+	general.HTTP.Enabled = nil // An older client changes the port only.
+	general.HTTP.Port++
+	update()
+	saved := load()
+	if saved.HTTP.TCPEnabled() || saved.HTTP.Port != general.HTTP.Port {
+		t.Fatal("the port change did not preserve the disabled listener")
+	}
+}
+
 func TestUpdateSectionGeneralReturnsRestartRequired(t *testing.T) {
 	t.Parallel()
 

@@ -27,7 +27,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[daemon]`                                                 | Socket UDS, relatórios de memória dos processos e escalonamento de falhas de subprocessos durante execuções de Loop.               | `socket = "$COMPOZY_HOME/daemon.sock"`, relatórios de memória a cada `5m` e escalonamento após `3` verificações com falha                                             |
 | `[daemon.reload_timeouts]`                                 | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[daemon.load]`                                            | Prioridade de CPU dos agentes e admissão de trabalho em segundo plano conforme a carga.                                            | prioridade nice `10`, limite `1.5` e espera máxima `2m`                                                                                                               |
-| `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `host = "localhost"`, `port = 2123`                                                                                                                                   |
+| `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `enabled = true`, `host = "localhost"`, `port = 2123`                                                                                                                                   |
 | `[app]`                                                    | Política de verificação de atualizações do aplicativo para desktop.                                                                | verificação ativa a cada 15 minutos                                                                                                                                   |
 | `[desktop]`                                                | Comando de editor usado pelo destino Editor configurado em Abrir com no aplicativo para desktop.                                   | `editor_command = ""` (editor de texto do sistema)                                                                                                                    |
 | `[attention]`                                              | Entrega de notificações ao operador e política de silenciamento por workspace, com aplicação imediata.                             | avisos e som ativados, notificações do sistema desativadas e nenhum workspace silenciado                                                                              |
@@ -865,10 +865,13 @@ Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cin
 
 | Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |
 | ------ | ------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `enabled` | boolean | `true` | `true`, `false` | Controla a porta TCP. O socket privado continua disponível. |
 | `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE. Com um host que não é de loopback, a API de operador responde `403`. |
 | `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE.                                                                     |
 
-Alterar qualquer um dos campos exige reinicialização.
+Cada alteração exige uma reinicialização. Use `enabled = false` na configuração do usuário para fechar a porta TCP.
+Os apps web e desktop locais precisam dessa porta. A CLI continua a usar o socket privado.
+Com o TCP desativado, o status do daemon informa `http_host` vazio e `http_port = 0`.
 
 ## `[app]`
 

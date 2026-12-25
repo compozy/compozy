@@ -49,10 +49,7 @@ func (h *BaseHandlers) daemonStatusPayload(
 		activeSessions = health.ActiveSessions
 		version = health.Version
 	}
-	httpPort := h.HTTPPortValue()
-	if httpPort <= 0 {
-		httpPort = h.Config.HTTP.Port
-	}
+	httpHost, httpPort := h.Config.HTTP.Endpoint(h.HTTPPortValue())
 	daemonStatus := statusStateRunning
 	if h.DrainController != nil && h.DrainController.DrainState() == contract.DrainStateDraining {
 		daemonStatus = string(contract.DrainStateDraining)
@@ -67,7 +64,7 @@ func (h *BaseHandlers) daemonStatusPayload(
 		PID:            h.PID(),
 		StartedAt:      h.StartedAt,
 		Socket:         h.Config.Daemon.Socket,
-		HTTPHost:       h.Config.HTTP.Host,
+		HTTPHost:       httpHost,
 		HTTPPort:       httpPort,
 		UserHomeDir:    h.daemonUserHomeDir(),
 		OS:             runtime.GOOS,

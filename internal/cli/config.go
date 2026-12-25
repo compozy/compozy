@@ -178,6 +178,7 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 	"daemon.reload_timeouts.providers":                configSetDuration,
 	"daemon.reload_timeouts.mcp":                      configSetDuration,
 	"client.request_timeout":                          configSetDuration,
+	"http.enabled":                                    configSetBool,
 	"http.host":                                       configSetString,
 	"http.port":                                       configSetInt,
 	"desktop.editor_command":                          configSetString,

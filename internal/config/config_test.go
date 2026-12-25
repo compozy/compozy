@@ -61,6 +61,14 @@ func TestVaultKeyProviderSelection(t *testing.T) {
 	})
 }
 
+func TestWorkspaceCannotEnableTheHTTPListener(t *testing.T) {
+	t.Parallel()
+	_, err := loadWorkspaceConfigOverlayBytes([]byte("[http]\nenabled = true\n"), "config.toml")
+	if err == nil || !strings.Contains(err.Error(), "http.enabled is global-only") {
+		t.Fatalf("workspace HTTP setting error = %v, want a global-only error", err)
+	}
+}
+
 func TestLoadValidTOMLConfigWithAllSections(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	homeRoot := filepath.Join(t.TempDir(), "home")
