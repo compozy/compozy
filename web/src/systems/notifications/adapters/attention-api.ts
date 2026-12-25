@@ -25,10 +25,17 @@ export class NotificationsApiError extends Error {
 
 export async function listAttentionNotifications(
   profile: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  bellPage?: number
 ): Promise<AttentionNotifications> {
   const { data, error, response } = await apiClient.GET("/api/notifications/attention", {
-    params: { query: { profile, receipt_profile: profile } },
+    params: {
+      query: {
+        profile,
+        receipt_profile: profile,
+        ...(bellPage === undefined ? {} : { bell_page: bellPage }),
+      },
+    },
     signal,
   });
   if (apiRequestFailed(response, error)) {

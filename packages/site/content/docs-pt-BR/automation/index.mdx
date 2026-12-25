@@ -64,6 +64,10 @@ Cada linha mostra a frase, a próxima execução para agendamentos ou a última 
 
 Falhas de jobs e gatilhos de todos os perfis aparecem em **Precisa de você** no sino de notificações de Usuário e dos projetos registrados. Uma falha pode aparecer na próxima vez que você abrir o CompozyOS. Selecione a linha para abrir o job ou gatilho. Marcar como lida registra a confirmação para o perfil e o operador atuais sem mudar o histórico.
 
+O sino agrupa falhas não lidas por automação, projeto e perfil. Cada linha abre a automação e mostra a falha mais recente.
+Marcar a linha como lida inclui todas as falhas do grupo até a última atualização.
+Novas falhas continuam não lidas. Selecione **Mais antigas** ou **Mais recentes** para navegar entre páginas de 100 linhas.
+
 Uma nova automação agendada é pausada após 5 falhas seguidas. A linha no sino passa a mostrar **Pausada após 5 falhas seguidas**. Corrija a causa e ative a automação. Uma automação agendada sem [limite de falhas](/docs/automation/schedules#failure-limit) continua em execução, e a linha mostra **5 execuções seguidas falharam**.
 
 Cada job e gatilho inclui a execução mais recente em `last_run`. É a primeira execução da página de detalhes. Se a automação nunca foi executada, o campo fica ausente.

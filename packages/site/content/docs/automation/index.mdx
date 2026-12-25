@@ -82,6 +82,10 @@ User and registered projects. A failure can appear when you next open CompozyOS.
 to open the job or trigger. Marking it as read records the acknowledgement for the current
 profile and operator without changing the run history.
 
+The bell groups unread failures by automation, project and profile. Each row opens the automation and shows its latest failure.
+Marking a row as read covers all failures in that group at the time of the last refresh.
+New failures remain unread. Select **Older** or **Newer** to move between pages of 100 rows.
+
 A new scheduled automation pauses after 5 failed runs in a row. The row in the bell then reads
 **Paused after 5 failed runs**. Fix the cause and turn the automation on. A scheduled automation without
 a [failure limit](/docs/automation/schedules#failure-limit) keeps running, and its row reads

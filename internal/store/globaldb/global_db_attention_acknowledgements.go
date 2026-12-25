@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/observe/attention"
@@ -54,6 +55,7 @@ func (r *NotificationRepo) ListUnreadAutomationFailures(
 		}
 		failures = append(failures, attention.AutomationFailure{
 			OccurrenceID:  row.OccurrenceID,
+			ProfileID:     row.ProfileID.String,
 			RunID:         row.RunID,
 			JobID:         row.JobID.String,
 			TriggerID:     row.TriggerID.String,
@@ -161,6 +163,24 @@ func (r *NotificationRepo) AttentionSnapshotOccurrences(
 	var ids []string
 	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
 		return nil, fmt.Errorf("store: decode attention snapshot: %w", err)
+	}
+	if runID, grouped := strings.CutPrefix(occurrence, attention.AutomationFailureGroupPrefix); grouped {
+		if scope.Population != "bell" || !slices.Contains(ids, "automation-failure:"+runID) {
+			return nil, attention.ErrSnapshotUnavailable
+		}
+		members, err := r.readQueries.ListSnapshotAutomationFailureGroup(
+			ctx,
+			sqlcgen.ListSnapshotAutomationFailureGroupParams{
+				OccurrenceIds: raw, RunID: runID,
+			},
+		)
+		if err != nil {
+			return nil, fmt.Errorf("store: read automation failure group: %w", err)
+		}
+		if len(members) == 0 {
+			return nil, attention.ErrSnapshotUnavailable
+		}
+		return members, nil
 	}
 	if occurrence != "" {
 		if !slices.Contains(ids, occurrence) {
