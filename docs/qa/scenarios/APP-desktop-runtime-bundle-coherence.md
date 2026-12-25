@@ -42,7 +42,7 @@ remain Chromium-managed and are outside this HTTP-only budget. Daemon response h
 
 With `WINDOWS_DESKTOP_RELEASE` unset, confirm Release dry-run builds and smokes the macOS and Linux
 bundles. Confirm the Windows CLI archive remains in the GoReleaser build. Check that the download
-page offers the Windows CLI ZIP and shows the Windows desktop installer as coming soon.
+page offers the Windows CLI ZIP and says that the release has no Windows desktop installer.
 
 With `WINDOWS_DESKTOP_RELEASE=true`, confirm Release dry-run builds and smokes all three desktop
 platforms. After publication, confirm the download page offers the signed Windows x64 installer.
