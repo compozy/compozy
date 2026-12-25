@@ -29,6 +29,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
@@ -1819,6 +1820,27 @@ func (c lineageOnlyCallers) OriginatingInstanceID(context.Context, string) (stri
 
 func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should exclude phone subscriptions from operator notice delivery", func(t *testing.T) {
+		t.Parallel()
+		var excluded bool
+		manager := &testutil.StubSessionManager{
+			SubscribeCatalogFn: func(_ context.Context, scope session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+				excluded = scope.ExcludeOperatorNotifications
+				events := make(chan session.CatalogEvent)
+				close(events)
+				return events, func() {}, nil
+			},
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		ctx := testutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/sessions/catalog-stream?all_workspaces=true", nil)
+		response := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(response, req)
+		if response.Code != http.StatusOK || !excluded {
+			t.Fatalf("phone subscription excluded=%t, response=%d %s", excluded, response.Code, response.Body)
+		}
+	})
 
 	for _, operator := range []bool{false, true} {
 		name := "Should filter foreign instance events for a granted agent"

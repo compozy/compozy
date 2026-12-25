@@ -116,3 +116,10 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 - In the synthetic approval fixture, compare pending, submitting and empty states. Verify the
   session and terminal navigation targets and the selected terminal announcement. Resize to a
   short landscape viewport and check that retry actions remain reachable.
+
+### Remote state and slow responses
+
+- Open a remote session, Browser and terminal. Restart the controller daemon. Check that each window retains its computer and project.
+- Leave a session wait pending for more than six seconds. Complete the turn. Check for the final state.
+- Repeat with a slow tool and a transcript read. Cancel an active request and verify that the caller stops waiting.
+- Enable automatic direct access with Docker and a VPN active. Verify that the VPN appears and the container bridge does not.

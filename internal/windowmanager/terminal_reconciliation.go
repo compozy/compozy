@@ -15,7 +15,7 @@ func (terminalRetirementCommand) lifecycleRepair()     {}
 // ReconcileTerminalWindows removes dead terminal references, including undo and reopen history.
 func ReconcileTerminalWindows(snapshot Snapshot, live func(string) bool) (Snapshot, bool) {
 	return reconcileWindows(snapshot, func(window Window) bool {
-		if window.App != "terminal" {
+		if window.App != "terminal" || window.Route.Remote() {
 			return true
 		}
 		if window.InstanceKey != nil && !live(*window.InstanceKey) {

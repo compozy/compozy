@@ -786,6 +786,23 @@ func TestRetireEmptyDesktopPlaceholders(t *testing.T) {
 }
 
 func TestReconcileTerminalWindows(t *testing.T) {
+	t.Run("Should retire only the local terminal when two computers share a terminal ID", func(t *testing.T) {
+		t.Parallel()
+		s := retainedReferenceSnapshot()
+		for id, computer := range map[WindowID]string{"w1": "local", "w2": "cmp_remote"} {
+			w := s.Windows[id]
+			w.App = "terminal"
+			w.InstanceKey = new("same")
+			w.Route = testRoute("/terminal/same")
+			w.Route.Search["computer"] = encodeFixture(t, computer)
+			s.Windows[id] = w
+		}
+		got, changed := ReconcileTerminalWindows(s, func(string) bool { return false })
+		_, local := got.Windows["w1"]
+		if !changed || local || !got.Windows["w2"].Route.Remote() {
+			t.Fatalf("reconciled terminals = %#v", got.Windows)
+		}
+	})
 	t.Run("Should prune dead terminal references in live closed and undo/redo state", func(t *testing.T) {
 		t.Parallel()
 		s := retainedReferenceSnapshot()

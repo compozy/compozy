@@ -40,6 +40,8 @@ func (h *BaseHandlers) StreamSessionCatalog(c *gin.Context) {
 		}
 		return
 	}
+	// Phones use the stream for refreshes only. A phone must not acknowledge an operator notice.
+	scope.ExcludeOperatorNotifications = MobileRequest(c.Request.Context())
 	events, cancel, err := subscriber.SubscribeSessionCatalogEvents(c.Request.Context(), scope)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)

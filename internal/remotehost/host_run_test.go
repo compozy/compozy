@@ -305,6 +305,30 @@ func (c *addressCloud) PublishDirectAddresses(
 func TestHostPublishesDirectAddresses(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should skip local virtual networks while retaining LAN and VPN interfaces", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{"docker0", "veth024", "br-968c3", "virbr0", "bridge100", "vmnet8", "vEthernet (WSL)"} {
+			if directInterface(net.Interface{Name: name, Flags: net.FlagUp}) {
+				t.Errorf("direct discovery included %q", name)
+			}
+		}
+		for _, name := range []string{"en0", "eth0", "wlan0", "utun8", "tailscale0", "wg0"} {
+			if !directInterface(net.Interface{Name: name, Flags: net.FlagUp}) || directInterface(net.Interface{Name: name}) {
+				t.Errorf("direct discovery ignored link state for %q", name)
+			}
+		}
+		host := &Host{}
+		cfg := config.DefaultRemoteConfig()
+		cfg.Direct.Enabled = true
+		cfg.Direct.Addresses = []string{"172.17.0.1"}
+		addrs, err := host.listenerAddresses(cfg)
+		if err != nil || !slices.ContainsFunc(addrs, func(a listenAddress) bool {
+			return a.kind == ListenerDirect && strings.HasPrefix(a.address, "172.17.0.1:")
+		}) {
+			t.Fatalf("configured addresses = %v, error = %v", addrs, err)
+		}
+	})
+
 	t.Run("Should publish only changes and nothing after remote access is off", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
