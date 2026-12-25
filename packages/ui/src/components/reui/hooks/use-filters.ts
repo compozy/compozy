@@ -3,6 +3,7 @@ import { useRender } from "@base-ui/react/use-render";
 import type React from "react";
 import { useEffect, useId, useReducer, useRef } from "react";
 
+import { foldSearchText } from "../../../lib/search-text";
 import type { Filter, FilterFieldConfig, FilterFieldsConfig } from "../filter-types";
 import { createFilter, fieldOpensSubmenu, flattenFields, getFieldsMap } from "./filter-helpers";
 import {
@@ -166,13 +167,15 @@ export function useFilters<T = unknown>({
 
   const selectableFields = getSelectableFields(fields, allowMultiple, filters);
 
+  const menuSearch = foldSearchText(menuSearchInput);
   const filteredFields = selectableFields.filter(
-    field => !menuSearchInput || field.label?.toLowerCase().includes(menuSearchInput.toLowerCase())
+    field => !menuSearch || (field.label && foldSearchText(field.label).includes(menuSearch))
   );
 
   const rootHighlightedIndex =
     highlightedIndex >= 0 ? highlightedIndex : addFilterOpen && filteredFields.length > 0 ? 0 : -1;
 
+  /** The keyboard moves the highlight, so the option can be out of view. */
   const highlightRootOption = (index: number) => {
     setMenuState({ highlightedIndex: index });
     if (addFilterOpen) {

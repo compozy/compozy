@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 
+import { foldSearchText } from "../../../lib/search-text";
 import type { FilterFieldConfig, FilterOption } from "../filter-types";
 import {
   scheduleFilterDomSync,
@@ -34,7 +35,8 @@ export function useSelectOptionsPopover<T = unknown>({
     }
   };
 
-  const highlightOption = (index: number) => {
+  /** The keyboard moves the highlight, so the option can be out of view. */
+  const moveHighlight = (index: number) => {
     setHighlightedIndex(index);
     if (open) {
       scrollFilterOptionIntoView(baseId, index);
@@ -49,8 +51,9 @@ export function useSelectOptionsPopover<T = unknown>({
   const unselectedOptions =
     field.options?.filter(option => !effectiveValueSet.has(option.value)) || [];
   const filteredSelectedOptions = selectedOptions;
+  const search = foldSearchText(searchInput);
   const filteredUnselectedOptions = unselectedOptions.filter(option =>
-    option.label.toLowerCase().includes(searchInput.toLowerCase())
+    foldSearchText(option.label).includes(search)
   );
 
   const allFilteredOptions = [...filteredSelectedOptions, ...filteredUnselectedOptions];
@@ -105,9 +108,11 @@ export function useSelectOptionsPopover<T = unknown>({
     handleClose,
     handleOpenChange,
     handleSearchInputChange,
-    highlightOption,
+    /** The pointer highlights the option under it, so the list stays still. */
+    highlightOption: setHighlightedIndex,
     highlightedIndex,
     inputRef,
+    moveHighlight,
     open,
     selectedOptions,
     searchInput,
