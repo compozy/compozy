@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 
 import {
   ChoiceFree,
-  ChoiceFreeBar,
   ChoiceFreeTextarea,
   ChoiceHint,
   ChoiceKey,
@@ -42,10 +41,10 @@ describe("Choice", () => {
     const { container } = render(
       <ChoiceFree>
         <ChoiceFreeTextarea placeholder="Type your answer…" />
-        <ChoiceFreeBar>
+        <div className="flex items-center">
           <span className="flex-1" />
           <button type="button">Send answer</button>
-        </ChoiceFreeBar>
+        </div>
       </ChoiceFree>
     );
 

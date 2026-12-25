@@ -98,20 +98,4 @@ function ChoiceFreeTextarea({ className, ...props }: React.ComponentProps<"texta
   );
 }
 
-function ChoiceFreeBar({ children, className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div data-slot="choice-free-bar" className={cn("flex items-center", className)} {...props}>
-      {children}
-    </div>
-  );
-}
-
-export {
-  ChoiceFree,
-  ChoiceFreeBar,
-  ChoiceFreeTextarea,
-  ChoiceHint,
-  ChoiceKey,
-  ChoiceList,
-  ChoiceRow,
-};
+export { ChoiceFree, ChoiceFreeTextarea, ChoiceHint, ChoiceKey, ChoiceList, ChoiceRow };

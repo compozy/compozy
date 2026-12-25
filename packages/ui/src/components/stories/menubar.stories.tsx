@@ -7,7 +7,6 @@ import {
   MenubarContent,
   MenubarGroup,
   MenubarItem,
-  MenubarLabel,
   MenubarMenu,
   MenubarRadioGroup,
   MenubarRadioItem,
@@ -101,8 +100,7 @@ function StatefulMenubar() {
       <MenubarMenu>
         <MenubarTrigger>View</MenubarTrigger>
         <MenubarContent>
-          <MenubarGroup>
-            <MenubarLabel>Density</MenubarLabel>
+          <MenubarGroup aria-label="Density">
             <MenubarRadioGroup value={density} onValueChange={setDensity}>
               <MenubarRadioItem value="comfortable">Comfortable</MenubarRadioItem>
               <MenubarRadioItem value="compact">Compact</MenubarRadioItem>

@@ -8,7 +8,6 @@ import {
   SelectGroup,
   SelectItem,
   SelectLabel,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "../select";
@@ -25,7 +24,7 @@ function SelectExample() {
           <SelectItem value="claude">Claude Code</SelectItem>
           <SelectItem value="codex">Codex CLI</SelectItem>
         </SelectGroup>
-        <SelectSeparator />
+
         <SelectGroup>
           <SelectLabel>Remote</SelectLabel>
           <SelectItem value="gemini">Gemini CLI</SelectItem>

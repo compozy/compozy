@@ -417,9 +417,6 @@ tokens:
       spacing-workspaces-tile-gap: "7px"
       spacing-workspaces-caption-gap: "3px"
       spacing-workspaces-menu-gap: "5px"
-      size-qr-code-sm: "128px"
-      size-qr-code-default: "176px"
-      size-qr-code-lg: "224px"
       size-icon-well-row: "34px"
       size-topbar-glyph: "22px"
       size-profile-glyph-sm: "18px"
@@ -1062,7 +1059,6 @@ widths come from `--site-*` tokens.
 | `--width-workspaces-edge-wide`             | `72px`   | `--size-workspaces-well`            | `56px`                           | `--size-workspaces-well-wide`           | `52px`                                                      |
 | `--height-workspaces-caption`              | `48px`   | `--height-workspaces-caption-wide`  | `52px`                           | `--height-workspaces-menu-max`          | `min(420px, calc(50vh + clamp(80px, 15vh, 150px) - 265px))` |
 | `--spacing-workspaces-tile-gap`            | `7px`    | `--spacing-workspaces-caption-gap`  | `3px`                            | `--spacing-workspaces-menu-gap`         | `5px`                                                       |
-| `--size-qr-code-sm`                        | `128px`  | `--size-qr-code-default`            | `176px`                          | `--size-qr-code-lg`                     | `224px`                                                     |
 | `--size-icon-well-row`                     | `34px`   | `--size-topbar-glyph`               | `22px`                           | `--size-profile-glyph-sm`               | `18px`                                                      |
 | `--height-profile-row`                     | `54px`   | `--size-status-dot`                 | `7px`                            | `--size-status-dot-sm`                  | `6px`                                                       |
 | `--size-avatar-sm`                         | `20px`   | `--size-avatar-default`             | `24px`                           | `--size-avatar-lg`                      | `32px`                                                      |

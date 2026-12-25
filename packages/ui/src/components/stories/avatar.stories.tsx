@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { CircleCheckIcon } from "../../icons";
-import { Avatar, AvatarBadge, AvatarFallback, AvatarGroup, AvatarImage } from "../avatar";
+import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from "../avatar";
 
 const meta: Meta<typeof Avatar> = {
   title: "components/ui/Avatar",
@@ -11,7 +10,7 @@ const meta: Meta<typeof Avatar> = {
     docs: {
       description: {
         component:
-          "User avatar with image + fallback slots. Use AvatarGroup to overlap multiple participants and AvatarBadge for presence cues.",
+          "User avatar with image + fallback slots. Use AvatarGroup to overlap multiple participants.",
       },
     },
   },
@@ -52,19 +51,6 @@ export const FallbackInitials: Story = {
     <Avatar>
       <AvatarImage src={BROKEN_IMAGE_SRC} alt="Alex Rivera" />
       <AvatarFallback>AR</AvatarFallback>
-    </Avatar>
-  ),
-};
-
-export const WithBadge: Story = {
-  args: {},
-  render: () => (
-    <Avatar size="lg">
-      <AvatarImage src={AVATAR_IMAGE_SRC} alt="Pedro Nauck" />
-      <AvatarFallback>PN</AvatarFallback>
-      <AvatarBadge>
-        <CircleCheckIcon />
-      </AvatarBadge>
     </Avatar>
   ),
 };

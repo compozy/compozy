@@ -3,7 +3,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Button } from "../../button";
 import {
   ChoiceFree,
-  ChoiceFreeBar,
   ChoiceFreeTextarea,
   ChoiceHint,
   ChoiceKey,
@@ -68,10 +67,10 @@ export const FreeText: Story = {
         </Dock.Head>
         <ChoiceFree>
           <ChoiceFreeTextarea placeholder="Type your answer…" />
-          <ChoiceFreeBar>
+          <div className="flex items-center">
             <span className="flex-1" />
             <Button size="sm">Send answer</Button>
-          </ChoiceFreeBar>
+          </div>
         </ChoiceFree>
       </Dock>
     </div>
