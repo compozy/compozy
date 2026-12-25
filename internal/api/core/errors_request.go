@@ -38,7 +38,8 @@ func (e *requestTimeoutError) Unwrap() error { return e.cause }
 
 // requestTimedOut is true for an expired deadline that no domain mapped to its own status.
 func requestTimedOut(status int, err error) bool {
-	return status == http.StatusInternalServerError && errors.Is(err, context.DeadlineExceeded)
+	return status >= http.StatusInternalServerError && status != http.StatusBadGateway &&
+		!isAdmissionPause(err) && errors.Is(err, context.DeadlineExceeded)
 }
 
 // enrichRequestTimeoutError keeps the code or the diagnostic of a domain error that already explains the timeout.

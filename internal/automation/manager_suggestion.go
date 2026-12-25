@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/resources"
@@ -29,7 +30,7 @@ func (m *Manager) ListSuggestions(
 	if err := readScope.Validate(); err != nil {
 		return nil, err
 	}
-	workspaceID, agentName, err := m.resolveStoredSuggestionWorkspace(ctx, workspaceRef)
+	ws, err := m.registeredSuggestionWorkspace(ctx, workspaceRef)
 	if err != nil {
 		return nil, err
 	}
@@ -38,10 +39,27 @@ func (m *Manager) ListSuggestions(
 			return nil, err
 		}
 	}
-	if !readScope.AllProfiles && agentName != "" {
-		if err := m.ensureStarterSuggestions(ctx, readScope.ProfileID, workspaceID, agentName); err != nil {
-			return nil, fmt.Errorf("automation: seed starter suggestions: %w", err)
-		}
+	if readScope.AllProfiles || ws.RootMissing {
+		return m.store.ListSuggestions(ctx, readScope, ws.ID, status)
+	}
+	stored, err := m.store.ListSuggestions(ctx, readScope, ws.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	if starterCatalogPresent(stored) {
+		return slices.DeleteFunc(stored, func(s Suggestion) bool { return status != "" && s.Status != status }), nil
+	}
+	// Only initial seeding needs the configured default agent. Use the registration ID
+	// to prevent a rename between reads from changing the target.
+	workspaceID, agentName, err := m.resolveSuggestionWorkspace(ctx, ws.ID)
+	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+		return m.store.ListSuggestions(ctx, readScope, ws.ID, status)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := m.ensureStarterSuggestions(ctx, readScope.ProfileID, workspaceID, agentName); err != nil {
+		return nil, fmt.Errorf("automation: seed starter suggestions: %w", err)
 	}
 	return m.store.ListSuggestions(ctx, readScope, workspaceID, status)
 }
@@ -105,14 +123,14 @@ func (m *Manager) DismissSuggestion(
 	workspaceRef string,
 	suggestionID string,
 ) (Suggestion, error) {
-	workspaceID, _, err := m.resolveStoredSuggestionWorkspace(ctx, workspaceRef)
+	ws, err := m.registeredSuggestionWorkspace(ctx, workspaceRef)
 	if err != nil {
 		return Suggestion{}, err
 	}
 	dismissed, err := m.store.ResolveSuggestion(
 		ctx,
 		profileID,
-		workspaceID,
+		ws.ID,
 		strings.TrimSpace(suggestionID),
 		SuggestionStatusDismissed,
 	)
@@ -123,18 +141,32 @@ func (m *Manager) DismissSuggestion(
 	return dismissed, nil
 }
 
-// resolveStoredSuggestionWorkspace also finds a workspace whose folder is missing, because the stored suggestions
-// do not need the folder. It then returns no default agent.
-func (m *Manager) resolveStoredSuggestionWorkspace(
-	ctx context.Context,
-	workspaceRef string,
-) (string, string, error) {
-	workspaceID, agentName, err := m.resolveSuggestionWorkspace(ctx, workspaceRef)
-	if !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
-		return workspaceID, agentName, err
+func starterCatalogPresent(stored []Suggestion) bool {
+	for _, entry := range starterSuggestionCatalog {
+		key := starterSuggestionDedupKey(entry.key)
+		if !slices.ContainsFunc(stored, func(s Suggestion) bool { return s.DedupKey == key }) {
+			return false
+		}
 	}
-	workspaceID, err = m.missingRootWorkspaceID(ctx, strings.TrimSpace(workspaceRef), err)
-	return workspaceID, "", err
+	return true
+}
+
+func (m *Manager) registeredSuggestionWorkspace(ctx context.Context, ref string) (workspacepkg.Workspace, error) {
+	ref = strings.TrimSpace(ref)
+	if ctx == nil || ref == "" {
+		return workspacepkg.Workspace{}, errors.New("automation: suggestion context and workspace are required")
+	}
+	if registry, ok := m.workspaceResolver.(interface {
+		Get(context.Context, string) (workspacepkg.Workspace, error)
+	}); ok {
+		ws, err := registry.Get(ctx, ref)
+		if err == nil && strings.TrimSpace(ws.ID) == "" {
+			return workspacepkg.Workspace{}, errors.New("automation: registered suggestion workspace id is required")
+		}
+		return ws, err
+	}
+	id, _, err := m.resolveSuggestionWorkspace(ctx, ref)
+	return workspacepkg.Workspace{ID: id}, err
 }
 
 func (m *Manager) resolveSuggestionWorkspace(

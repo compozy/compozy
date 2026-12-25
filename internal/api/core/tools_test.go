@@ -23,6 +23,7 @@ import (
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/apptoken"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -749,9 +750,9 @@ func TestToolErrorResponses(t *testing.T) {
 		)
 		status := core.StatusForToolError(err)
 		payload := core.ToolErrorResponseForError(err, status, true).Error
-		if status != http.StatusBadRequest || payload.Code != toolspkg.ErrorCodeInvalidInput ||
-			payload.Message != "invalid tool request" || payload.Layer != "" ||
-			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSchemaInvalid}) {
+		if status != http.StatusForbidden || payload.Code != toolspkg.ErrorCodeDenied ||
+			payload.Message != "tool requires a session" || payload.Layer != "session_scope" ||
+			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSessionRequired}) {
 			t.Fatalf("status=%d payload=%#v", status, payload)
 		}
 		var cause, recovery string
@@ -762,7 +763,7 @@ func TestToolErrorResponses(t *testing.T) {
 		}
 		if unmarshalErr := json.Unmarshal(
 			payload.Details[contract.ToolOperatorRecoveryDetailKey], &recovery,
-		); unmarshalErr != nil || !strings.Contains(recovery, "tool_denied / session_required") {
+		); unmarshalErr != nil || recovery != toolspkg.SessionRequiredRecovery {
 			t.Fatalf("operator recovery = %q error=%v", recovery, unmarshalErr)
 		}
 	})
@@ -839,13 +840,15 @@ func TestToolErrorResponses(t *testing.T) {
 	t.Run("Should report an unknown agent of a tool scope as missing", func(t *testing.T) {
 		t.Parallel()
 
-		err := fmt.Errorf("resolve tool policy: %w: ghost", workspacepkg.ErrAgentNotAvailable)
-		status := core.StatusForToolError(err)
-		payload := core.ToolErrorResponseForError(err, status, true)
+		for _, cause := range []error{workspacepkg.ErrAgentNotAvailable, compozyconfig.ErrAgentDefinitionNotFound} {
+			err := fmt.Errorf("resolve tool policy: %w: ghost", cause)
+			status := core.StatusForToolError(err)
+			payload := core.ToolErrorResponseForError(err, status, true)
 
-		if status != http.StatusNotFound || payload.Error.Code != toolspkg.ErrorCodeAgentNotFound ||
-			!strings.Contains(payload.Error.Message, "compozy agent list") {
-			t.Fatalf("unknown agent payload = %#v status=%d, want an actionable 404", payload.Error, status)
+			if status != http.StatusNotFound || payload.Error.Code != toolspkg.ErrorCodeAgentNotFound ||
+				!strings.Contains(payload.Error.Message, "compozy agent list") {
+				t.Fatalf("unknown agent payload = %#v status=%d, want an actionable 404", payload.Error, status)
+			}
 		}
 	})
 

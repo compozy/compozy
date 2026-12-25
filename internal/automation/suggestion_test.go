@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"context"
 	"errors"
 	"os"
 	"sync"
@@ -11,6 +12,19 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
+
+type registrationOnlySuggestions struct {
+	workspacepkg.RuntimeResolver
+	workspace workspacepkg.Workspace
+}
+
+func (r registrationOnlySuggestions) Get(context.Context, string) (workspacepkg.Workspace, error) {
+	return r.workspace, nil
+}
+
+func (r registrationOnlySuggestions) Resolve(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+	return workspacepkg.ResolvedWorkspace{}, errors.New("unexpected runtime resolution")
+}
 
 func TestManagerAutomationSuggestions(t *testing.T) {
 	t.Parallel()
@@ -193,6 +207,27 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		}
 		if !profiles[store.DefaultProfileID] || !profiles[secondSuggestion.ProfileID] {
 			t.Fatalf("ListJobs() profiles = %#v, want default and %q", profiles, secondSuggestion.ProfileID)
+		}
+	})
+
+	t.Run("Should read and dismiss a seeded catalog through the registration alone", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		manager := h.newResourceManager(t)
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		seeded, err := manager.ListSuggestions(h.ctx, scope, h.workspace.ID, SuggestionStatusPending)
+		if err != nil || len(seeded) == 0 {
+			t.Fatalf("initial catalog: %d rows, %v", len(seeded), err)
+		}
+		manager.workspaceResolver = registrationOnlySuggestions{
+			RuntimeResolver: manager.workspaceResolver, workspace: workspacepkg.Workspace{ID: h.workspace.ID},
+		}
+		if _, err := manager.DismissSuggestion(h.ctx, scope.ProfileID, h.workspace.ID, seeded[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		remaining, err := manager.ListSuggestions(h.ctx, scope, h.workspace.ID, SuggestionStatusPending)
+		if err != nil || len(remaining) != len(seeded)-1 {
+			t.Fatalf("stored catalog: %d rows, %v", len(remaining), err)
 		}
 	})
 
