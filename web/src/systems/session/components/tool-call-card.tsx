@@ -12,7 +12,9 @@ import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/bro
 import { SessionToolCallFrame } from "./session-browser-tool-step";
 import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
-import { Suspense, useState, lazy } from "react";
+import { useState } from "react";
+
+import { deferComponent } from "@/lib/defer-component";
 
 import { messagingPreview, messagingToolSummary } from "../lib/messaging-tool";
 import { isDeliberateTerminalTool, readSupervisedTerminalId } from "../lib/session-terminal-tools";
@@ -25,10 +27,10 @@ import { toolExitCode } from "../lib/tool-exit-code";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import type { UIMessage } from "../types";
 import { isToolBodyField } from "../lib/tool-matched-field";
-const SessionTerminalToolRow = lazy(async () => {
-  const { SessionTerminalToolRow: Row } = await import("./session-terminal-tool-row");
-  return { default: Row };
-});
+
+const DeferredSessionTerminalToolRow = deferComponent(() =>
+  import("./session-terminal-tool-row").then(module => module.SessionTerminalToolRow)
+);
 
 export interface SessionToolCallRowProps {
   message: UIMessage;
@@ -390,17 +392,15 @@ export function SessionToolCallRow({
     readSupervisedTerminalId(message.toolResult?.rawOutput)
   ) {
     return (
-      <Suspense fallback={null}>
-        <SessionTerminalToolRow
-          message={message}
-          permissions={permissions}
-          defaultExpanded={defaultExpanded}
-          partIndex={partIndex}
-          revealOpen={revealOpen}
-          onRevealRelease={onRevealRelease}
-          onRail={onRail}
-        />
-      </Suspense>
+      <DeferredSessionTerminalToolRow
+        message={message}
+        permissions={permissions}
+        defaultExpanded={defaultExpanded}
+        partIndex={partIndex}
+        revealOpen={revealOpen}
+        onRevealRelease={onRevealRelease}
+        onRail={onRail}
+      />
     );
   }
 
