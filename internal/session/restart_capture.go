@@ -119,3 +119,23 @@ func (m *Manager) HasPendingRestart(ctx context.Context, id string) (bool, error
 	_, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
 	return pending, err
 }
+
+// RestartInterruptionSettled reports whether the stored events hold no interruption that waits for
+// recovery. It reads no metadata, so the answer stays true while the session files do not change.
+func (m *Manager) RestartInterruptionSettled(ctx context.Context, id string) (bool, error) {
+	rows, err := m.Events(ctx, id, store.EventQuery{Type: restartInterruptedEvent, Limit: 1,
+		Archive: store.EventArchiveUnarchived})
+	if err != nil {
+		return false, err
+	}
+	if len(rows) == 0 {
+		return true, nil
+	}
+	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
+		settled, err := m.restartEventExists(ctx, id, rows[0].TurnID, eventType)
+		if err != nil || settled {
+			return settled, err
+		}
+	}
+	return false, nil
+}

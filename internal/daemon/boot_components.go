@@ -134,7 +134,8 @@ func (d *Daemon) servingBootSteps(
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
 				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					blocked := resumeFilter
+					blocked, watermarks := resumeFilter, state.sessionWatermarks
+					state.sessionWatermarks = nil
 					if blocked == nil {
 						state.logger.WarnContext(
 							ctx,
@@ -142,7 +143,7 @@ func (d *Daemon) servingBootSteps(
 						)
 						return ctx.Err()
 					}
-					if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked); err != nil {
+					if err := resumeBootInterruptedSessions(ctx, state.sessions, *blocked, watermarks); err != nil {
 						return err
 					}
 					// The deferred queue continues after a failed step. Only a successful resume enables wakes.

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -62,12 +63,17 @@ func (m *Manager) walkCheckpointSessions(
 		}
 		// Move and conversation guards can fail before the receipt callback runs.
 		if blocked != nil {
+			if blocked.withholdMove(id, err) {
+				m.logger.DebugContext(ctx, "session: moved session withheld from restart recovery",
+					"session_id", id, "reason", err)
+				continue
+			}
 			blocked.sessions[id] = true
 			if root, readErr := m.sessionCheckoutRoot(ctx, id); readErr == nil {
 				blocked.blockCheckout(root, id)
 			}
 		}
-		failures = append(failures, err)
+		failures = append(failures, fmt.Errorf("session %s: %w", id, err))
 	}
 	return errors.Join(failures...)
 }

@@ -56,7 +56,6 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 		return session.NewCheckpointResumeFilter()
 	}
 	watermarks := state.sessionWatermarks
-	state.sessionWatermarks = nil
 	attempts, delay := d.checkpointBootAttempts, d.checkpointBootBaseDelay
 	if attempts <= 0 {
 		attempts = 4
@@ -85,10 +84,13 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 }
 
 func resumeBootInterruptedSessions(
-	ctx context.Context, sessions SessionManager, blocked session.CheckpointResumeFilter,
+	ctx context.Context,
+	sessions SessionManager,
+	blocked session.CheckpointResumeFilter,
+	watermarks *bootSessionWatermarks,
 ) error {
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.ResumeInterruptedSessions(ctx, blocked)
+		return recoverer.ResumeInterruptedSessions(ctx, blocked.WithSettledRestarts(watermarks.restartSettled))
 	}
 	return nil
 }

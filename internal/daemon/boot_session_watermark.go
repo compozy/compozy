@@ -18,14 +18,17 @@ const bootSessionWatermarkFile = "boot-session-watermarks.json"
 // bootSessionWatermark is the durable proof that one retained session needs no boot work while
 // its files carry the same evidence (store.FileStamp: size, modification time, inode identity
 // and change time, and the database header digest): Verified covers the events database upgrade and owner check,
-// Settled covers the restart capture and history repair pass, and RewindClear covers the read that
-// found no conversation rewind waiting for recovery.
+// Settled covers the restart capture and history repair pass, RewindClear covers the read that
+// found no conversation rewind waiting for recovery, and RestartSettled covers the read that found no
+// interrupted turn waiting for its continuation.
 type bootSessionWatermark struct {
 	Files    store.SessionFilesStamp `json:"files"`
 	Verified bool                    `json:"verified"`
 	Settled  bool                    `json:"settled"`
 	// RewindClear is a claim about a receipt in the events database, so a commit of one ends it.
 	RewindClear bool `json:"rewind_clear"`
+	// RestartSettled is a claim about the restart events of that database, so a commit of one ends it.
+	RestartSettled bool `json:"restart_settled"`
 }
 
 // bootSessionWatermarks carries proofs from the previous boot and collects this boot's. A proof
@@ -130,6 +133,13 @@ func (w *bootSessionWatermarks) rewindClear(sessionID string) bool {
 	return ok && proof.RewindClear
 }
 
+// restartSettled reports whether the session's current files were read and hold no interrupted turn
+// that waits for its continuation.
+func (w *bootSessionWatermarks) restartSettled(sessionID string) bool {
+	proof, ok := w.current(sessionID)
+	return ok && proof.RestartSettled
+}
+
 // current returns this boot's proof while it still covers the session's files.
 func (w *bootSessionWatermarks) current(sessionID string) (bootSessionWatermark, bool) {
 	if w == nil {
@@ -145,16 +155,18 @@ func (w *bootSessionWatermarks) current(sessionID string) (bootSessionWatermark,
 	return proof, ok && proof.Files.Equal(stamp)
 }
 
-// recordRewindClear marks a session that was read after before was taken and held no pending
-// rewind. Files that changed since then leave the session for the full recovery read.
-func (w *bootSessionWatermarks) recordRewindClear(sessionID string, before store.SessionFilesStamp) {
+// recordRecoveryReads adds the claims of the reads that ran after before was taken. Files that
+// changed since then leave the session for the full recovery reads.
+func (w *bootSessionWatermarks) recordRecoveryReads(
+	sessionID string, before store.SessionFilesStamp, rewindClear, restartSettled bool,
+) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	proof, ok := w.next[sessionID]
 	if !ok || !proof.Files.Equal(before) {
 		return
 	}
-	proof.RewindClear = true
+	proof.RewindClear, proof.RestartSettled = rewindClear, restartSettled
 	w.next[sessionID] = proof
 }
 

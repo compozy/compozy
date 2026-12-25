@@ -8383,6 +8383,15 @@ type databaseUpgradeManager struct {
 	// readRewind answers a pending rewind read, and rewindReads lists the sessions that recovery opened.
 	readRewind  func(string) (bool, error)
 	rewindReads []string
+	// readRestart answers the read of an interruption that waits for recovery.
+	readRestart func(string) (bool, error)
+}
+
+func (m *databaseUpgradeManager) RestartInterruptionSettled(_ context.Context, id string) (bool, error) {
+	if m.readRestart == nil {
+		return false, nil
+	}
+	return m.readRestart(id)
 }
 
 func (m *databaseUpgradeManager) HasPendingRewind(_ context.Context, id string) (bool, error) {
@@ -8436,6 +8445,22 @@ type restartStateReadManager struct {
 
 func (m *restartStateReadManager) HasPendingRestart(ctx context.Context, id string) (bool, error) {
 	return m.read(ctx, id)
+}
+
+// writeRetainedSessionFile writes a session file old enough for a boot proof.
+func writeRetainedSessionFile(t *testing.T, homePaths compozyconfig.HomePaths, id, name, contents string) {
+	t.Helper()
+	path := filepath.Join(homePaths.SessionsDir, id, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settledAt := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, settledAt, settledAt); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBootSessionRepair(t *testing.T) {
@@ -8976,19 +9001,9 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		home := t.TempDir()
 		homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
-		settledAt := time.Now().Add(-time.Hour)
 		writeSessionFile := func(id, name, contents string) {
 			t.Helper()
-			path := filepath.Join(homePaths.SessionsDir, id, name)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(path, settledAt, settledAt); err != nil {
-				t.Fatal(err)
-			}
+			writeRetainedSessionFile(t, homePaths, id, name, contents)
 		}
 		ids := []string{"sess-clear", "sess-pending", "sess-raced", "sess-unreadable"}
 		infos := make([]*session.Info, 0, len(ids))
@@ -9036,6 +9051,51 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		if got := boot(func() { writeSessionFile("sess-clear", walName, "receipt") }); !slices.Equal(got, ids) {
 			t.Fatalf("boot with a receipt after the proof opened %v, want %v", got, ids)
+		}
+	})
+
+	// Invariant: restart recovery leaves a history closed only while the exact files that were read
+	// without a waiting interruption are still on disk. Every doubt opens the history.
+	t.Run("Should prove a restart settled only for the files that were read", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("without an inode identity every session takes the full boot checks")
+		}
+		home := t.TempDir()
+		homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+		const walName = store.SessionDatabaseName + "-wal"
+		manager := &databaseUpgradeManager{
+			fakeSessionManager: &fakeSessionManager{},
+			readRestart: func(id string) (bool, error) {
+				switch id {
+				case "sess-waiting":
+					return false, nil
+				case "sess-raced":
+					// The interruption commits after the read and before the proof is recorded.
+					writeRetainedSessionFile(t, homePaths, id, walName, "interruption")
+				case "sess-unreadable":
+					return true, errors.New("read restart events")
+				}
+				return true, nil
+			},
+		}
+		state := &bootState{logger: discardLogger(), sessions: manager}
+		watermarks := loadBootSessionWatermarks(homePaths, discardLogger())
+		reasons := map[string]store.StopReason{
+			"sess-settled": store.StopShutdown, "sess-waiting": store.StopShutdown, "sess-raced": store.StopShutdown,
+			"sess-unreadable": store.StopShutdown, "sess-completed": store.StopCompleted,
+		}
+		for id, reason := range reasons {
+			writeRetainedSessionFile(t, homePaths, id, store.SessionMetaName, `{"id":"`+id+`"}`)
+			writeRetainedSessionFile(t, homePaths, id, store.SessionDatabaseName, "history")
+			recordUpgradedBootSession(t.Context(), state, watermarks, &session.Info{ID: id, StopReason: reason})
+			if got, want := watermarks.restartSettled(id), id == "sess-settled"; got != want {
+				t.Fatalf("restart settled proof of %s = %t, want %t", id, got, want)
+			}
+		}
+		writeRetainedSessionFile(t, homePaths, "sess-settled", walName, "interruption")
+		if watermarks.restartSettled("sess-settled") {
+			t.Fatal("the proof survived a change of the session files")
 		}
 	})
 

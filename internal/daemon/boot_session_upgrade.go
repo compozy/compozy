@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 )
@@ -36,6 +37,10 @@ type sessionDatabaseUpgrader interface {
 
 type sessionRewindReader interface {
 	HasPendingRewind(context.Context, string) (bool, error)
+}
+
+type sessionRestartReader interface {
+	RestartInterruptionSettled(context.Context, string) (bool, error)
 }
 
 type bootSessionUpgradeOutcome int
@@ -128,7 +133,7 @@ func upgradeBootSessionDatabases(
 				return err
 			}
 			if outcome == bootSessionUpgradeOpened {
-				recordUpgradedBootSession(groupCtx, state, watermarks, info.ID)
+				recordUpgradedBootSession(groupCtx, state, watermarks, info)
 			}
 			outcomes[index] = outcome
 			tracker.advance(1)
@@ -192,26 +197,29 @@ func upgradeBootSessionDatabase(
 	return bootSessionUpgradeSkipped, fmt.Errorf("daemon: upgrade retained session database %q: %w", info.ID, err)
 }
 
-// recordUpgradedBootSession records what this boot proved about a session it opened. The rewind read
-// runs here because the pool still holds the reader of the upgrade; rewind recovery then opens only the
+// recordUpgradedBootSession records what this boot proved about a session it opened. The recovery reads
+// run here because the pool still holds the reader of the upgrade; recovery then opens only the
 // sessions without that proof. A failed read is no proof, and recovery reports it.
 func recordUpgradedBootSession(
 	ctx context.Context,
 	state *bootState,
 	watermarks *bootSessionWatermarks,
-	sessionID string,
+	info *session.Info,
 ) {
 	if watermarks == nil {
 		return
 	}
-	rewindClear := false
-	before, stamped := watermarks.stamp(sessionID)
+	before, stamped := watermarks.stamp(info.ID)
+	rewindClear, restartSettled := false, false
 	if reader, ok := state.sessions.(sessionRewindReader); ok && stamped {
-		pending, err := reader.HasPendingRewind(ctx, sessionID)
+		pending, err := reader.HasPendingRewind(ctx, info.ID)
 		rewindClear = err == nil && !pending
 	}
-	watermarks.recordVerified(sessionID)
-	if rewindClear {
-		watermarks.recordRewindClear(sessionID, before)
+	// Only a session that a shutdown stopped is a candidate for the restart pass.
+	if reader, ok := state.sessions.(sessionRestartReader); ok && stamped && info.StopReason == store.StopShutdown {
+		settled, err := reader.RestartInterruptionSettled(ctx, info.ID)
+		restartSettled = err == nil && settled
 	}
+	watermarks.recordVerified(info.ID)
+	watermarks.recordRecoveryReads(info.ID, before, rewindClear, restartSettled)
 }
