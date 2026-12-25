@@ -34,7 +34,7 @@ compozy window navigate --workspace <workspace-id> --revision <revision> --id <w
   --pathname /loops/runs/<run-id> --search-json '{}'
 ```
 
-Ao carregar snapshots de desktop com as antigas janelas `tasks` ou `scheduler`, o sistema as converte em `session` sem reescrever o histórico. Os IDs de app `jobs` e `triggers` também estão obsoletos. O app `automations` substituiu ambos na v0.4.0 (`--app automations --pathname /automations/jobs/<job-id>`). HTTP, UDS, CLI e ferramentas nativas rejeitam IDs de app sem registro antes de qualquer alteração. A resposta inclui `window_manager_invalid_command` (HTTP 422, “unregistered window app”). Consulte [Atualização da v0.3](/docs/automation#upgrading-from-v03) e [Guia de migração da v0.9.0](/docs/migration#loop-substrate-0-9-0).
+Ao carregar snapshots de desktop com as antigas janelas `tasks` ou `scheduler`, o sistema as converte em `session` sem reescrever o histórico. Os IDs de app `jobs` e `triggers` também estão obsoletos. O app `automations` substituiu ambos na v0.4.0 (`--app automations --pathname /automations/jobs/<job-id>`). HTTP, UDS, CLI e ferramentas nativas rejeitam IDs de app sem registro antes de qualquer alteração. A resposta inclui `window_manager_invalid_command` (HTTP 422, “unregistered window app”). Consulte [Atualização da v0.3](/docs/automation#upgrading-from-v03) e [Guia de migração da v0.8.5](/docs/migration#loop-substrate-0-8-5).
 
 Se receber `window_manager_revision_conflict`, consulte a topologia novamente e recalcule a ação desejada. Evite reutilizar IDs de nós ou pesos desatualizados sem verificar.
 

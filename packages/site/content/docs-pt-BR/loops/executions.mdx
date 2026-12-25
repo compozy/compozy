@@ -73,7 +73,7 @@ Configure o limite de execuções ativas por workspace em `[loops]`, no arquivo 
 max_active_executions_per_workspace = 16
 ```
 
-O padrão é `16`. Use `0` para desativar o limite. O limite de um workspace de projeto vale para todos os perfis. O escopo do usuário (`@user`) é isento. Se uma camada de configuração omitir `loops.max_active_executions_per_workspace`, mas ainda tiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.9.0, o carregador usa a chave antiga nessa camada sem reescrever o arquivo.
+O padrão é `16`. Use `0` para desativar o limite. O limite de um workspace de projeto vale para todos os perfis. O escopo do usuário (`@user`) é isento. Se uma camada de configuração omitir `loops.max_active_executions_per_workspace`, mas ainda tiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.8.5, o carregador usa a chave antiga nessa camada sem reescrever o arquivo.
 
 Use `compozy scheduler` para pausar ou retomar as reivindicações de execução de Loops ou aguardar o fim das execuções ativas.
 
@@ -110,13 +110,13 @@ Quando uma atualização coloca um worker em quarentena por não conseguir ident
 
 ## Histórico arquivado de Tasks
 
-Atualizações de versões anteriores à v0.9.0 mantêm as 17 tabelas da família Task em um arquivo somente leitura. O sistema nunca executa as tarefas arquivadas. Exporte os registros offline em JSONL com dados sensíveis ocultos.
+Atualizações de versões anteriores à v0.8.5 mantêm as 17 tabelas da família Task em um arquivo somente leitura. O sistema nunca executa as tarefas arquivadas. Exporte os registros offline em JSONL com dados sensíveis ocultos.
 
 ```bash
 compozy tasks-archive export --out tasks.jsonl
 ```
 
-Consulte o esquema completo do arquivo, o procedimento de restauração e os substitutos das interfaces descontinuadas no [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0).
+Consulte o esquema completo do arquivo, o procedimento de restauração e os substitutos das interfaces descontinuadas no [guia de migração para a v0.8.5](/docs/migration#loop-substrate-0-8-5).
 
 ## Páginas relacionadas
 

@@ -12,7 +12,7 @@ Every automation reads as one sentence with up to three parts:
   link.
 - **Only if** — optional conditions for event and link automations ("only if the stop reason is
   `error`").
-- **Does** — ask an agent or start a Loop. (Pre-v0.9.0 `job.task` schedules remain listed as
+- **Does** — ask an agent or start a Loop. (Pre-v0.8.5 `job.task` schedules remain listed as
   disabled and never fire.)
 
 For example: "Every weekday at 09:00 UTC, ask summarizer." or "When a session stops in checkout-api
@@ -119,7 +119,7 @@ raw status) and `last_run_started_at`.
 
 Both list commands also take `--target agent|loop` to filter by what the automation does, and
 the HTTP routes and `compozy__automation_jobs_list` / `compozy__automation_triggers_list` accept the
-same `target` filter. Pre-v0.9.0 `job.task` schedules remain preserved in lists as disabled
+same `target` filter. Pre-v0.8.5 `job.task` schedules remain preserved in lists as disabled
 (`retired_target`) without firing.
 
 ```bash

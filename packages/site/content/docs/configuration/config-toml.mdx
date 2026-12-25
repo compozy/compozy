@@ -48,8 +48,8 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[window_manager]`                                           | Live virtual-desktop, tab, focus, layout, transition, and shortcut defaults.              | new windows open as tabs, flush gaps, one-at-a-time splits on small viewports, 50-entry history       |
 | `[defaults]`                                                 | Default agent and session runtime (provider, model, reasoning effort) resolution.         | `agent = "general"`, `provider = ""`                                                                  |
 | `[roles.auto_title]`                                         | Automatic-title session routing.                                                          | enabled, inherits the invoking agent                                                                  |
-| `[limits]`                                                   | Daemon-level concurrently running agent cap.                                              | `max_concurrent_agents = 20`                                                                          |
-| `[session.limits]`                                           | Deprecated. `timeout` still loads and has no effect.                                      | `timeout = "0s"`                                                                                      |
+| `[limits]`                                                   | Number of agents that can work at the same time before background starts wait.            | no limit                                                                                              |
+| `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.10.0.                            | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`                                      | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.      | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
 | `[session.auth_recovery]`                                    | How long a turn waits for a lost provider sign-in before it fails.                        | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                                                  | OpenUI authoring catalog in the startup prompt.                                           | `component_catalog = true`                                                                            |
@@ -316,13 +316,8 @@ speed = "fast"
 acp_options = [{ id = "thinking", bool_value = true }]
 
 [limits]
-# Positive daemon-wide agent concurrency bound.
-max_concurrent_agents = 20
-
-[session.limits]
-# Deprecated: this key still loads, but no session enforces it.
-# Use session.supervision.idle_release_after for idle sessions.
-timeout = "0s"
+# Background agent starts wait while this number of agents work. Set to 0 for no limit.
+max_concurrent_agents = 0
 
 [session.busy_input]
 # Busy follow-ups steer by default; queue defers them until the current turn ends.
@@ -1380,9 +1375,56 @@ authored agent remains visible as `role_agent_not_found`; an unknown role return
 
 ## `[limits]`
 
-| Field                   | Type    | Default | Valid values      | Description                                                  |
-| ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------ |
-| `max_concurrent_agents` | integer | `20`    | Positive integer. | Daemon-wide cap for concurrently running agent subprocesses. |
+| Field                   | Type    | Default | Valid values      | Description                                                                                       |
+| ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------- |
+| `max_concurrent_agents` | integer | `0`     | Zero or positive. | Number of agents that can work at the same time before background starts wait. `0` sets no limit. |
+
+By default, CompozyOS sets no limit. An agent counts from its start until the end of its turn. An idle
+session does not count.
+
+When the number of working agents reaches the limit:
+
+- New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
+- An agent that spawns a child or delegates to a subagent waits up to 20 seconds. Then the start fails
+  with the reason `agent_limit_reached`. The agent that asks for the start also counts.
+- The scheduled check of an always-on agent does not run. It stays due and runs when an agent ends its
+  turn.
+- A session that you start goes through. The daemon writes the `session.start.over_agent_limit` warning
+  to its log.
+
+The limit applies to the complete daemon. The daemon reads it from the user configuration at start, so a
+value in a workspace has no effect and a change needs a restart.
+
+Earlier releases showed a default of `20` and did not apply it. A save in **Settings → General** also
+wrote this value to `config.toml`. At the first load, CompozyOS changes that written value into a
+comment. To limit the agents, set the key again.
+
+## `[subagents]`
+
+`[subagents]` controls [subagents](/docs/sessions/subagents): child agent sessions an agent delegates
+one task to with `compozy__subagent_delegate`. The one setting caps how much of a subagent's answer reaches
+the parent, so one subagent cannot flood the parent's context. Recursion is bounded by narrowing-only
+permissions, the active-turn requirement, and the stop cascade.
+
+| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                   |
+| ------------------ | ------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true`; the full text stays in the subagent's session transcript. |
+
+An invalid value fails config validation with the key path, for example
+`subagents.result_max_chars must be between 1000 and 1000000: 999`.
+
+```toml
+[subagents]
+result_max_chars = 60000
+```
+
+`result_max_chars` limits the result returned by the subagent tools to 1,000–1,000,000
+characters (default 60,000). The complete answer stays in the child session transcript.
+A truncated result includes a hint to use `compozy__session_history` on `child_session_id`.
+Workspace overlays override the global value only for that workspace. The service reads the
+current value when the subagent settles; changes apply to subsequent results without a restart.
+Subagents have no depth, count, or TTL caps of their own. A limit in [`[limits]`](#limits) also applies
+to them.
 
 ## `[session.restart]`
 
@@ -1417,14 +1459,14 @@ writes are rejected. They follow the restart-required settings lifecycle. See
 
 <Callout type="warn">
   `session.limits.timeout` is deprecated and has no effect: no session is ended or stopped when it
-  elapses. It stays readable and writable so existing files and scripts keep loading, and a non-zero
-  value logs a deprecation warning at load. A later release removes it. To free the agent of an idle
-  session, use [`session.supervision.idle_release_after`](#sessionsupervision).
+  elapses. It stays readable and writable through v0.9 so existing files and scripts keep loading,
+  and a non-zero value logs a deprecation warning at load. It is removed in v0.10.0. To free the
+  agent of an idle session, use [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Field     | Type     | Default | Valid values                  | Description                                            |
-| --------- | -------- | ------- | ----------------------------- | ------------------------------------------------------ |
-| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated and not enforced. Use `idle_release_after`. |
+| Field     | Type     | Default | Valid values                  | Description                                                             |
+| --------- | -------- | ------- | ----------------------------- | ----------------------------------------------------------------------- |
+| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated; not enforced. Removed in v0.10.0. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1609,50 +1651,6 @@ and equal warning/stop thresholds. Setting either new timing key selects the new
 explicit new values override the corresponding translated legacy value. With ordinary positive
 legacy thresholds, migrate the warning threshold to `quiet_after` and their difference to `stop_grace`.
 
-## Follow-up behavior and steering capability
-
-`session.busy_input.default_mode` defaults to `steer`; choose `queue` to defer busy follow-ups.
-Changes to this default through General Settings apply to subsequent admissions without a daemon
-restart. The older `interrupt` default is deprecated. It still loads with a warning, and a later
-release removes it. Interrupt remains an explicit per-send action.
-
-For providers without native steering, `steer_boundary_timeout` waits up to `45s` for all active
-tools to finish before canceling and reprompting. Set it to `"0s"` for immediate cancellation.
-Negative durations are rejected. Without observed tool events from the runtime, steering queues
-until the turn ends. Explicit interrupt always cancels immediately. Changes to
-`steer_boundary_timeout` take effect after a daemon restart.
-
-## Agent message budget and reply watches
-
-`session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
-(default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.
-The count comes from durable admissions, so retries of an admitted message are not counted twice. A send
-past the budget is refused with `message_rate_limited` (HTTP 429), and the error details carry `limit`,
-`window`, and `retry_after_seconds`. The refusal affects only that send; neither session is stopped or
-canceled. `session.messaging.reply_watch_ttl` (default `24h`; `0s` never expires a watch;
-otherwise 1m–30d): it releases an outstanding `notify_on_complete` reply watch, including one
-waiting for a follow-up. At the original deadline the `expired` outcome wakes the sender and the
-watch stops counting as work. `session.messaging.queue_promote_after` (default `2m`, `0s` or
-10s–24h) delivers a `queue` message from another session into a long-running target: once the target has
-been in the same turn this long and its provider supports injected steering, the oldest waiting agent
-message is injected into the live turn with its original message id, so its reply watch still follows it.
-Coalesced monitor wakes promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
-turn to end, and it never runs while operator input is waiting. `0s` disables it. These values apply when the
-daemon starts.
-
-`providers.<name>.steer_capability` accepts `steer_ext`, `concurrent_prompt`, or `none`.
-An advertised steering extension takes precedence over this override. Otherwise the daemon uses
-the override, then a binary-verified provider table entry, then `none`. Unverified providers have
-no assumed injection support. This setting applies when a provider process initializes.
-
-```toml
-[providers.custom]
-command = "my-acp-agent"
-steer_capability = "none"
-```
-
-See [Session control plane](/docs/sessions/control-plane) for delivery outcomes and strict fences.
-
 ## Session component catalog
 
 ```toml
@@ -1775,28 +1773,6 @@ Invalid values fail config validation with messages such as
 `session.move.phase_timeout must be between 1m and 15m` or
 `session.move.ignored_regenerable contains an invalid folder name "a/b"`. All `session.move.*`
 changes are `restart-required`.
-
-## `[subagents]`
-
-`[subagents]` controls [subagents](/docs/sessions/subagents): child agent sessions an agent delegates
-one task to with `compozy__subagent_delegate`. Subagents have no depth, count, or TTL limits; recursion
-is bounded by narrowing-only permissions, the active-turn requirement, and the stop cascade. The one
-setting caps how much of a subagent's answer reaches the parent, so one subagent cannot flood the
-parent's context.
-
-```toml
-[subagents]
-result_max_chars = 60000
-```
-
-| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                                                                                                |
-| ------------------ | ------- | ------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true` and tells the parent to use `compozy__session_history` on `child_session_id`. The full text stays in the subagent's session transcript. |
-
-The value is read when a subagent settles, so a reload applies to subagents that finish afterwards.
-An invalid value fails config validation with the key path, for example
-`subagents.result_max_chars must be between 1000 and 1000000: 999`. A workspace
-`.compozy/config.toml` may override it for sessions in that workspace.
 
 ## `[agents.soul]`
 
@@ -3305,6 +3281,50 @@ Error: remote.push.preview: must be one of full, title, none
 
 Read the result with `compozy remote status --json` (`push.enabled` and `push.preview`). See
 [Push notifications](/docs/computers/remote-host#push-notifications).
+
+## Follow-up behavior and steering capability
+
+`session.busy_input.default_mode` defaults to `steer`; choose `queue` to defer busy follow-ups.
+Changes to this default through General Settings apply to subsequent admissions without a daemon
+restart. The older `interrupt` default is deprecated. It still loads with a warning, and a later
+release removes it. Interrupt remains an explicit per-send action.
+
+For providers without native steering, `steer_boundary_timeout` waits up to `45s` for all active
+tools to finish before canceling and reprompting. Set it to `"0s"` for immediate cancellation.
+Negative durations are rejected. Without observed tool events from the runtime, steering queues
+until the turn ends. Explicit interrupt always cancels immediately. Changes to
+`steer_boundary_timeout` take effect after a daemon restart.
+
+## Agent message budget and reply watches
+
+`session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
+(default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.
+The count comes from durable admissions, so retries of an admitted message are not counted twice. A send
+past the budget is refused with `message_rate_limited` (HTTP 429), and the error details carry `limit`,
+`window`, and `retry_after_seconds`. The refusal affects only that send; neither session is stopped or
+canceled. `session.messaging.reply_watch_ttl` (default `24h`; `0s` never expires a watch;
+otherwise 1m–30d): it releases an outstanding `notify_on_complete` reply watch, including one
+waiting for a follow-up. At the original deadline the `expired` outcome wakes the sender and the
+watch stops counting as work. `session.messaging.queue_promote_after` (default `2m`, `0s` or
+10s–24h) delivers a `queue` message from another session into a long-running target: once the target has
+been in the same turn this long and its provider supports injected steering, the oldest waiting agent
+message is injected into the live turn with its original message id, so its reply watch still follows it.
+Coalesced monitor wakes promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
+turn to end, and it never runs while operator input is waiting. `0s` disables it. These values apply when the
+daemon starts.
+
+`providers.<name>.steer_capability` accepts `steer_ext`, `concurrent_prompt`, or `none`.
+An advertised steering extension takes precedence over this override. Otherwise the daemon uses
+the override, then a binary-verified provider table entry, then `none`. Unverified providers have
+no assumed injection support. This setting applies when a provider process initializes.
+
+```toml
+[providers.custom]
+command = "my-acp-agent"
+steer_capability = "none"
+```
+
+See [Session control plane](/docs/sessions/control-plane) for delivery outcomes and strict fences.
 
 ## Related Pages
 

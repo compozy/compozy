@@ -54,7 +54,7 @@ on load without rewriting your history. The app ids `jobs` and `triggers` are al
 (`--app automations --pathname /automations/jobs/<job-id>`). Any unregistered app id is refused
 with `window_manager_invalid_command` (HTTP 422, "unregistered window app") on HTTP, UDS, the CLI,
 and native tools, before anything changes. See [Upgrading from v0.3](/docs/automation#upgrading-from-v03)
-and [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+and [v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 On `window_manager_revision_conflict`, read the topology again and recompute the semantic action.
 Do not replay stale node IDs or weights blindly.

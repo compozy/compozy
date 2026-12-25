@@ -40,8 +40,8 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[window_manager]`                                         | Padrões aplicados em tempo de execução às áreas de trabalho virtuais, abas, foco, layout, transições e atalhos.                    | novas janelas em abas, sem espaços entre janelas, uma divisão visível por vez em telas pequenas e histórico de 50 entradas                                            |
 | `[defaults]`                                               | Resolução do agente padrão e do runtime da sessão, incluindo provedor, modelo e nível de raciocínio.                               | `agent = "general"`, `provider = ""`                                                                                                                                  |
 | `[roles.auto_title]`                                       | Roteamento das sessões que geram títulos automáticos.                                                                              | ativado, herda o agente que fez a chamada                                                                                                                             |
-| `[limits]`                                                 | Limite de agentes em execução simultânea no daemon.                                                                                | `max_concurrent_agents = 20`                                                                                                                                          |
-| `[session.limits]`                                         | Obsoleto. O sistema ainda lê `timeout`, mas ele não tem efeito.                                                                    | `timeout = "0s"`                                                                                                                                                      |
+| `[limits]`                                                 | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem.                       | sem limite                                                                                                                                                            |
+| `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.10.0.                                                                     | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
@@ -278,13 +278,8 @@ speed = "fast"
 acp_options = [{ id = "thinking", bool_value = true }]
 
 [limits]
-# Positive daemon-wide agent concurrency bound.
-max_concurrent_agents = 20
-
-[session.limits]
-# Deprecated: this key still loads, but no session enforces it.
-# Use session.supervision.idle_release_after for idle sessions.
-timeout = "0s"
+# Background agent starts wait while this number of agents work. Set to 0 for no limit.
+max_concurrent_agents = 0
 
 [session.busy_input]
 # Busy follow-ups steer by default; queue defers them until the current turn ends.
@@ -1154,9 +1149,39 @@ O HTTP e o UDS oferecem as mesmas representações `GET /api/roles` e `GET /api/
 
 ## `[limits]`
 
-| Campo                   | Tipo    | Padrão | Valores válidos   | Descrição                                                                  |
-| ----------------------- | ------- | ------ | ----------------- | -------------------------------------------------------------------------- |
-| `max_concurrent_agents` | inteiro | `20`   | Inteiro positivo. | Limite de subprocessos de agentes em execução simultânea em todo o daemon. |
+| Campo                   | Tipo    | Padrão | Valores válidos   | Descrição                                                                                                                           |
+| ----------------------- | ------- | ------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `max_concurrent_agents` | inteiro | `0`    | Zero ou positivo. | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem. `0` não define limite. |
+
+Por padrão, o CompozyOS não define limite. Um agente conta desde a inicialização até o fim do turno. Uma sessão ociosa não conta.
+
+Quando o número de agentes em trabalho atinge o limite, o CompozyOS aplica as regras a seguir.
+
+- As novas sessões de automações agendadas ou acionadas e de Loops aguardam até um agente terminar o turno.
+- Um agente que cria uma sessão filha ou delega a um subagente aguarda até 20 segundos. Depois disso, a inicialização falha com o motivo `agent_limit_reached`. O agente que faz o pedido também conta.
+- A verificação agendada de um agente always-on não é executada. Ela continua pendente e ocorre quando um agente termina o turno.
+- Uma sessão que você inicia sempre prossegue. O daemon registra o aviso `session.start.over_agent_limit` no log.
+
+O limite vale para todo o daemon, que lê o valor da configuração do usuário na inicialização. Por isso, um valor em um workspace não tem efeito e uma alteração exige reinicialização.
+
+As versões anteriores mostravam o padrão `20`, mas não o aplicavam. Ao salvar **Configurações → Geral**, o sistema também gravava esse valor em `config.toml`. No primeiro carregamento, o CompozyOS transforma esse valor em um comentário. Para limitar os agentes, defina a chave novamente.
+
+## `[subagents]`
+
+`[subagents]` controla os [subagentes](/docs/sessions/subagents), sessões filhas às quais um agente delega uma tarefa com `compozy__subagent_delegate`. A única opção limita o tamanho da resposta repassada à sessão de origem, para que um subagente não ocupe todo o contexto dela. As permissões só podem diminuir, a delegação exige um turno ativo e as paradas se propagam às sessões filhas. Essas regras limitam a recursão.
+
+| Campo              | Tipo    | Padrão  | Valores válidos       | Descrição                                                                                                                                                                                                                        |
+| ------------------ | ------- | ------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | inteiro | `60000` | De `1000` a `1000000` | Limite de tamanho de `result` nas respostas de `compozy__subagent_status`, da CLI e das APIs HTTP e UDS. Um resultado cortado define `result_truncated: true`. O texto completo permanece na transcrição da sessão do subagente. |
+
+Um valor inválido gera um erro de validação com o caminho da chave, como `subagents.result_max_chars must be between 1000 and 1000000: 999`.
+
+```toml
+[subagents]
+result_max_chars = 60000
+```
+
+`result_max_chars` limita o resultado das ferramentas de subagente a um valor entre 1.000 e 1.000.000 de caracteres. O padrão é 60.000. A resposta completa permanece na transcrição da sessão filha. Quando o sistema corta o resultado, ele indica como usar `compozy__session_history` em `child_session_id`. As camadas de workspace substituem o valor global apenas no respectivo workspace. O serviço lê o valor atual quando o subagente termina. As mudanças valem para os próximos resultados sem exigir reinicialização. Subagentes não têm limites próprios de profundidade, quantidade ou tempo de vida. Um limite em [`[limits]`](#limits) também vale para eles.
 
 ## `[session.restart]`
 
@@ -1183,15 +1208,15 @@ Por padrão, o sistema tenta novamente após 15 s, depois de mais 30 s e a cada 
 
 <Callout type="warn">
   `session.limits.timeout` está obsoleto e não tem efeito. O fim desse prazo não encerra nem
-  interrompe sessões. O sistema ainda aceita leituras e gravações para manter a compatibilidade com
-  arquivos e scripts. Um valor diferente de zero gera um aviso de descontinuação no carregamento.
-  Uma versão futura remove essa chave. Para liberar o agente de uma sessão ociosa, use
+  interrompe sessões. Até o fim da v0.9, o sistema aceita leituras e gravações para manter a
+  compatibilidade com arquivos e scripts. Um valor diferente de zero gera um aviso de descontinuação
+  no carregamento. A v0.10.0 remove essa chave. Para liberar o agente de uma sessão ociosa, use
   [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                        |
-| --------- | ------- | ------ | --------------------------------------------------- | ------------------------------------------------ |
-| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. Use `idle_release_after`. |
+| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                                                  |
+| --------- | ------- | ------ | --------------------------------------------------- | -------------------------------------------------------------------------- |
+| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. A v0.10.0 remove a opção. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1297,26 +1322,6 @@ Configurações → Geral → **Pausar agentes ociosos após** permite editar `i
 
 As chaves antigas `inactivity_warning_after` e `inactivity_timeout` estão descontinuadas. O sistema ainda as lê e grava e emite um aviso de descontinuação. Uma versão futura as remove. Um arquivo que usa apenas essas chaves mantém os temporizadores absolutos independentes, inclusive avisos desativados e prazos iguais para aviso e parada. Definir qualquer uma das novas chaves de tempo ativa as novas regras para zero. Valores novos explícitos substituem os respectivos valores antigos convertidos. Para limites antigos positivos comuns, use o prazo de aviso em `quiet_after` e a diferença entre os prazos em `stop_grace`.
 
-## Comportamento de mensagens adicionais e suporte a orientações durante o turno
-
-`session.busy_input.default_mode` usa `steer` por padrão. Escolha `queue` para adiar mensagens adicionais enquanto o agente estiver ocupado. Alterar esse padrão nas Configurações gerais afeta as próximas mensagens aceitas sem exigir reinicialização. O antigo padrão `interrupt` está descontinuado. O sistema ainda o aceita com um aviso, e uma versão futura o remove. Interromper continua a exigir uma ação explícita em cada envio.
-
-Para provedores sem suporte nativo a orientações durante o turno, `steer_boundary_timeout` aguarda até `45s` pela conclusão de todas as ferramentas ativas antes de cancelar e reenviar o prompt. Defina `"0s"` para cancelar imediatamente. O sistema rejeita durações negativas. Sem observar eventos de ferramentas do runtime, o sistema mantém as orientações na fila até o fim do turno. Uma interrupção explícita sempre cancela de imediato. Alterações em `steer_boundary_timeout` entram em vigor após reiniciar o daemon.
-
-## Limites de mensagens de agentes e monitoramento de respostas
-
-`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
-
-`providers.<name>.steer_capability` aceita `steer_ext`, `concurrent_prompt` ou `none`. Uma extensão de orientação anunciada pelo provedor tem prioridade sobre essa opção. Nos demais casos, o daemon usa o valor configurado, depois uma entrada da tabela de provedores verificada pelo binário e, por último, `none`. O daemon não presume suporte à inserção de mensagens em provedores sem verificação. A opção entra em vigor ao iniciar o processo do provedor.
-
-```toml
-[providers.custom]
-command = "my-acp-agent"
-steer_capability = "none"
-```
-
-Consulte [Controle de sessões](/docs/sessions/control-plane) para conhecer os resultados de entrega e os limites estritos.
-
 ## Catálogo de componentes da sessão
 
 ```toml
@@ -1402,21 +1407,6 @@ ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build
 A espera por um turno em execução não conta para `phase_timeout`. O comando de preparação do projeto no destino tem um prazo próprio. Durante a preparação, o limite `worktrees.setup_timeout` do destino (10 minutos por padrão) é somado ao prazo da origem. `ignored_regenerable` muda apenas a contagem do aviso e a prévia de liberação. Remover uma worktree ainda exclui essas pastas. As operações de clone e fetch aceitam apenas origens `https` e `ssh`. Nenhuma chave altera essa regra.
 
 Valores inválidos impedem a validação da configuração e geram mensagens como `session.move.phase_timeout must be between 1m and 15m` ou `session.move.ignored_regenerable contains an invalid folder name "a/b"`. Todas as alterações de `session.move.*` têm o ciclo de vida `restart-required`.
-
-## `[subagents]`
-
-`[subagents]` controla os [subagentes](/docs/sessions/subagents), sessões filhas de agentes às quais um agente delega uma tarefa com `compozy__subagent_delegate`. Subagentes não têm limite de profundidade, quantidade ou tempo de vida. As permissões só podem diminuir, a delegação exige um turno ativo e as paradas se propagam às sessões filhas. Essas regras limitam a recursão. A única opção limita o tamanho da resposta repassada à sessão de origem para evitar que um subagente ocupe todo o contexto.
-
-```toml
-[subagents]
-result_max_chars = 60000
-```
-
-| Campo              | Tipo    | Padrão  | Valores válidos       | Descrição                                                                                                                                                                                                                                                                                            |
-| ------------------ | ------- | ------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | inteiro | `60000` | De `1000` a `1000000` | Limite de tamanho de `result` nas respostas de `compozy__subagent_status`, da CLI e das APIs HTTP e UDS. Um resultado cortado define `result_truncated: true` e indica como usar `compozy__session_history` em `child_session_id`. O texto completo permanece na transcrição da sessão do subagente. |
-
-O sistema lê o valor ao concluir o trabalho de um subagente. Uma recarga afeta os subagentes que terminarem depois dela. Um valor inválido gera um erro de validação com o caminho da chave, como `subagents.result_max_chars must be between 1000 and 1000000: 999`. O arquivo `.compozy/config.toml` de um workspace pode substituir o limite para as sessões desse workspace.
 
 ## `[agents.soul]`
 
@@ -2500,6 +2490,26 @@ Error: remote.push.preview: must be one of full, title, none
 
 Confira o resultado com `compozy remote status --json` (`push.enabled` e `push.preview`). Consulte
 [Notificações push](/docs/computers/remote-host#push-notifications).
+
+## Comportamento de mensagens adicionais e suporte a orientações durante o turno
+
+`session.busy_input.default_mode` usa `steer` por padrão. Escolha `queue` para adiar mensagens adicionais enquanto o agente estiver ocupado. Alterar esse padrão nas Configurações gerais afeta as próximas mensagens aceitas sem exigir reinicialização. O antigo padrão `interrupt` está descontinuado. O sistema ainda o aceita com um aviso, e uma versão futura o remove. Interromper continua a exigir uma ação explícita em cada envio.
+
+Para provedores sem suporte nativo a orientações durante o turno, `steer_boundary_timeout` aguarda até `45s` pela conclusão de todas as ferramentas ativas antes de cancelar e reenviar o prompt. Defina `"0s"` para cancelar imediatamente. O sistema rejeita durações negativas. Sem observar eventos de ferramentas do runtime, o sistema mantém as orientações na fila até o fim do turno. Uma interrupção explícita sempre cancela de imediato. Alterações em `steer_boundary_timeout` entram em vigor após reiniciar o daemon.
+
+## Limites de mensagens de agentes e monitoramento de respostas
+
+`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
+
+`providers.<name>.steer_capability` aceita `steer_ext`, `concurrent_prompt` ou `none`. Uma extensão de orientação anunciada pelo provedor tem prioridade sobre essa opção. Nos demais casos, o daemon usa o valor configurado, depois uma entrada da tabela de provedores verificada pelo binário e, por último, `none`. O daemon não presume suporte à inserção de mensagens em provedores sem verificação. A opção entra em vigor ao iniciar o processo do provedor.
+
+```toml
+[providers.custom]
+command = "my-acp-agent"
+steer_capability = "none"
+```
+
+Consulte [Controle de sessões](/docs/sessions/control-plane) para conhecer os resultados de entrega e os limites estritos.
 
 ## Páginas relacionadas
 

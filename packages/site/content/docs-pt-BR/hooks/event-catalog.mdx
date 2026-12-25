@@ -115,7 +115,7 @@ Os hooks de execução de Loops observam e controlam o ciclo de vida das execuç
 
 Os payloads de `loop.execution.*` incluem `profile_id`, `workspace_id`, `execution_id`, `loop_run_id`, `loop_name`, `node_id`, `kind`, `attempt`, `session_id`, `agent_name` e metadados de autor e origem. Um `LoopExecutionPreClaimPatch` pode recusar a reivindicação (`deny`, `deny_reason`), acrescentar `add_required_capabilities` ou aumentar `priority_min` sem permitir reduções. Uma execução recusada fica na fila até ocorrer uma ativação por inclusão na fila, reinserção do nó na fila ou recuperação na inicialização do daemon. Os payloads de hooks nunca expõem tokens Bearer brutos de reivindicação.
 
-Declarações salvas para eventos descontinuados `task.*` ou `coordinator.*` continuam em `compozy hooks list` com o estado `retired` e nunca disparam. Criar hooks para eventos descontinuados retorna `hook_event_retired`. Consulte o [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0).
+Declarações salvas para eventos descontinuados `task.*` ou `coordinator.*` continuam em `compozy hooks list` com o estado `retired` e nunca disparam. Criar hooks para eventos descontinuados retorna `hook_event_retired`. Consulte o [guia de migração para a v0.8.5](/docs/migration#loop-substrate-0-8-5).
 
 ### Criação de sessões filhas
 
