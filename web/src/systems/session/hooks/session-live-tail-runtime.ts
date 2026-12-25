@@ -9,6 +9,7 @@ import {
   transcriptFrameCanApply,
   transcriptPageFromResponse,
   transcriptStreamCursor,
+  withoutSupersededEntries,
 } from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -95,17 +96,18 @@ interface NormalizedFrames {
 }
 
 /**
- * Normalizes every queued frame in one pass. A rejected batch is retried frame
- * by frame so the frames before the failing one still apply, as they would
- * have one at a time.
+ * Normalizes every queued frame in one pass, and only the newest copy of an entry
+ * that several frames carry. A rejected batch is retried frame by frame with all
+ * its copies, so the frames before the failing one still apply, as they would have
+ * one at a time.
  */
 async function normalizeFrames(frames: readonly SessionLiveTailFrame[]): Promise<NormalizedFrames> {
   try {
     // Normalization may leave out an entry whose every part was invalid, so each
     // entry carries its frame instead of relying on per-frame offsets.
     const flat = await normalizeTranscriptEntries(
-      frames.flatMap((frame, frameIndex) =>
-        frame.payload.entries.map(entry => ({ entry, frameIndex, message: entry.message }))
+      withoutSupersededEntries(frames.map(frame => frame.payload)).flatMap((kept, frameIndex) =>
+        kept.map(entry => ({ entry, frameIndex, message: entry.message }))
       )
     );
     const entries: NormalizedSessionTranscriptEntry[][] = frames.map(() => []);

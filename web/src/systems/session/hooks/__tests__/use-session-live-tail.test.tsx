@@ -1733,6 +1733,60 @@ describe("useSessionLiveTail", () => {
     expect(batched.result.current.transport.phase).toBe("live");
   });
 
+  // Invariant: a running turn is one entry that each frame carries complete, so a batch checks
+  // one copy of it, not one for each frame. A dropped part is reported once for each check.
+  it("Should check only the newest copy of a turn that several queued frames carry", async () => {
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(
+      transcriptResponse([sessionTranscriptFixture[0]!])
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { result, sources, queryClient } = renderLiveTail();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    const liveTurn = (sequence: number, text: string) => ({
+      cursor: sequence,
+      entries: [
+        {
+          message: {
+            id: "live-turn",
+            role: "assistant",
+            parts: [
+              { type: "text", text },
+              { type: "text", text: 42 },
+            ],
+          },
+          sequence,
+          start_sequence: 2,
+        },
+      ],
+      epoch: 1,
+      generation: 1,
+      has_more: false,
+      max_sequence: sequence,
+      session_id: SESSION_ID,
+    });
+
+    act(() => {
+      sources[0]?.emit("transcript_delta", liveTurn(2, "One"), "2");
+      sources[0]?.emit("transcript_delta", liveTurn(3, "One two"), "3");
+      sources[0]?.emit("transcript_delta", liveTurn(4, "One two three"), "4");
+    });
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    const checks = warn.mock.calls.filter(
+      ([text]) => text === "Dropped an invalid transcript part"
+    );
+    expect(checks).toHaveLength(1);
+    const head = queryClient.getQueryData<SessionTranscriptData>(
+      sessionKeys.transcript(WORKSPACE_ID, SESSION_ID)
+    )?.pages[0];
+    expect(head).toMatchObject({ cursor: 4, max_sequence: 4 });
+    expect(head?.entries.at(-1)).toMatchObject({
+      message: { id: "live-turn", parts: [{ type: "text", text: "One two three" }] },
+      sequence: 4,
+      start_sequence: 2,
+    });
+  });
+
   it("Should keep the in-order prefix and reconnect from it when a batched frame breaks the fence", async () => {
     vi.useFakeTimers();
     vi.mocked(fetchSessionTranscript).mockResolvedValue(

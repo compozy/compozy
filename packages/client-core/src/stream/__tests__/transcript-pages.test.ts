@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import { sessionStreamQuery } from "../stream-cursor";
-import type { TranscriptEntry } from "../transcript-entries";
+import { withoutSupersededEntries, type TranscriptEntry } from "../transcript-entries";
 import {
   applyTranscriptDelta,
   applyTranscriptSnapshot,
@@ -177,6 +177,62 @@ describe("transcript pages", () => {
       [3, 5],
       [6, 9],
       [7, 9],
+    ]);
+  });
+
+  // Invariant: a batch without its superseded copies gives the same pages as the complete batch,
+  // also when another history stops it. Owner: transcript pages; canonical suite: this file.
+  it("Should leave out only the entry copies that the batch itself replaces", () => {
+    const frame = (
+      generation: number,
+      cursor: number,
+      entries: TranscriptEntry<TestMessage>[]
+    ) => ({
+      cursor,
+      entries,
+      epoch: 1,
+      generation,
+      has_more: false,
+      max_sequence: cursor,
+      session_id: "chat",
+    });
+    const frames = [
+      frame(1, 2, [entry(1, 1, "question"), entry(2, 2, "draft")]),
+      frame(1, 3, [entry(2, 3, "longer draft")]),
+      frame(2, 9, [entry(2, 9, "another history")]),
+      frame(1, 10, [entry(2, 10, "after the stop")]),
+    ];
+    const kept = withoutSupersededEntries(frames);
+    expect(kept.map(entries => entries.map(item => item.sequence))).toEqual([[1], [3], [9], [10]]);
+
+    const applyBatch = (entriesByFrame: TranscriptEntry<TestMessage>[][]) => {
+      let pages = transcriptData([]);
+      for (const [index, item] of frames.entries()) {
+        if (!transcriptFrameCanApply(pages, item)) break;
+        pages = applyTranscriptDelta(
+          pages,
+          { ...item, entries: entriesByFrame[index]! },
+          item.cursor
+        );
+      }
+      return pages;
+    };
+    const applied = applyBatch(kept);
+    expect(applied).toEqual(applyBatch(frames.map(item => item.entries)));
+    expect(flattenTranscriptEntries(applied)).toEqual([
+      entry(1, 1, "question"),
+      entry(2, 3, "longer draft"),
+    ]);
+
+    // An older revision replaces nothing, and an entry without a position has no copies.
+    const unpositioned = { ...entry(4, 5, "legacy"), start_sequence: NaN };
+    const mixed = [
+      frame(1, 5, [entry(3, 5, "newer"), entry(5, 5, "first"), unpositioned]),
+      frame(1, 5, [entry(3, 4, "stale"), entry(5, 5, "same revision"), unpositioned]),
+    ];
+    expect(withoutSupersededEntries(mixed)).toEqual([
+      [entry(3, 5, "newer"), unpositioned],
+      mixed[1]!.entries,
     ]);
   });
 

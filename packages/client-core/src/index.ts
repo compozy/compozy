@@ -96,6 +96,7 @@ export {
 } from "./stream/stream-cursor";
 export {
   shareTranscriptOrder,
+  withoutSupersededEntries,
   type TranscriptEntry,
   type TranscriptMessageLike,
 } from "./stream/transcript-entries";
