@@ -145,8 +145,9 @@ export function useCodeViewerSelection(enabled: boolean, contentKey: string) {
 
   // Focus stays on the viewer's host after a selection, so Escape never passes through the code.
   // Capture: this Escape hides the action and does nothing else, such as closing Find.
+  // Layout effect: the listener is ready when the action appears, so no Escape gets past it.
   const visible = selection !== null;
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!source || !visible) return;
     const doc = source.ownerDocument;
     const onKeyDown = (event: KeyboardEvent) => {
