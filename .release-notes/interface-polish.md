@@ -1,6 +1,6 @@
 ---
 title: A clearer and faster interface
-type: improvement
+type: highlight
 ---
 
 - Long conversations scroll without a stutter, and a stopped or failed turn shows its correct state.

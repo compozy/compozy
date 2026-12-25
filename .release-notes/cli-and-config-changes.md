@@ -1,6 +1,6 @@
 ---
 title: Check your scripts for these CLI and config changes
-type: improvement
+type: breaking
 ---
 
 - An unknown subcommand or an extra argument now fails with exit code `2`. Before, the command printed the help and ended with `0`.
