@@ -133,7 +133,7 @@ func TestNewRemoteWebhookRoutes(t *testing.T) {
 		})
 
 		admit := func(context.Context, string, ingress.SubjectRef) error { return nil }
-		if routes := NewRemoteWebhookRoutes(nil, admit, time.Now); routes == nil {
+		if routes := NewRemoteWebhookRoutes(nil, nil, admit, time.Now); routes == nil {
 			t.Fatal("NewRemoteWebhookRoutes() = nil, want a handler")
 		}
 		if output.Len() != 0 {
