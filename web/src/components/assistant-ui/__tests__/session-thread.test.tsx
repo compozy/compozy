@@ -4208,6 +4208,11 @@ describe("SessionThread transcript states", () => {
       "src",
       `/api/workspaces/${workspaceId}/sessions/${sessionId}/attachments/att-image/bytes`
     );
+    // Persisted dimensions reserve the same space before and after a tiny preview loads.
+    const image = within(imageFrames[0]!).getByRole("img");
+    expect(image).toHaveStyle({ width: "280px" });
+    fireEvent.load(image);
+    expect(image).toHaveStyle({ width: "280px" });
     expect(imageFrames[0]).not.toHaveAttribute("role");
     expect(screen.getByTestId("user-message-attachment-file-card")).toHaveAttribute(
       "href",
@@ -4311,7 +4316,15 @@ describe("SessionThread transcript states", () => {
     ];
     renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
 
-    fireEvent.error(await screen.findByRole("img", { name: "shot.png" }));
+    const image = await screen.findByRole("img", { name: "shot.png" });
+    expect(image).toHaveStyle({ width: "224px" });
+    Object.defineProperties(image, {
+      naturalWidth: { value: 300 },
+      naturalHeight: { value: 600 },
+    });
+    fireEvent.load(image);
+    expect(image).toHaveStyle({ width: "84px" });
+    fireEvent.error(image);
     const failed = screen.getByTestId("user-message-attachment-failed");
     expect(failed).toHaveTextContent("shot.png");
     expect(failed).toHaveTextContent("Couldn't load the image");
@@ -8299,9 +8312,22 @@ describe("SessionThread composer running semantics", () => {
     expect(note).toHaveAttribute("data-kind", "unconfirmed");
     expect(note).toHaveAttribute("data-code", "unconfirmed");
     expect(note).toHaveTextContent(
-      "Not confirmed — Failed to fetch. Retry replays the same message; nothing is sent twice."
+      "Not confirmed — CompozyOS didn't answer. Retry replays the same message; nothing is sent twice."
     );
     expect(note).not.toHaveTextContent("Not sent");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(within(note).getByText("Sem confirmação.")).toBeInTheDocument();
+      expect(note).toHaveTextContent("O CompozyOS não respondeu.");
+      expect(note).not.toHaveTextContent("Failed to fetch");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
     expect(screen.queryByTestId("composer-feedback-suffix")).not.toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
     expect(composerText()).toBe("");

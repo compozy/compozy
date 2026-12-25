@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_attachments";
-import { X } from "@compozy/ui/icons";
+import { RotateCcw, X } from "@compozy/ui/icons";
 import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 
 import { cn } from "@/lib/utils";
@@ -90,12 +90,11 @@ function AttachmentThumb({
           }}
           className={cn("size-full object-cover", uploading ? "opacity-45" : null)}
         />
-      ) : (
+      ) : uploading ? null : (
         <Eyebrow
           className={cn(
             "leading-none",
-            model.state === "rejected" ? "text-destructive" : "text-subtle",
-            uploading ? "opacity-45" : null
+            model.state === "rejected" ? "text-destructive" : "text-subtle"
           )}
         >
           {attachmentExtensionMark(model.name, model.mimeType, locale)}
@@ -188,8 +187,10 @@ export function SessionAttachmentTile({
           {model.name}
         </span>
         <span
+          title={model.sizeLabel}
           className={cn(
-            "font-mono text-eyebrow tabular-nums",
+            "truncate text-eyebrow",
+            model.state === "ready" && "font-mono tabular-nums",
             attachmentSizeTone(model.state),
             model.state === "uploading" ? "text-subtle" : null
           )}
@@ -198,8 +199,15 @@ export function SessionAttachmentTile({
         </span>
       </span>
       {showRetry ? (
-        <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
-          {m.web_attachments_retry({}, { locale })}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onRetry}
+          aria-label={m.web_attachments_retry({}, { locale })}
+          title={m.web_attachments_retry({}, { locale })}
+        >
+          <RotateCcw className="size-3" aria-hidden="true" />
         </Button>
       ) : null}
       {onRemove ? (

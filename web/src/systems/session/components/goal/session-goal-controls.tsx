@@ -154,7 +154,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
   const pending = props.pendingAction !== undefined;
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-1"
+      className="-me-2 flex min-w-0 flex-wrap items-center gap-1"
       aria-label={m.session_inspector_goal_controls({}, { locale })}
       role="group"
     >

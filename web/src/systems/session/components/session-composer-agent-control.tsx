@@ -26,7 +26,7 @@ function SwitchNote({ switching, held = false }: { switching: boolean; held?: bo
       role="status"
       aria-live="polite"
       data-testid="session-composer-agent-switch-note"
-      className="flex min-w-0 items-center gap-1.5 text-form-hint leading-snug wrap-anywhere text-fg-2"
+      className="flex min-w-0 items-center gap-1.5 ps-1.5 text-form-hint leading-snug wrap-anywhere text-fg-2"
     >
       {switching ? <Spinner aria-hidden="true" className="size-3 shrink-0" /> : null}
       {note}

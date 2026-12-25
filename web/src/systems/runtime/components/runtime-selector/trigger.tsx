@@ -53,7 +53,7 @@ function triggerSurfaceClass(
   }
   if (variant === "composer") {
     return cn(
-      "group h-(--size-button-icon-default) gap-1.5 border-0 bg-transparent px-2.5 shadow-none",
+      "group h-(--size-button-icon-default) gap-1.5 border-0 bg-transparent ps-1.5 pe-2.5 shadow-none",
       "hover:bg-transparent focus-visible:shadow-focus-ring",
       inert && "cursor-not-allowed opacity-60"
     );

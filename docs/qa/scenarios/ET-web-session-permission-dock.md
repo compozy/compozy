@@ -129,3 +129,9 @@ In a 320px pane with all four decisions enabled, inspect a long subject with the
    The work group shows one visible receipt with the call. The automatic approval audit contains no copy.
 4. Repeat without a matching ID. Keep the manual receipt visible separately. Never assign it to a neighboring call.
 5. Reconnect and reload in `en` and `pt-BR`. Check localized pills, receipt text and accessible names against the same decisions.
+
+## File and command subjects
+
+1. Request file access. Check that the dock displays the path once.
+2. Request permission for a command with a separate resource. Check that both remain visible.
+3. Open the decline menu from its grouped button. Check that both decline decisions remain available.

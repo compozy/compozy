@@ -168,7 +168,15 @@ describe("session busy-input read models", () => {
       message: null,
     });
     expect(describeSessionBusyInputUnconfirmed("Failed to fetch")).toBe(
-      "Not confirmed — Failed to fetch. Retry replays the same message; nothing is sent twice."
+      "Not confirmed — CompozyOS didn't answer. Retry replays the same message; nothing is sent twice."
+    );
+    expect(
+      describeSessionBusyInputUnconfirmed(
+        "NetworkError when attempting to fetch resource.",
+        "pt-BR"
+      )
+    ).toBe(
+      "Sem confirmação. O CompozyOS não respondeu. Tente de novo para repetir a solicitação sem duplicar a mensagem."
     );
     expect(describeSessionBusyInputUnconfirmed(null)).toBe(
       "Not confirmed — CompozyOS didn't answer. Retry replays the same message; nothing is sent twice."

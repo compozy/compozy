@@ -79,3 +79,12 @@ the newer draft.
 3. Reload both windows. Each composer must retain its exact message.
 4. Send one message. Use Back in the other window. Only the unsent draft must remain.
 5. Repeat with drafts from the previous release. Confirm that both survive the first reload.
+
+## Short and busy sessions
+
+1. Compare the first picker with the draft text before and after loading. Switch agents and inspect the note beside the picker.
+2. Open the @ menu. Check that empty groups keep their own compact messages.
+3. Fill the queue. Check the count, the full indicator and the action buttons in a narrow window.
+4. Edit one queued message. Check both field margins and the position of rows without actions.
+5. Disconnect after a send starts. Compare the unconfirmed message in English and Portuguese. Only the outcome uses emphasis.
+6. Check that a browser network error shows the localized explanation. Retry the same message once.

@@ -217,7 +217,12 @@ export function describeSessionBusyInputUnconfirmed(
   message: string | null,
   locale: Locale = getLocale()
 ): string {
-  const detail = message ?? m.composer_states_compozy_os_didnt_answer({}, { locale });
+  const browserError =
+    !message ||
+    /^(Failed to fetch|NetworkError when attempting to fetch resource|Load failed)\.?$/iu.test(
+      message.trim()
+    );
+  const detail = browserError ? m.composer_states_compozy_os_didnt_answer({}, { locale }) : message;
   return m.composer_states_not_confirmed_detail_retry_replays_the_same_message(
     { detail },
     { locale }

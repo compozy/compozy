@@ -35,3 +35,5 @@ For #1149 attention outcomes, verify that the paused strip displays the wait tim
 reason from the snapshot, with its recovery guidance, including after refresh.
 
 At 320px, expand the goal, read the objective, contract and verdict, then open verification sessions. Tab through the run and verification links and confirm focus and the full session name remain visible.
+
+Compare the end of the goal controls with the step count. Check that expanded and collapsed alerts share the same margins.

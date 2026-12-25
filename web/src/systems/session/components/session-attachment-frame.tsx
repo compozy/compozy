@@ -5,11 +5,7 @@ import { useState, type ComponentProps } from "react";
 import { Button } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
-import {
-  SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT,
-  SESSION_ATTACHMENT_IMAGE_MAX_WIDTH,
-  sessionAttachmentImageSize,
-} from "../lib/session-attachment-geometry";
+import { sessionAttachmentImageSize } from "../lib/session-attachment-geometry";
 
 import { SessionAttachmentImagePreview } from "./session-attachment-image-preview";
 
@@ -21,11 +17,9 @@ export interface SessionAttachmentFrameProps extends ComponentProps<"button"> {
 }
 
 /** What happened to the image of one address. `refocus` keeps the focus in the frame when it swaps. */
-interface ImageLoad {
-  src: string;
-  status: "failed" | "retrying";
-  refocus: boolean;
-}
+type ImageLoad =
+  | { src: string; status: "failed" | "retrying"; refocus: boolean }
+  | { src: string; status: "loaded"; width: number; height: number };
 
 function focusOnMount(node: HTMLElement | null): void {
   node?.focus({ preventScroll: true });
@@ -94,20 +88,26 @@ export function SessionAttachmentFrame({
     );
   }
 
+  const hasSize = width && height && width > 0 && height > 0;
+  const box =
+    !hasSize && load?.status === "loaded"
+      ? sessionAttachmentImageSize(load.width, load.height)
+      : sessionAttachmentImageSize(width, height);
+
   return (
     <SessionAttachmentImagePreview
       filename={filename}
       source={src}
       trigger={
         <Button
-          ref={load?.refocus ? focusOnMount : undefined}
+          ref={load?.status === "retrying" && load.refocus ? focusOnMount : undefined}
           type="button"
           variant="ghost"
           aria-label={m.composer_preview_filename({ filename }, { locale })}
           data-testid="user-message-attachment-frame"
           title={title ?? filename}
           className={cn(
-            "att-frame group/att-frame relative block h-auto max-w-70 shrink-0 overflow-hidden p-0",
+            "att-frame group/att-frame relative block h-auto max-w-full shrink-0 overflow-hidden p-0",
             "rounded-lg bg-surface-2",
             "transition-shadow duration-base ease-out hover:shadow-card",
             "focus-visible:shadow-focus-ring focus-visible:outline-none",
@@ -120,7 +120,14 @@ export function SessionAttachmentFrame({
             alt={filename}
             loading="lazy"
             decoding="async"
-            onLoad={() => setLastLoad(null)}
+            onLoad={event => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              setLastLoad(
+                hasSize
+                  ? null
+                  : { src, status: "loaded", width: naturalWidth, height: naturalHeight }
+              );
+            }}
             onError={event =>
               setLastLoad({
                 src,
@@ -130,13 +137,8 @@ export function SessionAttachmentFrame({
             }
             {...(width && width > 0 ? { width } : {})}
             {...(height && height > 0 ? { height } : {})}
-            style={{
-              aspectRatio:
-                width && height && width > 0 && height > 0 ? `${width} / ${height}` : "4 / 3",
-              maxHeight: SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT,
-              maxWidth: SESSION_ATTACHMENT_IMAGE_MAX_WIDTH,
-            }}
-            className="block h-auto w-auto object-cover"
+            style={{ width: box.width, aspectRatio: box.width / box.height }}
+            className="block h-auto max-w-full object-cover"
           />
           <span
             aria-hidden="true"

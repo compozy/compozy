@@ -203,7 +203,7 @@ function MentionMenuGroupView({
           {group.message}
         </TriggerMenuLoading>
       ) : (
-        <TriggerMenuMessage data-testid="composer-mention-message">
+        <TriggerMenuMessage className="py-1.5 text-start" data-testid="composer-mention-message">
           {group.message}
         </TriggerMenuMessage>
       )}
