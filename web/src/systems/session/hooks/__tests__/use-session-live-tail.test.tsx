@@ -2400,6 +2400,53 @@ describe("Session context stream signals", () => {
     queryClient.clear();
   });
 
+  it("Should finish a usage read in progress and reread once for the changes during it", async () => {
+    vi.useFakeTimers();
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const queryKey = sessionKeys.usage(WORKSPACE_ID, SESSION_ID);
+    queryClient.setQueryData(queryKey, { turn_count: 1 });
+    const reads: { signal: AbortSignal; answer: (value: { turn_count: number }) => void }[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: ({ signal }) =>
+        new Promise<{ turn_count: number }>(answer => reads.push({ signal, answer })),
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const { sources, waitForSource, unmount } = renderLiveTail({ queryClient });
+    await act(async () => {
+      await waitForSource(1);
+    });
+    const change = async (sequence: number) => {
+      act(() =>
+        sources[0]!.emit("session_usage_changed", { sequence, turn_id: "turn-12", kind: "usage" })
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+    };
+
+    for (const sequence of [412, 413, 414]) await change(sequence);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.signal.aborted).toBe(false);
+
+    await act(async () => {
+      reads[0]!.answer({ turn_count: 2 });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(queryClient.getQueryData(queryKey)).toEqual({ turn_count: 2 });
+    expect(reads).toHaveLength(2);
+
+    await act(async () => {
+      reads[1]!.answer({ turn_count: 3 });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(queryClient.getQueryData(queryKey)).toEqual({ turn_count: 3 });
+    expect(reads).toHaveLength(2);
+    unmount();
+    unsubscribe();
+    queryClient.clear();
+  });
+
   it("Should not reread usage from a transcript delta and should clear retention on explicit reset", async () => {
     const queryClient = createQueryClient();
     seedActiveSession(queryClient);

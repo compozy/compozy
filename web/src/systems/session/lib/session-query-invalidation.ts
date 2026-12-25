@@ -180,6 +180,32 @@ export function invalidateSessionLiveQueries(
   return createSessionLiveQueryInvalidator(queryClient, workspaceId, sessionId, computerId, 0)();
 }
 
+const queuedUsageRereads = new WeakMap<Query, Promise<void>>();
+
+/**
+ * Rereads one query after the read in progress, if there is one. That read can predate the change,
+ * but its result is still newer than the data on screen, and canceling it on a busy daemon starts
+ * the same work again. Each later change before it settles shares the one reread.
+ */
+function rereadAfterCurrentRead(queryClient: QueryClient, query: Query): Promise<void> {
+  const reread = () =>
+    queryClient.invalidateQueries(
+      { predicate: candidate => candidate === query },
+      { cancelRefetch: false }
+    );
+  if (query.state.fetchStatus !== "fetching") return reread();
+  const queued = queuedUsageRereads.get(query);
+  if (queued) return queued;
+  const settle = () => {
+    queuedUsageRereads.delete(query);
+    return reread();
+  };
+  // A fetch of a query that already reads returns the read in progress.
+  const next = query.fetch(undefined, { cancelRefetch: false }).then(settle, settle);
+  queuedUsageRereads.set(query, next);
+  return next;
+}
+
 /** The context rail's reads: the usage reading and its per-turn compaction markers. */
 export function invalidateSessionUsageQueries(
   queryClient: QueryClient,
@@ -188,11 +214,12 @@ export function invalidateSessionUsageQueries(
   computerId?: ComputerId
 ): Promise<void> {
   const keys = sessionKeys.forComputer(computerId);
-  return invalidateSessionReads(
-    queryClient,
-    [],
-    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)],
-    { cancelRefetch: true }
+  const reads = [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)];
+  const queries = queryClient.getQueryCache().findAll({
+    predicate: query => reads.some(key => sameSessionReadKey(query.queryKey, key)),
+  });
+  return Promise.all(queries.map(query => rereadAfterCurrentRead(queryClient, query))).then(
+    () => undefined
   );
 }
 

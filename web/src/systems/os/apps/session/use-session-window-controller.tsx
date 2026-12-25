@@ -163,12 +163,11 @@ export function useSessionWindowController(input: {
       ? { enabled: true, poll: false }
       : { enabled: usageEnabled };
   const sessionContext = useSessionContext(sessionId, workspaceId, session.state, usageOptions);
-  const sessionUsageTurns = useSessionUsageTurns(
-    sessionId,
-    workspaceId,
-    session.state,
-    usageOptions
-  );
+  // Only the Context sidebar shows the per-turn rows. The composer meter needs the aggregate alone.
+  const sessionUsageTurns = useSessionUsageTurns(sessionId, workspaceId, session.state, {
+    ...usageOptions,
+    enabled: inspector.open,
+  });
   const sessionCommands = useSessionCommands(workspaceId, sessionId, { enabled: liveDataEnabled });
   // Same query key as the menu projection: one read feeds both the composer and the inspector.
   const sessionCommandCatalog = useSessionCommandCatalog(workspaceId, sessionId, {
