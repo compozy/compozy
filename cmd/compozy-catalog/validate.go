@@ -25,6 +25,9 @@ func validateCatalogForPublication(ctx context.Context, directory string) (err e
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("compozy-catalog: validate catalog: %w", err)
 	}
+	if err := validateReleasedV3Fields(directory); err != nil {
+		return err
+	}
 	if err := marketplace.ValidateCatalogDirectory(directory); err != nil {
 		return err
 	}

@@ -23,12 +23,14 @@ type watcherSidecarTarget struct {
 type watcherRootState struct {
 	snapshots      map[string]filesnap.Snapshot
 	sidecarTargets []watcherSidecarTarget
-	hasProvenance  bool
-	agentRoot      bool
+	// payloadDirs are the marketplace skills. payloads holds the snapshot of each file in them.
+	payloadDirs []string
+	payloads    map[string]filesnap.Snapshot
+	agentRoot   bool
 }
 
 func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
-	if s == nil || s.hasProvenance {
+	if s == nil {
 		return false, nil
 	}
 	for _, target := range s.sidecarTargets {
@@ -52,7 +54,19 @@ func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
 			return false, nil
 		}
 	}
-	return true, nil
+	return s.payloadsUnchanged(), nil
+}
+
+// payloadsUnchanged reads only the marketplace skills of this root again.
+func (s *watcherRootState) payloadsUnchanged() bool {
+	if len(s.payloadDirs) == 0 {
+		return true
+	}
+	current := make(map[string]filesnap.Snapshot, len(s.payloads))
+	for _, skillDir := range s.payloadDirs {
+		recordSkillPayloadSnapshots(skillDir, current)
+	}
+	return filesnap.Equal(s.payloads, current)
 }
 
 // allRootsUnchanged validates cached discovery and sidecar state across all roots without cloning maps.
@@ -308,10 +322,14 @@ func buildWatcherRootState(
 			}
 		}
 		if hasProvenance {
-			state.hasProvenance = true
-			recordSkillPayloadSnapshots(skillDir, snapshots)
+			if state.payloads == nil {
+				state.payloads = make(map[string]filesnap.Snapshot)
+			}
+			state.payloadDirs = append(state.payloadDirs, skillDir)
+			recordSkillPayloadSnapshots(skillDir, state.payloads)
 		}
 	}
+	maps.Copy(snapshots, state.payloads)
 	return state, nil
 }
 

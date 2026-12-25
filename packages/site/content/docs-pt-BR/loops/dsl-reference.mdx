@@ -400,6 +400,8 @@ Um veredito de `agent-judge` emite **impedimentos** como objetos `{ id, note }`.
 
 O campo `timeout` do nó limita uma avaliação de todos os critérios em conjunto, por exemplo `timeout: 10m`. No limite, o CompozyOS interrompe o comando, o avaliador ou a ferramenta de extensão em execução. Esse critério recebe o veredito `timeout`, e `on_result.timeout` define a rota. Sem essa rota, a execução termina em `failed` com o motivo `gate_timeout`. Um critério `human` não usa esse limite. Uma etapa sem `timeout` não tem limite de tempo.
 
+O daemon avalia as etapas de decisão de uma execução de Loop por vez. Durante uma etapa longa, os nós já iniciados continuam, mas as outras execuções de Loop esperam antes do próximo passo. O log do daemon registra essa espera após um minuto. Defina um `timeout` em cada etapa que possa demorar.
+
 O resultado de um `command` guarda o último 1 MiB de stdout e de stderr. Uma saída maior acrescenta o aviso `command_output_truncated` ao veredito. A verificação `stdout_contains` continua a ler a saída completa.
 
 ### Substituições de status final

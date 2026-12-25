@@ -93,7 +93,7 @@ func (s *daemonExtensionService) reload(ctx context.Context) error {
 	}
 
 	reloadErr := s.runtime.Reload(ctx)
-	return errors.Join(reloadErr, s.syncExtensionConsumers(ctx))
+	return errors.Join(reloadErr, s.syncReloadedExtensionConsumers(ctx))
 }
 
 // Target failures and consumer synchronization failures abort mutations; unrelated activation failures do not.
@@ -101,7 +101,10 @@ func (s *daemonExtensionService) reloadExtensions(ctx context.Context, names ...
 	if runtime, ok := s.runtime.(interface {
 		ReloadForExtensions(context.Context, []string) error
 	}); ok {
-		return errors.Join(runtime.ReloadForExtensions(ctx, names), s.syncExtensionConsumers(ctx, names...))
+		return errors.Join(
+			runtime.ReloadForExtensions(ctx, names),
+			s.syncReloadedExtensionConsumers(ctx, names...),
+		)
 	}
 	return s.reload(ctx)
 }
@@ -114,10 +117,19 @@ func (s *daemonExtensionService) reloadExtensionProfile(
 	}); ok {
 		return errors.Join(
 			runtime.ReloadForExtensionProfile(ctx, name, profileID, enabled),
-			s.syncExtensionConsumers(ctx, name),
+			s.syncReloadedExtensionConsumers(ctx, name),
 		)
 	}
 	return s.reloadExtensions(ctx, name)
+}
+
+// syncReloadedExtensionConsumers publishes the resources after a reload. A reload that started
+// completes even when its request or its rollback limit ends. The consumers must follow the new
+// runtime state, so their synchronization has its own limit.
+func (s *daemonExtensionService) syncReloadedExtensionConsumers(ctx context.Context, names ...string) error {
+	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), extensionConsumerSyncTimeout)
+	defer cancel()
+	return s.syncExtensionConsumers(syncCtx, names...)
 }
 
 // syncExtensionConsumers publishes the resources again. With names, only the failures of these

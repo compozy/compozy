@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/compozy/compozy/internal/redact"
 )
 
 type projectionListingsKey struct{}
@@ -49,19 +47,20 @@ type hostedSessionPolicyKey struct {
 }
 
 // CachedHostedSessionPolicy shares materialized authority for equal hosted visibility inputs.
+// secrets identifies the registered secrets that can change the enumerated tools.
 func CachedHostedSessionPolicy(
 	ctx context.Context, scope Scope, inputs PolicyInputs, ceiling string,
-	materialize func() (SessionToolPolicy, error),
+	secrets func() [sha256.Size]byte, materialize func() (SessionToolPolicy, error),
 ) (SessionToolPolicy, error) {
 	listings, ok := ctx.Value(projectionListingsKey{}).(*ProjectionListings)
 	if !ok || !IsHostedCatalogRead(ctx) ||
 		ctx.Value(pinnedProjectionInputsKey{}) != nil || ctx.Value(nativeProjectionBuildKey{}) != nil {
 		return materialize()
 	}
-	key := hostedSessionPolicyKey{scope, hashPolicyInputs(inputs), ceiling, redact.SecretFingerprint()}
+	key := hostedSessionPolicyKey{scope, hashPolicyInputs(inputs), ceiling, secrets()}
 	return listings.authorities.load(ctx, key, func() (SessionToolPolicy, bool, error) {
 		policy, err := materialize()
-		if err != nil || key.redaction != redact.SecretFingerprint() {
+		if err != nil || key.redaction != secrets() {
 			return policy, false, err
 		}
 		policy.projectionDigest = hashSessionToolPolicy(policy)
@@ -181,14 +180,10 @@ func (r *RuntimeRegistry) listMCPProviderSlices(
 		return provider.listProjectionSlices(ctx, scope)
 	}
 	key := projectionListingKey{registry: r, providerIndex: providerIndex, scope: provider.ProjectionScope(scope)}
-	var redaction [sha256.Size]byte
 	if descriptorShare {
 		listings = descriptors
-		redaction = r.ProjectionRedactionRevision()
-	} else {
-		redaction = redact.SecretFingerprint()
 	}
-	return listings.loadMCPSlices(ctx, key, redaction, func() (mcpProjectionSlices, error) {
+	return listings.loadMCPSlices(ctx, key, r.ProjectionRedactionRevision(), func() (mcpProjectionSlices, error) {
 		return provider.listProjectionSlices(ctx, scope)
 	})
 }
@@ -266,14 +261,16 @@ func WithSharedProjectionDescriptors(ctx, observed context.Context) context.Cont
 	return ctx
 }
 
-// ProjectionRedactionRevision reports the registry's live MCP redaction dependency.
+// ProjectionRedactionRevision reports the registry's live MCP redaction dependency. A registered
+// secret that changes no discovered tool keeps the revision.
 func (r *RuntimeRegistry) ProjectionRedactionRevision() [sha256.Size]byte {
+	var revision [sha256.Size]byte
 	for _, provider := range r.providers {
-		if _, mcp := provider.(*MCPProvider); mcp {
-			return redact.SecretFingerprint()
+		if mcp, ok := provider.(*MCPProvider); ok {
+			revision = mcp.projectionSecretRevision(revision)
 		}
 	}
-	return [sha256.Size]byte{}
+	return revision
 }
 
 // listProvider returns sorted, validated descriptors that callers must clone before mutating,
@@ -303,7 +300,7 @@ func (r *RuntimeRegistry) listProvider(
 		listings = descriptors
 		redaction = r.ProjectionRedactionRevision()
 	} else if _, mcp := provider.(*MCPProvider); mcp {
-		redaction = redact.SecretFingerprint()
+		redaction = r.ProjectionRedactionRevision()
 	}
 	return listings.load(ctx, key, redaction, func() ([]Descriptor, bool, error) {
 		return r.listValidatedProvider(ctx, provider, key, scope)

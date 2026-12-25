@@ -1854,8 +1854,11 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		check(first.BindID, 0, 1)
 		epoch.Advance()
 		check(second.BindID, 0, 2)
-		releaseSecret := redact.RegisterRequiredSecret("mcp-fallback-test-secret-5e88")
-		defer releaseSecret()
+		releaseUnrelated := redact.RegisterRequiredSecret("mcp-fallback-test-secret-5e88")
+		defer releaseUnrelated()
+		check(first.BindID, 0, 2)
+		releaseMatching := redact.RegisterRequiredSecret("mcp__fixture__echo")
+		defer releaseMatching()
 		check(first.BindID, 0, 3)
 	})
 

@@ -35,6 +35,7 @@ func (s *marketplaceFeedSource) Fetch(ctx context.Context) (*marketplace.Documen
 	if err := s.runtime.applyPresets(ctx, s.baseURL, presets); err != nil {
 		return nil, err
 	}
+	document.Diagnostics = append(document.Diagnostics, presets.Diagnostics...)
 	return document, nil
 }
 

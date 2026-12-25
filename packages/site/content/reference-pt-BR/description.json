@@ -324,7 +324,7 @@
     "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.": "Para um operador no app de desktop, salve a aba como inativa até que ele a selecione. Outros runtimes e chamadores ignoram este campo.",
     "Only a new desktop tab that the operator opens reports open while the guest attaches.": "Somente uma nova aba que o operador abre no app de desktop informa open durante a conexão da página.",
     "ID of the source tab. It must be open in the same Browser.": "ID da aba de origem. Ela deve estar aberta no mesmo Browser.",
-    "Both browser runtimes report the same network codes. Other failures use load_failed.": "Os dois runtimes do navegador informam os mesmos códigos de rede. Outras falhas usam load_failed.",
+    "Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.": "Os dois runtimes do navegador informam os mesmos códigos de rede. Uma página headless cujo renderizador parou informa renderer_crashed. Recarregue a página. Outras falhas usam load_failed.",
     "Workspace for server discovery": "Workspace para descoberta de servidores",
     "Chromium installation in progress": "Instalação do Chromium em andamento",
     "Workspace id, name, or path": "ID, nome ou caminho do workspace",

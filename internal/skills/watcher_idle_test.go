@@ -133,6 +133,57 @@ func TestWatcherIdleFastPathSidecarsMissingAgentRootsAndRetry(t *testing.T) {
 	}
 }
 
+// Invariant: a marketplace skill keeps the idle check of all roots, and a change of its payload refreshes the registry.
+// Owner: skills watcher; canonical suite: idle watcher.
+func TestWatcherChecksMarketplacePayloadsWhenIdle(t *testing.T) {
+	t.Run("Should keep the idle check with a marketplace skill", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		base := t.TempDir()
+		roots := []string{filepath.Join(base, "installed"), filepath.Join(base, "local")}
+		for _, root := range roots {
+			skillDir := filepath.Join(root, "alpha")
+			if err := os.MkdirAll(filepath.Join(skillDir, "scripts"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			body := []byte("---\nname: alpha\ndescription: alpha skill\n---\nbody\n")
+			if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), body, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		installed := filepath.Join(roots[0], "alpha")
+		if err := WriteSidecar(installed, testProvenance()); err != nil {
+			t.Fatal(err)
+		}
+		payload := filepath.Join(installed, "scripts", "run.sh")
+		if err := os.WriteFile(payload, []byte("echo one\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		refresher := &failingOnceRefresher{}
+		watcher := newWatcher(refresher, time.Second, roots)
+		if err := watcher.pollOnce(ctx); err != nil {
+			t.Fatalf("pollOnce(init) error = %v", err)
+		}
+		if unchanged, err := watcher.allRootsUnchanged(ctx, watcher.roots, nil); err != nil || !unchanged {
+			t.Fatalf("allRootsUnchanged() = %t, %v, want an idle check without a full snapshot", unchanged, err)
+		}
+
+		if err := os.WriteFile(payload, []byte("echo two, longer\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := watcher.pollOnce(ctx); err != nil {
+			t.Fatalf("pollOnce(payload change) error = %v", err)
+		}
+		if err := watcher.pollOnce(ctx); err != nil {
+			t.Fatalf("pollOnce(idle) error = %v", err)
+		}
+		if got := refresher.calls.Load(); got != 1 {
+			t.Fatalf("RefreshGlobal calls = %d, want 1 for one payload change", got)
+		}
+	})
+}
+
 func TestWatcherPartialScanFailureDoesNotMaskRootChange(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("chmod 000 does not deny reads for root or on Windows")

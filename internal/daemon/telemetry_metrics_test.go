@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil/otlptest"
 )
@@ -77,7 +78,7 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 		})
 	})
 
-	// Invariant: each refresh loop exports one counter point per cache decision.
+	// Invariant: each refresh loop exports one counter point per cache decision, and a rebuild names its input.
 	// Owner: daemon telemetry; canonical suite: exported usage and activity metrics.
 	t.Run("Should export MCP observation outcomes for each refresh loop", func(t *testing.T) {
 		fixture := newInstanceMCPProjectionFixture(t, 1, 0, 1, false)
@@ -96,6 +97,8 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 			}
 		}
 		refresh()
+		t.Cleanup(redact.RegisterRequiredSecret("mcp__fixture__tool_000"))
+		refresh()
 		fixture.policy.instanceCallers = fixture.db.Instances().WithMCPProjectionTimeout(time.Nanosecond)
 		refresh()
 		requireMetricSeries(t, collector.FlushMetrics(t), telemetry.MetricMCPProjectionObservations,
@@ -104,6 +107,10 @@ func TestEventMetricsExportUsageAndActivity(t *testing.T) {
 				"compozy.mcp.projection.loop=hosted_stream compozy.outcome=declined_budget":   1,
 				"compozy.mcp.projection.loop=session_summary compozy.outcome=reused":          1,
 				"compozy.mcp.projection.loop=session_summary compozy.outcome=declined_budget": 1,
+				"compozy.mcp.projection.loop=hosted_stream compozy.mcp.projection.reason=redaction " +
+					"compozy.outcome=rebuilt_changed": 1,
+				"compozy.mcp.projection.loop=session_summary compozy.mcp.projection.reason=redaction " +
+					"compozy.outcome=rebuilt_changed": 1,
 			},
 		)
 	})

@@ -354,6 +354,12 @@ func newExportPolicy(agents []e2etest.MockAgentSpec) exportPolicy {
 		key(telemetry.AttrMCPProjectionLoop): oneOf(
 			telemetry.MCPProjectionHostedStream, telemetry.MCPProjectionSessionSummary,
 		),
+		key(telemetry.AttrMCPProjectionReason): oneOf(
+			telemetry.MCPProjectionReasonFirst, telemetry.MCPProjectionReasonEpoch,
+			telemetry.MCPProjectionReasonRedaction, telemetry.MCPProjectionReasonPolicy,
+			telemetry.MCPProjectionReasonExternal, telemetry.MCPProjectionReasonNative,
+			telemetry.MCPProjectionReasonInventory,
+		),
 		key(telemetry.AttrCaseTransition): oneOf(append(telemetry.CaseTransitions(), telemetry.ValueOther)...),
 		key(telemetry.AttrTokenType): oneOf(
 			telemetry.TokenInput, telemetry.TokenOutput, telemetry.TokenCacheRead, telemetry.TokenCacheWrite,

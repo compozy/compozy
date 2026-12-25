@@ -46,6 +46,7 @@ type loopMaintenanceSource struct {
 	loopWaitEscalationScan *loopWaitEscalationScanState
 	sweepAdmissionClaims   bool
 	coordinatorBackstop    loopCoordinatorBackstopRunner
+	coordinatorWait        *loopCoordinatorWait
 }
 
 type loopCoordinatorExecutionClaimer interface {

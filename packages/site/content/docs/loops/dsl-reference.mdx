@@ -583,6 +583,10 @@ runs. That criterion gets the verdict `timeout`, and `on_result.timeout` selects
 that route, the run halts as `failed` with the reason `gate_timeout`. A `human` criterion does not
 use this limit. A gate without `timeout` has no time limit.
 
+The daemon evaluates the gates of one Loop run at a time. During a long gate, nodes that already run
+continue, but other Loop runs wait before their next step. The daemon log records such a wait after
+one minute. Give each gate that can be slow a `timeout`.
+
 A `command` result keeps the last 1 MiB of stdout and of stderr. A longer output adds the warning
 `command_output_truncated` to the verdict. A `stdout_contains` check still reads the complete output.
 

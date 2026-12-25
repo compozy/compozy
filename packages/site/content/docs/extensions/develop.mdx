@@ -933,7 +933,9 @@ error.
 `compozy extension status <name>` reports the honest picture, including `consecutive_failures` and
 `restart_backoff_ms`, so a crash-looping extension is distinguishable from a stably-failed one.
 
-- `enable` and `disable` reload the manager while the daemon is running.
+- Install, update, `enable`, `disable`, and removal restart only the processes of that extension. The
+  other extensions keep running. The calls in progress in the changed extension get up to five seconds
+  to finish. After that, they end with an error.
 - Daemon shutdown sends a cooperative `shutdown` first, then escalates through the subprocess layer.
 - A dev instance that fails activation keeps its last-good generation running.
 

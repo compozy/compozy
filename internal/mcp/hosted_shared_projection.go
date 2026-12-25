@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"sync"
 	"time"
@@ -42,7 +43,7 @@ func (s *HostedService) sharedStreamProjection(
 		}
 		fence := s.projectionFence()
 		listingCtx, builtAt := s.withProjectionListings(
-			registry.ReadContext(tools.WithImmutableProjection(ctx)), fence.epoch,
+			registry.ReadContext(tools.WithImmutableProjection(ctx)), fence,
 		)
 		class, known := registry.ProjectionVisibility(listingCtx, record.scope())
 		if !known {
@@ -208,35 +209,41 @@ func (c *hostedSharedProjectionCache) clear() {
 	c.mu.Unlock()
 }
 
-// hostedProjectionListings rotates provider listings per epoch and refresh window.
+// hostedProjectionListings rotates provider listings per epoch, redaction revision and refresh window.
 type hostedProjectionListings struct {
 	mu        sync.Mutex
 	epoch     uint64
+	redaction [sha256.Size]byte
 	startedAt time.Time
 	listings  *tools.ProjectionListings
 }
 
-// withProjectionListings shares provider listings among unversioned builds of the same epoch. It
+// withProjectionListings shares provider listings among unversioned builds of the same fence. It
 // returns the share's start as the build's freshness origin: a projection cached from a shared
 // listing expires with that listing's window, so staleness stays within one refresh window.
-func (s *HostedService) withProjectionListings(ctx context.Context, epoch uint64) (context.Context, time.Time) {
-	listings, startedAt := s.projectionListings.current(epoch, s.now(), s.StreamRefreshInterval())
+func (s *HostedService) withProjectionListings(
+	ctx context.Context, fence hostedProjectionFence,
+) (context.Context, time.Time) {
+	listings, startedAt := s.projectionListings.current(fence, s.now(), s.StreamRefreshInterval())
 	return tools.WithProjectionListings(ctx, listings), startedAt
 }
 
 func (l *hostedProjectionListings) current(
-	epoch uint64,
+	fence hostedProjectionFence,
 	now time.Time,
 	refresh time.Duration,
 ) (*tools.ProjectionListings, time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.listings != nil && epoch < l.epoch {
+	if l.listings != nil && fence.epoch < l.epoch {
 		// A build that read an older epoch is discarded by its own epoch check; keep it private.
 		return tools.NewProjectionListings(), now
 	}
-	if l.listings == nil || epoch != l.epoch || now.Before(l.startedAt) || now.Sub(l.startedAt) >= refresh {
-		l.listings, l.epoch, l.startedAt = tools.NewProjectionListings(), epoch, now
+	if l.listings == nil || fence.epoch != l.epoch || fence.redaction != l.redaction ||
+		now.Before(l.startedAt) || now.Sub(l.startedAt) >= refresh {
+		// A share can hold a catalog that left discovery, so it lives as long as its redaction revision.
+		l.listings, l.startedAt = tools.NewProjectionListings(), now
+		l.epoch, l.redaction = fence.epoch, fence.redaction
 	}
 	return l.listings, l.startedAt
 }

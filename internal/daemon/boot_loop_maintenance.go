@@ -25,6 +25,8 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	if proactive := state.currentProactiveChecks(); proactive != nil {
 		checks = proactive.Tick
 	}
+	coordinators := state.loops.coordinatorBackstop
+	drain := newLoopCoordinatorDrain(coordinators, coordinators.wait, d.now)
 	runtime, err := newLoopMaintenanceRuntime(
 		state.loops.executions,
 		loopWorkerRunActivator{state: state},
@@ -37,7 +39,7 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 			loopWaitDueScan:        newLoopWaitDueScanState(),
 			loopWaitEscalationScan: newLoopWaitEscalationScanState(),
 			sweepAdmissionClaims:   true,
-			coordinatorBackstop:    state.loops.coordinatorBackstop,
+			coordinatorBackstop:    drain,
 		},
 		pause,
 		checks,
@@ -50,7 +52,7 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	runtime.reactivateWorkers = func(ctx context.Context) (int, error) {
 		return d.reactivateQueuedLoopWorkers(ctx, loops)
 	}
-	worker := retention.NewPeriodicWorker("Loop maintenance", func(ctx context.Context) error {
+	periodic := retention.NewPeriodicWorker("Loop maintenance", func(ctx context.Context) error {
 		result, err := runtime.runOnce(ctx)
 		if result.RecoveredLeases > 0 || result.ActivatedWorkers > 0 || result.StartedCoordinators > 0 {
 			logger.Info(
@@ -64,9 +66,10 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	}, defaultLoopMaintenanceInterval, func(err error) {
 		logger.Warn("daemon: Loop maintenance failed", "error", err)
 	})
-	if err := worker.Start(ctx); err != nil {
+	if err := periodic.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start Loop maintenance: %w", err)
 	}
+	worker := &loopMaintenanceWorker{periodic: periodic, drain: drain}
 	state.runtimeWorkers.loopMaintenance = worker
 	if cleanup != nil {
 		cleanup.add(worker.Shutdown)

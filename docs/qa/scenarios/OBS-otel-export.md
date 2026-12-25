@@ -287,9 +287,16 @@ concurrent read; `TestReferenceExtensionsEndToEnd` exercises daemon startup with
 6. Record the total and declined count for each loop.
 7. Use the same workload and interval for the baseline and fix.
 
-The counter has two attributes, `compozy.mcp.projection.loop` and `compozy.outcome`.
+The counter has the attributes `compozy.mcp.projection.loop` and `compozy.outcome`.
 The loop values are `hosted_stream` and `session_summary`. An unchanged projection
 increases `reused`. A declined read increases the applicable `declined_*` count.
+Only a `rebuilt_changed` point also has `compozy.mcp.projection.reason`. Its values are
+`first`, `epoch`, `redaction`, `policy`, `external`, `native` and `inventory`.
+
+While one agent calls a remote MCP server, the daemon registers and releases the token of
+the call. That token matches no tool, so the calls must not increase the count of the
+`redaction` reason. CI evidence: `TestHostedMCPProjectionConvergence`, "Should keep projections
+while an unrelated secret comes and goes".
 
 Pass when both loops serve every bind and the collector reports one outcome per
 bind per refresh. In the CI convergence test, six refreshes for 22 binds produce

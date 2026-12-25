@@ -108,6 +108,7 @@ type transport struct {
 
 	pendingMu    sync.Mutex
 	pending      map[string]chan callResult
+	idle         chan struct{}
 	inboundMu    sync.Mutex
 	inbound      map[string]inboundCancel
 	inboundSeq   atomic.Uint64
@@ -213,9 +214,7 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 		Params:  params,
 	}
 	if err := t.writeJSON(ctx, request); err != nil {
-		t.pendingMu.Lock()
-		delete(t.pending, requestID.key)
-		t.pendingMu.Unlock()
+		t.forgetPending(requestID.key)
 		if errors.Is(err, errFrameStarted) {
 			t.sendCancel(ctx, method, requestID.raw)
 		}
@@ -225,10 +224,7 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 	select {
 	case response, ok := <-responseCh:
 		if !ok {
-			if transportErr := t.process.currentTransportError(); transportErr != nil {
-				return transportErr
-			}
-			return ErrTransportClosedBeforeResponse
+			return t.unansweredCallError(method)
 		}
 		if response.err != nil {
 			return response.err
@@ -241,14 +237,17 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 		}
 		return nil
 	case <-ctx.Done():
-		t.pendingMu.Lock()
-		delete(t.pending, requestID.key)
-		t.pendingMu.Unlock()
+		t.forgetPending(requestID.key)
 		callErr := fmt.Errorf("subprocess: call %q: %w", method, ctx.Err())
 		t.sendCancel(ctx, method, requestID.raw)
 		return callErr
 	case <-t.process.Done():
-		return t.process.Wait()
+		waitErr := t.process.Wait()
+		if waitErr != nil || method == shutdownMethod {
+			return waitErr
+		}
+		// Only a shutdown request reads a clean exit as its answer.
+		return t.unansweredCallError(method)
 	}
 }
 
@@ -323,7 +322,7 @@ func (t *transport) handleResponse(envelope rpcEnvelope) {
 	t.pendingMu.Lock()
 	responseCh, ok := t.pending[id.key]
 	if ok {
-		delete(t.pending, id.key)
+		t.forgetPendingLocked(id.key)
 	}
 	t.pendingMu.Unlock()
 	if !ok {
@@ -385,18 +384,6 @@ func sanitizeRPCErrorForWire(err *RPCError) *RPCError {
 		return err
 	}
 	return &RPCError{Code: err.Code, Message: message, Data: data}
-}
-
-func (t *transport) closePending(reason error) {
-	if reason != nil {
-		t.process.recordTransportError(reason)
-	}
-	t.pendingMu.Lock()
-	defer t.pendingMu.Unlock()
-	for key, responseCh := range t.pending {
-		delete(t.pending, key)
-		close(responseCh)
-	}
 }
 
 func (t *transport) failTransport(err error) {

@@ -40,13 +40,28 @@ func (m *Manager) retainPendingCleanup(cleanup pendingExtensionCleanup) {
 }
 
 func (m *Manager) retryPendingCleanups(ctx context.Context) error {
+	return m.retrySelectedCleanups(ctx, func(InstanceKey) bool { return true })
+}
+
+func (m *Manager) retryPackageCleanups(ctx context.Context, name string) error {
+	return m.retrySelectedCleanups(ctx, func(key InstanceKey) bool { return key.Name == name })
+}
+
+func (m *Manager) retrySelectedCleanups(ctx context.Context, selected func(InstanceKey) bool) error {
 	if m == nil {
 		return nil
 	}
 
+	var pending, kept []pendingExtensionCleanup
 	m.mu.Lock()
-	pending := m.pendingCleanups
-	m.pendingCleanups = nil
+	for _, cleanup := range m.pendingCleanups {
+		if selected(cleanup.key) {
+			pending = append(pending, cleanup)
+		} else {
+			kept = append(kept, cleanup)
+		}
+	}
+	m.pendingCleanups = kept
 	m.mu.Unlock()
 
 	var (

@@ -7,7 +7,13 @@ import (
 	"time"
 )
 
-const extensionLifecycleRollbackTimeout = 15 * time.Second
+const (
+	// extensionLifecycleRollbackTimeout bounds the steps of a rollback that restore stored state or a development link.
+	// A development link can stop the failed process and start the previous one, and each start can use 15 seconds.
+	// The reload of an installed extension has its own limit for each instance.
+	extensionLifecycleRollbackTimeout = time.Minute
+	extensionConsumerSyncTimeout      = 2 * time.Minute
+)
 
 // Compensation restores only the selected package while unrelated runtime failures remain diagnosable.
 func (s *daemonExtensionService) rollbackGlobalExtensionLifecycle(

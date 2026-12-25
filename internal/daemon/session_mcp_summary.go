@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/telemetry"
@@ -63,7 +62,7 @@ func (r *sessionMCPReadModel) SessionMCPSummary(ctx context.Context, id string) 
 	ctx = r.summaryReadContext(ctx, fence)
 	scope, local, observationErr, err := r.summaryIdentity(ctx, id, fence)
 	if err != nil {
-		recordSummaryProjectionObservation(ctx, "", cmp.Or(observationErr, err))
+		recordSummaryProjectionObservation(ctx, "", "", cmp.Or(observationErr, err))
 		if errors.Is(err, session.ErrSessionNotFound) {
 			r.mu.Lock()
 			delete(r.snapshots, id)
@@ -74,7 +73,7 @@ func (r *sessionMCPReadModel) SessionMCPSummary(ctx context.Context, id string) 
 	inputs, scopeObservationErr, err := r.summaryScopeInputs(ctx, scope, fence, time.Now())
 	observationErr = cmp.Or(observationErr, scopeObservationErr)
 	if err != nil {
-		recordSummaryProjectionObservation(ctx, "", cmp.Or(observationErr, err))
+		recordSummaryProjectionObservation(ctx, "", "", cmp.Or(observationErr, err))
 		return nil, fmt.Errorf("daemon: read session %q scope for MCP summary: %w", id, err)
 	}
 	fence.inventory = 0 // Runtime dependencies are tracked per accepted inventory request.
@@ -91,18 +90,23 @@ func (r *sessionMCPReadModel) SessionMCPSummary(ctx context.Context, id string) 
 			(!boundVersioned || inputs.policy == "" || bound.policy.isCheckIn())
 	if !found || local == nil || fenceChanged || cached.identity != local || cached.scopeKey != inputs.fingerprint ||
 		!r.state.runtimeMCPInventory.current(ctx, cached.inventory) {
+		reason := telemetry.MCPProjectionReasonFirst
+		if found {
+			reason = cached.rebuildReason(fence, fenceChanged, local, inputs.fingerprint)
+		}
 		var admissionErr error
 		cached, admissionErr, err = r.buildSessionMCPSummary(ctx, scope, inputs, fence, local)
 		recordSummaryProjectionObservation(
 			ctx,
 			telemetry.OutcomeProjectionRebuilt,
+			reason,
 			cmp.Or(observationErr, admissionErr, err),
 		)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		recordSummaryProjectionObservation(ctx, telemetry.OutcomeProjectionReused, nil)
+		recordSummaryProjectionObservation(ctx, telemetry.OutcomeProjectionReused, "", nil)
 	}
 	if !cached.hasServers {
 		return nil, nil
@@ -346,7 +350,7 @@ func earliestSummaryAuthExpiry(collection settings.CollectionEnvelope) time.Time
 func (s *bootState) sessionMCPReadFence() sessionMCPReadFence {
 	fence := sessionMCPReadFence{
 		auth:      s.mcpAuthGeneration.GlobalRevision(),
-		redaction: redact.SecretFingerprint(),
+		redaction: s.toolSecretRevision(),
 		catalog:   s.agentCatalog.Revision(),
 	}
 	if s.toolProjectionEpoch != nil {

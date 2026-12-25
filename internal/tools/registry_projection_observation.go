@@ -107,6 +107,11 @@ func (o ProjectionObservation) MatchesExternal(fingerprint string) bool {
 	return o.Shared.external == fingerprint
 }
 
+// SameExternal reports whether both reads observed equal external catalogs and availability.
+func (o ProjectionObservation) SameExternal(other ProjectionObservation) bool {
+	return o.Shared.external == other.Shared.external
+}
+
 // BeginProjectionBuild captures inputs consumed when populating the cache.
 func (r *RuntimeRegistry) BeginProjectionBuild(
 	ctx context.Context,
