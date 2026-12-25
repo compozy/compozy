@@ -257,7 +257,7 @@ func serviceNotReady() *Failure {
 	return failure(
 		http.StatusUnprocessableEntity,
 		"service_not_ready",
-		"The service daemon did not become ready. Check 'compozy service status' and the service manager log on the host.",
+		"The service daemon did not become ready. Check 'compozy service status' and logs/compozy.log in the CompozyOS home on the host.",
 	)
 }
 

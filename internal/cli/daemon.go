@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -168,6 +167,9 @@ func newDaemonStartCommand(deps commandDeps) *cobra.Command {
   compozy daemon start --foreground`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if internalService {
+				if runtime.GOOS == platformDarwin {
+					captureServiceOutput(cmd.Context(), deps)
+				}
 				return runServiceDaemon(cmd, deps, runtime.GOOS)
 			}
 			if internalChild {
@@ -285,78 +287,6 @@ func stopLocalDaemon(ctx context.Context, deps commandDeps) (DaemonStatus, error
 	return waitForDaemonStop(ctx, deps, runtime, info)
 }
 
-func runDaemonForeground(ctx context.Context, deps commandDeps, exitWhenOrphaned bool) error {
-	return runDaemonForegroundMode(ctx, deps, exitWhenOrphaned, true)
-}
-
-func runDaemonForegroundChild(ctx context.Context, deps commandDeps, exitWhenOrphaned bool) error {
-	return runDaemonForegroundMode(ctx, deps, exitWhenOrphaned, false)
-}
-
-func runDaemonForegroundMode(
-	ctx context.Context,
-	deps commandDeps,
-	exitWhenOrphaned bool,
-	acquireUpdateLock bool,
-) (returnErr error) {
-	deps = deps.withDaemonRuntimeDefaults()
-	runtime, err := loadRuntimeContext(deps)
-	if err != nil {
-		return err
-	}
-	if err := deps.ensureHome(runtime.HomePaths); err != nil {
-		return err
-	}
-	refreshDesktopOwnedRuntimePathBeforeStart(ctx, deps, runtime.HomePaths)
-	var updateLock *compozydaemon.UpdateLock
-	if acquireUpdateLock {
-		updateLock, err = acquireDaemonStartUpdateLock(daemonStartUpdateLockPath(runtime.HomePaths))
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if updateLock != nil {
-				if unlockErr := updateLock.Release(); unlockErr != nil {
-					returnErr = errors.Join(returnErr, unlockErr)
-				}
-			}
-		}()
-	}
-
-	if _, running, err := daemonInfo(runtime.HomePaths, deps); err != nil {
-		return err
-	} else if running {
-		return errLocalDaemonAlreadyRunning
-	}
-
-	runner, err := deps.newDaemon()
-	if err != nil {
-		return err
-	}
-	if updateLock != nil {
-		if err := updateLock.Release(); err != nil {
-			return err
-		}
-		updateLock = nil
-	}
-
-	// A harness-launched daemon self-terminates gracefully when its launcher
-	// dies abruptly (SIGKILL / test timeout), which would otherwise orphan it.
-	if exitWhenOrphaned {
-		watchCtx, cancel := context.WithCancel(ctx)
-		var watchers sync.WaitGroup
-		watchers.Go(func() {
-			procutil.WatchParentExit(watchCtx, 0, cancel)
-		})
-		defer func() {
-			cancel()
-			watchers.Wait()
-		}()
-		ctx = watchCtx
-	}
-	return runner.Run(ctx)
-}
-
 func runDaemonDetached(ctx context.Context, deps commandDeps) (
 	status DaemonStatus,
 	returnErr error,
@@ -367,6 +297,11 @@ func runDaemonDetached(ctx context.Context, deps commandDeps) (
 	}
 	if err := deps.ensureHome(runtime.HomePaths); err != nil {
 		return DaemonStatus{}, err
+	}
+	// The service process takes the start lock itself, so this step runs before the lock.
+	serviceStatus, serviceOwned, err := startUserServiceDaemon(ctx, deps, runtime.HomePaths)
+	if err != nil || serviceOwned {
+		return serviceStatus, err
 	}
 	updateLock, err := acquireDaemonStartUpdateLock(daemonStartUpdateLockPath(runtime.HomePaths))
 	if err != nil {

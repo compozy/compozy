@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +83,7 @@ func TestSpawnDetachedDaemonProcess(t *testing.T) {
 		if len(backups) == 0 {
 			t.Fatal("structured log did not rotate")
 		}
-		stdio, err := os.ReadFile(daemonStdioLogPath(homePaths))
+		stdio, err := os.ReadFile(homePaths.DaemonStdioLogFile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,12 +108,42 @@ func TestSpawnDetachedDaemonProcessInjectsMirrorOverrideEnv(t *testing.T) {
 		if waitErr == nil || !strings.Contains(waitErr.Error(), "mirror=0") {
 			t.Fatalf("child error = %v", waitErr)
 		}
-		data, err := os.ReadFile(daemonStdioLogPath(homePaths))
+		data, err := os.ReadFile(homePaths.DaemonStdioLogFile)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(data), "mirror=0") {
 			t.Fatalf("stdio = %q", data)
+		}
+	})
+}
+
+func TestCaptureServiceOutput(t *testing.T) {
+	t.Run("Should keep the crash trace of the launchd service", func(t *testing.T) {
+		if runtime.GOOS != platformDarwin {
+			t.Skip("only launchd discards the output of the service")
+		}
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("COMPOZY_TEST_DAEMON_MODE", "service-output")
+		t.Setenv("COMPOZY_HOME", homePaths.HomeDir)
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Like launchd, a command without output files writes to the null device.
+		err = exec.CommandContext(t.Context(), executable, daemonDaemonKey, daemonStartKey).Run()
+		if _, crashed := errors.AsType[*exec.ExitError](err); !crashed {
+			t.Fatalf("child error = %v, want a crash", err)
+		}
+		data, err := os.ReadFile(homePaths.DaemonStdioLogFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "panic: service crash") {
+			t.Fatalf("service output = %q, want the crash trace", data)
 		}
 	})
 }
@@ -139,6 +171,16 @@ func runDetachedDaemonTestChild() int {
 			return 2
 		}
 		return 1
+	case "service-output":
+		captureServiceOutput(context.Background(), commandDeps{
+			resolveHome: func() (compozyconfig.HomePaths, error) {
+				return compozyconfig.ResolveHomePathsFrom(os.Getenv("COMPOZY_HOME"))
+			},
+		})
+		if compozylogger.MirrorToStderrEnabled(os.Getenv) {
+			return 0
+		}
+		panic("service crash")
 	case "rotate":
 		paths, err := compozyconfig.ResolveHomePathsFrom(os.Getenv("COMPOZY_HOME"))
 		if err != nil {
