@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -73,6 +74,28 @@ func TestIngressRateLimit(t *testing.T) {
 		otherSource := request("deploy--wbh_one", "203.0.113.9:43004", "203.0.113.8")
 		if otherSource.Code == http.StatusTooManyRequests {
 			t.Fatalf("other source status = %d, want independent source budget", otherSource.Code)
+		}
+	})
+}
+
+// not parallel: Gin mode and DefaultWriter are process-wide.
+func TestNewRemoteWebhookRoutes(t *testing.T) {
+	t.Run("Should register the remote endpoints without Gin debug output", func(t *testing.T) {
+		previousMode, previousWriter := gin.Mode(), gin.DefaultWriter
+		var output bytes.Buffer
+		gin.SetMode(gin.DebugMode)
+		gin.DefaultWriter = &output
+		t.Cleanup(func() {
+			gin.DefaultWriter = previousWriter
+			gin.SetMode(previousMode)
+		})
+
+		admit := func(context.Context, string, ingress.SubjectRef) error { return nil }
+		if routes := NewRemoteWebhookRoutes(nil, admit, time.Now); routes == nil {
+			t.Fatal("NewRemoteWebhookRoutes() = nil, want a handler")
+		}
+		if output.Len() != 0 {
+			t.Fatalf("Gin setup output = %q, want empty", output.String())
 		}
 	})
 }
