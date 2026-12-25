@@ -9,6 +9,7 @@ EXTENSION_NAME = "compozy-upgrader"
 EXTENSION_VERSION = "0.1.3"
 PROTOCOL_VERSION = "1"
 MAX_LINE_BYTES = 1024 * 1024
+MAX_JSON_DEPTH = 64
 MAX_SHUTDOWN_DEADLINE_MS = 86_400_000
 
 CODE_NOT_INITIALIZED = -32003
@@ -67,6 +68,32 @@ _REQUIRED_RUNTIME_FIELDS = (
 
 def reject_json_constant(value):
     raise ValueError("non-standard JSON constant: %s" % value)
+
+
+def parse_line(line):
+    """Enforce the same depth limit on every Python version."""
+    depth = 0
+    quoted = False
+    escaped = False
+    for char in line:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise ValueError("JSON depth exceeds the limit")
+        elif char in "]}":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("unexpected closing bracket")
+    return json.loads(line, parse_constant=reject_json_constant)
 
 
 def is_valid_id(value) -> bool:

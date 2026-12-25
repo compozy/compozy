@@ -162,6 +162,14 @@ class TestServerProtocol(unittest.TestCase):
         self.assertTrue(resps[2]["result"]["healthy"])
         self.assertTrue(resps[3]["result"]["acknowledged"])
 
+    def test_depth_limit_counts_containers_only(self):
+        srv = UpgraderServer()
+        self.assertEqual(srv.handle_line("[" * 64 + "]" * 64)["error"]["code"], -32600)
+        self.assertEqual(srv.handle_line("[" * 65 + "]" * 65)["error"]["code"], -32700)
+        request = _req(1, "initialize", _init_params())
+        request["id"] = '["\\' * 100
+        self.assertEqual(srv.handle_line(json.dumps(request))["id"], request["id"])
+
     def test_deep_json_nesting_keeps_serve_alive(self):
         srv = UpgraderServer()
         nested = "[" * 50000 + "]" * 50000
