@@ -35,15 +35,16 @@ func (m *Manager) bindPendingRoute(
 		)
 	}
 	route := routes[pending.Index-1]
+	routePlan, err := m.preparePromptRuntimePlanForRoute(ctx, session, plan.selection, route.Command, route.SessionEnv)
+	if err != nil {
+		return nil, true, err
+	}
+	route.Vertex = routePlan.runtime.agent.Vertex
 	if fallbackRouteFingerprint(route) != strings.TrimSpace(pending.CommandFingerprint) {
 		return nil, true, m.restorePromptRuntime(session, snapshot, deriveErr(
 			ErrDeriveRouteNotFound,
 			"route_not_found: agent %q route %d changed since it was chosen", agentName, pending.Index,
 		))
-	}
-	routePlan, err := m.preparePromptRuntimePlanForRoute(ctx, session, plan.selection, route.Command, route.SessionEnv)
-	if err != nil {
-		return nil, true, err
 	}
 	if err := m.validateExplicitStartModel(ctx, &routePlan.runtime, &routePlan.spec); err != nil {
 		return nil, true, err

@@ -9312,6 +9312,7 @@ export type ProviderAuthStatusPayload = {
   mode: string;
   state: string;
   status_command?: string;
+  unverified?: boolean;
 };
 
 export type ProviderErrorDiagnostic = {
@@ -9359,6 +9360,7 @@ export type ProviderModelCurationResponse = {
 };
 
 export type ProviderModelListResponse = {
+  discovery_scope?: string;
   models: Array<ProviderModelPayload>;
 };
 
@@ -13598,6 +13600,7 @@ export type SettingsProviderAuthStatusPayload = {
   mode: string;
   state: string;
   status_command?: string;
+  unverified?: boolean;
 };
 
 export type SettingsProviderCredentialSlotPayload = {
@@ -13714,6 +13717,7 @@ export type SettingsProviderSettingsPayload = {
   };
   steer_capability?: "steer_ext" | "concurrent_prompt" | "none";
   transport?: string;
+  vertex?: SettingsProviderVertexPayload | null;
 };
 
 export type SettingsProviderUsagePayload = {
@@ -13757,6 +13761,16 @@ export type SettingsProviderUsageUpdateRequest = {
   expected_revision?: string;
 };
 
+export type SettingsProviderVertexPayload = {
+  api_key_ref?: string;
+  auth?: "adc" | "api_key";
+  credentials_file_ref?: string;
+  enabled?: boolean | null;
+  express_discovery_endpoint?: string;
+  location?: string;
+  project?: string;
+};
+
 export type SettingsProviderWritePayload = {
   auth_acp_method?: string | null;
   auth_login_command?: string | null;
@@ -13778,6 +13792,7 @@ export type SettingsProviderWritePayload = {
   };
   steer_capability?: "steer_ext" | "concurrent_prompt" | "none";
   transport?: string;
+  vertex?: SettingsProviderVertexPayload | null;
 };
 
 export type SettingsProvidersResponse = {

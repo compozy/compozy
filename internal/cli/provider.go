@@ -38,6 +38,7 @@ type providerAuthCommandSpec = authproviders.ProviderAuthCommandSpec
 type providerAuthCommandResult = authproviders.ProviderAuthCommandResult
 
 type providerAuthStatusRecord struct {
+	Unverified    bool                                  `json:"unverified,omitempty"`
 	SessionEnv    []providerCredentialStatusItem        `json:"session_env,omitempty"`
 	Provider      string                                `json:"provider"`
 	DisplayName   string                                `json:"display_name,omitempty"`
@@ -50,8 +51,19 @@ type providerAuthStatusRecord struct {
 	StatusCommand string                                `json:"status_command,omitempty"`
 	Login         authproviders.ProviderLoginDescriptor `json:"login"`
 	Credentials   []providerCredentialStatusItem        `json:"credentials,omitempty"`
+	Vertex        *providerVertexStatusRecord           `json:"vertex,omitzero"`
 	Probe         *providerAuthCommandResult            `json:"probe,omitzero"`
 	ProbeSource   string                                `json:"probe_source,omitempty"`
+}
+
+type providerVertexStatusRecord struct {
+	Enabled                  bool   `json:"enabled"`
+	Project                  string `json:"project,omitempty"`
+	Location                 string `json:"location,omitempty"`
+	Auth                     string `json:"auth,omitempty"`
+	CredentialsFileRef       string `json:"credentials_file_ref,omitempty"`
+	APIKeyRef                string `json:"api_key_ref,omitempty"`
+	ExpressDiscoveryEndpoint string `json:"express_discovery_endpoint,omitempty"`
 }
 
 type providerNativeCLIStatusRecord = providerauth.NativeCLIStatus
@@ -108,11 +120,7 @@ func newProviderInspectCommand(deps commandDeps) *cobra.Command {
 		Short: "Inspect effective provider authentication and credential sources",
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			profiles, client, err := profileResolutionClientFromDeps(deps)
-			if err != nil {
-				return err
-			}
-			resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
+			name, err := providerCommandProfile(cmd, deps)
 			if err != nil {
 				return err
 			}
@@ -122,7 +130,7 @@ func newProviderInspectCommand(deps commandDeps) *cobra.Command {
 			}
 			record, err := buildProviderAuthStatus(cmd.Context(), deps, runtime, providerAuthStatusOptions{
 				providerRef: args[0],
-				profileName: resolution.Profile.Name,
+				profileName: name,
 				probe:       false,
 			})
 			if err != nil {
@@ -325,6 +333,13 @@ func providerAuthLoginTarget(
 	if err != nil {
 		return providerAuthLoginTargetRecord{}, err
 	}
+	if provider.VertexEnabled() {
+		return providerAuthLoginTargetRecord{}, cliErrorf(
+			"cli: provider %q uses Vertex AI; configure vertex.api_key_ref for Express Mode "+
+				"or run gcloud auth application-default login for ADC",
+			providerName,
+		)
+	}
 	loginCommand := strings.TrimSpace(provider.AuthLoginCmd)
 	if loginCommand == "" {
 		if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNativeCLI &&
@@ -402,7 +417,7 @@ func providerACPLoginTarget(
 ) (providerAuthLoginTargetRecord, error) {
 	method := strings.TrimSpace(provider.AuthACPMethod)
 	command := strings.TrimSpace(provider.Command)
-	probeEnv, err := providerAuthProbeEnv(runtime.HomePaths, providerName, provider, deps)
+	probeEnv, err := providerAuthProbeEnv(ctx, runtime.HomePaths, providerName, provider, deps)
 	if err != nil {
 		return providerAuthLoginTargetRecord{}, err
 	}
@@ -456,4 +471,19 @@ func applyProviderAuthLoginResult(
 	record.Code = classification.Code
 	record.Message = classification.Message
 	record.Probe = &loginResult
+}
+
+func providerCommandProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
+	if selected, ok := commandProfileResolution(cmd); ok {
+		return selected.Profile.Name, nil
+	}
+	profiles, client, err := profileResolutionClientFromDeps(deps)
+	if err != nil {
+		return "", err
+	}
+	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
+	if err != nil {
+		return "", err
+	}
+	return resolution.Profile.Name, nil
 }

@@ -29,6 +29,55 @@ import (
 func TestProviderAuthHandlers(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should return declared Vertex readiness without a native command or recovery proof", func(t *testing.T) {
+		t.Parallel()
+		cfg := providerAuthTestConfig(t)
+		cfg.Providers["vertex"] = compozyconfig.ProviderConfig{
+			Command:         "gemini",
+			RuntimeProvider: "gemini",
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				Project:            "project",
+				Location:           "global",
+				CredentialsFileRef: "vault:providers/vertex/adc",
+			},
+		}
+		var ran, succeeded, recovered, retried bool
+		handlers := NewBaseHandlers(
+			&BaseHandlerConfig{
+				Config:                cfg,
+				Vault:                 providerCredentialVault{refs: []string{"vault:providers/vertex/adc"}},
+				OnProviderAuthSuccess: func() { succeeded = true },
+				Sessions: &providerAuthRecoverySessions{ready: func(string, string, string) bool {
+					recovered = true
+					return true
+				}},
+				ModelCatalog: &providerAuthRecoveryCatalog{
+					retry: func(string, string, time.Time) { retried = true },
+				},
+				ProviderAuthCommandResolver: func(context.Context, string, []string, string) (string, error) { return "/test/bin/gemini", nil },
+				ProviderAuthRunner: func(context.Context, authproviders.ProviderAuthCommandSpec) (authproviders.ProviderAuthCommandResult, error) {
+					ran = true
+					return authproviders.ProviderAuthCommandResult{}, nil
+				},
+			},
+		)
+		router := gin.New()
+		router.POST("/providers/:provider_id/auth/probe", handlers.ProbeProviderAuth)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(
+			response,
+			httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/providers/vertex/auth/probe", http.NoBody),
+		)
+		var body contract.ProviderAuthProbeResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || body.AuthStatus.State != "authenticated" || !body.AuthStatus.Unverified ||
+			body.Probe != nil || body.AuthStatus.LastProbeAt != nil || ran || succeeded || recovered || retried {
+			t.Fatalf("declared probe = %d %s, ran=%v", response.Code, response.Body.String(), ran)
+		}
+	})
+
 	t.Run("Should signal same profile session and catalog recovery after a successful auth probe", func(t *testing.T) {
 		t.Parallel()
 		cfg := providerAuthTestConfig(t)

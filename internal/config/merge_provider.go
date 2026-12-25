@@ -56,6 +56,9 @@ func (o providerOverlay) Apply(dst *ProviderConfig) {
 	if len(o.MCPServers) > 0 {
 		dst.MCPServers = applyMCPServerOverlays(dst.MCPServers, o.MCPServers)
 	}
+	if o.Vertex != nil {
+		o.Vertex.Apply(&dst.Vertex)
+	}
 }
 
 func (o providerOverlay) applySessionMCP(dst *ProviderConfig) {

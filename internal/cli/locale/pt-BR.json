@@ -451,7 +451,7 @@
     "Inspect effective provider authentication and credential sources": "Inspecionar a autenticação efetiva do provider e as origens de credenciais",
     "List providers and declared auth state": "Listar providers e o estado de autenticação declarado",
     "Inspect and refresh the provider model catalog": "Inspecionar e atualizar o catálogo de modelos dos providers",
-    "List provider model catalog entries": "Listar itens do catálogo de modelos dos providers",
+    "List models discovered on the daemon provider route, which can differ from workspace sessions": "Listar modelos da rota do provedor do daemon, que pode ser diferente da usada nas sessões do workspace",
     "Refresh provider model catalog sources": "Atualizar origens do catálogo de modelos dos providers",
     "Curate one provider model": "Selecionar um modelo do provider para o catálogo",
     "Show provider model catalog source status": "Mostrar o status das origens do catálogo de modelos dos providers",

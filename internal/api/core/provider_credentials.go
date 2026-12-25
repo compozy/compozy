@@ -32,7 +32,7 @@ func (h *BaseHandlers) profileCredentialProvider(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (compozyconfig.ProviderConfig, error) {
-	slots := provider.EffectiveCredentialSlots()
+	slots := provider.EffectiveLaunchCredentialSlots()
 	if selection.Scope.AllProfiles || selection.Scope.ProfileID == store.DefaultProfileID || len(slots) == 0 {
 		return provider, nil
 	}
@@ -41,12 +41,7 @@ func (h *BaseHandlers) profileCredentialProvider(
 			"provider %q credentials: resolve profile name: %w", providerName, profile.ErrUnavailable,
 		)
 	}
-	resolved, err := authproviders.ProfileCredentialSlots(ctx, providerName, selection.ProfileName, slots, h.Vault)
-	if err != nil {
-		return compozyconfig.ProviderConfig{}, err
-	}
-	provider.CredentialSlots = resolved
-	return provider, nil
+	return authproviders.ProfileProviderConfig(ctx, providerName, selection.ProfileName, provider, h.Vault)
 }
 
 // requestProfileProvider resolves the provider of the request with the credentials of the selected

@@ -472,6 +472,18 @@ func TestProviderInspectCommand(t *testing.T) {
 		if strings.Contains(stdout, "session-env-inspection-secret-canary") {
 			t.Fatal("provider inspect leaked the declared environment value")
 		}
+		stdout, _, err = executeRootCommand(t, deps, "--profile", "marketing",
+			"provider", "auth", "status", "custom", "--local", "--no-probe", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status providerAuthStatusRecord
+		if err := json.Unmarshal([]byte(stdout), &status); err != nil {
+			t.Fatal(err)
+		}
+		if len(status.Credentials) != 1 || status.Credentials[0].Source != record.Credentials[0].Source {
+			t.Fatalf("profile credential source differs from provider inspect")
+		}
 	})
 }
 
@@ -1316,6 +1328,27 @@ func TestProviderAuthLanguage(t *testing.T) {
 		data, err := json.Marshal(bundle.jsonValue)
 		if err != nil || !strings.Contains(string(data), "profile active (override)") {
 			t.Fatalf("auth JSON = %s, %v", data, err)
+		}
+	})
+	t.Run("Should preserve unverified readiness in TOON and provider lists", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		auth := contract.ProviderAuthStatusPayload{State: "authenticated", Unverified: true}
+		for _, bundle := range []outputBundle{
+			providerAuthStatusBundle(providerAuthStatusRecord{State: auth.State, Unverified: true}),
+			providerAuthProbeBundle(contract.ProviderAuthProbeResponse{AuthStatus: auth}),
+		} {
+			got, err := bundle.toon()
+			if err != nil || !strings.Contains(got, "unverified") || !strings.Contains(got, "true") {
+				t.Fatalf("unverified TOON: %q, %v", got, err)
+			}
+		}
+		list := providerListBundle(
+			contract.ProviderListResponse{
+				Providers: []contract.ProviderSummaryPayload{{Name: "test", AuthStatus: auth}},
+			},
+		)
+		if got, err := list.human(); err != nil || !strings.Contains(got, "Configured, access unverified") {
+			t.Fatalf("human list: %q, %v", got, err)
 		}
 	})
 	t.Run("Should only translate the diagnostic prefix on remote probes", func(t *testing.T) {

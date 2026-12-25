@@ -22,11 +22,13 @@ type ACPModelProbe interface {
 
 // ACPModelProbeRequest captures one provider ACP discovery invocation.
 type ACPModelProbeRequest struct {
-	ProviderID string
-	Command    string
-	Cwd        string
-	Env        []string
-	Timeout    time.Duration
+	ProviderStateRoot string
+	ProviderID        string
+	ProviderConfig    *compozyconfig.ProviderConfig
+	Command           string
+	Cwd               string
+	Env               []string
+	Timeout           time.Duration
 }
 
 // SessionACPModelProbe reads advertised model options through ACP.
@@ -41,10 +43,12 @@ func (SessionACPModelProbe) InspectModels(
 ) (acp.SessionModelInspection, error) {
 	providerID := strings.TrimSpace(req.ProviderID)
 	inspection, err := acp.InspectSessionModels(ctx, acp.SessionInspectionRequest{
-		AgentName: providerID,
-		Command:   strings.TrimSpace(req.Command),
-		Cwd:       strings.TrimSpace(req.Cwd),
-		Env:       slices.Clone(req.Env),
+		AgentName:         providerID,
+		ProviderConfig:    req.ProviderConfig,
+		ProviderStateRoot: req.ProviderStateRoot,
+		Command:           strings.TrimSpace(req.Command),
+		Cwd:               strings.TrimSpace(req.Cwd),
+		Env:               slices.Clone(req.Env),
 
 		TelemetryProvider: providerID,
 	})
@@ -62,6 +66,7 @@ func (SessionACPModelProbe) InspectModels(
 func (s *LiveProviderSource) listACP(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
+	cwd string,
 	env []string,
 	timeout time.Duration,
 	now time.Time,
@@ -69,7 +74,6 @@ func (s *LiveProviderSource) listACP(
 	if s.acpProbe == nil {
 		return nil, errors.New("model catalog: ACP model probe is required")
 	}
-	cwd := strings.TrimSpace(s.workingDir)
 	env, err := nativeCLIACPEnv(provider, env, cwd)
 	if err != nil {
 		return nil, err
@@ -78,11 +82,13 @@ func (s *LiveProviderSource) listACP(
 		return s.listCodex(ctx, env, timeout, now)
 	}
 	inspection, err := s.acpProbe.InspectModels(ctx, ACPModelProbeRequest{
-		ProviderID: s.providerID,
-		Command:    strings.TrimSpace(provider.Command),
-		Cwd:        cwd,
-		Env:        slices.Clone(env),
-		Timeout:    timeout,
+		ProviderID:        s.providerID,
+		ProviderConfig:    &provider,
+		ProviderStateRoot: s.homePaths.HomeDir,
+		Command:           strings.TrimSpace(provider.Command),
+		Cwd:               cwd,
+		Env:               slices.Clone(env),
+		Timeout:           timeout,
 	})
 	if err != nil {
 		return nil, err
@@ -123,7 +129,11 @@ func nativeCLIACPEnv(
 	if strategy.Kind != providerexec.StrategyNativeCLIBridge {
 		return slices.Clone(env), nil
 	}
-	executable, err := providerexec.ResolveNativeCLI(strategy, env, cwd)
+	_, launchEnv, err := discoveryLaunchCommand(provider.Command, env)
+	if err != nil {
+		return nil, err
+	}
+	executable, err := providerexec.ResolveNativeCLI(strategy, launchEnv, cwd)
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: %w", err)
 	}

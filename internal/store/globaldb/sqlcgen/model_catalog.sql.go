@@ -248,7 +248,7 @@ INSERT INTO model_catalog_rows (
   cost_input_per_million, cost_output_per_million, cost_cache_read_per_million,
   cost_cache_write_per_million, cost_reasoning_per_million, explicitly_curated,
   deprecated, hidden, featured, deprecated_set, hidden_set, featured_set,
-  release_date, last_error
+  release_date, last_error, enrichment_route
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5,
   ?6, ?7, ?8, ?9,
@@ -260,7 +260,7 @@ INSERT INTO model_catalog_rows (
   ?22,
   ?23, ?24, ?25, ?26,
   ?27, ?28, ?29,
-  ?30, ?31
+  ?30, ?31, ?32
 )
 `
 
@@ -296,6 +296,7 @@ type InsertModelCatalogRowParams struct {
 	FeaturedSet              int64           `json:"featured_set"`
 	ReleaseDate              sql.NullString  `json:"release_date"`
 	LastError                string          `json:"last_error"`
+	EnrichmentRoute          string          `json:"enrichment_route"`
 }
 
 func (q *Queries) InsertModelCatalogRow(ctx context.Context, arg InsertModelCatalogRowParams) error {
@@ -331,6 +332,7 @@ func (q *Queries) InsertModelCatalogRow(ctx context.Context, arg InsertModelCata
 		arg.FeaturedSet,
 		arg.ReleaseDate,
 		arg.LastError,
+		arg.EnrichmentRoute,
 	)
 	return err
 }
@@ -787,32 +789,34 @@ func (q *Queries) UpsertModelCatalogExecutionContext(ctx context.Context, arg Up
 const upsertModelCatalogSourceStatus = `-- name: UpsertModelCatalogSourceStatus :exec
 INSERT INTO model_catalog_sources (
   context_id, source_id, provider_id, source_kind, priority, refresh_state,
-  last_refresh_at, next_refresh_at, last_success_at, last_error, row_count, stale
+  last_refresh_at, next_refresh_at, last_success_at, last_error, row_count, stale, enrichment_route
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5,
   ?6, ?7, ?8,
-  ?9, ?10, ?11, ?12
+  ?9, ?10, ?11, ?12, ?13
 )
 ON CONFLICT(context_id, source_id, provider_id) DO UPDATE SET
   source_kind = excluded.source_kind, priority = excluded.priority,
   refresh_state = excluded.refresh_state, last_refresh_at = excluded.last_refresh_at,
   next_refresh_at = excluded.next_refresh_at, last_success_at = excluded.last_success_at,
-  last_error = excluded.last_error, row_count = excluded.row_count, stale = excluded.stale
+  last_error = excluded.last_error, row_count = excluded.row_count, stale = excluded.stale,
+  enrichment_route = excluded.enrichment_route
 `
 
 type UpsertModelCatalogSourceStatusParams struct {
-	ContextID     string `json:"context_id"`
-	SourceID      string `json:"source_id"`
-	ProviderID    string `json:"provider_id"`
-	SourceKind    string `json:"source_kind"`
-	Priority      int64  `json:"priority"`
-	RefreshState  string `json:"refresh_state"`
-	LastRefreshAt string `json:"last_refresh_at"`
-	NextRefreshAt string `json:"next_refresh_at"`
-	LastSuccessAt string `json:"last_success_at"`
-	LastError     string `json:"last_error"`
-	RowCount      int64  `json:"row_count"`
-	Stale         int64  `json:"stale"`
+	ContextID       string `json:"context_id"`
+	SourceID        string `json:"source_id"`
+	ProviderID      string `json:"provider_id"`
+	SourceKind      string `json:"source_kind"`
+	Priority        int64  `json:"priority"`
+	RefreshState    string `json:"refresh_state"`
+	LastRefreshAt   string `json:"last_refresh_at"`
+	NextRefreshAt   string `json:"next_refresh_at"`
+	LastSuccessAt   string `json:"last_success_at"`
+	LastError       string `json:"last_error"`
+	RowCount        int64  `json:"row_count"`
+	Stale           int64  `json:"stale"`
+	EnrichmentRoute string `json:"enrichment_route"`
 }
 
 func (q *Queries) UpsertModelCatalogSourceStatus(ctx context.Context, arg UpsertModelCatalogSourceStatusParams) error {
@@ -829,6 +833,7 @@ func (q *Queries) UpsertModelCatalogSourceStatus(ctx context.Context, arg Upsert
 		arg.LastError,
 		arg.RowCount,
 		arg.Stale,
+		arg.EnrichmentRoute,
 	)
 	return err
 }

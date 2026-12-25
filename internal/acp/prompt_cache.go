@@ -14,6 +14,7 @@ const (
 	promptCacheTypeEphemeral    = "ephemeral"
 	promptCacheLongTTL          = "1h"
 	promptCacheAnthropicRuntime = "anthropic"
+	promptCacheClaudeRuntime    = "claude"
 )
 
 type promptCacheControl struct {
@@ -29,7 +30,8 @@ func promptCacheControlForStartOpts(opts StartOpts) *promptCacheControl {
 		runtimeProvider = strings.ToLower(strings.TrimSpace(opts.ProviderConfig.RuntimeProviderName(providerName)))
 		baseURL = strings.TrimSpace(opts.ProviderConfig.BaseURL)
 	}
-	if providerName != "claude" && runtimeProvider != promptCacheAnthropicRuntime {
+	if providerName != promptCacheClaudeRuntime && runtimeProvider != promptCacheClaudeRuntime &&
+		runtimeProvider != promptCacheAnthropicRuntime {
 		return nil
 	}
 

@@ -28,21 +28,21 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
+	normalized, cleanupSettings, err := d.prepareGeminiVertexSettings(ctx, normalized)
+	if err != nil {
+		return nil, err
+	}
+
+	settingsTransferred := false
+	defer func() {
+		if !settingsTransferred {
+			cleanupSettings()
+		}
+	}()
+
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
 	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
-	launcher := d.launcherForStart(normalized)
-	identity := startOptsPreparedLaunchIdentity(normalized)
-
-	handle, err := launcher.Launch(ctx, LaunchSpec{
-		Command:            normalized.Command,
-		ResolvedExecutable: identity.spec.ResolvedExecutable,
-		Args:               append([]string(nil), identity.spec.Args...),
-		Cwd:                normalized.Cwd,
-		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
-		Env:                launchEnv(ctx, normalized),
-		adapter:            identity.spec.adapter,
-		trace:              startTraceFrom(ctx),
-	})
+	handle, err := d.launchPreparedAgent(ctx, normalized)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"acp: start agent %q subprocess %s in %q: %w",
@@ -93,6 +93,8 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
+	process.cleanupProviderSettings = cleanupSettings
+	settingsTransferred = true
 	go process.waitForExit(ctx, d.processRecordTimeout)
 
 	return process, nil
@@ -314,4 +316,20 @@ func launchEnv(ctx context.Context, opts StartOpts) []string {
 		env = providerenv.ApplyTraceParent(env, telemetry.TraceParent(ctx))
 	}
 	return env
+}
+
+func (d *Driver) launchPreparedAgent(ctx context.Context, normalized StartOpts) (Handle, error) {
+	launcher := d.launcherForStart(normalized)
+	identity := startOptsPreparedLaunchIdentity(normalized)
+
+	return launcher.Launch(ctx, LaunchSpec{
+		Command:            normalized.Command,
+		ResolvedExecutable: identity.spec.ResolvedExecutable,
+		Args:               append([]string(nil), identity.spec.Args...),
+		Cwd:                normalized.Cwd,
+		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
+		Env:                launchEnv(ctx, normalized),
+		adapter:            identity.spec.adapter,
+		trace:              startTraceFrom(ctx),
+	})
 }

@@ -12,10 +12,11 @@ type modelCatalogDiscoveryPreflighter interface {
 	DiscoveryPreflight(ctx context.Context) error
 }
 
-// modelCatalogProfilePreflighter is a source whose prerequisites can include the key of a profile.
-type modelCatalogProfilePreflighter interface {
+// modelCatalogScopedPreflighter is a source whose prerequisites can include the key of a profile.
+type modelCatalogScopedPreflighter interface {
 	UsesProfileCredentials() bool
-	ProfileDiscoveryPreflight(ctx context.Context, profileID string) error
+	UsesWorkspaceDirectory() bool
+	ScopedDiscoveryPreflight(ctx context.Context, scope modelcatalog.CatalogExecutionContext) error
 }
 
 // modelCatalogFailureCauses deduplicates warnings until the cause changes or recovers.
@@ -53,8 +54,9 @@ func (c *modelCatalogFailureCauses) clear(scope string) {
 
 // modelCatalogHoldKey names one preflight. The profile stays empty when all profiles share the result.
 type modelCatalogHoldKey struct {
-	target    modelCatalogRefreshTarget
-	profileID string
+	target      modelCatalogRefreshTarget
+	profileID   string
+	workspaceID string
 }
 
 // modelCatalogHoldSweep memoizes preflight; persisted status decides whether recovery remains due.
@@ -73,7 +75,7 @@ func (r *modelCatalogRuntime) newHoldSweep() *modelCatalogHoldSweep {
 // causeChanged leaves sources without a preflight parked until an explicit refresh.
 func (s *modelCatalogHoldSweep) causeChanged(
 	target modelCatalogRefreshTarget,
-	profileID string,
+	scope modelcatalog.CatalogExecutionContext,
 	held []modelcatalog.SourceStatus,
 ) bool {
 	preflighter := s.runtime.targetPreflighter(target)
@@ -82,9 +84,14 @@ func (s *modelCatalogHoldSweep) causeChanged(
 	}
 	preflight := preflighter.DiscoveryPreflight
 	key := modelCatalogHoldKey{target: target}
-	if scoped, ok := preflighter.(modelCatalogProfilePreflighter); ok && scoped.UsesProfileCredentials() {
-		key.profileID = profileID
-		preflight = func(ctx context.Context) error { return scoped.ProfileDiscoveryPreflight(ctx, profileID) }
+	if scoped, ok := preflighter.(modelCatalogScopedPreflighter); ok {
+		if scoped.UsesProfileCredentials() {
+			key.profileID = scope.ProfileID
+		}
+		if scoped.UsesWorkspaceDirectory() {
+			key.workspaceID = scope.WorkspaceID
+		}
+		preflight = func(ctx context.Context) error { return scoped.ScopedDiscoveryPreflight(ctx, scope) }
 	}
 	preflightErr, checked := s.results[key]
 	if !checked {

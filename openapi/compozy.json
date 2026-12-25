@@ -34129,6 +34129,9 @@
           },
           "status_command": {
             "type": "string"
+          },
+          "unverified": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -34315,6 +34318,9 @@
       },
       "ProviderModelListResponse": {
         "properties": {
+          "discovery_scope": {
+            "type": "string"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ProviderModelPayload"
@@ -49787,6 +49793,9 @@
           },
           "status_command": {
             "type": "string"
+          },
+          "unverified": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -50234,6 +50243,19 @@
           },
           "transport": {
             "type": "string"
+          },
+          "vertex": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsProviderVertexPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -50345,6 +50367,37 @@
         ],
         "type": "object"
       },
+      "SettingsProviderVertexPayload": {
+        "properties": {
+          "api_key_ref": {
+            "type": "string"
+          },
+          "auth": {
+            "enum": [
+              "adc",
+              "api_key"
+            ],
+            "type": "string"
+          },
+          "credentials_file_ref": {
+            "type": "string"
+          },
+          "enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "express_discovery_endpoint": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SettingsProviderWritePayload": {
         "properties": {
           "auth_acp_method": {
@@ -50424,6 +50477,19 @@
           },
           "transport": {
             "type": "string"
+          },
+          "vertex": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsProviderVertexPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "type": "object"

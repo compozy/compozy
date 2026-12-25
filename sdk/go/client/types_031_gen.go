@@ -4,6 +4,19 @@ package client
 
 import "time"
 
+// SessionSearchTargetResult is a daemon API value.
+type SessionSearchTargetResult struct {
+	Session    SessionPayload           `json:"session"`
+	Match      SessionSearchTargetMatch `json:"match"`
+	MatchCount int                      `json:"match_count"`
+	Score      float64                  `json:"score"`
+}
+
+// SessionSearchTerm is a daemon API value.
+type SessionSearchTerm struct {
+	Text string `json:"text"`
+}
+
 // SessionSearchTruncated is a daemon API value.
 type SessionSearchTruncated struct {
 	Sessions bool `json:"sessions"`
@@ -424,19 +437,3 @@ type SettingsBrowserRemotePayload struct {
 type SettingsBusyInputPayload struct {
 	DefaultMode string `json:"default_mode"`
 }
-
-// SettingsCmdPaletteResponse is a daemon API value.
-type SettingsCmdPaletteResponse struct {
-	Section              SettingsSectionName        `json:"section"`
-	Scope                SettingsLayeredScopeKind   `json:"scope"`
-	Revision             string                     `json:"revision,omitempty"`
-	WorkspaceID          string                     `json:"workspace_id,omitempty"`
-	Profile              string                     `json:"profile,omitempty"`
-	AvailableScopes      []SettingsLayeredScopeKind `json:"available_scopes"`
-	FallbackAgentEnabled bool                       `json:"fallback_agent_enabled"`
-	Personalization      bool                       `json:"personalization"`
-	Aliases              map[string]string          `json:"aliases"`
-}
-
-// SettingsCollectionName is a daemon API value.
-type SettingsCollectionName string

@@ -98,7 +98,7 @@ func freshSourceStatuses(
 		return nil, false
 	}
 	for _, status := range owned {
-		if !status.FreshAt(now) {
+		if !status.FreshAt(now) || !compatibleEnrichmentStatus(source, status) {
 			return nil, false
 		}
 	}
@@ -163,6 +163,7 @@ func (s *CatalogService) carryPriorFailureState(
 func unchangedPermanentFailure(previous SourceStatus, current SourceStatus) bool {
 	return previous.PermanentFailureHeld() && current.PermanentFailureHeld() &&
 		previous.SourceKind == current.SourceKind &&
+		previous.EnrichmentRoute == current.EnrichmentRoute &&
 		previous.Priority == current.Priority &&
 		previous.LastError == current.LastError &&
 		previous.RowCount == current.RowCount &&

@@ -214,6 +214,13 @@ func (h *rawAuthHelper) authMethods() []map[string]any {
 
 func (h *rawAuthHelper) handleSessionNew(frame rawAuthEnvelope) {
 	switch h.scenario {
+	case "legacy_models":
+		h.respond(frame.ID, map[string]any{"sessionId": "legacy-models", "models": map[string]any{
+			"currentModelId": "gemini-2.5-pro", "availableModels": []map[string]any{
+				{"modelId": "gemini-2.5-pro", "name": "Gemini Pro"},
+				{"modelId": "gemini-2.5-flash", "name": "Gemini Flash"},
+			},
+		}})
 	case "probe_files":
 		if err := writeAuthProbeFiles(os.Getenv("HOME")); err != nil {
 			h.respondError(frame.ID, -32603, err.Error())

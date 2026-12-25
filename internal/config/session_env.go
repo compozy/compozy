@@ -121,15 +121,30 @@ func MergeSessionEnv(base, override SessionEnv) SessionEnv {
 
 // LaunchFingerprint binds native session reuse to the command and declared references.
 // Routes without declarations retain their persisted pre-session_env identity.
-func (agent ResolvedAgent) LaunchFingerprint() string {
-	if len(agent.SessionEnv) == 0 {
-		return CommandFingerprint(agent.Command)
+func (a ResolvedAgent) LaunchFingerprint() string {
+	if len(a.SessionEnv) == 0 && !a.Vertex.EffectiveEnabled() {
+		return CommandFingerprint(a.Command)
 	}
 	var identity strings.Builder
 	identity.WriteString("session_env:v1:")
-	identity.WriteString(strconv.Quote(agent.Command))
-	for _, name := range slices.Sorted(maps.Keys(agent.SessionEnv)) {
-		binding := agent.SessionEnv[name]
+	identity.WriteString(strconv.Quote(a.Command))
+	if a.Vertex.EffectiveEnabled() {
+		family := a.RuntimeProvider
+		if strings.TrimSpace(family) == "" {
+			family = a.Provider
+		}
+		if CanonicalProviderName(family) == "gemini" {
+			identity.WriteString("vertex:v2:")
+		} else {
+			identity.WriteString("vertex:v1:")
+		}
+		identity.WriteString(strconv.Quote(CanonicalProviderName(family)))
+		for _, part := range a.Vertex.IdentityParts() {
+			identity.WriteString(strconv.Quote(part))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(a.SessionEnv)) {
+		binding := a.SessionEnv[name]
 		identity.WriteString(strconv.Quote(name))
 		identity.WriteString(strconv.Quote(binding.Ref))
 		identity.WriteString(strconv.FormatBool(binding.Required))

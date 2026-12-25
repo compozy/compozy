@@ -139,7 +139,26 @@ func (m *Manager) prepareLiveRuntimePlan(
 	if err := m.validateExplicitStartModel(ctx, &plan.runtime, &plan.spec); err != nil {
 		return nil, err
 	}
+	if requiresGeminiVertexRebind(snapshot, plan) {
+		return nil, nil
+	}
 	return plan, nil
+}
+
+// A read-only Gemini picker takes its model from GEMINI_MODEL at process launch.
+func requiresGeminiVertexRebind(snapshot *runtimeBindingSnapshot, plan *promptRuntimePlan) bool {
+	agent := plan.runtime.agent
+	if !agent.Vertex.EffectiveEnabled() ||
+		providerConfigFromResolvedAgent(agent).VertexRuntimeFamily(agent.Provider) != "gemini" {
+		return false
+	}
+	option, ok := acp.ModelConfigOption(snapshot.process.CapsSnapshot().ConfigOptions)
+	if !ok || !option.ReadOnly {
+		return false
+	}
+	requested := firstTrimmedNonEmpty(plan.spec.transportModel, plan.selection.Model)
+	return snapshot.configUnverified || snapshot.selection.Model != plan.selection.Model ||
+		(requested != "" && strings.TrimSpace(option.CurrentValueID) != requested)
 }
 
 // removesACPOption reports an option the provider would keep: ACP has no "unset", so

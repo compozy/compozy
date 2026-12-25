@@ -32,6 +32,12 @@ func DescribeProviderLogin(
 	nativeCLI *providerauth.NativeCLIStatus,
 	classification Classification,
 ) ProviderLoginDescriptor {
+	if provider.VertexEnabled() {
+		return ProviderLoginDescriptor{
+			Presence:          ProviderLoginPresenceUnknown,
+			RecommendedAction: actionForClassification(classification),
+		}
+	}
 	command := strings.TrimSpace(provider.AuthLoginCmd)
 	if command == "" {
 		return describeACPMethodLogin(provider, nativeCLI, classification)

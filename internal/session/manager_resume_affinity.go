@@ -77,10 +77,12 @@ func (m *Manager) applyResumeRouteAffinity(
 	clearResumeNativeRoute(spec, acceptedRouteMissingReason)
 }
 
-// applyUnverifiedNativeRoute keeps a pre-upgrade AGY record without accepted-route metadata on
-// replay: its native id proves no membership in the CLI's store. Other providers keep the
-// existing restore path, so this repair stays scoped to the affected route.
+// Unverified native IDs cannot establish account affinity for AGY or an enabled Vertex route.
 func (m *Manager) applyUnverifiedNativeRoute(spec *sessionStartSpec) {
+	if provider, err := spec.workspace.Config.ResolveProvider(spec.provider); err == nil && provider.VertexEnabled() {
+		clearResumeNativeRoute(spec, unverifiedNativeRouteReason)
+		return
+	}
 	if compozyconfig.CanonicalProviderName(spec.provider) != agyProviderName {
 		return
 	}

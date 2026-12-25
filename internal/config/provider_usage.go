@@ -88,6 +88,9 @@ func ProviderUsageAuthSupported(family string, mode ProviderAuthMode) bool {
 // `api_key` slot. It returns the own ID when neither has a collector. hasCollector reports which
 // families have a collector; nil means every family ProviderUsageAuthSupported knows.
 func ProviderUsageFamily(id string, provider ProviderConfig, hasCollector func(string) bool) string {
+	if provider.VertexEnabled() {
+		return id
+	}
 	if hasCollector == nil {
 		hasCollector = func(family string) bool {
 			return ProviderUsageAuthSupported(family, ProviderAuthModeNativeCLI) ||

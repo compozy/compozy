@@ -57,6 +57,9 @@ func (m *Manager) prepareSessionLaunch(
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session pre-start hook cwd is invalid", err)
 	}
+	if err := m.finalizeVertexLaunch(ctx, session, &startOpts); err != nil {
+		return acp.StartOpts{}, startupFailure("session Vertex startup failed", err)
+	}
 	startOpts, err = resolveProviderNativeCLI(launchAgent, startOpts)
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session native provider startup failed", err)

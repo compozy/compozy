@@ -8,6 +8,16 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
+type SettingsProviderVertexPayload struct {
+	Enabled                  *bool                     `json:"enabled,omitempty"`
+	Project                  string                    `json:"project,omitempty"`
+	Location                 string                    `json:"location,omitempty"`
+	Auth                     config.ProviderVertexAuth `json:"auth,omitempty"`
+	CredentialsFileRef       string                    `json:"credentials_file_ref,omitempty"`
+	APIKeyRef                string                    `json:"api_key_ref,omitempty"`
+	ExpressDiscoveryEndpoint string                    `json:"express_discovery_endpoint,omitempty"`
+}
+
 type SettingsProviderSettingsPayload struct {
 	SessionEnv        map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
 	AutoCompactWindow *int                                `json:"auto_compact_window,omitempty"`
@@ -29,6 +39,7 @@ type SettingsProviderSettingsPayload struct {
 	AuthStatusCmd   string                                  `json:"auth_status_command,omitempty"`
 	AuthACPMethod   string                                  `json:"auth_acp_method,omitempty"`
 	CredentialSlots []SettingsProviderCredentialSlotPayload `json:"credential_slots,omitempty"`
+	Vertex          *SettingsProviderVertexPayload          `json:"vertex,omitzero"`
 }
 
 // SettingsProviderWritePayload accepts auth_login_command without exposing it on reads.
@@ -51,6 +62,7 @@ type SettingsProviderWritePayload struct {
 	AuthLoginCmd      *string                                 `json:"auth_login_command,omitzero"`
 	AuthACPMethod     *string                                 `json:"auth_acp_method,omitzero"`
 	CredentialSlots   []SettingsProviderCredentialSlotPayload `json:"credential_slots,omitempty"`
+	Vertex            *SettingsProviderVertexPayload          `json:"vertex,omitzero"`
 }
 
 type SettingsProviderCredentialSlotPayload struct {
@@ -72,6 +84,7 @@ type SettingsProviderCredentialStatusPayload struct {
 }
 
 type SettingsProviderAuthStatusPayload struct {
+	Unverified bool                           `json:"unverified,omitempty"`
 	Mode       string                         `json:"mode"`
 	EnvPolicy  string                         `json:"env_policy"`
 	HomePolicy string                         `json:"home_policy"`

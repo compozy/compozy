@@ -100,7 +100,7 @@ func TestProviderAGYACPProbe(t *testing.T) {
 					},
 					ProviderAuthVerdicts: verdicts,
 				})
-				env, err := handlers.providerProbeEnv("agy", agy)
+				env, err := handlers.providerProbeEnv(t.Context(), "agy", agy)
 				if err != nil {
 					t.Fatalf("providerProbeEnv(agy) error = %v", err)
 				}
@@ -347,7 +347,7 @@ func TestProviderProbeEnvCarriesWorkingDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ResolveProvider(agy) error = %v", err)
 		}
-		env, err := handlers.providerProbeEnv("agy", provider)
+		env, err := handlers.providerProbeEnv(t.Context(), "agy", provider)
 		if err != nil {
 			t.Fatalf("providerProbeEnv() error = %v", err)
 		}

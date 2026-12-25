@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+// WaitRequest is a daemon API value.
+type WaitRequest struct {
+	ControlAvailable bool   `json:"control_available,omitempty"`
+	Selector         string `json:"selector"`
+	Ref              string `json:"ref"`
+	Text             string `json:"text"`
+	URLIncludes      string `json:"url_includes"`
+	NetworkIdle      bool   `json:"network_idle"`
+	TimeoutMS        int    `json:"timeout_ms"`
+}
+
+// WaitResult is a daemon API value.
+type WaitResult struct {
+	Condition string `json:"condition"`
+	TabID     string `json:"tab_id"`
+	URL       string `json:"url"`
+	Matched   bool   `json:"matched"`
+	ElapsedMS int64  `json:"elapsed_ms"`
+}
+
+// WaitingOn is a daemon API value.
+type WaitingOn string
+
+// WebhookDeliveryPayload is a daemon API value.
+type WebhookDeliveryPayload struct {
+	Matched int          `json:"matched"`
+	Runs    []RunPayload `json:"runs,omitempty"`
+}
+
+// WebhookDeliveryResponse is a daemon API value.
+type WebhookDeliveryResponse struct {
+	Result WebhookDeliveryPayload `json:"result"`
+}
+
+// Weekday is a daemon API value.
+type Weekday string
+
 // Weights is a daemon API value.
 type Weights struct {
 	Version                    int      `json:"version"`
@@ -399,49 +436,4 @@ type WorkspaceSkillPayload struct {
 // WorkspacesResponse is a daemon API value.
 type WorkspacesResponse struct {
 	Workspaces []WorkspacePayload `json:"workspaces"`
-}
-
-// Worktree is a daemon API value.
-type Worktree struct {
-	ID                  string
-	ProfileID           string
-	ProfileName         string
-	ProfileColor        string
-	ProfileIcon         string
-	ProfileEmoji        string
-	ProfileArchived     bool
-	WorkspaceID         string
-	Name                string
-	Branch              string
-	Path                string
-	GitDir              string
-	State               WorktreeState
-	PendingPhase        PendingPhase
-	Origin              WorktreeOrigin
-	SetupState          SetupState
-	SetupError          string
-	CreateError         string
-	CreateRollbackError string
-	BaseRef             string
-	CreatedBranch       bool
-	RunNamespace        string
-	CreatedHead         string
-	RunID               string
-	ExtensionOwner      string
-	RemovalKeepsBranch  bool
-	RemovalGuarded      bool
-	RemovalLandedIn     string
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-}
-
-// WorktreeBindingAvailability is a daemon API value.
-type WorktreeBindingAvailability struct {
-	Available         bool   `json:"available"`
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-}
-
-// WorktreeBindingsPayload is a daemon API value.
-type WorktreeBindingsPayload struct {
-	AgentActivity string `json:"agent_activity"`
 }

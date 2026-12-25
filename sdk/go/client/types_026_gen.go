@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// RuntimeActivityPayload is a daemon API value.
+type RuntimeActivityPayload struct {
+	TurnID             string     `json:"turn_id,omitempty"`
+	TurnSource         string     `json:"turn_source,omitempty"`
+	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
+	DeadlineAt         *time.Time `json:"deadline_at,omitempty"`
+	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
+	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
+	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
+	CurrentTool        string     `json:"current_tool,omitempty"`
+	ToolCallID         string     `json:"tool_call_id,omitempty"`
+	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
+	IterationCurrent   int        `json:"iteration_current"`
+	IterationMax       int        `json:"iteration_max"`
+	IdleSeconds        int64      `json:"idle_seconds"`
+	ElapsedSeconds     int64      `json:"elapsed_seconds"`
+	ElapsedMS          int64      `json:"elapsed_ms"`
+}
+
 // RuntimeDefaults is a daemon API value.
 type RuntimeDefaults struct {
 	Worker RuntimeSpec `json:"worker,omitzero"`
@@ -421,29 +440,4 @@ type SessionArchiveStoppedResponse struct {
 	Failures             []SessionArchiveStoppedFailure `json:"failures"`
 	FailuresTruncated    bool                           `json:"failures_truncated"`
 	FailureCount         int                            `json:"failure_count"`
-}
-
-// SessionArchiveStoppedSkip is a daemon API value.
-type SessionArchiveStoppedSkip struct {
-	RootID      string `json:"root_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Title       string `json:"title"`
-	Reason      string `json:"reason"`
-}
-
-// SessionArchiveStoppedThread is a daemon API value.
-type SessionArchiveStoppedThread struct {
-	RootID      string   `json:"root_id"`
-	WorkspaceID string   `json:"workspace_id"`
-	Title       string   `json:"title"`
-	SessionIDs  []string `json:"session_ids"`
-	RestoreIDs  []string `json:"restore_ids"`
-}
-
-// SessionAttachPayload is a daemon API value.
-type SessionAttachPayload struct {
-	SessionID       string    `json:"session_id"`
-	AttachedTo      string    `json:"attached_to"`
-	AttachExpiresAt time.Time `json:"attach_expires_at"`
-	AttachedAt      time.Time `json:"attached_at"`
 }

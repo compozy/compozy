@@ -96,8 +96,8 @@ type Classification struct {
 	Message string
 	Kind    ProviderFailureKind
 	Action  ProviderFailureAction
-	// Unverified marks the native-CLI fallback that only says "run a probe for live status". It is
-	// the one declared result a stored live verdict may replace; a resolver error is current and wins.
+	// Unverified marks local readiness without proof of live access. Only these results
+	// can be replaced by a stored live verdict. Current resolution failures take priority.
 	Unverified bool
 }
 
@@ -113,6 +113,9 @@ func ClassifyDeclared(
 			State:   ProviderAuthStateNone,
 			Message: ProviderAuthNoAuthRequiredMessage,
 		}, nil
+	}
+	if provider.VertexEnabled() {
+		return classifyVertexDeclared(ctx, provider, env)
 	}
 	if authMode == compozyconfig.ProviderAuthModeBoundSecret {
 		statuses, err := CredentialStatuses(ctx, provider, env)

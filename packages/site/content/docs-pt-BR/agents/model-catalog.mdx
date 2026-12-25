@@ -62,6 +62,25 @@ Configurações derivadas baseadas em comandos, como as do Cursor e do OpenCode,
 
 Respostas vazias e falhas da descoberta em tempo real permanecem visíveis no status da fonte. Elas não habilitam a inicialização com IDs estáticos de modelo. As entradas explícitas de `models.curated` continuam controlando a visualização selecionada.
 
+### Rotas do Google Vertex AI
+
+A lista de modelos informa `discovery_scope: "daemon_provider"`. O catálogo usa a rota do provedor do daemon. As sessões do workspace podem usar outra rota.
+Por exemplo, se apenas o workspace ativar o Vertex para o Gemini, o catálogo continuará listando os modelos da rota direta.
+O perfil ativo seleciona as credenciais e o workspace fornece o diretório de descoberta do Vertex.
+Configure a mesma rota do Vertex no daemon e atualize o catálogo para consultar esses modelos.
+
+Quando você ativa `[providers.<id>.vertex]` para o Claude ou o Gemini, o CompozyOS usa os dados de `google-vertex-anthropic` ou `google-vertex`, respectivamente, no catálogo `models.dev`.
+Esses dados complementam nomes, janelas de contexto e preços. A disponibilidade depende das permissões da conta no projeto.
+
+A descoberta abre uma sessão ACP temporária com a CLI configurada. O Claude preserva os IDs anunciados pelo adaptador, inclusive os sufixos `@YYYYMMDD` e `@default`.
+O Gemini consulta os modelos de `gemini --acp` tanto com ADC quanto no Express Mode.
+
+Ao atualizar o Vertex em um workspace, a descoberta de modelos usa a raiz registrada desse workspace para executar a CLI e localizar arquivos ADC com caminhos relativos.
+Use um caminho absoluto se precisar do mesmo arquivo em vários workspaces.
+
+Execute `compozy provider models refresh <provider>` para atualizar a lista e `compozy provider models status <provider> -o json` para consultar falhas.
+Uma falha pode manter dados anteriores da mesma rota. A troca de projeto, região ou referência de credencial invalida os resultados da rota anterior.
+
 ## Atualizações automáticas de modelos
 
 Os catálogos em tempo real dos providers permanecem atuais por cinco minutos. O daemon os atualiza periodicamente e agenda uma atualização sem bloquear a leitura quando encontra dados desatualizados. Um novo modelo aparece sem mudanças no código do CompozyOS quando o provider o anuncia por ACP, `cursor-agent models`, uma fonte de descoberta configurada ou uma extensão `model.source`. O catálogo integrado serve de alternativa offline. Ele inclui o Claude Opus 5 para que o modelo fique visível antes da primeira atualização bem-sucedida.

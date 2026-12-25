@@ -5,6 +5,7 @@ import compozyconfig "github.com/compozy/compozy/internal/config"
 const providerOSWindows = "windows"
 
 func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compozyconfig.ProviderConfig {
+	commands := resolved.AuthCommands()
 	var transport compozyconfig.MCPServerTransport
 	switch {
 	case resolved.SessionMCPHTTP:
@@ -27,8 +28,8 @@ func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compo
 		EnvPolicy:           resolved.EnvPolicy,
 		HomePolicy:          resolved.HomePolicy,
 		NoneSecurity:        resolved.NoneSecurity,
-		AuthStatusCmd:       resolved.AuthStatusCmd,
-		AuthLoginCmd:        resolved.AuthLoginCmd,
+		AuthStatusCmd:       commands.Status,
+		AuthLoginCmd:        commands.Login,
 		AuthACPMethod:       resolved.AuthACPMethod,
 		SessionMCPTransport: transport,
 		Models: compozyconfig.ProviderModelsConfig{
@@ -37,5 +38,6 @@ func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compo
 		CredentialSlots: append(
 			[]compozyconfig.ProviderCredentialSlot(nil),
 			resolved.CredentialSlots...),
+		Vertex: resolved.Vertex.Clone(),
 	}
 }

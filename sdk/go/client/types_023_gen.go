@@ -36,7 +36,8 @@ type ProviderModelCurationResponse struct {
 
 // ProviderModelListResponse is a daemon API value.
 type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
+	DiscoveryScope string                 `json:"discovery_scope,omitempty"`
+	Models         []ProviderModelPayload `json:"models"`
 }
 
 // ProviderModelPayload is a daemon API value.
@@ -244,6 +245,9 @@ type ProviderUsageWindow struct {
 	ResetText       string               `json:"reset_text"`
 }
 
+// ProviderVertexAuth is a daemon API value.
+type ProviderVertexAuth string
+
 // PullRequestState is a daemon API value.
 type PullRequestState string
 
@@ -438,13 +442,4 @@ type RecapPayload struct {
 	PendingInputs  int                       `json:"pending_inputs"`
 	PendingMarkers int                       `json:"pending_markers"`
 	Snapshot       RecapSnapshotPayload      `json:"snapshot"`
-}
-
-// RecapSnapshotPayload is a daemon API value.
-type RecapSnapshotPayload struct {
-	GeneratedAt      time.Time `json:"generated_at"`
-	EventCursor      int64     `json:"event_cursor"`
-	TranscriptCursor int64     `json:"transcript_cursor"`
-	QueueGeneration  int64     `json:"queue_generation"`
-	Consistency      string    `json:"consistency"`
 }

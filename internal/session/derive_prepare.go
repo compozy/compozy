@@ -41,7 +41,9 @@ func (m *Manager) prepareDerive(
 	if err := validateDeriveTranscript(spec.fences, snapshot); err != nil {
 		return preparedDerive{}, err
 	}
-	pendingRoute, routeSelection, err := derivePendingRoute(&workspace.Config, agentName, agentDef, spec.route)
+	pendingRoute, routeSelection, err := m.derivePendingRoute(
+		ctx, workspace.ProfileName, &workspace.Config, agentName, agentDef, spec.route,
+	)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -51,7 +53,7 @@ func (m *Manager) prepareDerive(
 	}
 	var fork forkChildRoute
 	if inherit {
-		if fork, err = m.resolveForkChildRoute(&workspace, agentDef, meta); err != nil {
+		if fork, err = m.resolveForkChildRoute(ctx, &workspace, agentDef, meta); err != nil {
 			return preparedDerive{}, err
 		}
 		pendingRoute, routeSelection = fork.pending, fork.route
@@ -67,13 +69,7 @@ func (m *Manager) prepareDerive(
 	profileID := deriveChildProfileID(spec.childProfileID(), meta)
 	now := m.now().UTC()
 	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
-	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
-	switch {
-	case snapshot.sealedMove != nil:
-		seed.refusalReason = nativeForkReasonMoved
-	case inherit:
-		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
-	}
+	seed := m.deriveSeed(ctx, spec, snapshot, agentName, inherit, fork.resolved)
 	derivation := &store.SessionDerivation{
 		Kind: spec.kind, SourceSessionID: meta.ID, IdempotencyKey: spec.key,
 		ReplaceSource: spec.replaceSource, Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
@@ -218,7 +214,9 @@ func applyDeriveRuntime(
 
 // derivePendingRoute resolves a 1-based declared route through the fallback-account
 // resolver; the chosen route is recorded on the child and applied at its first bind.
-func derivePendingRoute(
+func (m *Manager) derivePendingRoute(
+	ctx context.Context,
+	profile string,
 	cfg *compozyconfig.Config,
 	agentName string,
 	agentDef compozyconfig.AgentDef,
@@ -234,7 +232,10 @@ func derivePendingRoute(
 			"agent %q declares %d route(s); route %d does not exist", agentName, len(routes), index,
 		)
 	}
-	route := routes[index-1]
+	route, err := m.resolveFallbackVertexIdentity(ctx, profile, routes[index-1])
+	if err != nil {
+		return nil, nil, err
+	}
 	return &store.SessionPendingRoute{
 		Index: index, Provider: route.Provider, Model: route.Model,
 		ReasoningEffort: route.ReasoningEffort, Speed: route.Speed,
@@ -417,4 +418,18 @@ func deriveFirstAdmissionKey(key string) string {
 func deriveFirstMessageID(workspaceID string, key string) string {
 	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(key)))
 	return "msg_derive_" + hex.EncodeToString(digest[:12])
+}
+
+func (m *Manager) deriveSeed(
+	ctx context.Context, spec deriveSpec, snapshot *deriveSnapshot,
+	agentName string, inherit bool, resolved compozyconfig.ResolvedAgent,
+) deriveSeedOutcome {
+	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
+	switch {
+	case snapshot.sealedMove != nil:
+		seed.refusalReason = nativeForkReasonMoved
+	case inherit:
+		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, resolved)
+	}
+	return seed
 }

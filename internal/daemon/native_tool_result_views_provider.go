@@ -86,7 +86,7 @@ func compactProviderModels(p contract.ProviderModelListResponse) any {
 			models[i] = projectCompactModel(p.Models[i])
 		}
 	}
-	return map[string]any{"models": models}
+	return map[string]any{"models": models, "discovery_scope": p.DiscoveryScope}
 }
 func compactProviderCuration(p *contract.ProviderModelCurationResponse) any {
 	return struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -17,6 +18,10 @@ func (m *Manager) resolveSpawnProviderCommand(
 	resolved compozyconfig.ResolvedAgent,
 	visited map[string]bool,
 ) (compozyconfig.ResolvedAgent, error) {
+	resolved, err := m.resolveVertexRouteIdentity(ctx, spec.workspace.ProfileName, resolved)
+	if err != nil {
+		return compozyconfig.ResolvedAgent{}, err
+	}
 	// Explicit command or environment declarations own account routing instead of inheriting it.
 	if normalizeSessionType(spec.sessionType) != SessionTypeSpawned || strings.TrimSpace(spec.command) != "" ||
 		strings.TrimSpace(agent.Command) != "" ||
@@ -115,8 +120,9 @@ func compatibleSpawnProviderRoute(parent, child compozyconfig.ResolvedAgent) boo
 		parent.AuthMode == child.AuthMode && parent.HomePolicy == child.HomePolicy &&
 		parent.EnvPolicy == child.EnvPolicy && parent.Harness == child.Harness &&
 		parent.RuntimeProvider == child.RuntimeProvider && parent.Transport == child.Transport &&
-		parent.BaseURL == child.BaseURL && parent.AuthStatusCmd == child.AuthStatusCmd &&
-		parent.AuthLoginCmd == child.AuthLoginCmd && parent.AuthACPMethod == child.AuthACPMethod
+		slices.Equal(parent.Vertex.IdentityParts(), child.Vertex.IdentityParts()) &&
+		parent.BaseURL == child.BaseURL && parent.AuthCommands() == child.AuthCommands() &&
+		parent.AuthACPMethod == child.AuthACPMethod
 }
 
 // providerRoutingSnapshot preserves launch-time routing despite later configuration changes.

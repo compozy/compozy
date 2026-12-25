@@ -4951,6 +4951,7 @@ export interface ProviderModelPayload {
 }
 
 export interface ProviderModelListResponse {
+  discovery_scope?: string;
   models: ProviderModelPayload[];
 }
 

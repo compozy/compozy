@@ -122,8 +122,9 @@ If you installed the daemon as a user service,
 
 ### 3. Put the copy in place
 
-Set `backup_home` to the path that the backup command printed. These commands keep the present home under a
-new name, and copy the backup to the original location:
+Keep the app and daemon stopped. Set `backup_home` to the complete backup outside the active home.
+The commands copy it to a temporary directory beside the home before renaming either directory.
+Allow enough free space for the additional copy.
 
 ```bash
 backup_home="$HOME/compozy-backup.XXXXXXXX/home"
@@ -132,16 +133,26 @@ backup_home="$HOME/compozy-backup.XXXXXXXX/home"
   set -eu
   test -f "$backup_home/compozy.db"
   home_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
-  test ! -e "$home_dir.before-rollback"
-  mv "$home_dir" "$home_dir.before-rollback"
-  cp -a "$backup_home" "$home_dir"
+  saved="$home_dir.before-rollback"
+  test ! -e "$saved" && test ! -L "$saved" || exit 1
+  stage="$(mktemp -d "$home_dir.restore.XXXXXXXX")"
+  printf '%s\n' "$stage"
+  cp -a "$backup_home" "$stage/home"
+  test -f "$stage/home/compozy.db"
+  mv "$home_dir" "$saved"
+  mv "$stage/home" "$home_dir"
 )
 ```
 
-If the commands stop with no message, nothing changed. Make sure that `backup_home` is correct, and that no
-directory from an earlier rollback has the new name.
+**If the restore stops**, keep the app and service stopped. Check the active path, the printed staging
+directory and the sibling ending in `.before-rollback` before retrying. A copy failure before the first
+rename leaves the active home in place. Preserve the original backup and set aside any partial copy.
 
-Do not mix files from the two homes. The databases of one home belong together.
+If the first rename completed and the active path is missing, choose one complete home. To cancel,
+move the saved `.before-rollback` directory back to the original path and use the newer release.
+To finish the rollback, move the verified staged `home` directory to the original path and install
+the matching older release. If the active path already exists, identify which copy is there before
+starting either release. Never merge the two homes or overwrite an existing saved directory.
 
 ### 4. Install the older release
 

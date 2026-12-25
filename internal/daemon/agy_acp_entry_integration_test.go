@@ -371,7 +371,7 @@ func TestAgyACPBuiltInEntryMissingCLI(t *testing.T) {
 			t.Fatalf("write standalone fixture error = %v", err)
 		}
 		t.Setenv("PATH", standaloneDir)
-		env, err := providerauth.CommandEnv(homePaths, "agy", provider, os.Environ())
+		env, err := providerauth.CommandEnv(t.Context(), homePaths, "agy", provider, t.TempDir(), os.Environ())
 		if err != nil {
 			t.Fatalf("CommandEnv(agy) error = %v", err)
 		}

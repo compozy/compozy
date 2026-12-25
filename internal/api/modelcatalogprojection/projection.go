@@ -10,7 +10,8 @@ import (
 // ProviderModelList converts catalog models into the shared public API contract.
 func ProviderModelList(models []modelcatalog.Model) contract.ProviderModelListResponse {
 	payload := contract.ProviderModelListResponse{
-		Models: make([]contract.ProviderModelPayload, 0, len(models)),
+		DiscoveryScope: "daemon_provider",
+		Models:         make([]contract.ProviderModelPayload, 0, len(models)),
 	}
 	for _, model := range models {
 		payload.Models = append(payload.Models, ProviderModel(model))

@@ -118,6 +118,8 @@ var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
 
 // LiveProviderSourcesConfig configures built-in provider live discovery sources.
 type LiveProviderSourcesConfig struct {
+	WorkspaceDir   func(context.Context, string) (string, error)
+	ProfileNames   ProfileNameResolver
 	Providers      map[string]compozyconfig.ProviderConfig
 	HomePaths      compozyconfig.HomePaths
 	BaseEnv        []string
@@ -218,6 +220,8 @@ func NewLiveProviderSource(
 		workingDir = resolvedDir
 	}
 	return &LiveProviderSource{
+		workspaceDir:    cfg.WorkspaceDir,
+		profileNames:    cfg.ProfileNames,
 		providerID:      trimmedProviderID,
 		provider:        compozyconfig.CloneProviderConfig(provider),
 		adapter:         adapter,
@@ -243,6 +247,8 @@ func SourceKindProviderLiveID(providerID string) string {
 
 // LiveProviderSource performs provider model discovery for one provider.
 type LiveProviderSource struct {
+	workspaceDir    func(context.Context, string) (string, error)
+	profileNames    ProfileNameResolver
 	providerID      string
 	adapter         liveProviderAdapter
 	sourceID        string
@@ -286,7 +292,7 @@ func (s *LiveProviderSource) DiscoveryTimeout() time.Duration {
 
 // BootstrapOnList reports whether the source should discover once before its first catalog projection.
 func (s *LiveProviderSource) BootstrapOnList() bool {
-	return s.adapter.bootstrapOnList
+	return s.adapter.bootstrapOnList || s.providerSnapshot().VertexRuntimeFamily(s.providerID) == string(liveAuthGemini)
 }
 
 // ID returns the provider_live source id.
@@ -311,7 +317,7 @@ func (s *LiveProviderSource) ProviderIDs() []string {
 
 // RetainContextPartitions keeps invocation-local history for adapters that forbid stale transfer.
 func (s *LiveProviderSource) RetainContextPartitions() bool {
-	return s.adapter.retainContextPartitions
+	return s.adapter.retainContextPartitions || s.providerSnapshot().VertexEnabled()
 }
 
 // ReplaceProvider atomically applies the provider config used by subsequent discovery calls.
@@ -337,6 +343,8 @@ func (s *LiveProviderSource) CloneWithProvider(
 	next := compozyconfig.CloneProviderConfig(provider)
 	changed := s.discoveryConfigChanged(s.providerSnapshot(), next)
 	clone, err := NewLiveProviderSource(s.providerID, next, &LiveProviderSourcesConfig{
+		WorkspaceDir:    s.workspaceDir,
+		ProfileNames:    s.profileNames,
 		HomePaths:       s.homePaths,
 		BaseEnv:         s.baseEnv,
 		SecretResolver:  s.secretResolver,
@@ -379,7 +387,8 @@ func liveDiscoveryConfigChanged(
 		current.EffectiveAuthMode() != next.EffectiveAuthMode() ||
 		current.EffectiveEnvPolicy() != next.EffectiveEnvPolicy() ||
 		current.EffectiveHomePolicy() != next.EffectiveHomePolicy() ||
-		!reflect.DeepEqual(current.EffectiveCredentialSlots(), next.EffectiveCredentialSlots())
+		!reflect.DeepEqual(current.EffectiveCredentialSlots(), next.EffectiveCredentialSlots()) ||
+		!reflect.DeepEqual(current.Vertex, next.Vertex)
 }
 
 func (s *LiveProviderSource) providerSnapshot() compozyconfig.ProviderConfig {
@@ -408,13 +417,36 @@ func (s *LiveProviderSource) discover(
 	ctx context.Context,
 	executionContext CatalogExecutionContext,
 	now time.Time,
-) ([]ModelRow, error) {
-	provider := s.providerSnapshot()
+) (rows []ModelRow, resultErr error) {
+	secrets := &discoverySecrets{}
+	defer func() { resultErr = secrets.finish(rows, resultErr) }()
+	provider, err := s.providerForScope(ctx, executionContext)
+	if err != nil {
+		return nil, err
+	}
+	cwd, err := s.discoveryDirectory(ctx, provider, executionContext)
+	if err != nil {
+		return nil, err
+	}
+	if provider.VertexEnabled() && executionContext.CommandFingerprint != "" {
+		fingerprint, err := s.executionFingerprint(provider, cwd)
+		if err != nil {
+			return nil, err
+		}
+		if fingerprint != executionContext.CommandFingerprint {
+			return nil, errors.New(
+				"model catalog: profile credential binding or workspace changed during refresh; retry discovery",
+			)
+		}
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return nil, err
 	}
-	env, err := s.discoveryEnv(ctx, provider, executionContext.ProfileID)
+	if provider.VertexEnabled() && target.command != "" {
+		provider.Command = target.command
+	}
+	env, err := s.discoveryEnv(ctx, provider, executionContext.ProfileID, cwd, secrets.register)
 	if err != nil {
 		return nil, err
 	}
@@ -427,11 +459,7 @@ func (s *LiveProviderSource) discover(
 
 	switch target.kind {
 	case liveDiscoveryHTTP:
-		rows, err := s.listHTTP(runCtx, target.endpoint, env, timeout, now)
-		if err != nil {
-			return nil, err
-		}
-		return rows, nil
+		return s.listHTTP(runCtx, provider, target.endpoint, env, timeout, now)
 	case liveDiscoveryCommand:
 		if isAutomaticOpenCodeDiscovery(s.providerID, provider) {
 			return s.listOpenCode(
@@ -443,18 +471,10 @@ func (s *LiveProviderSource) discover(
 				now,
 			)
 		}
-		rows, err := s.listCommand(runCtx, target.command, env, timeout, now)
-		if err != nil {
-			return nil, err
-		}
-		return rows, nil
+		return s.listCommand(runCtx, target.command, cwd, env, timeout, now)
 	case liveDiscoveryACP:
 		provider.Command = target.command
-		rows, err := s.listACP(runCtx, provider, env, timeout, now)
-		if err != nil {
-			return nil, err
-		}
-		return rows, nil
+		return s.listACP(runCtx, provider, cwd, env, timeout, now)
 	default:
 		return nil, fmt.Errorf("model catalog: provider %q has no model discovery path", s.providerID)
 	}

@@ -83,8 +83,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 	if err := process.checkpointProcessOwner(ctx); err != nil {
 		return WrapAcceptedStart(process.SessionID, err)
 	}
-	process.setCaps(captureSessionSetupCaps(process.CapsSnapshot(), loadResponse))
-	return WrapAcceptedStart(process.SessionID, d.applySessionConfiguration(ctx, process, normalized))
+	return WrapAcceptedStart(process.SessionID, d.applySessionConfiguration(ctx, process, normalized, loadResponse))
 }
 
 func (d *Driver) createSession(ctx context.Context, process *AgentProcess, normalized StartOpts) error {
@@ -124,29 +123,21 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	if err := process.checkpointProcessOwner(ctx); err != nil {
 		return WrapAcceptedStart(process.SessionID, err)
 	}
-	process.setCaps(captureSessionSetupCaps(process.CapsSnapshot(), newResponse))
-	return WrapAcceptedStart(process.SessionID, d.applySessionConfiguration(ctx, process, normalized))
+	return WrapAcceptedStart(process.SessionID, d.applySessionConfiguration(ctx, process, normalized, newResponse))
 }
 
 func (d *Driver) applySessionConfiguration(
 	ctx context.Context,
 	process *AgentProcess,
 	normalized StartOpts,
+	setup wireSessionSetupResponse,
 ) error {
+	process.setCaps(captureSessionSetupCaps(process.CapsSnapshot(), setup))
 	if normalized.Inspection {
 		return nil
 	}
-	if err := validateDedicatedConfigOptionConflicts(process.CapsSnapshot().ConfigOptions, RuntimeConfig{
-		Model:           normalized.PreferredModel,
-		ReasoningEffort: normalized.ReasoningEffort,
-		Speed:           normalized.Speed,
-		ACPOptions:      normalized.ACPOptions,
-	}); err != nil {
-		return WrapFailure(
-			store.FailureProtocol,
-			"ACP session option negotiation failed",
-			fmt.Errorf("acp: validate session ACP options for %q: %w", normalized.AgentName, err),
-		)
+	if err := validateSessionStartOptions(process, normalized); err != nil {
+		return err
 	}
 	stageStartedAt := time.Now()
 	applied, err := d.applySessionMode(ctx, process, normalized.Permissions)
@@ -163,7 +154,7 @@ func (d *Driver) applySessionConfiguration(
 	}
 
 	stageStartedAt = time.Now()
-	applied, err = d.applyStartupSessionModel(ctx, process, normalized)
+	applied, err = d.applyStartupSessionModel(ctx, process, normalized, setup.Models)
 	startTraceFrom(ctx).stage("set_model", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
@@ -211,12 +202,21 @@ func (d *Driver) applySessionConfiguration(
 	return nil
 }
 
-func (d *Driver) applyStartupSessionModel(ctx context.Context, process *AgentProcess, opts StartOpts) (bool, error) {
-	if opts.ResumeSessionID != "" {
+func (d *Driver) applyStartupSessionModel(
+	ctx context.Context, process *AgentProcess, opts StartOpts, models *wireSessionModelState,
+) (bool, error) {
+	geminiVertex := opts.ProviderConfig != nil && opts.ProviderConfig.VertexRuntimeFamily(opts.ProviderName) == "gemini"
+	if opts.ResumeSessionID != "" || geminiVertex {
 		option, ok := ModelConfigOption(process.CapsSnapshot().ConfigOptions)
-		// The loaded current value is a provider observation even when its picker
-		// omits that exact model. Re-setting it can unnecessarily reject the pin.
-		if ok && strings.TrimSpace(option.CurrentValueID) == strings.TrimSpace(opts.PreferredModel) {
+		preferred := strings.TrimSpace(opts.PreferredModel)
+		if geminiVertex && ok && option.ReadOnly {
+			// The synthetic picker may default to the first entry. Require explicit confirmation from Gemini.
+			if models != nil && strings.TrimSpace(models.CurrentModelID) == preferred &&
+				option.CurrentValueID == preferred {
+				process.confirmedVertexModel = preferred
+				return false, nil
+			}
+		} else if opts.ResumeSessionID != "" && ok && strings.TrimSpace(option.CurrentValueID) == preferred {
 			return false, nil
 		}
 	}
@@ -234,4 +234,20 @@ func providerSignInRequiredFailure(opts StartOpts, cause error) error {
 		"provider sign-in required",
 		diagnostics.NewStructuredError(item, cause),
 	)
+}
+
+func validateSessionStartOptions(process *AgentProcess, normalized StartOpts) error {
+	if err := validateDedicatedConfigOptionConflicts(process.CapsSnapshot().ConfigOptions, RuntimeConfig{
+		Model:           normalized.PreferredModel,
+		ReasoningEffort: normalized.ReasoningEffort,
+		Speed:           normalized.Speed,
+		ACPOptions:      normalized.ACPOptions,
+	}); err != nil {
+		return WrapFailure(
+			store.FailureProtocol,
+			"ACP session option negotiation failed",
+			fmt.Errorf("acp: validate session ACP options for %q: %w", normalized.AgentName, err),
+		)
+	}
+	return nil
 }

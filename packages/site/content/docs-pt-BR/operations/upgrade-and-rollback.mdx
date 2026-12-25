@@ -106,7 +106,9 @@ Se você instalou o daemon como serviço de usuário, [pare o serviço](/docs/op
 
 ### 3. Coloque a cópia no lugar
 
-Defina `backup_home` com o caminho que o comando de backup mostrou. Estes comandos guardam o diretório inicial atual com outro nome e copiam o backup para o local original:
+Mantenha o app e o daemon parados. Aponte `backup_home` para o backup completo fora do diretório em uso.
+Os comandos copiam o backup para um diretório temporário ao lado do diretório atual antes de renomear os diretórios.
+Reserve espaço livre para a cópia adicional.
 
 ```bash
 backup_home="$HOME/compozy-backup.XXXXXXXX/home"
@@ -115,15 +117,23 @@ backup_home="$HOME/compozy-backup.XXXXXXXX/home"
   set -eu
   test -f "$backup_home/compozy.db"
   home_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
-  test ! -e "$home_dir.before-rollback"
-  mv "$home_dir" "$home_dir.before-rollback"
-  cp -a "$backup_home" "$home_dir"
+  saved="$home_dir.before-rollback"
+  test ! -e "$saved" && test ! -L "$saved" || exit 1
+  stage="$(mktemp -d "$home_dir.restore.XXXXXXXX")"
+  printf '%s\n' "$stage"
+  cp -a "$backup_home" "$stage/home"
+  test -f "$stage/home/compozy.db"
+  mv "$home_dir" "$saved"
+  mv "$stage/home" "$home_dir"
 )
 ```
 
-Se os comandos pararem sem mensagem, nada mudou. Verifique se `backup_home` está correto e se não existe um diretório com o novo nome, criado em uma volta anterior.
+**Se a restauração parar**, mantenha o app e o serviço parados. Confira o caminho ativo, o diretório temporário indicado e o diretório ao lado com o sufixo `.before-rollback` antes de tentar novamente.
+Se a cópia falhar antes da primeira renomeação, o diretório ativo permanece no lugar. Preserve o backup original e separe qualquer cópia parcial.
 
-Não misture arquivos dos dois diretórios. Os bancos de um diretório inicial formam um conjunto.
+Se a primeira renomeação terminou e o caminho ativo está ausente, escolha um diretório completo. Para cancelar, mova o diretório `.before-rollback` de volta ao caminho original e use a versão nova.
+Para concluir a reversão, mova o diretório `home` da cópia temporária verificada para o caminho original e instale a versão anterior correspondente.
+Se o caminho ativo já existir, identifique qual cópia está nele antes de iniciar qualquer versão. Nunca misture os dois diretórios nem sobrescreva um diretório salvo.
 
 ### 4. Instale a versão anterior
 

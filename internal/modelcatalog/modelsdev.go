@@ -17,10 +17,12 @@ import (
 )
 
 const (
-	modelsdevClaudeKey     = "claude"
-	modelsdevCodexKey      = "codex"
-	modelsdevMoonshotKey   = "moonshot"
-	modelsdevOpenrouterKey = "openrouter"
+	modelsdevClaudeKey                = "claude"
+	modelsdevCodexKey                 = "codex"
+	modelsdevMoonshotKey              = "moonshot"
+	modelsdevOpenrouterKey            = "openrouter"
+	modelsdevGoogleVertexKey          = "google-vertex"
+	modelsdevGoogleVertexAnthropicKey = "google-vertex-anthropic"
 )
 
 const maxModelsDevPayloadBytes = 16 << 20
@@ -39,21 +41,24 @@ var defaultModelsDevProviderMapping = map[string]string{
 }
 
 type modelsDevCache struct {
-	expiresAt time.Time
-	rows      []ModelRow
+	expiresAt   time.Time
+	refreshedAt time.Time
+	rows        []ModelRow
+	payload     modelsDevPayload
 }
 
 // ModelsDevSource fetches catalog enrichment from models.dev.
 type ModelsDevSource struct {
-	endpoint    string
-	enabled     bool
-	ttl         time.Duration
-	timeout     time.Duration
-	client      *http.Client
-	providerIDs map[string]struct{}
-	providerMap map[string]string
-	mu          sync.Mutex
-	cache       *modelsDevCache
+	endpoint       string
+	enabled        bool
+	ttl            time.Duration
+	timeout        time.Duration
+	client         *http.Client
+	vertexFamilies map[string]string
+	providerIDs    map[string]struct{}
+	providerMap    map[string]string
+	mu             sync.Mutex
+	cache          *modelsDevCache
 }
 
 var _ Source = (*ModelsDevSource)(nil)
@@ -84,14 +89,16 @@ func NewModelsDevSource(
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: parse models.dev timeout: %w", err)
 	}
+	families, providerIDs := modelsDevProviderRoutes(providers)
 	source := &ModelsDevSource{
-		endpoint:    strings.TrimSpace(cfg.EffectiveEndpoint()),
-		enabled:     cfg.EffectiveEnabled(),
-		ttl:         ttl,
-		timeout:     timeout,
-		client:      &http.Client{Timeout: timeout},
-		providerIDs: knownProviderIDs(providers),
-		providerMap: cloneProviderMapping(defaultModelsDevProviderMapping),
+		endpoint:       strings.TrimSpace(cfg.EffectiveEndpoint()),
+		enabled:        cfg.EffectiveEnabled(),
+		ttl:            ttl,
+		timeout:        timeout,
+		client:         &http.Client{Timeout: timeout},
+		vertexFamilies: families,
+		providerIDs:    providerIDs,
+		providerMap:    cloneProviderMapping(defaultModelsDevProviderMapping),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -144,7 +151,7 @@ func (s *ModelsDevSource) ListModels(ctx context.Context, opts ListOptions) ([]M
 			return rows, nil
 		}
 	}
-	rows, err := s.fetchRows(ctx, now)
+	rows, payload, err := s.fetchRows(ctx, now)
 	if err != nil {
 		if cached, ok := s.cachedRows(now, opts.ProviderID, true, sourceErrorText(err)); ok {
 			return cached, &StaleFallbackError{SourceID: s.ID(), Err: err}
@@ -153,11 +160,13 @@ func (s *ModelsDevSource) ListModels(ctx context.Context, opts ListOptions) ([]M
 	}
 	s.mu.Lock()
 	s.cache = &modelsDevCache{
-		expiresAt: now.Add(s.ttl),
-		rows:      cloneModelRows(rows),
+		expiresAt:   now.Add(s.ttl),
+		refreshedAt: now,
+		rows:        cloneModelRows(rows),
+		payload:     payload,
 	}
 	s.mu.Unlock()
-	return filterRowsByProvider(rows, opts.ProviderID), nil
+	return cloneModelRows(filterRowsByProvider(rows, opts.ProviderID)), nil
 }
 
 func (s *ModelsDevSource) cachedRows(
@@ -182,14 +191,17 @@ func (s *ModelsDevSource) cachedRows(
 	return filterRowsByProvider(rows, providerID), true
 }
 
-func (s *ModelsDevSource) fetchRows(ctx context.Context, now time.Time) (rows []ModelRow, err error) {
+func (s *ModelsDevSource) fetchRows(
+	ctx context.Context,
+	now time.Time,
+) (rows []ModelRow, payload modelsDevPayload, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoint, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("model catalog: create models.dev request: %w", err)
+		return nil, nil, fmt.Errorf("model catalog: create models.dev request: %w", err)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("model catalog: fetch models.dev catalog: %w", err)
+		return nil, nil, fmt.Errorf("model catalog: fetch models.dev catalog: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
@@ -197,32 +209,44 @@ func (s *ModelsDevSource) fetchRows(ctx context.Context, now time.Time) (rows []
 		}
 	}()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("model catalog: models.dev returned HTTP %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("model catalog: models.dev returned HTTP %d", resp.StatusCode)
 	}
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, maxModelsDevPayloadBytes))
-	var payload modelsDevPayload
 	if err := decoder.Decode(&payload); err != nil {
-		return nil, fmt.Errorf("model catalog: decode models.dev catalog: %w", err)
+		return nil, nil, fmt.Errorf("model catalog: decode models.dev catalog: %w", err)
 	}
-	return s.parsePayload(payload, now), nil
+	return s.parsePayload(payload, now), payload, nil
 }
 
 func (s *ModelsDevSource) parsePayload(payload modelsDevPayload, now time.Time) []ModelRow {
 	rows := make([]ModelRow, 0)
-	for providerKey, provider := range payload {
+	providerKeys := slices.AppendSeq(make([]string, 0, len(payload)), maps.Keys(payload))
+	slices.Sort(providerKeys)
+	seen := make(map[string]struct{})
+	for _, providerKey := range providerKeys {
+		provider := payload[providerKey]
 		rawProviderID := provider.ID
 		if strings.TrimSpace(rawProviderID) == "" {
 			rawProviderID = providerKey
 		}
-		providerID := s.resolveProviderID(rawProviderID)
-		if providerID == "" || len(provider.Models) == 0 {
+		targetProviderIDs := s.resolveProviderIDs(rawProviderID)
+		if len(targetProviderIDs) == 0 || len(provider.Models) == 0 {
 			continue
 		}
 		modelKeys := slices.AppendSeq(make([]string, 0, len(provider.Models)), maps.Keys(provider.Models))
 		slices.Sort(modelKeys)
-		for _, modelKey := range modelKeys {
-			row, ok := modelsDevRow(providerID, modelKey, provider.Models[modelKey], now)
-			if ok {
+		for _, providerID := range targetProviderIDs {
+			for _, modelKey := range modelKeys {
+				row, ok := modelsDevRow(providerID, modelKey, provider.Models[modelKey], now)
+				if !ok {
+					continue
+				}
+				dedupeKey := row.ProviderID + "\x00" + row.ModelID
+				if _, exists := seen[dedupeKey]; exists {
+					continue
+				}
+				seen[dedupeKey] = struct{}{}
+				row.EnrichmentRoute = s.vertexFamilies[providerID]
 				rows = append(rows, row)
 			}
 		}
@@ -233,21 +257,45 @@ func (s *ModelsDevSource) parsePayload(payload modelsDevPayload, now time.Time) 
 	return rows
 }
 
-func (s *ModelsDevSource) resolveProviderID(raw string) string {
+func (s *ModelsDevSource) resolveProviderIDs(raw string) []string {
 	normalized := strings.ToLower(strings.TrimSpace(raw))
 	if normalized == "" {
-		return ""
+		return nil
+	}
+	switch normalized {
+	case modelsdevGoogleVertexKey:
+		return s.vertexProviderIDs(normalized, string(liveAuthGemini))
+	case modelsdevGoogleVertexAnthropicKey:
+		return s.vertexProviderIDs(normalized, modelsdevClaudeKey)
 	}
 	if mapped := s.providerMap[normalized]; mapped != "" {
-		if _, ok := s.providerIDs[mapped]; ok {
-			return mapped
+		if _, ok := s.providerIDs[mapped]; !ok || s.isVertexProvider(mapped) {
+			return nil
 		}
-		return ""
+		return []string{mapped}
 	}
-	if _, ok := s.providerIDs[normalized]; ok {
-		return normalized
+	if _, ok := s.providerIDs[normalized]; ok && !s.isVertexProvider(normalized) {
+		return []string{normalized}
 	}
-	return ""
+	return nil
+}
+
+func (s *ModelsDevSource) vertexProviderIDs(exactID, family string) []string {
+	var matched []string
+	if _, ok := s.providerIDs[exactID]; ok && !s.isVertexProvider(exactID) {
+		matched = append(matched, exactID)
+	}
+	for providerID, activeFamily := range s.vertexFamilies {
+		if activeFamily == family {
+			matched = append(matched, providerID)
+		}
+	}
+	slices.Sort(matched)
+	return matched
+}
+
+func (s *ModelsDevSource) isVertexProvider(providerID string) bool {
+	return s.vertexFamilies[providerID] != ""
 }
 
 type modelsDevPayload map[string]modelsDevProvider
@@ -364,15 +412,25 @@ func firstFloat64(values ...*float64) *float64 {
 	return nil
 }
 
-func knownProviderIDs(providers map[string]compozyconfig.ProviderConfig) map[string]struct{} {
+func modelsDevProviderRoutes(
+	providers map[string]compozyconfig.ProviderConfig,
+) (map[string]string, map[string]struct{}) {
+	families := make(map[string]string)
 	known := make(map[string]struct{})
-	for providerID := range compozyconfig.BuiltinProviders() {
-		known[providerID] = struct{}{}
+	for id := range compozyconfig.BuiltinProviders() {
+		known[id] = struct{}{}
 	}
-	for providerID := range providers {
-		known[providerID] = struct{}{}
+	for id, provider := range providers {
+		id = compozyconfig.CanonicalProviderName(id)
+		if id == "" {
+			continue
+		}
+		known[id] = struct{}{}
+		if family := provider.VertexRuntimeFamily(id); family != "" {
+			families[id] = family
+		}
 	}
-	return known
+	return families, known
 }
 
 func cloneProviderMapping(src map[string]string) map[string]string {

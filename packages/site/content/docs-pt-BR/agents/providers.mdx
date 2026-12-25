@@ -76,6 +76,7 @@ Configure ajustes dos providers integrados e providers personalizados em `config
 | `display_name`          | string | Não                                | Nome exibido ao operador nas configurações e nos seletores de provider.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `models`                | Tabela | Não                                | Bloco aninhado de configuração de modelos (`models.default`, `models.curated`, `models.discovery`). Consulte “Modelos do provider”.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `harness`               | string | Não                                | `acp` para execução direta por ACP ou `pi_acp` para providers iniciados pelo adaptador Pi ACP. O padrão é `acp`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `vertex` | tabela | Não | Roteamento pelo [Google Vertex AI](#google-vertex-ai-claude-code-e-gemini-cli) para Claude Code e Gemini CLI. |
 | `runtime_provider`      | string | Não                                | ID do provider de destino usado por adaptadores como o Pi. O padrão é o ID do provider no CompozyOS.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `transport`             | string | Não                                | Indicação opcional da família de API do provider de modelos do Pi para providers personalizados.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `base_url`              | string | Não                                | URL base opcional do provider de modelos do Pi para gateways personalizados.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -482,6 +483,131 @@ secret_ref = "vault:providers/team-gateway/api-key"
 kind = "api_key"
 required = true
 ```
+
+### Google Vertex AI (Claude Code e Gemini CLI)
+
+Os provedores nativos `claude` e `gemini` com `harness = "acp"` podem usar o Google Vertex AI.
+Para usar o Vertex AI no próprio provedor integrado, adicione a tabela `vertex` ao `config.toml`.
+
+```toml
+[providers.claude.vertex]
+project = "my-gcp-project"
+location = "us-east5"
+auth = "adc"
+```
+
+Para manter o acesso direto e a opção de usar o Vertex AI, crie provedores com nomes distintos.
+O campo `runtime_provider` identifica qual CLI usa a configuração.
+
+```toml
+[providers.claude-vertex]
+display_name = "Claude (Vertex AI)"
+runtime_provider = "claude"
+command = "npx -y @agentclientprotocol/claude-agent-acp@latest"
+
+[providers.claude-vertex.vertex]
+project = "my-gcp-project"
+location = "us-east5"
+auth = "adc"
+# Opcional para usar o arquivo JSON de uma conta de serviço
+# credentials_file_ref = "env:VERTEX_SA_CREDENTIALS"
+
+[providers.gemini-vertex]
+display_name = "Gemini (Vertex AI)"
+runtime_provider = "gemini"
+command = "gemini --acp"
+
+[providers.gemini-vertex.vertex]
+project = "my-gcp-project"
+location = "global"
+auth = "adc"
+
+[providers.gemini-express]
+display_name = "Gemini (Vertex Express)"
+runtime_provider = "gemini"
+command = "gemini --acp"
+
+[providers.gemini-express.vertex]
+auth = "api_key"
+api_key_ref = "vault:providers/gemini-express/vertex-api-key"
+# Ou use uma referência ao ambiente do daemon
+# api_key_ref = "env:GOOGLE_API_KEY"
+```
+
+| Campo | Como configurar |
+| --- | --- |
+| `vertex.enabled` | Preencher qualquer outro campo ativa a rota. Use `false` para desativá-la e conservar a configuração. |
+| `vertex.project` | ID do projeto do Google Cloud. Obrigatório para ADC e opcional no Express Mode. |
+| `vertex.location` | Região como `us-east5` ou `global`. Obrigatória para ADC e opcional no Express Mode. O projeto e a região não aceitam espaços nem caracteres de controle. |
+| `vertex.auth` | Use `adc` para Claude ou Gemini. Só o Gemini aceita `api_key`. Quando apenas `api_key_ref` está configurado entre as referências, o padrão é `api_key`. Nos demais casos, o padrão é `adc`. |
+| `vertex.credentials_file_ref` | Referência opcional ao caminho do arquivo da conta de serviço. Só vale para ADC e fornece `GOOGLE_APPLICATION_CREDENTIALS`. |
+| `vertex.api_key_ref` | Referência obrigatória à chave de API para o Express Mode. Fornece `GOOGLE_API_KEY`. O modo ADC rejeita esse campo. |
+
+O CompozyOS rejeita a configuração em outros provedores e no adaptador `pi_acp`.
+
+#### Credenciais e disponibilidade
+
+Para usar ADC local, execute `gcloud auth application-default login` na conta que executa o daemon.
+Para uma conta de serviço, referencie o caminho do arquivo JSON. Para o Express Mode, referencie a chave de API.
+Use apenas referências `env:VAR` ou `vault:providers/<provider>/<slot>` no arquivo de configuração.
+Mantenha em sigilo os valores resolvidos, inclusive o caminho do arquivo.
+
+Com o diretório pessoal do operador, use `session_env.CLOUDSDK_CONFIG` para selecionar o diretório do gcloud.
+A descoberta de modelos e a inicialização da sessão usam esse diretório para localizar o arquivo ADC.
+A verificação local confirma o arquivo selecionado por uma referência de ambiente. Para o cofre, confirma apenas a existência do vínculo.
+Com o diretório isolado, o CompozyOS usa o diretório gerenciado do provedor. A validação rejeita comandos que tentem definir variáveis reservadas como `GOOGLE_APPLICATION_CREDENTIALS`.
+
+Omita `auth_mode` para o CompozyOS escolher `native_cli` com ADC local ou `bound_secret` com uma referência explícita.
+Evite duplicar a variável do Google em outro campo de credencial. Remova o valor explícito `native_cli` ao adicionar uma referência.
+Se a única credencial for a referência do Vertex e você tiver definido `bound_secret` explicitamente, remova `providers.<id>.auth_mode` antes de desativar o Vertex.
+Na configuração automática, a CLI e o editor restauram o login nativo quando você desativa a rota.
+
+O comando `compozy provider auth status <provider> --remote` verifica os executáveis e os vínculos locais.
+O Claude precisa do iniciador e do executável do Claude. Essa verificação não consulta o Google.
+Para confirmar o acesso ao modelo e as permissões do projeto, abra uma sessão e envie uma mensagem.
+O CompozyOS dispensa a consulta de uso da assinatura pessoal nessa rota.
+
+O Gemini mantém o histórico em um diretório privado por provedor, perfil do CompozyOS, workspace e rota.
+A inspeção do catálogo usa um diretório temporário. O login original, os arquivos OAuth, as extensões, as credenciais MCP e os arquivos dotenv ficam no diretório original.
+A política do operador preserva as restrições pessoais compatíveis e os diretórios confiáveis. A política isolada usa as próprias configurações.
+O Gemini continua lendo as políticas do sistema e do workspace. Resolva com o administrador eventuais conflitos no método de autenticação obrigatório.
+
+Se a lista de modelos do Gemini for somente leitura, a troca de modelo inicia um novo processo na próxima mensagem.
+O turno atual termina no modelo original. O Claude solicita uma hora de cache por padrão. Defina `ENABLE_PROMPT_CACHING_1H=0` para usar cinco minutos.
+
+Quando a verificação local encontra as credenciais, as configurações e a CLI mostram **Configurado, acesso não verificado**.
+A API indica esse estado com `unverified: true`. Envie uma mensagem para confirmar o acesso ao modelo.
+O Express Mode usa a CLI do Gemini para descobrir modelos por padrão. A descoberta no Vertex usa o comando de sessão do provedor e ignora o comando de acesso direto em `models.discovery.command`. O endereço de acesso direto em `models.discovery.endpoint` não recebe a chave do Express Mode.
+Para autorizar um servidor de confiança, informe a URL HTTPS completa em `vertex.express_discovery_endpoint` ou nas configurações.
+O servidor recebe a chave de API do perfil atual a cada consulta. Omita credenciais, parâmetros de consulta e fragmentos na URL. Limpe o campo para voltar a usar a CLI.
+
+#### Antes de voltar a uma versão anterior
+
+**Antes de iniciar a versão nova pela primeira vez**, siga as instruções de [atualização e reversão](/docs/operations/upgrade-and-rollback) para guardar uma cópia completa do diretório do CompozyOS e o instalador da versão correspondente.
+O daemon atualiza o banco global mesmo com o Vertex desativado. Editar apenas `config.toml` não permite abrir o banco migrado com a versão anterior.
+Para reverter a atualização, salve o trabalho recente, pare o CompozyOS e restaure a cópia completa com a versão correspondente.
+Sem essa cópia, preserve o diretório migrado para uma versão compatível e use um `COMPOZY_HOME` separado e vazio com a versão antiga.
+
+Faça uma cópia de segurança de cada arquivo antes de adicionar a tabela `[providers.<id>.vertex]`.
+Versões anteriores do daemon rejeitam o arquivo inteiro quando encontram essa tabela, mesmo com `enabled = false`.
+Antes de iniciar uma versão anterior, restaure uma cópia compatível ou remova toda a tabela do Vertex dos arquivos afetados.
+Guarde as configurações removidas em local privado para reaplicá-las depois da atualização.
+Confira os comandos e as referências de credenciais antes de retomar as sessões com acesso direto ao provedor.
+
+#### Ativar o Vertex pela CLI
+
+Configure o projeto e a região antes de ativar a rota. Para um provedor personalizado, configure primeiro o comando e o campo `runtime_provider` e substitua `claude` pelo nome escolhido.
+
+```bash
+compozy config set providers.claude.vertex.enabled false --scope user
+compozy config set providers.claude.vertex.project my-gcp-project --scope user
+compozy config set providers.claude.vertex.location us-east5 --scope user
+compozy config set providers.claude.vertex.auth adc --scope user
+compozy config set providers.claude.vertex.enabled true --scope user
+compozy provider auth status claude --remote -o json
+```
+
+Consulte o [catálogo de modelos](/docs/agents/model-catalog#rotas-do-google-vertex-ai) para saber como atualizar os modelos disponíveis.
 
 ### Como executar outra CLI ACP
 

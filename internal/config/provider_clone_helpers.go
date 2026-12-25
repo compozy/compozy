@@ -27,6 +27,7 @@ func cloneProvider(src ProviderConfig) ProviderConfig {
 	cloned.Enabled = cloneBoolRef(src.Enabled)
 	cloned.CredentialSlots = slices.Clone(src.CredentialSlots)
 	cloned.MCPServers = cloneMCPServers(src.MCPServers)
+	cloned.Vertex = src.Vertex.Clone()
 	return cloned
 }
 

@@ -73,6 +73,7 @@ func (s *modelCatalogRowScan) destinations() []any {
 		&s.featuredSet,
 		&s.releaseDate,
 		&s.row.LastError,
+		&s.row.EnrichmentRoute,
 	}
 }
 
@@ -287,11 +288,12 @@ func modelCatalogRowParams(row modelcatalog.ModelRow) sqlcgen.InsertModelCatalog
 		Featured: int64(
 			boolPointerToSQLiteInt(row.Featured),
 		),
-		DeprecatedSet: int64(boolToSQLiteInt(row.Deprecated != nil)),
-		HiddenSet:     int64(boolToSQLiteInt(row.Hidden != nil)),
-		FeaturedSet:   int64(boolToSQLiteInt(row.Featured != nil)),
-		ReleaseDate:   nullableStringPtr(row.ReleaseDate),
-		LastError:     row.LastError,
+		DeprecatedSet:   int64(boolToSQLiteInt(row.Deprecated != nil)),
+		HiddenSet:       int64(boolToSQLiteInt(row.Hidden != nil)),
+		FeaturedSet:     int64(boolToSQLiteInt(row.Featured != nil)),
+		ReleaseDate:     nullableStringPtr(row.ReleaseDate),
+		LastError:       row.LastError,
+		EnrichmentRoute: row.EnrichmentRoute,
 	}
 }
 

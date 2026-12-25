@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 const outputRequiredValue = "Required"
@@ -14,6 +15,9 @@ func providerAuthStatusBundle(record providerAuthStatusRecord) outputBundle {
 		jsonValue: record,
 		human: func() (string, error) {
 			sections := []string{renderHumanSection("Provider Auth", providerAuthStatusRows(record))}
+			if record.Vertex != nil {
+				sections = append(sections, renderHumanSection("Vertex AI", providerVertexStatusRows(record.Vertex)))
+			}
 			if len(record.Credentials) > 0 {
 				sections = append(sections, renderHumanTable(
 					"Credentials",
@@ -37,8 +41,7 @@ func providerAuthStatusBundle(record providerAuthStatusRecord) outputBundle {
 			return strings.Join(sections, "\n"), nil
 		},
 		toon: func() (string, error) {
-			return renderToonObject(
-				"provider_auth",
+			return providerAuthToon(
 				[]string{
 					providerProviderKey,
 					providerAuthModeKey,
@@ -47,6 +50,7 @@ func providerAuthStatusBundle(record providerAuthStatusRecord) outputBundle {
 					providerStateKey,
 				},
 				[]string{record.Provider, record.AuthMode, record.EnvPolicy, record.HomePolicy, record.State},
+				record.Unverified,
 			), nil
 		},
 	}
@@ -61,7 +65,10 @@ func providerAuthProbeBundle(record contract.ProviderAuthProbeResponse) outputBu
 				{Label: providerAuthModeValue, Value: providerAuthValue(record.AuthStatus.Mode)},
 				{Label: "Env Policy", Value: providerAuthValue(record.AuthStatus.EnvPolicy)},
 				{Label: "Home Policy", Value: providerAuthValue(record.AuthStatus.HomePolicy)},
-				{Label: providerStateValue, Value: providerAuthValue(record.AuthStatus.State)},
+				{
+					Label: providerStateValue,
+					Value: providerAuthStateValue(record.AuthStatus.State, record.AuthStatus.Unverified),
+				},
 				{Label: cliCodeValue, Value: stringOrDash(record.AuthStatus.Code)},
 				{Label: providerMessageValue, Value: providerAuthMessage(record.Provider, record.AuthStatus.Message)},
 			}
@@ -75,10 +82,10 @@ func providerAuthProbeBundle(record contract.ProviderAuthProbeResponse) outputBu
 			return renderHumanSection("Provider Auth", rows), nil
 		},
 		toon: func() (string, error) {
-			return renderToonObject(
-				"provider_auth",
+			return providerAuthToon(
 				[]string{providerProviderKey, providerAuthModeKey, providerStateKey},
 				[]string{record.Provider, record.AuthStatus.Mode, record.AuthStatus.State},
+				record.AuthStatus.Unverified,
 			), nil
 		},
 	}
@@ -94,7 +101,7 @@ func providerListBundle(record contract.ProviderListResponse) outputBundle {
 					stringOrDash(provider.Name),
 					stringOrDash(provider.DisplayName),
 					humanBool(provider.Enabled),
-					providerAuthValue(provider.AuthStatus.State),
+					providerAuthStateValue(provider.AuthStatus.State, provider.AuthStatus.Unverified),
 					providerAuthValue(provider.AuthStatus.Mode),
 				})
 			}
@@ -121,7 +128,7 @@ func providerAuthStatusRows(record providerAuthStatusRecord) []keyValue {
 		{Label: providerAuthModeValue, Value: providerAuthValue(record.AuthMode)},
 		{Label: "Env Policy", Value: providerAuthValue(record.EnvPolicy)},
 		{Label: "Home Policy", Value: providerAuthValue(record.HomePolicy)},
-		{Label: providerStateValue, Value: providerAuthValue(record.State)},
+		{Label: providerStateValue, Value: providerAuthStateValue(record.State, record.Unverified)},
 		{Label: cliCodeValue, Value: stringOrDash(record.Code)},
 		{Label: providerMessageValue, Value: providerAuthMessage(record.Provider, record.Message)},
 		{Label: "Status Command", Value: stringOrDash(record.StatusCommand)},
@@ -156,6 +163,51 @@ func providerCredentialStatusRows(statuses []providerCredentialStatusItem) [][]s
 		})
 	}
 	return rows
+}
+
+func providerVertexStatusRows(vertex *providerVertexStatusRecord) []keyValue {
+	rows := []keyValue{
+		{Label: automationEnabledValue, Value: humanBool(vertex.Enabled)},
+		{Label: "Auth", Value: stringOrDash(vertex.Auth)},
+		{Label: "Project", Value: stringOrDash(vertex.Project)},
+		{Label: "Location", Value: stringOrDash(vertex.Location)},
+	}
+	if vertex.CredentialsFileRef != "" {
+		rows = append(rows, keyValue{Label: "Credentials File Ref", Value: vertex.CredentialsFileRef})
+	}
+	if vertex.ExpressDiscoveryEndpoint != "" {
+		rows = append(rows, keyValue{Label: "Express discovery endpoint", Value: vertex.ExpressDiscoveryEndpoint})
+	}
+	if vertex.APIKeyRef != "" {
+		rows = append(rows, keyValue{Label: "API Key Ref", Value: vertex.APIKeyRef})
+	}
+	return rows
+}
+
+func providerVertexStatusFromConfig(vertex *compozyconfig.ProviderVertexConfig) *providerVertexStatusRecord {
+	if vertex == nil || vertex.IsZero() {
+		return nil
+	}
+	auth := strings.TrimSpace(string(vertex.Auth))
+	if auth == "" && vertex.EffectiveEnabled() {
+		auth = string(vertex.EffectiveAuth())
+	}
+	return &providerVertexStatusRecord{
+		Enabled:                  vertex.EffectiveEnabled(),
+		Project:                  strings.TrimSpace(vertex.Project),
+		Location:                 strings.TrimSpace(vertex.Location),
+		Auth:                     auth,
+		CredentialsFileRef:       strings.TrimSpace(vertex.CredentialsFileRef),
+		APIKeyRef:                strings.TrimSpace(vertex.APIKeyRef),
+		ExpressDiscoveryEndpoint: strings.TrimSpace(vertex.ExpressDiscoveryEndpoint),
+	}
+}
+
+func providerAuthStateValue(state string, unverified bool) string {
+	if unverified && state == "authenticated" {
+		return humanLabel("Configured, access unverified")
+	}
+	return providerAuthValue(state)
 }
 
 func providerAuthValue(value string) string {
@@ -230,4 +282,12 @@ func providerNativeCLIMessage(provider, message string) string {
 		}
 	}
 	return stringOrDash(message)
+}
+
+func providerAuthToon(keys, values []string, unverified bool) string {
+	if unverified {
+		keys = append(keys, "unverified")
+		values = append(values, "true")
+	}
+	return renderToonObject("provider_auth", keys, values)
 }

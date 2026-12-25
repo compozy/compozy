@@ -1,3 +1,4 @@
+import { vertexGeminiFixture } from "./vertex-provider-fixture";
 import type {
   ConfigApplyRecordsResponse,
   SettingsAutomationSection,
@@ -746,6 +747,7 @@ export const settingsProviderFixtures: SettingsProviderEntry[] = [
       effective_source: { kind: "builtin-provider", scope: "user" },
     },
   },
+  vertexGeminiFixture,
 ];
 
 type MCPFixtureInput = Omit<SettingsMCPServerEntry, "approval" | "callable_in_sessions"> &

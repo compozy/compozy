@@ -495,7 +495,7 @@ func setupAgyEntryFixture(t *testing.T) *agyEntryFixture {
 	if got := strings.TrimSpace(provider.Command); got != "agy acp" {
 		t.Fatalf("agy command = %q, want the native CLI ACP entry", got)
 	}
-	env, err := providerauth.CommandEnv(homePaths, "agy", provider, os.Environ())
+	env, err := providerauth.CommandEnv(t.Context(), homePaths, "agy", provider, t.TempDir(), os.Environ())
 	if err != nil {
 		t.Fatalf("CommandEnv(agy) error = %v", err)
 	}

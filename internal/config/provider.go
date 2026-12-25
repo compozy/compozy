@@ -2,9 +2,9 @@ package config
 
 import (
 	"errors"
-	"time"
-
 	"regexp"
+	"strings"
+	"time"
 )
 
 const (
@@ -161,6 +161,7 @@ type ProviderConfig struct {
 	SessionMCPTransport MCPServerTransport       `toml:"session_mcp_transport,omitempty"`
 	CredentialSlots     []ProviderCredentialSlot `toml:"credential_slots,omitempty"`
 	MCPServers          []MCPServer              `toml:"mcp_servers,omitempty"`
+	Vertex              *ProviderVertexConfig    `toml:"vertex,omitempty"`
 }
 
 // MCPServerTransport identifies how Compozy reaches an MCP server.
@@ -216,8 +217,7 @@ type ResolvedAgent struct {
 	EnvPolicy          ProviderEnvPolicy
 	HomePolicy         ProviderHomePolicy
 	NoneSecurity       ProviderNoneSecurity
-	AuthStatusCmd      string
-	AuthLoginCmd       string
+	authCommands       *ProviderAuthCommands
 	AuthACPMethod      string
 	ToolPolicyEnforced bool `json:"-"`
 	CommandIsBuiltin   bool `json:"-" toml:"-" yaml:"-"`
@@ -233,6 +233,7 @@ type ResolvedAgent struct {
 	MCPServers            []MCPServer
 	Reasoning             ProviderReasoningConfig
 	RuntimeSources        ResolvedRuntimeSources
+	Vertex                *ProviderVertexConfig
 	Prompt                string
 }
 
@@ -290,4 +291,29 @@ type ProviderUsageConfig struct {
 type ProviderUsageProviderConfig struct {
 	Enabled        bool `toml:"enabled"`
 	KeychainAccess bool `toml:"keychain_access,omitempty"`
+}
+
+// ProviderAuthCommands holds the optional native CLI commands shared by copies of a resolved route.
+type ProviderAuthCommands struct {
+	Status string
+	Login  string
+}
+
+func (p ProviderConfig) authCommands() *ProviderAuthCommands {
+	commands := ProviderAuthCommands{
+		Status: strings.TrimSpace(p.AuthStatusCmd),
+		Login:  strings.TrimSpace(p.AuthLoginCmd),
+	}
+	if commands == (ProviderAuthCommands{}) {
+		return nil
+	}
+	return &commands
+}
+
+// AuthCommands returns a value so callers cannot modify a shared route.
+func (a ResolvedAgent) AuthCommands() ProviderAuthCommands {
+	if a.authCommands == nil {
+		return ProviderAuthCommands{}
+	}
+	return *a.authCommands
 }

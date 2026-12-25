@@ -4818,6 +4818,7 @@ export type {
   SettingsProviderUsageProviderPayload,
   SettingsProviderUsageResponse,
   SettingsProviderUsageUpdateRequest,
+  SettingsProviderVertexPayload,
   SettingsProviderWritePayload,
   SettingsRedactPayload,
   SettingsRoleConfigPayload,

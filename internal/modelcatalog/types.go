@@ -127,6 +127,7 @@ type StatusOptions struct {
 
 // ModelRow is one provider/model record contributed by one catalog source.
 type ModelRow struct {
+	EnrichmentRoute          string
 	ProviderID               string
 	ModelID                  string
 	DisplayName              string
@@ -212,17 +213,18 @@ type Model struct {
 
 // SourceStatus reports provider-scoped source health and row counts.
 type SourceStatus struct {
-	SourceID     string
-	SourceKind   SourceKind
-	ProviderID   string
-	Priority     int
-	LastRefresh  time.Time
-	NextRefresh  time.Time
-	LastSuccess  time.Time
-	LastError    string
-	RefreshState RefreshState
-	RowCount     int
-	Stale        bool
+	EnrichmentRoute string `json:"-"`
+	SourceID        string
+	SourceKind      SourceKind
+	ProviderID      string
+	Priority        int
+	LastRefresh     time.Time
+	NextRefresh     time.Time
+	LastSuccess     time.Time
+	LastError       string
+	RefreshState    RefreshState
+	RowCount        int
+	Stale           bool
 	// RetainContextPartitions is a write-time policy, not persisted source health.
 	RetainContextPartitions bool `json:"-"`
 }

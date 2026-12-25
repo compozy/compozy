@@ -84,16 +84,18 @@ func (r managerSubagentRuntime) Resolve(
 	if err != nil {
 		return SubagentTarget{}, err
 	}
+	scope := subagentScope(parent, workspace.ProfileName, workspace.RootDir, requested.isolatedCheckout)
 	if requested.RuntimePolicy == RuntimePolicyPinned {
-		return r.resolvePinned(ctx, &workspace, requested)
+		return r.resolvePinned(ctx, &workspace, requested, scope)
 	}
-	return r.resolveInherited(ctx, &workspace, parent, requested)
+	return r.resolveInherited(ctx, &workspace, parent, requested, scope)
 }
 
 func (r managerSubagentRuntime) resolvePinned(
 	ctx context.Context,
 	workspace *workspacepkg.ResolvedWorkspace,
 	requested SubagentTarget,
+	scope subagentProviderScope,
 ) (SubagentTarget, error) {
 	resolved, _, err := r.m.resolveSubagentAgent(workspace, SubagentTarget{}, requested)
 	if err != nil {
@@ -111,7 +113,12 @@ func (r managerSubagentRuntime) resolvePinned(
 	if strings.TrimSpace(resolved.Provider) == "" {
 		return SubagentTarget{}, runtimeUnpinnedError(requested.Agent)
 	}
-	option, err := r.validateSubagentProvider(ctx, &workspace.Config, resolved.Provider)
+	option, err := r.validateSubagentProvider(
+		ctx,
+		&workspace.Config,
+		resolved.Provider,
+		scope,
+	)
 	if err != nil {
 		return SubagentTarget{}, err
 	}
@@ -141,13 +148,19 @@ func (r managerSubagentRuntime) resolveInherited(
 	workspace *workspacepkg.ResolvedWorkspace,
 	parent *Info,
 	requested SubagentTarget,
+	scope subagentProviderScope,
 ) (SubagentTarget, error) {
 	inherited := subagentInherited(parent)
 	resolved, namedRuntime, err := r.m.resolveSubagentAgent(workspace, inherited, requested)
 	if err != nil {
 		return SubagentTarget{}, err
 	}
-	option, err := r.validateSubagentProvider(ctx, &workspace.Config, resolved.Provider)
+	option, err := r.validateSubagentProvider(
+		ctx,
+		&workspace.Config,
+		resolved.Provider,
+		scope,
+	)
 	if err != nil {
 		return SubagentTarget{}, err
 	}
@@ -172,6 +185,7 @@ func (r managerSubagentRuntime) validateSubagentProvider(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	provider string,
+	scope subagentProviderScope,
 ) (SubagentProviderOption, error) {
 	// Gate before probes and delegation reservation, so a disabled target is refused with
 	// provider_disabled instead of provider_unavailable or a settled failed child (BR-4).
@@ -182,7 +196,7 @@ func (r managerSubagentRuntime) validateSubagentProvider(
 			Err:     err,
 		}
 	}
-	option, err := r.providerOption(ctx, cfg, provider)
+	option, err := r.providerOption(ctx, cfg, provider, scope)
 	if err != nil {
 		return SubagentProviderOption{}, err
 	}
@@ -287,6 +301,7 @@ func (r managerSubagentRuntime) Capabilities(
 	if err != nil {
 		return nil, nil, err
 	}
+	scope := subagentScope(parent, workspace.ProfileName, workspace.RootDir, false)
 	names := make(map[string]bool)
 	for name := range compozyconfig.BuiltinProviders() {
 		names[name] = true
@@ -305,7 +320,7 @@ func (r managerSubagentRuntime) Capabilities(
 		if workspace.Config.IsProviderDisabled(name) {
 			continue
 		}
-		option, err := r.providerOption(ctx, &workspace.Config, name)
+		option, err := r.providerOption(ctx, &workspace.Config, name, scope)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -353,6 +368,7 @@ func (r managerSubagentRuntime) providerOption(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	name string,
+	scope subagentProviderScope,
 ) (SubagentProviderOption, error) {
 	option := SubagentProviderOption{
 		Provider:    name,
@@ -369,25 +385,35 @@ func (r managerSubagentRuntime) providerOption(
 		}
 	}
 	option.DisplayName = provider.DisplayName
-	probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
-	defer cancel()
-	probe := providers.NewPreStarter().
-		PreStart(probeCtx, provider, &providers.ProbeEnv{ProviderName: name, HomePaths: r.m.homePaths})
-	if probe.Item != nil {
-		option.CanDelegate = false
-		constraint := probe.Item.Message
-		switch probe.Item.Code {
-		case diagnosticcontract.CodeProviderCLIMissing:
-			constraint = "Provider is not installed."
-		case diagnosticcontract.CodeProviderNotAuthenticated, diagnosticcontract.CodeProviderCredentialUnresolved:
-			constraint = "Provider is not authenticated."
+	// Spawn checks the newly provisioned checkout. Its base may be independent of the caller.
+	if !provider.VertexEnabled() || !scope.isolated {
+		probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+		defer cancel()
+		provider, env, err := r.m.subagentProbeEnv(probeCtx, name, scope, provider)
+		if err != nil {
+			return unavailableSubagentOption(ctx, option, err)
 		}
-		option.Constraints = append(option.Constraints, constraint)
+		probe := providers.NewPreStarter().PreStart(probeCtx, provider, &env)
+		if probe.Item != nil {
+			option.CanDelegate = false
+			constraint := probe.Item.Message
+			switch probe.Item.Code {
+			case diagnosticcontract.CodeProviderCLIMissing:
+				constraint = "Provider is not installed."
+			case diagnosticcontract.CodeProviderNotAuthenticated, diagnosticcontract.CodeProviderCredentialUnresolved:
+				constraint = "Provider is not authenticated."
+			}
+			option.Constraints = append(option.Constraints, constraint)
+		}
+	} else if err := ctx.Err(); err != nil {
+		return option, err
 	}
 	if r.m.modelCatalog != nil {
-		models, err := r.m.modelCatalog.ListModels(ctx, modelcatalog.ListOptions{ProviderID: name})
+		models, err := r.m.modelCatalog.ListModels(ctx, modelcatalog.ListOptions{
+			ProviderID: name, ExecutionContext: scope.catalog,
+		})
 		if err != nil {
-			return option, err
+			return unavailableSubagentOption(ctx, option, err)
 		}
 		for _, model := range models {
 			item := SubagentModelOption{

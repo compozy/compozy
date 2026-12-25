@@ -216,8 +216,12 @@ func TestAgentPreStartHookOpenCodeLaunchOrigin(t *testing.T) {
 		if got := start.Command; !strings.Contains(got, "opencode-ai@latest") {
 			t.Fatalf("start command = %q, want the npm fallback runner", got)
 		}
-		if got := start.Cwd; got != patchedCwd {
-			t.Fatalf("start cwd = %q, want the post-hook cwd %q", got, patchedCwd)
+		physicalDir, err := filepath.EvalSymlinks(patchedCwd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := start.Cwd; got != physicalDir {
+			t.Fatalf("start cwd = %q, want the post-hook cwd %q", got, physicalDir)
 		}
 	})
 
@@ -238,8 +242,12 @@ func TestAgentPreStartHookOpenCodeLaunchOrigin(t *testing.T) {
 		}
 		t.Cleanup(func() { reportSessionStop(t, h, session.ID) })
 
+		physicalDir, err := filepath.EvalSymlinks(fixtureDir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		want := shellquote.Join(
-			filepath.Join(fixtureDir, "npx"),
+			filepath.Join(physicalDir, "npx"),
 			"-y",
 			"opencode-ai@latest",
 			"acp",

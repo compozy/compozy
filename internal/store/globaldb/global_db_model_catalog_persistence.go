@@ -24,6 +24,7 @@ func upsertModelCatalogSourceStatus(
 		NextRefreshAt: store.FormatNullableTimestamp(status.NextRefresh),
 		LastSuccessAt: store.FormatNullableTimestamp(status.LastSuccess), LastError: status.LastError,
 		RowCount: int64(status.RowCount), Stale: int64(boolToSQLiteInt(status.Stale)),
+		EnrichmentRoute: status.EnrichmentRoute,
 	}); err != nil {
 		return fmt.Errorf("store: upsert model catalog source status: %w", err)
 	}
@@ -156,6 +157,7 @@ func scanModelCatalogSourceStatus(scanner interface{ Scan(dest ...any) error }) 
 		&status.LastError,
 		&status.RowCount,
 		&staleRaw,
+		&status.EnrichmentRoute,
 	); err != nil {
 		return modelcatalog.SourceStatus{}, fmt.Errorf("store: scan model catalog source status: %w", err)
 	}

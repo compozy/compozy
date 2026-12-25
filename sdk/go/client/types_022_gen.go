@@ -405,6 +405,7 @@ type ProviderAuthProbeResult struct {
 
 // ProviderAuthStatusPayload is a daemon API value.
 type ProviderAuthStatusPayload struct {
+	Unverified  bool                           `json:"unverified,omitempty"`
 	Mode        string                         `json:"mode"`
 	EnvPolicy   string                         `json:"env_policy"`
 	HomePolicy  string                         `json:"home_policy"`

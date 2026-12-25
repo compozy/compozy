@@ -15,6 +15,7 @@ func cloneProviderSettings(value ProviderSettings) ProviderSettings {
 	value.Models = cloneProviderModelsConfig(value.Models)
 	value.CredentialSlots = append([]compozyconfig.ProviderCredentialSlot(nil), value.CredentialSlots...)
 	value.SessionEnv = compozyconfig.MergeSessionEnv(nil, value.SessionEnv)
+	value.Vertex = value.Vertex.Clone()
 	return value
 }
 

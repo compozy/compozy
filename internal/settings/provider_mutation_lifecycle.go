@@ -127,6 +127,7 @@ func providerWriteSettingsFromConfig(
 	settings.AuthLoginCmdSet = true
 	settings.AuthACPMethod = strings.TrimSpace(provider.AuthACPMethod)
 	settings.AuthACPMethodSet = true
+	settings.VertexSet = true
 	return settings
 }
 

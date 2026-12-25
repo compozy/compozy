@@ -83,6 +83,14 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
   const warningId = useId();
   const warning = authChangeWarning(draft, locale);
 
+  if (draft.vertex_enabled) {
+    return (
+      <FormSection title={m.settings_providers_vertex_additional({}, { locale })}>
+        <ProviderCredentialFields draft={draft} entry={entry} mode={mode} onChange={onChange} />
+      </FormSection>
+    );
+  }
+
   return (
     <FormSection
       data-testid="settings-providers-editor-auth"
@@ -157,7 +165,9 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
 
   const authStatus = entry?.auth_status ?? null;
   const supportsProtocolMethod = draft.harness === "acp";
-  const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state, locale) : null;
+  const statusLabel = authStatus?.state
+    ? providerAuthStateLabel(authStatus.state, locale, authStatus.unverified)
+    : null;
   const message = authStatus?.message?.trim();
 
   return (

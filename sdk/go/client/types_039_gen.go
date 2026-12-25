@@ -7,6 +7,48 @@ import (
 	"time"
 )
 
+// TriggerResponse is a daemon API value.
+type TriggerResponse struct {
+	Trigger TriggerPayload `json:"trigger"`
+}
+
+// TriggersResponse is a daemon API value.
+type TriggersResponse struct {
+	Triggers []TriggerPayload         `json:"triggers"`
+	Page     CountedCursorPagePayload `json:"page"`
+}
+
+// TrustCertificateRequest is a daemon API value.
+type TrustCertificateRequest struct {
+	ChallengeID string `json:"challenge_id"`
+}
+
+// TrustedCertificate is a daemon API value.
+type TrustedCertificate struct {
+	TabID       string `json:"tab_id"`
+	Origin      string `json:"origin"`
+	Fingerprint string `json:"fingerprint"`
+	ErrorCode   string `json:"error_code"`
+}
+
+// TurnHistoryPayload is a daemon API value.
+type TurnHistoryPayload struct {
+	TurnID string                `json:"turn_id"`
+	Events []SessionEventPayload `json:"events"`
+}
+
+// Type is a daemon API value.
+type Type string
+
+// UIMessage is a daemon API value.
+type UIMessage struct {
+	SentReplies []SessionReplySent `json:"sent_replies,omitempty"`
+	ID          string             `json:"id"`
+	Role        string             `json:"role"`
+	Metadata    json.RawMessage    `json:"metadata,omitempty"`
+	Parts       []UIMessagePart    `json:"parts"`
+}
+
 // UIMessagePart is a daemon API value.
 type UIMessagePart struct {
 	CanonicalToolID      string                `json:"canonicalToolId,omitempty"`
@@ -396,40 +438,3 @@ type WaitExpiry struct {
 	Escalate []EffectSpec `json:"escalate,omitempty"`
 	Route    NodeID       `json:"route,omitempty"`
 }
-
-// WaitRequest is a daemon API value.
-type WaitRequest struct {
-	ControlAvailable bool   `json:"control_available,omitempty"`
-	Selector         string `json:"selector"`
-	Ref              string `json:"ref"`
-	Text             string `json:"text"`
-	URLIncludes      string `json:"url_includes"`
-	NetworkIdle      bool   `json:"network_idle"`
-	TimeoutMS        int    `json:"timeout_ms"`
-}
-
-// WaitResult is a daemon API value.
-type WaitResult struct {
-	Condition string `json:"condition"`
-	TabID     string `json:"tab_id"`
-	URL       string `json:"url"`
-	Matched   bool   `json:"matched"`
-	ElapsedMS int64  `json:"elapsed_ms"`
-}
-
-// WaitingOn is a daemon API value.
-type WaitingOn string
-
-// WebhookDeliveryPayload is a daemon API value.
-type WebhookDeliveryPayload struct {
-	Matched int          `json:"matched"`
-	Runs    []RunPayload `json:"runs,omitempty"`
-}
-
-// WebhookDeliveryResponse is a daemon API value.
-type WebhookDeliveryResponse struct {
-	Result WebhookDeliveryPayload `json:"result"`
-}
-
-// Weekday is a daemon API value.
-type Weekday string

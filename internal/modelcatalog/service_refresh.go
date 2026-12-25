@@ -105,40 +105,40 @@ func (s *CatalogService) refreshAllProviders(
 	var degradedErrs []error
 	successes := 0
 
+	// Staged replacements must be complete, including sources without a provider filter.
+	record := func(sourceID string, rows []SourceStatus, err error) error {
+		if _, staging := s.store.(*refreshPlanStore); staging && err != nil && len(rows) == 0 {
+			return fmt.Errorf("model catalog: incomplete staged replacement for %q: %w", sourceID, err)
+		}
+		statuses = append(statuses, rows...)
+		switch {
+		case err == nil:
+			successes++
+		case hasStaleFailureStatus(rows):
+			degradedErrs = append(degradedErrs, err)
+		case firstErr == nil:
+			firstErr = err
+		}
+		return nil
+	}
+
 	for _, source := range sources {
 		if err := ctx.Err(); err != nil {
 			return statuses, err
 		}
-		providers := sourceProviders(source)
-		if len(providers) > 0 {
-			executionContext, contextErr := sourceExecutionContext(opts.SourceContexts, source.ID())
-			if contextErr != nil {
-				return statuses, contextErr
-			}
-			if !opts.Force {
-				if fresh, ok := freshSourceStatuses(ctx, s.store, source, "", executionContext, now); ok {
-					statuses = append(statuses, fresh...)
-					successes++
-					continue
-				}
-			}
-			storedProviders, err := s.storedProvidersForSource(ctx, source, executionContext, now)
-			if err != nil {
-				return statuses, err
-			}
-			providers = normalizedProviderIDs(append(providers, storedProviders...))
+		providers, fresh, err := s.refreshTargets(ctx, source, opts, now)
+		if err != nil {
+			return statuses, err
+		}
+		if fresh != nil {
+			statuses = append(statuses, fresh...)
+			successes++
+			continue
 		}
 		if len(providers) == 0 {
 			sourceStatuses, err := s.refreshSources(ctx, []Source{source}, opts, now)
-			statuses = append(statuses, sourceStatuses...)
-			if err != nil {
-				if hasStaleFailureStatus(sourceStatuses) {
-					degradedErrs = append(degradedErrs, err)
-				} else if firstErr == nil {
-					firstErr = err
-				}
-			} else {
-				successes++
+			if err := record(source.ID(), sourceStatuses, err); err != nil {
+				return nil, err
 			}
 			continue
 		}
@@ -155,16 +155,9 @@ func (s *CatalogService) refreshAllProviders(
 			sourceStatuses, err := s.withRefreshFlight(ctx, providerID, scopeKey, func() ([]SourceStatus, error) {
 				return s.refreshSources(ctx, []Source{snapshot}, providerOpts, now)
 			})
-			statuses = append(statuses, sourceStatuses...)
-			if err != nil {
-				if hasStaleFailureStatus(sourceStatuses) {
-					degradedErrs = append(degradedErrs, err)
-				} else if firstErr == nil {
-					firstErr = err
-				}
-				continue
+			if err := record(source.ID(), sourceStatuses, err); err != nil {
+				return nil, err
 			}
-			successes++
 		}
 	}
 
@@ -175,6 +168,29 @@ func (s *CatalogService) refreshAllProviders(
 		return statuses, firstErr
 	}
 	return statuses, nil
+}
+
+func (s *CatalogService) refreshTargets(
+	ctx context.Context, source Source, opts RefreshOptions, now time.Time,
+) ([]string, []SourceStatus, error) {
+	providers := sourceProviders(source)
+	if len(providers) == 0 {
+		return nil, nil, nil
+	}
+	executionContext, err := sourceExecutionContext(opts.SourceContexts, source.ID())
+	if err != nil {
+		return nil, nil, err
+	}
+	if !opts.Force {
+		if fresh, ok := freshSourceStatuses(ctx, s.store, source, "", executionContext, now); ok {
+			return nil, fresh, nil
+		}
+	}
+	storedProviders, err := s.storedProvidersForSource(ctx, source, executionContext, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return normalizedProviderIDs(append(providers, storedProviders...)), nil, nil
 }
 
 type sourceRefreshSnapshot struct {
@@ -203,6 +219,13 @@ func (s *sourceRefreshSnapshot) TTL() time.Duration {
 
 func (s *sourceRefreshSnapshot) RetainContextPartitions() bool {
 	return sourceRetainsContextPartitions(s.Source)
+}
+
+func (s *sourceRefreshSnapshot) filterFallbackRows(rows []ModelRow) []ModelRow {
+	if filter, ok := s.Source.(interface{ filterFallbackRows([]ModelRow) []ModelRow }); ok {
+		return filter.filterFallbackRows(rows)
+	}
+	return rows
 }
 
 // SharedDiscovery forwards the discovery of the source. A source that does not share has none.

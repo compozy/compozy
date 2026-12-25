@@ -2,7 +2,8 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
 import { isSingular } from "@/lib/plural";
 import type { ProviderStateView } from "./provider-state";
-import type { SettingsProviderEntry } from "../types";
+import { effectiveProviderVertexAuth, isProviderVertexEnabled } from "./provider-vertex";
+import type { ProviderVertexAuth, SettingsProviderEntry } from "../types";
 
 function credentialReference(provider: SettingsProviderEntry): string {
   return (
@@ -12,11 +13,26 @@ function credentialReference(provider: SettingsProviderEntry): string {
   ).trim();
 }
 
+/** Plain-language label for a Vertex AI authentication mode. */
+export function providerVertexAuthLabel(
+  auth: ProviderVertexAuth,
+  locale: Locale = getLocale()
+): string {
+  return auth === "api_key"
+    ? m.settings_providers_vertex_express({}, { locale })
+    : m.settings_providers_vertex_adc({}, { locale });
+}
+
 /** Plain-language sign-in summary derived from both auth mode and real credential source. */
 export function providerAuthSummary(
   provider: SettingsProviderEntry,
   locale: Locale = getLocale()
 ): string {
+  if (isProviderVertexEnabled(provider.settings.vertex)) {
+    return effectiveProviderVertexAuth(provider.settings.vertex) === "api_key"
+      ? m.settings_providers_vertex_summary_express({}, { locale })
+      : m.settings_providers_vertex_summary_adc({}, { locale });
+  }
   const mode = provider.auth_status?.mode?.trim() || provider.settings.auth_mode?.trim();
   if (mode === "bound_secret") {
     const secretRef = credentialReference(provider);
@@ -87,6 +103,13 @@ const AUTH_STATE_LABEL = (locale: Locale): Record<string, string> => ({
 });
 
 /** Plain label for a raw `auth_status.state` value; unknown values read as unavailable. */
-export function providerAuthStateLabel(state: string, locale: Locale = getLocale()): string {
+export function providerAuthStateLabel(
+  state: string,
+  locale: Locale = getLocale(),
+  unverified = false
+): string {
+  if (unverified && state.trim() === "authenticated") {
+    return m.settings_providers_access_unverified({}, { locale });
+  }
   return AUTH_STATE_LABEL(locale)[state.trim()] ?? m.settings_providers_unavailable({}, { locale });
 }

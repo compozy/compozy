@@ -4,8 +4,13 @@ import type { ReactNode } from "react";
 
 import { Eyebrow, MetadataList, MetadataListRow, MonoId, Pill, type PillTone } from "@compozy/ui";
 
-import { providerAuthStateLabel } from "../lib/provider-copy";
+import { providerAuthStateLabel, providerVertexAuthLabel } from "../lib/provider-copy";
 import { providerShowsLogin } from "../lib/provider-state";
+import {
+  effectiveProviderVertexAuth,
+  hasProviderVertexConfig,
+  isProviderVertexEnabled,
+} from "../lib/provider-vertex";
 import type { SettingsProviderEntry } from "../types";
 import { ProviderAdapterSection } from "./provider-adapter-section";
 import { ProviderLoginDescriptorView } from "./provider-login-descriptor";
@@ -59,6 +64,7 @@ function ProviderTechnicalDetails({
       <RuntimeSection provider={provider} />
       <CuratedModelsSection provider={provider} />
       <AuthenticationSection provider={provider} showLogin={showLogin} />
+      <VertexSection provider={provider} />
       <CredentialsSection provider={provider} />
       <SessionEnvironmentSection provider={provider} />
 
@@ -173,7 +179,9 @@ function AuthenticationSection({
       {authStatus?.state ? (
         <MetadataListRow label={m.settings_providers_status({}, { locale })}>
           <span className="flex flex-col gap-1" data-testid="inspect-auth-status">
-            <span className="text-fg">{providerAuthStateLabel(authStatus.state, locale)}</span>
+            <span className="text-fg">
+              {providerAuthStateLabel(authStatus.state, locale, authStatus.unverified)}
+            </span>
             {authStatus.message ? <span>{authStatus.message}</span> : null}
           </span>
         </MetadataListRow>
@@ -181,6 +189,74 @@ function AuthenticationSection({
       {showLogin && authStatus?.login ? (
         <MetadataListRow label={m.settings_providers_login_app({}, { locale })}>
           <ProviderLoginDescriptorView login={authStatus.login} testId="inspect-login-descriptor" />
+        </MetadataListRow>
+      ) : null}
+    </InspectSection>
+  );
+}
+
+function VertexSection({ provider }: { provider: SettingsProviderEntry }) {
+  const locale = useLocale();
+  const vertex = provider.settings.vertex;
+  if (!hasProviderVertexConfig(vertex)) return null;
+
+  const enabled = isProviderVertexEnabled(vertex);
+  const auth = effectiveProviderVertexAuth(vertex);
+  const project = vertex.project?.trim() ?? "";
+  const location = vertex.location?.trim() ?? "";
+  const credentialsFileRef = vertex.credentials_file_ref?.trim() ?? "";
+  const apiKeyRef = vertex.api_key_ref?.trim() ?? "";
+
+  return (
+    <InspectSection id="vertex" label={m.settings_providers_vertex_title({}, { locale })}>
+      <MetadataListRow
+        label={m.settings_providers_status({}, { locale })}
+        valueProps={{ "data-testid": "inspect-vertex-enabled" }}
+      >
+        <Pill form="plain" tone={enabled ? "success" : "neutral"}>
+          <Pill.Dot />
+          {enabled
+            ? m.settings_providers_enabled({}, { locale })
+            : m.settings_providers_disabled({}, { locale })}
+        </Pill>
+      </MetadataListRow>
+      <MetadataListRow
+        label={m.settings_providers_vertex_auth_short({}, { locale })}
+        valueProps={{ "data-testid": "inspect-vertex-auth" }}
+      >
+        <span className="text-fg">{providerVertexAuthLabel(auth, locale)}</span>
+      </MetadataListRow>
+      <MetadataListRow
+        label={m.settings_providers_vertex_project({}, { locale })}
+        valueProps={{ "data-testid": "inspect-vertex-project" }}
+      >
+        {project ? <MonoId preserveCase value={project} /> : "—"}
+      </MetadataListRow>
+      <MetadataListRow
+        label={m.settings_providers_vertex_location({}, { locale })}
+        valueProps={{ "data-testid": "inspect-vertex-location" }}
+      >
+        {location ? <MonoId preserveCase value={location} /> : "—"}
+      </MetadataListRow>
+      {credentialsFileRef ? (
+        <MetadataListRow
+          label={m.settings_providers_vertex_file_ref({}, { locale })}
+          valueProps={{ "data-testid": "inspect-vertex-credentials-file-ref" }}
+        >
+          <MonoId preserveCase value={credentialsFileRef} />
+        </MetadataListRow>
+      ) : null}
+      {vertex.express_discovery_endpoint ? (
+        <MetadataListRow label={m.settings_providers_vertex_endpoint({}, { locale })}>
+          <MonoId preserveCase value={vertex.express_discovery_endpoint} />
+        </MetadataListRow>
+      ) : null}
+      {apiKeyRef ? (
+        <MetadataListRow
+          label={m.settings_providers_vertex_key_ref({}, { locale })}
+          valueProps={{ "data-testid": "inspect-vertex-api-key-ref" }}
+        >
+          <MonoId preserveCase value={apiKeyRef} />
         </MetadataListRow>
       ) : null}
     </InspectSection>

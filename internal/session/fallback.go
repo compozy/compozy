@@ -51,8 +51,10 @@ type FallbackRoute struct {
 	ACPOptions      []acp.SessionConfigOptionSelection
 	// Command is the route's explicit launch command (its account); empty inherits the
 	// provider-aware resolution. It never leaves the resolver boundary as text.
-	Command    string
-	SessionEnv compozyconfig.SessionEnv
+	Command         string
+	SessionEnv      compozyconfig.SessionEnv
+	Vertex          *compozyconfig.ProviderVertexConfig
+	RuntimeProvider string
 }
 
 // label names the route for humans without its command: "<provider>/<model>".
@@ -78,7 +80,14 @@ func (r FallbackRoute) selection() RuntimeSelection {
 // fallbackRoutesForAgent maps the agent's effective fallback chain (the authored chain or
 // its [agents.overrides.<name>].fallback_chain replacement) to FallbackRoute values in order.
 func fallbackRoutesForAgent(cfg *compozyconfig.Config, def compozyconfig.AgentDef) []FallbackRoute {
-	return fallbackRoutesForChain(cfg.EffectiveAgentFallbackChain(def))
+	routes := fallbackRoutesForChain(cfg.EffectiveAgentFallbackChain(def))
+	for index := range routes {
+		if provider, err := cfg.ResolveProvider(routes[index].Provider); err == nil {
+			routes[index].Vertex = provider.Vertex.Clone()
+			routes[index].RuntimeProvider = provider.RuntimeProviderName(routes[index].Provider)
+		}
+	}
+	return routes
 }
 
 func fallbackRoutesForChain(chain []compozyconfig.RoleFallback) []FallbackRoute {

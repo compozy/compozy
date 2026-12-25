@@ -50,6 +50,11 @@ func preStartSemanticFingerprint(
 			return preStartCacheFingerprint{}, false
 		}
 	}
+	for _, part := range vertexFingerprintParts(provider) {
+		if !writePreStartFingerprintField(mac, "vertex", part) {
+			return preStartCacheFingerprint{}, false
+		}
+	}
 	for _, slot := range slots {
 		for _, field := range [][2]string{
 			{"credential_slot_name", strings.TrimSpace(slot.Name)},
