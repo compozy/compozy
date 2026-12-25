@@ -275,7 +275,10 @@ func (s *subagentService) retryWakeAfter(parent string, delay time.Duration) {
 			s.retryWakeAfter(parent, s.recoveryRetryDelay)
 			return
 		}
-		s.logError(s.ctx, "wake_retry", s.successor(s.ctx, parent))
+		if err := s.successor(s.ctx, parent); err != nil && s.ctx.Err() == nil {
+			s.logError(s.ctx, "wake_retry", err)
+			s.retryWakeAfter(parent, s.recoveryRetryDelay)
+		}
 	})
 }
 
