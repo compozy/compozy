@@ -4,11 +4,11 @@ area: REL
 title: Install CompozyOS through a documented stable channel
 persona: Dora
 journey: J-evaluate-compozy-beta
-expected: The hosted installer, `brew install compozy/compozy/compozy`, `npm install -g @compozy/cli`, and the pinned `go install` command from the latest release notes each install the same latest published stable release (v0.4.0 or later); `https://compozy.com/install.sh` and the site install surfaces resolve that tag dynamically (no hand-maintained version literal anywhere); the hosted installer opens bootstrap when it has an interactive terminal, while Homebrew, npm, and Go require `compozy install`.
-entry_points: README Installation; compozy.com install section; compozy.com/docs/getting-started/installation; npm registry; Go module proxy
+expected: The hosted installer, `brew install compozy/compozy/compozy` and `npm install -g @compozy/cli` each install the same latest published stable release (v0.4.0 or later); `https://compozy.com/install.sh` and the site install surfaces resolve that tag dynamically (no hand-maintained version literal anywhere); the hosted installer opens bootstrap when it has an interactive terminal, while Homebrew and npm require `compozy install`.
+entry_points: README Installation; compozy.com install section; compozy.com/docs/getting-started/installation; npm registry
 qa_status: untested
 bug_ids: BUG-20260814-go-install-replace-directives
-fix_status: deferred
+fix_status: fixed
 retest_status: 
 fix_commits: 107890a0; 614fe6e6; c38ba0fa
 evidence: docs/qa/reports/2026-08-17-electron-shell.md
@@ -55,3 +55,7 @@ QA impact 2026-10-23: v0.4.0 is the first stable release and every later release
 installation page, the landing install section, and both migration guides now offer Homebrew and plain
 `@compozy/cli` instead of the beta channel. Reset to `untested` until the published v0.4.0 is walked on
 all four channels.
+
+QA impact 2026-12-25: `go install` is no longer a method. Go refuses a published module that has
+`replace` directives, and the release build needs them. The migration guide no longer gives the
+command, and the update advice uses the hosted installer. Do not walk the Go method.

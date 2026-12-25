@@ -4,8 +4,8 @@ area: APP
 title: A managed runtime install gets a recommendation, never a write
 persona: Dora
 journey: J-desktop-update-moment
-expected: With a package-manager-owned runtime (e.g. homebrew) and a newer version available, the update surface shows availability plus the exact channel command, no binary is modified anywhere (mtime unchanged), and after the user updates through their channel the surface clears with no residual pending state.
-entry_points: Settings → General → Updates in Chrome or the app on a managed-install home; GET /api/settings/update; compozy update --check -o json
+expected: With a package-manager-owned runtime (e.g. homebrew) and a newer version available, the update surface and the human output of `compozy update` show availability plus the exact command for that install, no binary is modified anywhere (mtime unchanged), and after the user updates through their channel the surface clears with no residual pending state.
+entry_points: Settings → General → Updates in Chrome or the app on a managed-install home; GET /api/settings/update; compozy update --check; compozy update --check -o json
 qa_status: untested
 bug_ids:
 fix_status: 
@@ -29,3 +29,15 @@ mismatch) is walked on at least one OS. Overlap: APP-runtime-update-app-owned ow
 branch (canonical for the shared update surface).
 
 2026-11-12 boot window redesign (#1549): a managed runtime is never replaced, so this branch shows no Install or Upgrade data steps. If the app attaches to the managed runtime, the window stays centered on "Connecting to CompozyOS". Walk addition: confirm no version pill or step list appears for a managed runtime. Status reset to untested.
+
+2026-12-25 update advice: the command must work as printed, because CompozyOS has no package repository and Go
+refuses its module. Walk each install with a release that is older than the latest one, run the printed command
+without a change, and confirm the new version with `compozy version`:
+
+- `.deb` of the release: `curl -fLO <URL> && sudo apt install ./compozy_<version>_<arch>.deb`.
+- `.rpm` of the release: `sudo dnf install <URL>`, or `sudo rpm -U <URL>` on a computer without dnf.
+- Release binary in `$(go env GOPATH)/bin`: the hosted installer with `--version`, `--skip-bootstrap` and `--dir`.
+  The binary at the same path changes, and the bootstrap does not run again.
+- `COMPOZY_MANAGED=apt`: the repository command `sudo apt update && sudo apt upgrade compozy` stays.
+
+Run `COMPOZY_LANG=pt-BR compozy update --check` too. The text is in Portuguese, and the command is the same.

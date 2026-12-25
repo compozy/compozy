@@ -544,12 +544,10 @@ brew install compozy/compozy/compozy
 npm install -g @compozy/cli
 
 curl -fsSL https://compozy.com/install.sh | sh
-
-go install github.com/compozy/compozy@<release-tag>
 ```
 
-O instalador hospedado fixa a versão publicada mais recente.
-Para usar `go install`, copie a tag exata das notas da [versão mais recente](https://github.com/compozy/compozy/releases/latest).
+O instalador hospedado fixa a [versão mais recente](https://github.com/compozy/compozy/releases/latest).
+O Go recusa `go install` para as versões do CompozyOS. Se você usou o Go, substitua a instalação por um destes métodos.
 
 Na v0.3, os comandos com escopo de workspace determinam o workspace ativo nesta ordem de prioridade.
 Primeiro, consultam a referência posicional do workspace. Depois, verificam `--workspace`, `COMPOZY_WORKSPACE`, a identidade validada da sessão e o diretório de trabalho atual.
@@ -830,7 +828,7 @@ O suporte à v0.2 terminou e a série não receberá novas versões.
 
 Canais de distribuição disponíveis na transição
 
-- A partir da v0.4.0, o Homebrew (`compozy/compozy/compozy`), o npm `@compozy/cli`, o instalador hospedado e `go install` com versão explícita fornecem a versão estável atual.
+- A partir da v0.4.0, o Homebrew (`compozy/compozy/compozy`), o npm `@compozy/cli` e o instalador hospedado fornecem a versão estável atual.
 - Em qualquer beta da v0.3.0, use **Atualizar** no app ou `compozy update` para instalar a versão estável mais recente sem reinstalar.
 
 Inicie o runtime com o histórico vazio. Preserve os artefatos de tarefas que podem entrar no Git em `.compozy/tasks/` e converta a configuração manualmente.
