@@ -52,6 +52,9 @@ type hostedRun struct {
 	edge     *http.Client
 	refresh  chan struct{}
 	onChange func(context.Context)
+	// The supervisor owns the last reported state. It keeps one log line for each change.
+	reported   string
+	reportedAt time.Time
 }
 
 func (h *Host) replaceHostedRoute(run *hostRun, listener string, initial remoteproto.HostedTunnel) {
@@ -69,7 +72,7 @@ func (h *Host) replaceHostedRoute(run *hostRun, listener string, initial remotep
 		install: h.opts.InstallCloudflared, home: h.opts.Home, refresh: make(chan struct{}, 1),
 		identity: h.identity, edge: hostedEdgeClient(h.opts.HostedRouteTransport), onChange: run.syncIngress,
 	}
-	hosted.view.Store(new(hostedView{status: HostedStatus{Enabled: true, State: hostedStateStarting}}))
+	hosted.view.Store(new(hostedView{status: hostedStatus(hostedStateStarting, Diagnosis{})}))
 	run.hosted.Store(hosted)
 	run.workers.Go(func() {
 		defer close(hosted.done)
@@ -118,10 +121,11 @@ func (h *hostedRun) supervise(ctx context.Context, credentials remoteproto.Hoste
 	backoff := time.Second
 	for ctx.Err() == nil {
 		var ready bool
-		var diagnosis string
+		var diagnosis Diagnosis
 		var err error
 		if credentials.ConnectorToken == "" {
 			credentials, err = h.fetch(ctx)
+			diagnosis = hostedCloudFailed
 		}
 		if err == nil {
 			ready, diagnosis, err = h.connect(ctx, client, credentials)
@@ -135,11 +139,11 @@ func (h *hostedRun) supervise(ctx context.Context, credentials remoteproto.Hoste
 		state, mode := hostedStateRetrying, credentials.Mode
 		if cloudclient.FailureCode(err) == planRequiredCode {
 			state, mode = remoteproto.HostedTunnelEntitlementOnly, remoteproto.HostedTunnelEntitlementOnly
-			credentials.Hostname = ""
+			credentials.Hostname, diagnosis = "", Diagnosis{}
+		} else if diagnosis == (Diagnosis{}) {
+			diagnosis = h.view.Load().status.diagnosis()
 		}
-		if diagnosis == "" {
-			diagnosis = h.view.Load().status.Diagnosis
-		}
+		h.report(ctx, state, diagnosis, "error", err)
 		h.publish(ctx, credentials.Hostname, mode, state, diagnosis)
 		timer := time.NewTimer(max(backoff, cloudclient.RetryDelay(h.now(), err)))
 		select {
@@ -155,24 +159,22 @@ func (h *hostedRun) supervise(ctx context.Context, credentials remoteproto.Hoste
 
 func (h *hostedRun) connect(
 	ctx context.Context, client *http.Client, credentials remoteproto.HostedTunnel,
-) (bool, string, error) {
-	h.publish(ctx, credentials.Hostname, credentials.Mode, hostedStateStarting, h.view.Load().status.Diagnosis)
+) (bool, Diagnosis, error) {
+	h.publish(ctx, credentials.Hostname, credentials.Mode, hostedStateStarting, h.view.Load().status.diagnosis())
 	binary, err := h.install(ctx, h.home)
 	if err != nil {
-		h.logger.WarnContext(ctx, "Could not prepare the pinned hosted connector", "error", err)
-		return false, "", err
+		return false, hostedDownloadFailed, err
 	}
 	process, err := startCloudflared(ctx, h.home, binary, credentials.ConnectorToken)
 	if err != nil {
-		h.logger.WarnContext(ctx, "Could not start the hosted connector", "error", err)
-		return false, "", err
+		return false, hostedConnectorFailed, err
 	}
 	return h.observeProcess(ctx, client, process, credentials)
 }
 
 func (h *hostedRun) observeProcess(
 	ctx context.Context, client *http.Client, process *cloudflaredProcess, credentials remoteproto.HostedTunnel,
-) (bool, string, error) {
+) (bool, Diagnosis, error) {
 	probe := time.NewTicker(hostedProbeInterval)
 	defer probe.Stop()
 	refresh := time.NewTicker(hostedRefresh)
@@ -180,18 +182,20 @@ func (h *hostedRun) observeProcess(
 	startup := time.NewTimer(hostedStartTimeout)
 	defer startup.Stop()
 	readyDeadline := startup.C
-	everReady := false
+	everReady, refreshFailed := false, false
 	var edge hostedEdgeObservation
 	for {
 		select {
 		case <-ctx.Done():
 			process.stop(h.logger)
-			return everReady, "", ctx.Err()
+			return everReady, Diagnosis{}, ctx.Err()
 		case err := <-process.done:
-			return everReady, process.diagnostics.diagnosis(), err
+			diagnosis := process.diagnostics.diagnosis(hostedConnectorStopped)
+			return everReady, diagnosis, process.diagnostics.failure("stopped", err)
 		case <-readyDeadline:
 			process.stop(h.logger)
-			return everReady, process.diagnostics.diagnosis(), errors.New("hosted connector did not become ready")
+			diagnosis := process.diagnostics.diagnosis(hostedConnectorTimeout)
+			return everReady, diagnosis, process.diagnostics.failure("did not become ready", nil)
 		case <-probe.C:
 			ready, err := process.ready(ctx, client)
 			interval := hostedProbeInterval
@@ -205,8 +209,8 @@ func (h *hostedRun) observeProcess(
 				}
 			} else {
 				edge = hostedEdgeObservation{}
-				diagnosis := process.diagnostics.diagnosis()
-				if everReady || diagnosis != "" {
+				diagnosis := process.diagnostics.diagnosis(Diagnosis{})
+				if everReady || diagnosis != (Diagnosis{}) {
 					h.publish(ctx, credentials.Hostname, credentials.Mode, hostedStateRetrying, diagnosis)
 				}
 			}
@@ -220,19 +224,24 @@ func (h *hostedRun) observeProcess(
 			switch cloudclient.FailureCode(err) {
 			case planRequiredCode, "computer_not_owned", "account_suspended":
 				process.stop(h.logger)
-				return everReady, "", err
+				return everReady, hostedCloudFailed, err
 			}
+			if !refreshFailed {
+				h.logger.WarnContext(ctx, "Could not refresh the hosted route", "code", hostFailureCode(err))
+			}
+			refreshFailed = true
 			continue
 		}
+		refreshFailed = false
 		if next.Hostname != credentials.Hostname || next.ConnectorToken != credentials.ConnectorToken {
 			process.stop(h.logger)
-			return everReady, "", errors.New("hosted connector credentials changed")
+			return everReady, Diagnosis{}, errors.New("hosted connector credentials changed")
 		}
 		if next.Mode != credentials.Mode {
 			edge = hostedEdgeObservation{}
 			if next.Mode == remoteproto.HostedTunnelActive {
 				// Publish the active mode so the listener can serve the descriptor to the edge probe.
-				h.publish(ctx, next.Hostname, next.Mode, hostedStateStarting, "")
+				h.publish(ctx, next.Hostname, next.Mode, hostedStateStarting, Diagnosis{})
 				probe.Reset(hostedProbeInterval)
 			}
 		}
@@ -252,7 +261,7 @@ func (h *hostedRun) observeEdge(
 ) {
 	hostname, mode := credentials.Hostname, credentials.Mode
 	if mode == remoteproto.HostedTunnelEntitlementOnly {
-		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, "")
+		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, Diagnosis{})
 		return
 	}
 	if time.Now().Before(observation.next) {
@@ -272,14 +281,14 @@ func (h *hostedRun) observeEdge(
 	case err == nil && descriptor.ComputerID == h.identity.ComputerID &&
 		descriptor.TLSRootSHA256 == h.identity.TLSRootSHA256 && descriptor.BrowserSignIn:
 		observation.missed = false
-		h.publish(ctx, hostname, mode, remoteproto.HostedRouteReady, "")
+		h.publish(ctx, hostname, mode, remoteproto.HostedRouteReady, Diagnosis{})
 	case errors.Is(err, remoteproto.ErrDescriptorPlanRequired):
 		observation.next = now.Add(hostedEdgeRetry)
 		observation.missed = false
-		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, "")
+		h.publish(ctx, hostname, mode, remoteproto.HostedTunnelEntitlementOnly, Diagnosis{})
 	case errors.Is(err, remoteproto.ErrDescriptorTLS):
 		observation.next = now.Add(hostedEdgeRetry)
-		h.publish(ctx, hostname, mode, hostedStateRetrying, remoteproto.HostedTLSFailureMessage)
+		h.publish(ctx, hostname, mode, hostedStateRetrying, hostedTLSFailed)
 	default:
 		observation.next = now.Add(hostedEdgeRetry)
 		state := h.view.Load().status.State
@@ -291,25 +300,26 @@ func (h *hostedRun) observeEdge(
 			observation.missed = true
 			return
 		}
-		diagnosis := "Hosted route did not return this computer's descriptor over HTTPS."
+		diagnosis := hostedNotServed
 		if errors.Is(err, remoteproto.ErrDescriptorDNS) {
-			diagnosis = "The host could not resolve the assigned hostname. The host retries automatically."
+			diagnosis = hostedDNSFailed
 		}
 		h.publish(ctx, hostname, mode, hostedStateRetrying, diagnosis)
 	}
 }
 
-func (h *hostedRun) publish(ctx context.Context, hostname, mode, state, diagnosis string) {
+func (h *hostedRun) publish(ctx context.Context, hostname, mode, state string, diagnosis Diagnosis) {
 	before := h.view.Load()
-	if before.mode == mode && before.status.State == state && before.status.Diagnosis == diagnosis &&
+	if before.mode == mode && before.status.State == state && before.status.diagnosis() == diagnosis &&
 		hostnameValue(before) == hostname {
 		return
 	}
-	status := HostedStatus{Enabled: true, State: state, Diagnosis: diagnosis}
+	status := hostedStatus(state, diagnosis)
 	if hostname != "" {
 		status.Hostname = &hostname
 	}
 	h.view.Store(new(hostedView{status: status, mode: mode}))
+	h.report(ctx, state, diagnosis)
 	h.onChange(ctx)
 }
 

@@ -118,7 +118,7 @@ func (h *Host) startLinkedHostLocked(ctx context.Context, cfg config.RemoteConfi
 	switch cloudclient.FailureCode(err) {
 	case "computer_not_owned", "computer_not_found", "unauthorized", reasonComputerUnlinked:
 	default:
-		return err
+		return explainStart(err)
 	}
 	identity := h.identity
 	keys, keyErr := loadHostKeys(h.account, identity, h.opts.Now())

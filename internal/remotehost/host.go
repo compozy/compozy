@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,6 +47,7 @@ type HostCloud interface {
 		ed25519.PrivateKey,
 	) (cloudclient.ComputerLink, error)
 	UpdateRemoteAccess(context.Context, remoteproto.ComputerID, ed25519.PrivateKey, bool, []string) error
+	PublishDirectAddresses(context.Context, remoteproto.ComputerID, ed25519.PrivateKey, []string) error
 	UnlinkComputer(context.Context, remoteproto.ComputerID, cloudclient.Credentials) error
 	UnlinkComputerWithKey(context.Context, remoteproto.ComputerID, ed25519.PrivateKey) error
 	RevalidateComputer(context.Context, remoteproto.ComputerID, ed25519.PrivateKey, string) error
@@ -80,6 +82,8 @@ type HostOptions struct {
 	HostedRouteTransport http.RoundTripper
 	SyncIngress          func(context.Context, ingress.RemoteEndpoint) error
 	WrapTunnelHandler    func(http.Handler) http.Handler
+	// InterfaceAddrs lists the network addresses of this computer. The default asks the operating system.
+	InterfaceAddrs func() ([]net.Addr, error)
 }
 
 type Patch struct {
@@ -91,15 +95,17 @@ type Patch struct {
 }
 
 type Status struct {
-	ComputerID            remoteproto.ComputerID `json:"computer_id"`
-	Name                  string                 `json:"name"`
-	Enabled               bool                   `json:"enabled"`
-	Listener              string                 `json:"listener"`
-	Direct                DirectStatus           `json:"direct"`
-	CloudRoute            HostedStatus           `json:"cloud_route"`
-	Entitlement           *EntitlementStatus     `json:"entitlement"`
-	ControlLink           string                 `json:"control_link"`
-	RequireDeviceApproval bool                   `json:"require_device_approval"`
+	ComputerID remoteproto.ComputerID `json:"computer_id"`
+	Name       string                 `json:"name"`
+	Enabled    bool                   `json:"enabled"`
+	// Diagnosis is set while remote access is on but could not start. The host starts it again automatically.
+	Diagnosis             *Diagnosis         `json:"diagnosis,omitempty"`
+	Listener              string             `json:"listener"`
+	Direct                DirectStatus       `json:"direct"`
+	CloudRoute            HostedStatus       `json:"cloud_route"`
+	Entitlement           *EntitlementStatus `json:"entitlement"`
+	ControlLink           string             `json:"control_link"`
+	RequireDeviceApproval bool               `json:"require_device_approval"`
 	// Push is set by the surfaces that report phone notifications. The host itself does not send them.
 	Push *remoteproto.PushStatus `json:"push,omitempty"`
 }
@@ -114,6 +120,8 @@ type HostedStatus struct {
 	State     string  `json:"state"`
 	Hostname  *string `json:"hostname"`
 	Diagnosis string  `json:"diagnosis,omitempty"`
+	// DiagnosisCode is the stable name of Diagnosis, so a client can show its own text.
+	DiagnosisCode string `json:"diagnosis_code,omitempty"`
 }
 
 type EntitlementStatus struct {
@@ -139,6 +147,7 @@ type Host struct {
 	config         config.RemoteConfig
 	identity       Identity
 	run            *hostRun
+	fault          *Diagnosis // Set while remote access is on without a run.
 	workers        sync.WaitGroup
 	closed         bool
 	revalidateWake chan struct{}
@@ -155,7 +164,10 @@ type hostRun struct {
 	handler   func(Listener) http.Handler
 	unlinked  atomic.Bool
 	hosted    atomic.Pointer[hostedRun]
+	published publishedAddresses
 	startedAt time.Time
+	// listenFaults is guarded by the mutex of the host. It holds each address that cannot listen now.
+	listenFaults map[listenAddress]Diagnosis
 	// accessWarned is owned by the sweep worker. It keeps one warning per stale period.
 	accessWarned bool
 
@@ -185,6 +197,9 @@ func NewHost(
 	}
 	if opts.InstallCloudflared == nil {
 		opts.InstallCloudflared = installCloudflared
+	}
+	if opts.InterfaceAddrs == nil {
+		opts.InterfaceAddrs = net.InterfaceAddrs
 	}
 	if opts.Home != "" {
 		home, err := filepath.EvalSymlinks(opts.Home)
@@ -219,6 +234,12 @@ func NewHost(
 	}
 	if host.config.Enabled {
 		err = host.start(ctx, cfg, false)
+		if err != nil && ctx.Err() == nil {
+			// Remote access is optional, so its start error must not stop the daemon.
+			host.faultLocked(ctx, err)
+			err = nil
+			host.workers.Go(host.recoverLoop)
+		}
 	} else {
 		err = host.clearIngress(ctx)
 	}
@@ -263,6 +284,9 @@ func (h *Host) Status() Status {
 	}
 	run := h.run
 	if run == nil {
+		if h.fault != nil {
+			return h.faultStatusLocked(status)
+		}
 		return status
 	}
 	if run.unlinked.Load() {
@@ -283,6 +307,8 @@ func (h *Host) Status() Status {
 		if run.hostedEntitlement(hosted) == remoteproto.HostedTunnelEntitlementOnly {
 			status.CloudRoute.State = remoteproto.HostedTunnelEntitlementOnly
 		}
+	} else if fault := run.hostedFaultLocked(); fault != nil {
+		status.CloudRoute = hostedStatus(hostedStateRetrying, *fault)
 	}
 	if run.control.connected.Load() {
 		status.ControlLink = "connected"
@@ -385,6 +411,7 @@ func (h *Host) stopLocked() {
 		h.run.close()
 		h.run = nil
 	}
+	h.fault = nil
 }
 
 func (h *Host) forgetUnlinkedLocked() {
