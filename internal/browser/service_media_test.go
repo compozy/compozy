@@ -2064,6 +2064,14 @@ func TestStreamDocumentPaint(t *testing.T) {
 					CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`)},
 				),
 			)
+			// The square picture comes from a surface that does not have the page size of the metadata.
+			requireOK(t, tab.deliverCast(ctx, CDPEvent{Method: headless.ScreencastFrameEvent, Params: []byte(
+				`{"sessionId":3,"data":"` + base64.StdEncoding.EncodeToString(frame) +
+					`","metadata":{"deviceWidth":1280,"deviceHeight":800}}`,
+			)}))
+			if s.latest.Load() != nil {
+				t.Fatal("The stream accepted a picture of the previous surface.")
+			}
 			delay, active, err := s.CaptureDelay(ctx)
 			requireOK(t, err)
 			if !active || delay != 250*time.Millisecond {
