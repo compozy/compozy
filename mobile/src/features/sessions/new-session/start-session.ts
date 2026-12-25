@@ -1,4 +1,4 @@
-import { createPromptSend, type PromptSend } from "@compozy/client-core";
+import { createPromptSend } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_new_session";
 
@@ -11,6 +11,7 @@ import type {
 } from "@/data/sessions";
 
 import type { OptionList } from "./new-session-sheet";
+import type { AttemptStorage, StartAttempt } from "./start-attempt";
 
 export interface StartInput {
   computerId: string;
@@ -55,37 +56,61 @@ export function chooseAgent(
   );
 }
 
-interface CreatedSession {
-  ref: SessionRef;
-  choice: string;
-  send: PromptSend | null;
-}
-
 /**
- * Creates a session and sends its first prompt (US-016.AC-1). When the prompt fails after the
- * session exists, the next attempt uses the same session, and the same prompt if it did not change.
+ * Creates a session and sends its first prompt (US-016.AC-1). An answer can get lost, and the prompt
+ * can fail after the session exists. The next attempt then uses the same session, and the same
+ * prompt if it did not change.
  */
 export class SessionStarter {
-  private created: CreatedSession | null = null;
+  private attempt: StartAttempt | null = null;
 
   constructor(
     private readonly api: SessionsApi,
-    private readonly createId: () => string
+    private readonly createId: () => string,
+    private readonly stored: AttemptStorage
   ) {}
 
-  async start({ computerId, projectId, agentName, prompt }: StartInput): Promise<SessionRef> {
-    const choice = JSON.stringify([computerId, projectId, agentName]);
-    if (this.created?.choice !== choice) {
-      const session = await this.api.create(computerId, { workspaceId: projectId, agentName });
-      const ref = { computerId, workspaceId: session.workspace_id, sessionId: session.id };
-      this.created = { ref, choice, send: null };
+  async start(input: StartInput): Promise<SessionRef> {
+    const attempt = this.attemptFor(input);
+    this.keep(attempt);
+    const ref = attempt.ref ?? (await this.create(input, attempt.key));
+    if (!attempt.ref) this.keep({ ...attempt, ref });
+    try {
+      await this.api.sendPrompt(ref, attempt.send);
+    } catch (cause) {
+      // The session of an earlier attempt can be gone from the computer. This start needs a new one.
+      if (!attempt.ref || toComputerApiError(cause).status !== 404) throw cause;
+      this.forget(attempt.key);
+      return this.start(input);
     }
-    const { created } = this;
+    this.forget(attempt.key);
+    return ref;
+  }
+
+  private attemptFor({ computerId, projectId, agentName, prompt }: StartInput): StartAttempt {
+    const choice = JSON.stringify([computerId, projectId, agentName]);
     const text = prompt.trim();
-    if (created.send?.text !== text) created.send = createPromptSend({ text }, this.createId);
-    await this.api.sendPrompt(created.ref, created.send);
-    this.created = null;
-    return created.ref;
+    const open = this.attempt?.choice === choice ? this.attempt : this.stored.find(choice, text);
+    if (open?.send.text === text) return open;
+    const send = createPromptSend({ text }, this.createId);
+    if (open) return { ...open, send };
+    return { choice, key: this.createId(), ref: null, send, startedAt: Date.now() };
+  }
+
+  private async create({ computerId, projectId, agentName }: StartInput, idempotencyKey: string) {
+    const input = { workspaceId: projectId, agentName, idempotencyKey };
+    const session = await this.api.create(computerId, input);
+    return { computerId, workspaceId: session.workspace_id, sessionId: session.id };
+  }
+
+  private keep(attempt: StartAttempt) {
+    this.attempt = attempt;
+    this.stored.save(attempt);
+  }
+
+  private forget(key: string) {
+    this.attempt = null;
+    this.stored.remove(key);
   }
 }
 

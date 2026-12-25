@@ -124,7 +124,9 @@ A phone manages the sessions of the default profile only:
   `GET /api/mobile/session-options`. With the `workspace_id` query, the list has the agents of that
   project and the global agents. An agent of another project returns
   `403 field_not_allowed_for_device_kind`. The session uses the default settings of the project and
-  the agent.
+  the agent. When the request has an `idempotency_key`, a repeat of the same request within
+  10 minutes returns the first session. The same key with another request returns
+  `409 idempotency_conflict`.
 - An answer from a phone records `resolved_by` as `device:<device_id>`. The first answer wins. A
   later answer returns `200` with `outcome: "already-resolved"`, `resolved_by`, and `resolved_at`.
   `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}` returns the

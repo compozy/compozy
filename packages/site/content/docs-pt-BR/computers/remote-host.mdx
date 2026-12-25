@@ -114,7 +114,8 @@ Um celular só gerencia as sessões do perfil padrão:
   `GET /api/mobile/session-options`. Com a query `workspace_id`, a lista tem os agentes desse
   projeto e os agentes globais. Um agente de outro projeto retorna
   `403 field_not_allowed_for_device_kind`. A sessão usa as configurações padrão do projeto e do
-  agente.
+  agente. Quando o pedido tem uma `idempotency_key`, a repetição do mesmo pedido em até 10 minutos
+  retorna a primeira sessão. A mesma chave em outro pedido retorna `409 idempotency_conflict`.
 - Uma resposta enviada pelo celular registra `resolved_by` como `device:<device_id>`. A primeira
   resposta vale. Uma resposta posterior retorna `200` com `outcome: "already-resolved"`,
   `resolved_by` e `resolved_at`.

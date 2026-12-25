@@ -135,6 +135,8 @@ export interface SessionOptions {
 export interface NewSessionInput {
   workspaceId: string;
   agentName: string;
+  /** A repeat with the same key gets the session of the first call. */
+  idempotencyKey: string;
 }
 
 /** A JPEG file on the phone, ready to upload. */
