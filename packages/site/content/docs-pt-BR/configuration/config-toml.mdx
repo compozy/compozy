@@ -861,6 +861,9 @@ O CompozyOS inicia cada agente no próprio grupo de processos. No Linux, ele apl
 
 Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cinco segundos. Enquanto a carga normalizada excede o limite, as novas sessões e os prompts iniciados por automações agendadas ou acionadas, por Loops e pelo agendador aguardam. A espera termina quando a carga cai ou quando `admission_max_wait` se esgota. As sessões e os prompts que você inicia e as execuções manuais de automações nunca aguardam. O item `runtime.load` de `compozy doctor -o json` informa o estado atual: a carga medida e a normalizada, se há trabalho em espera e quantas admissões sofreram atraso. As plataformas sem carga média, como o Windows, informam que o recurso não está disponível e nunca atrasam o trabalho. Alterar qualquer campo exige reinicialização.
 
+Somente o arquivo do usuário aceita `[[project_approvals]]`. Cada entrada associa um arquivo revisado do projeto ao seu SHA-256.
+Veja [Aprovar um arquivo do projeto](/docs/workspaces/config-overlays).
+
 ## `[http]`
 
 | Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |

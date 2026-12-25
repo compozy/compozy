@@ -71,6 +71,7 @@ import (
 	"github.com/compozy/compozy/internal/subprocess"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/version"
@@ -7193,6 +7194,7 @@ command = "/bin/sh"
 args = ["-c", "printf '{}'"]
 `)
 
+		e2etest.ApproveProjectFiles(t, homePaths, workspaceRoot, ".compozy/config.toml")
 		resolved, err := d.workspaceResolver.ResolveOrRegister(testutil.Context(t), workspaceRoot)
 		if err != nil {
 			t.Fatalf("ResolveOrRegister() error = %v", err)

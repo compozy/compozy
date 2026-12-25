@@ -25,6 +25,7 @@ const (
 // The full SKILL.md body intentionally remains outside the resource record and
 // is loaded through the skills package when callers need content.
 type SkillResourceSpec struct {
+	DefinitionSHA256       string              `json:"definition_sha256,omitempty"`
 	AllowedTools           []string            `json:"allowed_tools,omitempty"`
 	Name                   string              `json:"name"`
 	Description            string              `json:"description"`
@@ -64,6 +65,7 @@ func SkillToResourceSpec(skill *Skill) SkillResourceSpec {
 		Source:                 skillSourceName(skill.Source),
 		Dir:                    strings.TrimSpace(skill.Dir),
 		FilePath:               strings.TrimSpace(skill.FilePath),
+		DefinitionSHA256:       skill.DefinitionSHA256,
 		Enabled:                skill.Enabled,
 		ActivationGates:        cloneActivationGates(skill.ActivationGates),
 		MCPServers:             cloneMCPServerDecls(skill.MCPServers),
@@ -94,6 +96,7 @@ func SkillFromResourceSpec(spec SkillResourceSpec) (*Skill, error) {
 		Source:                 source,
 		Dir:                    strings.TrimSpace(spec.Dir),
 		FilePath:               strings.TrimSpace(spec.FilePath),
+		DefinitionSHA256:       spec.DefinitionSHA256,
 		Enabled:                spec.Enabled,
 		ActivationGates:        cloneActivationGates(spec.ActivationGates),
 		Activation:             SkillActivation{Active: true},
@@ -133,6 +136,7 @@ func validateSkillResourceSpec(
 		Source:                 strings.TrimSpace(spec.Source),
 		Dir:                    strings.TrimSpace(spec.Dir),
 		FilePath:               strings.TrimSpace(spec.FilePath),
+		DefinitionSHA256:       spec.DefinitionSHA256,
 		Enabled:                spec.Enabled,
 		ActivationGates:        activationGates,
 		MCPServers:             cloneMCPServerDecls(spec.MCPServers),

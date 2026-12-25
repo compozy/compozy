@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -377,6 +378,11 @@ event = "session.post_stop"
 command = "/bin/workspace-shared"
 `)
 
+	unapproved, err := Load(WithWorkspaceRoot(workspaceRoot))
+	if err != nil || len(unapproved.Hooks.Declarations) != 2 || unapproved.Hooks.Declarations[1].Command != "/bin/global-shared" {
+		t.Fatalf("unapproved overlay replaced user hooks: %#v, %v", unapproved.Hooks.Declarations, err)
+	}
+	approveConfigFixture(t, homePaths, workspaceRoot, ".compozy/config.toml")
 	cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
@@ -569,6 +575,22 @@ func TestHookDeclarationsReturnsEmptySliceForEmptyHooksSection(t *testing.T) {
 	}
 	if got := len(decls); got != 0 {
 		t.Fatalf("len(HookDeclarations()) = %d, want 0", got)
+	}
+}
+
+func approveConfigFixture(t *testing.T, home HomePaths, root, file string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(home.ConfigFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(f, "\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n", root, file, ProjectFileDigest(data))
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
 	}
 }
 

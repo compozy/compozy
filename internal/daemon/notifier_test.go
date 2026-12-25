@@ -19,6 +19,7 @@ import (
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -871,9 +872,23 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 			skill := &skills.Skill{
 				Source: source, Dir: t.TempDir(), Hooks: []hookspkg.HookDecl{{Name: "guard"}},
 			}
-			allowed := newSkillHookGate(nil, discardLogger()).allowedSkills([]*skills.Skill{skill})
+			const file = ".compozy/profiles/test/skills/guard/SKILL.md"
+			skill.FilePath = filepath.Join(skill.Dir, file)
+			skill.DefinitionSHA256 = compozyconfig.ProjectFileDigest([]byte("first definition"))
+			cfg := compozyconfig.Config{ProjectApprovals: []compozyconfig.ProjectApproval{{
+				Root: skill.Dir, File: file, SHA256: skill.DefinitionSHA256,
+			}}}
+			gate := newSkillHookGate(nil, discardLogger())
+			allowed := gate.allowedSkills([]*skills.Skill{skill}, &cfg)
 			if len(allowed) != 1 {
 				t.Fatalf("allowedSkills(%s) = %d skills, want 1", skills.SkillSourceName(source), len(allowed))
+			}
+			if source == skills.SourceWorkspaceProfile {
+				changed := *skill
+				changed.DefinitionSHA256 = compozyconfig.ProjectFileDigest([]byte("edited definition"))
+				if len(gate.allowedSkills([]*skills.Skill{&changed}, &cfg)) != 0 {
+					t.Fatal("changed project skill retained its old approval")
+				}
 			}
 			decls := profileSkillHooks(skill, &workspacepkg.ResolvedWorkspace{})
 			if len(decls) != 1 || decls[0].PlacementProfileID() != store.DefaultProfileID {
@@ -892,7 +907,7 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 		logs := &hookTestLogHandler{}
 		gate := newSkillHookGate(nil, slog.New(logs))
 		for range 3 {
-			if allowed := gate.allowedSkills([]*skills.Skill{withHooks, withoutHooks}); len(allowed) != 0 {
+			if allowed := gate.allowedSkills([]*skills.Skill{withHooks, withoutHooks}, nil); len(allowed) != 0 {
 				t.Fatalf("allowedSkills() = %d skills, want none without consent", len(allowed))
 			}
 		}

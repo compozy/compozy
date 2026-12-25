@@ -71,6 +71,15 @@ restart again. An unavailable or timed-out pre-flight never blocks the restart.
 Read and write scalar keys with `compozy config show|list|get|set|unset|path` or the `compozy__config_*` native tools. Resolve the live `compozy__config_set` descriptor before mutating: it names the key's scope, lifecycle, and validation. Structured values (arrays, route tables) are edited through `config.toml` or the typed Settings APIs, never guessed into a scalar write.
 `compozy__config_get` reports an absent key as `config_path_not_found: config path not found`; after `compozy__config_set`, read the same path again and confirm its structured value.
 
+## Project approvals and local HTTP
+
+Only the operator can add `[[project_approvals]]` to the user config.
+Each entry contains an absolute `root`, a relative `file` under `.compozy`, and a reviewed `sha256`.
+Recheck approvals after changes to project config, `AGENT.md`, or `SKILL.md`.
+Unapproved execution settings and hooks stay inactive. Refer to the operator for review.
+The user can set `http.enabled = false` to disable the TCP listener and retain the private socket.
+Both changes require a daemon restart.
+
 ## Profile Layers And Credentials
 
 `default` writes `$COMPOZY_HOME/config.toml`; a non-default active profile writes

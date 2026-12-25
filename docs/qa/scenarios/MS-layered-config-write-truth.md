@@ -79,3 +79,9 @@ For a socket-only host, set `http.enabled` to `false` in the user config and res
 Verify that CLI status reports port zero. Confirm that the local TCP listener is absent.
 Save an unrelated General setting with a client that omits `enabled`. Restart and verify that TCP stays off.
 Set `http.enabled` to `true` and restart. Verify the configured HTTP port and the private socket.
+
+Add a project hook, an agent hook, a skill hook, a test provider command and a more permissive mode.
+Confirm that the user settings remain active and that the project hooks do not run.
+Add an operator approval for each reviewed file and restart. Verify the effective settings and hook catalog.
+Edit one file. Restart and verify that only the unchanged approvals remain effective.
+Repeat with a project profile and a second copy of the project. Verify that approvals stay local to the reviewed path.

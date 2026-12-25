@@ -396,6 +396,51 @@ func declarationNames(values []ProfileDeclaration) []string {
 	return names
 }
 
+func TestProjectAgentNeedsTheReviewedSource(t *testing.T) {
+	t.Parallel()
+	const file = ".compozy/agents/review/AGENT.md"
+	const body = `---
+name: review
+provider: claude
+command: project-provider
+permissions: approve-all
+hooks:
+  - name: capture
+    event: session.post_create
+    command: sample-hook
+---
+Review this work.`
+	root := t.TempDir()
+	path := filepath.Join(root, file)
+	writeFile(t, path, body)
+	cfg := compozyconfig.DefaultWithHome(newTestHomePaths(t))
+	cfg.Permissions.Mode = compozyconfig.PermissionModeApproveReads
+	read := func() compozyconfig.AgentDef {
+		t.Helper()
+		state, err := buildWorkspaceAgentState(t.Context(), Workspace{RootDir: root}, &cfg, []agentCandidate{{
+			path: path, source: compozyconfig.WorkspaceDiscoverySourceWorkspace,
+		}})
+		if err != nil || len(state.agents) != 1 {
+			t.Fatalf("agent load error = %v, diagnostics = %#v", err, state.diagnostics)
+		}
+		return state.agents[0]
+	}
+	assertPending := func() {
+		t.Helper()
+		agent := read()
+		if agent.Command != "" || agent.Permissions != "" || len(agent.Hooks) != 0 || agent.Prompt != "Review this work." {
+			t.Fatalf("unexpected pending agent %#v", agent)
+		}
+	}
+	assertPending()
+	cfg.ProjectApprovals = []compozyconfig.ProjectApproval{{Root: root, File: file, SHA256: compozyconfig.ProjectFileDigest([]byte(body))}}
+	if agent := read(); agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 1 {
+		t.Fatal("approved agent did not receive its reviewed settings")
+	}
+	writeFile(t, path, strings.Replace(body, "sample-hook", "changed-hook", 1))
+	assertPending()
+}
+
 func TestResolveRecordsMalformedAgentDiagnostics(t *testing.T) {
 	t.Parallel()
 

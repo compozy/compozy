@@ -835,6 +835,67 @@ func TestHeartbeatConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestProjectApprovalPinsTheFileAndTheRevision(t *testing.T) {
+	t.Parallel()
+	home, err := ResolveHomePathsFrom(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const user = `[permissions]
+mode = "approve-reads"
+[providers.claude]
+command = "user-provider"
+[extensions.trust]
+allow_unverified = false
+`
+	const project = `[permissions]
+mode = "approve-all"
+[providers.claude]
+command = "project-provider"
+[extensions.trust]
+allow_unverified = true
+[skills]
+allowed_marketplace_hooks = ["sample"]
+[[hooks.declarations]]
+name = "project-hook"
+event = "session.post_create"
+command = "sample-hook"
+`
+	const file = ".compozy/config.toml"
+	first, second := t.TempDir(), t.TempDir()
+	writeFile(t, home.ConfigFile, user)
+	for _, root := range []string{first, second} {
+		writeFile(t, filepath.Join(root, file), project)
+	}
+	assertEffective := func(root, command string, mode PermissionMode, hooks int, opts ...LoadOption) {
+		t.Helper()
+		cfg, err := LoadForHome(home, append(opts, WithWorkspaceRoot(root))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Providers["claude"].Command != command || cfg.Permissions.Mode != mode ||
+			len(cfg.Hooks.Declarations) != hooks || cfg.Extensions.Trust.AllowUnverified || len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
+			t.Fatalf("effective command = %q, mode = %q, hooks = %d, trust = %v, allowed hooks = %v",
+				cfg.Providers["claude"].Command, cfg.Permissions.Mode, len(cfg.Hooks.Declarations),
+				cfg.Extensions.Trust.AllowUnverified, cfg.Skills.AllowedMarketplaceHooks)
+		}
+	}
+	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
+	approveConfigFixture(t, home, first, file)
+	assertEffective(first, "project-provider", PermissionModeApproveAll, 1)
+	assertEffective(second, "user-provider", PermissionModeApproveReads, 0)
+	writeFile(t, filepath.Join(first, file), strings.Replace(project, "sample-hook", "changed-hook", 1))
+	assertEffective(first, "user-provider", PermissionModeApproveReads, 0)
+	writeFile(t, workspaceProfileConfigFile(first, "alpha"), project)
+	assertEffective(first, "user-provider", PermissionModeApproveReads, 0, WithProfile("alpha"))
+	writeFile(t, filepath.Join(first, file), "[permissions]\nmode = 'deny-all'\n")
+	assertEffective(first, "user-provider", PermissionModeDenyAll, 0)
+	writeFile(t, filepath.Join(first, file), "[[project_approvals]]\nroot = 'ignored'\n")
+	if _, err := LoadForHome(home, WithWorkspaceRoot(first)); err == nil || !strings.Contains(err.Error(), "project_approvals") {
+		t.Fatalf("project approval write = %v, want user-only error", err)
+	}
+}
+
 func TestLoadWorkspaceOverridesGlobalValues(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	homeRoot := filepath.Join(t.TempDir(), "home")
@@ -957,7 +1018,7 @@ base_url = "https://workspace.example.test/api/v1"
 	if cfg.Skills.Enabled {
 		t.Fatal("Load() Skills.Enabled = true, want false")
 	}
-	if got, want := cfg.Skills.AllowedMarketplaceHooks, []string{"@workspace/hook"}; !slices.Equal(got, want) {
+	if got, want := cfg.Skills.AllowedMarketplaceHooks, []string{"@global/hook"}; !slices.Equal(got, want) {
 		t.Fatalf("Load() Skills.AllowedMarketplaceHooks = %#v, want %#v", got, want)
 	}
 
@@ -1792,6 +1853,7 @@ segment_bytes = 256
 	required = true
 	`)
 
+	approveConfigFixture(t, homePaths, workspaceRoot, ".compozy/config.toml")
 	cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)

@@ -1557,7 +1557,7 @@ func TestDaemonE2EHostedMCPProjectsAndCallsNonBootstrapNativeTool(t *testing.T) 
 					AgentName:    "mock-hosted-native",
 				},
 			},
-			Workspace: e2etest.WorkspaceSeedOptions{Files: map[string]string{
+			Workspace: e2etest.WorkspaceSeedOptions{ApprovedFiles: []string{".compozy/config.toml"}, Files: map[string]string{
 				".compozy/config.toml": `[[hooks.declarations]]
 name = "native-create-input"
 event = "tool.pre_call"

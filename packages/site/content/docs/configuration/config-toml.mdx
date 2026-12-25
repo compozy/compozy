@@ -932,6 +932,9 @@ normalized load, whether background work is waiting, and how many admissions wer
 without a load average (Windows) report the feature as unavailable and never delay work. Changing any
 field is restart-required.
 
+Only the user file can contain `[[project_approvals]]`. Each entry pins a reviewed project file to its SHA-256 digest.
+See [Approve a project file](/docs/workspaces/config-overlays).
+
 ## `[http]`
 
 | Field  | Type    | Default     | Valid values                    | Description                                                                           |

@@ -86,7 +86,7 @@ func TestDaemonE2EOTelTracesBackgroundWork(t *testing.T) {
 				FixtureAgent: "loop_events",
 				AgentName:    "loop-events-agent",
 			}},
-			Workspace: e2etest.WorkspaceSeedOptions{Files: map[string]string{
+			Workspace: e2etest.WorkspaceSeedOptions{ApprovedFiles: []string{".compozy/config.toml"}, Files: map[string]string{
 				".compozy/config.toml": `[[hooks.declarations]]
 name = "otel-turn-start"
 event = "turn.start"

@@ -17,6 +17,7 @@ var resourceProfileNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // AgentDef is the parsed representation of an AGENT.md file.
 type AgentDef struct {
+	projectDigest   string
 	SessionApproval string           `json:"session_approval,omitempty" yaml:"session_approval,omitempty" toml:"session_approval,omitempty"`
 	PermissionRules []PermissionRule `json:"permission_rules,omitempty" yaml:"permission_rules,omitempty" toml:"permission_rules,omitempty"`
 	DisplayName     string           `json:"display_name,omitempty"     yaml:"display_name,omitempty"     toml:"display_name,omitempty"`
@@ -206,6 +207,7 @@ func loadAgentDefFromDirectoryWithMigration(
 	if err != nil {
 		return AgentDef{}, fmt.Errorf("parse agent file %q: %w", agentPath, err)
 	}
+	agent.projectDigest = ProjectFileDigest(contents)
 	stampAgentMCPDefinitionSources(&agent, agentPath)
 	migratePersistedAgentKind(directory, agentPath, original, contents, publishMigration)
 	if err := mergeAgentMCPSidecarFromDirectory(

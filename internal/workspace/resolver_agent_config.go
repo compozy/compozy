@@ -225,6 +225,9 @@ func buildWorkspaceAgentState(
 	if err != nil {
 		return workspaceAgentState{}, err
 	}
+	for i := range agents {
+		cfg.RestrictProjectAgent(&agents[i])
+	}
 	return workspaceAgentState{agents: agents, diagnostics: diagnostics}, nil
 }
 

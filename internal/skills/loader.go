@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/filesnap"
 	"github.com/compozy/compozy/internal/skillscan"
 	yaml "gopkg.in/yaml.v3"
@@ -139,13 +140,14 @@ func parseSkillDocument(filePath string, dir string, content []byte, source Skil
 	}
 
 	skill := &Skill{
-		Meta:       meta,
-		Source:     source,
-		Dir:        dir,
-		FilePath:   filePath,
-		Enabled:    true,
-		Activation: SkillActivation{Active: true},
-		bodyLine:   1 + bytes.Count(content, []byte("\n")) - strings.Count(body, "\n"),
+		DefinitionSHA256: compozyconfig.ProjectFileDigest(content),
+		Meta:             meta,
+		Source:           source,
+		Dir:              dir,
+		FilePath:         filePath,
+		Enabled:          true,
+		Activation:       SkillActivation{Active: true},
+		bodyLine:         1 + bytes.Count(content, []byte("\n")) - strings.Count(body, "\n"),
 	}
 	if err := parseCompozyMetadata(skill); err != nil {
 		return nil, "", fmt.Errorf("skills: parse %q metadata.compozy: %w", filePath, err)

@@ -14,6 +14,39 @@ Assim, o comportamento do projeto é portátil. Copie um repositório com `.comp
   workspace.
 </OperatorNote>
 
+## Aprovar um arquivo do projeto
+
+Um projeto pode restringir `permissions.mode` sem aprovação. Revise cada arquivo antes de permitir hooks,
+permissões mais amplas, comandos do provider, configurações de autenticação ou configurações de execução de agentes.
+Isso inclui arquivos de perfil do projeto, `AGENT.md` e `SKILL.md`.
+As configurações sem aprovação permanecem no arquivo de origem. O daemon as ignora e registra o caminho no log.
+Projetos existentes também exigem revisão.
+
+1. Revise a declaração, os argumentos e os scripts que ela executa.
+2. Calcule o SHA-256 do arquivo revisado.
+
+```sh
+cd /Users/you/src/checkout-api
+shasum -a 256 .compozy/config.toml
+```
+
+3. Adicione esta entrada a `$COMPOZY_HOME/config.toml` do usuário. Substitua o marcador pelo hash completo.
+
+```toml
+[[project_approvals]]
+root = "/Users/you/src/checkout-api"
+file = ".compozy/config.toml"
+sha256 = "<64 caracteres hexadecimais>"
+```
+
+4. Reinicie o daemon. Use `compozy hooks list --workspace <id>` para confirmar os hooks ativos.
+
+Use uma entrada por arquivo. Mudanças no arquivo e cópias em outro caminho exigem nova revisão e hash.
+Exclua a entrada e reinicie o daemon para revogar a aprovação.
+O hash cobre somente o arquivo da declaração. Revise os comandos externos separadamente.
+Somente as configurações do usuário e de perfis pessoais podem autorizar hooks do Marketplace ou extensões.
+[Servidores MCP do projeto](/docs/mcp/project-servers) têm um processo próprio de aprovação.
+
 ## Ordem de carregamento
 
 O sistema monta a configuração efetiva do workspace nesta ordem.
