@@ -1360,7 +1360,7 @@ func TestRuntimeMCPCopy(t *testing.T) {
 		{"Should reject malformed arguments UT-064", `{"command":"echo","args":["kept",3]}`, "invalid-args", "mcp_import_unsupported_definition", "invalid-args has a definition CompozyOS can't represent"},
 		{"Should reject overlapping env aliases UT-064", `{"command":"echo","env":{"A":"x"},"environment":{"B":"y"}}`, "aliases", "mcp_import_unsupported_definition", "aliases has a definition CompozyOS can't represent"},
 		{"Should reject forbidden env UT-064", `{"command":"echo","env":{"NODE_OPTIONS":"--require=module"}}`, "forbidden", "mcp_import_unsupported_definition", "forbidden has a definition CompozyOS can't represent"},
-		{"Should reject runtime CWD UT-064", `{"command":"echo","cwd":"/tmp"}`, "local-scripts", "mcp_import_unsupported_definition", "local-scripts runs in its own working directory (cwd), which CompozyOS servers can't keep"},
+		{"Should reject a folder outside the project UT-064", `{"command":"echo","cwd":"../other"}`, "local-scripts", "mcp_import_unsupported_definition", "local-scripts has a definition CompozyOS can't represent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
