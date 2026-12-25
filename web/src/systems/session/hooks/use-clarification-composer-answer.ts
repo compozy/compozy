@@ -1,11 +1,17 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
 import { SessionApiError } from "@/systems/session/adapters/session-api";
+import {
+  clarificationClosure,
+  type ClarificationClosure,
+} from "@/systems/session/lib/clarification-outcome";
 import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
 import { questionnaireFromPending } from "@/systems/session/lib/session-questionnaire";
 import type {
+  AnswerClarificationResult,
   ClarificationPending,
   SessionBusyInputDraft,
   SessionBusyInputHandler,
@@ -60,6 +66,19 @@ function refusal(message: string, draft: SessionBusyInputDraft): SessionBusyInpu
     code: "not_delivered",
     message,
   });
+}
+
+/** Names what settled the question first; the draft stays in the composer. */
+function closureMessage(closure: ClarificationClosure, locale: Locale): string {
+  if (closure.kind === "closed") {
+    return m.session_actions_the_question_closed_before_your_answer_arrived({}, { locale });
+  }
+  return closure.answer === null
+    ? m.session_actions_another_answer_reached_the_agent_first({}, { locale })
+    : m.session_actions_another_answer_reached_the_agent_first_answer(
+        { answer: closure.answer },
+        { locale }
+      );
 }
 
 /**
@@ -127,10 +146,10 @@ export function useClarificationComposerAnswer({
         draft
       );
     }
+    const body = { text };
+    let result: AnswerClarificationResult;
     try {
-      await answerMutation.mutateAsync({ requestId, body: { text } });
-      recordUnconfirmed(requestId, null);
-      return true;
+      result = await answerMutation.mutateAsync({ requestId, body });
     } catch (error) {
       if (isClarificationTerminalGone(error)) {
         recordUnconfirmed(requestId, null);
@@ -159,6 +178,16 @@ export function useClarificationComposerAnswer({
         draft
       );
     }
+    recordUnconfirmed(requestId, null);
+    const closure = clarificationClosure(body, result);
+    if (closure === null) return true;
+    // A replay without a named winner is the earlier send of this same text.
+    const replayed =
+      closure.kind === "answered-elsewhere" &&
+      closure.answer === null &&
+      unconfirmedAnswers.get(requestId) === text;
+    if (replayed) return true;
+    throw refusal(closureMessage(closure, locale), draft);
   };
 
   const answering = (

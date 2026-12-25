@@ -46,6 +46,21 @@ while pending as the experiential and edge-state sweep.
 6. Send a batch through UDS and cancel from the CLI. Verify that an ACP or extension caller
    treats cancellation separately from timeout and never applies a suggested choice.
 
+## An answer that comes second
+
+1. Type a written answer in the card and do not send it. Answer the same question from the CLI.
+   Send the card at once. Verify that the card stays, reads **Not sent**, names the recorded answer,
+   and keeps your text readable and selectable. No control can send it.
+2. Open the question in the side panel. The same text and reason are there. Select **Dismiss** and
+   check that the card and the panel close.
+3. Repeat with a finite timeout that expires before you send. The card says that the question
+   closed and keeps your text.
+4. Repeat with a text typed in the main composer. The notice starts with "Not sent" and names the
+   recorded answer. The text stays in the composer. Send it again: it goes to the agent as an
+   ordinary message.
+5. Cut the connection after you send and restore it, then send the same answer again. The recorded
+   answer is yours, so the card or the composer clears without a notice.
+
 QA impact 2026-07-15: new native and extension clarification flow, Web question card, CLI/HTTP/UDS
 answer surfaces, restart-required timeout config, and durable session evidence. Planning flag only;
 no QA session ran in this implementation slice.

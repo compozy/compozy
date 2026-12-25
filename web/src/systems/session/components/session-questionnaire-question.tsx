@@ -162,7 +162,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
               index={index}
               selected={current.multiple ? markedSet.has(index) : answer.choice === index}
               compact={compact}
-              disabled={model.submitting}
+              disabled={model.submitting || model.closed}
               onSelect={() => select(index)}
             />
           ))}
@@ -222,7 +222,7 @@ function QuestionnaireWrittenAnswer({
       <Button
         className="justify-start gap-2"
         data-testid="clarification-dock-use-text"
-        disabled={model.submitting}
+        disabled={model.submitting || model.closed}
         onClick={() => update({ text: answer.text })}
         variant="quiet"
       >
@@ -271,6 +271,7 @@ function QuestionnaireWrittenAnswer({
           }
         }}
         placeholder={m.composer_write_your_own_answer_2({}, { locale })}
+        readOnly={model.closed}
         ref={ref}
         rows={choices.length ? 1 : 3}
         value={current.multiple || custom ? answer.text : ""}

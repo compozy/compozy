@@ -1,5 +1,6 @@
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
+import * as composerMessages from "@compozy/i18n/messages/composer";
 import * as m from "@compozy/i18n/messages/session_actions";
 import { useSelector } from "@xstate/store-react";
 
@@ -10,11 +11,19 @@ import {
   SessionApiError,
 } from "@/systems/session/adapters/session-api";
 import {
+  clarificationClosure,
+  type ClarificationClosure,
+} from "@/systems/session/lib/clarification-outcome";
+import {
   QUESTIONNAIRE_CANCEL_BODY,
   questionnaireFromPending,
 } from "@/systems/session/lib/session-questionnaire";
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
-import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
+import type {
+  AnswerClarificationBody,
+  AnswerClarificationResult,
+  ClarificationPending,
+} from "@/systems/session/types";
 import {
   useAnswerSessionClarification,
   useClarificationSubmission,
@@ -45,6 +54,19 @@ function retryableErrorMessage(
   return single
     ? m.session_actions_couldnt_send_your_answer_try_again({}, { locale })
     : m.session_actions_couldnt_send_your_answers_try_again({}, { locale });
+}
+
+/** Says why the agent does not have these answers, and that they stay here. */
+function closureMessage(closure: ClarificationClosure, locale: Locale): string {
+  if (closure.kind === "closed") {
+    return composerMessages.composer_the_request_closed_before_your_answer({}, { locale });
+  }
+  return closure.answer === null
+    ? composerMessages.composer_another_answer_reached_the_agent_first({}, { locale })
+    : composerMessages.composer_another_answer_reached_the_agent_first_answer(
+        { answer: closure.answer },
+        { locale }
+      );
 }
 
 export interface UseSessionQuestionnaireOptions {
@@ -79,18 +101,42 @@ export function useSessionQuestionnaire({
   const isSending = useClarificationSendGuard(workspaceId, sessionId);
   const submission = useClarificationSubmission(workspaceId, sessionId, requestId);
   const panelOpen = panelAvailable && region.value.kind === "questions";
+  const closure = useSelector(
+    sessionQuestionnaireStore,
+    snapshot => snapshot.context.closed[requestId]?.closure ?? null
+  );
 
   const settle = () => {
     sessionQuestionnaireStore.trigger.settled({ requestId });
     onResolved?.();
   };
 
-  const send = (body: AnswerClarificationBody) => {
-    if (isSending(requestId)) return;
-    // A panel that closes during submission must still settle the shared draft.
-    void answerMutation.mutateAsync({ requestId, body }).then(settle, error => {
-      if (isClarificationTerminalGone(error)) settle();
+  // An answer that the agent does not have stays with the operator, with the reason.
+  const close = (reason: ClarificationClosure) =>
+    sessionQuestionnaireStore.trigger.closed({
+      requestId,
+      sessionId,
+      clarification,
+      closure: reason,
     });
+
+  const settleSent = (body: AnswerClarificationBody, result: AnswerClarificationResult) => {
+    const reason = body.cancel ? null : clarificationClosure(body, result);
+    if (reason) close(reason);
+    else settle();
+  };
+
+  const send = (body: AnswerClarificationBody) => {
+    if (closure || isSending(requestId)) return;
+    // A panel that closes during submission must still settle the shared draft.
+    void answerMutation.mutateAsync({ requestId, body }).then(
+      result => settleSent(body, result),
+      error => {
+        if (!isClarificationTerminalGone(error)) return;
+        if (body.cancel) settle();
+        else close({ kind: "closed" });
+      }
+    );
   };
 
   return useSessionQuestionnaireModel({
@@ -101,18 +147,46 @@ export function useSessionQuestionnaire({
     onClosePanel: () => region.close("questions"),
     onSubmit: send,
     onCancel: () => send(QUESTIONNAIRE_CANCEL_BODY),
+    onDismiss: closure ? settle : null,
     submitting: submission.pending,
     submittingKind: submission.pending ? submission.kind : null,
-    errorMessage: retryableErrorMessage(
-      submission.error,
-      submission.kind,
-      questionnaire.questions.length === 1,
-      locale
-    ),
+    errorMessage: closure
+      ? closureMessage(closure, locale)
+      : retryableErrorMessage(
+          submission.error,
+          submission.kind,
+          questionnaire.questions.length === 1,
+          locale
+        ),
   });
 }
 
-/** Requests this client settled, before the pending read catches up. */
-export function useSettledQuestionnaires(): Readonly<Record<string, true>> {
-  return useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.settled);
+/** The request that closed on an unsent answer, or null. The pending read no longer has it. */
+export function useClosedQuestionnaire(requestId: string): ClarificationPending | null {
+  return useSelector(
+    sessionQuestionnaireStore,
+    snapshot => snapshot.context.closed[requestId]?.clarification ?? null
+  );
+}
+
+/**
+ * The questionnaires that a session shows, in order. A closed one leads, because its answers exist
+ * only here. A request that this client settled hides before the pending read catches up.
+ */
+export function useSessionQuestionnaireQueue(
+  sessionId: string,
+  pending: readonly ClarificationPending[]
+): ClarificationPending[] {
+  const settled = useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.settled);
+  const closed = useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.closed);
+  const kept = Object.values(closed).flatMap(item =>
+    item.sessionId === sessionId ? [item.clarification] : []
+  );
+  return [
+    ...kept,
+    ...pending.filter(
+      clarification =>
+        !settled[clarification.request_id] && closed[clarification.request_id] === undefined
+    ),
+  ];
 }
