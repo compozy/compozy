@@ -30,16 +30,19 @@ server grant; an empty ceiling grants no servers.
 
 ## Quick Reference
 
-| Field                | Type         | Default             | Valid values                          | Description                                     |
-| -------------------- | ------------ | ------------------- | ------------------------------------- | ----------------------------------------------- |
-| `mcpServers`         | object map   | empty               | Server-name keys with server objects. | Camel-case top-level MCP server map.            |
-| `mcp_servers`        | object map   | empty               | Server-name keys with server objects. | Snake-case top-level MCP server map.            |
-| `<server>.transport` | string       | inferred            | `stdio` or `http`.                    | MCP transport. `url` without transport is HTTP. |
-| `<server>.command`   | string       | required for stdio  | Non-empty after trimming.             | Local MCP server command.                       |
-| `<server>.url`       | string URL   | required for remote | Absolute URL.                         | Remote MCP endpoint for `http`.                 |
-| `<server>.auth`      | object       | empty               | OAuth 2.1 PKCE config.                | Remote auth metadata and client settings.       |
-| `<server>.args`      | string array | empty               | Strings on `stdio` only.              | Command arguments for stdio servers.            |
-| `<server>.env`       | string map   | empty               | String keys and values on `stdio`.    | Literal environment values for stdio servers.   |
+| Field                   | Type         | Default                 | Valid values                                    | Description                                     |
+| ----------------------- | ------------ | ----------------------- | ----------------------------------------------- | ----------------------------------------------- |
+| `mcpServers`            | object map   | empty                   | Server-name keys with server objects.           | Camel-case top-level MCP server map.            |
+| `mcp_servers`           | object map   | empty                   | Server-name keys with server objects.           | Snake-case top-level MCP server map.            |
+| `<server>.transport`    | string       | inferred                | `stdio` or `http`.                              | MCP transport. `url` without transport is HTTP. |
+| `<server>.command`      | string       | required for stdio      | Non-empty after trimming.                       | Local MCP server command.                       |
+| `<server>.url`          | string URL   | required for remote     | Absolute URL.                                   | Remote MCP endpoint for `http`.                 |
+| `<server>.auth`         | object       | empty                   | OAuth 2.1 PKCE config.                          | Remote auth metadata and client settings.       |
+| `<server>.args`         | string array | empty                   | Strings on `stdio` only.                        | Command arguments for stdio servers.            |
+| `<server>.env`          | string map   | empty                   | String keys and values on `stdio`.              | Literal environment values for stdio servers.   |
+| `<server>.cwd`          | string path  | project root            | An absolute path, or a path inside the project. | Folder in which a stdio server starts.          |
+| `<server>.home_policy`  | string       | `isolated`              | `isolated` or `operator` on `stdio`.            | Home folder of a stdio server.                  |
+| `<server>.tool_timeout` | duration     | `mcp.tool_call_timeout` | Positive, at most `24h`.                        | Limit of one tool call on this server.          |
 
 Unknown JSON fields fail parsing. Trailing JSON values after the first document also fail parsing.
 Missing `mcp.json` files are treated as absent.
@@ -114,19 +117,22 @@ If both top-level keys are present in the same file and both define the same ser
 
 ## Server Object
 
-| Field             | Type         | Default             | Valid values                                            | Description                                                                                                            |
-| ----------------- | ------------ | ------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Map key           | string       | required            | Non-empty after trimming. Duplicate trimmed names fail. | Server `name`.                                                                                                         |
-| `disabled`        | boolean      | `false`             | `true` or `false`.                                      | Turns the server off while retaining its definition and credentials.                                                   |
-| `transport`       | string       | inferred            | `stdio` or `http`.                                      | Local command servers default to `stdio`; URL servers default to `http`.                                               |
-| `command`         | string       | required for stdio  | Non-empty after trimming.                               | Executable command. Only valid with `stdio` transport.                                                                 |
-| `url`             | string URL   | required for remote | Absolute URL.                                           | Remote MCP endpoint. Required for `http`; invalid for `stdio`.                                                         |
-| `auth`            | object       | empty               | OAuth config listed below.                              | Remote MCP auth configuration. Only valid for remote transports.                                                       |
-| `args`            | string array | empty               | Strings on `stdio` only.                                | Process arguments for stdio servers.                                                                                   |
-| `env`             | string map   | empty               | String keys and values on `stdio` only.                 | Literal environment values. CompozyOS does not expand `$VAR`, `~`, or shell syntax. Management reads expose keys only. |
-| `secret_env`      | string map   | empty               | `env:NAME` or `vault:mcp/**` refs on `stdio` only.      | Secret bindings resolved at launch. Management reads expose configured keys only.                                      |
-| `catalog_entry`   | string       | empty               | CompozyOS-managed catalog entry ID.                     | Provenance stamped by catalog install. Generic settings replacement clears it.                                         |
-| `catalog_version` | string       | empty               | CompozyOS-managed catalog version.                      | Provenance stamped with `catalog_entry`. Do not author these fields manually.                                          |
+| Field             | Type         | Default                 | Valid values                                            | Description                                                                                                            |
+| ----------------- | ------------ | ----------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Map key           | string       | required                | Non-empty after trimming. Duplicate trimmed names fail. | Server `name`.                                                                                                         |
+| `disabled`        | boolean      | `false`                 | `true` or `false`.                                      | Turns the server off while retaining its definition and credentials.                                                   |
+| `transport`       | string       | inferred                | `stdio` or `http`.                                      | Local command servers default to `stdio`; URL servers default to `http`.                                               |
+| `command`         | string       | required for stdio      | Non-empty after trimming.                               | Executable command. Only valid with `stdio` transport.                                                                 |
+| `url`             | string URL   | required for remote     | Absolute URL.                                           | Remote MCP endpoint. Required for `http`; invalid for `stdio`.                                                         |
+| `auth`            | object       | empty                   | OAuth config listed below.                              | Remote MCP auth configuration. Only valid for remote transports.                                                       |
+| `args`            | string array | empty                   | Strings on `stdio` only.                                | Process arguments for stdio servers.                                                                                   |
+| `env`             | string map   | empty                   | String keys and values on `stdio` only.                 | Literal environment values. CompozyOS does not expand `$VAR`, `~`, or shell syntax. Management reads expose keys only. |
+| `secret_env`      | string map   | empty                   | `env:NAME` or `vault:mcp/**` refs on `stdio` only.      | Secret bindings resolved at launch. Management reads expose configured keys only.                                      |
+| `cwd`             | string path  | project root            | An absolute path, or a path inside the project.         | Folder in which a stdio server starts. See [Start folder and home](#start-folder-and-home).                            |
+| `home_policy`     | string       | `isolated`              | `isolated` or `operator` on `stdio` only.               | Home folder of a stdio server: its own folder or yours.                                                                |
+| `tool_timeout`    | duration     | `mcp.tool_call_timeout` | Positive, at most `24h`.                                | Limit of one tool call. A progress notification of the server starts it again.                                         |
+| `catalog_entry`   | string       | empty                   | CompozyOS-managed catalog entry ID.                     | Provenance stamped by catalog install. Generic settings replacement clears it.                                         |
+| `catalog_version` | string       | empty                   | CompozyOS-managed catalog version.                      | Provenance stamped with `catalog_entry`. Do not author these fields manually.                                          |
 
 Both `env` and `secret_env` reject process-injection keys such as `NODE_OPTIONS`, `PYTHONPATH`,
 `PYTHONHOME`, `LD_PRELOAD`, and `DYLD_*`. Literal `env` also rejects secret-like names; place those
@@ -137,13 +143,44 @@ bindings in `secret_env` with an `env:NAME` or `vault:mcp/**` ref.
 The daemon launches a stdio server once per MCP target and keeps it running for discovery, status
 probes, and tool calls until it is idle for `mcp.stdio.idle_timeout`, its definition changes, or the
 daemon stops. A crashed or failed launch is retried with exponential backoff instead of on every
-request. Each process gets an isolated `HOME` while `npx` and `uvx` reuse persistent package caches
-under `$COMPOZY_HOME/cache/mcp/`. See [`[mcp.stdio]`](/docs/configuration/config-toml#mcpstdio) for
-the bounds.
+request. `npx` and `uvx` reuse persistent package caches under `$COMPOZY_HOME/cache/mcp/`. See
+[`[mcp.stdio]`](/docs/configuration/config-toml#mcpstdio) for the bounds.
+
+### Start folder and home
+
+A stdio server of a project starts in the project root. So `"."` in `args` is the project folder. Set `cwd`
+to start it in another folder. A relative `cwd` stays inside the project. CompozyOS does not expand `~`.
+
+A server in your personal files or in a personal profile has no project. It starts in its own home folder.
+Set an absolute `cwd` to start it in another folder.
+
+All sessions of a project share one server process, also the sessions in a worktree. The process runs in
+the project root, not in the worktree.
+
+Each server gets its own home folder below `$COMPOZY_HOME/mcp/homes/`. The folder stays between two starts,
+so the server keeps its sign-ins and caches. The server does not see the files in your home folder. If it
+needs them, set `home_policy` to `operator`:
+
+```json
+{
+  "mcpServers": {
+    "cloud-cli": {
+      "command": "cloud-mcp",
+      "cwd": "services/api",
+      "home_policy": "operator",
+      "tool_timeout": "20m"
+    }
+  }
+}
+```
+
+A `HOME` entry in `env` or `secret_env` has priority over `home_policy`. The approval of a
+[project server](/docs/mcp/project-servers) shows the folder and the home that the server gets, and a change
+of one of them asks for approval again.
 
 ### Connect a stdio server to a local socket
 
-A CompozyOS-managed stdio server that looks for a socket under `HOME` searches its isolated home.
+A CompozyOS-managed stdio server that looks for a socket under `HOME` searches its own home folder.
 If the server supports a socket-path argument, add the socket's absolute path to that server's
 `args` or its **Arguments** in **Settings → MCP servers**. The server keeps its isolated home
 and connects to the specified socket. CompozyOS passes arguments literally, so use the full

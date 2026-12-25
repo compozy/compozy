@@ -478,16 +478,34 @@ start keeps running after the caller's deadline), and `max_concurrent_calls = 8`
 per process, `1` through `64`). `mcp.status_probe_timeout = "15s"` bounds one status probe of any MCP
 server. Runtime catalog discovery shares this timeout across its visible sources, capped at half
 the hosted bind window. A slow source is omitted without canceling healthy discovery or shortening
-tool-call deadlines. All four are restart-required, user-scope only, and rejected in workspace and profile
+tool-call deadlines. `mcp.tool_call_timeout = "5m"` (at most `24h`) limits one tool call on any MCP server
+after the request goes out. Each MCP progress notification starts the limit again. `tool_timeout` on one
+server overrides it. All five are restart-required, user-scope only, and rejected in workspace and profile
 layers; none is agent-mutable.
+
+A call that reaches its limit fails with `tool_timed_out` / `call_timed_out`. The message names the server,
+the limit and the setting that changes it. The call may still run on the server, so read its state before you
+send the call again.
+
+A stdio server of a project starts in the project root, also for a session in a worktree, so `"."` is the
+project folder. `cwd` selects another folder: an absolute path, or a path inside the project. A user or
+profile server without `cwd` starts in its own home, and a relative `cwd` is refused there.
 
 A process that fails to start or exits unexpectedly is relaunched only after an exponential backoff
 (1 second doubling up to 60 seconds); requests inside the window fail fast with `mcp_unreachable`
 and a diagnostic naming the remaining wait. `compozy__mcp_status` diagnostics append the redacted
-stderr tail of the current or last process. Isolated homes live under
-`$COMPOZY_HOME/cache/mcp/homes/` and are removed when the process ends or at the next daemon start;
-`npx` and `uvx` package caches persist in `$COMPOZY_HOME/cache/mcp/npm` and
-`$COMPOZY_HOME/cache/mcp/uv`.
+stderr tail of the current or last process. `npx` and `uvx` package caches persist in
+`$COMPOZY_HOME/cache/mcp/npm` and `$COMPOZY_HOME/cache/mcp/uv`.
+
+Each server gets its own `HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` under `$COMPOZY_HOME/mcp/homes/`. The
+folder stays between two starts, so sign-ins and caches of the server persist. It is removed when the
+operator deletes the server in Settings, or at a daemon start after 30 days without use when no definition
+names the server. The server does not see the operator's home. `home_policy = "operator"` on the server gives
+it the operator's home. A `HOME` entry in `env` or `secret_env` has priority.
+
+The tool calls of one CompozyOS session share one MCP session on each remote server, so state such as an open
+page or a transaction stays between two calls. It ends when the session stops, after `idle_timeout` without a
+call, or when the sign-in or the definition changes.
 
 ## Turn Off A Provider
 

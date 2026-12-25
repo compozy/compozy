@@ -13,16 +13,19 @@ Com o MCP hospedado desativado, servidores stdio diretos definidos em arquivos a
 
 ## Referência rápida
 
-| Campo                | Tipo             | Padrão                              | Valores válidos                                                         | Descrição                                                    |
-| -------------------- | ---------------- | ----------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `mcpServers`         | mapa de objetos  | vazio                               | As chaves são nomes de servidores e os valores são objetos de servidor. | Mapa de servidores MCP no nível superior em camelCase.       |
-| `mcp_servers`        | mapa de objetos  | vazio                               | As chaves são nomes de servidores e os valores são objetos de servidor. | Mapa de servidores MCP no nível superior em snake_case.      |
-| `<server>.transport` | string           | inferido                            | `stdio` ou `http`.                                                      | Transporte MCP. `url` sem transporte explícito usa HTTP.     |
-| `<server>.command`   | string           | obrigatório para stdio              | Deve conter texto após a remoção dos espaços nas extremidades.          | Comando do servidor MCP local.                               |
-| `<server>.url`       | URL em string    | obrigatório para servidores remotos | URL absoluta.                                                           | Endpoint MCP remoto para `http`.                             |
-| `<server>.auth`      | objeto           | vazio                               | Configuração do OAuth 2.1 com PKCE.                                     | Metadados de autenticação remota e configurações do cliente. |
-| `<server>.args`      | array de strings | vazio                               | Strings apenas em `stdio`.                                              | Argumentos do comando para servidores stdio.                 |
-| `<server>.env`       | mapa de strings  | vazio                               | Chaves e valores do tipo string em `stdio`.                             | Valores literais de ambiente para servidores stdio.          |
+| Campo                   | Tipo              | Padrão                              | Valores válidos                                                         | Descrição                                                    |
+| ----------------------- | ----------------- | ----------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `mcpServers`            | mapa de objetos   | vazio                               | As chaves são nomes de servidores e os valores são objetos de servidor. | Mapa de servidores MCP no nível superior em camelCase.       |
+| `mcp_servers`           | mapa de objetos   | vazio                               | As chaves são nomes de servidores e os valores são objetos de servidor. | Mapa de servidores MCP no nível superior em snake_case.      |
+| `<server>.transport`    | string            | inferido                            | `stdio` ou `http`.                                                      | Transporte MCP. `url` sem transporte explícito usa HTTP.     |
+| `<server>.command`      | string            | obrigatório para stdio              | Deve conter texto após a remoção dos espaços nas extremidades.          | Comando do servidor MCP local.                               |
+| `<server>.url`          | URL em string     | obrigatório para servidores remotos | URL absoluta.                                                           | Endpoint MCP remoto para `http`.                             |
+| `<server>.auth`         | objeto            | vazio                               | Configuração do OAuth 2.1 com PKCE.                                     | Metadados de autenticação remota e configurações do cliente. |
+| `<server>.args`         | array de strings  | vazio                               | Strings apenas em `stdio`.                                              | Argumentos do comando para servidores stdio.                 |
+| `<server>.env`          | mapa de strings   | vazio                               | Chaves e valores do tipo string em `stdio`.                             | Valores literais de ambiente para servidores stdio.          |
+| `<server>.cwd`          | caminho em string | raiz do projeto                     | Caminho absoluto ou caminho dentro do projeto.                          | Pasta em que um servidor stdio inicia.                       |
+| `<server>.home_policy`  | string            | `isolated`                          | `isolated` ou `operator` em `stdio`.                                    | Pasta home de um servidor stdio.                             |
+| `<server>.tool_timeout` | duração           | `mcp.tool_call_timeout`             | Positivo, até `24h`.                                                    | Limite de uma chamada de ferramenta neste servidor.          |
 
 Campos JSON desconhecidos impedem a leitura. O leitor também rejeita valores JSON adicionais após o primeiro documento. O CompozyOS ignora arquivos `mcp.json` ausentes.
 
@@ -94,29 +97,57 @@ Se as duas chaves de nível superior definirem o mesmo servidor no mesmo arquivo
 
 ## Objeto de servidor
 
-| Campo             | Tipo             | Padrão                              | Valores válidos                                                                                         | Descrição                                                                                                                                         |
-| ----------------- | ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chave do mapa     | string           | obrigatório                         | Deve conter texto após remover espaços nas extremidades. Nomes duplicados após essa remoção geram erro. | `name` do servidor.                                                                                                                               |
-| `disabled`        | booleano         | `false`                             | `true` ou `false`.                                                                                      | Desativa o servidor e preserva a definição e as credenciais.                                                                                      |
-| `transport`       | string           | inferido                            | `stdio` ou `http`.                                                                                      | Servidores com comandos locais usam `stdio` por padrão. Servidores com URL usam `http` por padrão.                                                |
-| `command`         | string           | obrigatório para stdio              | Deve conter texto após a remoção dos espaços nas extremidades.                                          | Comando executável. Válido apenas com o transporte `stdio`.                                                                                       |
-| `url`             | URL em string    | obrigatório para servidores remotos | URL absoluta.                                                                                           | Endpoint MCP remoto. Obrigatório para `http` e inválido para `stdio`.                                                                             |
-| `auth`            | objeto           | vazio                               | Configuração do OAuth descrita abaixo.                                                                  | Configuração de autenticação do MCP remoto. Válida apenas para transportes remotos.                                                               |
-| `args`            | array de strings | vazio                               | Strings apenas em `stdio`.                                                                              | Argumentos do processo para servidores stdio.                                                                                                     |
-| `env`             | mapa de strings  | vazio                               | Chaves e valores do tipo string apenas em `stdio`.                                                      | Valores literais de ambiente. O CompozyOS não expande `$VAR`, `~` nem a sintaxe do shell. As consultas de gerenciamento mostram apenas as chaves. |
-| `secret_env`      | mapa de strings  | vazio                               | Referências `env:NAME` ou `vault:mcp/**` apenas em `stdio`.                                             | Vínculos de segredos resolvidos na inicialização. As consultas de gerenciamento mostram apenas as chaves configuradas.                            |
-| `catalog_entry`   | string           | vazio                               | ID da entrada do catálogo gerenciado pelo CompozyOS.                                                    | Registro de procedência criado durante a instalação pelo catálogo. A substituição genérica das configurações remove esse registro.                |
-| `catalog_version` | string           | vazio                               | Versão do catálogo gerenciado pelo CompozyOS.                                                           | Registro de procedência gravado junto com `catalog_entry`. Não preencha esses campos manualmente.                                                 |
+| Campo             | Tipo              | Padrão                              | Valores válidos                                                                                         | Descrição                                                                                                                                         |
+| ----------------- | ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chave do mapa     | string            | obrigatório                         | Deve conter texto após remover espaços nas extremidades. Nomes duplicados após essa remoção geram erro. | `name` do servidor.                                                                                                                               |
+| `disabled`        | booleano          | `false`                             | `true` ou `false`.                                                                                      | Desativa o servidor e preserva a definição e as credenciais.                                                                                      |
+| `transport`       | string            | inferido                            | `stdio` ou `http`.                                                                                      | Servidores com comandos locais usam `stdio` por padrão. Servidores com URL usam `http` por padrão.                                                |
+| `command`         | string            | obrigatório para stdio              | Deve conter texto após a remoção dos espaços nas extremidades.                                          | Comando executável. Válido apenas com o transporte `stdio`.                                                                                       |
+| `url`             | URL em string     | obrigatório para servidores remotos | URL absoluta.                                                                                           | Endpoint MCP remoto. Obrigatório para `http` e inválido para `stdio`.                                                                             |
+| `auth`            | objeto            | vazio                               | Configuração do OAuth descrita abaixo.                                                                  | Configuração de autenticação do MCP remoto. Válida apenas para transportes remotos.                                                               |
+| `args`            | array de strings  | vazio                               | Strings apenas em `stdio`.                                                                              | Argumentos do processo para servidores stdio.                                                                                                     |
+| `env`             | mapa de strings   | vazio                               | Chaves e valores do tipo string apenas em `stdio`.                                                      | Valores literais de ambiente. O CompozyOS não expande `$VAR`, `~` nem a sintaxe do shell. As consultas de gerenciamento mostram apenas as chaves. |
+| `secret_env`      | mapa de strings   | vazio                               | Referências `env:NAME` ou `vault:mcp/**` apenas em `stdio`.                                             | Vínculos de segredos resolvidos na inicialização. As consultas de gerenciamento mostram apenas as chaves configuradas.                            |
+| `cwd`             | caminho em string | raiz do projeto                     | Caminho absoluto ou caminho dentro do projeto.                                                          | Pasta em que um servidor stdio inicia. Consulte [Pasta inicial e pasta home](#start-folder-and-home).                                             |
+| `home_policy`     | string            | `isolated`                          | `isolated` ou `operator` apenas em `stdio`.                                                             | Pasta home de um servidor stdio: uma pasta própria ou a sua.                                                                                      |
+| `tool_timeout`    | duração           | `mcp.tool_call_timeout`             | Positivo, até `24h`.                                                                                    | Limite de uma chamada de ferramenta. Uma notificação de progresso do servidor reinicia a contagem.                                                |
+| `catalog_entry`   | string            | vazio                               | ID da entrada do catálogo gerenciado pelo CompozyOS.                                                    | Registro de procedência criado durante a instalação pelo catálogo. A substituição genérica das configurações remove esse registro.                |
+| `catalog_version` | string            | vazio                               | Versão do catálogo gerenciado pelo CompozyOS.                                                           | Registro de procedência gravado junto com `catalog_entry`. Não preencha esses campos manualmente.                                                 |
 
 `env` e `secret_env` rejeitam chaves que interferem na execução do processo, como `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONHOME`, `LD_PRELOAD` e `DYLD_*`. O campo literal `env` também rejeita nomes que parecem identificar segredos. Declare esses vínculos em `secret_env` com uma referência `env:NAME` ou `vault:mcp/**`.
 
 ### Reutilização de processos stdio
 
-O daemon inicia um servidor stdio por destino MCP e o mantém disponível para descoberta, consultas de status e chamadas de ferramentas. O processo termina após `mcp.stdio.idle_timeout` de inatividade, uma alteração na definição ou o encerramento do daemon. Se o processo cair ou a inicialização falhar, o daemon aumenta exponencialmente o intervalo entre tentativas. Cada processo recebe um `HOME` isolado. `npx` e `uvx` reutilizam caches persistentes de pacotes em `$COMPOZY_HOME/cache/mcp/`. Consulte os limites em [`[mcp.stdio]`](/docs/configuration/config-toml#mcpstdio).
+O daemon inicia um servidor stdio por destino MCP e o mantém disponível para descoberta, consultas de status e chamadas de ferramentas. O processo termina após `mcp.stdio.idle_timeout` de inatividade, uma alteração na definição ou o encerramento do daemon. Se o processo cair ou a inicialização falhar, o daemon aumenta exponencialmente o intervalo entre tentativas. `npx` e `uvx` reutilizam caches persistentes de pacotes em `$COMPOZY_HOME/cache/mcp/`. Consulte os limites em [`[mcp.stdio]`](/docs/configuration/config-toml#mcpstdio).
+
+### Pasta inicial e pasta home
+
+Um servidor stdio de um projeto inicia na raiz do projeto. Por isso, `"."` em `args` é a pasta do projeto. Defina `cwd` para iniciá-lo em outra pasta. Um `cwd` relativo permanece dentro do projeto. O CompozyOS não expande `~`.
+
+Um servidor dos seus arquivos pessoais ou de um perfil pessoal não tem projeto. Ele inicia na própria pasta home. Defina um `cwd` absoluto para iniciá-lo em outra pasta.
+
+Todas as sessões de um projeto compartilham um processo do servidor, inclusive as sessões em um worktree. O processo usa a raiz do projeto, e não o worktree.
+
+Cada servidor recebe uma pasta home própria em `$COMPOZY_HOME/mcp/homes/`. A pasta permanece entre duas inicializações, e o servidor mantém os logins e os caches. O servidor não vê os arquivos da sua pasta home. Se ele precisar desses arquivos, defina `home_policy` como `operator`.
+
+```json
+{
+  "mcpServers": {
+    "cloud-cli": {
+      "command": "cloud-mcp",
+      "cwd": "services/api",
+      "home_policy": "operator",
+      "tool_timeout": "20m"
+    }
+  }
+}
+```
+
+Uma entrada `HOME` em `env` ou `secret_env` tem prioridade sobre `home_policy`. A aprovação de um [servidor de projeto](/docs/mcp/project-servers) mostra a pasta inicial e a pasta home que o servidor recebe. Alterar uma delas exige nova aprovação.
 
 ### Como conectar um servidor stdio a um socket local
 
-Um servidor stdio gerenciado pelo CompozyOS procura sockets em `HOME` dentro do próprio diretório isolado. Se o servidor aceitar um argumento com o caminho do socket, adicione o caminho absoluto a `args` do servidor ou a **Argumentos** em **Configurações → Servidores MCP**. O servidor mantém o diretório isolado e se conecta ao socket indicado. O CompozyOS passa os argumentos literalmente. Use o caminho completo no lugar de `~` ou `$HOME`.
+Um servidor stdio gerenciado pelo CompozyOS procura sockets em `HOME` dentro da própria pasta home. Se o servidor aceitar um argumento com o caminho do socket, adicione o caminho absoluto a `args` do servidor ou a **Argumentos** em **Configurações → Servidores MCP**. O servidor mantém a própria pasta home e se conecta ao socket indicado. O CompozyOS passa os argumentos literalmente. Use o caminho completo no lugar de `~` ou `$HOME`.
 
 Por exemplo, com o CuaDriver.app em execução no macOS, adicione a entrada a seguir ao seu `mcp.json` pessoal. Substitua `/Users/you` pelo seu diretório pessoal.
 

@@ -240,7 +240,8 @@ JSON:
 ```
 
 If frontmatter and sidecar JSON declare the same server name, the sidecar replaces the whole
-frontmatter server object. See [mcp.json](/docs/configuration/mcp-json) for the shared
+frontmatter server object. A skill in a project starts its servers in the project root, so `"."` is the
+project folder. See [mcp.json](/docs/configuration/mcp-json) for the shared
 JSON schema.
 
 Skill-local sidecars are loaded only when they resolve inside the skill directory. CompozyOS rejects
