@@ -5,6 +5,7 @@ import {
   buildCronExpression,
   describeSchedule,
   getLocalTimezone,
+  normalizeCronExpression,
   parseCronExpression,
   validateCronExpression,
   type ScheduleValue,
@@ -160,7 +161,9 @@ function buildSchedulePayload(
   }
   return {
     mode: "cron",
-    expr: value.cronExpr.trim() || buildCronExpression(value.days, value.time),
+    // The picker reads weekday 7 and ranges that wrap the week. The daemon refuses both.
+    expr:
+      normalizeCronExpression(value.cronExpr.trim()) || buildCronExpression(value.days, value.time),
     ...(timezone ? { timezone } : {}),
     ...recurringMeta,
   };

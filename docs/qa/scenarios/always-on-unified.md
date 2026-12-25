@@ -73,3 +73,10 @@ Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar st
 The toolbar's **Always-on agents** shelf lists every always-on agent's main session in scope,
 flat with location lines, whatever the placement; the walk lives in `ET-web-session-list-pinned`
 ("Always-on shelf"). Step 1's inline rows are unchanged on the Active shelf.
+
+## QA impact 2026-12-25 (cron weekdays of a schedule)
+
+Not walked. In step 4, open **Edit cron expression** of a schedule, enter `0 9 * * 5-7` and save. The
+save passes, and the schedule reads Friday, Saturday and Sunday after a reload. Repeat with
+`0 9 * * fri-mon`. Create a job with `0 9 ? * 1-5` in the CLI and open it in the web app: the picker
+shows no error, and a change to its name saves.

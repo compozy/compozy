@@ -99,6 +99,7 @@ export {
   formatScheduleInterval,
   formatScheduleRun,
   getLocalTimezone,
+  normalizeCronExpression,
   parseCronExpression,
   parseScheduleInterval,
   validateCronExpression,

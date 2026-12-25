@@ -77,6 +77,11 @@ export function buildCronExpression(days: readonly Weekday[], time: string): str
   return `${m} ${h} * * ${nums.join(",")}`;
 }
 
+/** `?` means "any value", the same as `*`. */
+function isCronWildcard(field: string): boolean {
+  return field === "*" || field === "?";
+}
+
 function parseCronToken(
   token: string,
   min: number,
@@ -114,7 +119,7 @@ function parseCronField(
       step = Number(stepPart);
       if (step < 1) return null;
     }
-    if (rangePart === "*") {
+    if (isCronWildcard(rangePart)) {
       for (let value = min; value <= stepMax; value += step) {
         values.add(normalizeDow && value === 7 ? 0 : value);
       }
@@ -177,9 +182,36 @@ export function parseCronFields(expr: string): ParsedCronFields | null {
     daysOfMonth,
     months,
     daysOfWeek,
-    domWildcard: domPart === "*",
-    dowWildcard: dowPart === "*",
+    domWildcard: isCronWildcard(domPart),
+    dowWildcard: isCronWildcard(dowPart),
   };
+}
+
+/** True for a weekday field with a `7` or with a range that wraps the week (`fri-mon`). */
+function hasLenientWeekday(field: string): boolean {
+  return field.split(",").some(segment => {
+    const [range = ""] = segment.split("/");
+    const [start, end] = range
+      .split("-")
+      .map(token => parseCronToken(token, 0, 7, CRON_DOW_NAMES) ?? undefined);
+    if (start === 7 || end === 7) return true;
+    return start !== undefined && end !== undefined && start > end;
+  });
+}
+
+/**
+ * Rewrites the weekday field for a strict cron parser, which reads Sunday only as `0` and refuses
+ * a range that wraps the week: `5-7` and `fri-sun` become `0,5,6`. The days stay the same. An
+ * invalid expression and an expression that a strict parser reads already come back unchanged.
+ */
+export function normalizeCronExpression(expr: string): string {
+  const parts = expr.trim().split(/\s+/);
+  const weekdays = parts[4];
+  if (weekdays === undefined || !hasLenientWeekday(weekdays)) return expr;
+  const fields = parseCronFields(expr);
+  if (!fields) return expr;
+  const days = [...fields.daysOfWeek].sort((a, b) => a - b);
+  return [...parts.slice(0, 4), days.join(",")].join(" ");
 }
 
 /** Validates a 5-field cron expression, returning `null` when valid or an error message. */

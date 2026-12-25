@@ -11,6 +11,7 @@ import {
   computeNextScheduleRuns,
   describeSchedule,
   formatScheduleInterval,
+  normalizeCronExpression,
   parseCronExpression,
   parseScheduleInterval,
   validateCronExpression,
@@ -321,5 +322,31 @@ describe("SchedulePicker", () => {
     expect(parseCronExpression("0 8 * * 5-7")?.days).toEqual(["fri", "sat", "sun"]);
     expect(parseCronExpression("0 8 * * 7")?.days).toEqual(["sun"]);
     expect(parseCronExpression("0 8 * * 7-7")?.days).toEqual(["sun"]);
+  });
+
+  it("Should rewrite only the weekdays that a strict cron parser refuses", () => {
+    expect(normalizeCronExpression("0 9 * * 5-7")).toBe("0 9 * * 0,5,6");
+    expect(normalizeCronExpression("0 9 * * fri-sun")).toBe("0 9 * * 0,5,6");
+    expect(normalizeCronExpression("0 9 * * FRI-MON")).toBe("0 9 * * 0,1,5,6");
+    expect(normalizeCronExpression("0 9 1 * 7")).toBe("0 9 1 * 0");
+    expect(normalizeCronExpression("0 9 * * 2,7/3")).toBe("0 9 * * 0,2,3,6");
+    for (const expr of ["0 9 * * 1-5", "0 9 * * sun-sat", "0 9 * * *", "*/7 7 7 7 *", "7-5"]) {
+      expect(normalizeCronExpression(expr)).toBe(expr);
+    }
+    expect(normalizeCronExpression("0 9 * * 8-7")).toBe("0 9 * * 8-7");
+  });
+
+  it("Should read ? as any day in the day fields", () => {
+    expect(parseCronExpression("0 8 ? * 1-5")?.days).toEqual([...WORK_WEEKDAYS]);
+    expect(parseCronExpression("0 8 * * ?")?.days).toEqual([...ALL_WEEKDAYS]);
+    // A `?` weekday restricts nothing, so only the day of the month decides the run.
+    const runs = computeNextScheduleRunDates(
+      { ...DEFAULT_VALUE, cronExpr: "0 8 20 * ?" },
+      { now: ANCHOR_NOW, count: 2 }
+    );
+    expect(runs.map(date => date.toISOString())).toEqual([
+      "2026-12-20T08:00:00.000Z",
+      "2027-01-20T08:00:00.000Z",
+    ]);
   });
 });

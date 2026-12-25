@@ -10,6 +10,7 @@ import type { DateTimePickerPreset } from "../components/custom/date-time-picker
 import { formatActiveDaysSummary, type Weekday } from "./active-days";
 import {
   buildCronExpression,
+  normalizeCronExpression,
   parseCronExpression,
   parseCronFields,
   validateCronExpression,
@@ -19,6 +20,7 @@ import { parseTimeValue } from "./time-picker";
 
 export {
   buildCronExpression,
+  normalizeCronExpression,
   parseCronExpression,
   validateCronExpression,
   type ParsedCronSchedule,
