@@ -262,8 +262,7 @@ func (l *localLauncher) installNPX(ctx context.Context, spec LaunchSpec, args []
 	}
 	started := time.Now()
 	err := l.runNPXPreparation(ctx, spec, args)
-	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", stageOutcome(err, false),
-		"duration_ms", time.Since(started).Milliseconds())
+	spec.trace.stage("adapter_prepare", stageOutcome(err, false), started)
 	return err
 }
 

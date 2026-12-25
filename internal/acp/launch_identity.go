@@ -128,6 +128,7 @@ func launchSpecFromStartOpts(opts StartOpts) LaunchSpec {
 		Cwd:            opts.Cwd,
 		AdditionalDirs: append([]string(nil), opts.AdditionalDirs...),
 		Env:            slices.Clone(opts.Env),
+		trace:          opts.trace,
 	}
 }
 

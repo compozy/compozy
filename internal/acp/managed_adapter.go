@@ -56,11 +56,11 @@ func (l *localLauncher) selectAdapter(
 			return spec, nil, err
 		}
 		spec.adapter.waited = time.Since(started)
-		l.logger.Warn("acp: start the adapter with npx", "adapter", spec.adapter.id, "error", err)
+		spec.trace.loggerOr(l.logger).Warn("acp: start the adapter with npx", "adapter", spec.adapter.id, "error", err)
 		return spec, nil, nil
 	}
-	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", startOutcomeSucceeded,
-		"duration_ms", time.Since(started).Milliseconds(), "adapter", spec.adapter.id, "version", lease.Version)
+	spec.trace.stage("adapter_prepare", startOutcomeSucceeded, started,
+		"adapter", spec.adapter.id, "version", lease.Version)
 	next := cloneLaunchSpec(spec)
 	next.ResolvedExecutable, next.Env = node, env
 	next.Args = append([]string{lease.Entry}, spec.adapter.args...)

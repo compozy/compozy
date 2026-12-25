@@ -1566,6 +1566,70 @@ func TestStartNegotiatesRequestedSpeed(t *testing.T) {
 	})
 }
 
+// Invariant: one log line names the session of a start, its result and the stage that failed.
+// Owner: ACP start; canonical suite: start contract.
+func TestStartLogsOneResult(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		cause error
+		level string
+		want  []string
+	}{
+		{
+			name: "Should log a successful start", level: "INFO",
+			want: []string{"outcome=succeeded", "acp_session_id=sess-new", "stages.session_new_ms="},
+		},
+		{
+			name: "Should log the failed stage and a redacted cause", level: "WARN",
+			cause: errors.New("tool list failed: Authorization: Bearer secret-start-token"),
+			want:  []string{"outcome=failed", "failed_stage=runtime_tools", "tool list failed", "stages.session_new_ms="},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs lockedBuffer
+			driver := New(WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+			proc, err := driver.Start(testutil.Context(t), StartOpts{
+				AgentName:        "helper",
+				CompozySessionID: "sess-compozy",
+				WorkspaceID:      "ws-start",
+				Command:          helperCommand(t),
+				Cwd:              t.TempDir(),
+				Env:              helperEnv("initialize_contract", ""),
+				FinalizeStartup: func(context.Context) (string, StartupManifest, error) {
+					return "", StartupManifest{}, tc.cause
+				},
+			})
+			if !errors.Is(err, tc.cause) {
+				t.Fatalf("Start() error = %v, want %v", err, tc.cause)
+			}
+			defer stopProcess(t, driver, proc)
+			var results []string
+			for line := range strings.SplitSeq(logs.String(), "\n") {
+				if strings.Contains(line, "msg=acp.start ") {
+					results = append(results, line)
+				}
+			}
+			if len(results) != 1 {
+				t.Fatalf("start results = %q, want one line", results)
+			}
+			identity := []string{
+				"level=" + tc.level, "session_id=sess-compozy", "workspace_id=ws-start", "agent=helper",
+			}
+			for _, field := range slices.Concat(identity, tc.want) {
+				if !strings.Contains(results[0], field) {
+					t.Errorf("start result has no %q: %s", field, results[0])
+				}
+			}
+			if strings.Contains(logs.String(), "secret-start-token") {
+				t.Fatal("start log contains a credential")
+			}
+		})
+	}
+}
+
 func TestStartReportsAcceptanceInTheStartError(t *testing.T) { // UT-031
 	t.Parallel()
 

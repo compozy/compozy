@@ -1,6 +1,7 @@
 package udsapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -75,7 +76,7 @@ func (h *Handlers) hostedMCPProjection(c *gin.Context) {
 		})
 	}
 	if err != nil {
-		h.logHostedMCPProjectionFailure(err)
+		h.logHostedMCPProjectionFailure(c.Request.Context(), err)
 		respondHostedMCPError(c, err)
 	}
 }
@@ -103,7 +104,7 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	changes := h.HostedMCP.ProjectionChanges(bindID)
 	response, err := read(c.Request.Context(), bindID, peer, lastDigest)
 	if err != nil {
-		h.logHostedMCPProjectionFailure(err)
+		h.logHostedMCPProjectionFailure(c.Request.Context(), err)
 		respondHostedMCPError(c, err)
 		return
 	}
@@ -139,7 +140,10 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 		changes = h.HostedMCP.ProjectionChanges(bindID)
 		response, err = read(c.Request.Context(), bindID, peer, lastDigest)
 		if err != nil {
-			h.logHostedMCPProjectionFailure(err)
+			h.logHostedMCPProjectionFailure(c.Request.Context(), err)
+			if c.Request.Context().Err() != nil {
+				return
+			}
 			if writeErr := core.WriteSSE(writer, core.SSEMessage{
 				Name: "error",
 				Data: hostedMCPStreamErrorData(err),
@@ -151,11 +155,17 @@ func (h *Handlers) streamHostedMCPProjection(c *gin.Context) {
 	}
 }
 
-func (h *Handlers) logHostedMCPProjectionFailure(err error) {
-	if h.Logger != nil {
-		h.Logger.Warn("udsapi: hosted MCP projection failed",
-			"status", hostedMCPStatus(err), "cause_class", mcppkg.HostedProjectionFailureClass(err))
+// logHostedMCPProjectionFailure keeps a request that its client ended out of the warnings.
+func (h *Handlers) logHostedMCPProjectionFailure(ctx context.Context, err error) {
+	if h.Logger == nil {
+		return
 	}
+	cause := mcppkg.HostedProjectionFailureClass(err)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		h.Logger.Debug("udsapi: hosted MCP projection request ended", "cause_class", cause)
+		return
+	}
+	h.Logger.Warn("udsapi: hosted MCP projection failed", "status", hostedMCPStatus(err), "cause_class", cause)
 }
 
 // awaitHostedMCPProjectionChange blocks until a change signal or the fallback refresh fires. A

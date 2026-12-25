@@ -21,6 +21,6 @@ func (p *AgentProcess) captureRuntimeIdentity(info *acpsdk.Implementation) {
 	p.caps.AgentName = info.Name
 	p.caps.AgentVersion = info.Version
 	p.capsMu.Unlock()
-	p.logger.Info("acp.runtime.initialized", "agent_name", p.AgentName,
+	p.logger.Info("acp.runtime.initialized", "session_id", p.compozySessionID, "agent_name", p.AgentName,
 		"runtime_name", info.Name, "runtime_version", info.Version)
 }

@@ -37,7 +37,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 			normalized.AgentName,
 			normalized.ResumeSessionID,
 		))
-		d.logStartStage(normalized, process, "session_load", startOutcomeFailed, stageStartedAt)
+		normalized.trace.stage("session_load", startOutcomeFailed, stageStartedAt)
 		return err
 	}
 
@@ -65,7 +65,7 @@ func (d *Driver) loadSession(ctx context.Context, process *AgentProcess, normali
 		method,
 		request,
 	)
-	d.logStartStage(normalized, process, "session_load", stageOutcome(err, false), stageStartedAt)
+	normalized.trace.stage("session_load", stageOutcome(err, false), stageStartedAt)
 	if err != nil {
 		return WrapFailure(store.FailureLoad, "ACP session/load failed", fmt.Errorf(
 			"%w: load session %q for %q: %w",
@@ -105,7 +105,7 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 		newWireRequest,
 	)
 	if err != nil {
-		d.logStartStage(normalized, process, "session_new", startOutcomeFailed, stageStartedAt)
+		normalized.trace.stage("session_new", startOutcomeFailed, stageStartedAt)
 		cause := fmt.Errorf("acp: create session for %q: %w", normalized.AgentName, err)
 		if IsAuthRequiredError(err) {
 			return providerSignInRequiredFailure(normalized, cause)
@@ -120,7 +120,7 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 	process.discardedProbe.recordCreatedSession(string(newResponse.SessionID))
 	process.SessionID = string(newResponse.SessionID)
 	process.bindSessionRoute(newResponse.SessionID)
-	d.logStartStage(normalized, process, "session_new", startOutcomeSucceeded, stageStartedAt)
+	normalized.trace.stage("session_new", startOutcomeSucceeded, stageStartedAt)
 	if err := process.checkpointProcessOwner(ctx); err != nil {
 		return WrapAcceptedStart(process.SessionID, err)
 	}
@@ -150,7 +150,7 @@ func (d *Driver) applySessionConfiguration(
 	}
 	stageStartedAt := time.Now()
 	applied, err := d.applySessionMode(ctx, process, normalized.Permissions)
-	d.logStartStage(normalized, process, "set_mode", stageOutcome(err, !applied), stageStartedAt)
+	normalized.trace.stage("set_mode", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -164,7 +164,7 @@ func (d *Driver) applySessionConfiguration(
 
 	stageStartedAt = time.Now()
 	applied, err = d.applyStartupSessionModel(ctx, process, normalized)
-	d.logStartStage(normalized, process, "set_model", stageOutcome(err, !applied), stageStartedAt)
+	normalized.trace.stage("set_model", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -175,7 +175,7 @@ func (d *Driver) applySessionConfiguration(
 
 	stageStartedAt = time.Now()
 	applied, err = d.applySessionReasoningEffort(ctx, process, normalized.ReasoningEffort, normalized.ACPOptions, true)
-	d.logStartStage(normalized, process, "set_reasoning", stageOutcome(err, !applied), stageStartedAt)
+	normalized.trace.stage("set_reasoning", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -186,7 +186,7 @@ func (d *Driver) applySessionConfiguration(
 
 	stageStartedAt = time.Now()
 	applied, err = d.applySessionSpeed(ctx, process, normalized.Speed)
-	d.logStartStage(normalized, process, "set_speed", stageOutcome(err, !applied), stageStartedAt)
+	normalized.trace.stage("set_speed", stageOutcome(err, !applied), stageStartedAt)
 	if err != nil {
 		return WrapFailure(
 			store.FailureProtocol,
@@ -196,14 +196,14 @@ func (d *Driver) applySessionConfiguration(
 	}
 	stageStartedAt = time.Now()
 	if err := d.applyStartupConfigSelections(ctx, process, normalized.ACPOptions); err != nil {
-		d.logStartStage(normalized, process, "set_acp_options", startOutcomeFailed, stageStartedAt)
+		normalized.trace.stage("set_acp_options", startOutcomeFailed, stageStartedAt)
 		return WrapFailure(
 			store.FailureProtocol,
 			"ACP session option negotiation failed",
 			fmt.Errorf("acp: set session ACP options for %q: %w", normalized.AgentName, err),
 		)
 	}
-	d.logStartStage(normalized, process, "set_acp_options", startOutcomeSucceeded, stageStartedAt)
+	normalized.trace.stage("set_acp_options", startOutcomeSucceeded, stageStartedAt)
 	if process.executionPolicy == ExecutionPolicyTriage {
 		_, err := d.applySessionMode(ctx, process, normalized.Permissions)
 		return err

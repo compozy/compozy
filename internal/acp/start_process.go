@@ -41,6 +41,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
 		Env:                launchEnv(ctx, normalized),
 		adapter:            identity.spec.adapter,
+		trace:              normalized.trace,
 	})
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -118,7 +119,7 @@ func (d *Driver) configureAgentConnection(process *AgentProcess, handle Handle, 
 		process.managed = localHandle.process
 	}
 	ready := make(chan struct{})
-	logger := newConnectionLogger(d.logger)
+	logger := newConnectionLogger(d.logger.With("session_id", process.compozySessionID))
 	input := &agentInputWriter{out: handle.Stdin()}
 	process.conn = acpsdk.NewConnectionWithOptions(
 		process.handleInbound,

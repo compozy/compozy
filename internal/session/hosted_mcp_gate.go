@@ -58,7 +58,7 @@ func (m *Manager) awaitHostedMCPBind(ctx context.Context, session *Session, gate
 		outcome = string(BadgeFailed)
 	}
 	// The session still names its previous provider while a start replaces the runtime.
-	logger := m.sessionLogger(nil).With("session_id", session.ID, "agent_name", gate.agentName,
+	logger := m.sessionLogger(nil).With("session_id", session.ID, "agent", gate.agentName,
 		"provider", gate.provider, "provider_command_fingerprint", providerCommandFingerprint(gate.command))
 	logger.Debug("acp.start.stage", "stage", "mcp_bind", "outcome", outcome,
 		"duration_ms", time.Since(started).Milliseconds())
