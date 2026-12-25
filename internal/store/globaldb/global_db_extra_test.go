@@ -654,6 +654,37 @@ func TestListEventSummariesReadsBoundedPages(t *testing.T) {
 		}
 	})
 
+	t.Run("Should look for the start of a time window once for all its pages", func(t *testing.T) {
+		t.Parallel()
+		globalDB, _ := seedLedger(t)
+		ctx := testutil.Context(t)
+		floorOf := func(since time.Time) int64 {
+			t.Helper()
+			floor, found, err := globalDB.eventSummaryFloor(
+				ctx,
+				EventSummaryQuery{ReadScope: allProfiles, Since: since},
+			)
+			if err != nil || !found {
+				t.Fatalf("eventSummaryFloor(%s) = %d, %t, %v, want a floor", since, floor, found, err)
+			}
+			return floor
+		}
+		window := base.Add(10 * time.Minute)
+		first := floorOf(window)
+		// A row that disappears without a cleanup shows which floor comes from the first page.
+		if _, err := globalDB.telemetry.DB().ExecContext(
+			ctx, `DELETE FROM event_summaries WHERE seq = ?`, first,
+		); err != nil {
+			t.Fatalf("delete the first row of the window: %v", err)
+		}
+		if next := floorOf(window); next != first {
+			t.Fatalf("floor of the next page = %d, want %d without another read of the window", next, first)
+		}
+		if other := floorOf(window.Add(time.Second)); other <= first {
+			t.Fatalf("floor of another window = %d, want a sequence above %d", other, first)
+		}
+	})
+
 	t.Run("Should bound a read with no limit and with a very large one", func(t *testing.T) {
 		t.Parallel()
 		globalDB := openTestGlobalDB(t)
