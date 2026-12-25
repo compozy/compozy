@@ -17,6 +17,7 @@ import { RootStack } from "../root-stack";
 import { ScreenError } from "../screen-error";
 import { startRoute } from "../start-route";
 import { needsYouBadge, visibleTabs } from "../tabs";
+import { useSheetClose } from "../use-sheet-close";
 
 describe("app start", () => {
   it("Should open the paywall at each launch of a Free account (UT-042)", () => {
@@ -273,6 +274,58 @@ describe("a screen that cannot draw", () => {
 
     expect(app.getPathname()).toBe("/computers");
     expect(screen.getByText("The computers screen")).toBeOnTheScreen();
+  });
+});
+
+describe("a sheet whose request ends late", () => {
+  // `renderRouter` starts the fake timers.
+  afterEach(() => jest.useRealTimers());
+
+  /** A sheet over an open session. It closes when its request ends. */
+  async function renderSheet() {
+    let end = () => {};
+    const request = new Promise<void>(resolve => {
+      end = resolve;
+    });
+    function Sheet() {
+      const { close } = useSheetClose();
+      return <Text onPress={() => void request.then(close)}>Save</Text>;
+    }
+    const empty = () => null;
+    const app = await renderRouter(
+      {
+        _layout: () => <Stack screenOptions={{ headerShown: false }} />,
+        index: empty,
+        session: empty,
+        "session-changes": empty,
+        "session-rename": Sheet,
+      },
+      { initialUrl: "/" }
+    );
+    await act(async () => router.push("/session" as Href));
+    await act(async () => router.push("/session-rename" as Href));
+    await fireEvent.press(screen.getByText("Save"));
+    return { app, endRequest: () => act(async () => end()) };
+  }
+
+  it("Should close the sheet when it is still open", async () => {
+    const { app, endRequest } = await renderSheet();
+    await endRequest();
+    expect(app.getPathname()).toBe("/session");
+  });
+
+  it("Should keep the screen below when the user closed the sheet", async () => {
+    const { app, endRequest } = await renderSheet();
+    await act(async () => router.back());
+    await endRequest();
+    expect(app.getPathname()).toBe("/session");
+  });
+
+  it("Should keep a screen that opened over the sheet", async () => {
+    const { app, endRequest } = await renderSheet();
+    await act(async () => router.push("/session-changes" as Href));
+    await endRequest();
+    expect(app.getPathname()).toBe("/session-changes");
   });
 });
 
