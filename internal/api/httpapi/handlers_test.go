@@ -4247,14 +4247,14 @@ func TestErrorResponsesUseConsistentShape(t *testing.T) {
 	}, stubObserver{}, homePaths))
 
 	recorder := performRequest(t, engine, http.MethodGet, "/api/sessions?all_workspaces=true", nil)
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	if recorder.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusGatewayTimeout)
 	}
 
 	var payload contract.ErrorPayload
 	decodeJSONResponse(t, recorder, &payload)
-	if payload.Error == "" {
-		t.Fatal("expected non-empty error payload")
+	if payload.Error != "The request took too long. Try again." || payload.Code != "request_timed_out" {
+		t.Fatalf("payload = %#v, want the timeout code and what to do", payload)
 	}
 }
 
@@ -5262,6 +5262,22 @@ func TestSessionProcessHandlers(t *testing.T) {
 					response.Body.String(),
 				)
 			}
+		}
+	})
+	t.Run("Should report an unknown workspace of the process list without the internal causes", func(t *testing.T) {
+		t.Parallel()
+		handlers := newTestHandlersWithServices(t, &stubSessionManager{}, stubObserver{}, stubWorkspaceService{
+			GetFn: func(context.Context, string) (workspacepkg.Workspace, error) {
+				return workspacepkg.Workspace{}, fmt.Errorf("store: read row: %w", workspacepkg.ErrWorkspaceNotFound)
+			},
+		}, newTestHomePaths(t))
+		handlers.SessionProcesses = &handlerProcessService{}
+		response := performRequest(t, newTestRouter(t, handlers), http.MethodGet,
+			"/api/processes?workspace_id=ws-missing", nil)
+		var payload contract.ErrorPayload
+		decodeJSONResponse(t, response, &payload)
+		if response.Code != http.StatusNotFound || payload.Error != workspacepkg.ErrWorkspaceNotFound.Error() {
+			t.Fatalf("status=%d payload=%#v, want 404 with a short text", response.Code, payload)
 		}
 	})
 	t.Run("Should list process metadata and reject conflicting or foreign targets before mutation", func(t *testing.T) {

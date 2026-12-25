@@ -1107,6 +1107,21 @@ func TestParseSessionEventQueryAndHelpers(t *testing.T) {
 		if value, err := core.ParseOptionalInt64("9"); err != nil || value != 9 {
 			t.Fatalf("ParseOptionalInt64() = %d, %v", value, err)
 		}
+		_, intErr := core.ParseOptionalInt("abc")
+		_, int64Err := core.ParseOptionalInt64("99999999999999999999")
+		_, boolErr := core.ParseOptionalBool("maybe")
+		for _, tc := range []struct {
+			err  error
+			want string
+		}{
+			{intErr, `"abc" is not a valid whole number`},
+			{int64Err, `"99999999999999999999" is not a valid whole number`},
+			{boolErr, `"maybe" is not true or false`},
+		} {
+			if tc.err == nil || tc.err.Error() != tc.want {
+				t.Fatalf("query value error = %v, want %q", tc.err, tc.want)
+			}
+		}
 		if _, err := core.ParseLogsCursor("2026-04-03T12:00:00Z|ev-1"); err != nil {
 			t.Fatalf("ParseLogsCursor() error = %v", err)
 		}

@@ -583,6 +583,8 @@
     "daemon_errors_agent_memory_budget_exceeded": "A memória deste agente está cheia. Remova uma entrada e tente novamente.",
     "daemon_errors_agent_memory_entry_too_large": "Esta entrada da memória é longa demais.",
     "daemon_errors_agent_memory_rule_protected": "Só você pode alterar uma regra na memória de um agente.",
+    "daemon_errors_request_timed_out": "A solicitação demorou demais. Tente novamente.",
+    "daemon_errors_route_not_found_detail_api": "A API não tem essa rota. Verifique o caminho e o método e use um cliente da mesma versão do daemon.",
     "daemon_errors_profile_not_found": "Perfil não encontrado.",
     "daemon_errors_profile_archived": "Este perfil está arquivado. Desarquive-o primeiro.",
     "daemon_errors_profile_unavailable": "Este perfil está indisponível agora. Tente novamente.",

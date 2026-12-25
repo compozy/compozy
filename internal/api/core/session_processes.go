@@ -14,6 +14,7 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -115,6 +116,10 @@ func (h *BaseHandlers) ListProcesses(c *gin.Context) {
 		return
 	}
 	scope, allWorkspaces, workspaceID, err := h.parseSessionCatalogReadScope(c)
+	if errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
+		h.respondError(c, http.StatusNotFound, workspacepkg.ErrWorkspaceNotFound)
+		return
+	}
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -798,6 +799,19 @@ func TestToolErrorResponses(t *testing.T) {
 			if got := string(payload.Error.Details[key]); got != value {
 				t.Fatalf("terminal tool detail %q = %q, want %q", key, got, value)
 			}
+		}
+	})
+
+	t.Run("Should report an unknown agent of a tool scope as missing", func(t *testing.T) {
+		t.Parallel()
+
+		err := fmt.Errorf("resolve tool policy: %w: ghost", workspacepkg.ErrAgentNotAvailable)
+		status := core.StatusForToolError(err)
+		payload := core.ToolErrorResponseForError(err, status, true)
+
+		if status != http.StatusNotFound || payload.Error.Code != toolspkg.ErrorCodeAgentNotFound ||
+			!strings.Contains(payload.Error.Message, "compozy agent list") {
+			t.Fatalf("unknown agent payload = %#v status=%d, want an actionable 404", payload.Error, status)
 		}
 	})
 

@@ -105,6 +105,7 @@ func respondErrorWithGuidance(c *gin.Context, status int, err error, maskInterna
 	if guidance != "" && normalized.status != statusClientClosedRequest {
 		payload.Error = guidance
 	}
+	setAdmissionRetryAfter(c, normalized)
 	c.JSON(normalized.status, payload)
 }
 
@@ -166,12 +167,20 @@ func normalizeErrorStatus(status int, err error, maskInternalErrors bool) normal
 		err = ErrRequestBodyTooLarge
 		maskInternalErrors = false
 	}
-	if errors.Is(err, admission.ErrDraining) || errors.Is(err, admission.ErrStarting) {
+	if isAdmissionPause(err) {
 		status = http.StatusServiceUnavailable
 		maskInternalErrors = false
 	}
 	if errors.Is(err, remotehost.ErrDeviceRevoked) {
 		status = http.StatusUnauthorized
+		maskInternalErrors = false
+	}
+	switch {
+	case status == http.StatusInternalServerError && errors.Is(err, workspacepkg.ErrWorkspaceRootMissing):
+		status = http.StatusGone
+	case requestTimedOut(status, err):
+		status = http.StatusGatewayTimeout
+		err = &requestTimeoutError{cause: err, hideCause: maskInternalErrors}
 		maskInternalErrors = false
 	}
 	return normalizedErrorStatus{
@@ -382,6 +391,8 @@ func StatusForAutomationError(err error) int {
 func RespondOpenAIError(c *gin.Context, status int, err error, maskInternalErrors bool) {
 	recordServerError(c, normalizeErrorStatus(status, err, false).status, err)
 	status, err = requestErrorStatus(c, status, err)
+	normalized := normalizeErrorStatus(status, err, maskInternalErrors)
+	status, err, maskInternalErrors = normalized.status, normalized.err, normalized.maskInternalErrors
 	message := http.StatusText(status)
 	switch {
 	case maskInternalErrors && status >= http.StatusInternalServerError:

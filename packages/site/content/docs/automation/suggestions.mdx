@@ -18,6 +18,10 @@ The first list for a workspace idempotently seeds the starter catalog. Each prop
 exact Job payload CompozyOS will validate at acceptance time, including its agent, prompt, schedule, catch-up
 policy, and workspace ownership.
 
+When the project folder is missing, you can still list and dismiss the stored suggestions. CompozyOS adds
+no new ones. You cannot accept a suggestion until the folder is back: the API answers `410` with the code
+`workspace_root_missing`.
+
 ## Create a suggested Job
 
 Accepting a pending suggestion changes it to `accepted` and creates its deterministic Job through the

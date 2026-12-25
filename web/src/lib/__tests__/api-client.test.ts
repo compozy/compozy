@@ -294,6 +294,21 @@ describe("api client helpers", () => {
         })
       ).toBe("Informe o perfil de destino em target_profile.");
       expect(
+        apiErrorMessage({
+          code: "request_timed_out",
+          error: "The request took too long. Try again.",
+        })
+      ).toBe("A solicitação demorou demais. Tente novamente.");
+      expect(
+        apiErrorMessage({
+          code: "route_not_found",
+          error:
+            "The API has no such route. Check the path and the method, and use a client of the same version as the daemon.",
+        })
+      ).toBe(
+        "A API não tem essa rota. Verifique o caminho e o método e use um cliente da mesma versão do daemon."
+      );
+      expect(
         apiErrorMessage({ error: { code: "extension_custom", message: "not our text" } })
       ).toBe("not our text");
       setLocalePreference("en");
@@ -386,6 +401,38 @@ describe("api client helpers", () => {
     expect(apiErrorMessage({ error: 42 })).toBeUndefined();
     expect(apiErrorMessage({})).toBeUndefined();
     expect(apiErrorMessage(null)).toBeUndefined();
+  });
+
+  it.each<[string, object, string]>([
+    [
+      "flat",
+      { error: "Session not found", code: "session_not_found" },
+      "Session not found",
+    ],
+    ["flat without a code", { error: "Bad slug" }, "Bad slug"],
+    [
+      "nested",
+      {
+        error: {
+          code: "profile_not_found",
+          message: 'Profile "ghost" was not found.',
+          action: "list the profiles",
+        },
+      },
+      'Profile "ghost" was not found.',
+    ],
+    [
+      "code and message",
+      { code: "browser_unavailable", message: "The browser is unavailable." },
+      "The browser is unavailable.",
+    ],
+    [
+      "code in the error field",
+      { error: "no_attached_shell", message: "Attach a shell first." },
+      "Attach a shell first.",
+    ],
+  ])("reads the daemon text of the %s error shape", (_shape, body, message) => {
+    expect(apiErrorMessage(body)).toBe(message);
   });
 
   it("prefers a payload message over the fallback response status", () => {

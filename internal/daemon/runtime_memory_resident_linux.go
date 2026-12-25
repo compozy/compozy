@@ -3,50 +3,43 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
-	"math"
 	"os"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
+// collectResidentMemory reads the current and the highest resident size of this process image.
+// getrusage also counts the memory of the program that started this process.
 func collectResidentMemory() (residentMemory, error) {
 	memory := residentMemory{kind: runtimeMemoryResidentKindCurrent}
-	raw, err := os.ReadFile("/proc/self/statm")
+	raw, err := os.ReadFile("/proc/self/status")
 	if err != nil {
-		return memory, fmt.Errorf("read /proc/self/statm: %w", err)
+		return memory, fmt.Errorf("read /proc/self/status: %w", err)
 	}
-	fields := strings.Fields(string(raw))
-	if len(fields) < 2 {
-		return memory, fmt.Errorf("parse /proc/self/statm: expected resident page count")
+	for line := range strings.Lines(string(raw)) {
+		name, value, _ := strings.Cut(line, ":")
+		var target *uint64
+		switch name {
+		case "VmRSS":
+			target = &memory.bytes
+		case "VmHWM":
+			target = &memory.peakBytes
+		default:
+			continue
+		}
+		// 54 bits keep the conversion from KiB to bytes in range.
+		kib, err := strconv.ParseUint(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(value), "kB")), 10, 54)
+		if err != nil {
+			return memory, fmt.Errorf("parse %s of /proc/self/status: %w", name, err)
+		}
+		*target = kib << 10
 	}
-	residentPages, err := strconv.ParseUint(fields[1], 10, 64)
-	if err != nil {
-		return memory, fmt.Errorf("parse /proc/self/statm resident pages: %w", err)
+	if memory.bytes == 0 {
+		return memory, errors.New("parse /proc/self/status: expected the resident size")
 	}
-	pageSize := os.Getpagesize()
-	if pageSize <= 0 {
-		return memory, fmt.Errorf(
-			"get system page size: expected positive byte count, got %d",
-			pageSize,
-		)
-	}
-	pageSizeBytes := uint64(pageSize)
-	if residentPages > math.MaxUint64/pageSizeBytes {
-		return memory, fmt.Errorf(
-			"calculate resident memory: %d pages of %d bytes overflow uint64",
-			residentPages,
-			pageSizeBytes,
-		)
-	}
-	var usage unix.Rusage
-	if err := unix.Getrusage(unix.RUSAGE_SELF, &usage); err != nil {
-		return memory, fmt.Errorf("get process resource usage: %w", err)
-	}
-	memory.bytes = residentPages * pageSizeBytes
-	// Linux reports the maximum in KiB. The kernel counts both values approximately.
-	memory.peakBytes = max(uint64(max(usage.Maxrss, 0))<<10, memory.bytes)
+	// The kernel counts both values approximately.
+	memory.peakBytes = max(memory.peakBytes, memory.bytes)
 	return memory, nil
 }
