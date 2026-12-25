@@ -5686,6 +5686,50 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  // Invariant: a screen reader hears the working state when a word of it changes, and never each
+  // tick of its clocks.
+  it("Should announce the words of the working state without its timers", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-07-07T12:12:00Z"));
+      const session = runningStatusSession("2026-07-07T12:00:00Z");
+      const row = (supervision?: typeof session.supervision) => (
+        <SessionThinkingRow
+          session={{ ...session, supervision }}
+          running
+          thinking={false}
+          lastTurn={null}
+        />
+      );
+      const { rerender } = render(row());
+      const region = screen.getByRole("status");
+      expect(region).toHaveTextContent(/^Working$/);
+
+      rerender(
+        row({
+          quiet_warning: {
+            quiet_since: "2026-07-07T12:02:00Z",
+            warned_at: "2026-07-07T12:12:00Z",
+            stop_at: "2026-07-07T12:22:00Z",
+          },
+          sources: [],
+          work_signals: [],
+        })
+      );
+      expect(screen.getByRole("status")).toBe(region);
+      expect(region).toHaveTextContent(/^Working, quiet$/);
+      const shown = screen.getByTestId("session-working-timer").textContent;
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.getByTestId("session-working-timer").textContent).not.toBe(shown);
+      expect(region).toHaveTextContent(/^Working, quiet$/);
+      expect(region).not.toContainElement(screen.getByTestId("session-working-quiet"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // jsdom leaves scroll metrics at 0, so the live-follow machine cannot observe a
   // gap on its own; mock the viewport geometry to place the reader away from the
   // live edge, then emit the scroll event that represents the changed viewport.

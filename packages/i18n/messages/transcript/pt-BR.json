@@ -156,6 +156,7 @@
     "transcript_couldnt_confirm_the_agent_stopped": "Não foi possível confirmar a interrupção do agente.",
     "transcript_compozy_os_will_keep_trying_you_can_also": "O CompozyOS continuará tentando. Você também pode tentar interromper o agente de novo agora.",
     "transcript_copy_value": "Copiar {value}",
+    "transcript_quiet": "sem atividade",
     "transcript_quiet_for": "sem atividade há",
     "transcript_working_for": "Em andamento há",
     "transcript_working_2": "Trabalhando…",
