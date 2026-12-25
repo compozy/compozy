@@ -662,7 +662,7 @@ O motivo de parada explica por que a sessão do CompozyOS parou. O diagnóstico 
 
 - `kind` identifica o tipo de falha com um valor estável legível por máquina.
 - `summary` contém um diagnóstico de tamanho limitado, sem dados sensíveis.
-- `crash_bundle_path` indica o caminho do pacote de diagnóstico sem dados sensíveis, quando o CompozyOS coletou um.
+- `crash_bundle_path` indica o caminho do pacote de diagnóstico sem dados sensíveis, quando o CompozyOS coletou um. O caminho permanece depois que a retenção remove o arquivo.
 
 O mesmo objeto de falha aparece no status da sessão, na lista de sessões em JSON, nos eventos SSE terminais da sessão e em `compozy status`.
 
@@ -687,6 +687,10 @@ A tabela mostra os tipos de falha atuais.
 | `unknown_failure`      | O CompozyOS encontrou um erro sem classificação mais específica.                                                |
 
 Por padrão, o sistema grava os pacotes de diagnóstico em `~/.compozy/logs/crash-bundles/`. São documentos JSON com o esquema `compozy.session_crash_bundle.v2`, as identidades da sessão e do provider, o tipo de falha, os metadados do processo, o texto do erro e a saída stderr capturada, quando disponível. Para processos encerrados, os metadados também incluem `exit_code` e o `signal` de encerramento, se o sistema operacional os disponibilizar. Antes da gravação, o sistema limita o tamanho do conteúdo e remove dados sensíveis. Só o proprietário tem permissão de acesso aos arquivos.
+
+Um provider pode recusar um prompt por limite de uso, falta de login ou modelo indisponível. Enquanto o processo dele continua ativo, essa recusa não cria um pacote de diagnóstico. O objeto `failure` e a transcrição contêm a recusa.
+
+Ao iniciar e depois a cada hora, o daemon remove os pacotes de diagnóstico com mais de 30 dias. Ele também mantém no máximo 500 pacotes e remove primeiro os mais antigos. A exclusão de uma sessão não remove os pacotes dela. Um [pacote de suporte](/docs/operations/support-bundles) contém os 20 mais recentes.
 
 ## Classificação de falhas e reparo da transcrição
 

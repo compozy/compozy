@@ -30,8 +30,8 @@ compozy support bundle
 ```
 
 The command prompts for consent in human mode because the bundle contains operational metadata,
-redacted config, a log tail, recent event summaries, provider metadata, and home-tree paths. Use
-`--yes` for automation:
+redacted config, log tails, crash reports, the update history, recent event summaries, provider
+metadata, and home-tree paths. Use `--yes` for automation:
 
 ```bash
 compozy support bundle --yes
@@ -45,8 +45,9 @@ Structured output is intentionally write-gated:
 compozy support bundle --yes --json
 ```
 
-The daemon stores its archive under `$COMPOZY_HOME/support-bundles/`. Passing `--output` downloads the
-completed daemon archive to a specific file or directory.
+The daemon stores its archive under `$COMPOZY_HOME/support-bundles/`. Without `--output`, the command
+returns the path of that archive. Passing `--output` downloads the completed daemon archive to a
+specific file or directory.
 
 ## Operation API
 
@@ -76,32 +77,48 @@ metadata.
 | `doctor.json`               | Current doctor diagnostics.                                        |
 | `status.json`               | Runtime status snapshot unless omitted by request.                 |
 | `providers.json`            | Provider inventory and state.                                      |
-| `config-apply-records.json` | Recent config apply audit records.                                 |
-| `event-summaries.json`      | Recent global event summaries, redacted and capped.                |
-| `sessions.json`             | Session summary metadata without transcripts.                      |
+| `config-apply-records.json` | Recent config apply audit records, newest first.                   |
+| `event-summaries.json`      | Recent global event summaries, newest first.                       |
+| `sessions.json`             | Session summary metadata without transcripts, last updated first.  |
+| `crash-bundles.json`        | The 20 newest session crash bundles.                               |
 | `config-redacted.json`      | Effective config after diagnostics redaction.                      |
-| `logs-tail.txt`             | Recent `compozy.log` tail after diagnostics redaction.             |
+| `logs-tail.txt`             | Recent `compozy.log` text. Rotated copies fill the tail.           |
+| `daemon-stdio-tail.txt`     | Recent raw daemon output, with the trace of a daemon crash.        |
+| `update-history-tail.jsonl` | Recent update records.                                             |
 | `versions.json`             | CompozyOS version, build, OS, and architecture metadata.           |
 | `home-tree.json`            | Metadata-only CompozyOS home tree; no file contents.               |
+
+`config-apply-records.json`, `event-summaries.json`, `sessions.json`, and `crash-bundles.json` are
+lists. Each one records `total`, the number of rows that exist in the source, and `included`, the
+number of rows in the file. For event summaries and config apply records, the source is the recent
+window that the daemon reads. `home-tree.json` lists the top-level folders first and holds at most
+2,000 entries.
+
+A crash bundle and the daemon output can contain error text and paths. CompozyOS redacts them, but
+read the archive before you share it.
 
 The v1 contract excludes transcripts and per-session event databases. Support bundles are for
 operational triage, not prompt-content export.
 
 ## Caps And Redaction
 
-The daemon enforces a 25 MiB archive cap before compression. Most artifacts cap at 1 MiB, the log
-tail caps at 2 MiB, and event summaries cap at 5 MiB. When a source exceeds its cap, CompozyOS writes a
-truncated artifact and records that truncation in `manifest.json`.
+The daemon enforces a 25 MiB archive cap before compression. Most artifacts cap at 1 MiB, the
+`compozy.log` tail caps at 2 MiB, and event summaries cap at 5 MiB. When a source exceeds its cap,
+CompozyOS writes a truncated artifact and records that truncation in `manifest.json`. A list keeps its
+newest rows, and a log tail keeps its newest complete lines.
 
-Every JSON artifact flows through the diagnostics redaction layer. Log tails use bounded redaction,
-and the home tree records path metadata only. Operators still own transmission security for the
+Every JSON artifact and every log tail flows through the diagnostics redaction layer. The home tree
+records path metadata only. Operators still own transmission security for the
 downloaded file.
 
 ## Retention
 
-Operations are retained in the daemon's in-memory operation store for the current daemon lifetime
-and cleaned up after the support-bundle retention window. Archive files remain under
-`$COMPOZY_HOME/support-bundles/` until the operator removes them.
+The daemon keeps operations in memory for its current lifetime. When you create a bundle, the daemon
+removes each operation that completed more than 24 hours ago, together with its archive.
+
+At start and then each hour, the daemon also removes the archives under
+`$COMPOZY_HOME/support-bundles/` that are older than 30 days. This includes the archives of an earlier
+daemon process. Use `--output` to keep an archive for a longer time.
 
 ## Log Rotation
 

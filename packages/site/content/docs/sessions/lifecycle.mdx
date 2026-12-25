@@ -1074,7 +1074,8 @@ CompozyOS persists a `failure` object with:
 
 - `kind`: stable machine-readable failure kind
 - `summary`: bounded redacted diagnostic text
-- `crash_bundle_path`: path to a redacted crash bundle when CompozyOS captured one
+- `crash_bundle_path`: path to a redacted crash bundle when CompozyOS captured one. The path stays
+  after the retention removes the file
 
 The same failure object is exposed through session status, session list JSON, session SSE terminal
 events, and `compozy status`.
@@ -1105,6 +1106,14 @@ process metadata, error text, and captured stderr when available. Completed proc
 includes `exit_code` and the terminating `signal` when the operating system exposes them. Bundle
 contents are bounded and redacted before they are written, and files are created with owner-only
 permissions.
+
+A provider that refuses a prompt because of a rate limit, a missing sign-in, or an unavailable model
+does not create a crash bundle while its process continues to run. The `failure` object and the
+transcript contain that refusal.
+
+At start and then each hour, the daemon removes the crash bundles that are older than 30 days. It also
+keeps at most 500 of them and removes the oldest first. The deletion of a session does not remove its
+crash bundles. A [support bundle](/docs/operations/support-bundles) contains the 20 newest ones.
 
 ## Crash classification and transcript repair
 

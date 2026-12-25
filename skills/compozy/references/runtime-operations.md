@@ -175,7 +175,7 @@ wait remains spent until a turn completes or the provider changes.
 Automatic replay can repeat an external side effect whose completion was not persisted before the
 disconnect. Inspect the retained tool results and external system before manually repeating the work.
 Only exhausted recovery emits one terminal error and stops the runtime; then inspect status, events,
-and the crash bundle before sending another prompt.
+and the crash bundle, if `crash_bundle_path` names one, before sending another prompt.
 
 After prompt admission, the daemon owns the turn lifetime. Closing a browser tab, navigating away from the web app, dropping an SSE stream, or disconnecting a CLI/UDS response only detaches that viewer; it does not cancel the accepted prompt. Use explicit runtime intent such as `compozy session stop`, prompt cancel, or interrupt controls when cancellation is required.
 
@@ -1900,7 +1900,15 @@ running process. Exact claim-token, secret-reference, and registered-secret prot
 active when the heuristic is disabled. Correlation IDs, hashes, digests, and fingerprints stay
 structural rather than heuristic candidates.
 
-`compozy support bundle --yes` creates and downloads a redacted support bundle. It may include status, doctor, provider, event-summary, log-tail, and config-apply snapshots unless `--no-status` is passed. Treat support bundles as operator artifacts, not native tool calls.
+`compozy support bundle --yes` creates a redacted support bundle and returns its path under
+`$COMPOZY_HOME/support-bundles/`; `--output <path>` downloads a copy. It contains the doctor, provider,
+session, event-summary, and config-apply snapshots, the 20 newest session crash bundles, and the tails
+of `compozy.log`, `daemon-stdio.log` (raw daemon output with the trace of a daemon crash), and
+`update-history.jsonl`. `--no-status` omits `status.json`. `manifest.json` lists what was omitted or
+truncated. The daemon keeps archives for 30 days and at most 500 crash bundles for 30 days, so a
+session's `crash_bundle_path` can name a removed file. A provider refusal such as a rate limit creates no
+crash bundle while the provider process runs. Treat support bundles as operator artifacts, not native
+tool calls.
 
 For a failed desktop start, use `compozy app diagnose -o json` before daemon diagnostics. It returns
 the redacted desktop report even when the daemon is unavailable. To save a local-only archive, use
