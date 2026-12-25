@@ -100,7 +100,7 @@ export function WindowManagerShortcutTable({
       </div>
 
       {apply && !windowManagerApplyFailed(apply) ? (
-        <div className="px-4 py-2 text-form-hint text-fg-muted" role="status">
+        <div className="px-4 py-2 text-form-hint text-muted-foreground" role="status">
           <p>{windowManagerApplyMessage(apply, locale)}</p>
           {apply.warnings?.map((warning, index) => (
             <p key={`${index}:${warning}`}>{warning}</p>

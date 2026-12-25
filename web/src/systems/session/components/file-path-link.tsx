@@ -165,7 +165,7 @@ function BlockedLink({ href, children }: { href: string; children: ReactNode }) 
   return (
     <span
       title={m.transcript_blocked_url_value({ value: sanitizedHref(href) }, { locale })}
-      className="text-gray-500"
+      className="text-subtle"
     >
       {children} {m.transcript_blocked({}, { locale })}
     </span>

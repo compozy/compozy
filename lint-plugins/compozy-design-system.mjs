@@ -20,6 +20,7 @@ import {
   THEME_BLIND_INK_LITERAL_RE,
   THEME_BLIND_INK_RE,
 } from "./compozy-design-system-core-rules.mjs";
+import { noUnknownDesignUtility } from "./design-token-utilities.mjs";
 
 /**
  * Tokens whose `<prefix>-(--<name>)` arbitrary form is flagged because the
@@ -253,6 +254,7 @@ const plugin = {
     "no-inline-design-tuples": noInlineDesignTuples,
     "prefer-bare-token-utility": preferBareTokenUtility,
     "no-low-contrast-focus-ring": noLowContrastFocusRing,
+    "no-unknown-design-utility": noUnknownDesignUtility,
   },
 };
 

@@ -141,7 +141,7 @@ export function SessionMoveDivider({
               </HoverCardTrigger>
               <HoverCardContent
                 align="center"
-                className="w-80 overflow-hidden p-0 shadow-floating"
+                className="w-80 overflow-hidden p-0"
                 side="bottom"
                 sideOffset={8}
               >

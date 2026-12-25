@@ -153,7 +153,7 @@ function LoopBindingItem({ binding }: { binding: LoopBindingRow }) {
 function LoopBindingsPageError({ pagination }: { pagination?: LoopBindingPagination }) {
   if (!pagination?.error) return null;
   return (
-    <p className="border-t border-line-soft px-4 py-2 text-caption text-destructive" role="alert">
+    <p className="border-t border-line-soft px-4 py-2 text-form-hint text-destructive" role="alert">
       {pagination.error.message}
     </p>
   );

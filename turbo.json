@@ -19,7 +19,10 @@
                 "$TURBO_DEFAULT$",
                 "$TURBO_ROOT$/packages/ui/src/index.ts",
                 "$TURBO_ROOT$/packages/ui/src/primitives.ts",
-                "$TURBO_ROOT$/packages/ui/src/exports/**"
+                "$TURBO_ROOT$/packages/ui/src/exports/**",
+                "$TURBO_ROOT$/packages/ui/src/tokens.css",
+                "$TURBO_ROOT$/packages/ui/src/tokens-runtime.css",
+                "$TURBO_ROOT$/packages/ui/src/terminal-tokens.css"
             ],
             "outputs": []
         },

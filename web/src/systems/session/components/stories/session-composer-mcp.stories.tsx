@@ -61,7 +61,7 @@ const meta: Meta<typeof SessionComposerMCP> = {
   decorators: [
     Story => (
       <CenteredSurface>
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-1 p-2">
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-card p-2">
           <Story />
         </div>
       </CenteredSurface>

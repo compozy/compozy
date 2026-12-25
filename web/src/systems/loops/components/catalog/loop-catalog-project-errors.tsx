@@ -54,7 +54,7 @@ export function LoopCatalogProjectErrors({
         </Alert>
       ))}
       {truncated ? (
-        <p className="text-caption text-muted-foreground" data-testid="loop-catalog-truncated">
+        <p className="text-form-hint text-muted-foreground" data-testid="loop-catalog-truncated">
           {m.loops_showing_the_first_2_000_definitions({}, { locale })}
         </p>
       ) : null}

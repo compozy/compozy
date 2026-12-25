@@ -72,7 +72,9 @@ function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: strin
       <div className="flex flex-col gap-1.5" data-testid="settings-mcp-servers-editor-args-list">
         {args.map((arg, index) => (
           <div key={rowKeys.keys[index]} className="flex items-center gap-2">
-            <span className="w-5 text-center font-mono text-caption text-subtle">{index + 1}</span>
+            <span className="w-5 text-center font-mono text-form-hint text-subtle">
+              {index + 1}
+            </span>
             <Input
               className="flex-1 font-mono"
               aria-label={m.settings_mcp_argument_value({ value: String(index + 1) }, { locale })}

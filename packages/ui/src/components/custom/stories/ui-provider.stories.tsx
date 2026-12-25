@@ -9,7 +9,7 @@ function ReducedMotionProbe() {
   return (
     <output
       data-testid="reduced-motion"
-      className="inline-flex h-8 items-center rounded-md border border-border bg-surface px-3 font-mono text-xs text-foreground"
+      className="inline-flex h-8 items-center rounded-md border border-border bg-card px-3 font-mono text-xs text-foreground"
     >
       {`reduced-motion: ${String(shouldReduce ?? false)}`}
     </output>
