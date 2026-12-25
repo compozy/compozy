@@ -1,6 +1,6 @@
 ---
 title: Instalação de extensões
-description: Instale extensões do catálogo, do GitHub, do Git ou de fontes locais. Entenda confiança e consentimento, gerencie atualizações e ativação, remova extensões e consulte a procedência.
+description: "Instale, atualize, ative e remova extensões do catálogo, do GitHub, do Git ou de fontes locais. Entenda a confiança, o consentimento e a procedência."
 ---
 
 Extensões são pacotes instaláveis que adicionam recursos estáticos ou comportamentos ao runtime do CompozyOS. Uma extensão pode incluir skills, definições de agentes com arquivos auxiliares de contexto, automações, layouts, hooks, Loops, servidores MCP, fontes de modelos e ferramentas em subprocessos.
@@ -264,7 +264,7 @@ A ativação do runtime confirma a atualização. Se a nova versão estiver ativ
 Use o inventário para comparar cada recurso da extensão instalada com os recursos da instância ativa selecionada.
 
 ```bash
-compozy extension inventory hello --workspace <workspace-id> --profile default -o json
+compozy extension inventory hello --profile default -o json
 ```
 
 O inventário portátil preserva o `format` detectado e os diagnósticos de importação mesmo quando o CompozyOS ignora todos os componentes MCP. Assim, você pode distinguir uma instância sem recursos ativos de uma extensão nativa vazia.
