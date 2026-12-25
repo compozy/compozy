@@ -1,13 +1,11 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_dialogs";
 import { useLocale } from "@compozy/i18n/react";
-import { Info } from "@compozy/ui/icons";
 
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   StateGlyph,
@@ -27,7 +25,7 @@ import { sessionBadgeSignal } from "../lib/session-badge";
 import { sessionBadgeWordClass } from "../lib/session-badge-classes";
 import { SessionBadgeMark } from "./session-badge-mark";
 import { SessionChildrenCheckbox } from "./session-children-checkbox";
-import { SessionDeleteActions } from "./session-delete-actions";
+import { SessionDeleteSetFooter } from "./session-delete-set-footer";
 import { sessionWaitingOn } from "../lib/session-pull-request";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionDeleteSubagentRows } from "../hooks/session-lifecycle-types";
@@ -330,70 +328,6 @@ function SessionDeleteSetChildChoice({
       showCheckbox={childSessions.count > 0}
     />
   ) : null;
-}
-
-function SessionDeleteSetFooter({
-  childrenPending,
-  isDeleting,
-  note,
-  partial,
-  processChoice,
-  progressIndex,
-  count,
-  failed,
-  onOpenChange,
-  onConfirm,
-  onRetry,
-  childSessions,
-}: {
-  childrenPending: boolean;
-  isDeleting: boolean;
-  note: string | null;
-  partial: boolean;
-  processChoice: ReturnType<typeof sessionProcessChoiceCopy> | null;
-  progressIndex: number;
-  count: number;
-  failed: number;
-  onOpenChange: (open: boolean) => void;
-  onConfirm: (processes?: SessionProcessPolicy) => void;
-  onRetry?: () => void;
-  childSessions?: SessionChildrenChoice;
-}) {
-  const locale = useLocale();
-
-  return (
-    <DialogFooter className="shrink-0 flex-wrap gap-2">
-      {note ? (
-        <span
-          className={cn(
-            "mr-auto flex items-center gap-1.5 text-micro text-muted-foreground",
-            // The process choice adds a third button, so the note takes its own line.
-            processChoice && "sm:basis-full"
-          )}
-          data-testid="delete-dialog-note"
-        >
-          {!isDeleting ? <Info className="size-3 shrink-0" /> : null}
-          {note}
-        </span>
-      ) : null}
-      <SessionDeleteActions
-        childrenPending={childrenPending}
-        askOnRetry={(childSessions?.includedProcessCount ?? 0) > 0}
-        isDeleting={isDeleting}
-        retrying={partial}
-        processChoice={processChoice}
-        deleteLabel={m.session_dialogs_delete_count_sessions({ count }, { locale })}
-        deletingLabel={m.session_dialogs_deleting_value_of_count(
-          { value: Math.max(1, progressIndex + 1), count },
-          { locale }
-        )}
-        retryLabel={m.session_dialogs_retry_failed({ failed }, { locale })}
-        onClose={() => onOpenChange(false)}
-        onConfirm={onConfirm}
-        onRetry={onRetry}
-      />
-    </DialogFooter>
-  );
 }
 
 /** Present a target and its latest deletion result without changing original set order. */
