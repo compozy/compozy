@@ -321,14 +321,14 @@ func (r *Registry) loadAgentLocalSkill(
 	agentName string,
 	disabledSkills []string,
 ) error {
-	skill, content, parseErr := parseSkillFileDocument(skillPath)
+	skill, warnings, parseErr := r.parseSkillFile(skillPath)
 	if parseErr != nil {
 		return wrapAgentLocalLoadError("parse", skillPath, agentName, parseErr)
 	}
 	if err := r.assignSourceAndProvenance(skill, SourceAgentLocal); err != nil {
 		return wrapAgentLocalLoadError("validation", skillPath, agentName, err)
 	}
-	if err := r.processSkillStrict(dst, skill, content, disabledSkills); err != nil {
+	if err := r.processSkillStrict(dst, skill, warnings, disabledSkills); err != nil {
 		code := "validation"
 		if errors.Is(err, errAgentLocalVerification) {
 			code = "verification"
@@ -352,13 +352,12 @@ func wrapAgentLocalLoadError(code string, path string, agentName string, err err
 func (r *Registry) processSkillStrict(
 	dst map[string]*Skill,
 	skill *Skill,
-	content string,
+	warnings []Warning,
 	disabledSkills []string,
 ) error {
 	r.applyDisabled(skill, disabledSkills)
 
 	verifyErr := r.verifyMarketplaceSkill(skill)
-	warnings := VerifyContent(content)
 	r.logVerificationWarnings(skill, warnings)
 	if verifyErr != nil {
 		return fmt.Errorf("%w: %w", errAgentLocalVerification, verifyErr)
