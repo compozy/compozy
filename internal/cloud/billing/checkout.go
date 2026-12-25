@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -71,8 +72,19 @@ type purchaseClaim struct {
 	previous        map[string]struct{}
 }
 
-func (s *Service) claimPurchase(ctx context.Context, account string, authorize Authorize, target *Target) (*purchaseClaim, error) {
-	p := &purchaseClaim{service: s, account: account, authorize: authorize, target: target, id: "checkout_" + rand.Text()}
+func (s *Service) claimPurchase(
+	ctx context.Context,
+	account string,
+	authorize Authorize,
+	target *Target,
+) (*purchaseClaim, error) {
+	p := &purchaseClaim{
+		service:   s,
+		account:   account,
+		authorize: authorize,
+		target:    target,
+		id:        "checkout_" + rand.Text(),
+	}
 	wait, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	for {
@@ -109,19 +121,24 @@ func (p *purchaseClaim) release(ctx context.Context) {
 }
 
 func (p *purchaseClaim) transaction(ctx context.Context, save func(*store.Queries) error) error {
-	return p.service.accountTransaction(ctx, p.account, p.authorize, func(q *store.Queries, account store.AuthAccount) error {
-		held, err := q.HoldsBillingPurchase(ctx, p.account, p.id)
-		if err != nil {
-			return err
-		}
-		if !held {
-			return ErrUnavailable
-		}
-		if err := p.validate(ctx, q, account); err != nil || save == nil {
-			return err
-		}
-		return save(q)
-	})
+	return p.service.accountTransaction(
+		ctx,
+		p.account,
+		p.authorize,
+		func(q *store.Queries, account store.AuthAccount) error {
+			held, err := q.HoldsBillingPurchase(ctx, p.account, p.id)
+			if err != nil {
+				return err
+			}
+			if !held {
+				return ErrUnavailable
+			}
+			if err := p.validate(ctx, q, account); err != nil || save == nil {
+				return err
+			}
+			return save(q)
+		},
+	)
 }
 
 func (p *purchaseClaim) validate(ctx context.Context, q *store.Queries, account store.AuthAccount) error {

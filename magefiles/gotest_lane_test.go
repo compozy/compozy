@@ -832,7 +832,14 @@ func TestExternal(t *test.T) {}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"TestContract", "TestDaemonNightlyE2ECredentials", "TestExternal"}; !slices.Equal(got, want) {
+		if want := []string{
+			"TestContract",
+			"TestDaemonNightlyE2ECredentials",
+			"TestExternal",
+		}; !slices.Equal(
+			got,
+			want,
+		) {
 			t.Fatalf("tests = %v, want %v", got, want)
 		}
 		// Missing/invalid tagged sources fail discovery instead of silently skipping coverage.

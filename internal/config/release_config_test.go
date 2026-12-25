@@ -1805,9 +1805,13 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 			wantDesktop:    "false",
 		},
 		{
-			name:     "Should refuse an orphan React SDK release",
-			cliState: "published", extensionState: "missing", clientSDKState: "missing", reactSDKState: "published", releases: `[]`,
-			wantError: "@compozy/extension-react is published while @compozy/extension-sdk is missing",
+			name:           "Should refuse an orphan React SDK release",
+			cliState:       "published",
+			extensionState: "missing",
+			clientSDKState: "missing",
+			reactSDKState:  "published",
+			releases:       `[]`,
+			wantError:      "@compozy/extension-react is published while @compozy/extension-sdk is missing",
 		},
 		{
 			name:     "Should reject app SDK publication without its CLI release",
@@ -2222,7 +2226,12 @@ func TestSDKPublisher(t *testing.T) {
 			assertEqualString(t, "published version", stringAt(t, manifest, "version"), "0.4.0-beta.7")
 			if packageName == "@compozy/extension-react" {
 				deps := mapAt(t, manifest, "dependencies")
-				assertEqualString(t, "published SDK dependency", stringAt(t, deps, "@compozy/extension-sdk"), "0.4.0-beta.7")
+				assertEqualString(
+					t,
+					"published SDK dependency",
+					stringAt(t, deps, "@compozy/extension-sdk"),
+					"0.4.0-beta.7",
+				)
 			}
 			original := readYAMLMap(t, source, "package.json")
 			assertEqualString(t, "source version", stringAt(t, original, "version"), "0.0.0")

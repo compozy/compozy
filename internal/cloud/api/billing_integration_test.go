@@ -397,36 +397,58 @@ func TestCloudBillingCheckout(t *testing.T) {
 		}
 	})
 
-	t.Run("Should release the account during Stripe calls and reject a late result after suspension", func(t *testing.T) {
-		t.Parallel()
-		f, stripe := newBillingFixture(t, nil)
-		owner := newBillingDevice(t, f, "late-checkout@example.test")
-		const path = "/v1/billing/checkout"
-		input := remoteproto.CheckoutRequest{Interval: "year"}
-		remoteCloudRequest(t, f, owner, http.MethodPost, path, input).expect(t, http.StatusOK, "checkout.stripe.com")
+	t.Run(
+		"Should release the account during Stripe calls and reject a late result after suspension",
+		func(t *testing.T) {
+			t.Parallel()
+			f, stripe := newBillingFixture(t, nil)
+			owner := newBillingDevice(t, f, "late-checkout@example.test")
+			const path = "/v1/billing/checkout"
+			input := remoteproto.CheckoutRequest{Interval: "year"}
+			remoteCloudRequest(
+				t,
+				f,
+				owner,
+				http.MethodPost,
+				path,
+				input,
+			).expect(t, http.StatusOK, "checkout.stripe.com")
 
-		// NOWAIT fails deterministically if the application holds the account lock across either call.
-		lock := func(suspend bool) {
-			err := f.conn.QueryRow(t.Context(), "SELECT id FROM accounts WHERE id = $1 FOR UPDATE NOWAIT", owner.account).Scan(new(string))
-			if err != nil {
-				t.Errorf("Stripe call held the account lock: %v", err)
-				return
-			}
-			if suspend {
-				_, err = f.conn.Exec(t.Context(), "UPDATE accounts SET state = 'suspended', suspended_at = now() WHERE id = $1", owner.account)
+			// NOWAIT fails deterministically if the application holds the account lock across either call.
+			lock := func(suspend bool) {
+				err := f.conn.QueryRow(t.Context(), "SELECT id FROM accounts WHERE id = $1 FOR UPDATE NOWAIT", owner.account).
+					Scan(new(string))
 				if err != nil {
-					t.Errorf("suspend account: %v", err)
+					t.Errorf("Stripe call held the account lock: %v", err)
+					return
+				}
+				if suspend {
+					_, err = f.conn.Exec(
+						t.Context(),
+						"UPDATE accounts SET state = 'suspended', suspended_at = now() WHERE id = $1",
+						owner.account,
+					)
+					if err != nil {
+						t.Errorf("suspend account: %v", err)
+					}
 				}
 			}
-		}
-		stripe.SetBeforeExpire(func(string) { lock(false) })
-		stripe.SetBeforeCreate(func() { lock(true) })
-		remoteCloudRequest(t, f, owner, http.MethodPost, path, input).expect(t, http.StatusForbidden, "account_suspended")
-		sessions := stripe.Checkouts()
-		if len(sessions) != 2 || sessions[0].Status != "expired" || sessions[1].Status != "expired" {
-			t.Fatalf("Stripe sessions after suspension = %+v", sessions)
-		}
-	})
+			stripe.SetBeforeExpire(func(string) { lock(false) })
+			stripe.SetBeforeCreate(func() { lock(true) })
+			remoteCloudRequest(
+				t,
+				f,
+				owner,
+				http.MethodPost,
+				path,
+				input,
+			).expect(t, http.StatusForbidden, "account_suspended")
+			sessions := stripe.Checkouts()
+			if len(sessions) != 2 || sessions[0].Status != "expired" || sessions[1].Status != "expired" {
+				t.Fatalf("Stripe sessions after suspension = %+v", sessions)
+			}
+		},
+	)
 
 	t.Run("Should pass server-owned prices and leave an expired checkout Free (UT-137, IT-061)", func(t *testing.T) {
 		// Safety Invariant 34. A suspended account cannot issue a new Stripe checkout.

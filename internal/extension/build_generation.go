@@ -128,7 +128,10 @@ func validateNodeEntry(dir string, subprocess SubprocessConfig) error {
 	}
 	info, err := os.Stat(filepath.Join(dir, args[0]))
 	if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("extension: missing Node entry %q in the generation. Use a path relative to the build output", args[0])
+		return fmt.Errorf(
+			"extension: missing Node entry %q in the generation. Use a path relative to the build output",
+			args[0],
+		)
 	}
 	return nil
 }

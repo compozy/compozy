@@ -48,15 +48,15 @@ Every verb supports `-o human|json|jsonl|toon`. Exact flags:
 compozy extension init my-ext --template tool-provider-go
 ```
 
-| Template               | Language   | Shows                                                              |
-| ---------------------- | ---------- | ------------------------------------------------------------------ |
-| `tool-provider-ts`     | TypeScript | One tool with a typed handler. Default template.                   |
-| `tool-provider-go`     | Go         | The same tool with Go generics.                                    |
-| `view-provider-ts`     | TypeScript | A programmable command-palette view with React.                    |
-| `transcript-component-ts` | TypeScript | A tool result component for the transcript. |
-| `transcript-component-go` | Go | The same component in Go. |
-| `loop-watch-source-go` | Go         | The `loop.watch_source` provide surface.                           |
-| `heartbeat-source-go`  | Go         | Check-in source polling with bounded keyed items and opaque state. |
+| Template                  | Language   | Shows                                                              |
+| ------------------------- | ---------- | ------------------------------------------------------------------ |
+| `tool-provider-ts`        | TypeScript | One tool with a typed handler. Default template.                   |
+| `tool-provider-go`        | Go         | The same tool with Go generics.                                    |
+| `view-provider-ts`        | TypeScript | A programmable command-palette view with React.                    |
+| `transcript-component-ts` | TypeScript | A tool result component for the transcript.                        |
+| `transcript-component-go` | Go         | The same component in Go.                                          |
+| `loop-watch-source-go`    | Go         | The `loop.watch_source` provide surface.                           |
+| `heartbeat-source-go`     | Go         | Check-in source polling with bounded keyed items and opaque state. |
 
 Templates carry no manifest. They carry `package.json`/`go.mod`, a source file, and nothing else.
 

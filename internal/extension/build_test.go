@@ -1200,7 +1200,10 @@ func TestScaffoldExtension(t *testing.T) {
 				t.Fatalf("resolveScaffoldSDKReferences(%q) error = %v", buildVersion, err)
 			}
 			if developmentReferences.goVersion != "v0.0.0" || developmentReferences.goReplace == "" ||
-				!strings.HasPrefix(developmentReferences.typescript, "file:") || !strings.HasSuffix(developmentReferences.react, "/sdk/react") {
+				!strings.HasPrefix(
+					developmentReferences.typescript,
+					"file:",
+				) || !strings.HasSuffix(developmentReferences.react, "/sdk/react") {
 				t.Fatalf(
 					"SDK references for %q = %#v, want development checkout references",
 					buildVersion,
