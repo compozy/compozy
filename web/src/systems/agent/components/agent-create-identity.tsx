@@ -218,7 +218,11 @@ export function AgentCreateInstructions({
       </div>
       <Field className="flex-[1_0_auto]" data-invalid={Boolean(error)}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <FieldLabel htmlFor="agent-create-prompt">
+          <FieldLabel
+            id="agent-create-prompt-label"
+            // A label names and focuses a form control only, and the editor is not one.
+            onClick={() => document.getElementById("agent-create-prompt")?.focus()}
+          >
             {m.agent_instructions({}, { locale })}
           </FieldLabel>
           <div className="flex flex-wrap items-center gap-2">
@@ -242,6 +246,9 @@ export function AgentCreateInstructions({
           </div>
         </div>
         <MarkdownEditor
+          aria-describedby={error ? "agent-create-prompt-error" : undefined}
+          aria-invalid={Boolean(error)}
+          aria-labelledby="agent-create-prompt-label"
           className="min-h-60 flex-1 [&>div:last-child]:max-h-none [&>div:last-child]:flex-1"
           contentClassName="min-h-48"
           data-testid="agent-create-prompt"
@@ -250,7 +257,7 @@ export function AgentCreateInstructions({
           placeholder={m.agent_write_it_the_way_youd_brief_a_new({}, { locale })}
           value={value}
         />
-        <FieldError>{error}</FieldError>
+        <FieldError id="agent-create-prompt-error">{error}</FieldError>
       </Field>
     </div>
   );

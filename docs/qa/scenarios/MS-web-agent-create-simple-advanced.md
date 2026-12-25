@@ -76,3 +76,8 @@ suite covers both cases; `agents.spec.ts` always-on vocabulary journeys own the 
 In a narrow dialog check name, avatar options and instructions before scrolling to the preview and
 run settings. Check that the footer stays reachable. Repeat with the advanced tools section and a
 provider error. Widen the dialog and check that both columns scroll independently.
+
+Select the **Instructions** label: the focus moves into the editor. A screen reader reads
+"Instructions" on the editor and "Where it works" with the chosen project on its picker.
+
+QA impact 2026-12-24: the names of the editor and of the place picker are not walked.

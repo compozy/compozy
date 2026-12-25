@@ -322,7 +322,7 @@ describe("AgentCreateScreen", () => {
 
     await user.click(screen.getByTestId("agent-create-kind-always-on"));
 
-    expect(screen.getByTestId("agent-create-where")).toHaveTextContent("alpha");
+    expect(screen.getByTestId("agent-create-where")).toHaveAccessibleName("Where it works alpha");
     expect(screen.getByTestId("submit-agent-create")).toHaveTextContent("Create and start");
   });
 
@@ -425,6 +425,18 @@ describe("AgentCreateScreen", () => {
     await user.click(advancedToggle());
 
     expect(screen.queryByText(/mcp/i)).toBeNull();
+  });
+
+  // Invariant: the rich-text editor is not a form control, so its label names it by reference and
+  // moves the focus into it.
+  it("Should name the instructions editor by its label and focus it from there", async () => {
+    const user = userEvent.setup();
+    renderScreen({ draft: validDraft() });
+
+    const editor = await screen.findByRole("textbox", { name: "Instructions" });
+    await user.click(screen.getByText("Instructions", { selector: "label" }));
+
+    expect(editor).toHaveFocus();
   });
 
   it("Should submit once name, prompt and runtime are valid", async () => {
