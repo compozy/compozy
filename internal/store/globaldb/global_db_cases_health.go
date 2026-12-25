@@ -40,7 +40,7 @@ func (r *CaseRepo) Health(ctx context.Context) (cases.Health, error) {
 	if err != nil {
 		return health, err
 	}
-	health.SummaryPending = stats.SummaryPending
+	health.SummaryPending, health.KeyConflicts = stats.SummaryPending, stats.KeyConflicts
 	warnings, err := r.readQueries.ListCaseKeyWarnings(ctx)
 	if err != nil {
 		return health, fmt.Errorf("list case key warnings: %w", err)

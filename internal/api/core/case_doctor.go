@@ -38,10 +38,11 @@ func (h *BaseHandlers) registerCaseDoctorProbe(registry *doctor.Registry) error 
 					Title:    "Case ledger",
 					Message: fmt.Sprintf(
 						"Backfill complete: %t. Cases that wait for repair: %d. "+
-							"Cases with a record that cannot be recovered: %d.%s%s",
+							"Cases with a record that cannot be recovered: %d. Cases with a recorded key conflict: %d.%s%s",
 						health.BackfillComplete,
 						health.RepairPending,
 						health.Unrecoverable,
+						health.KeyConflicts,
 						caseKeyWarningText(health.KeyWarnings, "case_key_invalid", "an invalid"),
 						caseKeyWarningText(health.KeyWarnings, "case_key_conflict", "a conflicting"),
 					),
@@ -74,6 +75,7 @@ func caseDoctorEvidence(health *cases.Health) map[string]any {
 		"backfill_complete": health.BackfillComplete,
 		"repair_pending":    health.RepairPending,
 		"unrecoverable":     health.Unrecoverable,
+		"key_conflicts":     health.KeyConflicts,
 		"source_warnings":   warnings,
 	}
 }

@@ -22,6 +22,7 @@
     "The history of old cases is still loading.": "O histórico dos casos antigos ainda está sendo carregado.",
     "Cases that wait for repair: %d.": "Casos à espera de reparo: %d.",
     "Cases with a record that cannot be recovered: %d.": "Casos com um registro que não pode ser recuperado: %d.",
+    "Cases with a recorded key conflict: %d.": "Casos com um conflito de chave registrado: %d.",
     "Sources that send an invalid case_key: %s.": "Origens que enviam um case_key inválido: %s.",
     "Sources that send a conflicting case_key: %s.": "Origens que enviam um case_key em conflito: %s.",
     "%s/%s (profile %s)": "%s/%s (perfil %s)",

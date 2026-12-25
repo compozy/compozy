@@ -186,12 +186,19 @@ func TestCaseAttemptContext(t *testing.T) {
 				detail,
 			)
 		}
+		for _, fact := range []string{"conflict-1", "conflict-2"} {
+			exec(t, db, `INSERT INTO case_facts(id,case_id,kind,at,detail)
+				VALUES (?,?,'key_conflict','2026-10-08T00:00:00Z','{}')`, fact, id)
+		}
 		health, err := db.Cases().Health(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		if health.Unrecoverable != 1 || health.RepairPending != 0 {
 			t.Fatalf("health = %+v, want one case with two lost writes", health)
+		}
+		if health.KeyConflicts != 1 {
+			t.Fatalf("key conflicts = %d, want one case with two records", health.KeyConflicts)
 		}
 		if want := []cases.KeyWarning{
 			{Code: "case_key_conflict", ProfileName: "default", AgentName: instance.AgentName, SourceID: "mail"},

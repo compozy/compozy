@@ -266,7 +266,7 @@ func TestDoctorCaseLedgerLanguage(t *testing.T) {
 		Title: "Case ledger", Message: "Backfill complete: true.",
 		Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
 	}, diagnosticspkg.WithEvidence(map[string]any{
-		"backfill_complete": true, "repair_pending": 2, "unrecoverable": 1,
+		"backfill_complete": true, "repair_pending": 2, "unrecoverable": 1, "key_conflicts": 3,
 		"source_warnings": []any{map[string]any{
 			"code": "case_key_invalid", "profile": "default", "agent": "Triage", "source": "alerts",
 		}},
@@ -276,10 +276,10 @@ func TestDoctorCaseLedgerLanguage(t *testing.T) {
 		want         []string
 	}{
 		{"Should write the case ledger in English", "en", []string{
-			"Case ledger", "Cases that wait for repair: 2.", "invalid case_key: Triage/alerts (profile default).",
+			"Case ledger", "Cases that wait for repair: 2.", "Cases with a recorded key conflict: 3.", "invalid case_key: Triage/alerts (profile default).",
 		}},
 		{"Should write the case ledger in Portuguese", cliPortuguese, []string{
-			"Histórico de casos", "Casos à espera de reparo: 2.", "case_key inválido: Triage/alerts (perfil default).",
+			"Histórico de casos", "Casos à espera de reparo: 2.", "Casos com um conflito de chave registrado: 3.", "case_key inválido: Triage/alerts (perfil default).",
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

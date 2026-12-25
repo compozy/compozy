@@ -739,7 +739,7 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
         stepFixture({
           id: "step-worker",
           label: "Worker",
-          period: overrides.periods ? 1 : undefined,
+          period: (overrides.periods?.length ?? 0) > 1 ? 1 : undefined,
           attempts: [
             attemptFixture({
               id: "attempt-asked",
@@ -799,6 +799,18 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
             ended_at: "2026-03-10T10:30:00Z",
           },
           { index: 2, started_at: "2026-03-10T10:30:00Z" },
+        ],
+      }),
+    ],
+    [
+      "the first result of the only period",
+      askedCase([askerRun({ ended_at: "2026-03-10T10:40:00Z", returned: undefined })], {
+        periods: [
+          {
+            index: 1,
+            started_at: "2026-03-10T10:00:00Z",
+            resolved_at: "2026-03-10T10:15:00Z",
+          },
         ],
       }),
     ],

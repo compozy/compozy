@@ -55,7 +55,8 @@ function askerEndedAt(data: Case, attempt: Attempt, repliedAt: number): string |
 
 /** When the period of the attempt ended, or a stated or source result closed the case. */
 function caseEndedAt(data: Case, attempt: Attempt): string[] {
-  const period = findRow(data, attempt.id)?.step.period ?? 0;
+  // A case with one period does not number its steps.
+  const period = findRow(data, attempt.id)?.step.period ?? 1;
   const own = data.periods?.find(item => item.index === period);
   // The next sighting ends a period, and its result can be older. A daemon without that time gives the end.
   const resolved = own?.resolved_attempt_id === attempt.id ? undefined : own?.resolved_at;

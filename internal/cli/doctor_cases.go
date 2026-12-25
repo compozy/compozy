@@ -15,6 +15,7 @@ type doctorCaseFacts struct {
 	BackfillComplete *bool `json:"backfill_complete"`
 	RepairPending    int64 `json:"repair_pending"`
 	Unrecoverable    int64 `json:"unrecoverable"`
+	KeyConflicts     int64 `json:"key_conflicts"`
 	SourceWarnings   []struct {
 		Code    string `json:"code"`
 		Profile string `json:"profile"`
@@ -45,6 +46,7 @@ func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
 		humanLabel(backfill),
 		fmt.Sprintf(humanLabel("Cases that wait for repair: %d."), facts.RepairPending),
 		fmt.Sprintf(humanLabel("Cases with a record that cannot be recovered: %d."), facts.Unrecoverable),
+		fmt.Sprintf(humanLabel("Cases with a recorded key conflict: %d."), facts.KeyConflicts),
 	}
 	for _, group := range []struct{ code, text string }{
 		{"case_key_invalid", "Sources that send an invalid case_key: %s."},
