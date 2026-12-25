@@ -335,6 +335,7 @@ export type EmptyState = {
 
 export type Entry = {
   message: UIMessage;
+  parts_patch?: PartsPatch | null;
   sequence: number;
   start_sequence: number;
 };
@@ -1179,6 +1180,13 @@ export type PanelWindow = {
   has_earlier: boolean;
   last: number;
   total: number;
+};
+
+export type PartsPatch = {
+  base_count: number;
+  base_sequence: number;
+  indexes: Array<number>;
+  part_count: number;
 };
 
 export type PatchOp = {
@@ -2528,6 +2536,10 @@ export type StreamGlobalSessionData = {
      */
     limit?: number;
     /**
+     * Send changed parts of an active transcript entry after its first full revision
+     */
+    parts_patch?: boolean;
+    /**
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */
     tool_images?: "inline" | "reference";
@@ -2799,6 +2811,10 @@ export type StreamSessionData = {
      * Maximum entries per transcript snapshot or change batch
      */
     limit?: number;
+    /**
+     * Send changed parts of an active transcript entry after its first full revision
+     */
+    parts_patch?: boolean;
     /**
      * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
      */

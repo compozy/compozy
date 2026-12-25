@@ -3787,6 +3787,7 @@ export type EntitlementStatus = {
 
 export type Entry = {
   message: UIMessage;
+  parts_patch?: PartsPatch | null;
   sequence: number;
   start_sequence: number;
 };
@@ -8918,6 +8919,13 @@ export type PanelWindow = {
   has_earlier: boolean;
   last: number;
   total: number;
+};
+
+export type PartsPatch = {
+  base_count: number;
+  base_sequence: number;
+  indexes: Array<number>;
+  part_count: number;
 };
 
 export type PatchComputerRequest = {

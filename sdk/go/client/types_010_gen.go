@@ -257,9 +257,10 @@ type EntitlementStatus struct {
 
 // Entry is a daemon API value.
 type Entry struct {
-	Message       UIMessage `json:"message"`
-	StartSequence int64     `json:"start_sequence"`
-	Sequence      int64     `json:"sequence"`
+	PartsPatch    *PartsPatch `json:"parts_patch,omitempty"`
+	Message       UIMessage   `json:"message"`
+	StartSequence int64       `json:"start_sequence"`
+	Sequence      int64       `json:"sequence"`
 }
 
 // Error is a daemon API value.

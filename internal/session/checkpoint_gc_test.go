@@ -255,7 +255,11 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
-		if budget := h.manager.checkpoints.baselineBudget(root, h.manager.now(), 5*time.Second); budget != 500*time.Millisecond {
+		if budget := h.manager.checkpoints.baselineBudget(
+			root,
+			h.manager.now(),
+			5*time.Second,
+		); budget != 500*time.Millisecond {
 			t.Fatalf("budget after a real checkout timeout = %s", budget)
 		}
 		if cp.FileState != "failed" || cp.UnavailableReason != "capture_timeout" || len(h.driver.promptCalls) != 1 {

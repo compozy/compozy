@@ -140,8 +140,20 @@ func (g gitRepo) RunStreaming(
 }
 
 func (g gitRepo) status(ctx context.Context, scope string) ([]byte, error) {
-	args, err := projectfiles.GitReadArgs(ctx, g, g.dir, "status",
-		"--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--ignore-submodules=all", "--", scope)
+	args, err := projectfiles.GitReadArgs(
+		ctx,
+		g,
+		g.dir,
+		"status",
+		"--porcelain=v1",
+		"-z",
+		"--untracked-files=all",
+		"--ignored=matching",
+		"--no-renames",
+		"--ignore-submodules=all",
+		"--",
+		scope,
+	)
 	if err != nil {
 		return nil, err
 	}

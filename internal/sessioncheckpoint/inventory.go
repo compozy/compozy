@@ -58,7 +58,11 @@ func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
 }
 
 // Git status compares normalized data. Check the original bytes when attributes can change a blob.
-func (c checkout) verificationPaths(ctx context.Context, tracked map[string]treeEntry, trust bool) (map[string]bool, error) {
+func (c checkout) verificationPaths(
+	ctx context.Context,
+	tracked map[string]treeEntry,
+	trust bool,
+) (map[string]bool, error) {
 	verify := make(map[string]bool)
 	if len(tracked) == 0 {
 		return verify, nil

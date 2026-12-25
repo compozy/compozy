@@ -14,7 +14,8 @@ func readChangedTranscriptEntry(
 ) (transcript.Entry, error) {
 	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
 	if base != nil && base.StartSequence == row.StartSequence && !stored.complete && base.Sequence < row.UpdatedSequence &&
-		base.PartCount > 0 && int64(base.PartCount) <= stored.parts &&
+		base.PartCount > 0 &&
+		int64(base.PartCount) <= stored.parts &&
 		!row.MarkerJson.Valid {
 		entry, err := stored.readPartChanges(ctx, queries, base)
 		if err != nil {

@@ -14712,6 +14712,7 @@ export interface components {
     };
     Entry: {
       message: components["schemas"]["UIMessage"];
+      parts_patch?: components["schemas"]["PartsPatch"] | null;
       /** Format: int64 */
       sequence: number;
       /** Format: int64 */
@@ -19929,6 +19930,13 @@ export interface components {
       last: number;
       /** Format: int64 */
       total: number;
+    };
+    PartsPatch: {
+      base_count: number;
+      /** Format: int64 */
+      base_sequence: number;
+      indexes: number[];
+      part_count: number;
     };
     PatchComputerRequest: {
       enabled?: boolean | null;
@@ -58720,6 +58728,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description Send changed parts of an active transcript entry after its first full revision */
+        parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
@@ -84161,6 +84171,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description Send changed parts of an active transcript entry after its first full revision */
+        parts_patch?: boolean;
         /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
         tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */

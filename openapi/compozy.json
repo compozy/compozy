@@ -14431,6 +14431,19 @@
           "message": {
             "$ref": "#/components/schemas/UIMessage"
           },
+          "parts_patch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartsPatch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "sequence": {
             "format": "int64",
             "type": "integer"
@@ -32711,6 +32724,33 @@
           "has_earlier",
           "last",
           "total"
+        ],
+        "type": "object"
+      },
+      "PartsPatch": {
+        "properties": {
+          "base_count": {
+            "type": "integer"
+          },
+          "base_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "indexes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "part_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_count",
+          "base_sequence",
+          "indexes",
+          "part_count"
         ],
         "type": "object"
       },
@@ -107109,6 +107149,14 @@
             }
           },
           {
+            "description": "Send changed parts of an active transcript entry after its first full revision",
+            "in": "query",
+            "name": "parts_patch",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
             "in": "query",
             "name": "tool_images",
@@ -145277,6 +145325,14 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Send changed parts of an active transcript entry after its first full revision",
+            "in": "query",
+            "name": "parts_patch",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

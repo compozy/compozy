@@ -22,7 +22,12 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 		root := t.TempDir()
 		writer := store.CheckoutWriter{SessionID: "source", CheckoutRoot: root}
 		processes := []sessionprocess.Process{{CWD: filepath.Dir(root)}}
-		if _, hidden := checkoutProcessOwners(root, checkoutOwner{}, processes); hidden || writerHasProcess(writer, processes) {
+		if _, hidden := checkoutProcessOwners(
+			root,
+			checkoutOwner{},
+			processes,
+		); hidden ||
+			writerHasProcess(writer, processes) {
 			t.Fatal("a parent directory process blocked this checkout")
 		}
 		processes[0].Owner.SessionID = writer.SessionID
@@ -31,7 +36,12 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 		}
 		for _, cwd := range []string{"", root, filepath.Join(root, "child")} {
 			processes[0] = sessionprocess.Process{CWD: cwd}
-			if _, hidden := checkoutProcessOwners(root, checkoutOwner{}, processes); !hidden || !writerHasProcess(writer, processes) {
+			if _, hidden := checkoutProcessOwners(
+				root,
+				checkoutOwner{},
+				processes,
+			); !hidden ||
+				!writerHasProcess(writer, processes) {
 				t.Fatalf("unresolved or overlapping process in %q did not block recovery", cwd)
 			}
 		}

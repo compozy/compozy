@@ -357,7 +357,14 @@ func (m *Manager) logCapture(
 	if err := json.Unmarshal([]byte(row.SkippedPathsJSON), &skipped); err != nil {
 		return
 	}
-	logger.InfoContext(ctx, "session.checkpoint.captured", "files_changed", row.FilesChanged, "skipped_count", len(skipped))
+	logger.InfoContext(
+		ctx,
+		"session.checkpoint.captured",
+		"files_changed",
+		row.FilesChanged,
+		"skipped_count",
+		len(skipped),
+	)
 }
 
 // recordTurnFiles pins the checkout at the end of a turn and counts the changes since its baseline.
