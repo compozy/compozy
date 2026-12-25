@@ -369,6 +369,7 @@ export {
   UserCheck,
   UserPlus,
   UserRound,
+  UserRoundCheck,
   Users,
   Users2,
   UsersRound,
