@@ -426,6 +426,39 @@ func TestInstallerInstallRejectsDecompressedArchiveOverLimit(t *testing.T) {
 func TestInstallerInstallRequiresManifestAtRoot(t *testing.T) {
 	t.Parallel()
 
+	for _, test := range []struct {
+		name      string
+		entries   []tarEntry
+		ambiguous bool
+	}{
+		{"Should install a JSON package with an explicit tar root", []tarEntry{{name: "./", typeflag: tar.TypeDir}, {name: "./extension.json", content: `{"name":"demo","version":"1.2.3"}`}}, false},
+		{"Should install only the built generation in a wrapped source repository", []tarEntry{{name: "src/README.md", content: "source"}, {name: "src/dist/gen-abc/extension.toml", content: "name='demo'\nversion='1.2.3'"}}, false},
+		{"Should reject ambiguous generations", []tarEntry{{name: "dist/gen-b/extension.toml", content: "name='demo'"}, {name: "dist/gen-a/extension.json", content: `{"name":"demo"}`}}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			archive := mustTarGz(t, test.entries)
+			downloader := &stubDownloader{downloadFunc: func(context.Context, string, DownloadOpts) (*DownloadResult, error) {
+				return &DownloadResult{ContentType: "application/gzip", Reader: io.NopCloser(bytes.NewReader(archive))}, nil
+			}}
+			target := filepath.Join(t.TempDir(), "demo")
+			result, err := NewInstaller(downloader).Install(t.Context(), "acme/demo", DownloadOpts{}, target)
+			if test.ambiguous {
+				if err == nil || !strings.Contains(err.Error(), "gen-a, gen-b") {
+					t.Fatalf("ambiguous install = %v", err)
+				}
+				return
+			}
+			if err != nil || result.Name != "demo" || result.Version != "1.2.3" {
+				t.Fatalf("install = %#v, %v", result, err)
+			}
+			files, err := os.ReadDir(target)
+			if err != nil || len(files) != 1 || !strings.HasPrefix(files[0].Name(), "extension.") {
+				t.Fatalf("installed files = %v, %v", files, err)
+			}
+		})
+	}
+
 	t.Run("Should reject a package without a manifest", func(t *testing.T) {
 		t.Parallel()
 		testInstallerInstallRequiresManifestAtRoot(t)

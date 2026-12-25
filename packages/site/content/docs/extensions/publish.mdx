@@ -116,8 +116,11 @@ Consumers install with a shallow clone at the ref:
 compozy extension install git:https://github.com/acme/hello@v0.1.0
 ```
 
-The repository must contain a built generation — commit `dist/gen-<hash>/` or make the repository root
-the generation. Git source URLs must use HTTPS, resolve only to public addresses, and contain no
+Commit one generation in `dist/gen-<hash>/` or use the generation as the repository root.
+The installer reads `extension.toml` first, then `extension.json`. It rejects multiple generations if the repository root has no manifest.
+For older daemons, put `extension.toml` at the package root and omit the `./` directory entry from the archive.
+
+Git source URLs must use HTTPS, resolve only to public addresses, and contain no
 credentials, query, or fragment. The daemon validates every DNS answer, pins the approved addresses,
 and disables redirects, proxies, credential helpers, and repository hooks for the clone. This requires
 Git 2.37 or newer. A missing executable reports `extension_git_unavailable`; an older version reports

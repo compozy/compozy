@@ -148,6 +148,27 @@ func locateInstallManifestRoot(
 			}, nil
 		}
 
+		generation, manifest, genErr := installedGeneration(ctx, current)
+		if genErr != nil {
+			return nil, "", nil, genErr
+		}
+		if generation != nil {
+			if closeCurrentOnError {
+				closeCurrentOnError = false
+				if closeErr := current.Close(); closeErr != nil {
+					return nil, "", nil, errors.Join(closeErr, generation.CloseAll())
+				}
+			}
+			if currentParent != rootParent {
+				parent := currentParent
+				currentParent = rootParent
+				if closeErr := parent.Close(); closeErr != nil {
+					return nil, "", nil, errors.Join(closeErr, generation.CloseAll())
+				}
+			}
+			return generation.parent, manifest, generation, nil
+		}
+
 		nextName, descend, descendErr := singleExtractionDirectory(current)
 		if descendErr != nil {
 			return nil, "", nil, descendErr
@@ -210,9 +231,9 @@ func closeInstallManifestSearchOnError(
 }
 
 func manifestNameAtRoot(root *fileutil.Directory) (string, error) {
-	hasExtensionManifest, err := manifestFileExists(root, installerExtensionManifestName)
+	extensionName, err := extensionManifestAtRoot(root)
 	if err != nil {
-		return "", fmt.Errorf("registry: inspect manifest %q: %w", installerExtensionManifestName, err)
+		return "", err
 	}
 	hasSkillManifest, err := manifestFileExists(root, installerSkillManifestName)
 	if err != nil {
@@ -223,14 +244,14 @@ func manifestNameAtRoot(root *fileutil.Directory) (string, error) {
 		return "", fmt.Errorf("registry: inspect manifest %q: %w", installerAgentPluginManifestName, err)
 	}
 	switch {
-	case hasExtensionManifest && hasSkillManifest:
+	case extensionName != "" && hasSkillManifest:
 		return "", fmt.Errorf(
 			"registry: archive root contains both %s and %s",
-			installerExtensionManifestName,
+			extensionName,
 			installerSkillManifestName,
 		)
-	case hasExtensionManifest:
-		return installerExtensionManifestName, nil
+	case extensionName != "":
+		return extensionName, nil
 	case hasSkillManifest:
 		return installerSkillManifestName, nil
 	case hasAgentPluginManifest:
@@ -312,9 +333,14 @@ func parseInstalledPackageMetadata(root *fileutil.Directory, manifestName string
 		return installedPackageMetadata{
 			name: strings.TrimSpace(meta.Name), version: strings.TrimSpace(meta.Version), verifyContent: parts.Body,
 		}, nil
-	case installerExtensionManifestName:
+	case installerExtensionManifestName, installerExtensionJSONManifestName:
 		var meta extensionManifestHeader
-		if _, err := toml.Decode(string(content), &meta); err != nil {
+		if manifestName == installerExtensionJSONManifestName {
+			err = json.Unmarshal(content, &meta)
+		} else {
+			_, err = toml.Decode(string(content), &meta)
+		}
+		if err != nil {
 			return installedPackageMetadata{}, fmt.Errorf(
 				"registry: decode extension manifest %q: %w",
 				manifestName,
