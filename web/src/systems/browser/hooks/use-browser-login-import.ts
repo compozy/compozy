@@ -454,10 +454,13 @@ export function useBrowserLoginImport(
       items: sites.items,
       error: sites.error,
       show() {
+        // Each opening starts with the current import. A choice from a dialog that was cancelled ends.
+        const origin = imported ? defaultLoginBrowser(status) : browser.id;
         reset();
+        browser.choose(origin);
         setSitesOpening(count => count + 1);
         setSitesOpen(true);
-        if (!source.found.length) void source.read();
+        if (origin !== browser.id || !source.found.length) void source.read(origin);
       },
       close: reset,
       retry: sites.read,

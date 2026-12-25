@@ -633,6 +633,27 @@ describe("BrowserSettingsPage", () => {
     expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
   });
 
+  it("Should open with the current import again after a different browser was not imported", async () => {
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture({ sources: LOGIN_BROWSERS }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const first = await screen.findByRole("dialog", { name: "Choose sites" });
+    await within(first).findByRole("button", { name: "Import 3 sites" });
+    await user.click(within(first).getByRole("combobox", { name: "Source browser" }));
+    await user.click(await screen.findByRole("option", { name: "Dia" }));
+    await waitFor(() => expect(writes.at(-1)?.params.get("source")).toBe("dia"));
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Choose sites" }));
+    const second = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(second).findByRole("button", { name: "Import 3 sites" })).toBeEnabled();
+    expect(within(second).getByRole("combobox", { name: "Source browser" })).toHaveTextContent(
+      "Chrome"
+    );
+  });
+
   it.each([
     ["everywhere", [], null],
     ["with a browser that failed", [agentsJar], /Could not remove the imported logins from Agents/],
