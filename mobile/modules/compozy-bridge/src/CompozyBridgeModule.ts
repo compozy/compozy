@@ -25,6 +25,8 @@ declare class CompozyBridgeModule
   signPushAttestation: CompozyBridgeNative["signPushAttestation"];
   deletePushKey: CompozyBridgeNative["deletePushKey"];
   setVisibleSession: CompozyBridgeNative["setVisibleSession"];
+  deliveredNotifications: CompozyBridgeNative["deliveredNotifications"];
+  dismissNotifications: CompozyBridgeNative["dismissNotifications"];
   setLocale: CompozyBridgeNative["setLocale"];
   signOut: CompozyBridgeNative["signOut"];
   storageKey: CompozyBridgeNative["storageKey"];

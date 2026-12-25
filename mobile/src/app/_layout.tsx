@@ -15,6 +15,7 @@ import { BillingProvider, usePaywallHold } from "@/features/billing/billing-cont
 import { applySavedLanguage } from "@/features/language/language-device";
 import { AppLockProvider } from "@/features/lock/app-lock-provider";
 import { NeedsYouProvider } from "@/features/needs-you/needs-you-context";
+import { DeliveredNotifications } from "@/features/notifications/delivered-notifications";
 import { NotificationCoordinator } from "@/features/notifications/notification-coordinator";
 import { applySavedAppearance } from "@/features/settings/appearance";
 import { SessionNoticeHost } from "@/features/sessions/list/session-notice-bar";
@@ -92,6 +93,7 @@ function Shell() {
         <NeedsYouProvider>
           <RootStack state={state} appOpen={appOpen} />
           <NotificationCoordinator />
+          {appOpen && <DeliveredNotifications />}
           {appOpen && <SessionNoticeHost />}
         </NeedsYouProvider>
       </AppLockProvider>

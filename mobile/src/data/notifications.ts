@@ -32,6 +32,12 @@ export type NotificationTarget =
   | { kind: "needs_you_list" }
   | { kind: "finished_list" };
 
+/** A notification that the system shows now. */
+export interface DeliveredNotification {
+  eventId: string;
+  target: NotificationTarget;
+}
+
 /** The session on the screen. Its own notifications show no banner (US-020.AC-3). */
 export interface VisibleSession {
   computerId: string;
@@ -65,5 +71,9 @@ export interface NotificationsApi {
    */
   start(deviceId: string): () => void;
   setVisibleSession(session: VisibleSession | null): void;
+  /** The notifications that the system shows now, without those that open no screen. */
+  delivered(): Promise<DeliveredNotification[]>;
+  /** Removes these notifications from the system. */
+  dismiss(eventIds: readonly string[]): Promise<void>;
   opens: NotificationOpens;
 }
