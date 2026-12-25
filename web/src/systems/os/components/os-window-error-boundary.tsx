@@ -11,12 +11,15 @@ interface OsWindowErrorBoundaryProps {
   children: ReactNode;
   /** Window identity for the alert copy (the app title). */
   title: string;
-  /** A shell feature can provide its own contained recovery surface; `retry` renders the children. */
-  fallback?: (retry: () => void) => ReactNode;
+  /** False while a host keeps closed content mounted. The next open forgets the failure. */
+  open?: boolean;
+  /** A shell feature can provide its own contained recovery surface. */
+  fallback?: ReactNode;
 }
 
 interface OsWindowErrorBoundaryState {
   error: Error | null;
+  open: boolean;
 }
 
 /**
@@ -28,10 +31,18 @@ export class OsWindowErrorBoundary extends Component<
   OsWindowErrorBoundaryProps,
   OsWindowErrorBoundaryState
 > {
-  state: OsWindowErrorBoundaryState = { error: null };
+  state: OsWindowErrorBoundaryState = { error: null, open: true };
 
-  static getDerivedStateFromError(error: Error): OsWindowErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<OsWindowErrorBoundaryState> {
     return { error };
+  }
+
+  static getDerivedStateFromProps(
+    { open = true }: OsWindowErrorBoundaryProps,
+    state: OsWindowErrorBoundaryState
+  ): Partial<OsWindowErrorBoundaryState> | null {
+    if (open === state.open) return null;
+    return open ? { open, error: null } : { open };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -47,7 +58,7 @@ export class OsWindowErrorBoundary extends Component<
   render(): ReactNode {
     const { error } = this.state;
     if (error === null) return this.props.children;
-    if (this.props.fallback !== undefined) return this.props.fallback(this.retry);
+    if (this.props.fallback !== undefined) return this.props.fallback;
 
     return (
       <WindowError

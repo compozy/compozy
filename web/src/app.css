@@ -19,20 +19,9 @@
 
 /* The desktop app drags its window by the menubar. Electron reads the drag area from the page
    geometry and ignores stacking, so a layer that can lie over the menubar takes its clicks back.
-   A browser ignores the property. */
-[data-slot="dialog-overlay"],
-[data-slot="dialog-content"],
-[data-slot="sheet-overlay"],
-[data-slot="sheet-content"],
-[data-slot="popover-content"],
-[data-slot="hover-card-content"],
-[data-slot="select-content"],
-[data-slot="dropdown-menu-content"],
-[data-slot="dropdown-menu-sub-content"],
-[data-slot="context-menu-content"],
-[data-slot="context-menu-sub-content"],
-[data-slot="menubar-content"],
-[data-slot="menubar-sub-content"],
+   Every dialog, sheet, popover and menu of the kit renders in a Base UI portal, also one with its
+   own `data-slot`. A browser ignores the property. */
+[data-base-ui-portal] > *,
 [data-sonner-toast] {
   app-region: no-drag;
 }

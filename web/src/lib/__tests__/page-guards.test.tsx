@@ -26,6 +26,16 @@ describe("installChunkReloadGuard", () => {
       const script = `<script type="module" crossorigin src="${entrySrc}"></script>`;
       return new Response(`<!doctype html><html><head>${script}</head><body></body></html>`);
     });
+  const openDialog = () =>
+    render(
+      <ConfirmDialog
+        cancelLabel="Keep"
+        confirmLabel="Discard"
+        onConfirm={() => undefined}
+        open
+        title="Discard the draft?"
+      />
+    );
   const reportFailedChunk = () => window.dispatchEvent(new Event("vite:preloadError"));
   /** The guard takes a report only after it settled the one before. */
   const failChunk = async () => {
@@ -89,19 +99,23 @@ describe("installChunkReloadGuard", () => {
 
   it("Should keep the page while a dialog is open", () => {
     serve("/assets/index-newer.js");
-    render(
-      <ConfirmDialog
-        cancelLabel="Keep"
-        confirmLabel="Discard"
-        onConfirm={() => undefined}
-        open
-        title="Discard the draft?"
-      />
-    );
+    openDialog();
 
     reportFailedChunk();
 
     expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it("Should keep the page when a dialog opens while the server answers", async () => {
+    serve("/assets/index-newer.js");
+    const readPage = vi.spyOn(DOMParser.prototype, "parseFromString");
+    onTestFinished(() => readPage.mockRestore());
+
+    reportFailedChunk();
+    openDialog();
+    await vi.waitFor(() => expect(readPage).toHaveBeenCalled());
+
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

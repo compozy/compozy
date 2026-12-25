@@ -1,7 +1,8 @@
 // Suite: shell error boundaries
 // Invariant: a window or an overlay that fails leaves the rest of the shell in place. When its code
 // did not load, the way out reloads the page, because React cannot load that code again. An overlay
-// mounts with its host once its code is loaded, and a closed failure is gone at the next open.
+// mounts with its host once its code is loaded. A closed failure requests nothing, and it is gone at
+// the next open.
 // Owning layer: OS shell components. No prior suite owned these boundaries.
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type ComponentType } from "react";
@@ -105,7 +106,7 @@ describe("ShellOverlayBoundary", () => {
     expect(reload).toHaveBeenCalledOnce();
 
     fireEvent.click(within(recovery).getByRole("button", { name: "Close" }));
-    expect(screen.queryByText("About CompozyOS")).not.toBeInTheDocument();
+    expect(importAbout).toHaveBeenCalledOnce();
     fireEvent.click(await screen.findByRole("button", { name: "Open About" }));
     expect(await screen.findByText("About CompozyOS")).toBeInTheDocument();
   });

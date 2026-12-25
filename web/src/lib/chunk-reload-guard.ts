@@ -46,24 +46,31 @@ function claimReload(build: string): boolean {
   }
 }
 
+/** An open dialog can hold text that is not saved. */
+function isDialogOpen(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
 async function reloadForNewBuild(): Promise<void> {
   const loaded = entryScript(document);
   if (loaded === null) return;
   // A server that does not answer keeps the page: a reload would replace it with a browser error.
   const served = await servedEntryScript().catch(() => null);
-  if (served === null || served === loaded || !claimReload(served)) return;
+  if (served === null || served === loaded) return;
+  // A dialog can open while the server answers.
+  if (isDialogOpen() || !claimReload(served)) return;
   window.location.reload();
 }
 
 /**
  * Reloads the page when a part of the app does not load because the server has a newer build. The
  * old files are gone then, and every part that is not loaded yet fails the same way. An open dialog
- * can hold text that is not saved, so it stops the reload: its error boundary offers one instead.
+ * stops the reload. A dialog that failed to load offers one in its error boundary instead.
  */
 export function installChunkReloadGuard(): () => void {
   let checking = false;
   const onPreloadError = () => {
-    if (checking || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    if (checking || isDialogOpen()) return;
     checking = true;
     void reloadForNewBuild().finally(() => {
       checking = false;

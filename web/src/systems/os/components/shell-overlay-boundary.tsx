@@ -8,7 +8,10 @@ import { OsWindowErrorBoundary } from "./os-window-error-boundary";
 
 interface ShellOverlayBoundaryProps {
   children: ReactNode;
-  /** False while the host keeps a closed overlay mounted: its failure then shows nothing. */
+  /**
+   * False while the host keeps a closed overlay mounted: its failure then shows nothing, and the
+   * next open starts from the overlay again.
+   */
   open?: boolean;
   /** What could not open. */
   title?: string;
@@ -30,7 +33,8 @@ export function ShellOverlayBoundary({
   return (
     <OsWindowErrorBoundary
       title={heading}
-      fallback={retry => (
+      open={open}
+      fallback={
         <ConfirmDialog
           open={open}
           title={heading}
@@ -39,13 +43,10 @@ export function ShellOverlayBoundary({
           confirmLabel={m.shell_reload({}, { locale })}
           onConfirm={() => window.location.reload()}
           onOpenChange={nextOpen => {
-            if (nextOpen) return;
-            // The next open starts from the overlay again, not from this failure.
-            retry();
-            onClose();
+            if (!nextOpen) onClose();
           }}
         />
-      )}
+      }
     >
       <Suspense fallback={null}>{children}</Suspense>
     </OsWindowErrorBoundary>
