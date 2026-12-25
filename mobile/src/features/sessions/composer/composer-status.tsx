@@ -4,7 +4,7 @@ import ListPlus from "lucide-react-native/icons/list-plus";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { Elapsed, Icon, Text } from "@/components/ui";
+import { Elapsed, Icon, Text, useAnnouncement } from "@/components/ui";
 import { composerNoticeText, type ComposerNotice } from "./composer-notice";
 import { QueuedMessages } from "./queued-messages";
 import type { QueueAction, QueuedPrompt } from "./queued-prompts";
@@ -38,6 +38,9 @@ export function ComposerStatus({
   const waiting = queued.length > 0;
   const waitingText = m.mobile_composer_queued_count({ count: queued.length }, { locale });
   const outcome = feedback && sendFeedbackText(feedback, locale);
+  const problem = notice && composerNoticeText(notice, locale);
+  useAnnouncement(outcome && `${outcome.lead}. ${outcome.rest}`);
+  useAnnouncement(problem);
   return (
     <>
       {(turnRunning || waiting) && (
@@ -83,7 +86,7 @@ export function ComposerStatus({
           {` · ${outcome.rest}`}
         </Text>
       )}
-      {notice && (
+      {problem && (
         <Text
           variant="meta"
           tone="destructive"
@@ -91,7 +94,7 @@ export function ComposerStatus({
           accessibilityRole="alert"
           className="px-1.5"
         >
-          {composerNoticeText(notice, locale)}
+          {problem}
         </Text>
       )}
     </>

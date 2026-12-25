@@ -15,7 +15,15 @@ import Tag from "lucide-react-native/icons/tag";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { DiffStat, Icon, LabelChip, PropertyRow, ProviderMark, Text } from "@/components/ui";
+import {
+  DiffStat,
+  Icon,
+  LabelChip,
+  PropertyRow,
+  ProviderMark,
+  Text,
+  useAnnouncement,
+} from "@/components/ui";
 import type { SessionChanges } from "@/data/session-actions";
 import type { SessionRef } from "@/data/sessions";
 import { pluralForm } from "@/lib/plural";
@@ -174,6 +182,7 @@ function BranchRow({
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
+  useAnnouncement(copied ? m.mobile_details_branch_copied({}, { locale }) : null);
   return (
     <PropertyRow icon={GitBranch} label={m.mobile_details_branch({}, { locale })}>
       <Pressable

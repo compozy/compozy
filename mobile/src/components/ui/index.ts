@@ -52,4 +52,5 @@ export { StateGlyph, type StateGlyphProps, type StateGlyphState } from "./state-
 export { Surface, type SurfaceProps, type SurfaceVariant } from "./surface";
 export { Text, type TextProps, type TextTone, type TextVariant, type TextWeight } from "./text";
 export { TextField, type TextFieldProps } from "./text-field";
+export { useAnnouncement, type AnnouncementOptions } from "./use-announcement";
 export { useCodeScheme } from "./use-code-lines";

@@ -153,6 +153,7 @@ function AnswerOnComputer({ group }: { group: boolean }) {
   return (
     <Notice
       icon={Monitor}
+      live={false}
       text={
         group
           ? m.mobile_needs_you_group_on_computer({}, { locale })
