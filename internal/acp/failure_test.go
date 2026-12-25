@@ -218,6 +218,18 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			wantAction: ProviderFailureActionLogin,
 		},
 		{
+			name: "Should classify an ended sign-in as login",
+			err: &acpsdk.RequestError{
+				Code:    -32603,
+				Message: "Internal error",
+				Data: map[string]any{
+					"error": "Your access could not be refreshed. Please log out and sign in again.",
+				},
+			},
+			wantKind:   ProviderFailureUnauthenticated,
+			wantAction: ProviderFailureActionLogin,
+		},
+		{
 			name: "Should classify unknown models as change model",
 			err: &acpsdk.RequestError{
 				Code:    -32603,
