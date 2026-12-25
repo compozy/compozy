@@ -51,6 +51,11 @@ overlaps: RT-computers-billing; RT-sign-in-first-run
    - Confirm the tax line reads `Prices in USD. Plus applicable taxes, calculated at checkout.`
    - Toggle to **Monthly** and verify `USD 9.99` `/month` and **Get Pro** updating to
      `https://cloud.compozy.com/billing/upgrade?interval=month`. Toggle back to **Annual**.
+   - Confirm **Continue a session on another computer** is in the Pro card, and that the comparison
+     shows it as `Not included` for Free and `Included` for Pro.
+   - With a screen reader at desktop width, confirm each comparison value has its plan name.
+   - Use find in page for `pro-rata`. In a browser that opens a closed answer for a match, confirm
+     that **What is the refund policy?** opens. Confirm that a second question closes the first.
    - Expand FAQ **Why does CompozyOS ask me to sign in?** and follow its link to
      `/docs/account/sign-in`.
    - Expand FAQ **What is the refund policy?** and follow its link to `/legal/refunds`.

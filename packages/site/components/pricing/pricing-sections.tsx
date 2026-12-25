@@ -4,7 +4,6 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 import { Eyebrow, Pill, cn } from "@compozy/ui";
 import { ArrowRight, Check, ChevronDown, Download, Minus } from "@compozy/ui/icons";
-import { useState } from "react";
 
 import { ASSET } from "@/components/landing/assets";
 import { CONTAINER, FOCUS, HAIRLINE } from "@/components/site/layout";
@@ -288,7 +287,7 @@ export function PricingComparison() {
 
                       <div className="grid grid-cols-2 gap-4 md:contents">
                         <div className="flex items-center gap-2 text-[14px]">
-                          <span className="font-mono text-[11.5px] text-subtle md:hidden">
+                          <span className="font-mono text-[11.5px] text-subtle md:sr-only">
                             Free:
                           </span>
                           {row.free === null ? (
@@ -302,7 +301,7 @@ export function PricingComparison() {
                         </div>
 
                         <div className="flex items-center gap-2 text-[14px]">
-                          <span className="font-mono text-[11.5px] text-brand-strong md:hidden">
+                          <span className="font-mono text-[11.5px] text-brand-strong md:sr-only">
                             Pro:
                           </span>
                           <span
@@ -332,8 +331,6 @@ export function PricingComparison() {
 
 export function PricingFaq({ initialOpenId = null }: { initialOpenId?: string | null }) {
   const locale = useSiteLocale();
-  const [openId, setOpenId] = useState<string | null>(initialOpenId);
-
   return (
     <section id="faq" className={cn("scroll-mt-20 border-t py-14 md:py-24", HAIRLINE)}>
       <div className={cn(CONTAINER, "grid gap-12 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-16")}>
@@ -353,47 +350,43 @@ export function PricingFaq({ initialOpenId = null }: { initialOpenId?: string | 
         </div>
 
         <div className="divide-y divide-site-light-080 border-y border-site-light-080">
-          {pricingFaq(locale).map(item => {
-            const open = openId === item.id;
-            return (
-              <div key={item.id} id={`faq-${item.id}`} className="py-1">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => setOpenId(current => (current === item.id ? null : item.id))}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-6 py-5 text-left text-[17px]/[1.35] font-normal text-fg transition-colors hover:text-fg-strong sm:text-[18.5px]",
-                    FOCUS
-                  )}
-                >
-                  <span>{item.question}</span>
-                  <ChevronDown
-                    aria-hidden
-                    className={cn(
-                      "size-4 shrink-0 text-subtle transition-transform duration-200",
-                      open && "rotate-180 text-fg"
-                    )}
-                  />
-                </button>
-                {open ? (
-                  <div className="space-y-3.5 pr-8 pb-6">
-                    {item.answer.map(paragraph => (
-                      <Muted key={paragraph} className="text-[15.5px]/[1.6]">
-                        {paragraph}
-                      </Muted>
-                    ))}
-                    {item.link ? (
-                      <div className="pt-1">
-                        <TextLink href={item.link.href} className="text-[14.5px]">
-                          {item.link.label}
-                        </TextLink>
-                      </div>
-                    ) : null}
+          {pricingFaq(locale).map(item => (
+            // Every answer is in the HTML, and the browser keeps one open at a time.
+            <details
+              key={item.id}
+              id={`faq-${item.id}`}
+              name="pricing-faq"
+              open={item.id === initialOpenId}
+              className="group/faq py-1"
+            >
+              <summary
+                className={cn(
+                  "flex w-full cursor-pointer list-none items-center justify-between gap-6 py-5 text-left text-[17px]/[1.35] font-normal text-fg transition-colors hover:text-fg-strong sm:text-[18.5px] [&::-webkit-details-marker]:hidden",
+                  FOCUS
+                )}
+              >
+                <span>{item.question}</span>
+                <ChevronDown
+                  aria-hidden
+                  className="size-4 shrink-0 text-subtle transition-transform duration-200 group-open/faq:rotate-180 group-open/faq:text-fg"
+                />
+              </summary>
+              <div className="space-y-3.5 pr-8 pb-6">
+                {item.answer.map(paragraph => (
+                  <Muted key={paragraph} className="text-[15.5px]/[1.6]">
+                    {paragraph}
+                  </Muted>
+                ))}
+                {item.link ? (
+                  <div className="pt-1">
+                    <TextLink href={item.link.href} className="text-[14.5px]">
+                      {item.link.label}
+                    </TextLink>
                   </div>
                 ) : null}
               </div>
-            );
-          })}
+            </details>
+          ))}
         </div>
       </div>
     </section>
