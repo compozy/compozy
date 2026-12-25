@@ -28,12 +28,14 @@ const (
 	tunnelTimeout        = remoteclient.DefaultDialTimeout
 	policyCloseDrain     = 1500 * time.Millisecond
 	maxTunnelResponse    = 64 << 10
+	// firstStreamWindow is the number of bytes that a stream can send before the computer reads any of them.
+	firstStreamWindow = 256 << 10
 )
 
 // tunnel adds the controller's transport policy to a shared remoteclient tunnel.
 type tunnel struct {
 	*remoteclient.Tunnel
-	// received counts the bytes of every stream, so a busy link is not mistaken for a dead one.
+	// received counts the bytes that prove a live computer, so a busy link is not mistaken for a dead one.
 	received      atomic.Int64
 	transport     *http.Transport
 	moveTransport *http.Transport
@@ -41,15 +43,26 @@ type tunnel struct {
 	patient *http.Transport
 }
 
-// receivedConn adds the bytes that one stream reads to its tunnel.
+// receivedConn adds the bytes that one stream exchanged with the computer to its tunnel.
 type receivedConn struct {
 	net.Conn
 	received *atomic.Int64
+	sent     atomic.Int64
 }
 
-func (c receivedConn) Read(p []byte) (int, error) {
+func (c *receivedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.received.Add(int64(n))
+	return n, err
+}
+
+// Write counts an upload only after its first window. The stream can send more bytes only when the computer
+// reads the earlier ones, and a dead link accepts at most one window.
+func (c *receivedConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if c.sent.Add(int64(n)) > firstStreamWindow {
+		c.received.Add(int64(n))
+	}
 	return n, err
 }
 
@@ -127,7 +140,7 @@ func (t *tunnel) dialReceived(ctx context.Context, network, address string) (net
 	if err != nil {
 		return nil, err
 	}
-	return receivedConn{Conn: conn, received: &t.received}, nil
+	return &receivedConn{Conn: conn, received: &t.received}, nil
 }
 
 // tunnelTransports returns the bridge transport and a twin that waits longer for response headers.
@@ -205,7 +218,7 @@ func (c *connection) check(ctx context.Context, now time.Time) (drop routeDrop) 
 	response, err := c.transport.RoundTrip(req)
 	if err != nil {
 		if c.received.Load() > received {
-			// A large transfer delays the answer, but its bytes prove that the link works.
+			// A large transfer delays the answer, but its progress proves that the link works.
 			return routeDrop{}
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
