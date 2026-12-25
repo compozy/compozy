@@ -68,6 +68,11 @@ func (m *Manager) AcceptSuggestion(
 	if err != nil {
 		return SuggestionAcceptance{}, err
 	}
+	if !jobExists {
+		if err := validateOneTimeSchedule(nil, prepared.Schedule, m.now()); err != nil {
+			return SuggestionAcceptance{}, err
+		}
+	}
 
 	accepted, err := m.store.ResolveSuggestion(
 		ctx,

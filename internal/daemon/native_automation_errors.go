@@ -41,7 +41,8 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 			fmt.Errorf("%w: %w", toolspkg.ErrToolDenied, err),
 			toolspkg.ReasonAutomationScopeForbidden,
 		)
-	case errors.Is(err, automationpkg.ErrDaemonLifecycleCommandBlocked):
+	case errors.Is(err, automationpkg.ErrDaemonLifecycleCommandBlocked),
+		errors.Is(err, automationpkg.ErrInvalidScheduleTime):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeInvalidInput,
 			id,

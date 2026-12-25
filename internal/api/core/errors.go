@@ -327,6 +327,7 @@ func StatusForAutomationError(err error) int {
 		return http.StatusConflict
 	case errors.Is(err, automationpkg.ErrInvalidRequiredRead),
 		errors.Is(err, automationpkg.ErrInvalidScheduleTimezone),
+		errors.Is(err, automationpkg.ErrInvalidScheduleTime),
 		errors.Is(err, automationpkg.ErrInvalidExpiresAt):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, ErrAutomationValidation):

@@ -16,6 +16,9 @@ func (m *Manager) CreateJob(ctx context.Context, job Job) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	if err := validateOneTimeSchedule(nil, prepared.Schedule, m.now()); err != nil {
+		return Job{}, err
+	}
 	return m.createPreparedJob(ctx, prepared)
 }
 

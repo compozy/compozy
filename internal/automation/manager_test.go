@@ -1365,6 +1365,41 @@ func TestManagerUpdateJobRejectsDaemonLifecycleCommands(t *testing.T) {
 	}
 }
 
+func TestManagerOneTimeScheduleInThePast(t *testing.T) {
+	t.Parallel()
+
+	h := newManagerHarness(t)
+	current := time.Date(2026, 4, 12, 11, 0, 0, 0, time.UTC)
+	manager := h.newManager(t, compozyconfig.AutomationConfig{}, WithManagerNow(func() time.Time { return current }))
+	past := current.Add(-time.Minute).Format(time.RFC3339)
+	oneTimeJob := func(at string) Job {
+		job := testJob(AutomationScopeWorkspace, "one-time", h.workspace.ID)
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: at}
+		return job
+	}
+
+	if _, err := manager.CreateJob(h.ctx, oneTimeJob(past)); !errors.Is(err, ErrInvalidScheduleTime) {
+		t.Fatalf("CreateJob(past time) error = %v, want ErrInvalidScheduleTime", err)
+	}
+	created, err := manager.CreateJob(h.ctx, oneTimeJob(current.Add(time.Hour).Format(time.RFC3339)))
+	if err != nil {
+		t.Fatalf("CreateJob(future time) error = %v", err)
+	}
+	changed := created
+	changed.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: past}
+	if _, err := manager.UpdateJob(h.ctx, changed); !errors.Is(err, ErrInvalidScheduleTime) {
+		t.Fatalf("UpdateJob(past time) error = %v, want ErrInvalidScheduleTime", err)
+	}
+
+	// A job that already ran keeps its time and stays editable.
+	current = current.Add(2 * time.Hour)
+	renamed := created
+	renamed.Name = "one-time-renamed"
+	if updated, err := manager.UpdateJob(h.ctx, renamed); err != nil || updated.Name != renamed.Name {
+		t.Fatalf("UpdateJob(saved time) = %#v, %v, want the new name", updated, err)
+	}
+}
+
 func TestManagerDynamicLoopTargetCRUDValidatesLoopStarter(t *testing.T) {
 	t.Parallel()
 

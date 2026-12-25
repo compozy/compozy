@@ -2064,6 +2064,11 @@ func TestStatusForAutomationErrorMapsAdditionalSentinels(t *testing.T) {
 			want: http.StatusBadRequest,
 		},
 		{
+			name: "Should map a one-time schedule in the past to an invalid request",
+			err:  automationpkg.ErrInvalidScheduleTime,
+			want: http.StatusUnprocessableEntity,
+		},
+		{
 			name: "Should map read-only definitions to conflict",
 			err:  automationpkg.ErrDefinitionReadOnly,
 			want: http.StatusConflict,

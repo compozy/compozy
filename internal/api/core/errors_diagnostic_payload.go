@@ -29,7 +29,8 @@ func checkDiagnosticCode(err error) string {
 	for _, sentinel := range []error{
 		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode,
 		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
-		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidExpiresAt,
+		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidScheduleTime,
+		automationpkg.ErrInvalidExpiresAt,
 	} {
 		if errors.Is(err, sentinel) {
 			return sentinel.Error()
