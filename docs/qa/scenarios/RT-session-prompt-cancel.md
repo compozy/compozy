@@ -75,3 +75,5 @@ Cancellation-marker query correction 2026-11-04: persisted cancellation markers 
 the payload. Restart recovery pages the matching turn markers and checks that kind, so it
 rejects canceled work while the asynchronous skip write is pending. Slow cancellation and
 restart tests retain their original assertions.
+
+QA impact 2026-12-24 (prompt intake): the daemon records the end of a canceled turn before the session accepts new work. It now tries this write three times. If each attempt fails, the session goes through the normal stop and ends `stopped`, and it no longer stays in `stopping`. Cancel a turn while the session database refuses writes, confirm the terminal state, then send a message and confirm that the session resumes. The `TestCancelTurn` suite owns the fault injection.

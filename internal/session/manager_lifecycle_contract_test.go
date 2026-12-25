@@ -4455,21 +4455,33 @@ type terminalWriteFailingRecorder struct {
 	fail        *atomic.Bool
 	writeErr    error
 	afterCommit bool
+	// once makes the failure transient: the next write of the event succeeds.
+	once bool
+}
+
+func (r *terminalWriteFailingRecorder) failing(eventType string) bool {
+	want := r.eventType
+	if want == "" {
+		want = EventTypeSessionStopped
+	}
+	if eventType != want {
+		return false
+	}
+	if r.once {
+		return r.fail.Swap(false)
+	}
+	return r.fail.Load()
 }
 
 func (r *terminalWriteFailingRecorder) AppendEventIfAbsent(
 	ctx context.Context,
 	event store.SessionEvent,
 ) (store.SessionEvent, bool, error) {
-	eventType := r.eventType
-	if eventType == "" {
-		eventType = EventTypeSessionStopped
-	}
-	if event.Type == eventType && r.fail.Load() && !r.afterCommit {
+	if !r.afterCommit && r.failing(event.Type) {
 		return store.SessionEvent{}, false, r.writeErr
 	}
 	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
-	if event.Type == eventType && r.fail.Load() {
+	if r.afterCommit && r.failing(event.Type) {
 		return persisted, inserted, errors.Join(err, r.writeErr)
 	}
 	return persisted, inserted, err
