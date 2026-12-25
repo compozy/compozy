@@ -70,6 +70,10 @@
   color: var(--color-warning);
 }
 
+.site-api-endpoint:lang(pt) .group\/property > div:first-child > code:has(> .text-red-400)::after {
+  content: "obrigatório";
+}
+
 .site-api-endpoint .group\/property > div + div {
   margin-top: 0.375rem;
   font-size: 14.5px;

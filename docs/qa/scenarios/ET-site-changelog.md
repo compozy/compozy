@@ -18,7 +18,7 @@ overlaps: SITE-changelog-release-receipts; REL-stable-changelog-hard-cut
 
 E2E-004 of the site redesign spec, stories US-007 and US-008. Compare one release against its GitHub Release body: no category, PR link, contributor or asset may be dropped (SITE-changelog-release-receipts owns that receipt).
 
-Walk at 1440×900 and 390×844 on `next start` in the dark theme, comparing each state with its approved draft in `web/src/drafts/` (gallery render URL `/__proto/render/<slug>?chrome=0&state=<state>&theme=dark`). Record console errors (none expected besides the anonymous `api.github.com` 403 and the `/_vercel/*` 404s outside Vercel), horizontal overflow (must be 0) and every deviation from the draft. Reduced motion must keep every section readable.
+Walk at 1440×900 and 390×844 on `next start` in the dark theme, comparing each state with its approved draft in `web/src/drafts/` (gallery render URL `/__proto/render/<slug>?chrome=0&state=<state>&theme=dark`). Record console errors (none expected besides the `/_vercel/*` 404s outside Vercel), horizontal overflow (must be 0) and every deviation from the draft. Reduced motion must keep every section readable.
 
 QA impact 2026-11-10 (review fixes R2, R4): betas, search and loaded pages live in the URL (`?betas=1&q=…&page=2`) and survive opening a release and going back. Release pages do not skip heading levels. With GitHub unavailable, a release page shows the error page that says the notes could not be loaded, links GitHub Releases and offers Try again. Each pulse-chart bar opens the release drawn under the pointer, including releases a few hours apart.
 

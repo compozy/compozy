@@ -1,0 +1,31 @@
+name: Site smoke
+
+on:
+  # Vercel reports each deployment of compozy.com with this event.
+  deployment_status:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-smoke-${{ github.event.deployment.environment || 'scheduled' }}
+  cancel-in-progress: true
+
+jobs:
+  live-pages:
+    name: Published pages answer
+    if: >-
+      github.event_name != 'deployment_status' ||
+      (github.event.deployment.environment == 'Production' &&
+      github.event.deployment_status.state == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Request every page of the sitemap
+        run: node packages/site/scripts/check-live-site.mjs https://compozy.com
