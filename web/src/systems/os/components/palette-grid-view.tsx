@@ -164,7 +164,8 @@ export function PaletteGridView({
           ) : null}
           <div
             className="grid gap-2"
-            role="row"
+            // A filter can leave a section without a tile, and a row needs a cell.
+            role={section.tiles.length > 0 ? "row" : undefined}
             style={{ gridTemplateColumns: `repeat(${safeColumns}, minmax(0, 1fr))` }}
           >
             {section.tiles.map(({ tile, index }) => (

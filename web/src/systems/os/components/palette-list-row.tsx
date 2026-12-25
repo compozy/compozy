@@ -48,7 +48,7 @@ function RowIcon({ icon }: { icon?: string }) {
   const token = icon?.trim();
   const Glyph = token ? cmdPaletteIconRegistry[token] : undefined;
   if (Glyph) {
-    return <Glyph aria-hidden="true" className="size-4 shrink-0 text-subtle" />;
+    return <Glyph aria-hidden="true" className="size-4" />;
   }
-  return <KindIcon kind={icon ?? "item"} size="sm" />;
+  return <KindIcon className="text-current" kind={icon ?? "item"} size="sm" />;
 }

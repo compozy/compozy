@@ -16,6 +16,7 @@ export function OsPaletteDomainRow({ row }: { row: OsPaletteDomainRow }) {
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <OsPaletteRowMark>
         <KindIcon
+          className="text-current"
           fallback={descriptor.icon}
           kind={row.app}
           size="sm"
