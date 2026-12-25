@@ -16,7 +16,7 @@ type MutationGate struct {
 }
 
 type deviceMutationState struct {
-	active      map[uint64]context.CancelFunc
+	active      map[uint64]context.CancelCauseFunc
 	drained     chan struct{}
 	revocations int
 	revoked     bool
@@ -82,7 +82,7 @@ func (g *MutationGate) acquire(ctx context.Context, deviceID string) (context.Co
 	g.next++
 	handle := g.next
 	// #nosec G118 -- the lease owns cancel and invokes it on release or revocation.
-	mutationCtx, cancel := context.WithCancel(ctx)
+	mutationCtx, cancel := context.WithCancelCause(ctx)
 	state.active[handle] = cancel
 	g.mu.Unlock()
 
@@ -110,14 +110,15 @@ func (g *MutationGate) beginRevocation(ctx context.Context, deviceID string) (fu
 	g.mu.Lock()
 	state := g.deviceState(deviceID)
 	state.revocations++
-	cancellations := make([]context.CancelFunc, 0, len(state.active))
+	cancellations := make([]context.CancelCauseFunc, 0, len(state.active))
 	for _, cancel := range state.active {
 		cancellations = append(cancellations, cancel)
 	}
 	drained := state.drained
 	g.mu.Unlock()
 	for _, cancel := range cancellations {
-		cancel()
+		// The cause separates a revocation from a client that left, so the client gets the revocation error.
+		cancel(ErrDeviceRevoked)
 	}
 
 	if drained != nil {
@@ -164,7 +165,7 @@ func (g *MutationGate) release(deviceID string, handle uint64) {
 		return
 	}
 	delete(state.active, handle)
-	cancel()
+	cancel(nil)
 	if len(state.active) == 0 && state.drained != nil {
 		close(state.drained)
 		state.drained = nil
@@ -177,7 +178,7 @@ func (g *MutationGate) release(deviceID string, handle uint64) {
 func (g *MutationGate) deviceState(deviceID string) *deviceMutationState {
 	state := g.devices[deviceID]
 	if state == nil {
-		state = &deviceMutationState{active: make(map[uint64]context.CancelFunc)}
+		state = &deviceMutationState{active: make(map[uint64]context.CancelCauseFunc)}
 		g.devices[deviceID] = state
 	}
 	return state
