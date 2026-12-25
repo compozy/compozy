@@ -424,6 +424,7 @@ html[data-reduce-motion="true"] *::before,
 html[data-reduce-motion="true"] *::after {
   animation-duration: 0.001ms !important;
   animation-delay: 0.001ms !important;
+  animation-iteration-count: 1 !important;
   transition-duration: 0.001ms !important;
 }
 
@@ -433,13 +434,15 @@ html[data-reduce-motion="true"]::view-transition-new(*) {
   animation: none !important;
 }
 
-/* `0.001ms` preserves animation-end callbacks while removing visible motion. */
+/* `0.001ms` preserves animation-end callbacks while removing visible motion. One
+   iteration ends a loop at once: an endless one would spin at that duration. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
     animation-delay: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
 

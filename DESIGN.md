@@ -1186,7 +1186,10 @@ Use the named duration and easing tokens (`duration-fast`, `duration-base`,
 same values from `packages/ui/src/lib/motion.ts`. Reduced motion is global and
 implemented in `tokens-runtime.css` with a near-zero duration so animation
 lifecycle callbacks still fire. An endless loop would spin at that duration, so
-a looping animation stops outright under reduced motion (`animation: none`).
+the same rule runs each animation once and the loop rests on its base style. A
+loop whose base style is not a good still frame sets its own (`animation: none`
+plus the rest style). In the desktop shell the Reduce motion switch sets that
+CSS and the `MotionConfig` of React motion together.
 
 Animate only `opacity` and `transform`: they run on the compositor, so a long
 list can move without repainting or reflowing.

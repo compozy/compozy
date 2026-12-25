@@ -12,8 +12,10 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
+import { useReducedMotionConfig } from "motion/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { OsShellProvider } from "../../components/os-shell-provider";
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import { RoutingCoordinator } from "../../lib/routing-coordinator";
 import type {
@@ -310,6 +312,7 @@ function createShell({ live = true, authoritative = true, withPeer = true } = {}
   return {
     controller,
     coordinator,
+    handle: shell,
     history,
     get state() {
       return currentState;
@@ -390,6 +393,20 @@ describe("document reduced motion", () => {
     unmount();
     expect(document.documentElement).toHaveAttribute("data-reduce-motion", "false");
     document.documentElement.removeAttribute("data-reduce-motion");
+  });
+
+  it("Should give React motion the app preference live", () => {
+    const shell = createShell();
+    const { result } = renderHook(useReducedMotionConfig, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <OsShellProvider shell={shell.handle}>{children}</OsShellProvider>
+      ),
+    });
+    expect(result.current).not.toBe(true);
+    act(() => shell.setRuntimeState({ reduceMotion: true }));
+    expect(result.current).toBe(true);
+    act(() => shell.setRuntimeState({ reduceMotion: false }));
+    expect(result.current).not.toBe(true);
   });
 });
 
