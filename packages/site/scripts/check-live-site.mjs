@@ -47,7 +47,8 @@ if (pages.length === 0) {
 const checks = pages.flatMap(page => {
   const open = { url: page.href };
   // The router of the site asks for a section with this request when a link to it comes into view.
-  const isSection = page.pathname.split("/").filter(Boolean).length < 2;
+  const route = page.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}(?=\/)/, "");
+  const isSection = route.split("/").filter(Boolean).length < 2;
   return isSection ? [open, { url: `${page.href}?_rsc=`, headers: { rsc: "1" } }] : [open];
 });
 const total = checks.length;
