@@ -385,6 +385,74 @@ func TestProcessShutdownCancellationContract(t *testing.T) {
 			t.Fatal("relay Call() did not settle after shutdown")
 		}
 	})
+
+	t.Run("Should wait for an answer and then report a stopped call as a shutdown", func(t *testing.T) {
+		t.Parallel()
+
+		process := launchHelperProcess(t, "default", LaunchConfig{})
+		cleanupProcessShutdownContract(t, process)
+		initializeProcess(t, process, InitializeRuntime{
+			HealthCheckIntervalMS: 60_000,
+			HealthCheckTimeoutMS:  100,
+			ShutdownTimeoutMS:     250,
+			DefaultHookTimeoutMS:  100,
+		})
+		started := make(chan struct{})
+		release := make(chan struct{}, 1)
+		if err := process.HandleMethod(
+			"host/block",
+			func(ctx context.Context, _ json.RawMessage) (any, error) {
+				started <- struct{}{}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+					return map[string]bool{"released": true}, nil
+				}
+			},
+		); err != nil {
+			t.Fatalf("HandleMethod(host/block) error = %v", err)
+		}
+		callErr := make(chan error, 1)
+		startCall := func() {
+			t.Helper()
+			go func() {
+				callErr <- process.Call(testContext(t), "relay_to_host", map[string]any{
+					"method": "host/block",
+					"params": map[string]string{"value": "blocked"},
+				}, nil)
+			}()
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("inbound handler did not start")
+			}
+		}
+
+		startCall()
+		endedCtx, cancel := context.WithCancel(testContext(t))
+		cancel()
+		if err := process.WaitIdle(endedCtx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("WaitIdle(call in progress) error = %v, want context.Canceled", err)
+		}
+		idle := make(chan error, 1)
+		go func() { idle <- process.WaitIdle(testContext(t)) }()
+		release <- struct{}{}
+		if err := <-idle; err != nil {
+			t.Fatalf("WaitIdle(answered call) error = %v", err)
+		}
+		if err := <-callErr; err != nil {
+			t.Fatalf("Call(answered) error = %v", err)
+		}
+
+		startCall()
+		if err := process.Shutdown(testContext(t)); err != nil {
+			t.Fatalf("Shutdown() error = %v", err)
+		}
+		if err := <-callErr; !errors.Is(err, ErrShutdownInProgress) {
+			t.Fatalf("Call(stopped process) error = %v, want ErrShutdownInProgress", err)
+		}
+	})
 }
 
 type blockingCompletionProcessStore struct {

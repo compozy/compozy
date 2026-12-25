@@ -212,10 +212,7 @@ func (m *Manager) recoverOwnedInstance(
 			return 0, false
 		}
 
-		m.mu.RLock()
-		ext := m.instanceLocked(key)
-		ownsInstance := ext != nil && (owner == nil || ext == owner) && !ext.supervisionStopped
-		m.mu.RUnlock()
+		ext, ownsInstance := m.supervisedInstance(key, owner)
 		if !ownsInstance {
 			return 0, false
 		}
@@ -226,6 +223,12 @@ func (m *Manager) recoverOwnedInstance(
 			reason = transaction.rollback(m.lifecycleContext(), err)
 			continue
 		}
+		if _, current := m.supervisedInstance(key, ext); !current {
+			// A reload replaced the instance during the launch. This process must not take the source session
+			// of the new one.
+			m.discardRecoveredRuntime(key, transaction)
+			return 0, false
+		}
 		if err := m.activatePreparedSourceSession(m.lifecycleContext(), resourceSession, transaction); err != nil {
 			reason = transaction.rollback(m.lifecycleContext(), err)
 			continue
@@ -233,17 +236,7 @@ func (m *Manager) recoverOwnedInstance(
 
 		nextGeneration, name, source, accepted := m.acceptRecoveredRuntime(key, owner, ext, launched)
 		if !accepted {
-			if discardErr := transaction.rollback(
-				m.lifecycleContext(),
-				errors.New("extension: recovered runtime rejected"),
-			); discardErr != nil {
-				m.logger.Warn(
-					"extension.lifecycle.shutdown_failed",
-					managerExtensionKey, key.runtimeID(),
-					"recovered", false,
-					"error", discardErr,
-				)
-			}
+			m.discardRecoveredRuntime(key, transaction)
 			return 0, false
 		}
 		transaction.commit()
@@ -261,6 +254,27 @@ func (m *Manager) recoverOwnedInstance(
 		)
 
 		return nextGeneration, true
+	}
+}
+
+func (m *Manager) supervisedInstance(key InstanceKey, owner *managedExtension) (*managedExtension, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	ext := m.instanceLocked(key)
+	return ext, ext != nil && (owner == nil || ext == owner) && !ext.supervisionStopped
+}
+
+func (m *Manager) discardRecoveredRuntime(key InstanceKey, transaction *extensionStartupTransaction) {
+	if err := transaction.rollback(
+		m.lifecycleContext(),
+		errors.New("extension: recovered runtime rejected"),
+	); err != nil {
+		m.logger.Warn(
+			"extension.lifecycle.shutdown_failed",
+			managerExtensionKey, key.runtimeID(),
+			"recovered", false,
+			"error", err,
+		)
 	}
 }
 

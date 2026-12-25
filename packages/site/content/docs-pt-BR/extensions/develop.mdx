@@ -591,7 +591,7 @@ O supervisor monitora as verificações de integridade e o encerramento dos proc
 
 O comando `compozy extension status <name>` informa o estado atual, incluindo `consecutive_failures` e `restart_backoff_ms`. Esses campos permitem distinguir um ciclo de falhas e reinicializações de uma falha persistente sem reinício.
 
-- Os comandos `enable` e `disable` recarregam o gerenciador com o daemon em execução.
+- A instalação, a atualização, os comandos `enable` e `disable` e a remoção reiniciam apenas os processos da extensão alterada. As demais extensões continuam em execução. As chamadas em andamento na extensão alterada têm até cinco segundos para terminar. Depois desse prazo, elas terminam com um erro.
 - Ao encerrar, o daemon envia primeiro um pedido cooperativo de `shutdown`. Se necessário, a camada de subprocessos força o encerramento.
 - Se a ativação de uma instância de desenvolvimento falhar, a última geração válida continuará em execução.
 
