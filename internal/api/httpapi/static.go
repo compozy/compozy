@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"fmt"
 	"html"
 	"io"
@@ -13,7 +14,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	webassets "github.com/compozy/compozy-web-assets"
@@ -69,6 +72,7 @@ func NewHostedAppHandlerFromDir(
 	handlers := &Handlers{
 		BaseHandlers: &core.BaseHandlers{Logger: logger, StartedAt: startedAt},
 		staticFS:     source.fs,
+		hostedAssets: &compressedAssets{},
 		hostedCloudMeta: []byte(`<head><meta name="compozy-cloud-origin" content="` +
 			html.EscapeString(cloudOrigin) + `">`),
 	}
@@ -220,6 +224,21 @@ func (h *Handlers) serveAsset(c *gin.Context, asset string) {
 		return
 	}
 
+	if h.hostedAssets != nil && compressibleAsset(cleanAsset) {
+		c.Writer.Header().Add("Vary", "Accept-Encoding")
+		if c.GetHeader("Range") == "" && core.AcceptsGzip(c.GetHeader("Accept-Encoding")) {
+			compressed, err := h.hostedAssets.read(cleanAsset, file)
+			if err != nil {
+				h.Logger.Error("httpapi: cannot compress static asset", "asset", cleanAsset, "error", err)
+				c.Status(http.StatusInternalServerError)
+				return
+			}
+			c.Header("Content-Encoding", "gzip")
+			c.Header("Content-Length", strconv.Itoa(len(compressed)))
+			http.ServeContent(c.Writer, c.Request, path.Base(asset), modified, bytes.NewReader(compressed))
+			return
+		}
+	}
 	if seeker, ok := file.(io.ReadSeeker); ok {
 		http.ServeContent(c.Writer, c.Request, path.Base(asset), modified, seeker)
 		return
@@ -231,6 +250,46 @@ func (h *Handlers) serveAsset(c *gin.Context, asset string) {
 		return
 	}
 	http.ServeContent(c.Writer, c.Request, path.Base(asset), modified, bytes.NewReader(data))
+}
+
+// Each hosted handler owns its cache. Two distributions can use different asset names.
+type compressedAssets struct {
+	mu      sync.Mutex
+	entries map[string]func() ([]byte, error)
+}
+
+func (a *compressedAssets) read(name string, file io.Reader) ([]byte, error) {
+	a.mu.Lock()
+	if a.entries == nil {
+		a.entries = make(map[string]func() ([]byte, error))
+	}
+	load := a.entries[name]
+	if load == nil {
+		load = sync.OnceValues(func() ([]byte, error) {
+			var buffer bytes.Buffer
+			writer := gzip.NewWriter(&buffer)
+			if _, err := io.Copy(writer, file); err != nil {
+				return nil, err
+			}
+			if err := writer.Close(); err != nil {
+				return nil, err
+			}
+			return buffer.Bytes(), nil
+		})
+		a.entries[name] = load
+	}
+	a.mu.Unlock()
+	// The first caller also waits here, so its file remains open through compression.
+	return load()
+}
+
+func compressibleAsset(asset string) bool {
+	switch path.Ext(asset) {
+	case ".js", ".css", ".svg", ".json", ".wasm":
+		return fingerprintedAsset.MatchString(asset)
+	default:
+		return false
+	}
 }
 
 // fingerprintedAsset matches Vite's build output, assets/<name>-<8-character hash>.<ext>. Public
