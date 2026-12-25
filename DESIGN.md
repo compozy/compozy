@@ -604,8 +604,9 @@ Accessibility floor: body text and labels must meet WCAG AA contrast against
 their owning surface, in both themes (`muted-foreground`, `subtle`, and `faint` all carry
 text, so each clears 4.5:1). Non-text indicators such as dots, bars, and rails must
 meet the 3:1 non-text floor. Syntax inks are text: `packages/ui/src/lib/code-themes.ts`
-corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff tints. If a token retune drops below those floors, fix the
-token or component at the source; do not locally override one callsite.
+corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff
+tints. If a token retune drops below those floors, fix the token or component at
+the source; do not locally override one callsite.
 
 ### Surface ramp
 
