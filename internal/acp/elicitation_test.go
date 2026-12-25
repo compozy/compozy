@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 					"type":"string",
 					"title":"Approach",
 					"description":"Which approach should I take?",
-					"oneOf":[{"const":"fast","title":"Fast path"},{"const":"safe","title":"Safe path"}]
+					"oneOf":[{"const":"fast","title":"Fast path"},
+						{"const":"safe","title":"Safe path","description":"Runs every check first"}]
 				},
 				"q0_custom":{
 					"type":"string",
@@ -155,8 +157,10 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			nativeAgy: true,
 			schema:    agySingleSchema,
 			answers:   []toolspkg.ClarifyAnswer{{Text: "Canary"}},
-			wantAsked: []toolspkg.ClarifyQuestion{{Question: "Which target?", Choices: []string{"Staging"}}},
-			want:      map[string]any{"q1_other": "Canary"},
+			wantAsked: []toolspkg.ClarifyQuestion{{
+				Question: "Which target?", Description: "Deployment target", Choices: []string{"Staging"},
+			}},
+			want: map[string]any{"q1_other": "Canary"},
 		},
 		{
 			name:      "Should preserve lexical order for mixed agy question keys",
@@ -173,8 +177,11 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			schema:  agySingleSchema,
 			answers: []toolspkg.ClarifyAnswer{{Choice: new(0)}, {Text: "A note"}},
 			wantAsked: []toolspkg.ClarifyQuestion{
-				{Question: "Which target?", Choices: []string{"Staging"}, ChoicesOnly: true},
-				{Question: "Other"},
+				{
+					Question: "Which target?", Description: "The agent has 1 question.\n\nDeployment target",
+					Choices: []string{"Staging"}, ChoicesOnly: true,
+				},
+				{Question: "Other", Description: "Optional free-form answer"},
 			},
 			want: map[string]any{"q1": "1", "q1_other": "A note"},
 		},
@@ -187,7 +194,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
 				Question: "Approach", Description: "Which approach should I take?",
-				Choices: []string{"Fast path", "Safe path"},
+				Choices:            []string{"Fast path", "Safe path"},
+				ChoiceDescriptions: []string{"", "Runs every check first"},
 			}},
 			want: map[string]any{"q0": "safe"},
 		},
@@ -199,7 +207,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
 				Question: "Approach", Description: "Which approach should I take?",
-				Choices: []string{"Fast path", "Safe path"},
+				Choices:            []string{"Fast path", "Safe path"},
+				ChoiceDescriptions: []string{"", "Runs every check first"},
 			}},
 			want: map[string]any{"q0_custom": "measure first"},
 		},
@@ -210,7 +219,7 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				{Text: "ledger"},
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
-				Question: "Name", Description: "What should I call the module?",
+				Question: "Name", Description: "Questions\n\nWhat should I call the module?",
 			}},
 			want: map[string]any{"q0": "ledger"},
 		},
@@ -240,14 +249,17 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			want: map[string]any{"question_0": "Postgres"},
 		},
 		{
-			name:   "Should use each field title when several fields carry no description",
+			name:   "Should show the form message once when several fields carry a title",
 			schema: titledMultiSchema,
 			answers: []toolspkg.ClarifyAnswer{
 				{Choice: new(1)},
 				{Choice: new(0)},
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{
-				{Question: "Database", Choices: []string{"Postgres", "SQLite"}, ChoicesOnly: true},
+				{
+					Question: "Database", Description: "Complete setup",
+					Choices: []string{"Postgres", "SQLite"}, ChoicesOnly: true,
+				},
 				{Question: "Region", Choices: []string{"Europe", "United States"}, ChoicesOnly: true},
 			},
 			want: map[string]any{"q0": "sqlite", "q1": "eu"},
@@ -264,6 +276,51 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				ChoicesOnly: true,
 			}},
 			want: map[string]any{"q0": " prod "},
+		},
+		{
+			name: "Should keep the wording of a provider question tool",
+			schema: `{"sessionId":"sess-direct","toolCallId":"call-1","mode":"form","message":"Agent has questions",
+				"requestedSchema":{"type":"object","properties":{
+					"q0":{"type":"string","title":"Name"},"q1":{"type":"string","title":"Owner","description":"Who keeps it?"}
+				}}}`,
+			answers: []toolspkg.ClarifyAnswer{{Text: "ledger"}, {Text: "billing"}},
+			wantAsked: []toolspkg.ClarifyQuestion{
+				{Question: "Name"}, {Question: "Owner", Description: "Who keeps it?"},
+			},
+			want: map[string]any{"q0": "ledger", "q1": "billing"},
+		},
+		{
+			name: "Should ask for an approval when the form has no fields",
+			schema: `{"sessionId":"sess-direct","mode":"form","message":"Deploy version 2.3 to production?",
+				"requestedSchema":{"type":"object","properties":{}}}`,
+			answers: []toolspkg.ClarifyAnswer{{Choice: new(0)}},
+			wantAsked: []toolspkg.ClarifyQuestion{
+				{
+					Question:    "Deploy version 2.3 to production?",
+					Choices:     []string{"Accept", "Decline"},
+					ChoicesOnly: true,
+				},
+			},
+			want: map[string]any{},
+		},
+		{
+			name: "Should answer boolean and enum fields in their schema type",
+			schema: `{"sessionId":"sess-direct","mode":"form","message":"Deploy version 2.3?",
+				"requestedSchema":{"type":"object","required":["dry_run","stage"],"properties":{
+					"dry_run":{"type":"boolean","title":"Dry run"},
+					"stage":{"type":"string","title":"Stage","enum":["prod","test"],"enumNames":["Production","Test"]},
+					"zone":{"type":"string","title":"Zone","enum":["eu","us"]}
+				}}}`,
+			answers: []toolspkg.ClarifyAnswer{{Choice: new(1)}, {Choice: new(0)}, {Choice: new(1)}},
+			wantAsked: []toolspkg.ClarifyQuestion{
+				{
+					Question: "Dry run", Description: "Deploy version 2.3?",
+					Choices: []string{"Yes", "No"}, ChoicesOnly: true,
+				},
+				{Question: "Stage", Choices: []string{"Production", "Test"}, ChoicesOnly: true},
+				{Question: "Zone", Choices: []string{"eu", "us"}, ChoicesOnly: true},
+			},
+			want: map[string]any{"dry_run": false, "stage": "prod", "zone": "us"},
 		},
 	}
 	for _, tt := range tests {
@@ -295,10 +352,11 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 					asked = append(
 						asked,
 						toolspkg.ClarifyQuestion{
-							Question:    item.Question,
-							Description: item.Description,
-							Choices:     item.Choices,
-							ChoicesOnly: item.ChoicesOnly,
+							Question:           item.Question,
+							Description:        item.Description,
+							Choices:            item.Choices,
+							ChoiceDescriptions: item.ChoiceDescriptions,
+							ChoicesOnly:        item.ChoicesOnly,
 						},
 					)
 				}
@@ -326,7 +384,11 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				t.Fatalf("asked %d questions, want %d", len(asked), len(tt.wantAsked))
 			}
 			for index, want := range tt.wantAsked {
-				if want.Description != "" && asked[index].Description != want.Description {
+				if !slices.Equal(asked[index].ChoiceDescriptions, want.ChoiceDescriptions) {
+					t.Fatalf("question[%d] choice descriptions = %#v, want %#v",
+						index, asked[index].ChoiceDescriptions, want.ChoiceDescriptions)
+				}
+				if asked[index].Description != want.Description {
 					t.Fatalf("description = %q, want %q", asked[index].Description, want.Description)
 				}
 				if asked[index].Question != want.Question {
@@ -359,88 +421,16 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 	}
 }
 
-func TestElicitationDeclinesWithoutAnAnswer(t *testing.T) {
+// The Claude and Codex question tools read cancel as an abort of the tool, and an
+// MCP server reads decline as the user's refusal. Each gets the outcome that does
+// not claim an operator decision, with the same named cause.
+func TestElicitationWithoutAnAnswerNamesTheCause(t *testing.T) {
 	t.Parallel()
 
-	params := json.RawMessage(`{
-		"sessionId":"sess-direct",
-		"mode":"form",
-		"message":"Questions",
+	const form = `"sessionId":"sess-direct","mode":"form","message":"Questions",
 		"requestedSchema":{"type":"object","properties":{
 			"q0":{"type":"string","oneOf":[{"const":"a","title":"A"}]}
-		}}
-	}`)
-	tests := []struct {
-		name    string
-		timeout time.Duration
-		asker   ElicitationAsker
-	}{
-		{
-			name:    "Should decline when no operator channel is wired",
-			timeout: time.Second,
-			asker:   nil,
-		},
-		{
-			name:    "Should decline when the session type cannot answer",
-			timeout: time.Second,
-			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
-				return toolspkg.ClarifyAnswer{}, ErrElicitationUnavailable
-			},
-		},
-		{
-			name:    "Should decline a timed-out question instead of hanging the turn",
-			timeout: 20 * time.Millisecond,
-			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
-				return toolspkg.ClarifyAnswer{}, context.DeadlineExceeded
-			},
-		},
-		{
-			name:    "Should decline a broker fallback answer",
-			timeout: time.Second,
-			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
-				return toolspkg.ClarifyAnswer{Fallback: true}, nil
-			},
-		},
-		{
-			name:    "Should decline an asker failure",
-			timeout: time.Second,
-			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
-				return toolspkg.ClarifyAnswer{}, errors.New("broker exploded")
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			proc := newElicitationTestProcess(t)
-			proc.permissionTimeout = tt.timeout
-			proc.elicitationAsker = tt.asker
-
-			result, reqErr := proc.handleCreateElicitation(t.Context(), params)
-			if reqErr != nil {
-				t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
-			}
-			response := result.(acpsdk.UnstableCreateElicitationResponse)
-			if response.Decline == nil {
-				t.Fatalf("response = %+v, want decline", response)
-			}
-			if response.Decline.Action != "decline" {
-				t.Fatalf("action = %q, want decline", response.Decline.Action)
-			}
-		})
-	}
-}
-
-func TestElicitationDeclineCarriesTheAskerCause(t *testing.T) {
-	t.Parallel()
-
-	params := json.RawMessage(`{
-		"sessionId":"sess-direct",
-		"mode":"form",
-		"message":"Questions",
-		"requestedSchema":{"type":"object","properties":{"q0":{"type":"string"}}}
-	}`)
+		}}`
 	tests := []struct {
 		name       string
 		asker      ElicitationAsker
@@ -448,15 +438,31 @@ func TestElicitationDeclineCarriesTheAskerCause(t *testing.T) {
 		wantError  string
 	}{
 		{
-			name:       "Should name an unavailable operator channel",
+			name:       "Should name a missing operator channel",
 			asker:      nil,
 			wantReason: "unavailable",
 			wantError:  "operator elicitation is unavailable",
 		},
 		{
-			name: "Should name a timed-out question",
+			name: "Should name a session type that cannot answer",
+			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+				return toolspkg.ClarifyAnswer{}, ErrElicitationUnavailable
+			},
+			wantReason: "unavailable",
+			wantError:  "operator elicitation is unavailable",
+		},
+		{
+			name: "Should name a timed-out question instead of hanging the turn",
 			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
 				return toolspkg.ClarifyAnswer{}, context.DeadlineExceeded
+			},
+			wantReason: "timeout",
+			wantError:  "deadline exceeded",
+		},
+		{
+			name: "Should name the timeout of a broker fallback answer",
+			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+				return toolspkg.ClarifyAnswer{Fallback: true}, nil
 			},
 			wantReason: "timeout",
 			wantError:  "deadline exceeded",
@@ -474,26 +480,66 @@ func TestElicitationDeclineCarriesTheAskerCause(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			proc := newElicitationTestProcess(t)
-			proc.elicitationAsker = tt.asker
+			answer := func(params string) acpsdk.UnstableCreateElicitationResponse {
+				t.Helper()
+				proc := newElicitationTestProcess(t)
+				proc.elicitationAsker = tt.asker
+				result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(params))
+				if reqErr != nil {
+					t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+				}
+				return result.(acpsdk.UnstableCreateElicitationResponse)
+			}
+			assertCause := func(meta map[string]any) {
+				t.Helper()
+				if meta["reason"] != tt.wantReason {
+					t.Fatalf("reason = %v, want %q", meta["reason"], tt.wantReason)
+				}
+				message, _ := meta["error"].(string)
+				if !strings.Contains(message, tt.wantError) {
+					t.Fatalf("error = %q, want %q", message, tt.wantError)
+				}
+			}
 
-			result, reqErr := proc.handleCreateElicitation(t.Context(), params)
-			if reqErr != nil {
-				t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+			tool := answer(`{"toolCallId":"call-1",` + form + `}`)
+			if tool.Decline == nil || tool.Decline.Action != "decline" {
+				t.Fatalf("question tool response = %+v, want decline", tool)
 			}
-			response := result.(acpsdk.UnstableCreateElicitationResponse)
-			if response.Decline == nil {
-				t.Fatalf("response = %+v, want decline", response)
+			assertCause(tool.Decline.Meta)
+
+			server := answer(`{` + form + `}`)
+			if server.Cancel == nil || server.Cancel.Action != "cancel" {
+				t.Fatalf("MCP form response = %+v, want cancel", server)
 			}
-			if response.Decline.Meta["reason"] != tt.wantReason {
-				t.Fatalf("decline reason = %v, want %q", response.Decline.Meta["reason"], tt.wantReason)
-			}
-			message, _ := response.Decline.Meta["error"].(string)
-			if !strings.Contains(message, tt.wantError) {
-				t.Fatalf("decline error = %q, want %q", message, tt.wantError)
-			}
+			assertCause(server.Cancel.Meta)
 		})
 	}
+}
+
+func TestElicitationApprovalForm(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should answer decline only when the operator refuses", func(t *testing.T) {
+		t.Parallel()
+
+		proc := newElicitationTestProcess(t)
+		proc.elicitationAsker = func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			return toolspkg.ClarifyAnswer{Choice: new(1)}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(`{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Deploy version 2.3 to production?",
+			"requestedSchema":{"type":"object","properties":{}}
+		}`))
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Decline == nil || response.Decline.Meta != nil {
+			t.Fatalf("response = %+v, want the operator's plain decline", response)
+		}
+	})
 }
 
 func TestElicitationIgnoresPermissionTimeout(t *testing.T) {
@@ -900,7 +946,7 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name: "Should decline URL elicitation",
+			name: "Should cancel URL elicitation",
 			params: `{
 				"sessionId":"sess-direct",
 				"mode":"url",
@@ -911,7 +957,7 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 			wantReason: "unsupported_mode",
 		},
 		{
-			name: "Should decline a generic array field",
+			name: "Should cancel a generic array field",
 			params: `{
 				"sessionId":"sess-direct",
 				"mode":"form",
@@ -923,7 +969,7 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 			wantReason: "unsupported_form",
 		},
 		{
-			name: "Should decline numeric fields",
+			name: "Should cancel numeric fields",
 			params: `{
 				"sessionId":"sess-direct",
 				"mode":"form",
@@ -935,19 +981,41 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 			wantReason: "unsupported_form",
 		},
 		{
-			name: "Should decline an enum field instead of rendering free text",
+			name: "Should cancel an enum without values instead of rendering free text",
 			params: `{
 				"sessionId":"sess-direct",
 				"mode":"form",
 				"message":"Questions",
 				"requestedSchema":{"type":"object","properties":{
-					"q0":{"type":"string","enum":["a","b"]}
+					"q0":{"type":"string","enum":[]}
 				}}
 			}`,
 			wantReason: "unsupported_form",
 		},
 		{
-			name: "Should decline an empty const instead of trimming it away",
+			name: "Should cancel a form with a required field that cannot be shown",
+			params: `{
+				"sessionId":"sess-direct",
+				"mode":"form",
+				"message":"Questions",
+				"requestedSchema":{"type":"object","required":["q0"],"properties":{
+					"q0":{"type":"number","title":"Count"},
+					"q1":{"type":"string","title":"Name"}
+				}}
+			}`,
+			wantReason: "unsupported_form",
+		},
+		{
+			name: "Should cancel a form without fields and without a message",
+			params: `{
+				"sessionId":"sess-direct",
+				"mode":"form",
+				"requestedSchema":{"type":"object","properties":{}}
+			}`,
+			wantReason: "unsupported_form",
+		},
+		{
+			name: "Should cancel an empty const instead of trimming it away",
 			params: `{
 				"sessionId":"sess-direct",
 				"mode":"form",
@@ -974,11 +1042,15 @@ func TestElicitationRejectsUnrenderableForms(t *testing.T) {
 				t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 			}
 			response := result.(acpsdk.UnstableCreateElicitationResponse)
-			if response.Decline == nil {
-				t.Fatalf("response = %+v, want decline", response)
+			if response.Cancel == nil {
+				t.Fatalf("response = %+v, want cancel", response)
 			}
-			if !strings.Contains(logs.String(), "reason="+tt.wantReason) {
-				t.Fatalf("logs = %q, want reason=%s", logs.String(), tt.wantReason)
+			if response.Cancel.Meta["reason"] != tt.wantReason {
+				t.Fatalf("cancel meta = %#v, want reason %q", response.Cancel.Meta, tt.wantReason)
+			}
+			if !strings.Contains(logs.String(), "level=WARN") ||
+				!strings.Contains(logs.String(), "reason="+tt.wantReason) {
+				t.Fatalf("logs = %q, want a warning with reason=%s", logs.String(), tt.wantReason)
 			}
 		})
 	}
@@ -1018,10 +1090,10 @@ func TestElicitationDeclinesUnlistedFreeText(t *testing.T) {
 	})
 }
 
-func TestElicitationDeclinesForeignSession(t *testing.T) {
+func TestElicitationCancelsForeignSession(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should decline a foreign session before asking the operator", func(t *testing.T) {
+	t.Run("Should cancel a foreign session before asking the operator", func(t *testing.T) {
 		t.Parallel()
 
 		proc := newElicitationTestProcess(t)
@@ -1042,8 +1114,8 @@ func TestElicitationDeclinesForeignSession(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		if result.(acpsdk.UnstableCreateElicitationResponse).Decline == nil {
-			t.Fatalf("response = %+v, want decline", result)
+		if result.(acpsdk.UnstableCreateElicitationResponse).Cancel == nil {
+			t.Fatalf("response = %+v, want cancel", result)
 		}
 		if dropped := proc.foreignSessionTrafficDropped(); dropped != 1 {
 			t.Fatalf("foreign dropped = %d, want 1", dropped)
@@ -1411,6 +1483,7 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 
 		schema := `{
 			"sessionId":"sess-direct",
+			"toolCallId":"call-1",
 			"mode":"form",
 			"message":"Questions",
 			"requestedSchema":{"type":"object","properties":{
@@ -1442,7 +1515,7 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		}
 	})
 
-	t.Run("Should decline when no field is renderable and name the cause", func(t *testing.T) {
+	t.Run("Should cancel when no field is renderable and name the cause", func(t *testing.T) {
 		t.Parallel()
 
 		schema := `{
@@ -1451,46 +1524,27 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			"message":"Questions",
 			"requestedSchema":{"type":"object","properties":{
 				"q0":{"type":"number","title":"Count"},
-				"q1":{"type":"boolean","title":"Flag"}
+				"q1":{"type":"array","title":"Tags","items":{"type":"string"}}
 			}}
 		}`
-		proc := newElicitationTestProcess(t)
+		proc, logs := newLoggedElicitationTestProcess(t)
 		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
 		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Decline == nil {
-			t.Fatalf("response = %+v, want decline", response)
+		if response.Cancel == nil {
+			t.Fatalf("response = %+v, want cancel", response)
 		}
-		if response.Decline.Meta["reason"] != "unsupported_form" {
-			t.Fatalf("decline meta = %#v, want a named unsupported_form cause", response.Decline.Meta)
+		if response.Cancel.Meta["reason"] != "unsupported_form" {
+			t.Fatalf("cancel meta = %#v, want a named unsupported_form cause", response.Cancel.Meta)
 		}
-		message, _ := response.Decline.Meta["error"].(string)
+		message, _ := response.Cancel.Meta["error"].(string)
 		if !strings.Contains(message, "no renderable properties") {
-			t.Fatalf("decline error = %q, want the dropped-field cause", message)
+			t.Fatalf("cancel error = %q, want the dropped-field cause", message)
 		}
-	})
-
-	t.Run("Should decline an array without items.anyOf", func(t *testing.T) {
-		t.Parallel()
-
-		schema := `{
-			"sessionId":"sess-direct",
-			"mode":"form",
-			"message":"Questions",
-			"requestedSchema":{"type":"object","properties":{
-				"q0":{"type":"array","title":"Tags","items":{"type":"string"}}
-			}}
-		}`
-		proc := newElicitationTestProcess(t)
-		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
-		if reqErr != nil {
-			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
-		}
-		response := result.(acpsdk.UnstableCreateElicitationResponse)
-		if response.Decline == nil || response.Decline.Meta["reason"] != "unsupported_form" {
-			t.Fatalf("response = %+v, want an unsupported-form decline", response)
+		if !strings.Contains(logs.String(), `properties="[q0 q1]"`) {
+			t.Fatalf("logs = %q, want the names of the refused fields", logs.String())
 		}
 	})
 
@@ -1584,6 +1638,7 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 
 		schema := `{
 			"sessionId":"sess-direct",
+			"toolCallId":"call-1",
 			"mode":"form",
 			"message":"Questions",
 			"requestedSchema":{"type":"object","properties":{
@@ -1622,6 +1677,7 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 
 		schema := `{
 			"sessionId":"sess-direct",
+			"toolCallId":"call-1",
 			"mode":"form",
 			"message":"Questions",
 			"requestedSchema":{"type":"object","properties":{
@@ -1695,6 +1751,7 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 
 		schema := `{
 			"sessionId":"sess-direct",
+			"toolCallId":"call-1",
 			"mode":"form",
 			"message":"Questions",
 			"requestedSchema":{"type":"object","properties":{

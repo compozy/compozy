@@ -11,13 +11,12 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-// elicitationFieldArray is the JSON Schema type of a multi-select property.
-const elicitationFieldArray = "array"
-
-// elicitationQuestions renders a provider form as operator questions. Primitive
-// string fields and select fields are representable: oneOf selects answer with
-// one choice, items.anyOf selects answer with a set. A field this client cannot
-// render is dropped, and the form declines only when nothing is renderable.
+// elicitationQuestions renders a provider form as operator questions. String,
+// boolean and select fields are representable: oneOf and enum selects answer
+// with one choice, items.anyOf selects answer with a set. A form without fields
+// asks for an approval. An optional field this client cannot render is dropped.
+// The form is unsupported when nothing is renderable, or when a required field
+// is not, because the provider refuses an answer without that field.
 func elicitationQuestions(
 	message string,
 	schema acpsdk.UnstableElicitationSchema,
@@ -25,7 +24,11 @@ func elicitationQuestions(
 	nativeAgy bool,
 ) ([]elicitationQuestion, []string, error) {
 	if len(schema.Properties) == 0 {
-		return nil, nil, fmt.Errorf("%w: form has no properties", ErrElicitationUnsupported)
+		question, err := elicitationApprovalQuestion(message)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []elicitationQuestion{question}, nil, nil
 	}
 	keys := make([]string, 0, len(schema.Properties))
 	for key := range schema.Properties {
@@ -81,6 +84,15 @@ func elicitationQuestions(
 	}
 	if len(questions) == 0 {
 		return nil, dropped, fmt.Errorf("%w: form has no renderable properties", ErrElicitationUnsupported)
+	}
+	for _, key := range schema.Required {
+		if _, missing := droppedKeys[key]; !missing {
+			continue
+		}
+		// The released note of a Codex question asks in the place of its parent.
+		if _, asked := released[noteCompanions[key]]; !asked {
+			return nil, dropped, fmt.Errorf("%w: required field %q is not renderable", ErrElicitationUnsupported, key)
+		}
 	}
 	if nativeAgy {
 		sortAgyElicitationQuestions(questions)
@@ -152,38 +164,27 @@ func renderElicitationProperty(
 	consumed map[string]struct{},
 	codexForm bool,
 ) (elicitationQuestion, bool) {
-	kind := elicitationStringField(property, "type")
-	if kind != "string" && kind != elicitationFieldArray {
-		return elicitationQuestion{}, false
-	}
-	if kind == elicitationFieldArray && !elicitationHasAnyOf(property) {
-		return elicitationQuestion{}, false
-	}
-	if _, constrained := property["enum"]; constrained && property["oneOf"] == nil {
-		return elicitationQuestion{}, false
-	}
-	labels, values, multiple, truncated, err := elicitationOptions(property, kind)
-	if err != nil {
-		return elicitationQuestion{}, false
-	}
-	if !elicitationChoicesRenderable(labels, multiple) {
+	choices, err := elicitationOptions(property)
+	if err != nil || !elicitationChoicesRenderable(choices) {
 		return elicitationQuestion{}, false
 	}
 	rendered := elicitationQuestion{
 		key:             key,
 		noneOptionIndex: -1,
-		values:          values,
-		multiple:        multiple,
+		values:          choices.values,
+		boolean:         choices.boolean,
+		multiple:        choices.multiple,
 		description:     elicitationStringField(property, "description"),
 		title:           elicitationStringField(property, "title"),
 		message:         strings.TrimSpace(message),
 		question: toolspkg.ClarifyQuestion{
-			Choices:          labels,
-			Multiple:         multiple,
-			TruncatedChoices: truncated,
+			Choices:            choices.labels,
+			ChoiceDescriptions: choices.descriptions,
+			Multiple:           choices.multiple,
+			TruncatedChoices:   choices.truncated,
 		},
 	}
-	if len(labels) == 0 {
+	if len(choices.labels) == 0 {
 		return rendered, true
 	}
 	if nativeAgy {
@@ -214,114 +215,6 @@ func elicitationIsCodexForm(requestMeta map[string]any, properties map[string]an
 		}
 	}
 	return false
-}
-
-func elicitationHasAnyOf(property map[string]any) bool {
-	items, ok := property["items"].(map[string]any)
-	if !ok {
-		return false
-	}
-	_, ok = items["anyOf"]
-	return ok
-}
-
-// elicitationChoicesRenderable reports whether the rendered choices survive the
-// domain's own question validation. Duplicate labels and a multiple question
-// without options are rejected there, so a provider offering them would abort
-// the whole form at ask time; the field is unrenderable instead and the
-// partial-form path drops it.
-func elicitationChoicesRenderable(labels []string, multiple bool) bool {
-	// The question text is validated separately; only the choice shape matters here.
-	_, err := toolspkg.ClarifyQuestion{
-		Question: "choices",
-		Choices:  labels,
-		Multiple: multiple,
-	}.Normalize()
-	return err == nil
-}
-
-// elicitationOptions reads the ACP form select shape (oneOf const/title for a
-// single-select, items.anyOf const/title for a multi-select) and returns parallel
-// labels and provider values. It bounds the list to MaxClarifyChoicesRendered and
-// reports how many provider options were dropped.
-func elicitationOptions(
-	property map[string]any,
-	kind string,
-) (
-	labels, values []string,
-	multiple bool,
-	dropped int,
-	err error,
-) {
-	entries, multiple, err := elicitationOptionEntries(property, kind)
-	if err != nil || len(entries) == 0 {
-		return nil, nil, multiple, 0, err
-	}
-	if len(entries) > toolspkg.MaxClarifyChoicesRendered {
-		dropped = len(entries) - toolspkg.MaxClarifyChoicesRendered
-		entries = entries[:toolspkg.MaxClarifyChoicesRendered]
-	}
-	labels = make([]string, 0, len(entries))
-	values = make([]string, 0, len(entries))
-	for index, entry := range entries {
-		option, ok := entry.(map[string]any)
-		if !ok {
-			return nil, nil, multiple, 0, fmt.Errorf("option[%d] is not an object", index)
-		}
-		rawConst, exists := option["const"]
-		if !exists {
-			return nil, nil, multiple, 0, fmt.Errorf("option[%d] has no const", index)
-		}
-		// Preserve the provider value byte for byte: the accepted content is
-		// validated against the requested schema. Only the label is trimmed.
-		value, ok := rawConst.(string)
-		if !ok {
-			return nil, nil, multiple, 0, fmt.Errorf("option[%d] const is not a string", index)
-		}
-		if value == "" {
-			return nil, nil, multiple, 0, fmt.Errorf("option[%d] const is empty, unsupported", index)
-		}
-		label := elicitationStringField(option, "title")
-		if label == "" {
-			label = value
-		}
-		labels = append(labels, label)
-		values = append(values, value)
-	}
-	return labels, values, multiple, dropped, nil
-}
-
-// elicitationOptionEntries selects the provider list: oneOf for a single-select,
-// items.anyOf for a multi-select. The declared property type owns the dispatch, so
-// a string property keeps the free-text path even when it carries an items.anyOf
-// the provider should not have declared.
-func elicitationOptionEntries(property map[string]any, kind string) ([]any, bool, error) {
-	if kind != elicitationFieldArray {
-		raw, exists := property["oneOf"]
-		if !exists {
-			return nil, false, nil
-		}
-		entries, err := elicitationOptionList(raw, "oneOf")
-		return entries, false, err
-	}
-	items, ok := property["items"].(map[string]any)
-	if !ok {
-		return nil, false, nil
-	}
-	raw, exists := items["anyOf"]
-	if !exists {
-		return nil, false, nil
-	}
-	entries, err := elicitationOptionList(raw, "items.anyOf")
-	return entries, true, err
-}
-
-func elicitationOptionList(raw any, field string) ([]any, error) {
-	entries, ok := raw.([]any)
-	if !ok {
-		return nil, fmt.Errorf("%s must be an array", field)
-	}
-	return entries, nil
 }
 
 // elicitationContent maps normalized answers back to the requested schema.
@@ -360,7 +253,10 @@ func addElicitationAnswer(
 		if len(question.values) == 0 || *answer.Choice < 0 || *answer.Choice >= len(question.values) {
 			return fmt.Errorf("choice %d is out of range", *answer.Choice)
 		}
-		content[question.key] = question.values[*answer.Choice]
+		if question.approval {
+			return nil
+		}
+		content[question.key] = question.choiceValue(*answer.Choice)
 		if note := strings.TrimSpace(answer.Text); note != "" && question.customKey != "" {
 			content[question.customKey] = note
 		}
@@ -428,6 +324,22 @@ func elicitationQuestionText(question elicitationQuestion, single bool) (string,
 		description = question.message
 	}
 	return question.title, description
+}
+
+// showElicitationMessage puts the form message before the description of the
+// first question. The form of an MCP server explains the request only there.
+func showElicitationMessage(questions []elicitationQuestion) {
+	first := &questions[0]
+	question := &first.question
+	switch first.message {
+	case "", question.Question, question.Description:
+		return
+	}
+	if question.Description == "" {
+		question.Description = first.message
+		return
+	}
+	question.Description = first.message + "\n\n" + question.Description
 }
 
 // elicitationStringField reads a trimmed string property, tolerating absence

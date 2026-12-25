@@ -716,6 +716,8 @@ reports a retryable `queue_full` error, the card is still pending. Retry when th
 
 ACP elicitation and Antigravity interaction questions follow `[tools.clarify] timeout`. Canceling
 the active turn clears its pending provider question.
+The form of an MCP server reaches the operator in the same way. A form that no operator answered
+returns `cancel` to the server, not `decline`.
 
 `compozy__session_list` accepts `board_column: ["needs_you", "working", "waiting", "in_review", "done"]`
 and `children: "exclude"` (default `include`). Columns filter before pagination/counting;
@@ -1361,7 +1363,8 @@ live in `references/tools-and-skills.md`.
   not confirmed; report the warning instead of retrying.
 
 There is no reload tool. The next `compozy__session_prompt` applies a pending change; a prompt refused
-with `session_mcp_reload_failed` (`retryable: true`) was not accepted and can be sent again unchanged.
+with `session_mcp_reload_failed` or `provider_start_failed` (`retryable: true`) was not accepted and can
+be sent again unchanged.
 
 ## Case Statements
 
