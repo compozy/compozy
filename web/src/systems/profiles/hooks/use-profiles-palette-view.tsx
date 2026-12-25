@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/profiles";
 import { useLocale } from "@compozy/i18n/react";
 import { Layers, Plus } from "@compozy/ui/icons";
 
-import { Button, ItemSkeleton, SkeletonRegion } from "@compozy/ui";
+import { Button, foldSearchText, ItemSkeleton, SkeletonRegion } from "@compozy/ui";
 
 import { ProfilePaletteRow } from "../components/profile-palette-row";
 import {
@@ -46,8 +46,8 @@ export interface UseProfilesPaletteViewInput {
 }
 
 function matches(row: ProfileRow, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  return needle === "" || row.name.toLowerCase().includes(needle);
+  const needle = foldSearchText(query.trim());
+  return foldSearchText(row.name).includes(needle);
 }
 
 function rowNode(row: ProfileRow, meta?: string) {

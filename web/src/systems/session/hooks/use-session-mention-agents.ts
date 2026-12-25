@@ -1,5 +1,6 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use } from "react";
+import { foldSearchText } from "@compozy/ui";
 import {
   GLOBAL_SCOPE,
   useAgents,
@@ -19,7 +20,7 @@ export interface SessionMentionAgentsView {
 
 function agentMatches(agent: AgentPayload, needle: string): boolean {
   return [agent.name, agent.label, agent.description ?? ""].some(text =>
-    text.toLowerCase().includes(needle)
+    foldSearchText(text).includes(needle)
   );
 }
 
@@ -40,7 +41,7 @@ export function useSessionMentionAgents({
     computerId,
     profile: scope.profile ?? undefined,
   });
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   const agents = (catalog.data ?? [])
     .filter(agent => needle === "" || agentMatches(agent, needle))
     .slice(0, SESSION_MENTION_AGENT_LIMIT);

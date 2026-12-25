@@ -10,6 +10,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  foldSearchText,
   Kbd,
   KindIcon,
   Pill,
@@ -64,7 +65,7 @@ function paletteGlyph(item: PaletteItem) {
 
 function matchesNode(option: LoopEditorQuickAddNodeOption, needle: string): boolean {
   if (needle === "") return true;
-  return `${option.id} ${option.kind} ${option.label}`.toLowerCase().includes(needle);
+  return foldSearchText(`${option.id} ${option.kind} ${option.label}`).includes(needle);
 }
 
 function QuickAddPanel({
@@ -77,7 +78,7 @@ function QuickAddPanel({
   const locale = useLocale();
 
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   const items = readOnly ? [] : filterPaletteItems(loopPaletteItems(locale), query);
   const matchedNodes = nodes.filter(option => matchesNode(option, needle));
 

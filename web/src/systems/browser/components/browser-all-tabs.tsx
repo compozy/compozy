@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import {
   Button,
+  foldSearchText,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -131,9 +132,9 @@ export function BrowserAllTabs({
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
-  const term = query.trim().toLowerCase();
+  const term = foldSearchText(query.trim());
   const matches = ({ title, url }: BrowserClosedTab, group = "") =>
-    [title, url, group].some(text => text.toLowerCase().includes(term));
+    [title, url, group].some(text => foldSearchText(text).includes(term));
   const sections = browserTabLayout(tabs, locale).lists.flatMap(section => {
     const found = section.tabs.filter(tab => matches(tab, section.label));
     return found.length > 0 ? [{ ...section, tabs: found }] : [];

@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/onboarding";
+import { foldSearchText } from "@compozy/ui";
 import { OnboardingApiError } from "../adapters/onboarding-api";
 import type { FSBrowseResponse } from "../types";
 import {
@@ -40,13 +41,12 @@ export function directorySuggestions({
   windows: boolean;
   limit: number;
 }) {
-  const match = prefix.toLowerCase();
+  const match = foldSearchText(prefix);
   return (entries ?? [])
     .filter(entry => {
-      const name = entry.name.toLowerCase();
       // The folder already typed in full is not a completion; `/` drills into it.
       // Case-sensitive filesystems can hold `Code` beside `code`, so only an exact name is excluded.
-      return entry.is_dir && name.startsWith(match) && entry.name !== prefix;
+      return entry.is_dir && entry.name !== prefix && foldSearchText(entry.name).startsWith(match);
     })
     .slice(0, limit)
     .map(entry => ({ value: suggestionValue(typed, entry.name, windows), label: entry.name }));

@@ -1,6 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useMemo, useState } from "react";
+import { foldSearchText } from "@compozy/ui";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
@@ -11,7 +12,6 @@ import type {
   SessionLabelSettingsDraft,
 } from "../components/session-labels/session-label-settings-editor";
 import type { SettingsDragItem } from "../components/session-labels/session-label-settings-sections";
-import { normalizeLabelDraftKey } from "../lib/session-labels-model";
 import { SESSION_LABEL_SWATCHES, type SessionLabelPayload } from "../lib/session-labels-types";
 import {
   buildSettingsDraftEdit,
@@ -159,12 +159,12 @@ export function useSessionLabelSettings({
 
   const catalogState = deriveSettingsCatalogState({ archivedView, query, ownerAccess, catalog });
   const { denied, readonly } = catalogState;
-  const normalizedQuery = normalizeLabelDraftKey(query);
+  const normalizedQuery = foldSearchText(query.trim());
 
   const displayedLabels = useMemo(() => {
     if (!normalizedQuery) return catalogState.source;
     return catalogState.source.filter(label =>
-      normalizeLabelDraftKey(label.name).includes(normalizedQuery)
+      foldSearchText(label.name).includes(normalizedQuery)
     );
   }, [catalogState.source, normalizedQuery]);
 

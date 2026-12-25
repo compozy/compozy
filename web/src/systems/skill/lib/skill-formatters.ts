@@ -1,3 +1,4 @@
+import { foldSearchText } from "@compozy/ui";
 import type { SkillPayload } from "../types";
 
 const SOURCE_ORDER: Record<string, number> = {
@@ -95,12 +96,11 @@ export function matchesMarketplaceCategory(
 }
 
 export function filterSkillsByQuery(skills: SkillPayload[], query: string): SkillPayload[] {
-  const normalized = query.trim().toLowerCase();
+  const normalized = foldSearchText(query.trim());
   if (normalized === "") return skills;
-  return skills.filter(skill => {
-    const inName = skill.name.toLowerCase().includes(normalized);
-    const inDescription = (skill.description ?? "").toLowerCase().includes(normalized);
-    const inTags = deriveSkillTags(skill).some(tag => tag.toLowerCase().includes(normalized));
-    return inName || inDescription || inTags;
-  });
+  return skills.filter(skill =>
+    [skill.name, skill.description ?? "", ...deriveSkillTags(skill)].some(text =>
+      foldSearchText(text).includes(normalized)
+    )
+  );
 }

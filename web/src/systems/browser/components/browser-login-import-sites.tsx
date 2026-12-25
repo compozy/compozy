@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  foldSearchText,
   SearchInput,
   Spinner,
   useVirtualList,
@@ -93,8 +94,8 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items: Browse
   const [search, setSearch] = useState("");
   const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const isSelected = (item: BrowserLoginSite) => changed.get(item.site) ?? item.selected;
-  const term = search.trim().toLowerCase();
-  const shown = term ? items.filter(({ site }) => site.toLowerCase().includes(term)) : items;
+  const term = foldSearchText(search.trim());
+  const shown = term ? items.filter(({ site }) => foldSearchText(site).includes(term)) : items;
   const shownSelected = shown.filter(isSelected).length;
   const selected = items.flatMap(item => (isSelected(item) ? [item.site] : []));
   function select(targets: readonly BrowserLoginSite[], value: boolean) {

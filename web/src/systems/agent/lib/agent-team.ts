@@ -3,12 +3,13 @@ import * as m from "@compozy/i18n/messages/agent";
 /** The Agents page's view model: one member per definition, each with the places it works. */
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
 
-import type {
-  AgentAvatarAppearance,
-  AgentAvatarState,
-  Filter,
-  FilterFieldsConfig,
-  StatusDotTone,
+import {
+  foldSearchText,
+  type AgentAvatarAppearance,
+  type AgentAvatarState,
+  type Filter,
+  type FilterFieldsConfig,
+  type StatusDotTone,
 } from "@compozy/ui";
 
 import type {
@@ -300,12 +301,12 @@ export function matchesAgentFocus(member: AgentTeamMember, focus: AgentTeamFocus
 }
 
 function matchesQuery(member: AgentTeamMember, query: string, names: ReadonlyMap<string, string>) {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!needle) return true;
   const places = member.places.map(place => place.label);
   const scopes = member.scopes.map(scope => names.get(scope) ?? scope);
   return [member.label, member.name, member.description, ...places, ...scopes].some(text =>
-    text.toLowerCase().includes(needle)
+    foldSearchText(text).includes(needle)
   );
 }
 

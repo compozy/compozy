@@ -9,6 +9,7 @@ import {
   AlertTitle,
   Button,
   Empty,
+  foldSearchText,
   PillGroup,
   SearchInput,
 } from "@compozy/ui";
@@ -26,15 +27,15 @@ function filterComputers(
   query: string,
   filter: ComputerFilter
 ): ComputerFixture[] {
-  const normalized = query.trim().toLowerCase();
+  const normalized = foldSearchText(query.trim());
   return computers.filter(computer => {
     if (filter === "connected" && computer.status !== "connected") return false;
     if (filter === "offline" && computer.status !== "offline") return false;
     if (filter === "disabled" && computer.status !== "disabled") return false;
     if (!normalized) return true;
-    return `${computer.name} ${computer.sshTarget ?? ""} ${computer.routeInUse?.address ?? ""}`
-      .toLowerCase()
-      .includes(normalized);
+    return foldSearchText(
+      `${computer.name} ${computer.sshTarget ?? ""} ${computer.routeInUse?.address ?? ""}`
+    ).includes(normalized);
   });
 }
 

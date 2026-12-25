@@ -9,6 +9,7 @@ import {
   AlertTitle,
   Button,
   Empty,
+  foldSearchText,
   ListGroup,
   Pill,
   ListingRow,
@@ -72,10 +73,10 @@ export function BrowserStartPage(props: StartProps) {
 
   const [input, setInput] = useState(props.initialUrl ?? "");
 
-  const term = input.trim().toLowerCase();
+  const term = foldSearchText(input.trim());
   const matches = (item: StartTab | StartLink) =>
     [item.title, browserLocation(item.url).path, "session" in item ? item.session : ""].some(s =>
-      s?.toLowerCase().includes(term)
+      foldSearchText(s ?? "").includes(term)
     );
 
   const first = !props.tabs.length && !props.loading && !props.listError;

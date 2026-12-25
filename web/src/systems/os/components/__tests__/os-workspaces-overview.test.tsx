@@ -458,14 +458,14 @@ describe("OsWorkspacesOverview", () => {
     expect(screen.getByTestId("os-workspace-tile-add")).toHaveFocus();
   });
 
-  it("Should jump by a non-ASCII workspace-name prefix", async () => {
+  it.each(["é", "e"])("Should jump to an accented workspace name from the key %s", async key => {
     const user = userEvent.setup();
     renderOverview({
       workspaces: [{ ...COMPOZY, name: "École" }, BRANAS, NOTES],
       activeWorkspaceId: BRANAS.id,
     });
 
-    await user.keyboard("é");
+    await user.keyboard(key);
 
     expect(tile(COMPOZY.id)).toHaveFocus();
   });
