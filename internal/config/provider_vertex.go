@@ -384,9 +384,6 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 	if err := provider.ValidateVertexCommand(name, provider.Command); err != nil {
 		return err
 	}
-	if err := provider.ValidateVertexCommand(name, provider.Models.Discovery.Command); err != nil {
-		return fmt.Errorf("vertex discovery: %w", err)
-	}
 
 	for key := range provider.SessionEnv {
 		if vertexReservedEnvironment(key) {

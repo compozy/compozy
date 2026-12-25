@@ -295,7 +295,7 @@
     "settings_providers_vertex_summary_adc": "Google Vertex AI (ADC)",
     "settings_providers_vertex_title": "Google Vertex AI",
     "settings_providers_vertex_use": "Use Google Vertex AI",
-    "settings_providers_vertex_route": "Route this provider through Google Cloud Vertex AI instead of the default endpoint.",
+    "settings_providers_vertex_route": "Use Google Cloud Vertex AI for this provider. The model catalog uses the global provider settings even when a project overrides them for sessions.",
     "settings_providers_vertex_choose_mode": "Choose an authentication mode before enabling Vertex AI.",
     "settings_providers_vertex_saved": "Disabling keeps your saved Vertex AI settings so you can turn it back on later.",
     "settings_providers_vertex_switch": "Turn off Google Vertex AI or switch back to an eligible acp provider.",

@@ -148,11 +148,14 @@ var liveProviderAdapters = map[string]liveProviderAdapter{
 }
 
 func liveProviderAdapterFor(providerID string, provider compozyconfig.ProviderConfig) (liveProviderAdapter, bool) {
-	adapter, ok := liveProviderAdapters[compozyconfig.CanonicalProviderName(providerID)]
-	if ok {
-		return adapter, true
+	family := provider.VertexRuntimeFamily(providerID)
+	if family == "" {
+		family = compozyconfig.CanonicalProviderName(providerID)
 	}
-	adapter, ok = liveProviderAdapters[compozyconfig.CanonicalProviderName(provider.RuntimeProvider)]
+	adapter, ok := liveProviderAdapters[family]
+	if !ok {
+		adapter, ok = liveProviderAdapters[compozyconfig.CanonicalProviderName(provider.RuntimeProvider)]
+	}
 	return adapter, ok
 }
 
@@ -206,7 +209,7 @@ func (s *LiveProviderSource) discoveryTarget(
 		}
 		return liveDiscoveryTarget{kind: kind, command: configuredCommand, timeout: timeout}, nil
 	}
-	if provider.VertexRuntimeFamily(s.providerID) == string(liveAuthGemini) {
+	if provider.VertexEnabled() {
 		return liveDiscoveryTarget{
 			kind:    liveDiscoveryACP,
 			command: strings.TrimSpace(provider.Command),
@@ -363,16 +366,16 @@ func (s *LiveProviderSource) executionFingerprint(provider compozyconfig.Provide
 		invocationIdentity,
 	}
 	if provider.VertexEnabled() {
-		parts = append(parts, liveVertexFingerprint(provider))
+		parts = append(parts, liveVertexFingerprint(s.providerID, provider))
 	}
 	return CatalogExecutionFingerprint(parts...), nil
 }
 
-func liveVertexFingerprint(provider compozyconfig.ProviderConfig) string {
+func liveVertexFingerprint(providerID string, provider compozyconfig.ProviderConfig) string {
 	if !provider.VertexEnabled() {
 		return ""
 	}
-	parts := provider.Vertex.IdentityParts()
+	parts := append(provider.Vertex.IdentityParts(), provider.VertexRuntimeFamily(providerID))
 	if endpoint := strings.TrimSpace(provider.Vertex.ExpressDiscoveryEndpoint); endpoint != "" {
 		parts = append(parts, endpoint)
 	}
@@ -388,7 +391,7 @@ func (s *LiveProviderSource) CanReuseHistory(previous *LiveProviderSource) bool 
 	if !current.VertexEnabled() && !prior.VertexEnabled() {
 		return true
 	}
-	return liveVertexFingerprint(current) == liveVertexFingerprint(prior)
+	return liveVertexFingerprint(s.providerID, current) == liveVertexFingerprint(previous.providerID, prior)
 }
 
 func providerModelMappingFingerprint(models compozyconfig.ProviderModelsConfig) string {
@@ -474,25 +477,4 @@ func joinEndpoint(baseURL string, path string) string {
 		return trimmedBase + trimmedPath
 	}
 	return trimmedBase + "/" + trimmedPath
-}
-
-// A direct provider discovery override has no authority to receive Vertex credentials.
-func discoveryCommandOverride(provider compozyconfig.ProviderConfig) string {
-	if provider.VertexEnabled() {
-		return ""
-	}
-	return strings.TrimSpace(provider.Models.Discovery.Command)
-}
-
-func prepareVertexSessionCommand(provider *compozyconfig.ProviderConfig) error {
-	selectors := provider.VertexADCDeclarations()
-	if len(selectors) == 0 || provider.Command == "" {
-		return nil
-	}
-	command, err := selectors.LaunchCommand(provider.Command)
-	if err != nil {
-		return fmt.Errorf("model catalog: prepare Vertex discovery command: %w", err)
-	}
-	provider.Command = command
-	return nil
 }

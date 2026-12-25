@@ -64,6 +64,11 @@ Respostas vazias e falhas da descoberta em tempo real permanecem visíveis no st
 
 ### Rotas do Google Vertex AI
 
+A lista de modelos informa `discovery_scope: "daemon_provider"`. O catálogo usa a rota do provedor do daemon. As sessões do workspace podem usar outra rota.
+Por exemplo, se apenas o workspace ativar o Vertex para o Gemini, o catálogo continuará listando os modelos da rota direta.
+O perfil ativo seleciona as credenciais e o workspace fornece o diretório de descoberta do Vertex.
+Configure a mesma rota do Vertex no daemon e atualize o catálogo para consultar esses modelos.
+
 Quando você ativa `[providers.<id>.vertex]` para o Claude ou o Gemini, o CompozyOS usa os dados de `google-vertex-anthropic` ou `google-vertex`, respectivamente, no catálogo `models.dev`.
 Esses dados complementam nomes, janelas de contexto e preços. A disponibilidade depende das permissões da conta no projeto.
 

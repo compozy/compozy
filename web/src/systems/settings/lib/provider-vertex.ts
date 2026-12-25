@@ -176,6 +176,7 @@ export function validateProviderVertexDraft(
 }
 
 function validExpressEndpoint(value: string): boolean {
+  if (!isValidVertexIdentifier(value)) return false;
   if (!/^https:\/\/[^/]/i.test(value) || /[?#\\\s]/.test(value)) return false;
   // URL drops empty user information, so inspect the raw authority before parsing.
   const authority = value.slice("https://".length).split("/", 1)[0];

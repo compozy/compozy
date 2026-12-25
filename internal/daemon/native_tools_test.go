@@ -6253,6 +6253,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Registry.Call(provider_models_list) error = %v", err)
 		}
+		requireNativeStructuredContains(t, listResult, []byte(`"discovery_scope":"daemon_provider"`))
 		requireNativeStructuredContains(t, listResult, []byte(`"provider_id":"codex"`))
 		requireNativeStructuredContains(t, listResult, []byte(`"model_id":"gpt-5.4"`))
 		if catalog.listCalls != 1 ||

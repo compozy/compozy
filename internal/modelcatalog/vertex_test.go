@@ -1107,6 +1107,31 @@ func (n catalogProfileNames) ProfileName(_ context.Context, id string) (string, 
 
 func TestVertexProfileCatalogIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should separate Vertex families behind the same registered provider and command", func(t *testing.T) {
+		t.Parallel()
+		provider := compozyconfig.ProviderConfig{
+			Command: "common-acp",
+			Vertex:  &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+		}
+		first := newLiveSourceForTest(t, "gemini", provider, &LiveProviderSourcesConfig{})
+		provider.RuntimeProvider = "claude"
+		second := newLiveSourceForTest(t, "gemini", provider, &LiveProviderSourcesConfig{})
+		target, err := second.discoveryTarget(provider)
+		if err != nil || target.kind != liveDiscoveryACP || second.adapter.parseACPModelRows == nil {
+			t.Fatalf("Claude route did not use its ACP adapter: %v, %v", target, err)
+		}
+		before, err := first.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := second.CatalogExecutionFingerprint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after || second.CanReuseHistory(first) {
+			t.Fatal("different Vertex families shared an execution context or fallback rows")
+		}
+	})
 	t.Run("Should preflight the executable using preserved command assignments", func(t *testing.T) {
 		t.Parallel()
 		path, err := os.Executable()
@@ -1197,9 +1222,9 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 			firstEnvValue(env, "CLOUDSDK_CONFIG") != team {
 			t.Fatalf("team directory was not selected: %v", err)
 		}
-		before := liveVertexFingerprint(provider)
+		before := liveVertexFingerprint("gemini", provider)
 		provider.SessionEnv["CLOUDSDK_CONFIG"] = compozyconfig.SessionEnvBinding{Ref: "env:OTHER_DIR", Required: true}
-		if liveVertexFingerprint(provider) == before {
+		if liveVertexFingerprint("gemini", provider) == before {
 			t.Fatal("different ADC selectors reused an account partition")
 		}
 		if _, err := source.discoveryEnv(

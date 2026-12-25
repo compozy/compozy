@@ -330,12 +330,16 @@ func TestVertexCredentialOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 		provider.Models.Discovery.Command = "env GOOGLE_CLOUD_PROJECT=other gemini --acp"
+		if err := validateVertexBindings("gemini", provider); err != nil {
+			t.Fatalf("unused direct discovery override blocked Vertex: %v", err)
+		}
+		provider.Command = provider.Models.Discovery.Command
 		if err := validateVertexBindings(
 			"gemini",
 			provider,
 		); err == nil ||
-			!strings.Contains(err.Error(), "discovery") {
-			t.Fatalf("discovery assignment: %v", err)
+			!strings.Contains(err.Error(), "conflicts") {
+			t.Fatalf("active Vertex session command must still be validated: %v", err)
 		}
 	})
 	t.Run("Should require HTTPS for Express model discovery", func(t *testing.T) {

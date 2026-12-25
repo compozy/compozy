@@ -103,7 +103,8 @@ Clearing a custom value under `acp` removes the local override so the built-in d
 For Claude Code or Gemini CLI ACP providers, configure Google Vertex AI in `[providers.<id>.vertex]`.
 Use `project`, `location` and `auth = "adc"` for ADC. Bind a service-account file path with
 `credentials_file_ref`. Gemini also accepts `auth = "api_key"` with `api_key_ref` for Express Mode.
-Vertex discovery uses the session command, ignoring the direct `models.discovery.command` override. Only set `vertex.express_discovery_endpoint` when the operator
+Vertex discovery uses the daemon provider command, ignoring the direct `models.discovery.command` override.
+Model lists identify this scope as `discovery_scope: "daemon_provider"`. Workspace session overrides can differ. Only set `vertex.express_discovery_endpoint` when the operator
 has authorized that HTTPS server to receive the profile's Express key. A direct Gemini endpoint does not grant that permission.
 Use `env:` or `vault:` references. For individual `compozy__config_set` mutations, set
 `vertex.enabled = false`, write the required fields, then set it to `true`. Provider auth status

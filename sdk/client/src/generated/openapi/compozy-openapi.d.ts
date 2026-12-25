@@ -20380,6 +20380,7 @@ export interface components {
       model: components["schemas"]["ProviderModelPayload"];
     };
     ProviderModelListResponse: {
+      discovery_scope?: string;
       models: components["schemas"]["ProviderModelPayload"][];
     };
     ProviderModelPayload: {

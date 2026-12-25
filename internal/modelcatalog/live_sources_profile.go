@@ -92,3 +92,24 @@ func (s *LiveProviderSource) discoveryDirectory(
 func (s *LiveProviderSource) UsesWorkspaceDirectory() bool {
 	return s != nil && s.providerSnapshot().VertexEnabled()
 }
+
+// A direct provider discovery override has no authority to receive Vertex credentials.
+func discoveryCommandOverride(provider compozyconfig.ProviderConfig) string {
+	if provider.VertexEnabled() {
+		return ""
+	}
+	return strings.TrimSpace(provider.Models.Discovery.Command)
+}
+
+func prepareVertexSessionCommand(provider *compozyconfig.ProviderConfig) error {
+	selectors := provider.VertexADCDeclarations()
+	if len(selectors) == 0 || provider.Command == "" {
+		return nil
+	}
+	command, err := selectors.LaunchCommand(provider.Command)
+	if err != nil {
+		return fmt.Errorf("model catalog: prepare Vertex discovery command: %w", err)
+	}
+	provider.Command = command
+	return nil
+}

@@ -60,7 +60,8 @@ type ProviderModelConfigurationPayload struct {
 }
 
 type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
+	DiscoveryScope string                 `json:"discovery_scope,omitempty"`
+	Models         []ProviderModelPayload `json:"models"`
 }
 
 type ProviderModelPayload struct {

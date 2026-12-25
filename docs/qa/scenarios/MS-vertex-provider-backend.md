@@ -95,6 +95,8 @@ remaining operator checks.
 
 ## Catalog recovery
 
+With a direct Gemini provider in the daemon, activate Vertex only in a workspace. Check that the native model list and HTTP response report `discovery_scope: "daemon_provider"`. Align the daemon provider with the workspace and refresh before comparing availability.
+
 1. Populate direct Gemini enrichment, stop the daemon and switch to Vertex. Restart with the enrichment service offline. Verify that direct rows are absent. Repeat with a previously cached Vertex route and verify that compatible rows remain available as stale data.
 2. Simulate a failed profile lookup for Gemini. List, inspect and refresh a different provider. Confirm its models remain available and no Gemini rows from another profile appear.
 3. Feed discovery a duplicated model ID, an empty page with a continuation token and an empty final page. Verify that each model appears once. Return invalid JSON on a later page and verify that partial results stay unpublished.

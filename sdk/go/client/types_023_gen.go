@@ -36,7 +36,8 @@ type ProviderModelCurationResponse struct {
 
 // ProviderModelListResponse is a daemon API value.
 type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
+	DiscoveryScope string                 `json:"discovery_scope,omitempty"`
+	Models         []ProviderModelPayload `json:"models"`
 }
 
 // ProviderModelPayload is a daemon API value.

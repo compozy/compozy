@@ -9360,6 +9360,7 @@ export type ProviderModelCurationResponse = {
 };
 
 export type ProviderModelListResponse = {
+  discovery_scope?: string;
   models: Array<ProviderModelPayload>;
 };
 

@@ -34318,6 +34318,9 @@
       },
       "ProviderModelListResponse": {
         "properties": {
+          "discovery_scope": {
+            "type": "string"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ProviderModelPayload"

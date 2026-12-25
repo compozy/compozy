@@ -2,7 +2,9 @@ package contract
 
 // ProviderModelListResponse is the native provider model catalog list payload.
 type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
+	// DiscoveryScope identifies whose provider configuration supplies the live route.
+	DiscoveryScope string                 `json:"discovery_scope,omitempty"`
+	Models         []ProviderModelPayload `json:"models"`
 }
 
 // ProviderModelRefreshRequest captures one provider model catalog refresh request.

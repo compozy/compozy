@@ -43,7 +43,7 @@ func newProviderModelsListCommand(deps commandDeps) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "list [provider]",
-		Short: "List provider model catalog entries",
+		Short: "List models discovered on the daemon provider route, which can differ from workspace sessions",
 		Args:  optionalProviderArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			providerID := providerArgValue(args)

@@ -116,6 +116,11 @@ IDs startable. Existing explicit `models.curated` entries still control the cura
 
 ### Google Vertex AI routes
 
+Model lists report `discovery_scope: "daemon_provider"`. The catalog uses the daemon provider route. Workspace sessions can override that route.
+For example, if only the workspace enables Vertex for Gemini, the catalog still lists models from the direct Gemini route.
+The active profile selects credentials, and a workspace supplies the discovery directory for Vertex.
+Configure the same Vertex route on the daemon and refresh the catalog to discover that inventory.
+
 When a native `claude` or `gemini` provider (built-in or named overlay) enables
 `[providers.<id>.vertex]`, CompozyOS maps `models.dev` enrichment to the matching Vertex catalog
 instead of the direct vendor catalog:

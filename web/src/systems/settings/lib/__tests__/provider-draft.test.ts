@@ -318,6 +318,8 @@ describe("providerDraft Google Vertex AI", () => {
     ["https://user:pass@models.example.com/list", false],
     ["https://models.example.com/list?key=private", false],
     ["https:///models.example.com/list", false],
+    ["https://models.example.com/\u0001list", false],
+    ["https://models.example.com/\u007flist", false],
   ] as const)("checks Express destination %s", (endpoint, accepted) => {
     const draft = withProviderVertexAuth(
       withProviderVertexEnabled(providerDraftFromEntry(vertexProviderEntry("gemini")), true),
