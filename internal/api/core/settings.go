@@ -430,11 +430,15 @@ func (h *BaseHandlers) StreamSettingsObservabilityLogTail(c *gin.Context) {
 			if rotated {
 				return
 			}
-			if drainErr := h.drainSettingsLogTail(writer, reader, &partial); drainErr != nil {
+			watched, drainErr := drainSettingsLogTail(c.Request.Context(), writer, reader, &partial)
+			if drainErr != nil {
 				h.writeSSEBestEffort(writer, SSEMessage{
 					Name: settingsErrorKey,
 					Data: ErrorPayloadForError(drainErr),
 				})
+				return
+			}
+			if !watched {
 				return
 			}
 		}
