@@ -52,10 +52,7 @@ func (o daemonLoadOverlay) Apply(dst *DaemonLoadConfig) {
 }
 
 func (o daemonReloadTimeoutsOverlay) Apply(dst *DaemonReloadTimeoutsConfig) {
-	if o.Providers != nil {
-		dst.Providers = *o.Providers
-	}
-	if o.MCP != nil {
-		dst.MCP = *o.MCP
-	}
+	builtIn := DefaultDaemonReloadTimeoutsConfig()
+	applyInertKey(&dst.Providers, o.Providers, builtIn.Providers, providersReloadTimeoutKey)
+	applyInertKey(&dst.MCP, o.MCP, builtIn.MCP, mcpReloadTimeoutKey)
 }

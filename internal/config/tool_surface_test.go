@@ -2,6 +2,14 @@ package config
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"maps"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -882,4 +890,160 @@ func TestToolConfigPathAlias(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: each config key has a reader in the runtime, or the loader reports it as a key without
+// an effect. Owner: the config key surface.
+func TestConfigKeysHaveReaderOrDeprecation(t *testing.T) {
+	t.Parallel()
+
+	keys := make(map[string]configKeyField)
+	collectConfigKeyFields(reflect.TypeFor[Config](), "", "", keys)
+	readers := scanConfigFieldReaders(t, findRepoRootForReleaseConfigTest(t))
+	for path, key := range keys {
+		if _, inert := inertConfigKeys[path]; inert || configKeyIndirectReaders[path] != "" {
+			continue
+		}
+		if !slices.ContainsFunc(readers, key.readBy) {
+			t.Errorf(
+				"config key %s has no reader: use it, add it to inertConfigKeys, or name its reader in configKeyIndirectReaders",
+				path,
+			)
+		}
+	}
+	for path := range inertConfigKeys {
+		if _, exists := keys[path]; !exists {
+			t.Errorf("inertConfigKeys has %s, which is not a config key", path)
+		}
+	}
+	for path := range configKeyIndirectReaders {
+		if _, exists := keys[path]; !exists {
+			t.Errorf("configKeyIndirectReaders has %s, which is not a config key", path)
+		}
+	}
+}
+
+// configKeyIndirectReaders names the reader of each key that the source scan cannot connect to its
+// reader: a method of the config type, or the web client.
+var configKeyIndirectReaders = map[string]string{
+	"browser.custom_search_url":                  "web browser app",
+	"browser.search_engine":                      "web browser app",
+	"cmd_palette.fallback_targets":               "web command palette",
+	"desktop.editor_command":                     "web open-in-editor action",
+	"loops.max_active_executions_per_workspace":  "LoopsConfig.ActiveExecutionLimit",
+	"observability.agent_probe_timeout":          "ObservabilityConfig.AgentProbeTimeoutOrDefault",
+	"observability.max_global_bytes":             "web diagnostics storage warning",
+	"session.auth_recovery.initial_delay":        "SessionAuthRecoveryConfig.Delays",
+	"session.auth_recovery.max_delay":            "SessionAuthRecoveryConfig.Delays",
+	"shell.appearance.letter_spacing":            "web appearance",
+	"shell.appearance.mono_font":                 "web appearance",
+	"shell.appearance.text_size":                 "web appearance",
+	"shell.appearance.ui_font":                   "web appearance",
+	"subagents.result_max_chars":                 "Config.SubagentResultMaxChars",
+	"terminal.appearance.cursor_blink":           "web terminal",
+	"terminal.appearance.cursor_style":           "web terminal",
+	"terminal.appearance.minimum_contrast_ratio": "web terminal",
+	"terminal.appearance.scrollback_lines":       "web terminal",
+	"tools.hosted_mcp.bind_nonce_ttl_seconds":    "ToolsHostedMCPConfig.BindNonceTTL",
+	"tools.policy.approval_timeout_seconds":      "ToolsPolicyConfig.ApprovalTimeout",
+}
+
+// configKeyField locates one config key in the Go config types.
+type configKeyField struct {
+	ownerType  string
+	ownerField string
+	field      string
+}
+
+// configFieldReader holds the selectors that one package uses.
+type configFieldReader struct {
+	fields map[string]bool
+	pairs  map[string]bool
+}
+
+// readBy reports whether the package reads Owner.Field, or uses the owner and reads the field.
+func (k configKeyField) readBy(reader configFieldReader) bool {
+	return reader.pairs[k.ownerField+"."+k.field] ||
+		reader.fields[k.field] && (reader.fields[k.ownerType] || reader.fields[k.ownerField])
+}
+
+func collectConfigKeyFields(typ reflect.Type, prefix, ownerField string, keys map[string]configKeyField) {
+	for field := range typ.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		if name == "" || name == "-" || !field.IsExported() {
+			continue
+		}
+		path := strings.TrimPrefix(prefix+"."+name, ".")
+		child := field.Type
+		for slices.Contains([]reflect.Kind{reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map}, child.Kind()) {
+			if child.Kind() == reflect.Map {
+				path += ".*"
+			}
+			child = child.Elem()
+		}
+		if child.Kind() == reflect.Struct && child.PkgPath() == typ.PkgPath() {
+			collectConfigKeyFields(child, path, field.Name, keys)
+			continue
+		}
+		keys[path] = configKeyField{ownerType: typ.Name(), ownerField: ownerField, field: field.Name}
+	}
+}
+
+// scanConfigFieldReaders reads the production packages. It skips the code that only loads, edits or
+// transports the config document.
+func scanConfigFieldReaders(t *testing.T, root string) []configFieldReader {
+	t.Helper()
+	documentCode := []string{
+		"internal/config/", "internal/settings/", "internal/codegen/", "internal/api/contract/", "internal/api/spec/",
+		"internal/api/core/settings", "internal/api/core/conversions", "internal/cli/config", "cmd/compozy-codegen/",
+	}
+	packages := make(map[string]configFieldReader)
+	files := token.NewFileSet()
+	scan := func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		if !strings.HasSuffix(relative, ".go") || strings.HasSuffix(relative, "_test.go") ||
+			slices.ContainsFunc(documentCode, func(prefix string) bool { return strings.HasPrefix(relative, prefix) }) {
+			return nil
+		}
+		file, err := parser.ParseFile(files, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		reader, exists := packages[filepath.Dir(path)]
+		if !exists {
+			reader = configFieldReader{fields: make(map[string]bool), pairs: make(map[string]bool)}
+			packages[filepath.Dir(path)] = reader
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			reader.fields[selector.Sel.Name] = true
+			if owner, ok := selector.X.(*ast.SelectorExpr); ok {
+				reader.pairs[owner.Sel.Name+"."+selector.Sel.Name] = true
+			}
+			return true
+		})
+		return nil
+	}
+	for _, directory := range []string{"internal", "cmd"} {
+		if err := filepath.WalkDir(filepath.Join(root, directory), scan); err != nil {
+			t.Fatalf("scan %s: %v", directory, err)
+		}
+	}
+	return slices.Collect(maps.Values(packages))
 }

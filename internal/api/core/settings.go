@@ -29,7 +29,7 @@ var (
 )
 
 const settingsSessionTimeoutDeprecationWarning = `299 compozy "general.config.session_timeout is deprecated ` +
-	`and has no effect; use idle_release_after; removed in v0.5.0"`
+	`and has no effect; use idle_release_after; removed in v0.10.0"`
 
 // GetSettingsGeneral returns the general settings section.
 func (h *BaseHandlers) GetSettingsGeneral(c *gin.Context) {
@@ -43,7 +43,7 @@ func (h *BaseHandlers) UpdateSettingsGeneral(c *gin.Context) {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
 	}
-	// The deprecated session_timeout field is accepted through v0.4; remove it in v0.5.0.
+	// The deprecated session_timeout field is accepted until its removal in v0.10.0.
 	if req.General.SessionTimeout > 0 {
 		c.Header("Warning", settingsSessionTimeoutDeprecationWarning)
 	}

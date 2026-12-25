@@ -168,7 +168,7 @@ level = "debug"
 max_size_mb = 20
 max_backups = 4
 max_age_days = 14
-compress_backups = true
+compress_backups = false
 
 [skills]
 enabled = false
@@ -311,7 +311,7 @@ agent = "claude"
 		t.Fatalf("Load() Log.Level = %q, want %q", cfg.Log.Level, "debug")
 	}
 	if cfg.Log.MaxSizeMB != 20 || cfg.Log.MaxBackups != 4 ||
-		cfg.Log.MaxAgeDays != 14 || !cfg.Log.CompressBackups {
+		cfg.Log.MaxAgeDays != 14 || cfg.Log.CompressBackups {
 		t.Fatalf("Load() Log rotation = %#v", cfg.Log)
 	}
 	if cfg.Skills.Enabled {
@@ -384,8 +384,8 @@ func TestLogConfigDefaultsAndValidation(t *testing.T) {
 		if cfg.Log.MaxSizeMB != 10 || cfg.Log.MaxBackups != 5 || cfg.Log.MaxAgeDays != 30 {
 			t.Fatalf("DefaultWithHome() Log = %#v, want rotation defaults", cfg.Log)
 		}
-		if cfg.Log.CompressBackups {
-			t.Fatal("DefaultWithHome() Log.CompressBackups = true, want false")
+		if !cfg.Log.CompressBackups {
+			t.Fatal("DefaultWithHome() Log.CompressBackups = false, want true")
 		}
 	})
 
@@ -1259,6 +1259,53 @@ scopes = ["tools"]
 	if got, want := providerRemote.Auth.ClientID, "provider-client"; got != want {
 		t.Fatalf("provider remote ClientID = %q, want %q", got, want)
 	}
+}
+
+func TestLimitsConfigValidate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should accept zero as no limit", func(t *testing.T) {
+		t.Parallel()
+		if err := (LimitsConfig{}).Validate(); err != nil {
+			t.Fatalf("LimitsConfig.Validate() error = %v", err)
+		}
+	})
+
+	t.Run("Should reject a negative agent limit", func(t *testing.T) {
+		t.Parallel()
+		err := LimitsConfig{MaxConcurrentAgents: -1}.Validate()
+		if err == nil || !strings.Contains(err.Error(), "limits.max_concurrent_agents must be zero or positive") {
+			t.Fatalf("LimitsConfig.Validate() error = %v, want the agent limit context", err)
+		}
+	})
+}
+
+// Invariant: the loader keeps the value of an inert key and warns one time, with the advice, when the
+// value differs from the built-in one. The test replaces the default logger, so it is not parallel.
+func TestApplyInertKeyWarnsOnce(t *testing.T) {
+	t.Run("Should warn once for a value that a user set", func(t *testing.T) {
+		var logs bytes.Buffer
+		original := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		defer slog.SetDefault(original)
+		warnedInertConfigKeys.Delete(sessionTimeoutKey)
+
+		var limits SessionLimitsConfig
+		sessionLimitsOverlay{Timeout: new(time.Duration(0))}.Apply(&limits)
+		if logs.Len() != 0 {
+			t.Fatalf("built-in value logs = %q, want none", logs.String())
+		}
+		for range 2 {
+			sessionLimitsOverlay{Timeout: new(time.Minute)}.Apply(&limits)
+		}
+		if limits.Timeout != time.Minute {
+			t.Fatalf("Timeout = %s, want the configured value", limits.Timeout)
+		}
+		if strings.Count(logs.String(), "key="+sessionTimeoutKey) != 1 ||
+			!strings.Contains(logs.String(), "session.supervision.idle_release_after") {
+			t.Fatalf("logs = %q, want one warning with the replacement", logs.String())
+		}
+	})
 }
 
 func TestSessionLimitsConfigValidateRejectsNegativeTimeout(t *testing.T) {
@@ -2675,6 +2722,9 @@ func TestLoadMissingConfigReturnsDefaults(t *testing.T) {
 	if cfg.HTTP != want.HTTP || cfg.Defaults != want.Defaults || cfg.Limits != want.Limits ||
 		cfg.Permissions != want.Permissions {
 		t.Fatalf("Load() = %#v, want defaults %#v", cfg, want)
+	}
+	if cfg.Limits.MaxConcurrentAgents != 0 {
+		t.Fatalf("Load() MaxConcurrentAgents = %d, want no limit for an absent key", cfg.Limits.MaxConcurrentAgents)
 	}
 	if cfg.Daemon.Socket != want.Daemon.Socket {
 		t.Fatalf("Load() Daemon.Socket = %q, want %q", cfg.Daemon.Socket, want.Daemon.Socket)

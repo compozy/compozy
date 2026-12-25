@@ -2007,6 +2007,51 @@ func TestUpdateSectionShell(t *testing.T) {
 	})
 }
 
+// Invariant: a general save writes the agent limit and the deprecated keys only when it changes them,
+// because a written limits.max_concurrent_agents limits the agents.
+func TestUpdateSectionGeneralWritesOnlyChangedLimits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should write, keep out and remove the agent limit", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, "[http]\nhost = \"127.0.0.1\"\nport = 9001\n")
+		service := testService(t, homePaths, Dependencies{})
+		save := func(change func(*GeneralSettings)) string {
+			t.Helper()
+			envelope, err := service.GetSection(t.Context(), SectionRequest{Section: SectionGeneral})
+			if err != nil {
+				t.Fatalf("GetSection(general) error = %v", err)
+			}
+			desired := envelope.General.Settings
+			change(&desired)
+			if _, err := service.UpdateSection(
+				t.Context(),
+				SectionUpdateRequest{Section: SectionGeneral, General: &desired},
+			); err != nil {
+				t.Fatalf("UpdateSection(general) error = %v", err)
+			}
+			return readFile(t, homePaths.ConfigFile)
+		}
+
+		contents := save(func(general *GeneralSettings) { general.HTTP.Port = 9002 })
+		for _, key := range []string{"max_concurrent_agents", "session.limits", "reload_timeouts"} {
+			if strings.Contains(contents, key) {
+				t.Fatalf("save of another field wrote %s:\n%s", key, contents)
+			}
+		}
+		contents = save(func(general *GeneralSettings) { general.Limits.MaxConcurrentAgents = 4 })
+		if !strings.Contains(contents, "max_concurrent_agents = 4") {
+			t.Fatalf("save did not write the agent limit:\n%s", contents)
+		}
+		contents = save(func(general *GeneralSettings) { general.Limits.MaxConcurrentAgents = 0 })
+		if strings.Contains(contents, "max_concurrent_agents") {
+			t.Fatalf("save of zero kept the agent limit:\n%s", contents)
+		}
+	})
+}
+
 func TestUpdateSectionGeneralMemoryReportIntervalRequiresRestart(t *testing.T) {
 	t.Parallel()
 
@@ -4574,6 +4619,56 @@ func TestUpdateSectionTimezones(t *testing.T) {
 			t.Fatalf("automation.timezone = %q, want an Asia/Tokyo override", cfg.Automation.Timezone)
 		}
 	})
+}
+
+// Invariant: a save of the Observability section writes a deprecated transcript key only when the client changes
+// it, and then the result tells that the key has no effect. Owning layer: settings section update service.
+func TestUpdateSectionObservabilityTranscriptsDeprecation(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		change      func(*compozyconfig.ObservabilityConfig)
+		wantWritten bool
+	}{
+		{
+			name:   "Should leave the transcript keys out of the file when another field changes",
+			change: func(cfg *compozyconfig.ObservabilityConfig) { cfg.RetentionDays = 21 },
+		},
+		{
+			name:        "Should write and report a transcript key that the client changes",
+			change:      func(cfg *compozyconfig.ObservabilityConfig) { cfg.Transcripts.Enabled = false },
+			wantWritten: true,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, "[observability]\nretention_days = 7\n")
+			service := testService(t, homePaths, Dependencies{})
+			cfg, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome() error = %v", err)
+			}
+			desired := cfg.Observability
+			tc.change(&desired)
+			result, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
+				Section: SectionObservability, Observability: &desired,
+			})
+			if err != nil {
+				t.Fatalf("UpdateSection(observability) error = %v", err)
+			}
+			if got := slices.Contains(result.Warnings, observabilityTranscriptsWarning); got != tc.wantWritten {
+				t.Fatalf("warnings = %q, want the transcript deprecation = %t", result.Warnings, tc.wantWritten)
+			}
+			payload := readFile(t, homePaths.ConfigFile)
+			if got := strings.Contains(payload, "transcripts"); got != tc.wantWritten {
+				t.Fatalf("transcript keys written = %t, want %t:\n%s", got, tc.wantWritten, payload)
+			}
+		})
+	}
 }
 
 func TestUpdateSectionObservabilityPreservesOTelExportBlock(t *testing.T) {

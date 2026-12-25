@@ -50,6 +50,8 @@ type HeartbeatConfig struct {
 
 // LimitsConfig defines runtime safety bounds.
 type LimitsConfig struct {
+	// MaxConcurrentAgents makes background agent starts wait while this number of agents work.
+	// Zero, the value of an absent key, means no limit.
 	MaxConcurrentAgents int `toml:"max_concurrent_agents"`
 }
 
@@ -93,9 +95,8 @@ type SessionAttachmentsRetentionConfig struct {
 
 // SessionLimitsConfig holds the released session.limits keys.
 type SessionLimitsConfig struct {
-	// Timeout is deprecated and enforced by no session; it stays readable and
-	// writable until its removal in v0.5.0. Idle sessions use
-	// SessionSupervisionConfig.IdleReleaseAfter.
+	// Timeout is deprecated and enforced by no session; see inertConfigKeys. Idle
+	// sessions use SessionSupervisionConfig.IdleReleaseAfter.
 	Timeout time.Duration `toml:"timeout,omitempty"`
 }
 
@@ -262,7 +263,8 @@ type ObservabilityConfig struct {
 	OTel              ObservabilityOTelConfig       `toml:"otel"`
 }
 
-// ObservabilityTranscriptConfig configures transcript capture and retention.
+// ObservabilityTranscriptConfig holds the released observability.transcripts keys. All of them are
+// deprecated and read by no runtime code; see inertConfigKeys.
 type ObservabilityTranscriptConfig struct {
 	Enabled            bool  `toml:"enabled"`
 	SegmentBytes       int   `toml:"segment_bytes"`

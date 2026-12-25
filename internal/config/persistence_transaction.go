@@ -232,6 +232,7 @@ func editConfigOverlayAndApplyLocked(
 	if err != nil {
 		return Config{}, err
 	}
+	contents, _ = archiveWrittenGeneralDefaults(contents)
 	editor, err := newOverlayEditor(target.path, contents)
 	if err != nil {
 		return Config{}, err

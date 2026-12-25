@@ -119,8 +119,11 @@ func migrateRetiredConfigKeys(contents []byte, path string) ([]byte, retiredConf
 	if err != nil {
 		return nil, retiredConfigMigration{}, err
 	}
+	archived = append(archived, migrated...)
+	rendered, written := archiveWrittenGeneralDefaults(rendered)
+	archived = append(archived, written...)
 	rendered, keyRemoved := removeRetiredProviderFullAccess(rendered, path)
-	return rendered, retiredConfigMigration{archived: append(archived, migrated...), keyRemoved: keyRemoved}, nil
+	return rendered, retiredConfigMigration{archived: archived, keyRemoved: keyRemoved}, nil
 }
 
 // publishRetiredConfigKeys writes the migrated document. A retired key never blocks a start: when
