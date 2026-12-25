@@ -687,7 +687,8 @@ The dialog shows these notes only when they apply:
   continues on a derived branch, such as `fix/coupon-before-tax-moved-3f2a`.
 - **No project yet.** When the target does not have the project, the button reads **Add project and
   move**. The target clones `origin` into `session.move.clone_root`. Only `https` and `ssh` origins
-  can be cloned.
+  can be cloned. If the origin uses an SSH host alias of `github.com`, `gitlab.com` or
+  `bitbucket.org` that the target does not have, the target clones from that forge with its own key.
 - **Release and move.** When this session's kept worktree on the target holds the branch, the
   dialog lists that worktree's files that were not part of the move. They are deleted after the
   move succeeds. If the move fails, the worktree stays.

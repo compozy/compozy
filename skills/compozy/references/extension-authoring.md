@@ -289,7 +289,9 @@ observable; `reviews_unavailable` reports a read that failed this time. Create a
 `credential_absent`, `credential_expired`, `rate_limited`, or `unsupported_remote` as safe causes;
 never return credential values. A `rate_limited` capabilities or status result may carry `retry_after`;
 the daemon then calls that provider for no forge read until that time (one minute when absent), and
-reuses an available capabilities answer per remote set for ten minutes.
+reuses an available capabilities answer per remote set for ten minutes. `remote_urls` holds the forge
+address: the daemon replaces an SSH host alias of `github.com`, `gitlab.com` or `bitbucket.org`, and a
+remote on another host arrives unchanged.
 
 A `heartbeat.source` item can carry `case_key` and `status`, which feed case tracking. Send them only
 when the request lists them in `features`. Their rules are in `references/agent-definitions.md`.

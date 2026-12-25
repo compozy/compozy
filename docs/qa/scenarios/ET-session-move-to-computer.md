@@ -80,7 +80,8 @@ Walk:
    kept worktree is deleted and the session runs on the laptop.
 8. Add project: move a session of the laptop-only project to devbox. The row shows `No project yet`
    and the clone URL; the button reads **Add project and move**. The devbox clones into
-   `session.move.clone_root` and the move completes.
+   `session.move.clone_root` and the move completes. Repeat with an `origin` that uses an SSH host alias of
+   `github.com` that only the laptop has: the devbox clones from `github.com` with its own key.
 9. Fork: on a moved laptop copy, **Fork** shows the divergence warning and the code-source line
    (`Code: changes as of the move`). The fork runs on the laptop with the earlier conversation.
 10. Failure before commit: start a move and stop the devbox daemon during the copy. The transcript

@@ -309,6 +309,10 @@ same delivery ID again, or start the daemon again, and the delivery continues wi
 Unreadable journals remain available for diagnosis while unmatched interrupted operation receipts
 settle as explicit failures without session, Git, or forge effects.
 
+Pull request commands accept an origin with an SSH host alias of `github.com`, for example
+`git@github.com-work:org/repo.git`, and the port 443 host `ssh.github.com`. Do not change the remote
+to the plain host, because the alias selects the SSH key for the push.
+
 ## Isolated subagents
 
 Use `compozy__subagent_delegate` with `isolation: "worktree"` when a child should change code on
