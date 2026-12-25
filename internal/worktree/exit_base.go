@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -125,12 +126,12 @@ func (s *Service) baseRevision(ctx context.Context, item Worktree, base string) 
 // deliveryBaseHead reads the commit of the base, which can exist only on the remote.
 func (s *Service) deliveryBaseHead(ctx context.Context, item Worktree, base string) (string, error) {
 	head, err := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", base+"^{commit}")
-	if err == nil {
-		return head, nil
+	if err == nil || !errors.Is(err, ErrSafetyCheckFailed) {
+		return head, err
 	}
-	remote := originRefPrefix + base
-	if head, remoteErr := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", remote+"^{commit}"); remoteErr == nil {
-		return head, nil
+	remote, remoteErr := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", originRefPrefix+base+"^{commit}")
+	if remoteErr == nil || !errors.Is(remoteErr, ErrSafetyCheckFailed) {
+		return remote, remoteErr
 	}
 	return "", err
 }

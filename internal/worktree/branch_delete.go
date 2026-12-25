@@ -168,12 +168,31 @@ func (s *Service) protectedBranchReason(ctx context.Context, root, branch string
 	return "", nil
 }
 
-func gitExitedWithCode(err error, code int) bool {
+// gitExitStatus reads the exit status of a Git command. It is -1 for a command that a signal stopped.
+func gitExitStatus(err error) (int, bool) {
 	exit, ok := errors.AsType[interface {
 		error
 		ExitCode() int
 	}](err)
-	return ok && exit.ExitCode() == code
+	if !ok {
+		return 0, false
+	}
+	return exit.ExitCode(), true
+}
+
+func gitExitedWithCode(err error, code int) bool {
+	status, exited := gitExitStatus(err)
+	return exited && status == code
+}
+
+// gitAnswered reports that Git ran to its end and exited with a failure status. A deadline, a cancellation, a
+// signal and a failed start give no answer.
+func gitAnswered(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	status, exited := gitExitStatus(err)
+	return exited && status > 0
 }
 
 // releaseStaleRegistration clears Git's administrative entry for this record's

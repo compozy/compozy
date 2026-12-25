@@ -3608,7 +3608,8 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 	})
 	for _, phase := range []string{
 		"submit", "active-recovery", "head-race", "restaged", "restaged-recovery", "staged-recovery", "staged-restaged", "legacy-staged",
-		"ambiguous", "prepared", "committing", "pushing", "pr", "completed", "canceled"} {
+		"ambiguous", "unreachable", "lost-push", "declined-by-remote", "declined-by-hook",
+		"prepared", "committing", "pushing", "pr", "completed", "canceled"} {
 		t.Run("Should reconcile managed delivery phase "+phase, func(t *testing.T) {
 			t.Parallel()
 			f := newRealGitFixture(t)
@@ -3709,9 +3710,42 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 					},
 				}
 			}
+			// Invariant: a lost connection keeps the reviewed intent, and a refused push ends it.
+			// Owner: worktree delivery; canonical real Git managed Submit/replay suite.
+			networkFailure, declined := phase == "unreachable" || phase == "lost-push", false
+			switch phase {
+			case "unreachable", "lost-push":
+				var failed atomic.Bool
+				f.service.runner = &interceptingGitRunner{
+					inner: f.runner,
+					intercept: func(_ string, args []string) ([]byte, []byte, error, bool) {
+						command, stdout, status := "ls-remote", "", gitExitCodeError(128)
+						if phase == "lost-push" {
+							// Git writes this result when an HTTPS connection ends during the push.
+							command, stdout, status = "push", "Done\n", gitExitCodeError(1)
+						}
+						if args[0] != command || failed.Swap(true) {
+							return nil, nil, nil, false
+						}
+						return []byte(stdout), []byte("fatal: the remote end hung up unexpectedly\n"), status, true
+					},
+				}
+			case "declined-by-remote", "declined-by-hook":
+				declined = true
+				hook := filepath.Join(remote, "hooks", "pre-receive")
+				if phase == "declined-by-hook" {
+					hook = filepath.Join(f.workspace.Root, ".git", "hooks", "pre-push")
+				}
+				if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var opID string
 			if phase == "submit" || phase == "active-recovery" || phase == "head-race" ||
-				phase == "restaged" || phase == "ambiguous" {
+				phase == "restaged" || phase == "ambiguous" || networkFailure || declined {
 				if phase == "ambiguous" {
 					forge.failNext.Store(true)
 				}
@@ -3868,7 +3902,7 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 				}
 				opID = current.OperationID
 			}
-			if phase == "ambiguous" {
+			if phase == "ambiguous" || networkFailure {
 				waitForExitOperation(t, f.store, opID, "failed", 30*time.Second)
 				f.service.exitMu.Lock()
 				control := f.service.exits[opID]
@@ -3880,11 +3914,21 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 						t.Fatal("failed delivery did not release its fence")
 					}
 				}
-				if err := f.service.RecoverManagedDeliveries(t.Context()); err != nil {
-					t.Fatal(err)
-				}
 				path, err := f.service.deliveryJournalPath(f.workspace.ID, item.ID, request.DeliveryID)
 				if err != nil {
+					t.Fatal(err)
+				}
+				if networkFailure {
+					stopped, err := readDeliveryJournal(path)
+					if err != nil || stopped.Phase != deliveryPhasePushing {
+						t.Fatalf("network failure journal=%#v error=%v, want a resumable push", stopped, err)
+					}
+					if _, err := f.service.SubmitManagedDelivery(
+						t.Context(), f.workspace.ID, item.ID, caller.sessionID, request,
+					); err != nil {
+						t.Fatalf("SubmitManagedDelivery(same delivery ID) error = %v", err)
+					}
+				} else if err := f.service.RecoverManagedDeliveries(t.Context()); err != nil {
 					t.Fatal(err)
 				}
 				current, err := readDeliveryJournal(path)
@@ -3895,7 +3939,7 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 			}
 			terminal := "completed"
 			if phase == "head-race" || phase == "restaged" || phase == "restaged-recovery" ||
-				phase == "legacy-staged" || phase == "staged-restaged" {
+				phase == "legacy-staged" || phase == "staged-restaged" || declined {
 				terminal = "failed"
 			}
 			if phase == "canceled" {
@@ -3903,7 +3947,7 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 			}
 			waitForExitOperation(t, f.store, opID, terminal, 30*time.Second)
 			if terminal == "failed" {
-				if phase != "head-race" && f.git(item.Path, "rev-parse", "HEAD") != original {
+				if phase != "head-race" && !declined && f.git(item.Path, "rev-parse", "HEAD") != original {
 					t.Fatal("changed selected index was committed")
 				}
 				if phase == "restaged" || phase == "staged-restaged" {

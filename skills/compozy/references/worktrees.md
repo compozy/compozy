@@ -303,6 +303,9 @@ Use a stable delivery ID when retrying an identical intent. The daemon retains i
 The selected index is checked again before staging. Recovery accepts only the original reviewed
 scope or the recorded proof of the daemon's own authorized staging. A safety refusal is terminal
 and requires a new reviewed intent; it cannot repeatedly stop a resumed caller after restart.
+A push that the remote or the pre-push hook declines is a safety refusal too. A lost connection or a
+time limit is not. The operation fails, but the journal keeps the intent and the commit. Submit the
+same delivery ID again, or start the daemon again, and the delivery continues with the push.
 Unreadable journals remain available for diagnosis while unmatched interrupted operation receipts
 settle as explicit failures without session, Git, or forge effects.
 

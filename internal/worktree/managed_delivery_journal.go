@@ -109,12 +109,17 @@ func saveDeliveryJournal(path string, journal *managedDeliveryJournal) error {
 	return errors.Join(directory.Sync(), directory.Close())
 }
 
+// deliveryGitValue refuses the delivery only when Git answers with a failure. A command that did not complete
+// says nothing about the checkout, so its error keeps the delivery resumable.
 func (s *Service) deliveryGitValue(ctx context.Context, item Worktree, args ...string) (string, error) {
 	output, stderr, err := s.runner.Run(ctx, item.Path, args...)
-	if err != nil {
-		return "", refusal(ErrSafetyCheckFailed, exitCommandOutput(output, stderr, err))
+	if err == nil {
+		return strings.TrimSpace(string(output)), nil
 	}
-	return strings.TrimSpace(string(output)), nil
+	if !gitAnswered(err) {
+		return "", err
+	}
+	return "", refusal(ErrSafetyCheckFailed, exitCommandOutput(output, stderr, err))
 }
 
 func (s *Service) deliveryIntentSnapshot(ctx context.Context, item Worktree, paths []string) (string, error) {
