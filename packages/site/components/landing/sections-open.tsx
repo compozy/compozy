@@ -45,7 +45,7 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
       <Entrance delay={0.75} y={16}>
         <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
           <PrimaryCta icon={Download} href={HREF.download}>
-            {m.site_landing_download_mac({}, { locale })}
+            {m.site_landing_download({}, { locale })}
           </PrimaryCta>
           <InstallCommand command={INSTALL_COMMAND} />
         </div>

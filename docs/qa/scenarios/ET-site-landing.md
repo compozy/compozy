@@ -47,3 +47,5 @@ QA impact 2026-12-24 (landing facts): the comparison table was checked again on 
 1. Open five cells of the table and compare them with their source page.
 2. Select **Remote access**. Check that the window keeps its size, that the sentence fits above the tab list, and that the change from and to a capture fades.
 3. Wait on the tabs without a click. Check that they advance through **Remote access** to **Sessions**.
+
+QA impact 2026-12-24 (download button): the hero and the **Desktop** install tab say **Download CompozyOS** (**Baixar o CompozyOS**) on every platform, and the line under the hero button names the desktop app and the CLI for macOS, Linux and Windows. Open the landing on Windows or Linux, select the button and check that `/download` offers the file for that platform.

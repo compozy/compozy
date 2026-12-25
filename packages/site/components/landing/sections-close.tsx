@@ -160,7 +160,7 @@ export function Install({ locale = "en" }: { locale?: Locale }) {
                 className="flex min-h-[132px] flex-wrap items-center gap-6 p-7"
               >
                 <PrimaryCta icon={Download} href={HREF.download}>
-                  {m.site_landing_download_mac({}, { locale })}
+                  {m.site_landing_download({}, { locale })}
                 </PrimaryCta>
                 <TextLink href={HREF.download}>
                   {m.site_landing_platforms_link({}, { locale })}

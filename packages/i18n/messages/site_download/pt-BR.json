@@ -26,7 +26,7 @@
     "site_download_mobile": "O CompozyOS roda no computador. Abra esta página nele para baixar.",
     "site_download_latest_open": "Abrir a versão mais recente",
     "site_download_github": "Todos os pacotes estão no GitHub.",
-    "site_download_coming": "O aplicativo para Windows estará disponível em breve.",
+    "site_download_windows_missing": "Esta versão não tem o instalador do aplicativo para Windows.",
     "site_download_title": "Baixar o CompozyOS",
     "site_download_desktop": "Aplicativo para macOS, Linux e Windows com o runtime incluído.",
     "site_download_standalone": "Baixe o aplicativo com o runtime incluído ou instale o comando compozy.",

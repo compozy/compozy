@@ -98,7 +98,7 @@ describe("Hero", () => {
         name: "O centro de controle autônomo dos seus agentes.",
       })
     ).toBeDefined();
-    expect(ctaHref("Baixar para macOS")).toBe("/pt-BR/download");
+    expect(ctaHref("Baixar o CompozyOS")).toBe("/pt-BR/download");
     expect(
       screen.getByRole("link", { name: /Abrir a documentação do runtime/ }).getAttribute("href")
     ).toBe("/pt-BR/docs");
@@ -111,7 +111,7 @@ describe("Hero", () => {
     expect(screen.getByRole("heading", { level: 1, name: lock.headline })).toBeDefined();
     expect(screen.getByText(lock.subhead)).toBeDefined();
     expect(screen.getByText(lock.category)).toBeDefined();
-    expect(ctaHref("Download for macOS")).toBe("/download");
+    expect(ctaHref("Download CompozyOS")).toBe("/download");
     expect(screen.getByRole("link", { name: /Open the runtime docs/ }).getAttribute("href")).toBe(
       "/docs"
     );
@@ -357,7 +357,7 @@ describe("Install", () => {
   it("offers desktop, verified installer, Homebrew, and npm with Sign in, and omits go install", () => {
     render(<Install />);
 
-    expect(ctaHref("Download for macOS")).toBe("/download");
+    expect(ctaHref("Download CompozyOS")).toBe("/download");
     const steps = screen.getAllByRole("listitem").map(item => item.textContent ?? "");
     expect(steps.findIndex(text => text.includes("compozy install"))).toBe(0);
     expect(steps.findIndex(text => text.includes("compozy account login"))).toBe(1);
@@ -514,7 +514,7 @@ describe("DownloadHero", () => {
       },
       "windows"
     );
-    expect(screen.getByText("Windows desktop app coming soon.")).toBeTruthy();
+    expect(screen.getByText("This release has no Windows desktop installer.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Download for Windows" })).toBeNull();
     expect(screen.getByRole("link", { name: "Get the Windows ZIP" }).getAttribute("href")).toBe(
       zip
