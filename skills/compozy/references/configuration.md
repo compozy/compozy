@@ -45,6 +45,13 @@ Settings changes surface lifecycle status, not just file writes. The public cont
 
 Use `compozy config reload -o json` to reconcile edited desired state with the active generation. Use `compozy config apply-history -o json` or `GET /api/settings/apply` to inspect persisted apply records. A settings write is incomplete until you can see whether it applied live, requires a daemon restart, affects only new sessions, or failed with retryable diagnostics.
 
+A source that does not load never stops the daemon or the other projects. This applies to a project with an
+invalid `config.toml`, `mcp.json`, `workspace.toml` or hook, and to one profile, personal agent, skill or Loop.
+CompozyOS holds it back: the published records of a project, a profile or a Loop stay, so a running session
+keeps its guard hooks. Read `config.diagnostics` in `compozy status -o json` or run `compozy doctor -o json`.
+Each entry gives the item, its path and the cause, and `config.status` is `warn`. Correct the file.
+CompozyOS then reads it again without a restart. An invalid user `config.toml` still stops the daemon start.
+
 `compozy status --json` reports the current `config.restart_required` flag. The Web Settings banner
 uses that runtime truth, including changes saved from CLI or API after a previous restart.
 Choosing **Not now** dismisses the observed change; a later apply record can show the notice again.

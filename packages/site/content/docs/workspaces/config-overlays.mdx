@@ -251,6 +251,23 @@ Other configuration decode errors and server failures retain their existing beha
 | Invalid MCP JSON                     | Loading fails with path context.                                                                                                                                                                                                                                                                                                                                           |
 | Invalid final config                 | Loading fails before the workspace snapshot is returned.                                                                                                                                                                                                                                                                                                                   |
 
+### One Project Does Not Stop The Others
+
+CompozyOS holds back a project with an invalid `config.toml`, `mcp.json` or `workspace.toml`, an invalid
+hook, or a skill folder that it cannot read. The daemon starts, and all other projects work.
+
+- The agents, skills, hooks and Loops that the project already published stay. A running session keeps
+  its guard hooks.
+- While its configuration is invalid, a new session in the project fails.
+- `compozy doctor` shows the project, its path and the cause. `compozy status -o json` shows the same
+  items in `config.diagnostics`, and `config.status` is `warn`.
+- CompozyOS reads the project again after you change one of its configuration files. You do not have to
+  restart the daemon.
+
+The same rule applies to one profile. CompozyOS leaves out one personal agent or skill with an invalid
+file, and it keeps the last published version of a Loop with an invalid file. An invalid
+`$COMPOZY_HOME/config.toml` still stops the daemon start, because all projects use it.
+
 ## Related Pages
 
 - [Workspace Resolver](/docs/workspaces/resolver) explains when config loading happens.
