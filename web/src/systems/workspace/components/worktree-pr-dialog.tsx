@@ -4,6 +4,8 @@ import { GitBranchIcon, GitPullRequestIcon } from "@compozy/ui/icons";
 import { useId, useState } from "react";
 
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogContent,
@@ -42,6 +44,8 @@ interface WorktreePrDialogProps {
    */
   prefill?: NonNullable<WorktreeExitPlanPayload["pr_prefill"]>;
   submittingKey?: WorktreePrActionKey;
+  /** Why the daemon refused to start the action. The typed text stays for a new try. */
+  error?: string;
   onSubmit: (row: WorktreePrActionRow, fields: { title: string; body: string }) => void;
 }
 
@@ -62,6 +66,7 @@ export function WorktreePrDialog({
   ladder,
   prefill,
   submittingKey,
+  error,
   onSubmit,
 }: WorktreePrDialogProps) {
   const locale = useLocale();
@@ -144,6 +149,11 @@ export function WorktreePrDialog({
                 role="status"
                 title={model.blockedReason}
               />
+            ) : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+              </Alert>
             ) : null}
           </EntityDialogBody>
         ) : null}

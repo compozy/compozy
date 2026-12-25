@@ -51,6 +51,15 @@ function DeferredWorktreeDialog({
   );
 }
 
+type WorktreeContextTarget = NonNullable<
+  DesktopWorktreeDialogsProps["worktreeDialogs"]["contextTarget"]
+>;
+
+/** Details hold the state of one worktree, so another worktree starts a new boundary. */
+function worktreeContextKey({ computerId, workspaceId, worktree }: WorktreeContextTarget): string {
+  return JSON.stringify([normalizeComputerId(computerId), workspaceId, worktree.id]);
+}
+
 /** Mounts each worktree dialog boundary only while its target exists. */
 export function DesktopWorktreeDialogs({ model, worktreeDialogs }: DesktopWorktreeDialogsProps) {
   // A created or adopted worktree is selected for the window the shell acts on: the focused one.
@@ -116,11 +125,15 @@ export function DesktopWorktreeDialogs({ model, worktreeDialogs }: DesktopWorktr
         </ComputerScopeContext>
       ) : null}
       {worktreeDialogs.contextTarget ? (
-        <ComputerScopeContext value={normalizeComputerId(worktreeDialogs.contextTarget.computerId)}>
+        <ComputerScopeContext
+          key={worktreeContextKey(worktreeDialogs.contextTarget)}
+          value={normalizeComputerId(worktreeDialogs.contextTarget.computerId)}
+        >
           <DeferredWorktreeDialog onClose={worktreeDialogs.closeContext}>
             <WorktreeContextDialogBoundary
               workspaceId={worktreeDialogs.contextTarget.workspaceId}
               worktree={worktreeDialogs.contextTarget.worktree}
+              request={worktreeDialogs.contextTarget.request}
               onCleanUp={worktreeDialogs.requestContextCleanup}
               onClose={worktreeDialogs.closeContext}
             />

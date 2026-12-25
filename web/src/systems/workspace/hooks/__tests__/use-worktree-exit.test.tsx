@@ -1,16 +1,23 @@
-// Suite: exit-plan read follow-up
+// Suite: worktree exit reads, actions, and operation reports
 // Invariant: a settled exit-plan read rereads the worktree status key once, because the daemon
 // persisted a fresh status for that read without announcing it on the stream; the plan read never
-// rereads itself, so the strip follows the plan without a read loop. Owning layer: workspace exit
-// hooks. Canonical suite: this hook test.
+// rereads itself, so the strip follows the plan without a read loop. A stored operation that the
+// stream replays never reads as one that happens now. Owning layer: workspace exit hooks. Canonical
+// suite: this hook test.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { workspaceKeys } from "../../lib/query-keys";
+import type { WorktreeExitEventName } from "../../lib/worktree-events";
+import {
+  currentWorktreeExitProgress,
+  WORKTREE_EXIT_OBSERVE_MS,
+} from "../../lib/worktree-exit-progress";
 import type { WorktreeExitPlanPayload } from "../../types";
 import { useRunWorktreeExitAction, useWorktreeExitPlan } from "../use-worktree-exit";
+import { useWorktreeExitLadder } from "../use-worktree-exit-ladder";
 
 const mocks = vi.hoisted(() => ({
   fetchWorktreeExitPlan: vi.fn(),
@@ -106,5 +113,74 @@ describe("useRunWorktreeExitAction", () => {
         }),
       SETTLE
     );
+  });
+});
+
+describe("useWorktreeExitLadder", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.fetchWorktreeExitPlan.mockReturnValue(new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function followStream() {
+    const stream = Object.assign(new EventTarget(), { close: () => undefined });
+    const eventSourceFactory = () => stream;
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const view = renderHook(
+      ({ worktreeID }) => useWorktreeExitLadder(WORKSPACE_ID, worktreeID, { eventSourceFactory }),
+      { wrapper, initialProps: { worktreeID: WORKTREE_ID } }
+    );
+    const emit = (name: WorktreeExitEventName) => {
+      const data = JSON.stringify({ op_id: "op-1", action: "push", phases: ["push"] });
+      stream.dispatchEvent(new MessageEvent(name, { data }));
+    };
+    const report = (startedOperationID?: string) =>
+      currentWorktreeExitProgress(view.result.current.progress, startedOperationID)?.status;
+    return { emit, report, view };
+  }
+
+  it("Should report a finished operation from the history only to the window that started it", () => {
+    const { emit, report } = followStream();
+    act(() => emit("worktree.exit_action_started"));
+    act(() => emit("worktree.exit_action_completed"));
+    act(() => {
+      vi.advanceTimersByTime(WORKTREE_EXIT_OBSERVE_MS);
+    });
+
+    expect(report()).toBeUndefined();
+    expect(report("op-1")).toBe("completed");
+  });
+
+  it("Should report an operation that still runs after a reload, and then its result", () => {
+    const { emit, report } = followStream();
+    act(() => emit("worktree.exit_action_started"));
+    expect(report()).toBeUndefined();
+
+    act(() => {
+      vi.advanceTimersByTime(WORKTREE_EXIT_OBSERVE_MS);
+    });
+    expect(report()).toBe("running");
+
+    act(() => emit("worktree.exit_action_failed"));
+    expect(report()).toBe("failed");
+  });
+
+  it("Should not carry the operation of one worktree to the details of another one", () => {
+    const { emit, report, view } = followStream();
+    act(() => emit("worktree.exit_action_started"));
+    act(() => {
+      vi.advanceTimersByTime(WORKTREE_EXIT_OBSERVE_MS);
+    });
+    expect(report()).toBe("running");
+
+    view.rerender({ worktreeID: "wt-b" });
+    expect(view.result.current.progress).toBeUndefined();
   });
 });

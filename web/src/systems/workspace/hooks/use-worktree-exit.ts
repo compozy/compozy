@@ -164,9 +164,11 @@ export function useRunWorktreeExitAction(
       isRemoteComputerId(scopedComputerId)
         ? runWorktreeExitAction(workspaceID, worktreeID, params, undefined, scopedComputerId)
         : runWorktreeExitAction(workspaceID, worktreeID, params),
-    // A refused action emits no stream frame, so its stale plan is reread here too.
-    onSettled: () =>
-      invalidateWorktreeExitScope(queryClient, workspaceID, worktreeID, scopedComputerId),
+    // A refused action emits no stream frame, so its stale plan is reread here too. The answer does
+    // not wait for that reread: a large repository takes seconds to plan.
+    onSettled: () => {
+      void invalidateWorktreeExitScope(queryClient, workspaceID, worktreeID, scopedComputerId);
+    },
   });
 }
 

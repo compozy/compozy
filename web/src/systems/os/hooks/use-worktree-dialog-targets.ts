@@ -19,6 +19,11 @@ interface WorktreeTarget {
   computerId?: ComputerId;
 }
 
+interface WorktreeContextTarget extends WorktreeTarget {
+  /** Grows on each request, so a second request opens details that the operator closed. */
+  request: number;
+}
+
 export interface WorktreeDialogTargets {
   removalBatch: WorktreeRemovalBatch | null;
   requestRemoveBatch: (batch: WorktreeRemovalBatch) => void;
@@ -27,7 +32,7 @@ export interface WorktreeDialogTargets {
   removeTarget: WorktreeTarget | null;
   missingTarget: WorktreeTarget | null;
   /** The worktree whose context (status + assisted exit) is open. */
-  contextTarget: WorktreeTarget | null;
+  contextTarget: WorktreeContextTarget | null;
   /**
    * Selecting a discovered row opens the adoption confirm instead of scoping to
    * it — adoption is a consent moment, not a side effect of selection.
@@ -59,7 +64,9 @@ export function useWorktreeDialogTargets(): WorktreeDialogTargets {
   const [adoptTarget, setAdoptTarget] = useState<DiscoveredTarget | null>(null);
   const [removeTarget, setRemoveTarget] = useState<WorktreeTarget | null>(null);
   const [missingTarget, setMissingTarget] = useState<WorktreeTarget | null>(null);
-  const [contextTarget, setContextTarget] = useState<WorktreeTarget | null>(null);
+  const [contextTarget, setContextTarget] = useState<WorktreeContextTarget | null>(null);
+  const openContext = (target: WorktreeTarget) =>
+    setContextTarget(current => ({ ...target, request: (current?.request ?? 0) + 1 }));
 
   return {
     removalBatch,
@@ -89,7 +96,7 @@ export function useWorktreeDialogTargets(): WorktreeDialogTargets {
     requestContext: (workspaceId, entry) => {
       // Only an adopted, ready worktree has a status to read or an exit to run.
       if (entry.worktree?.state === "ready") {
-        setContextTarget({ workspaceId, worktree: entry.worktree });
+        openContext({ workspaceId, worktree: entry.worktree });
       }
     },
     requestResolveMissingWorktree: (workspaceId, worktree, computerId) => {
@@ -97,7 +104,7 @@ export function useWorktreeDialogTargets(): WorktreeDialogTargets {
     },
     requestContextWorktree: (workspaceId, worktree, computerId) => {
       if (worktree.state === "ready") {
-        setContextTarget({ workspaceId, worktree, ...(computerId ? { computerId } : {}) });
+        openContext({ workspaceId, worktree, ...(computerId ? { computerId } : {}) });
       }
     },
     requestContextCleanup: () => {

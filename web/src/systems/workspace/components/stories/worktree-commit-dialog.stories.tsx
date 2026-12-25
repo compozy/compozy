@@ -30,7 +30,7 @@ const meta: Meta<typeof WorktreeCommitDialog> = {
     docs: {
       description: {
         component:
-          "The commit step shows the porcelain scope the daemon would stage. Leaving the message blank uses the daemon's default; there is no generation path. A refused hook is reported on the progress surface because the dialog closes when the action starts.",
+          "The commit step shows the porcelain scope the daemon would stage. Leaving the message blank uses the daemon's default; there is no generation path. A failed hook is reported on the progress surface because the dialog closes when the action starts. A refusal to start stays in the dialog with the typed message.",
       },
     },
   },
@@ -92,6 +92,11 @@ export const Committing: Story = {
     await expect(dialog.getByRole("button", { name: "Committing…" })).toBeDisabled();
     await expect(dialog.getByRole("button", { name: "Commit actions" })).toBeDisabled();
   },
+};
+
+/** The daemon refused to start the commit: the reason and the typed message stay in the dialog. */
+export const Refused: Story = {
+  args: { ...baseArgs, error: "The worktree is busy with another Git operation." },
 };
 
 /**

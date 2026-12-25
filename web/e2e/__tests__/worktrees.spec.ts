@@ -891,8 +891,11 @@ test("operator runs the assisted exit from the worktree context", async ({ appPa
   await commit.locator('[data-slot="split-button-action"]').click();
   const progressSurface = appPage.locator('[data-slot="worktree-exit-progress-surface"]');
   await expect(progressSurface).toBeVisible();
+  // The dialog leaves when the daemon accepts the action, so Escape closes the details.
+  await expect(commit).toBeHidden();
   await appPage.keyboard.press("Escape");
-  await expect(appPage.locator('[data-slot="worktree-detail-dialog"]')).toBeHidden();
+  const details = appPage.locator('[data-slot="worktree-detail-dialog"]');
+  await expect(details).toBeHidden();
   await expect(progressSurface).toBeVisible();
   await expect(progressSurface.locator('[data-slot="worktree-exit-progress"]')).toHaveAttribute(
     "data-status",
@@ -900,6 +903,12 @@ test("operator runs the assisted exit from the worktree context", async ({ appPa
     { timeout: 30_000 }
   );
   await expect(progressSurface.getByRole("button", { name: "Remove worktree" })).toHaveCount(1);
+
+  // A second request opens the details again while the finished report is on screen.
+  await openWorkspaceNest(appPage, workspace.id);
+  await chooseNestRowAction(appPage, worktree.id, "context");
+  await expect(details).toBeVisible();
+  await expect(progressSurface).toBeVisible();
 });
 
 test("operator starts a session in a worktree from Global scope", async ({ appPage, runtime }) => {
