@@ -3,10 +3,11 @@ import * as m from "@compozy/i18n/messages/site_meta";
 import { siteLocale } from "@/lib/site-route";
 import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
 import { allPosts } from "@/lib/blog";
-import { loadChangelogReleases } from "@/lib/changelog/github-client";
+import { loadReleasesForStoredCopy } from "@/lib/changelog/stored-releases";
 import { DOCS_GROUP_BY_FOLDER, DOCS_ROOT_GROUP, docsGroupForUrl } from "@/lib/docs-navigation";
 import { absoluteUrl } from "@/lib/site-config";
 import { docsFor } from "@/lib/localized-source";
+import { selectCurrentReleaseTag } from "@/lib/release/current-release";
 
 export const revalidate = 300;
 
@@ -35,8 +36,9 @@ export async function GET(_request: Request, { params }: SitePageProps) {
   const rootGroup = m.site_meta_docs({}, { locale });
   const groups = shell ? [rootGroup, ...shell.tabs.map(tab => tab.label)] : groupOrder();
   const posts = allPosts(locale);
-  const changelog = await loadChangelogReleases();
-  const currentRelease = changelog.status === "ready" ? changelog.releases[0] : undefined;
+  const releases = (await loadReleasesForStoredCopy()) ?? [];
+  const currentTag = selectCurrentReleaseTag(releases);
+  const currentRelease = releases.find(release => release.version === currentTag);
 
   const linesByGroup = new Map<string, string[]>();
   for (const page of pages) {

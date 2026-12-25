@@ -7,7 +7,7 @@ import { bundledExtensions } from "@/lib/marketplace-bundled";
 import { marketplacePluginPath, marketplacePlugins } from "@/lib/marketplace-plugins";
 import { docsSource } from "@/lib/source";
 import { absoluteUrl, canonicalPath } from "@/lib/site-config";
-import { loadChangelogReleases } from "@/lib/changelog/github-client";
+import { loadReleasesForStoredCopy } from "@/lib/changelog/stored-releases";
 
 export const revalidate = 300;
 
@@ -30,11 +30,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const categoryPaths = BLOG_CATEGORIES.flatMap(category =>
     postsByCategory(category).length > 0 ? [`/blog/categories/${category}`] : []
   );
-  const changelog = await loadChangelogReleases();
-  const releasePaths =
-    changelog.status === "ready"
-      ? changelog.releases.map(release => `/changelog/${encodeURIComponent(release.version)}`)
-      : [];
+  const releasePaths = ((await loadReleasesForStoredCopy()) ?? []).map(
+    release => `/changelog/${encodeURIComponent(release.version)}`
+  );
   const marketplacePaths = [
     "/marketplace",
     ...bundledExtensions.map(extension => extension.path),
