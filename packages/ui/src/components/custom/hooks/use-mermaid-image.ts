@@ -24,6 +24,12 @@ function whenNearScreen(element: Element | null, onNear: () => void): () => void
   return () => observer.disconnect();
 }
 
+/** The renderer loads with the first diagram. React Compiler does not support `import()` in a hook. */
+async function drawMermaidImage(code: string, theme: CodeBlockResolvedTheme) {
+  const { renderMermaidImage } = await import("../../../lib/mermaid-renderer");
+  return renderMermaidImage(code, theme);
+}
+
 /**
  * The picture of a finished diagram. `image` is `undefined` while the picture is on its way, and
  * `null` when the source stays on screen. A settled picture is there in the first frame after the
@@ -47,8 +53,7 @@ export function useMermaidImage(code: string, theme: CodeBlockResolvedTheme, str
       if (!cancelled) setResult({ code, theme, image });
     };
     const stopWaiting = whenNearScreen(frameRef.current, () => {
-      void import("../../../lib/mermaid-renderer")
-        .then(({ renderMermaidImage }) => renderMermaidImage(code, theme))
+      void drawMermaidImage(code, theme)
         .then(image => {
           mermaidImageCache.write({ code, theme }, image);
           settle(image);

@@ -12,24 +12,22 @@ const search = { limit: 60, groupBy: { properties: ["page_id"], maxResult: 1 } }
 /** The index changes only with a deployment, and a deployment clears the CDN. */
 const CACHE_CONTROL = "public, max-age=0, s-maxage=86400, stale-while-revalidate=604800";
 
-const apis = new Map<Locale, SearchAPI>();
-
-/** Each server instance builds the index of a language when a reader first needs it. */
-function searchApi(locale: Locale): SearchAPI {
-  const known = apis.get(locale);
-  if (known) return known;
-  const api = createSearchAPI("advanced", {
-    search,
-    language: locale === "pt-BR" ? "portuguese" : undefined,
-    indexes: () => buildPublicSearchIndexes(locale),
-  });
-  apis.set(locale, api);
-  return api;
+/** Builds the index of a language when a reader first needs it, one time in each server instance. */
+function lazySearchApi(locale: Locale): () => SearchAPI {
+  let api: SearchAPI | undefined;
+  return () =>
+    (api ??= createSearchAPI("advanced", {
+      search,
+      language: locale === "pt-BR" ? "portuguese" : undefined,
+      indexes: () => buildPublicSearchIndexes(locale),
+    }));
 }
+
+const apis = { en: lazySearchApi("en"), "pt-BR": lazySearchApi("pt-BR") };
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
-  const api = searchApi(params.get("locale") === "pt-BR" ? "pt-BR" : "en");
+  const api = apis[params.get("locale") === "pt-BR" ? "pt-BR" : "en"]();
   if (!params.get("query")) {
     // The palette sends this request when it opens. The answer waits for the index, because a host
     // can stop an instance that has no open request, and no cache may answer in its place.

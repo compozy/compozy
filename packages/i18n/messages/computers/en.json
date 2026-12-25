@@ -683,7 +683,7 @@
     "computers_remote_address_unavailable": "An address of remote access is not available. Check the network or change the address in config.toml.",
     "computers_remote_keys_missing": "The remote access keys of this computer are missing. Link this computer again.",
     "computers_remote_key_store_unavailable": "The credential store of this computer is locked or not available. Unlock it to start remote access.",
-    "computers_remote_start_failed": "Remote access could not start. The daemon tries again automatically.",
+    "computers_remote_start_failed": "Remote access could not start. CompozyOS tries again automatically.",
     "computers_hosted_cloud_unavailable": "Compozy Cloud did not set up the hosted route. The host retries automatically.",
     "computers_hosted_connector_download_failed": "The download of the hosted route connector failed. The host retries automatically.",
     "computers_hosted_connector_start_failed": "The hosted route connector could not start. The host retries automatically.",

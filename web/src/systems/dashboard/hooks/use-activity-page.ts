@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import { useProfileReadScope } from "@/systems/profiles";
 
@@ -50,7 +50,7 @@ export function useActivityPage(): ActivityPageState {
       : null;
   const needle = foldSearchText(query.trim());
   const rows = (model?.rows ?? []).filter(row =>
-    foldSearchText(`${row.action} ${row.detail} ${row.agentName}`).includes(needle)
+    searchTextIncludes(`${row.action} ${row.detail} ${row.agentName}`, needle)
   );
   return {
     filter,

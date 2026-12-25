@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
   foldSearchText,
+  searchTextIncludes,
   SearchInput,
   Skeleton,
   SkeletonRegion,
@@ -160,7 +161,7 @@ function SitePicker({
   const locale = useLocale();
   const [search, setSearch] = useState("");
   const term = foldSearchText(search.trim());
-  const shown = term ? items.filter(({ site }) => foldSearchText(site).includes(term)) : items;
+  const shown = term ? items.filter(({ site }) => searchTextIncludes(site, term)) : items;
   const shownSelected = shown.filter(isSelected).length;
   const minHeight = LIST_HEAD + Math.min(items.length, LIST_ROWS) * LIST_ROW;
   return (

@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useMemo, useState } from "react";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
@@ -163,9 +163,7 @@ export function useSessionLabelSettings({
 
   const displayedLabels = useMemo(() => {
     if (!normalizedQuery) return catalogState.source;
-    return catalogState.source.filter(label =>
-      foldSearchText(label.name).includes(normalizedQuery)
-    );
+    return catalogState.source.filter(label => searchTextIncludes(label.name, normalizedQuery));
   }, [catalogState.source, normalizedQuery]);
 
   const isEmpty = deriveSettingsListViewFlags({

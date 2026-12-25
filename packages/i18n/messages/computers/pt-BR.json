@@ -683,7 +683,7 @@
     "computers_remote_address_unavailable": "Um endereço do acesso remoto não está disponível. Verifique a rede ou altere o endereço em config.toml.",
     "computers_remote_keys_missing": "As chaves de acesso remoto deste computador não foram encontradas. Vincule este computador novamente.",
     "computers_remote_key_store_unavailable": "O armazenamento de credenciais deste computador está bloqueado ou indisponível. Desbloqueie-o para iniciar o acesso remoto.",
-    "computers_remote_start_failed": "Não foi possível iniciar o acesso remoto. O daemon tenta novamente de forma automática.",
+    "computers_remote_start_failed": "Não foi possível iniciar o acesso remoto. O CompozyOS tenta novamente de forma automática.",
     "computers_hosted_cloud_unavailable": "O Compozy Cloud não configurou a rota hospedada. O host tenta novamente de forma automática.",
     "computers_hosted_connector_download_failed": "O download do conector da rota hospedada falhou. O host tenta novamente de forma automática.",
     "computers_hosted_connector_start_failed": "O conector da rota hospedada não iniciou. O host tenta novamente de forma automática.",

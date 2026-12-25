@@ -26,8 +26,8 @@ const sessionCreateExample = `  # Start a session in the current workspace using
   # Start a recovery session for a failed parent session
   compozy session new --agent codex --parent sess_01J9R2K7M4T1 --lineage-kind recovery
 
-  # Start an operator session from the shell of a managed session
-  compozy session new --agent reviewer --from-session none`
+  # Record the managed session that runs the command as the creator
+  compozy session new --agent reviewer --from-session auto`
 
 const sessionNewWorktreeAutoValue = "__compozy_auto__"
 
@@ -82,7 +82,7 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 		"",
 		"Record who creates the session: a session id, \"auto\" for the managed session this runs in ("+
 			agentidentity.EnvSessionID+"), or \"none\" for the operator. "+
-			"The default is \"auto\" inside a managed session and \"none\" outside",
+			"The default is \"none\" this release",
 	)
 	cmd.MarkFlagsMutuallyExclusive("user", "workspace")
 	cmd.MarkFlagsMutuallyExclusive("user", "cwd")
@@ -147,8 +147,8 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 	return writeCommandOutput(cmd, sessionBundle(&created, deps.now))
 }
 
-// creatorCredentials resolves the session that the daemon records as the creator. An agent that runs this
-// command is the creator, so a complete managed identity is the default.
+// creatorCredentials resolves the session that the daemon records as the creator. The operator stays the
+// default this release, because an identity limits the new session to the access of its creator.
 func (flags *sessionCreateCommandFlags) creatorCredentials(
 	cmd *cobra.Command,
 	deps commandDeps,
@@ -157,11 +157,7 @@ func (flags *sessionCreateCommandFlags) creatorCredentials(
 	if fromSession := strings.TrimSpace(flags.fromSession); fromSession != "" {
 		return fromSessionCredentials(cmd, deps, client, fromSession)
 	}
-	env := agentCredentialsFromEnv(deps)
-	if env.SessionID == "" || env.AgentName == "" {
-		return agentidentity.Credentials{}, nil
-	}
-	return env, nil
+	return agentidentity.Credentials{}, hintFromSession(cmd, deps, creatorSessionHint)
 }
 
 // sessionCreatorRefusal names the way to continue when the daemon does not accept the creator session.

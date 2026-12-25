@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/marketplace";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
-import { foldSearchText, toast } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes, toast } from "@compozy/ui";
 import { marketplaceCatalogUnreachable } from "../lib/catalog-unreachable";
 import { installedDescription, installedDisplayName } from "../lib/marketplace-installed-view";
 import type {
@@ -174,7 +174,7 @@ export function useMarketplaceInstalledPage(query = "", liveDataEnabled = true) 
           item.extension.description,
           item.listing?.name,
           installedDescription(item, locale),
-        ].some(value => value && foldSearchText(value).includes(needle))
+        ].some(value => value && searchTextIncludes(value, needle))
     )
     .sort((left, right) =>
       installedDisplayName(left).localeCompare(installedDisplayName(right), locale)

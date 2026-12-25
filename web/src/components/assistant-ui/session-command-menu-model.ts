@@ -21,7 +21,7 @@ import {
   Target,
   Zap,
 } from "@compozy/ui/icons";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 export type SessionCommandLane = "builtin" | "agent" | "skill";
 
@@ -161,11 +161,11 @@ function rankCommand(command: SessionComposerCommand, normalizedQuery: string): 
   if (
     bareToken.includes(normalizedQuery) ||
     label.includes(normalizedQuery) ||
-    foldSearchText(command.id).includes(normalizedQuery)
+    searchTextIncludes(command.id, normalizedQuery)
   ) {
     return 1;
   }
-  if (foldSearchText(command.description ?? "").includes(normalizedQuery)) return 2;
+  if (searchTextIncludes(command.description ?? "", normalizedQuery)) return 2;
   return null;
 }
 

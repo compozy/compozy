@@ -11,6 +11,7 @@ import {
   Button,
   Empty,
   foldSearchText,
+  searchTextIncludes,
   ListGroup,
   Pill,
   ListingRow,
@@ -77,7 +78,7 @@ export function BrowserStartPage(props: StartProps) {
   const term = foldSearchText(input.trim());
   const matches = (item: StartTab | StartLink) =>
     [item.title, browserLocation(item.url).path, "session" in item ? item.session : ""].some(s =>
-      foldSearchText(s ?? "").includes(term)
+      searchTextIncludes(s ?? "", term)
     );
 
   const first = !props.tabs.length && !props.loading && !props.listError;

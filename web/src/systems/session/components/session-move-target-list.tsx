@@ -9,6 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   foldSearchText,
+  searchTextIncludes,
   RadioGroup,
   RadioGroupItem,
   SearchInput,
@@ -143,12 +144,12 @@ export function SessionMoveTargetList({
   const normalizedQuery = foldSearchText(query.trim());
   const filteredEligible = normalizedQuery
     ? eligible.filter(row =>
-        foldSearchText(`${row.name} ${row.projectPath ?? ""}`).includes(normalizedQuery)
+        searchTextIncludes(`${row.name} ${row.projectPath ?? ""}`, normalizedQuery)
       )
     : eligible;
   const filteredUnavailable = normalizedQuery
     ? unavailable.filter(row =>
-        foldSearchText(`${row.name} ${row.status} ${row.refusal ?? ""}`).includes(normalizedQuery)
+        searchTextIncludes(`${row.name} ${row.status} ${row.refusal ?? ""}`, normalizedQuery)
       )
     : unavailable;
 

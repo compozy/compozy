@@ -4,6 +4,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import {
   Button,
   foldSearchText,
+  searchTextIncludes,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -134,7 +135,7 @@ export function BrowserAllTabs({
   const search = useRef<HTMLInputElement>(null);
   const term = foldSearchText(query.trim());
   const matches = ({ title, url }: BrowserClosedTab, group = "") =>
-    [title, url, group].some(text => foldSearchText(text).includes(term));
+    [title, url, group].some(text => searchTextIncludes(text, term));
   const sections = browserTabLayout(tabs, locale).lists.flatMap(section => {
     const found = section.tabs.filter(tab => matches(tab, section.label));
     return found.length > 0 ? [{ ...section, tabs: found }] : [];

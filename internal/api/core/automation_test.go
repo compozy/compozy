@@ -1741,18 +1741,26 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 	})
 
 	t.Run("Should give only a new job the default failure limit", func(t *testing.T) {
-		created := jobFromCreateRequest(contract.CreateJobRequest{})
+		created := contract.AutomationJobFromCreateRequest(contract.CreateJobRequest{})
 		if got, want := created.FailureLimit, automationpkg.DefaultFailureLimit(); got != want {
 			t.Fatalf("created failure limit = %d, want %d", got, want)
 		}
-		if got := jobFromCreateRequest(contract.CreateJobRequest{FailureLimit: new(0)}).FailureLimit; got != 0 {
+		if got := contract.AutomationJobFromCreateRequest(
+			contract.CreateJobRequest{FailureLimit: new(0)},
+		).FailureLimit; got != 0 {
 			t.Fatalf("created failure limit = %d, want the explicit 0", got)
 		}
-		renamed, err := applyJobPatch(automationpkg.Job{}, contract.UpdateJobRequest{Name: new("renamed")})
+		renamed, err := contract.ApplyAutomationJobPatch(
+			automationpkg.Job{},
+			contract.UpdateJobRequest{Name: new("renamed")},
+		)
 		if err != nil || renamed.FailureLimit != 0 {
 			t.Fatalf("renamed job = %#v, %v, want no failure limit", renamed, err)
 		}
-		limited, err := applyJobPatch(automationpkg.Job{}, contract.UpdateJobRequest{FailureLimit: new(3)})
+		limited, err := contract.ApplyAutomationJobPatch(
+			automationpkg.Job{},
+			contract.UpdateJobRequest{FailureLimit: new(3)},
+		)
 		if err != nil || limited.FailureLimit != 3 || JobPayloadFromJob(limited, nil, nil).FailureLimit != 3 {
 			t.Fatalf("limited job = %#v, %v, want failure limit 3", limited, err)
 		}

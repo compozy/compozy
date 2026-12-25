@@ -17,6 +17,7 @@ import {
   CommandSelectTrigger,
   CommandSeparator,
   foldSearchText,
+  searchTextIncludes,
   StatusDot,
 } from "@compozy/ui";
 
@@ -103,7 +104,7 @@ export function SessionMoveTargetPicker({
   const normalizedQuery = foldSearchText(query.trim());
   const filteredUnavailable = normalizedQuery
     ? unavailable.filter(row =>
-        foldSearchText(`${row.name} ${row.status} ${row.refusal ?? ""}`).includes(normalizedQuery)
+        searchTextIncludes(`${row.name} ${row.status} ${row.refusal ?? ""}`, normalizedQuery)
       )
     : unavailable;
 

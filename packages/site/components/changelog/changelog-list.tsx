@@ -40,6 +40,17 @@ function writeState(state: ListState) {
   window.history.replaceState(null, "", url);
 }
 
+function findReleases(
+  releases: readonly TimelineRelease[],
+  betas: boolean,
+  needle: string,
+  texts: ReturnType<typeof useReleaseSearchTexts>
+): readonly TimelineRelease[] {
+  const channel = betas ? releases : releases.filter(release => !release.pre);
+  if (!needle) return channel;
+  return channel.filter(release => matchesSearch(release, needle, texts?.[release.version]));
+}
+
 /**
  * Controlled by the URL for the channel and the loaded pages; the search box stays local while
  * typing and the URL only carries it for the way back.
@@ -63,10 +74,7 @@ export function ChangelogList({
   const needle = query.trim().toLowerCase();
   const texts = useReleaseSearchTexts(searched || needle !== "");
   const searching = needle !== "" && texts === undefined;
-  const channel = showBetas ? releases : releases.filter(release => !release.pre);
-  const found = needle
-    ? channel.filter(release => matchesSearch(release, needle, texts?.[release.version]))
-    : channel;
+  const found = findReleases(releases, showBetas, needle, texts);
   const items =
     showBetas || needle
       ? groupEras(found.slice(0, shown), locale).map(era => ({ kind: "era" as const, era }))
@@ -91,30 +99,7 @@ export function ChangelogList({
           <ReleasePulse releases={releases} showBetas={showBetas} />
         </div>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
-          <div
-            role="group"
-            aria-label={m.site_changelog_channel({}, { locale })}
-            className="inline-flex gap-1 rounded-[12px] border border-site-light-100 p-1"
-          >
-            {([false, true] as const).map(value => (
-              <button
-                key={String(value)}
-                type="button"
-                aria-pressed={showBetas === value}
-                onClick={() => setShowBetas(value)}
-                className={cn(
-                  "h-8 cursor-pointer rounded-[9px] bg-transparent px-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
-                  showBetas === value
-                    ? "bg-site-light-100 text-fg"
-                    : "text-muted-foreground hover:text-fg"
-                )}
-              >
-                {value
-                  ? m.site_changelog_betas({}, { locale })
-                  : m.site_changelog_stable({}, { locale })}
-              </button>
-            ))}
-          </div>
+          <ChannelSwitch betas={showBetas} onChange={setShowBetas} />
           <SearchInput
             value={query}
             onChange={value => {
@@ -142,16 +127,7 @@ export function ChangelogList({
               onShowBetas={() => setShowBetas(true)}
             />
           ) : searching ? null : (
-            <Empty
-              framed
-              icon={SearchX}
-              title={
-                needle
-                  ? m.site_changelog_no_match({ query: query.trim() }, { locale })
-                  : m.site_changelog_empty({}, { locale })
-              }
-              description={needle ? m.site_changelog_suggestion({}, { locale }) : undefined}
-            />
+            <NoRelease query={query.trim()} />
           )}
         </div>
         {found.length > shown ? (
@@ -163,6 +139,51 @@ export function ChangelogList({
         ) : null}
       </div>
     </div>
+  );
+}
+
+function ChannelSwitch({
+  betas,
+  onChange,
+}: {
+  betas: boolean;
+  onChange: (betas: boolean) => void;
+}) {
+  const locale = useSiteLocale();
+  return (
+    <div
+      role="group"
+      aria-label={m.site_changelog_channel({}, { locale })}
+      className="inline-flex gap-1 rounded-[12px] border border-site-light-100 p-1"
+    >
+      {([false, true] as const).map(value => (
+        <button
+          key={String(value)}
+          type="button"
+          aria-pressed={betas === value}
+          onClick={() => onChange(value)}
+          className={cn(
+            "h-8 cursor-pointer rounded-[9px] bg-transparent px-3 text-[14px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+            betas === value ? "bg-site-light-100 text-fg" : "text-muted-foreground hover:text-fg"
+          )}
+        >
+          {value ? m.site_changelog_betas({}, { locale }) : m.site_changelog_stable({}, { locale })}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function NoRelease({ query }: { query: string }) {
+  const locale = useSiteLocale();
+  if (!query) return <Empty framed icon={SearchX} title={m.site_changelog_empty({}, { locale })} />;
+  return (
+    <Empty
+      framed
+      icon={SearchX}
+      title={m.site_changelog_no_match({ query }, { locale })}
+      description={m.site_changelog_suggestion({}, { locale })}
+    />
   );
 }
 

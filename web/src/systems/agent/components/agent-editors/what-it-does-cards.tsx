@@ -68,11 +68,12 @@ const NEVER_IDEAS = [
 
 /** The first ideas that the list does not hold. A saved item keeps the language it was added in. */
 function openIdeas(items: readonly string[], locale: Locale): readonly string[] {
-  return NEVER_IDEAS.filter(
-    idea => !locales.some(saved => items.includes(idea({}, { locale: saved })))
-  )
-    .slice(0, 3)
-    .map(idea => idea({}, { locale }));
+  const held = new Set(items);
+  const ideas = NEVER_IDEAS.flatMap(idea => {
+    const texts = locales.map(saved => idea({}, { locale: saved }));
+    return texts.some(text => held.has(text)) ? [] : [idea({}, { locale })];
+  });
+  return ideas.slice(0, 3);
 }
 
 export function SoundCard({

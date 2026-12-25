@@ -5,6 +5,7 @@ import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
 
 import {
   foldSearchText,
+  searchTextIncludes,
   type AgentAvatarAppearance,
   type AgentAvatarState,
   type Filter,
@@ -306,7 +307,7 @@ function matchesQuery(member: AgentTeamMember, query: string, names: ReadonlyMap
   const places = member.places.map(place => place.label);
   const scopes = member.scopes.map(scope => names.get(scope) ?? scope);
   return [member.label, member.name, member.description, ...places, ...scopes].some(text =>
-    foldSearchText(text).includes(needle)
+    searchTextIncludes(text, needle)
   );
 }
 

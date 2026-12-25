@@ -184,7 +184,8 @@ export function createNativeNotifications(deps: {
         }
         // A newer notification of the same session has the same identifier, so the event decides.
         const shown = await Notifications.getPresentedNotificationsAsync();
-        const old = shown.filter(item => eventIds.includes(String(routingFields(item).event_id)));
+        const dismissed = new Set(eventIds);
+        const old = shown.filter(item => dismissed.has(String(routingFields(item).event_id)));
         await Promise.all(
           old.map(({ request }) => Notifications.dismissNotificationAsync(request.identifier))
         );

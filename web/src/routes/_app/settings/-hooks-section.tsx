@@ -14,6 +14,7 @@ import {
   buttonVariants,
   Empty,
   foldSearchText,
+  searchTextIncludes,
   ListingRow,
   Pill,
   PillGroup,
@@ -42,7 +43,7 @@ function hookMatches(row: HookDisplayRow, query: string, state: HookStateFilter)
   const needle = foldSearchText(query.trim());
   if (!needle) return true;
   return [row.name, row.event, row.retirement?.replacement ?? ""].some(text =>
-    foldSearchText(text).includes(needle)
+    searchTextIncludes(text, needle)
   );
 }
 

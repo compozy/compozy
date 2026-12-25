@@ -1,4 +1,4 @@
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { SettingsProviderEntry } from "../types";
 import { deriveProviderStateLabel, type ProviderStateLabel } from "./provider-state";
 
@@ -25,6 +25,6 @@ export function applyProviderFilters(
 
 function providerMatchesQuery(provider: SettingsProviderEntry, query: string): boolean {
   return [provider.name, provider.settings.display_name ?? ""].some(text =>
-    foldSearchText(text).includes(query)
+    searchTextIncludes(text, query)
   );
 }

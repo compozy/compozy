@@ -39,8 +39,8 @@ type repoFact struct {
 	value string
 	// originKey is the repository key with the SSH host alias of the origin. The value has the forge instead.
 	originKey string
-	err   error
-	until time.Time
+	err       error
+	until     time.Time
 }
 
 // repoFlight is one running lookup. It belongs to the service, so a reader that leaves cannot stop
@@ -181,11 +181,12 @@ func (s *PullRequestService) readRepoFact(lookup repoLookup) (repoFact, bool) {
 	default:
 		fact.originKey, fact.err = NormalizeRepoKey(value)
 		if fact.err == nil {
-			fact.value, fact.err = NormalizeRepoKey(s.hosts.remote(ctx, value))
-		}
-		if ctx.Err() != nil {
-			// The host lookup did not end, so an alias can still be in the key.
-			return repoFact{err: fmt.Errorf("%w: %w", ErrOriginLookupFailed, ctx.Err())}, false
+			remote, ended := s.hosts.resolve(ctx, value)
+			if !ended {
+				// An alias can still be in the key.
+				return repoFact{err: fmt.Errorf("%w: SSH host lookup did not end", ErrOriginLookupFailed)}, false
+			}
+			fact.value, fact.err = NormalizeRepoKey(remote)
 		}
 	}
 	return fact, true

@@ -251,7 +251,6 @@
     "agent_editors_timed_checks_and_briefings_that_verify_connected_apps": "Timed checks and briefings that verify connected apps even when local files did not change.",
     "agent_editors_couldnt_load_schedules_for_this_agent": "Couldn't load schedules for this agent.",
     "agent_editors_add_a_deadline_check_interval_watch_or_morning": "Add a deadline check, interval watch, or morning briefing.",
-    "agent_editors_loading_schedules": "Loading schedules",
     "agent_editors_no_schedules_yet": "No schedules yet",
     "agent_editors_scheduled_responsibilities": "Scheduled responsibilities",
     "agent_editors_next": " · Next ",

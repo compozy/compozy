@@ -98,6 +98,16 @@ const codesWithoutSentence: readonly string[] = [
   "unknown_action_kind",
   "watch_events_ledger_unavailable",
   "watch_poll_failed",
+  "coordinator_failed",
+  // The composer has its own text for a refused prompt.
+  "prompt_attachments_too_large",
+  "provider_start_failed",
+  // The web app shows the cause of `source_unreachable` with a detail sentence.
+  "host_unreachable",
+  "ref_not_found",
+  "repository_not_found",
+  // Only the command line shows a request timeout.
+  "daemon_request_timeout",
   // These values name a field, a state or a notice.
   "branch_tip",
   "email_code",
@@ -107,6 +117,7 @@ const codesWithoutSentence: readonly string[] = [
   "retained_changed",
   "retained_matching",
   "tool_error",
+  "turn_failed",
   "window_manager_surface_deprecated",
 ];
 
@@ -196,9 +207,10 @@ export function validateDaemonCodes(
     const messages: object = JSON.parse(readFileSync(join(root, path), "utf8"));
     return { path, has: (value: string) => Object.hasOwn(messages, prefix + value) };
   });
+  const exempt = new Set(withoutSentence);
   const problems: string[] = [];
   for (const [value, place] of codes) {
-    if (withoutSentence.includes(value)) continue;
+    if (exempt.has(value)) continue;
     const missing = catalogs.filter(catalog => !catalog.has(value)).map(({ path }) => path);
     if (missing.length) {
       problems.push(`${value} (${place}): add ${prefix}${value} to ${missing.join(" and ")}.`);

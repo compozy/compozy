@@ -13,8 +13,7 @@ const (
 	fromSessionFlagName = "from-session"
 	// fromSessionAuto acts as the managed session the CLI runs in (its daemon-issued environment).
 	fromSessionAuto = "auto"
-	// fromSessionNone acts as the operator. It is the default of session prompt this release, and the
-	// default of session new outside a managed session.
+	// fromSessionNone acts as the operator. It is the default this release.
 	fromSessionNone = "none"
 )
 
@@ -23,6 +22,10 @@ const (
 // silently for existing scripts.
 const fromSessionHint = "Hint: this prompt is sent as operator input. Pass --from-session auto to send it as " +
 	"this session (%s) so the receiver sees the sender and can reply; that becomes the default in a later release."
+
+// creatorSessionHint tells the same caller how to record this session as the creator of a new session.
+const creatorSessionHint = "Hint: this session is created as the operator. Pass --from-session auto to record " +
+	"this session (%s) as its creator; that becomes the default in a later release."
 
 type sessionPromptAsClient interface {
 	SendSessionPromptAs(
@@ -91,14 +94,8 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 ) (agentidentity.Credentials, error) {
 	fromSession := strings.TrimSpace(flags.fromSession)
 	if fromSession == "" {
-		if env := agentCredentialsFromEnv(deps); env.SessionID != "" {
-			if _, err := fmt.Fprintf(
-				cmd.ErrOrStderr(),
-				commandLabel(cmd, fromSessionHint)+"\n",
-				env.SessionID,
-			); err != nil {
-				return agentidentity.Credentials{}, err
-			}
+		if err := hintFromSession(cmd, deps, fromSessionHint); err != nil {
+			return agentidentity.Credentials{}, err
 		}
 		return agentidentity.Credentials{}, flags.requireNoReply()
 	}
@@ -110,6 +107,16 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 		return agentidentity.Credentials{}, flags.requireNoReply()
 	}
 	return credentials, nil
+}
+
+// hintFromSession writes the hint to stderr only inside a managed session.
+func hintFromSession(cmd *cobra.Command, deps commandDeps, hint string) error {
+	env := agentCredentialsFromEnv(deps)
+	if env.SessionID == "" {
+		return nil
+	}
+	_, err := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, hint)+"\n", env.SessionID)
+	return err
 }
 
 // fromSessionCredentials resolves a named --from-session value. "none" gives no identity.

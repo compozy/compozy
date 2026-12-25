@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -142,6 +143,33 @@ function useStreamTick(active: boolean): number {
   return tick;
 }
 
+function transcriptRefreshKey(
+  data: SessionTranscriptData | undefined,
+  index: SessionSequenceIndex,
+  streamTick: number,
+  streaming: boolean
+): string {
+  const head = data?.pages[0];
+  return navigationRefreshKey({
+    epoch: head?.epoch ?? null,
+    generation: head?.generation ?? null,
+    newestSequence: index.range?.to ?? null,
+    streamTick,
+    streaming,
+  });
+}
+
+function findOptions(state: FindState | null) {
+  return { initialQuery: state?.seed ?? "", mode: state?.mode, open: state !== null };
+}
+
+/** The index is new on each delta. The numbers are not, so the trail keeps its range. */
+function useStableRange(range: SessionSequenceRange | null): SessionSequenceRange | null {
+  const from = range?.from ?? null;
+  const to = range?.to ?? null;
+  return useMemo(() => (from === null || to === null ? null : { from, to }), [from, to]);
+}
+
 /**
  * The viewport's navigation host (task_08): find and the trail over the
  * daemon's full-history reads, landed through the one scroll owner. Jumps to
@@ -175,15 +203,8 @@ export function useSessionNavigationHost({
     refetchOnWindowFocus: false,
   });
   const index = indexTranscriptSequences(flattenTranscriptEntries(transcriptData));
-  const head = transcriptData?.pages[0];
   const streamTick = useStreamTick(isSessionRunning);
-  const refreshKey = navigationRefreshKey({
-    epoch: head?.epoch ?? null,
-    generation: head?.generation ?? null,
-    newestSequence: index.range?.to ?? null,
-    streamTick,
-    streaming: isSessionRunning,
-  });
+  const refreshKey = transcriptRefreshKey(transcriptData, index, streamTick, isSessionRunning);
 
   const [findState, setFindState] = useState<FindState | null>(null);
   const [jumpActive, setJumpActive] = useState(false);
@@ -249,9 +270,7 @@ export function useSessionNavigationHost({
 
   const find = useSessionFind({
     handlers,
-    initialQuery: findState?.seed ?? "",
-    mode: findState?.mode,
-    open: findState !== null,
+    ...findOptions(findState),
     refreshKey,
     sessionId,
     workspaceId,
@@ -386,9 +405,7 @@ export function useSessionNavigationHost({
   const activeEntry =
     find.activeSequence === null ? undefined : index.bySequence.get(find.activeSequence);
   const { range, top } = visibleSequenceWindow(index, visible.first, visible.last);
-  // The index is new on each delta. The numbers are not, so the trail keeps its range.
-  const visibleFrom = range?.from ?? null;
-  const visibleTo = range?.to ?? null;
+  const trailRange = useStableRange(range);
 
   return {
     closeFind,
@@ -420,8 +437,7 @@ export function useSessionNavigationHost({
         void jumpToTrailSequence(sequence, { jumpToSequence, loadOlderUntil, readIndex }),
       paneHeightPx: pane.height,
       viewportTopSequence: top,
-      visibleRange:
-        visibleFrom === null || visibleTo === null ? null : { from: visibleFrom, to: visibleTo },
+      visibleRange: trailRange,
     },
   };
 }

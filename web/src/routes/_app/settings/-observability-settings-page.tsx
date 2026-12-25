@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import { settings_forms_days } from "@compozy/i18n/messages/settings_forms";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
@@ -24,6 +25,7 @@ import {
 import { Switch } from "@compozy/ui";
 
 type ObservabilityConfig = SettingsObservabilitySection["config"];
+type ObservabilityRuntime = SettingsObservabilitySection["runtime"];
 
 import { ObservabilityNumberField as NumberField } from "./-observability-fields";
 import { formatBytes } from "./-observability-format";
@@ -69,39 +71,10 @@ export function ObservabilitySettingsPage() {
   const { envelope, draft, setDraft, restart } = page;
   const runtime = envelope.runtime;
   const logTail = envelope.log_tail;
-  const totalStorage = runtime.global_db_size_bytes + runtime.session_db_size_bytes;
-  const cap = draft.max_global_bytes;
-  const capPercent = cap > 0 ? Math.min(100, Math.round((totalStorage / cap) * 100)) : 0;
 
   return (
     <SettingsPageFrame
-      meta={
-        runtime.available
-          ? [
-              {
-                key: "sessions",
-                content: (
-                  <span>
-                    {inlineMessage(
-                      count =>
-                        isSingular(runtime.active_sessions, locale)
-                          ? m.web_routes_active_sessions_one({ count }, { locale })
-                          : m.web_routes_active_sessions_other({ count }, { locale }),
-                      <span className="font-medium text-muted-foreground">
-                        {runtime.active_sessions}
-                      </span>
-                    )}
-                  </span>
-                ),
-              },
-            ]
-          : [
-              {
-                key: "runtime",
-                content: <span>{m.web_routes_compozyos_isnt_reachable({}, { locale })}</span>,
-              },
-            ]
-      }
+      meta={runtimeMeta(runtime, locale)}
       restart={restart}
       saveBar={
         <SettingsSaveBar
@@ -121,40 +94,7 @@ export function ObservabilitySettingsPage() {
       }
       slug="observability"
     >
-      {runtime.available ? (
-        <SettingsHeroGauge
-          data-testid="settings-page-observability-hero"
-          usage={m.web_routes_format_bytes_of_format_bytes_1(
-            {
-              format_bytes: String(formatBytes(totalStorage)),
-              format_bytes_1: String(formatBytes(cap)),
-            },
-            { locale }
-          )}
-          percent={capPercent}
-          tone={capPercent >= 95 ? "destructive" : capPercent >= 80 ? "warning" : "success"}
-          pill={
-            cap > 0 && totalStorage > cap
-              ? m.web_routes_over_the_limit({}, { locale })
-              : capPercent >= 80
-                ? m.web_routes_filling_up({}, { locale })
-                : m.web_routes_healthy({}, { locale })
-          }
-          legend={m.web_routes_app_data_format_bytes_sessions_format_bytes_1(
-            {
-              format_bytes: String(formatBytes(runtime.global_db_size_bytes)),
-              format_bytes_1: String(formatBytes(runtime.session_db_size_bytes)),
-              format_bytes_2: String(formatBytes(Math.max(0, cap - totalStorage))),
-            },
-            { locale }
-          )}
-        />
-      ) : (
-        <SettingsRuntimeUnavailable
-          slug="observability"
-          description={m.web_routes_session_and_storage_numbers_couldnt_be_read({}, { locale })}
-        />
-      )}
+      <StorageGauge runtime={runtime} cap={draft.max_global_bytes} />
       <CaptureSection
         draft={draft}
         setDraft={setDraft}
@@ -170,6 +110,76 @@ export function ObservabilitySettingsPage() {
         <StorageLimitsSection draft={draft} setDraft={setDraft} />
       </SettingsAdvancedFold>
     </SettingsPageFrame>
+  );
+}
+
+function runtimeMeta(runtime: ObservabilityRuntime, locale: Locale) {
+  if (!runtime.available) {
+    return [
+      {
+        key: "runtime",
+        content: <span>{m.web_routes_compozyos_isnt_reachable({}, { locale })}</span>,
+      },
+    ];
+  }
+  return [
+    {
+      key: "sessions",
+      content: (
+        <span>
+          {inlineMessage(
+            count =>
+              isSingular(runtime.active_sessions, locale)
+                ? m.web_routes_active_sessions_one({ count }, { locale })
+                : m.web_routes_active_sessions_other({ count }, { locale }),
+            <span className="font-medium text-muted-foreground">{runtime.active_sessions}</span>
+          )}
+        </span>
+      ),
+    },
+  ];
+}
+
+function StorageGauge({ runtime, cap }: { runtime: ObservabilityRuntime; cap: number }) {
+  const locale = useLocale();
+  if (!runtime.available) {
+    return (
+      <SettingsRuntimeUnavailable
+        slug="observability"
+        description={m.web_routes_session_and_storage_numbers_couldnt_be_read({}, { locale })}
+      />
+    );
+  }
+  const totalStorage = runtime.global_db_size_bytes + runtime.session_db_size_bytes;
+  const capPercent = cap > 0 ? Math.min(100, Math.round((totalStorage / cap) * 100)) : 0;
+  return (
+    <SettingsHeroGauge
+      data-testid="settings-page-observability-hero"
+      usage={m.web_routes_format_bytes_of_format_bytes_1(
+        {
+          format_bytes: String(formatBytes(totalStorage)),
+          format_bytes_1: String(formatBytes(cap)),
+        },
+        { locale }
+      )}
+      percent={capPercent}
+      tone={capPercent >= 95 ? "destructive" : capPercent >= 80 ? "warning" : "success"}
+      pill={
+        cap > 0 && totalStorage > cap
+          ? m.web_routes_over_the_limit({}, { locale })
+          : capPercent >= 80
+            ? m.web_routes_filling_up({}, { locale })
+            : m.web_routes_healthy({}, { locale })
+      }
+      legend={m.web_routes_app_data_format_bytes_sessions_format_bytes_1(
+        {
+          format_bytes: String(formatBytes(runtime.global_db_size_bytes)),
+          format_bytes_1: String(formatBytes(runtime.session_db_size_bytes)),
+          format_bytes_2: String(formatBytes(Math.max(0, cap - totalStorage))),
+        },
+        { locale }
+      )}
+    />
   );
 }
 

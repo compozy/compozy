@@ -91,6 +91,5 @@
     "site_landing_examples_create_agent": "Create an always-on agent",
     "site_landing_examples_requirements": "Check-ins need Claude, Codex, or OpenCode.",
     "site_landing_examples_before": "Before",
-    "site_landing_examples_after": "After",
-    "site_landing_examples_board_alt": "One sessions board sorted by who owns the next step"
+    "site_landing_examples_after": "After"
 }

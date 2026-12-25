@@ -1270,14 +1270,11 @@ func TestSessionNewCreator(t *testing.T) {
 		fault error
 	}{
 		{
-			name: "Should record the managed session by default", env: managed,
+			name: "Should record the managed session for auto", env: managed, args: []string{"--from-session", "auto"},
 			want: agentidentity.Credentials{SessionID: "sess-agent", AgentName: "coder"},
 		},
 		{name: "Should record the operator outside a managed session"},
-		{
-			name: "Should record the operator without a complete identity",
-			env:  map[string]string{agentidentity.EnvSessionID: "sess-agent"},
-		},
+		{name: "Should record the operator by default in a managed session", env: managed},
 		{name: "Should record the operator for none", env: managed, args: []string{"--from-session", "none"}},
 		{
 			name: "Should record a named session", env: managed, args: []string{"--from-session", "sess-other"},

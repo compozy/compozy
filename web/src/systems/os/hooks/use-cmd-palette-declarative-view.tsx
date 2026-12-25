@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Blocks } from "@compozy/ui/icons";
 
-import { Button, foldSearchText } from "@compozy/ui";
+import { Button, foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -400,7 +400,7 @@ function rowMatches(row: CmdPaletteViewRow, query: string, activeChip: string | 
   if (!chipMatches) return false;
   if (normalized === "") return true;
   return [row.title, row.subtitle, ...(row.keywords ?? [])].some(
-    value => value && foldSearchText(value).includes(normalized)
+    value => value && searchTextIncludes(value, normalized)
   );
 }
 

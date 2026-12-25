@@ -1,6 +1,6 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import { normalizeLabelDraftKey, UNGROUPED_LABEL_GROUP_ID } from "./session-labels-model";
@@ -128,7 +128,7 @@ export function derivePickerVisibility(
   const search = foldSearchText(query.trim());
   const visibleLabels = allLabels.filter(
     label =>
-      (!label.archived || memberCount(label.id) > 0) && foldSearchText(label.name).includes(search)
+      (!label.archived || memberCount(label.id) > 0) && searchTextIncludes(label.name, search)
   );
   const canQuickCreate =
     !bulk &&

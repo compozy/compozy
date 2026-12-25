@@ -6,7 +6,7 @@ import * as m from "@compozy/i18n/messages/session_status";
  * response and keeps the order it was given.
  */
 import type { components } from "@compozy/client";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import type { SessionPayload } from "../types";
 
@@ -247,7 +247,7 @@ export function matchesLink(item: SessionLinkedWorkItem, query: string): boolean
     item.branch,
     item.worktree_name,
     number === null ? null : String(number),
-  ].some(value => value && foldSearchText(value).includes(needle));
+  ].some(value => value && searchTextIncludes(value, needle));
 }
 
 /**

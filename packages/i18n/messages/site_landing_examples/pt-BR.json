@@ -91,6 +91,5 @@
     "site_landing_examples_create_agent": "Criar um agente sempre ativo",
     "site_landing_examples_requirements": "As verificações exigem Claude, Codex ou OpenCode.",
     "site_landing_examples_before": "Antes",
-    "site_landing_examples_after": "Depois",
-    "site_landing_examples_board_alt": "Quadro único de sessões por responsável pela próxima etapa"
+    "site_landing_examples_after": "Depois"
 }

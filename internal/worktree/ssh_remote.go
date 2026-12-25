@@ -56,16 +56,22 @@ func newSSHHosts() *sshHosts {
 // remote returns the address of the forge for an SSH remote with an alias, and each other remote as it is. Git
 // itself must use the original remote, because the alias selects the SSH key.
 func (h *sshHosts) remote(ctx context.Context, raw string) string {
+	remote, _ := h.resolve(ctx, raw)
+	return remote
+}
+
+// resolve also reports whether the lookup ended. Without an end, the alias can still be in the address.
+func (h *sshHosts) resolve(ctx context.Context, raw string) (string, bool) {
 	parsed, ok := parseSSHRemote(raw)
 	if !ok {
-		return raw
+		return raw, true
 	}
-	forge := h.forge(ctx, parsed.Hostname())
+	forge, ended := h.forge(ctx, parsed.Hostname())
 	if forge == "" || strings.EqualFold(forge, parsed.Host) {
-		return raw
+		return raw, ended
 	}
 	parsed.Host = forge
-	return parsed.String()
+	return parsed.String(), true
 }
 
 func (h *sshHosts) remotes(ctx context.Context, raw []string) []string {
@@ -76,27 +82,27 @@ func (h *sshHosts) remotes(ctx context.Context, raw []string) []string {
 	return result
 }
 
-func (h *sshHosts) forge(ctx context.Context, host string) string {
+func (h *sshHosts) forge(ctx context.Context, host string) (string, bool) {
 	if forge := forgeHost(host); forge != "" {
-		return forge
+		return forge, true
 	}
 	h.mu.Lock()
 	cached, ok := h.aliases[host]
 	h.mu.Unlock()
 	if ok && time.Now().Before(cached.until) {
-		return cached.forge
+		return cached.forge, true
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, sshLookupTimeout)
 	defer cancel()
 	name, err := h.lookup(lookupCtx, host)
 	if err != nil && lookupCtx.Err() != nil {
-		return "" // A lookup that did not end says nothing about the alias.
+		return "", false // A lookup that did not end says nothing about the alias.
 	}
 	forge := forgeHost(name)
 	h.mu.Lock()
 	h.aliases[host] = sshAlias{forge: forge, until: time.Now().Add(sshLookupTTL)}
 	h.mu.Unlock()
-	return forge
+	return forge, true
 }
 
 func lookupSSHHost(ctx context.Context, alias string) (string, error) {

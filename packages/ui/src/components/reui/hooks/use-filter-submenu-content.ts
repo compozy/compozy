@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 
 import { isImeKey } from "../../../lib/ime-key";
 import { hasKeyModifier } from "../../../lib/key-modifier";
-import { foldSearchText } from "../../../lib/search-text";
+import { foldSearchText, searchTextIncludes } from "../../../lib/search-text";
 import type { FilterFieldConfig } from "../filter-types";
 import { scheduleFilterDomSync, scrollFilterOptionIntoView } from "./use-filter-context";
 
@@ -60,7 +60,7 @@ export function useFilterSubmenuContent<T = unknown>({
   const search = foldSearchText(searchInput);
   const filteredOptions =
     field.options?.filter(
-      option => currentValueSet.has(option.value) || foldSearchText(option.label).includes(search)
+      option => currentValueSet.has(option.value) || searchTextIncludes(option.label, search)
     ) ?? [];
 
   const activeHighlightedIndex =

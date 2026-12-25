@@ -3,7 +3,7 @@ import { useRender } from "@base-ui/react/use-render";
 import type React from "react";
 import { useEffect, useId, useReducer, useRef } from "react";
 
-import { foldSearchText } from "../../../lib/search-text";
+import { foldSearchText, searchTextIncludes } from "../../../lib/search-text";
 import type { Filter, FilterFieldConfig, FilterFieldsConfig } from "../filter-types";
 import { createFilter, fieldOpensSubmenu, flattenFields, getFieldsMap } from "./filter-helpers";
 import {
@@ -169,7 +169,7 @@ export function useFilters<T = unknown>({
 
   const menuSearch = foldSearchText(menuSearchInput);
   const filteredFields = selectableFields.filter(
-    field => !menuSearch || (field.label && foldSearchText(field.label).includes(menuSearch))
+    field => !menuSearch || (field.label && searchTextIncludes(field.label, menuSearch))
   );
 
   const rootHighlightedIndex =

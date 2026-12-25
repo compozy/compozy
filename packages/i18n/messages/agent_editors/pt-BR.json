@@ -251,7 +251,6 @@
     "agent_editors_timed_checks_and_briefings_that_verify_connected_apps": "Verificações e resumos programados que consultam aplicativos conectados mesmo quando os arquivos locais não mudam.",
     "agent_editors_couldnt_load_schedules_for_this_agent": "Não foi possível carregar os agendamentos deste agente.",
     "agent_editors_add_a_deadline_check_interval_watch_or_morning": "Adicione uma verificação com prazo, um monitoramento periódico ou um resumo matinal.",
-    "agent_editors_loading_schedules": "Carregando agendamentos",
     "agent_editors_no_schedules_yet": "Nenhum agendamento por enquanto",
     "agent_editors_scheduled_responsibilities": "Responsabilidades agendadas",
     "agent_editors_next": " · Próxima execução: ",

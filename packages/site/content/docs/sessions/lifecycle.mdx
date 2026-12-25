@@ -121,10 +121,10 @@ A session created from inside another session records that origin in its `lineag
 - `compozy__session_create` (native tool) links the calling session automatically. The link is
   server-derived from the bound caller, never a tool input, and is recorded only when the new
   session lands in the caller's workspace.
-- `compozy session new` inside a managed session links that session, because the agent that runs the
-  command is the creator. `--from-session none` creates the session as the operator, with no parent.
-  `--from-session <session-id>` names another active session as the creator. Outside a managed session
-  the operator is the creator.
+- `compozy session new` creates the session as the operator, with no parent. Inside a managed session,
+  `--from-session auto` links that session as the creator, and the command prints a hint without the
+  flag. `--from-session <session-id>` names another active session as the creator. A later release makes
+  `auto` the default inside a managed session.
 - `compozy session new --parent <session-id>` and `parent_session_id` on `POST /api/sessions` link
   explicitly. The parent must exist in the target workspace; it does not need to be active. CompozyOS
   refuses the creation when the parent is in another workspace.

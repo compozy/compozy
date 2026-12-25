@@ -699,8 +699,8 @@ func TestPullRequestService(t *testing.T) {
 			return "", ctx.Err()
 		}
 		const remote = "git@github.com-work:acme/repo.git"
-		if got := hosts.remote(ctx, remote); got != remote {
-			t.Fatalf("interrupted lookup changed the remote to %q", got)
+		if got, ended := hosts.resolve(ctx, remote); got != remote || ended {
+			t.Fatalf("interrupted lookup = %q, ended %t; want the same remote without an end", got, ended)
 		}
 		hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
 		if got := hosts.remote(t.Context(), remote); got != "ssh://git@github.com/acme/repo.git" {

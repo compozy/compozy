@@ -1,4 +1,4 @@
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { SkillPayload } from "../types";
 
 const SOURCE_ORDER: Record<string, number> = {
@@ -100,7 +100,7 @@ export function filterSkillsByQuery(skills: SkillPayload[], query: string): Skil
   if (normalized === "") return skills;
   return skills.filter(skill =>
     [skill.name, skill.description ?? "", ...deriveSkillTags(skill)].some(text =>
-      foldSearchText(text).includes(normalized)
+      searchTextIncludes(text, normalized)
     )
   );
 }

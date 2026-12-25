@@ -1,6 +1,6 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { use } from "react";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import {
   GLOBAL_SCOPE,
   useAgents,
@@ -20,7 +20,7 @@ export interface SessionMentionAgentsView {
 
 function agentMatches(agent: AgentPayload, needle: string): boolean {
   return [agent.name, agent.label, agent.description ?? ""].some(text =>
-    foldSearchText(text).includes(needle)
+    searchTextIncludes(text, needle)
   );
 }
 

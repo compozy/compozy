@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 
-import { foldSearchText } from "../../../lib/search-text";
+import { foldSearchText, searchTextIncludes } from "../../../lib/search-text";
 import type { FilterFieldConfig, FilterOption } from "../filter-types";
 import {
   scheduleFilterDomSync,
@@ -53,7 +53,7 @@ export function useSelectOptionsPopover<T = unknown>({
   const filteredSelectedOptions = selectedOptions;
   const search = foldSearchText(searchInput);
   const filteredUnselectedOptions = unselectedOptions.filter(option =>
-    foldSearchText(option.label).includes(search)
+    searchTextIncludes(option.label, search)
   );
 
   const allFilteredOptions = [...filteredSelectedOptions, ...filteredUnselectedOptions];

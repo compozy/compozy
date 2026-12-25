@@ -81,6 +81,7 @@ async function drawDiagram(
   const { mermaidAPI } = mermaid;
   configureMermaid(mermaid, theme);
   const { config } = await mermaidAPI.parse(code);
+  // react-doctor-disable-next-line react-doctor/server-sequential-independent-await -- Mermaid keeps one configuration for the page, and both calls change it
   const diagram = await mermaidAPI.getDiagramFromText(code);
   // Mermaid measures the diagram in the live page, where each address that it uses is a request.
   if (mermaidLoadsExternalResources(diagram, config)) return null;

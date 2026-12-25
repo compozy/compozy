@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { RawLoopNode } from "./codec";
 import type { LoopNodeClass } from "./loop-graph";
 
@@ -239,9 +239,10 @@ export function filterPaletteItems(items: readonly PaletteItem[], query: string)
   const needle = foldSearchText(query.trim());
   if (needle === "") return [...items];
   return items.filter(item =>
-    foldSearchText(
-      [item.label, item.kindLabel, item.hint ?? "", ...(item.keywords ?? [])].join(" ")
-    ).includes(needle)
+    searchTextIncludes(
+      [item.label, item.kindLabel, item.hint ?? "", ...(item.keywords ?? [])].join(" "),
+      needle
+    )
   );
 }
 

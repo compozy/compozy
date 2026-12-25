@@ -1,6 +1,6 @@
 import type { SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
-import { foldSearchText } from "@compozy/ui";
+import { searchTextIncludes } from "@compozy/ui";
 import type { SessionPayload } from "../types";
 import { getSessionDisplayTitle } from "./session-display-title";
 import {
@@ -45,7 +45,7 @@ function sessionMatchesFilter(
 ): boolean {
   if (normalizedFilter === "") return true;
   return [getSessionDisplayTitle(session, agentLabelOf, locale), session.agent_name].some(text =>
-    foldSearchText(text).includes(normalizedFilter)
+    searchTextIncludes(text, normalizedFilter)
   );
 }
 

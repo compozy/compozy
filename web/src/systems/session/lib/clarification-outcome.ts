@@ -16,7 +16,8 @@ type RecordedAnswer = NonNullable<AnswerClarificationResult["answers"]>[number];
 const RECORDED_ANSWER_MAX = 160;
 
 function sameChoices(sent: readonly number[], recorded: readonly number[]): boolean {
-  return sent.length === recorded.length && sent.every(choice => recorded.includes(choice));
+  const choices = new Set(recorded);
+  return sent.length === recorded.length && sent.every(choice => choices.has(choice));
 }
 
 function sameAnswer(sent: SentAnswer, recorded: RecordedAnswer): boolean {

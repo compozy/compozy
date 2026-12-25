@@ -320,7 +320,7 @@
     "web_routes_capture": "Captura",
     "web_routes_record_activity": "Registrar atividade",
     "web_routes_logs_agent_messages_tool_calls_and_token_use": "Registra mensagens, chamadas de ferramenta e uso de tokens.",
-    "web_routes_conversations_are_always_saved_off_also_stops": "As conversas são sempre salvas. Desligar também interrompe a exportação OpenTelemetry e a exclusão automática de atividades antigas.",
+    "web_routes_conversations_are_always_saved_off_also_stops": "As conversas são sempre salvas. Desligar também para a exportação OpenTelemetry e a exclusão automática de atividades antigas.",
     "web_routes_keep_records_for": "Manter registros por",
     "web_routes_deletes_older_activity_while_recording_is_on": "Exclui atividades mais antigas enquanto o registro está ligado.",
     "web_routes_storage_limits": "Limites de armazenamento",

@@ -29,8 +29,8 @@ compozy session new [flags]
   # Iniciar uma sessão de recuperação para uma sessão pai que falhou
   compozy session new --agent codex --parent sess_01J9R2K7M4T1 --lineage-kind recovery
 
-  # Iniciar uma sessão do operador pelo shell de uma sessão gerenciada
-  compozy session new --agent reviewer --from-session none
+  # Registrar como criadora a sessão gerenciada que executa o comando
+  compozy session new --agent reviewer --from-session auto
 ```
 
 ### Opções
@@ -39,7 +39,7 @@ compozy session new [flags]
       --agent string                               Nome da definição do agente (padrão da configuração se omitido)
       --cwd string                                 Diretório absoluto do workspace a registrar automaticamente
       --folder string                              Criar a sessão no fim desta pasta de sessões
-      --from-session string                        Registrar quem cria a sessão: um ID de sessão, "auto" para a sessão gerenciada atual (COMPOZY_SESSION_ID) ou "none" para o operador. O padrão é "auto" dentro de uma sessão gerenciada e "none" fora dela
+      --from-session string                        Registrar quem cria a sessão: um ID de sessão, "auto" para a sessão gerenciada atual (COMPOZY_SESSION_ID) ou "none" para o operador. O padrão nesta versão é "none"
   -h, --help                                       ajuda para new
       --lineage-kind string                        Relação com --parent: provenance (padrão) ou recovery
       --name string                                Rótulo opcional da sessão

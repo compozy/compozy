@@ -2093,6 +2093,7 @@
     "cli: --from-session must not be blank": "cli: --from-session não pode ficar em branco",
     "cli: --in-reply-to must not be blank": "cli: --in-reply-to não pode ficar em branco",
     "cli: --from-session, --in-reply-to, and --supersede apply only to submitted prompts": "cli: --from-session, --in-reply-to e --supersede só se aplicam a prompts enviados",
+    "Hint: this session is created as the operator. Pass --from-session auto to record this session (%s) as its creator; that becomes the default in a later release.": "Dica: esta sessão é criada em nome do operador. Use --from-session auto para registrar esta sessão (%s) como criadora. Essa opção será o padrão em uma versão futura.",
     "Hint: this prompt is sent as operator input. Pass --from-session auto to send it as this session (%s) so the receiver sees the sender and can reply; that becomes the default in a later release.": "Dica: este prompt é enviado em nome do operador. Use --from-session auto para enviá-lo em nome desta sessão (%s). O destinatário poderá identificar o remetente e responder. Essa opção será o padrão em uma versão futura.",
     "cli: resolve --from-session %q": "cli: falha ao identificar a sessão de origem em --from-session %q",
     "cli: --from-session auto requires a managed session (%s is not set)": "cli: --from-session auto exige uma sessão gerenciada (%s não está definida)",

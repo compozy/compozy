@@ -10,6 +10,7 @@ import {
   Button,
   Empty,
   foldSearchText,
+  searchTextIncludes,
   SearchInput,
   Section,
   cn,
@@ -182,7 +183,7 @@ export function AgentWhereItWorks({
   const [query, setQuery] = useState("");
   const needle = foldSearchText(query.trim());
   const shown = agentPlacesByAttention(places).filter(place =>
-    foldSearchText(place.label).includes(needle)
+    searchTextIncludes(place.label, needle)
   );
   return (
     <div className="@container flex flex-col gap-4 py-2">

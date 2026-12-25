@@ -258,7 +258,7 @@ The desktop app uses the user service when it is enabled for the same home.
 During a coordinated upgrade, the daemon saves active turns so they can resume after restart.
 Some older daemons cannot restart through the service manager. The app leaves those daemons running.
 To upgrade an older service, run `compozy drain` and wait for active turns to end.
-Run `compozy daemon stop`, then reopen the app to install the bundled runtime. With v0.8.17 or earlier, stop
+Run `compozy daemon stop`, then reopen the app to install the bundled runtime. With v0.8.18 or earlier, stop
 the user service with its manager instead:
 
 - On Linux, run `systemctl --user stop compozy.service`.

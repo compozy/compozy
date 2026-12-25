@@ -53,6 +53,7 @@ export class SessionListReader {
 
   /** Adds the page after the loaded ones. The changes of the loaded rows come by themselves. */
   async loadNext(entry: ComputerEntry): Promise<void> {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- another read can start before this one continues, so each wait depends on the one before it
     while (entry.loading) await entry.loading;
     // The last read can also show the end of the list.
     if (!this.host.has(entry) || entry.nextCursor === null) return;
@@ -62,6 +63,7 @@ export class SessionListReader {
 
   /** Reads the changed sessions alone, or the whole list when that is not enough or costs more. */
   async loadChanges(entry: ComputerEntry, kind: "sessions" | "progress"): Promise<void> {
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- another read can start before this one continues, so each wait depends on the one before it
     while (entry.loading) await entry.loading;
     const { pending } = entry;
     const ids = [...pending[kind]];

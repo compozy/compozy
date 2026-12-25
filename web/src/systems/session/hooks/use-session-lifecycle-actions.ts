@@ -33,9 +33,11 @@ import { confirmSessionDelete } from "./session-delete-confirmation";
 import { useSessionDeleteTarget } from "./use-session-delete-target";
 import {
   archiveTarget,
+  deleteDialogTarget,
   lifecycleComputerScope,
   notifyArchivedSessions,
   descendantsOf,
+  pendingDialogAction,
   reportActionError,
   reportDeletedSessions,
   settleTreeTarget,
@@ -121,8 +123,7 @@ export function useSessionLifecycleActions(
 
   // Rename and delete keep their dialog open, so the complete host waits for them. A single stop,
   // archive or unarchive is work of its own row.
-  const dialogPending = rename.pending ? "rename" : remove.isPending ? "delete" : null;
-  const ownPending = batchAction ?? dialogPending;
+  const ownPending = batchAction ?? pendingDialogAction(rename.pending, remove.isPending);
   const later = useSessionLaterActions({
     busy: ownPending !== null,
     batchRunning,
@@ -450,16 +451,9 @@ export function useSessionLifecycleActions(
         prepareDelete(sessions, true, onSelectionChange, subagents),
     },
     deleteDialog: {
-      open: deleteTarget?.open ?? false,
+      ...deleteDialogTarget(deleteTarget, batchResults, subagentDeletes),
       session: deleteSession,
-      sessions: deleteTarget?.sessions,
-      results: deleteTarget?.bulk ? batchResults : undefined,
-      ...(subagentDeletes.entries.length > 0
-        ? { subagents: { entries: subagentDeletes.entries, results: subagentDeletes.results } }
-        : {}),
       isDeleting: remove.isPending || batchAction === "delete" || subagentDeletes.running,
-      sideChats: deleteTarget?.sideChats ?? false,
-      processCount: deleteTarget?.processCount ?? 0,
       childSessions,
       onOpenChange: open => {
         if (!open && deleteTarget?.open && !remove.isPending && !batchRunning.held()) {

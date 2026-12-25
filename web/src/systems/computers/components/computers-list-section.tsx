@@ -10,6 +10,7 @@ import {
   Button,
   Empty,
   foldSearchText,
+  searchTextIncludes,
   PillGroup,
   SearchInput,
 } from "@compozy/ui";
@@ -33,9 +34,10 @@ function filterComputers(
     if (filter === "offline" && computer.status !== "offline") return false;
     if (filter === "disabled" && computer.status !== "disabled") return false;
     if (!normalized) return true;
-    return foldSearchText(
-      `${computer.name} ${computer.sshTarget ?? ""} ${computer.routeInUse?.address ?? ""}`
-    ).includes(normalized);
+    return searchTextIncludes(
+      `${computer.name} ${computer.sshTarget ?? ""} ${computer.routeInUse?.address ?? ""}`,
+      normalized
+    );
   });
 }
 

@@ -11,6 +11,7 @@ import {
   CommandItem,
   CommandList,
   foldSearchText,
+  searchTextIncludes,
   isImeKey,
   Kbd,
   KindIcon,
@@ -66,7 +67,7 @@ function paletteGlyph(item: PaletteItem) {
 
 function matchesNode(option: LoopEditorQuickAddNodeOption, needle: string): boolean {
   if (needle === "") return true;
-  return foldSearchText(`${option.id} ${option.kind} ${option.label}`).includes(needle);
+  return searchTextIncludes(`${option.id} ${option.kind} ${option.label}`, needle);
 }
 
 function QuickAddPanel({

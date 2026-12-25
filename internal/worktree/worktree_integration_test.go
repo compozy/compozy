@@ -328,7 +328,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			listing, err := f.service.ListDetails(t.Context(), f.workspace.ID, false)
+			listing, err := f.service.ListDetails(t.Context(), f.workspace.ID, false, false)
 			if err != nil {
 				t.Fatal(err)
 			}

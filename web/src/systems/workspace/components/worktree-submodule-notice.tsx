@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription, AlertTitle, CodeBlock } from "@compozy/ui";
+import { useMemo } from "react";
 
 const FILL_SUBMODULES_COMMAND = "git submodule update --init --recursive";
 
@@ -10,7 +11,8 @@ const FILL_SUBMODULES_COMMAND = "git submodule update --init --recursive";
  */
 export function WorktreeSubmoduleNotice({ folders }: { folders: readonly string[] }) {
   const locale = useLocale();
-  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(folders);
+  const list = useMemo(() => new Intl.ListFormat(locale, { type: "conjunction" }), [locale]);
+  const names = list.format(folders);
 
   return (
     <Alert data-slot="worktree-submodule-notice" role="note" variant="warning">

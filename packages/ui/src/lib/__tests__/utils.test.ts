@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TOKENS_CSS } from "../../__tests__/token-source";
 import { fontSizeClasses, radiusScale, sizingScale } from "../font-size-classes.generated";
-import { foldSearchText } from "../search-text";
+import { foldSearchText, searchTextIncludes } from "../search-text";
 import { cn } from "../utils";
 
 describe("cn", () => {
@@ -75,6 +75,8 @@ describe("foldSearchText", () => {
     expect(foldSearchText("Gesta\u0303o")).toBe("gestao");
     expect(foldSearchText("İSTANBUL")).toBe("istanbul");
     expect(foldSearchText("ΟΔΟΣ")).toBe(foldSearchText("οδοσ"));
+    expect(searchTextIncludes("Gestão de ORÇAMENTO", foldSearchText("orçamento"))).toBe(true);
+    expect(searchTextIncludes("Gestão", foldSearchText("orçamento"))).toBe(false);
   });
 
   it("Should keep a mark that spells a different letter", () => {

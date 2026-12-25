@@ -58,39 +58,9 @@ function CompactProposalRow({
   const [expanded, setExpanded] = useState(false);
   const tick = useRelativeTick(item.createdAt);
   const at = now ?? new Date(tick);
-  const busy = handlers.busyProposalId === item.id;
 
   if (item.state === "snoozed") {
-    const untilLabel = formatSnoozedUntilLabel(item.snoozedUntil, at, locale);
-    return (
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2"
-        data-testid={`companion-snoozed-${item.id}`}
-      >
-        <div className="flex min-w-0 items-center gap-1.5 text-small-body text-muted-foreground">
-          <Clock3 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-          <span className="min-w-0 truncate">
-            <span className="font-medium text-fg">{item.title}</span>
-            {untilLabel
-              ? m.session_background_until_until_label({ until_label: untilLabel }, { locale })
-              : ""}
-          </span>
-        </div>
-        {!readOnly ? (
-          <Button
-            aria-label={m.session_background_unsnooze_title({ title: item.title }, { locale })}
-            disabled={busy}
-            onClick={() => handlers.onUnsnooze(item)}
-            size="xs"
-            type="button"
-            variant="secondary"
-          >
-            <RotateCcw aria-hidden="true" className="size-3" />
-            {m.session_background_unsnooze({}, { locale })}
-          </Button>
-        ) : null}
-      </div>
-    );
+    return <SnoozedProposalRow at={at} handlers={handlers} item={item} readOnly={readOnly} />;
   }
 
   return (
@@ -127,37 +97,9 @@ function CompactProposalRow({
       </div>
 
       {item.picksTracked ? (
-        !readOnly ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              aria-label={m.session_background_pick_title({ title: item.title }, { locale })}
-              disabled={busy}
-              onClick={() => handlers.onPick(item)}
-              size="xs"
-              type="button"
-            >
-              <Play aria-hidden="true" className="size-3" />
-              {m.session_background_pick({}, { locale })}
-            </Button>
-            <ProposalSnoozeMenu
-              disabled={busy}
-              now={now}
-              onSnooze={until => handlers.onSnooze(item, until)}
-              proposalTitle={item.title}
-              size="xs"
-            />
-            <Button
-              aria-label={m.session_background_dismiss_title({ title: item.title }, { locale })}
-              disabled={busy}
-              onClick={() => handlers.onDismiss(item)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {m.session_background_dismiss({}, { locale })}
-            </Button>
-          </div>
-        ) : null
+        readOnly ? null : (
+          <ProposalActions handlers={handlers} item={item} now={now} />
+        )
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-2 text-eyebrow text-subtle">
           <span>
@@ -168,6 +110,94 @@ function CompactProposalRow({
           </Pill>
         </div>
       )}
+    </div>
+  );
+}
+
+function SnoozedProposalRow({
+  item,
+  handlers,
+  readOnly,
+  at,
+}: {
+  item: CompanionProposalItem;
+  handlers: CompanionProposalHandlers;
+  readOnly: boolean;
+  at: Date;
+}) {
+  const locale = useLocale();
+  const untilLabel = formatSnoozedUntilLabel(item.snoozedUntil, at, locale);
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2"
+      data-testid={`companion-snoozed-${item.id}`}
+    >
+      <div className="flex min-w-0 items-center gap-1.5 text-small-body text-muted-foreground">
+        <Clock3 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+        <span className="min-w-0 truncate">
+          <span className="font-medium text-fg">{item.title}</span>
+          {untilLabel
+            ? m.session_background_until_until_label({ until_label: untilLabel }, { locale })
+            : ""}
+        </span>
+      </div>
+      {!readOnly ? (
+        <Button
+          aria-label={m.session_background_unsnooze_title({ title: item.title }, { locale })}
+          disabled={handlers.busyProposalId === item.id}
+          onClick={() => handlers.onUnsnooze(item)}
+          size="xs"
+          type="button"
+          variant="secondary"
+        >
+          <RotateCcw aria-hidden="true" className="size-3" />
+          {m.session_background_unsnooze({}, { locale })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function ProposalActions({
+  item,
+  handlers,
+  now,
+}: {
+  item: CompanionProposalItem;
+  handlers: CompanionProposalHandlers;
+  now?: Date;
+}) {
+  const locale = useLocale();
+  const busy = handlers.busyProposalId === item.id;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button
+        aria-label={m.session_background_pick_title({ title: item.title }, { locale })}
+        disabled={busy}
+        onClick={() => handlers.onPick(item)}
+        size="xs"
+        type="button"
+      >
+        <Play aria-hidden="true" className="size-3" />
+        {m.session_background_pick({}, { locale })}
+      </Button>
+      <ProposalSnoozeMenu
+        disabled={busy}
+        now={now}
+        onSnooze={until => handlers.onSnooze(item, until)}
+        proposalTitle={item.title}
+        size="xs"
+      />
+      <Button
+        aria-label={m.session_background_dismiss_title({ title: item.title }, { locale })}
+        disabled={busy}
+        onClick={() => handlers.onDismiss(item)}
+        size="xs"
+        type="button"
+        variant="ghost"
+      >
+        {m.session_background_dismiss({}, { locale })}
+      </Button>
     </div>
   );
 }

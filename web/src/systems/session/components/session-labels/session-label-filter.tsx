@@ -6,6 +6,7 @@ import {
   Button,
   Checkbox,
   foldSearchText,
+  searchTextIncludes,
   HelpTip,
   NativeSelect,
   Pill,
@@ -128,9 +129,10 @@ export function SessionLabelFilterPanel({
 
   const hasMatches = visibleFacets.some(facet =>
     facet.options.some(option =>
-      foldSearchText(
-        `${facet.group?.name ?? m.session_labels_ungrouped({}, { locale })} ${option.label.name}`
-      ).includes(search)
+      searchTextIncludes(
+        `${facet.group?.name ?? m.session_labels_ungrouped({}, { locale })} ${option.label.name}`,
+        search
+      )
     )
   );
 
@@ -181,9 +183,10 @@ export function SessionLabelFilterPanel({
 
         {visibleFacets.map(facet => {
           const matchingChoices = facet.options.filter(option =>
-            foldSearchText(
-              `${facet.group?.name ?? m.session_labels_ungrouped({}, { locale })} ${option.label.name}`
-            ).includes(search)
+            searchTextIncludes(
+              `${facet.group?.name ?? m.session_labels_ungrouped({}, { locale })} ${option.label.name}`,
+              search
+            )
           );
           if (query && matchingChoices.length === 0) return null;
           if (!facet.group && matchingChoices.length === 0) return null;

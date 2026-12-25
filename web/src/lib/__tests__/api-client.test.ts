@@ -306,7 +306,7 @@ describe("api client helpers", () => {
             "The API has no such route. Check the path and the method, and use a client of the same version as the daemon.",
         })
       ).toBe(
-        "A API não tem essa rota. Verifique o caminho e o método e use um cliente da mesma versão do daemon."
+        "A API não tem essa rota. Verifique o caminho e o método e use um cliente da mesma versão do CompozyOS."
       );
       expect(
         apiErrorMessage({ error: { code: "extension_custom", message: "not our text" } })
@@ -404,11 +404,7 @@ describe("api client helpers", () => {
   });
 
   it.each<[string, object, string]>([
-    [
-      "flat",
-      { error: "Session not found", code: "session_not_found" },
-      "Session not found",
-    ],
+    ["flat", { error: "Session not found", code: "session_not_found" }, "Session not found"],
     ["flat without a code", { error: "Bad slug" }, "Bad slug"],
     [
       "nested",

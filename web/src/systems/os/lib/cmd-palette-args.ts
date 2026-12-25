@@ -1,6 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { CmdPaletteArgument, ResolvedPaletteCommand } from "./cmd-palette-types";
 
 /**
@@ -171,5 +171,5 @@ export function submitArgs(
 export function filterArgOptions(field: PaletteArgField, query: string): readonly string[] {
   const needle = foldSearchText(query.trim());
   if (needle === "") return field.options;
-  return field.options.filter(option => foldSearchText(option).includes(needle));
+  return field.options.filter(option => searchTextIncludes(option, needle));
 }
