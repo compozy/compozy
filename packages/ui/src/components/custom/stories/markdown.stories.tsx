@@ -65,6 +65,28 @@ export const Reading: Story = {
   render: () => <Markdown>{PROSE}</Markdown>,
 };
 
+const TASKS = [
+  "- [x] Add `message_bodies` with a foreign key.",
+  "- [ ] Switch the thread list query, then compare the p95 of both queries on a workspace with more than 25k rows before the old one goes.",
+  "  - [ ] Keep the old column during the window.",
+  "- Tell the team.",
+  "",
+  "Before the release:",
+  "",
+  "1. [x] Back up the database.",
+  "2. [ ] Run the migration.",
+].join("\n");
+
+/** A task's mark takes the place of its bullet. A task in an ordered list keeps its number. */
+export const TaskList: Story = {
+  render: () => (
+    <div className="grid gap-6">
+      <Markdown>{TASKS}</Markdown>
+      <Markdown compact>{TASKS}</Markdown>
+    </div>
+  ),
+};
+
 const PUNCTUATION = [
   "Run both suites (`e2e-chromium` and `e2e-webkit`).",
   "Check `[data-test=pay]`.",

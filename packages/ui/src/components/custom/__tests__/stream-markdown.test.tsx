@@ -33,12 +33,29 @@ describe("MarkdownMermaid", () => {
     expect(container.querySelector("code")).toHaveTextContent("A --> B");
   });
 
-  it("Should retain readable source when rendering fails", async () => {
+  // Invariant: a diagram that cannot be drawn is a plain code block, with its one copy button and
+  // no control for an image that does not exist.
+  it("Should show only the readable source when rendering fails", async () => {
     renderMermaid.mockRejectedValue(new Error("invalid diagram"));
     const { container } = render(<MarkdownMermaid code={code} streaming={false} />);
-    await waitFor(() => expect(renderMermaid).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fullscreen" })).not.toBeInTheDocument()
+    );
+    expect(renderMermaid).toHaveBeenCalledOnce();
     expect(container.querySelector("code")).toHaveTextContent("A --> B");
     expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("button", { name: "View source" })).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("Should draw a corrected diagram after the invalid one", async () => {
+    renderMermaid.mockRejectedValueOnce(new Error("invalid diagram"));
+    const { rerender } = render(<MarkdownMermaid code="not a diagram" streaming={false} />);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Fullscreen" })).toBeNull());
+    renderMermaid.mockResolvedValue("data:image/svg+xml,test");
+    rerender(<MarkdownMermaid code={code} streaming={false} />);
+    expect(await screen.findByRole("img", { name: "Mermaid diagram" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fullscreen" })).toBeEnabled();
   });
 
   // Invariant: the fullscreen viewer supports zoom/reset and dismissal without
@@ -104,6 +121,7 @@ describe("MarkdownMermaid", () => {
     fireEvent.error(await screen.findByRole("img", { name: "Mermaid diagram" }));
     expect(screen.queryByRole("img")).toBeNull();
     expect(container.querySelector("code")).toHaveTextContent("A --> B");
+    expect(screen.queryByRole("button", { name: "Fullscreen" })).toBeNull();
   });
 });
 
@@ -137,6 +155,32 @@ describe("StreamMarkdown", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Reference")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="code-block"]')).not.toBeNull();
+  });
+
+  // Invariant: the state of a task survives the safe config, which removes every input element.
+  it.each([
+    ["tight", "- [x] Ship it\n- [ ] Write the notes"],
+    ["loose", "- [x] Ship it\n\n- [ ] Write the notes"],
+    ["ordered", "1. [x] Ship it\n2. [ ] Write the notes"],
+  ])("Should show which tasks of a %s list are done", (_kind, source) => {
+    const { container } = render(<StreamMarkdown>{source}</StreamMarkdown>);
+    const [shipped, pending] = screen.getAllByRole("listitem");
+    expect(within(shipped!).getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(shipped).toHaveTextContent(/^Ship it$/);
+    expect(within(pending!).getByRole("img", { name: "Not done" })).toBeInTheDocument();
+    expect(pending).toHaveTextContent(/^Write the notes$/);
+    expect(container.querySelector("input")).toBeNull();
+  });
+
+  it("Should show the state of a task beside a slot while the answer streams", () => {
+    render(
+      <StreamMarkdown streaming slots={chipSlots()}>
+        {slotted([`- [x] Read ${TOKEN}`, "- [ ] Reply"])}
+      </StreamMarkdown>
+    );
+    const read = screen.getByTestId("slot-m0").closest("li")!;
+    expect(within(read).getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Not done" })).toBeInTheDocument();
   });
 
   it("Should render the reading density by default", () => {

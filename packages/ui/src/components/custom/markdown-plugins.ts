@@ -1,11 +1,13 @@
 import type * as React from "react";
 import { defaultRehypePlugins, defaultRemarkPlugins, type Streamdown } from "streamdown";
 
+import { rehypeMarkdownTasks } from "./markdown-tasks";
+
 type PluginList = NonNullable<React.ComponentProps<typeof Streamdown>["rehypePlugins"]>;
 
 declare const safePluginsBrand: unique symbol;
 
-/** Parser plugin lists that always start with streamdown's safe-mode defaults. */
+/** Parser plugin lists that always start with streamdown's safe-mode defaults and the task marks. */
 export interface SafeMarkdownPlugins {
   readonly remark: PluginList;
   readonly rehype: PluginList;
@@ -24,6 +26,9 @@ export function extendSafeMarkdownPlugins(extra: {
 }): SafeMarkdownPlugins {
   return {
     remark: [...Object.values(defaultRemarkPlugins), ...(extra.remark ?? [])],
-    rehype: [...Object.values(defaultRehypePlugins), ...(extra.rehype ?? [])],
+    rehype: [...Object.values(defaultRehypePlugins), rehypeMarkdownTasks, ...(extra.rehype ?? [])],
   } as unknown as SafeMarkdownPlugins;
 }
+
+/** The plugins of a `<Markdown>` without extensions. */
+export const SAFE_MARKDOWN_PLUGINS = extendSafeMarkdownPlugins({});

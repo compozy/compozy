@@ -63,6 +63,15 @@ export const MermaidStreaming: Story = {
 
 export const MermaidInvalid: Story = {
   args: { children: "```mermaid\nnot a valid diagram\n```\n\nThe source remains readable." },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(
+      () => expect(canvas.queryByRole("button", { name: "Fullscreen" })).not.toBeInTheDocument(),
+      { timeout: 15000 }
+    );
+    await expect(canvas.getByText(/not a valid diagram/)).toBeVisible();
+  },
 };
 
 const MULTIPLE_DIAGRAMS = [

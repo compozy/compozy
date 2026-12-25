@@ -314,3 +314,16 @@ When an agent run spans multiple persisted assistant messages — across differi
 4. **Active running tail:** while the thread or active turn is running, the final agent-side message directly above `Working for ...` uses inline bottom spacing (`7px`) without extra top padding on the status rail; a completed steer-receipt-only message at the tail retains its `18px` turn gap.
 
 Verification 2026-12-20, Storybook + component suite only: verified via `SessionThread` Storybook captures (`QuietTimelineLiveRow` in dark and light themes and `FoldedTurns` in dark theme at `1440×900`, showing uniform inline spacing and clean turn boundaries) and `web/src/components/assistant-ui/__tests__/session-thread.test.tsx` regression coverage for dock-only pending interactions, split `turn_id` receipts, folded away-digest reports, active running tails, and steer-receipt/wake/operator boundaries. Live-runtime walk remains pending; frontmatter `qa_status` stays unchanged.
+
+## Markdown in an answer
+
+1. Ask for a checklist with done and open tasks, with one long task that wraps and one nested task. A
+   done task has a filled mark with a check and an open task has an empty mark. The mark takes the place
+   of the bullet, and the lines of a wrapped task align. A task in a numbered list keeps its number.
+2. A screen reader reads each mark as "Done" or "Not done" in the language of the app. A click does not
+   change a mark. Reload and check that the state of each task is the same.
+3. Ask for a one-line code block with a language and a longer one without a language. The space above and
+   below the code is about the same, and a long line does not go under the copy button.
+4. Repeat in light and dark themes, in a reasoning panel and in a Markdown file in Files.
+
+QA impact 2026-12-24: this section is new and is not walked.

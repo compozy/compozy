@@ -1,7 +1,10 @@
 "use client";
 
+import * as m from "@compozy/i18n/messages/ui_content";
+import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
+import { CheckIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import { useOverflowFocus } from "./hooks/use-overflow-focus";
 import {
@@ -129,6 +132,8 @@ export function MarkdownUl({ className, node: _node, ...props }: MdProps<"ul">) 
     <ul
       className={cn(
         "list-disc pl-6 marker:text-muted-foreground group-data-[compact=true]/md:pl-5 [&_ul]:list-[circle] [&_ul_ul]:list-[square]",
+        // The mark of a task takes the place of its bullet, so every line of the text aligns.
+        "[&>.task-list-item]:list-none [&>.task-list-item>[data-slot=markdown-task]]:-ms-5 [&>.task-list-item>p>[data-slot=markdown-task]]:-ms-5",
         className
       )}
       {...props}
@@ -151,6 +156,26 @@ export function MarkdownOl({ className, node: _node, ...props }: MdProps<"ol">) 
 export function MarkdownLi({ className, node: _node, ...props }: MdProps<"li">) {
   return (
     <li className={cn("my-1.5 pl-0.5 group-data-[compact=true]/md:pl-0", className)} {...props} />
+  );
+}
+
+/** The state of a task list item. It is a mark and not a control: the source owns the state. */
+export function MarkdownTaskMark({ "data-done": state }: { "data-done"?: string }) {
+  const locale = useLocale();
+  const done = state === "true";
+  return (
+    <span
+      data-slot="markdown-task"
+      data-done={done}
+      role="img"
+      aria-label={done ? m.ui_content_done({}, { locale }) : m.ui_content_not_done({}, { locale })}
+      className={cn(
+        "me-1.5 inline-flex size-3.5 items-center justify-center rounded-xxs border align-[-0.15em]",
+        done ? "border-fg bg-fg text-canvas" : "border-indicator"
+      )}
+    >
+      {done ? <CheckIcon aria-hidden className="size-2.5" strokeWidth={3} /> : null}
+    </span>
   );
 }
 

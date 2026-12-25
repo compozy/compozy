@@ -11,17 +11,23 @@ import { useResolvedCodeTheme } from "./hooks/use-code-block";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import { OverlayContainerContext } from "../hooks/use-overlay-container";
 
-/** Renders Mermaid in a stable transcript frame while preserving source access and fallback. */
+/** The last result. A `src` of null says that the diagram cannot be drawn, in any theme. */
+interface MermaidOutcome {
+  code: string;
+  theme: string;
+  src: string | null;
+}
+
+/**
+ * Renders Mermaid in a stable transcript frame while preserving source access. A diagram that
+ * cannot be drawn is a plain code block: it has no frame to hold and nothing to enlarge.
+ */
 export function MarkdownMermaid({ code, streaming }: { code: string; streaming: boolean }) {
   const locale = useLocale();
   const theme = useResolvedCodeTheme("auto");
-  const [rendered, setRendered] = React.useState<{
-    code: string;
-    theme: string;
-    src: string;
-  } | null>(null);
-  const src =
-    !streaming && rendered?.code === code && rendered.theme === theme ? rendered.src : null;
+  const [outcome, setOutcome] = React.useState<MermaidOutcome | null>(null);
+  const settled = !streaming && outcome?.code === code ? outcome : null;
+  const src = settled?.theme === theme ? settled.src : null;
 
   React.useEffect(() => {
     if (streaming) return;
@@ -29,11 +35,11 @@ export function MarkdownMermaid({ code, streaming }: { code: string; streaming: 
     void import("../../lib/mermaid-renderer")
       .then(({ renderMermaidImage }) => renderMermaidImage(code, theme))
       .then(src => {
-        if (!cancelled) setRendered({ code, theme, src });
+        if (!cancelled) setOutcome({ code, theme, src });
       })
       .catch(() => {
         // Incomplete/invalid diagrams and unavailable chunks retain the readable source.
-        if (!cancelled) setRendered(null);
+        if (!cancelled) setOutcome({ code, theme, src: null });
       });
     return () => {
       cancelled = true;
@@ -43,6 +49,13 @@ export function MarkdownMermaid({ code, streaming }: { code: string; streaming: 
   const source = (
     <CodeBlock code={code} language="mermaid" caption="mermaid" copyable density="compact" />
   );
+  if (settled?.src === null) {
+    return (
+      <div data-slot="markdown-mermaid" className="my-5">
+        {source}
+      </div>
+    );
+  }
   return (
     <div data-slot="markdown-mermaid" className="my-5">
       {/* Wheel input chains to the transcript: Chromium keeps overscroll-behavior on a scroll
@@ -53,7 +66,7 @@ export function MarkdownMermaid({ code, streaming }: { code: string; streaming: 
             src={src}
             alt={m.ui_controls_mermaid_diagram({}, { locale })}
             className="h-auto max-h-full w-auto max-w-1/2 object-contain"
-            onError={() => setRendered(null)}
+            onError={() => setOutcome({ code, theme, src: null })}
           />
         ) : (
           <div className="w-full self-start">{source}</div>
