@@ -631,7 +631,11 @@ through Loop status, the node roster, and `route_causes`. A `wait` declares exac
 - `pull_request` takes an optional `branch` (defaults to the workspace branch) and `until` one of
   `checks_settled`, `review_settled`, `ready_to_merge`, `merged`, or `closed`. Output
   `pull_request` is the same shape as `session pr --refresh`, so gates read
-  `nodes.<id>.output.pull_request.checks.state`.
+  `nodes.<id>.output.pull_request.checks.state`. The wait uses only results that the forge reports
+  after the wait starts. Set `head` to the pushed commit id (7 to 64 hexadecimal characters) to
+  ignore the result of each other commit. `checks_settled` and `ready_to_merge` accept a commit
+  without checks only after it stays without checks for 90 seconds, so set `expires.after` to
+  5 minutes or more. `review_settled` accepts a pull request without a review.
 - `session` takes `targets` (1..32), `until` `any` or `all`, and optional `states`. Output is
   `session.{until,states,targets[]}` with each target's `session_id`, `state`, and `matched`.
 
@@ -651,6 +655,7 @@ parked cell.
     monitor:
       kind: pull_request
       branch: "{{ .nodes.publish.output.branch }}"
+      head: "{{ .nodes.publish.output.head_sha }}"
       until: checks_settled
     expires:
       after: 1h

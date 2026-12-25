@@ -2,6 +2,7 @@ package loop
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -10,6 +11,9 @@ import (
 // maxMonitorSessionTargets bounds one wait's rendered session list, matching the linter's
 // documented limit for the same list.
 const maxMonitorSessionTargets = 32
+
+// monitorHeadPattern matches a complete or abbreviated commit id.
+var monitorHeadPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
 // renderMonitorWait materializes the monitor's runtime-selected fields before the
 // spec is persisted with the wait, so a restart re-arms exactly what this run saw.
@@ -52,6 +56,9 @@ func renderMonitorWait(
 	); renderErr != nil {
 		return renderErr
 	}
+	if err := renderMonitorHead(node, monitor, namespace); err != nil {
+		return err
+	}
 	targets, err := renderMonitorTargets(node, monitor.Targets, namespace)
 	if err != nil {
 		return err
@@ -62,6 +69,28 @@ func renderMonitorWait(
 		}
 	}
 	monitor.Targets = targets
+	return nil
+}
+
+// renderMonitorHead materializes the commit that the wait is about. A declared head that renders to
+// something else must not fall back to a wait on every commit.
+func renderMonitorHead(node dsl.Node, monitor *dsl.MonitorWait, namespace map[string]any) error {
+	if strings.TrimSpace(monitor.Head) == "" {
+		monitor.Head = ""
+		return nil
+	}
+	rendered, err := renderMonitorString(node, "params.monitor.head", monitor.Head, namespace)
+	if err != nil {
+		return err
+	}
+	rendered = strings.TrimSpace(rendered)
+	if !monitorHeadPattern.MatchString(rendered) {
+		return fmt.Errorf(
+			"%w: wait node %q monitor head must resolve to a commit id of 7 to 64 hexadecimal characters",
+			ErrValidation, node.ID,
+		)
+	}
+	monitor.Head = rendered
 	return nil
 }
 

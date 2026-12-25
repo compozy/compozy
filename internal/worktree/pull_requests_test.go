@@ -95,7 +95,7 @@ func TestPullRequestService(t *testing.T) {
 		service.now = func() time.Time { return now }
 		key := PullRequestKey{"ws", "github.com/acme/repo", "shared"}
 		for range 3 {
-			entry, err := service.RefreshPolled(t.Context(), key)
+			entry, err := service.RefreshPolled(t.Context(), key, now)
 			if err != nil || entry.LookupState != "ok" {
 				t.Fatalf("cached read = %+v err = %v", entry, err)
 			}
@@ -103,12 +103,34 @@ func TestPullRequestService(t *testing.T) {
 		if calls.Load() != 1 {
 			t.Fatalf("forge calls within one interval = %d, want 1", calls.Load())
 		}
+		since := now
 		now = now.Add(pullRequestOpenTTL)
-		if _, err := service.RefreshPolled(t.Context(), key); err != nil {
+		if _, err := service.RefreshPolled(t.Context(), key, since); err != nil {
 			t.Fatal(err)
 		}
 		if calls.Load() != 2 {
 			t.Fatalf("forge calls after the interval = %d, want 2", calls.Load())
+		}
+	})
+	t.Run("Should not reuse a read from before the watcher started", func(t *testing.T) {
+		t.Parallel()
+		now := statusTestClock()
+		state, head := "open", "old-head"
+		provider := pullRequestTestForge{status: func(context.Context, ForgeStatusRequest) (*ForgeStatus, error) {
+			return &ForgeStatus{PRState: &state, HeadSHA: head}, nil
+		}}
+		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
+		t.Cleanup(service.Close)
+		service.now = func() time.Time { return now }
+		key := PullRequestKey{"ws", "github.com/acme/repo", "pushed"}
+		if _, err := service.Refresh(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		head = "new-head"
+		now = now.Add(time.Second)
+		entry, err := service.RefreshPolled(t.Context(), key, now)
+		if err != nil || entry.Facts == nil || entry.Facts.HeadSHA != "new-head" {
+			t.Fatalf("read after the push = %+v err = %v, want the new head", entry, err)
 		}
 	})
 	t.Run("Should bypass backoff when joining a queued automatic flight", func(t *testing.T) {
