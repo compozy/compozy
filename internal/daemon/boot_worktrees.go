@@ -16,6 +16,10 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+// repositoryDisplayWait is the longest wait of a first list read for the origin of a workspace. The
+// catalog changes when a later answer arrives.
+const repositoryDisplayWait = time.Second
+
 type worktreeRegistry interface {
 	worktree.EventSink
 	WorktreeStore() worktree.Store
@@ -216,6 +220,7 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 			daemonExtensionForgeProvider{runtime: state.currentExtensionRuntime},
 			runner,
 			func(workspaceID string) { publishWorkspaceCatalogChange(ctx, state, workspaceID) },
+			worktree.WithDisplayWait(repositoryDisplayWait),
 		)
 		cleanup.add(func(context.Context) error { pulls.Close(); return nil })
 	}

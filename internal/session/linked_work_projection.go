@@ -201,7 +201,7 @@ func linkedWorkRepositories(
 	infos []*Info,
 ) map[repositoryScope]string {
 	repos := map[repositoryScope]string{}
-	r, ok := reader.(PullRequestRepositoryReader)
+	r, ok := reader.(pullRequestCatalogReader)
 	if !ok {
 		return repos
 	}
@@ -212,7 +212,11 @@ func linkedWorkRepositories(
 		}
 		scope := repositoryScope{info.ProfileID, info.WorkspaceID}
 		if !resolved[scope] {
-			keys := r.RepositoryKeys(ctx, store.ReadScope{ProfileID: info.ProfileID}, []string{info.WorkspaceID})
+			keys, _ := r.CatalogRepositories(
+				ctx,
+				store.ReadScope{ProfileID: info.ProfileID},
+				[]string{info.WorkspaceID},
+			)
 			repos[scope] = keys[info.WorkspaceID]
 			resolved[scope] = true
 		}

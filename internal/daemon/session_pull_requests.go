@@ -81,20 +81,11 @@ func (a sessionPullRequestAdapter) PullRequestsWithRefresh(
 	refreshKeys map[session.BranchKey]bool,
 ) map[session.BranchKey]session.PullRequestView {
 	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
-	repos := make(map[string]string)
+	repos := a.branchRepositories(ctx, keys)
 	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
 	var peekList, readList []worktree.PullRequestKey
 	for _, key := range keys {
-		repo, ok := repos[key.WorkspaceID]
-		if !ok {
-			root, err := a.workspaceRoot(ctx, key.WorkspaceID)
-			if err == nil {
-				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, root); keyErr == nil {
-					repo = identity
-				}
-			}
-			repos[key.WorkspaceID] = repo
-		}
+		repo := repos[key.WorkspaceID]
 		if repo == "" {
 			out[key] = session.PullRequestView{
 				Lookup: session.PullRequestLookup{
@@ -145,19 +136,10 @@ func (a sessionPullRequestAdapter) pullRequests(
 	refresh bool,
 ) map[session.BranchKey]session.PullRequestView {
 	resolved := make(map[session.BranchKey]worktree.PullRequestKey, len(keys))
-	repos := make(map[string]string)
+	repos := a.branchRepositories(ctx, keys)
 	out := make(map[session.BranchKey]session.PullRequestView, len(keys))
 	for _, key := range keys {
-		repo, ok := repos[key.WorkspaceID]
-		if !ok {
-			root, err := a.workspaceRoot(ctx, key.WorkspaceID)
-			if err == nil {
-				if identity, keyErr := a.linkRepository(ctx, key.WorkspaceID, root); keyErr == nil {
-					repo = identity
-				}
-			}
-			repos[key.WorkspaceID] = repo
-		}
+		repo := repos[key.WorkspaceID]
 		if repo == "" {
 			out[key] = session.PullRequestView{
 				Lookup: session.PullRequestLookup{
@@ -193,6 +175,23 @@ func (a sessionPullRequestAdapter) pullRequests(
 		out[branch] = sessionPullRequestView(entry)
 	}
 	return out
+}
+
+// branchRepositories resolves the display identity of each workspace in keys once. A workspace
+// without an identity is absent.
+func (a sessionPullRequestAdapter) branchRepositories(ctx context.Context, keys []session.BranchKey) map[string]string {
+	roots := make(map[string]string)
+	seen := make(map[string]bool)
+	for _, key := range keys {
+		if seen[key.WorkspaceID] {
+			continue
+		}
+		seen[key.WorkspaceID] = true
+		if root, err := a.workspaceRoot(ctx, key.WorkspaceID); err == nil {
+			roots[key.WorkspaceID] = root
+		}
+	}
+	return a.displayRepositories(ctx, roots)
 }
 
 func (a sessionPullRequestAdapter) RefreshBranch(
@@ -304,37 +303,47 @@ func (a sessionBranchAdapter) CurrentBranch(ctx context.Context, root string) (s
 	return branch, nil
 }
 
-// RepositoryKeys resolves shared workspace origins; the caller applies profile
-// ownership to session rows before joining these identities to cached facts.
+// RepositoryKeys resolves the current workspace origins for writes, so it waits for Git when the
+// last answer is old. The caller applies profile ownership before it saves the identities.
 func (a sessionPullRequestAdapter) RepositoryKeys(
 	ctx context.Context,
 	scope store.ReadScope,
 	workspaceIDs []string,
 ) map[string]string {
-	return a.repositoryKeys(ctx, a.workspaceRoots(ctx, scope, workspaceIDs, false))
+	roots := a.workspaceRoots(ctx, scope, workspaceIDs, false)
+	result := make(map[string]string, len(roots))
+	for id, root := range roots {
+		if key, err := a.linkRepository(ctx, id, root); err == nil {
+			result[id] = key
+		}
+	}
+	return result
 }
 
-// CatalogRepositories takes one root snapshot per read. A failed origin
-// lookup cannot disable default-branch suppression for that workspace.
+// CatalogRepositories takes one root snapshot per read and answers with the last known facts, so a
+// list does not wait for Git. A failed origin lookup cannot disable default-branch suppression for
+// that workspace.
 func (a sessionPullRequestAdapter) CatalogRepositories(
 	ctx context.Context,
 	scope store.ReadScope,
 	workspaceIDs []string,
 ) (map[string]string, map[string][]string) {
 	roots := a.workspaceRoots(ctx, scope, workspaceIDs, true)
-	keys := a.repositoryKeys(ctx, roots)
+	keys := a.displayRepositories(ctx, roots)
 	defaults := make(map[string][]string, len(roots))
 	for id, root := range roots {
-		defaults[id] = a.service.DefaultBranchNames(ctx, root)
+		defaults[id] = a.service.DisplayDefaultBranchNames(ctx, id, root)
 	}
 	return keys, defaults
 }
 
-func (a sessionPullRequestAdapter) repositoryKeys(ctx context.Context, roots map[string]string) map[string]string {
+func (a sessionPullRequestAdapter) displayRepositories(ctx context.Context, roots map[string]string) map[string]string {
+	a.service.PrepareDisplay(roots)
 	result := make(map[string]string, len(roots))
 	for id, root := range roots {
-		if key, err := a.linkRepository(ctx, id, root); err == nil {
-			result[id] = key
+		key, lookupErr := a.service.DisplayRepoKey(ctx, id, root)
+		if identity, err := repositoryIdentity(ctx, id, key, lookupErr); err == nil {
+			result[id] = identity
 		}
 	}
 	return result
@@ -400,7 +409,7 @@ func (a sessionPullRequestAdapter) DefaultBranches(
 				defaultsByWorkspace[key.WorkspaceID] = nil
 				continue
 			}
-			names = a.service.DefaultBranchNames(ctx, root)
+			names = a.service.DisplayDefaultBranchNames(ctx, key.WorkspaceID, root)
 			defaultsByWorkspace[key.WorkspaceID] = names
 		}
 		if len(names) == 0 {
@@ -414,10 +423,15 @@ func (a sessionPullRequestAdapter) DefaultBranches(
 // Local identities are workspace-scoped and never passed to forge providers.
 const localRepositoryPrefix = "local:"
 
-// linkRepository answers local only when git said there is no usable origin. A lookup that failed
-// or timed out must not save a link under an identity the real origin would then refuse.
+// linkRepository resolves the current identity that a link is saved under.
 func (a sessionPullRequestAdapter) linkRepository(ctx context.Context, workspaceID, root string) (string, error) {
 	key, err := a.service.RepoKey(ctx, root)
+	return repositoryIdentity(ctx, workspaceID, key, err)
+}
+
+// repositoryIdentity answers local only when git said there is no usable origin. A lookup that failed
+// or timed out must not save a link under an identity the real origin would then refuse.
+func repositoryIdentity(ctx context.Context, workspaceID, key string, err error) (string, error) {
 	if err == nil && key != "" {
 		return key, nil
 	}

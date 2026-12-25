@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/core"
@@ -1208,6 +1209,14 @@ func (s *subagentWorktreeServiceStub) ObserveForgeStatus(
 	return s.forge, s.forgeErr
 }
 
+// heldGitRunner answers every origin read only after the channel closes.
+type heldGitRunner chan struct{}
+
+func (r heldGitRunner) Run(context.Context, string, ...string) ([]byte, []byte, error) {
+	<-r
+	return []byte("https://forge.test/acme/project.git"), nil, nil
+}
+
 // Invariant: only a named non-default branch is snapshotted, and readiness fails closed.
 // Owner: daemon Git and forge adapters; canonical worktree composition suite.
 func TestSessionPullRequestAdapters(t *testing.T) {
@@ -1343,6 +1352,45 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		if len(keys) != 0 || !slices.Equal(defaults["ws"], []string{"main", "master"}) {
 			t.Fatalf("failed Git lookup keys = %v, defaults = %v", keys, defaults)
 		}
+	})
+
+	// Invariant: Git that does not answer delays a session list once for all its workspaces, and each
+	// workspace wakes its readers when the answer arrives.
+	t.Run("Should list sessions while Git still reads the origins of many workspaces", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			git := make(heldGitRunner)
+			var mu sync.Mutex
+			changed := make(map[string]bool)
+			prs := worktree.NewPullRequestService(t.Context(), nil, nil, git, func(workspaceID string) {
+				mu.Lock()
+				defer mu.Unlock()
+				changed[workspaceID] = true
+			}, worktree.WithDisplayWait(time.Second))
+			t.Cleanup(prs.Close)
+			stub := &daemonWorktreeResolverStub{}
+			for _, id := range []string{"ws-a", "ws-b", "ws-c"} {
+				stub.listed = append(stub.listed, workspacepkg.Workspace{ID: id, RootDir: "/" + id})
+			}
+			adapter := sessionPullRequestAdapter{
+				service: prs, resolver: daemonWorktreeWorkspaceResolver{resolver: stub},
+			}
+			started := time.Now()
+			keys, defaults := adapter.CatalogRepositories(t.Context(), store.ReadScope{AllProfiles: true}, nil)
+			if waited := time.Since(started); waited != time.Second || len(keys) != 0 ||
+				!slices.Equal(defaults["ws-c"], []string{"main", "master"}) {
+				t.Errorf("waited %s, keys = %v, defaults = %v", waited, keys, defaults)
+			}
+			close(git)
+			synctest.Wait()
+			mu.Lock()
+			woken := len(changed)
+			mu.Unlock()
+			keys, _ = adapter.CatalogRepositories(t.Context(), store.ReadScope{AllProfiles: true}, nil)
+			if woken != 3 || len(keys) != 3 || keys["ws-c"] != "forge.test/acme/project" {
+				t.Errorf("woken workspaces = %d, keys = %v", woken, keys)
+			}
+		})
 	})
 
 	// Invariant: local repository identity and substring paging cross branch slashes without forge access.
