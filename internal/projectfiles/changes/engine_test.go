@@ -103,7 +103,8 @@ func TestEngine(t *testing.T) {
 		write(t, root, "new%20file", "literal")
 		write(t, root, "%2egit", "denied")
 		got := summary(t, e, root, Request{Scope: Uncommitted})
-		if !slices.Equal(changedPaths(got), []string{"100%.txt", "new%20file"}) || got.Totals.Files != 3 || !got.Totals.Partial {
+		if !slices.Equal(changedPaths(got), []string{"100%.txt", "new%20file"}) || got.Totals.Files != 3 ||
+			!got.Totals.Partial {
 			t.Fatalf("changes = %v, totals = %+v", changedPaths(got), got.Totals)
 		}
 	})

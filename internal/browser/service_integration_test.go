@@ -1276,7 +1276,8 @@ func TestBrowserInteractions(t *testing.T) {
 						Type, Text string
 						Code       ErrorCode
 					}
-					if json.Unmarshal(event.Data, &msg) == nil && (msg.Type == clipboardEvent || msg.Type == eventError) {
+					if json.Unmarshal(event.Data, &msg) == nil &&
+						(msg.Type == clipboardEvent || msg.Type == eventError) {
 						if msg.Text != text || msg.Code != code {
 							t.Fatalf("Unexpected clipboard result: %d bytes, %s", len(msg.Text), msg.Code)
 						}
@@ -1288,8 +1289,20 @@ func TestBrowserInteractions(t *testing.T) {
 		}
 		click("ranges")
 		expect("selected", "")
-		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","key":"c","code":"KeyC","action":"rawKeyDown","modifiers":4,"platform":"mac"}`)))
-		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","key":"c","code":"KeyC","action":"keyUp","modifiers":4,"platform":"mac"}`)))
+		requireOK(
+			t,
+			stream.Handle(
+				ctx,
+				[]byte(`{"type":"key","key":"c","code":"KeyC","action":"rawKeyDown","modifiers":4,"platform":"mac"}`),
+			),
+		)
+		requireOK(
+			t,
+			stream.Handle(
+				ctx,
+				[]byte(`{"type":"key","key":"c","code":"KeyC","action":"keyUp","modifiers":4,"platform":"mac"}`),
+			),
+		)
 		expect("selected", "")
 		click("editor")
 		expect("editor value", "")

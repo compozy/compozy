@@ -23,7 +23,7 @@ var settingsDestinations = []settingsDestination{
 		Keywords: []string{"theme", "dark mode", "light mode", "wallpaper", "motion"},
 	},
 	{
-		Slug:     "terminal",
+		Slug:     coreAppTerminal,
 		Title:    "Terminal",
 		Icon:     coreIconTerminal,
 		Keywords: []string{"shell", "scrollback", "recording", "cursor"},

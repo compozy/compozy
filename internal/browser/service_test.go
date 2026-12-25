@@ -422,7 +422,13 @@ func TestBrowserService(t *testing.T) {
 			}
 		}
 		for _, key := range []string{"a", "c", "x"} {
-			msg := streamInput{Action: cdpRawKeyDown, Key: key, Code: "Key" + strings.ToUpper(key), Modifiers: 4, Platform: "mac"}
+			msg := streamInput{
+				Action:    cdpRawKeyDown,
+				Key:       key,
+				Code:      "Key" + strings.ToUpper(key),
+				Modifiers: 4,
+				Platform:  "mac",
+			}
 			if args := msg.keyParams("linux"); args["modifiers"] != 2 || args["commands"] != nil {
 				t.Fatal(args)
 			}
