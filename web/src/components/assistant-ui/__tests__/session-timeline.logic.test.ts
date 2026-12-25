@@ -101,6 +101,18 @@ describe("session timeline derivation", () => {
     ).toBe(false);
   });
 
+  it("Should name the parts of one content after each message that holds it", () => {
+    // Invariant: a part without its own id or turn takes both from its message, also when two
+    // messages share one content array.
+    // Owner: transcript-to-timeline boundary; canonical suite: this file.
+    const content = [{ type: "text", text: "Done." }];
+    const named = (id: string) =>
+      toTimelineParts({ id, content }).map(part => [part.id, part.turnId]);
+    expect(named("turn-1")).toEqual([["turn-1:0", "turn-1"]]);
+    expect(named("turn-2")).toEqual([["turn-2:0", "turn-2"]]);
+    expect(named("turn-1")).toEqual([["turn-1:0", "turn-1"]]);
+  });
+
   // Captured Claude transcript_delta, before the Goal turn settled: Goal metadata
   // on invisible tool receipts/usage must not divide the completed work rail.
   it.each([true, false])("Should group captured Claude Goal work with active=%s", active => {

@@ -34,8 +34,10 @@ import type {
   SessionTranscriptSearchMode,
 } from "@/systems/session/types";
 import {
+  jumpToTrailSequence,
   landNavigationSequence,
   loadNavigationHistory,
+  NAVIGATION_LANDING_OFFSET_PX,
   type NavigationLiveState,
 } from "../session-navigation-jump";
 import { useSessionFindRequest } from "./use-session-find-request";
@@ -86,6 +88,9 @@ export interface SessionNavigationHost {
   /** A jump is loading or landing: far pages must not be released under it. */
   jumpActive: boolean;
   refreshKey: string;
+  /** Scrolls to one loaded message. The function is stable, so a stream delta wakes no reader. */
+  jumpToMessage: (messageId: string) => void;
+  /** Every mounted row reads this value: its identity changes only when one of its fields does. */
   target: SessionNavigationTarget;
   trail: {
     enabled: boolean;
@@ -155,15 +160,15 @@ export function useSessionNavigationHost({
   const transcriptKey = sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId);
   // A second observer on the canonical transcript query: same cache, no reread
   // of its own — only the continuation (`fetchNextPage`) for jump loading.
-  const transcript = useInfiniteQuery({
+  const { data: transcriptData, fetchNextPage } = useInfiniteQuery({
     ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
     notifyOnChangeProps: ["data"],
     refetchOnMount: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
-  const index = indexTranscriptSequences(flattenTranscriptEntries(transcript.data));
-  const head = transcript.data?.pages[0];
+  const index = indexTranscriptSequences(flattenTranscriptEntries(transcriptData));
+  const head = transcriptData?.pages[0];
   const streamTick = useStreamTick(isSessionRunning);
   const refreshKey = navigationRefreshKey({
     epoch: head?.epoch ?? null,
@@ -197,9 +202,27 @@ export function useSessionNavigationHost({
     loadNavigationHistory(sequence, {
       readIndex,
       readData: () => queryClient.getQueryData<SessionTranscriptData>(transcriptKey),
-      fetchNextPage: () => transcript.fetchNextPage(),
+      fetchNextPage: () => fetchNextPage(),
       setJumpActive,
     });
+
+  const nativeNavigation = useSubagentNavigationReveal({
+    workspaceId,
+    sessionId,
+    ready: transcriptData !== undefined,
+    readIndex,
+    scrollToMessage: (...args) => latest.current.scrollToMessage(...args),
+    loadOlder: async () => {
+      const before = readIndex().range?.from;
+      const data = queryClient.getQueryData<SessionTranscriptData>(transcriptKey);
+      const last = data?.pages.at(-1);
+      if (!last || nextTranscriptPageParam(last) === undefined) return false;
+      const result = await fetchNextPage();
+      if (result.isError) throw result.error;
+      return readIndex().range?.from !== before;
+    },
+  });
+  // Declared after the hook it reads. A closure over a later hook result cannot be memoized.
   const jumpToSequence = (sequence: number) => {
     nativeNavigation.clear();
     return landNavigationSequence(sequence, {
@@ -210,23 +233,6 @@ export function useSessionNavigationHost({
       setReleased,
     });
   };
-
-  const nativeNavigation = useSubagentNavigationReveal({
-    workspaceId,
-    sessionId,
-    ready: transcript.data !== undefined,
-    readIndex,
-    scrollToMessage: (...args) => latest.current.scrollToMessage(...args),
-    loadOlder: async () => {
-      const before = readIndex().range?.from;
-      const data = queryClient.getQueryData<SessionTranscriptData>(transcriptKey);
-      const last = data?.pages.at(-1);
-      if (!last || nextTranscriptPageParam(last) === undefined) return false;
-      const result = await transcript.fetchNextPage();
-      if (result.isError) throw result.error;
-      return readIndex().range?.from !== before;
-    },
-  });
 
   const handlers: SessionFindJumpHandlers = {
     isSequenceLoaded: sequence => isSequenceLoaded(index.range, sequence),
@@ -266,7 +272,7 @@ export function useSessionNavigationHost({
         seed: text,
       }));
     },
-    ready: transcript.data !== undefined,
+    ready: transcriptData !== undefined,
     sessionId,
   });
   const cancelFindRequest = useEffectEvent(findRequest.cancel);
@@ -365,19 +371,12 @@ export function useSessionNavigationHost({
     return !heldOpen;
   };
 
-  const jumpFromTrail = async (sequence: number) => {
-    try {
-      const loaded =
-        isSequenceLoaded(readIndex().range, sequence) || (await loadOlderUntil(sequence));
-      if (loaded) await jumpToSequence(sequence);
-    } catch (error) {
-      console.error("Failed to jump to the message", error);
-    }
-  };
-
   const activeEntry =
     find.activeSequence === null ? undefined : index.bySequence.get(find.activeSequence);
-  const window_ = visibleSequenceWindow(index, visible.first, visible.last);
+  const { range, top } = visibleSequenceWindow(index, visible.first, visible.last);
+  // The index is new on each delta. The numbers are not, so the trail keeps its range.
+  const visibleFrom = range?.from ?? null;
+  const visibleTo = range?.to ?? null;
 
   return {
     closeFind,
@@ -386,6 +385,9 @@ export function useSessionNavigationHost({
     findOpen: findState !== null,
     isSequenceFolded: matchBehindFold,
     jumpActive: jumpActive || nativeNavigation.jumpActive,
+    jumpToMessage: messageId => {
+      void latest.current.scrollToMessage(messageId, NAVIGATION_LANDING_OFFSET_PX);
+    },
     refreshKey,
     resolveMatchSegments: match => findMatchSegments(match, find.committedQuery, find.mode),
     resolveMatchTime: match => index.bySequence.get(match.sequence)?.at ?? null,
@@ -402,10 +404,12 @@ export function useSessionNavigationHost({
     },
     trail: {
       enabled: pane.width >= TRAIL_MIN_PANE_WIDTH_PX,
-      onJumpToSequence: sequence => void jumpFromTrail(sequence),
+      onJumpToSequence: sequence =>
+        void jumpToTrailSequence(sequence, { jumpToSequence, loadOlderUntil, readIndex }),
       paneHeightPx: pane.height,
-      viewportTopSequence: window_.top,
-      visibleRange: window_.range,
+      viewportTopSequence: top,
+      visibleRange:
+        visibleFrom === null || visibleTo === null ? null : { from: visibleFrom, to: visibleTo },
     },
   };
 }

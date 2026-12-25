@@ -14,12 +14,14 @@ import {
 } from "@/systems/session/contexts/session-message-jump-context-value";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
+  sameInboundGroups,
   sessionInboundGroups,
   type GroupableMessage,
   type SessionInboundGroup,
   type SessionInboundGroupMember,
 } from "@/systems/session/lib/session-message-groups";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
+import { createThreadStableValue } from "@/systems/session/lib/thread-stable-value";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 
 import {
@@ -74,12 +76,15 @@ function isSilentMessage(message: ThreadMessageLike, locale: Locale): boolean {
 }
 
 const EMPTY_INBOUND_GROUPS: ReadonlyMap<string, SessionInboundGroupMember> = new Map();
+// Every row reads this lookup, so a delta that changes no group keeps the same one.
+const stableGroups =
+  createThreadStableValue<ReadonlyMap<string, SessionInboundGroupMember>>(sameInboundGroups);
 
 function inboundGroupMembers(messages: readonly ThreadMessageLike[], locale: Locale) {
   const cached = groupsByMessages.get(messages);
   if (cached) return cached;
   const raw = sessionInboundGroups(messages, message => isSilentMessage(message, locale));
-  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : raw;
+  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : stableGroups(messages, raw);
   groupsByMessages.set(messages, members);
   return members;
 }

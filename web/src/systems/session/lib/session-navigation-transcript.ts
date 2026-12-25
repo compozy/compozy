@@ -1,6 +1,7 @@
 import { isDeliberateTerminalTool } from "./session-terminal-tools";
 import type { NormalizedSessionTranscriptEntry, SessionTranscriptSearchMatch } from "../types";
 import type { SessionSequenceRange } from "./session-navigation";
+import { createThreadStableValue, sameEntries } from "./thread-stable-value";
 
 /*
  * The loaded transcript as navigation sees it: entries by start sequence, the
@@ -184,7 +185,13 @@ export function findMatchSource(
   };
 }
 
-/** Matches behind each turn's fold, by the daemon's `turn_id`, over the loaded entries. */
+const NO_FOLD_MATCHES: ReadonlyMap<string, number> = new Map();
+const stableFoldMatches = createThreadStableValue<ReadonlyMap<string, number>>(sameEntries);
+
+/**
+ * Matches behind each turn's fold, by the daemon's `turn_id`, over the loaded entries. A stream
+ * delta that changes no count returns the same map, so the rows that read it stay asleep.
+ */
 export function findMatchesInsideFolds(
   matches: readonly SessionTranscriptSearchMatch[],
   index: SessionSequenceIndex
@@ -195,7 +202,7 @@ export function findMatchesInsideFolds(
     if (!source?.insideFold) continue;
     counts.set(match.turn_id, (counts.get(match.turn_id) ?? 0) + 1);
   }
-  return counts;
+  return counts.size === 0 ? NO_FOLD_MATCHES : stableFoldMatches(matches, counts);
 }
 
 /**

@@ -6,16 +6,29 @@ import { useHiddenReportIds } from "../hooks/use-hidden-report-ids";
 import { SessionHiddenReportsContext } from "./session-hidden-reports-context-value";
 import { reportPartData } from "./session-report";
 
-function collectThreadReports(messages: readonly { content?: unknown }[]): SessionReportData[] {
-  const reports: SessionReportData[] = [];
-  for (const message of messages) {
-    if (!Array.isArray(message.content)) continue;
-    for (const part of message.content) {
-      const data = reportPartData(part);
-      if (data !== null) reports.push(data);
-    }
-  }
+const NO_REPORTS: readonly SessionReportData[] = [];
+// A stream delta replaces the live message only, so every other message keeps its reports.
+const reportsByContent = new WeakMap<readonly unknown[], readonly SessionReportData[]>();
+
+function contentReports(content: readonly unknown[]): readonly SessionReportData[] {
+  const cached = reportsByContent.get(content);
+  if (cached) return cached;
+  const found = content.flatMap((part): SessionReportData[] => {
+    const data = reportPartData(part);
+    return data === null ? [] : [data];
+  });
+  const reports = found.length === 0 ? NO_REPORTS : found;
+  reportsByContent.set(content, reports);
   return reports;
+}
+
+function collectThreadReports(
+  messages: readonly { content?: unknown }[]
+): readonly SessionReportData[] {
+  const reports = messages.flatMap(message =>
+    Array.isArray(message.content) ? contentReports(message.content) : NO_REPORTS
+  );
+  return reports.length === 0 ? NO_REPORTS : reports;
 }
 
 /**

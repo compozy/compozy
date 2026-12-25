@@ -1,8 +1,10 @@
 import { useMemo, type ReactNode } from "react";
 import type { ThreadMessage } from "@assistant-ui/react";
 
+import { sessionMessageReplyIndex } from "./session-message-replies";
 import {
   SessionDecisionMessagesContext,
+  SessionMessageReplyIndexContext,
   SessionTranscriptErrorContext,
   SessionTranscriptFetchingOlderContext,
   SessionTranscriptHasMessagesContext,
@@ -52,19 +54,21 @@ export function SessionTranscriptThreadProvider({
       <SessionDecisionMessagesContext.Provider value={decisionMessages}>
         <SessionTranscriptHasMessagesContext.Provider value={messages.length > 0}>
           <SessionTranscriptMessagesContext.Provider value={messages}>
-            <SessionTranscriptStatusContext.Provider value={status}>
-              <SessionTranscriptErrorContext.Provider value={error}>
-                <SessionTranscriptRetryContext.Provider value={retry}>
-                  <SessionTranscriptHasOlderContext.Provider value={hasOlder}>
-                    <SessionTranscriptFetchingOlderContext.Provider value={isFetchingOlder}>
-                      <SessionTranscriptLoadOlderContext.Provider value={loadOlder}>
-                        {children}
-                      </SessionTranscriptLoadOlderContext.Provider>
-                    </SessionTranscriptFetchingOlderContext.Provider>
-                  </SessionTranscriptHasOlderContext.Provider>
-                </SessionTranscriptRetryContext.Provider>
-              </SessionTranscriptErrorContext.Provider>
-            </SessionTranscriptStatusContext.Provider>
+            <SessionMessageReplyIndexContext.Provider value={sessionMessageReplyIndex(messages)}>
+              <SessionTranscriptStatusContext.Provider value={status}>
+                <SessionTranscriptErrorContext.Provider value={error}>
+                  <SessionTranscriptRetryContext.Provider value={retry}>
+                    <SessionTranscriptHasOlderContext.Provider value={hasOlder}>
+                      <SessionTranscriptFetchingOlderContext.Provider value={isFetchingOlder}>
+                        <SessionTranscriptLoadOlderContext.Provider value={loadOlder}>
+                          {children}
+                        </SessionTranscriptLoadOlderContext.Provider>
+                      </SessionTranscriptFetchingOlderContext.Provider>
+                    </SessionTranscriptHasOlderContext.Provider>
+                  </SessionTranscriptRetryContext.Provider>
+                </SessionTranscriptErrorContext.Provider>
+              </SessionTranscriptStatusContext.Provider>
+            </SessionMessageReplyIndexContext.Provider>
           </SessionTranscriptMessagesContext.Provider>
         </SessionTranscriptHasMessagesContext.Provider>
       </SessionDecisionMessagesContext.Provider>

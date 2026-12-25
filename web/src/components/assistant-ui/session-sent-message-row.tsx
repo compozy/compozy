@@ -1,4 +1,4 @@
-import { useAuiState, type ThreadMessage } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/react";
 import { use } from "react";
 
 import { SessionSentCard } from "@/systems/session/components/session-messages/session-sent-card";
@@ -9,24 +9,20 @@ import { useSessionMessageOpen } from "@/systems/session/components/session-mess
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
   sessionPromptMessageText,
-  sessionReplyOutcomes,
   sessionSendKey,
-  sessionSentCardOwners,
   sessionSentMessagePart,
   type SessionSentCallState,
   type SessionSentMessagePart,
 } from "@/systems/session/lib/session-message-payload";
 import {
-  sessionMessageReplyIndex,
   sessionReplyKey,
+  type SessionMessageReplyIndex,
 } from "@/systems/session/lib/session-message-replies";
 import type { SessionTimelineToolPart } from "@/systems/session/lib/session-timeline-parts";
-import { SessionTranscriptMessagesContext } from "@/systems/session/lib/session-transcript-thread-context-value";
+import { SessionMessageReplyIndexContext } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
 
 import type { SessionSentMessageRow } from "./session-timeline-rows";
-
-const NO_MESSAGES: readonly never[] = [];
 
 /**
  * `delivery: held` is the send result, so the chip stays only while it is still true: the target
@@ -67,14 +63,12 @@ function callState(
 // expired still reads Replied rather than No reply.
 function sentReplyState(
   part: SessionSentMessagePart,
-  messages: readonly ThreadMessage[]
+  index: SessionMessageReplyIndex
 ): SessionSentReplyState {
-  const outcome = part.replyWatchId
-    ? sessionReplyOutcomes(messages).get(part.replyWatchId)
-    : undefined;
+  const outcome = part.replyWatchId ? index.outcomes.get(part.replyWatchId) : undefined;
   const key =
     part.messageId === null ? null : sessionReplyKey(part.targetSessionId, part.messageId);
-  const answered = key !== null && sessionMessageReplyIndex(messages).answered.has(key);
+  const answered = key !== null && index.answered.has(key);
   if (outcome && !(outcome === "expired" && answered)) return outcome;
   if (answered) return "completed";
   return part.replyWatchId ? "waiting" : "none";
@@ -89,7 +83,7 @@ export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow 
   const context = useSessionRuntimeRenderContext();
   const messageId = useAuiState(state => state.message.id);
   // Outside a thread provider (a story, a nested host) no reply is loaded: waiting.
-  const messages = use(SessionTranscriptMessagesContext) ?? NO_MESSAGES;
+  const index = use(SessionMessageReplyIndexContext);
   const onOpen = useSessionMessageOpen();
   const part = sessionSentMessagePart(row.part.name, row.part.data);
   const { target, paused } = useSessionSentTarget({
@@ -99,13 +93,11 @@ export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow 
   });
   if (!part) return null;
   // One card per call: a later message that also holds its part draws it (#742).
-  const owner = sessionSentCardOwners(messages).get(
-    sessionSendKey(row.turnId ?? messageId, part.toolCallId)
-  );
+  const owner = index.owners.get(sessionSendKey(row.turnId ?? messageId, part.toolCallId));
   if (owner !== undefined && owner.messageId !== messageId) return null;
   const tool = row.toolPart;
   const message = sessionPromptMessageText(tool?.args) || (owner?.text ?? "");
-  const reply = sentReplyState(part, messages);
+  const reply = sentReplyState(part, index);
   const timestamp = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
   return (
     <div data-testid="session-sent-message-row" className="flex min-w-0 flex-col">
