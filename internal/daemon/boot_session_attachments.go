@@ -92,6 +92,7 @@ func (d *Daemon) bootSessionAttachments(
 		Retention:     retention,
 		Limits:        limits,
 		RetentionPins: retentionPins,
+		Logger:        state.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("daemon: open session attachment store: %w", err)

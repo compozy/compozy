@@ -301,6 +301,11 @@ func TestSessionAttachmentHandlers(t *testing.T) {
 				readResponse.Body.String(),
 			)
 		}
+		var refusal contract.ErrorPayload
+		testutil.DecodeJSONResponse(t, readResponse, &refusal)
+		if refusal.Code != "attachment_not_found" {
+			t.Fatalf("read after delete code = %q, want attachment_not_found", refusal.Code)
+		}
 	})
 }
 

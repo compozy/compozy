@@ -10,6 +10,7 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
+	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -24,7 +25,11 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-const successorSessionIDKey = "successor_session_id"
+const (
+	successorSessionIDKey = "successor_session_id"
+	// attachmentNotFoundCode separates an attachment that retention removed from a missing session.
+	attachmentNotFoundCode = "attachment_not_found"
+)
 
 func checkDiagnosticCode(err error) string {
 	for _, sentinel := range []error{
@@ -122,6 +127,9 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 func enrichSessionLifecycleError(payload *contract.ErrorPayload, err error) {
 	if errors.Is(err, session.ErrSessionArchiveRequiresStopped) {
 		payload.Code = "session_archive_requires_stopped"
+	}
+	if errors.Is(err, attachmentspkg.ErrNotFound) {
+		payload.Code = attachmentNotFoundCode
 	}
 	if errors.Is(err, session.ErrRuntimeSelectionWidensPermissions) {
 		payload.Code = "runtime_change_widens_permissions"
