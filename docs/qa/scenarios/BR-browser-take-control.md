@@ -53,6 +53,15 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
     Check that the page keeps its text without a reload. Verify one release and no later agent input.
     Verify that the operator gets the full idle period after recovery. Repeat with 250 ms and with no delay.
 
+## Let an agent work in a hidden page of the desktop app
+
+1. Open a page with a button and a text field on **This computer**. Let an agent click the button one time.
+2. Select a different tab of Browser, so that the page is hidden. Have the agent click the button 10 times.
+   Verify that each click succeeds. Record the time of each click.
+3. Have the agent type a long text. Stop its turn during the input. Have a second agent take control immediately.
+   Verify that the second agent gets control in less than 3 seconds and that no error reports a failed release.
+4. Show the page again. Verify that it has no pressed key or button and that it accepts your input.
+
 ## Follow the agent pointer
 
 1. Open a streamed page. Have the agent hover, click, drag and scroll at specific points.

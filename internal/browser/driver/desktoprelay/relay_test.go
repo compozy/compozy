@@ -1185,6 +1185,23 @@ func TestRelay(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should wait for a slow guest until the deadline of the caller", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			d := attach(t, r, s)
+			ctx, cancel := context.WithTimeout(t.Context(), 4*browser.DrainTimeout)
+			defer cancel()
+			fenced := make(chan error, 1)
+			go func() { fenced <- d.FenceTakeover(ctx, 2) }()
+			if e := <-s.frames; e.Type != "fence_drain" || e.Epoch != 2 {
+				t.Fatal(e)
+			}
+			time.Sleep(2 * browser.DrainTimeout)
+			must(t, send(t, r, &Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
+			must(t, <-fenced)
+		})
+	})
 	t.Run("Should preserve cookie partitions and replace the target jar before import", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

@@ -320,11 +320,11 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 	c.queue = nil
 	clear(c.pressed)
 	c.signalLocked()
-	driver := c.driver
+	driver, limit := c.driver, c.drainLimitLocked()
 	c.mu.Unlock()
 
 	c.awaitAdmission()
-	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), DrainTimeout)
+	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	err := driver.FenceTakeover(drain, epoch)
 	// CDP can prove a dialog interrupted the press during emergency release.
