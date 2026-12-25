@@ -71,14 +71,12 @@ func (s *Service) ListDetails(
 		if inspectErr != nil {
 			return nil, inspectErr
 		}
-		if refresh && item.State == StateReady {
-			status, statusErr := s.Status(ctx, item.WorkspaceID, item.ID, true)
-			if statusErr != nil {
-				return nil, statusErr
-			}
-			inspection.Status = status
-		}
 		detailed.Worktrees = append(detailed.Worktrees, inspection)
+	}
+	if refresh {
+		if err := s.refreshStatuses(ctx, detailed.Worktrees); err != nil {
+			return nil, err
+		}
 	}
 	s.hydrateDisplayPullRequests(ctx, detailed.Worktrees)
 	return detailed, nil

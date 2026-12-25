@@ -8,7 +8,8 @@ func worktreeDescriptors() []toolspkg.Descriptor {
 	return []toolspkg.Descriptor{
 		withResultViews(nativeDescriptor(
 			toolspkg.ToolIDWorktreeList, "worktree_list", "Worktree List",
-			"List registered and discovered worktrees, excluding removed records unless include_removed is true.",
+			"List registered and discovered worktrees, newest first, excluding removed records unless include_removed "+
+				"is true. total counts all matches of state, also those that limit cuts.",
 			worktreeListInputSchema, toolspkg.RiskRead, true, false, false,
 			[]toolspkg.ToolsetID{toolspkg.ToolsetIDWorktrees},
 			[]string{worktreeDescriptorKey, descriptorKeywordList}, []string{"worktree list", "git worktrees"},
@@ -54,7 +55,12 @@ const worktreeListInputSchema = `{
 	"properties":{
 		"workspace":{"type":"string"},
 		"refresh":{"type":"boolean"},
-		"include_removed":{"type":"boolean"}
+		"include_removed":{"type":"boolean"},
+		"state":{
+			"type":"string","enum":["pending","ready","failed","removing","missing","removed"],
+			"description":"Return only worktrees in this state."
+		},
+		"limit":{"type":"integer","minimum":1,"description":"Return at most this many worktrees."}
 	},
 	"additionalProperties":false
 }`

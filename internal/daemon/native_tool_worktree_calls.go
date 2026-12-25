@@ -21,6 +21,8 @@ type nativeWorktreeListInput struct {
 	Workspace      string `json:"workspace"`
 	IncludeRemoved bool   `json:"include_removed"`
 	Refresh        bool   `json:"refresh"`
+	State          string `json:"state"`
+	Limit          int    `json:"limit"`
 }
 
 type nativeWorktreeRefInput struct {
@@ -56,6 +58,7 @@ func (n *daemonNativeTools) worktreeList(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	input.IncludeRemoved = input.IncludeRemoved || input.State == string(worktree.StateRemoved)
 	workspaceID, err := n.nativeWorkspaceID(ctx, req.ToolID, input.Workspace, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -64,10 +67,12 @@ func (n *daemonNativeTools) worktreeList(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeWorktreeToolError(req.ToolID, err)
 	}
-	payload := core.WorktreesPayloadFromListing(listing, input.IncludeRemoved)
-	return (resultViews[contract.WorktreesResponse]{
+	payload := selectNativeWorktrees(
+		core.WorktreesPayloadFromListing(listing, input.IncludeRemoved), input.State, input.Limit,
+	)
+	return (resultViews[nativeWorktreesResponse]{
 		Compact: compactWorktrees,
-		Preview: func(contract.WorktreesResponse) string { return fmt.Sprintf("%d worktrees", len(payload.Worktrees)) },
+		Preview: func(nativeWorktreesResponse) string { return fmt.Sprintf("%d worktrees", len(payload.Worktrees)) },
 	}).result(req.View, payload)
 }
 

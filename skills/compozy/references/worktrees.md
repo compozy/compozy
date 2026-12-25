@@ -35,6 +35,11 @@ Use structured output for reads and mutations:
     compozy worktree inspect feature-auth -o json
     compozy worktree status feature-auth --refresh --forge -o json
 
+`compozy__worktree_list` returns the newest worktree first. In a workspace with many worktrees, pass
+`state` (for example `"ready"`) and `limit`; `total` counts all matches. Use `refresh` only when you
+need live Git status. A checkout that does not answer in 10 seconds has null `dirty`, `ahead` and
+`behind` in its row; inspect that worktree to read the cause.
+
 Adopting the same path again is idempotent. If a registered path is `missing`, adoption revalidates
 its Git identity and restores the existing record to `ready`; a different repository remains refused.
 

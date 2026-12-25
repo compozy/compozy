@@ -126,3 +126,12 @@ credential material are redacted.
 Worktree lists exclude removed records by default. Native callers can pass `include_removed: true`;
 HTTP/UDS callers use `include_removed=true`, and CLI callers use `worktree list --include-removed`.
 This also applies to All projects. The records remain stored and can still be inspected.
+
+`compozy__worktree_list` returns the newest worktree first. Pass `state` to select one state, such as
+`ready`, and `limit` to cap the rows. `total` counts all matches, also those that `limit` cuts.
+
+A list with `refresh` reads up to eight checkouts at the same time. If a checkout does not answer in
+10 seconds, `dirty`, `ahead`, and `behind` are `null` in its row, and the list still returns. The
+status of that worktree gives the cause in `read_error`. After 30 seconds, the remaining rows keep
+their cached status. The status field `refreshed_at` shows its age. The refresh emits
+`worktree.status_refreshed` only for a worktree whose status changed.

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -541,6 +542,149 @@ func attachTestPullRequests(
 	}
 	t.Cleanup(service.pullRequests.Close)
 	return cache
+}
+
+type listStatusRunner func(ctx context.Context, dir string) ([]byte, error)
+
+func (r listStatusRunner) Run(ctx context.Context, dir string, _ ...string) ([]byte, []byte, error) {
+	stdout, err := r(ctx, dir)
+	return stdout, nil, err
+}
+
+// Invariant: the refresh of a list answers inside its budget, keeps each result in its own row, and announces
+// only the rows that changed. Owner: worktree status refresh, canonical status suite.
+func TestServiceListStatusRefresh(t *testing.T) {
+	t.Parallel()
+
+	cleanStatus := func(head string) []byte {
+		return []byte("# branch.oid " + head + "\x00# branch.head feature/status\x00" +
+			"# branch.upstream origin/feature/status\x00# branch.ab +0 -0\x00")
+	}
+	seed := func(t *testing.T, store *memoryWorktreeStore, count int) []Inspection {
+		t.Helper()
+		inspections := make([]Inspection, 0, count)
+		for index := range count {
+			item := statusTestWorktree()
+			item.ID = fmt.Sprintf("wt-%02d", index)
+			item.Name, item.Path = item.ID, "/tmp/"+item.ID
+			if err := store.Insert(t.Context(), item); err != nil {
+				t.Fatalf("seed worktree %q: %v", item.ID, err)
+			}
+			inspections = append(inspections, Inspection{Worktree: item})
+		}
+		return inspections
+	}
+
+	t.Run("Should wait only the read limit for a list with one stuck worktree", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			store := newMemoryWorktreeStore()
+			inspections := seed(t, store, 40)
+			stuck := inspections[0].Worktree
+			service := NewService(store, listStatusRunner(func(ctx context.Context, dir string) ([]byte, error) {
+				if dir == stuck.Path {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				time.Sleep(time.Second)
+				return cleanStatus("abc"), nil
+			}), WithCapabilityGate(readyCapabilityGate()), WithClock(statusTestClock))
+
+			startedAt := time.Now()
+			if err := service.refreshStatuses(t.Context(), inspections); err != nil {
+				t.Fatalf("refreshStatuses() error = %v, want an answer without the stuck worktree", err)
+			}
+			if elapsed := time.Since(startedAt); elapsed != listStatusReadTimeout {
+				t.Fatalf("refresh took %s, want %s", elapsed, listStatusReadTimeout)
+			}
+			if got := inspections[0].Status; got == nil || !strings.Contains(got.ReadError, "did not finish") {
+				t.Fatalf("stuck worktree status = %#v, want its read error", got)
+			}
+			persisted, err := store.GetStatus(t.Context(), stuck.WorkspaceID, stuck.ID)
+			if err != nil || persisted == nil || persisted.ReadError == "" {
+				t.Fatalf("persisted stuck status = %#v, %v, want its read error", persisted, err)
+			}
+			for index := range inspections[1:] {
+				if got := inspections[index+1].Status; got == nil || got.ReadError != "" ||
+					valueOrZero(got.DirtyFiles) != 0 {
+					t.Fatalf("worktree %d status = %#v, want a clean status", index+1, got)
+				}
+			}
+		})
+	})
+
+	t.Run("Should keep the cached status of a worktree without a turn in the budget", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			store := newMemoryWorktreeStore()
+			inspections := seed(t, store, 80)
+			last := &inspections[len(inspections)-1]
+			dirty := 3
+			cached := &Status{WorktreeID: last.Worktree.ID, DirtyFiles: &dirty}
+			last.Status = cached
+			service := NewService(store, listStatusRunner(func(ctx context.Context, _ string) ([]byte, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}), WithCapabilityGate(readyCapabilityGate()), WithClock(statusTestClock))
+
+			startedAt := time.Now()
+			if err := service.refreshStatuses(t.Context(), inspections); err != nil {
+				t.Fatalf("refreshStatuses() error = %v, want the cached statuses", err)
+			}
+			if elapsed := time.Since(startedAt); elapsed != listStatusBudget {
+				t.Fatalf("refresh took %s, want %s", elapsed, listStatusBudget)
+			}
+			if last.Status != cached {
+				t.Fatalf("status without a turn = %#v, want the cached status", last.Status)
+			}
+		})
+	})
+
+	t.Run("Should announce only a changed status", func(t *testing.T) {
+		t.Parallel()
+		store := newMemoryWorktreeStore()
+		inspections := seed(t, store, 3)
+		changed := inspections[1].Worktree
+		var head string
+		events := &recordingEventSink{}
+		service := NewService(store, listStatusRunner(func(_ context.Context, dir string) ([]byte, error) {
+			if dir == changed.Path {
+				return cleanStatus(head), nil
+			}
+			return cleanStatus("abc"), nil
+		}), WithCapabilityGate(readyCapabilityGate()), WithClock(statusTestClock), WithEvents(events))
+
+		for _, step := range []struct {
+			head string
+			want int
+		}{{"abc", 3}, {"abc", 3}, {"def", 4}} {
+			head = step.head
+			if err := service.refreshStatuses(t.Context(), inspections); err != nil {
+				t.Fatalf("refreshStatuses() error = %v", err)
+			}
+			if got := events.count(EventStatusRefreshed); got != step.want {
+				t.Fatalf("status refreshed events with head %q = %d, want %d", step.head, got, step.want)
+			}
+		}
+	})
+
+	t.Run("Should stop when the caller leaves", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		store := newMemoryWorktreeStore()
+		inspections := seed(t, store, 1)
+		service := NewService(store, listStatusRunner(func(ctx context.Context, _ string) ([]byte, error) {
+			cancel()
+			return nil, ctx.Err()
+		}), WithCapabilityGate(readyCapabilityGate()), WithClock(statusTestClock))
+		if err := service.refreshStatuses(ctx, inspections); !errors.Is(err, context.Canceled) {
+			t.Fatalf("refreshStatuses(canceled) error = %v, want context.Canceled", err)
+		}
+		item := inspections[0].Worktree
+		if status, err := store.GetStatus(t.Context(), item.WorkspaceID, item.ID); err != nil || status != nil {
+			t.Fatalf("status after a canceled refresh = %#v, %v, want no false read error", status, err)
+		}
+	})
 }
 
 func BenchmarkCollectCleanWorktreeStatus(b *testing.B) {

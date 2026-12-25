@@ -113,6 +113,13 @@ Open the project Worktrees palette with one ready and one removed record in the 
 Verify that only the ready record is offered and the total is one, while bound-session lookup
 still retains the removed record. The `OsCommandPalette/WorktreesView` story covers this state.
 
+Long list (2026-12-24): use a workspace with 40 ready worktrees, five removed records and one
+checkout whose Git status does not return. A list with `refresh` must answer in less than 35 seconds
+on HTTP, UDS, CLI and `compozy__worktree_list`. The blocked row has null `dirty`, `ahead` and `behind`,
+its status gives `read_error`, and the other rows show live values. A second refresh without a change
+in the checkouts must emit no `worktree.status_refreshed`. Then call `compozy__worktree_list` with
+`state: "ready"` and `limit: 5`: it returns the five newest ready worktrees and `total: 40`.
+
 2026-11-13 #1663 impact: HTTP/UDS `POST …/worktrees/remove` and native
 `compozy__worktree_remove` accept 1–100 `targets` and `dry_run`. Compare ordered per-item risk,
 errors and partial results for clean, dirty, unknown, foreign-profile and discovered targets.
