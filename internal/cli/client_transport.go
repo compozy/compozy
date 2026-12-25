@@ -16,6 +16,7 @@ import (
 
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -36,6 +37,28 @@ func (c *daemonClient) doJSON(
 	responseBody any,
 ) (err error) {
 	return c.doJSONWithClient(ctx, method, path, query, requestBody, responseBody, c.httpClient)
+}
+
+// doJSONWithWait sends a request whose work can take the given time before the daemon answers.
+func (c *daemonClient) doJSONWithWait(
+	ctx context.Context,
+	wait time.Duration,
+	method string,
+	path string,
+	query url.Values,
+	requestBody any,
+	responseBody any,
+) error {
+	return c.doJSONWithClient(ctx, method, path, query, requestBody, responseBody, c.clientForWait(wait))
+}
+
+// clientForWait adds the time of the work to the limit for an answer. A client without a limit keeps none.
+func (c *daemonClient) clientForWait(wait time.Duration) *http.Client {
+	client := *c.httpClient
+	if client.Timeout > 0 {
+		client.Timeout += wait
+	}
+	return &client
 }
 
 func (c *daemonClient) doJSONWithClient(

@@ -721,6 +721,71 @@ func TestBrowserLanguage(t *testing.T) {
 	})
 }
 
+func TestBrowserOperationWaitBudget(t *testing.T) {
+	t.Parallel()
+	// The client must outlive the wait of the daemon, or its limit ends the operation.
+	const answerLimit = time.Minute
+	for _, tc := range []struct {
+		name string
+		args []string
+		wait time.Duration
+	}{
+		{
+			"Should add the requested timeout",
+			[]string{"wait", "brw_a", "--workspace", "@user", "--control-available", "--timeout-ms", "60000"},
+			time.Minute,
+		},
+		{
+			"Should add the default timeout of a page wait",
+			[]string{"wait", "brw_a", "--workspace", "@user", "--control-available"},
+			10 * time.Second,
+		},
+		{
+			"Should add the default timeout of a navigation",
+			[]string{"navigate", "brw_a", "https://example.com", "--workspace", "@user"},
+			30 * time.Second,
+		},
+		{"Should add the wait of an engine installation", []string{"engine", "install"}, 45 * time.Second},
+		{
+			"Should bound a timeout that is too large",
+			[]string{"evaluate", "brw_a", "1", "--workspace", "@user", "--timeout-ms", "18446744073709551615"},
+			24 * time.Hour,
+		},
+		{"Should keep the answer limit of a read", []string{"get", "brw_a", "--workspace", "@user"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var budget time.Duration
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{
+					Timeout: answerLimit,
+					Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+						switch r.URL.Path {
+						case "/api/profiles":
+							return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+						case "/api/profiles/selection":
+							return newHTTPResponse(http.StatusOK, `[]`), nil
+						}
+						if deadline, ok := r.Context().Deadline(); ok {
+							budget = time.Until(deadline)
+						}
+						return newHTTPResponse(http.StatusOK, `{}`), nil
+					}),
+				},
+			}
+			args := append([]string{"browser", "-o", "json"}, tc.args...)
+			if _, _, err := executeRootCommand(t, newTestDeps(t, client), args...); err != nil {
+				t.Fatal(err)
+			}
+			const setup = 5 * time.Second
+			if want := answerLimit + tc.wait; budget > want || budget < want-setup {
+				t.Fatalf("%q has a budget of %s, want %s", tc.args, budget, want)
+			}
+		})
+	}
+}
+
 func TestBrowserWaitControlAvailable(t *testing.T) {
 	t.Parallel()
 	for _, spec := range browserCommands {

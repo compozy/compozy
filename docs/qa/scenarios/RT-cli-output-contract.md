@@ -43,6 +43,16 @@ QA impact 2026-12-24: new owner of the CLI output contract. Use a disposable hom
 6. Run `compozy daemon status` and `compozy status`. Verify the same output.
 7. Run `compozy open` on a host without a browser. Verify the URL.
 
+## Long waits
+
+1. Set `COMPOZY_CLIENT_TIMEOUT=5s`. Run `compozy terminal exec --yield 20s -- sleep 12`. Verify the result after 12
+   seconds and no `daemon_request_timeout`.
+2. With the same limit, take control of a tab in the app. Run
+   `compozy browser wait <tab_id> --control-available --timeout-ms 60000`. Release the control after 40 seconds.
+   Verify that the command returns then.
+3. With the same limit, run `compozy provider usage refresh --wait 20s` and an extension install that downloads for more
+   than 5 seconds. Verify that both complete. Repeat the install and press Ctrl-C. Verify that no extension is installed.
+
 ## Follow commands
 
 1. Run `compozy logs --follow`. Restart the daemon. Verify one note on stderr, new lines after the restart, and no
