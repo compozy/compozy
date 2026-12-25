@@ -3,11 +3,15 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
+
+// queuedSyntheticAgeNotice separates a wake that waits from one that a promotion pass finds just after its admission.
+const queuedSyntheticAgeNotice = time.Minute
 
 // promoteLongTurnQueuedInputs delivers queued messages from other sessions and child/monitor wakes, into a
 // target whose turn has outlived session.messaging.queue_promote_after, as injected steering. A long Goal or
@@ -97,10 +101,16 @@ func (m *Manager) logOldestQueuedSyntheticAge(
 			oldest = entry
 		}
 	}
-	if oldest != nil {
-		m.sessionLogger(session).InfoContext(ctx, "session.input_queue.synthetic_age",
-			"entry_id", oldest.ID, "oldest_queued_synthetic_age_ms", max(m.now().Sub(oldest.EnqueuedAt).Milliseconds(), 0))
+	if oldest == nil {
+		return
 	}
+	age := max(m.now().Sub(oldest.EnqueuedAt), 0)
+	level := slog.LevelDebug
+	if age >= queuedSyntheticAgeNotice {
+		level = slog.LevelInfo
+	}
+	m.sessionLogger(session).Log(ctx, level, "session.input_queue.synthetic_age",
+		"entry_id", oldest.ID, "oldest_queued_synthetic_age_ms", age.Milliseconds())
 }
 
 func promotableQueuedInput(entry *store.SessionInputQueueEntry) bool {

@@ -138,7 +138,8 @@ Claude alias with its own `CLAUDE_CONFIG_DIR`) and an `auth_status_command` whos
 1. Sign the provider out and restart the lab daemon. After `provider_auth.startup_probe_done`,
    `compozy provider list` reports `needs_login` and Settings → Providers shows `Needs sign-in`.
 2. Sign the provider in outside CompozyOS. Do not run a manual probe or restart the daemon.
-3. After the next successful usage collection (`provider_usage.collect ... status=ok`), the daemon log
+3. After the next successful usage collection (`provider_usage.collect ... status=ok`, at INFO because the
+   status changes; a repeated result is DEBUG), the daemon log
    shows one `provider_auth.startup_probe` for that provider with `state=authenticated`.
    `compozy provider list` reports `authenticated` and Settings shows `Ready`, matching the Provider usage
    popover. Until that re-check finishes, the provider reads `Sign-in unverified`, never `needs_login`.

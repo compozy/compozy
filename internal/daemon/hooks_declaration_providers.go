@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"strings"
+	"sync"
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -85,6 +86,7 @@ func workspaceDeclarationProvider(
 		logger = slog.Default()
 	}
 	allowed := marketplaceHookAllowlist(allowedMarketplaceHooks)
+	blocked := &blockedSkillHooks{logger: logger}
 
 	return func(ctx context.Context) ([]hookspkg.HookDecl, error) {
 		// One registry snapshot per rebuild keeps config, agent and skill hooks
@@ -103,7 +105,7 @@ func workspaceDeclarationProvider(
 		if skillsRegistry == nil {
 			return decls, nil
 		}
-		return appendSkillHookDeclarations(ctx, decls, skillsRegistry, workspaces, allowed, logger)
+		return appendSkillHookDeclarations(ctx, decls, skillsRegistry, workspaces, allowed, blocked, logger)
 	}
 }
 
@@ -113,6 +115,7 @@ func appendSkillHookDeclarations(
 	skillsRegistry *skills.Registry,
 	workspaces []workspacepkg.ResolvedWorkspace,
 	allowed map[string]struct{},
+	blocked *blockedSkillHooks,
 	logger *slog.Logger,
 ) ([]hookspkg.HookDecl, error) {
 	for idx := range workspaces {
@@ -126,7 +129,7 @@ func appendSkillHookDeclarations(
 					err,
 				)
 			}
-			decls = appendWorkspaceSkillHookDecls(decls, activeSkills, allowed, resolved, logger)
+			decls = appendWorkspaceSkillHookDecls(decls, activeSkills, allowed, resolved, blocked)
 			continue
 		}
 
@@ -147,7 +150,7 @@ func appendSkillHookDeclarations(
 				)
 			}
 
-			decls = appendAgentSkillHookDecls(decls, activeSkills, allowed, resolved, agent.Name, logger)
+			decls = appendAgentSkillHookDecls(decls, activeSkills, allowed, resolved, agent.Name, blocked)
 		}
 	}
 
@@ -159,11 +162,11 @@ func appendWorkspaceSkillHookDecls(
 	activeSkills []*skills.Skill,
 	allowed map[string]struct{},
 	resolved *workspacepkg.ResolvedWorkspace,
-	logger *slog.Logger,
+	blocked *blockedSkillHooks,
 ) []hookspkg.HookDecl {
 	for _, skill := range activeSkills {
 		if !marketplaceHookAllowed(skill, allowed) {
-			logBlockedSkillHook(logger, skill, resolved, "")
+			blocked.log(skill, resolved, "")
 			continue
 		}
 		decls = append(decls, scopeWorkspaceHookDecls(skill.Hooks, resolved)...)
@@ -177,11 +180,11 @@ func appendAgentSkillHookDecls(
 	allowed map[string]struct{},
 	resolved *workspacepkg.ResolvedWorkspace,
 	agentName string,
-	logger *slog.Logger,
+	blocked *blockedSkillHooks,
 ) []hookspkg.HookDecl {
 	for _, skill := range activeSkills {
 		if !marketplaceHookAllowed(skill, allowed) {
-			logBlockedSkillHook(logger, skill, resolved, agentName)
+			blocked.log(skill, resolved, agentName)
 			continue
 		}
 		decls = append(decls, scopeWorkspaceAgentHookDecls(skill.Hooks, resolved, agentName)...)
@@ -189,24 +192,38 @@ func appendAgentSkillHookDecls(
 	return decls
 }
 
-func logBlockedSkillHook(
-	logger *slog.Logger,
-	skill *skills.Skill,
-	resolved *workspacepkg.ResolvedWorkspace,
-	agentName string,
-) {
-	if logger == nil || skill == nil {
+// blockedSkillHooks writes one WARN line for each skill whose hooks the policy blocks. Each rebuild of the hook
+// declarations finds the same skills again and repeats the line at DEBUG.
+type blockedSkillHooks struct {
+	logger   *slog.Logger
+	reported sync.Map
+}
+
+type blockedSkillHookKey struct{ workspaceID, agentName, skillName, source string }
+
+func (b *blockedSkillHooks) log(skill *skills.Skill, resolved *workspacepkg.ResolvedWorkspace, agentName string) {
+	if skill == nil || len(skill.Hooks) == 0 {
 		return
 	}
+	key := blockedSkillHookKey{
+		workspaceID: resolvedHookWorkspaceID(resolved),
+		agentName:   agentName,
+		skillName:   skill.Meta.Name,
+		source:      skills.SkillSourceName(skill.Source),
+	}
+	level := slog.LevelWarn
+	if _, repeated := b.reported.LoadOrStore(key, struct{}{}); repeated {
+		level = slog.LevelDebug
+	}
 	attrs := []any{
-		"skill_name", skill.Meta.Name,
-		hooksBridgeWorkspaceIDKey, resolvedHookWorkspaceID(resolved),
-		bootSourceKey, skills.SkillSourceName(skill.Source),
+		"skill_name", key.skillName,
+		hooksBridgeWorkspaceIDKey, key.workspaceID,
+		bootSourceKey, key.source,
 	}
 	if agentName != "" {
 		attrs = append(attrs, "agent_name", agentName)
 	}
-	logger.Warn("daemon: blocked hook", attrs...)
+	b.logger.Log(context.Background(), level, "daemon: blocked hook", attrs...)
 }
 
 func activeSkillsForHookDeclarations(

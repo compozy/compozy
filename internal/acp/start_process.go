@@ -128,7 +128,7 @@ func (d *Driver) configureAgentConnection(process *AgentProcess, handle Handle, 
 			WaitForNotificationsBeforeRequests: true,
 		},
 	)
-	process.conn.SetLogger(d.logger)
+	process.conn.SetLogger(newSDKLogger(process, d.logger))
 	close(ready)
 }
 

@@ -760,6 +760,37 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 	})
 }
 
+// Invariant: the policy that blocks a skill hook is visible one time for each skill, and a skill without hooks has
+// nothing to block. Owner: skill hook declarations; canonical suite: marketplace hook consent.
+func TestBlockedSkillHookLog(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should warn once about the blocked hooks of a skill", func(t *testing.T) {
+		t.Parallel()
+
+		var logs bytes.Buffer
+		blocked := &blockedSkillHooks{
+			logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		}
+		workspace := workspaceResolvedForTest("ws-hooks", t.TempDir())
+		plain := marketplaceSkillForTest("registry.example", "@registry/plain", "hash-1")
+		hooked := marketplaceSkillForTest("registry.example", "@registry/hooked", "hash-2")
+		hooked.Meta.Name = "hooked"
+		hooked.Hooks = []hookspkg.HookDecl{{Name: "guard"}}
+		for range 3 {
+			decls := appendWorkspaceSkillHookDecls(nil, []*skills.Skill{plain, hooked}, nil, &workspace, blocked)
+			if len(decls) != 0 {
+				t.Fatalf("declared hooks = %+v, want none without consent", decls)
+			}
+		}
+		output := logs.String()
+		if strings.Count(output, "level=WARN") != 1 || strings.Count(output, "level=DEBUG") != 2 ||
+			strings.Count(output, "skill_name=hooked") != 3 {
+			t.Fatalf("logs = %q, want one WARN and two DEBUG lines for the skill with hooks", output)
+		}
+	})
+}
+
 func TestHooksBridgeHelperCloningAndTimestamp(t *testing.T) {
 	t.Parallel()
 

@@ -116,7 +116,7 @@ and final spec QA own the integrated completion, acknowledgement, and wake-suppr
 QA impact 2026-10-21 (spawn orchestration): `compozy__session_spawn.prompt` (CLI `--prompt`,
 HTTP/UDS `prompt`) sends the child's first prompt from the parent with `notify_on_complete`. While
 the parent holds an open reply watch on the child, the bare `completed` spawn wake is suppressed
-with `suppression_reason=reply_watch_covers`, and the reply wake delivers the child's final answer
+with `suppression_reason=reply_watch_covers` (a DEBUG log record), and the reply wake delivers the child's final answer
 instead. Needs-you, failure, and stop wakes are unchanged. A completed wake without a watch now
 points at `compozy__session_history`. Walk: spawn with `prompt`, let the child finish, and confirm
 exactly one parent wake that contains the answer text. Owning automated evidence: the
@@ -296,7 +296,8 @@ while terminal monitors fire. With injection support, every reply and only the c
 attention revision reaches the live turn. Otherwise they dispatch at the next boundary.
 A waiting operator input retains precedence. Add a covering session monitor and confirm
 its child's queued attention wake is discarded. Inspect `session.input_queue.synthetic_age`
-for `oldest_queued_synthetic_age_ms` and the session correlation fields.
+for `oldest_queued_synthetic_age_ms` and the session correlation fields. The record is INFO from an age
+of 60 s and DEBUG before that.
 
 Verification: covered by the owning session queue/promotion and spawn-wake regressions;
 execution is pending CI. Local tests and scenario labs are prohibited for this dispatch.

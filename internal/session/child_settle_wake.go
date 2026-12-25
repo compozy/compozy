@@ -228,7 +228,7 @@ func (m *Manager) prepareCreatorWake(ctx context.Context, info *Info, badge Badg
 		m.spawnWakeCovered(info.Lineage.ParentSessionID, info, badge) {
 		queue, err := m.InputQueueSummary(ctx, info.ID)
 		if err == nil && queue.PendingInputs == 0 {
-			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, "session_monitor_covers", nil)
+			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, spawnWakeMonitorCovers, nil)
 			return event, false
 		}
 	}

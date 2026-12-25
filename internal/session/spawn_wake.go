@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -33,6 +34,10 @@ const (
 	// spawnWakeAnswerMaxRunes bounds the child's final answer carried by an early-stop wake.
 	spawnWakeAnswerMaxRunes = 4000
 	spawnWakeCacheMaxItems  = 4096
+
+	spawnWakeCreatorDisabled  = "wake_creator_disabled"
+	spawnWakeMonitorCovers    = "session_monitor_covers"
+	spawnWakeReplyWatchCovers = "reply_watch_covers"
 )
 
 var (
@@ -192,7 +197,7 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 		return
 	}
 	if !lineage.NotifyCreator && !endedEarly && !event.Automatic {
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "wake_creator_disabled", nil)
+		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, spawnWakeCreatorDisabled, nil)
 		return
 	}
 	if creatorSessionID == event.ChildSessionID {
@@ -210,7 +215,7 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 			return
 		}
 		m.childWakePending.Delete(info.ID)
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "reply_watch_covers", nil)
+		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, spawnWakeReplyWatchCovers, nil)
 		return
 	}
 	m.deliverCreatorWake(ctx, creatorSessionID, info, event)
@@ -445,7 +450,15 @@ func (m *Manager) logSpawnWakeSuppressed(
 	if deliveryErr != nil {
 		attrs = append(attrs, "error", SanitizeSpawnWakeText(deliveryErr.Error()))
 	}
-	m.logger.WarnContext(ctx, "session.spawn_wake.suppressed", attrs...)
+	var level slog.Level
+	switch reason {
+	case spawnWakeCreatorDisabled, spawnWakeMonitorCovers, spawnWakeReplyWatchCovers:
+		// The creator chose this result. WARN is only for a wake that is lost.
+		level = slog.LevelDebug
+	default:
+		level = slog.LevelWarn
+	}
+	m.logger.Log(ctx, level, "session.spawn_wake.suppressed", attrs...)
 }
 
 func spawnWakeDetail(info *Info, badge Badge) string {
