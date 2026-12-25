@@ -50,12 +50,7 @@ func (r *Registry) RoundTrip(
 	if err != nil {
 		return nil, bridgeFailure(link, err)
 	}
-	response.Header.Del("Set-Cookie")
-	for _, header := range localHeaders {
-		response.Header.Del(header)
-		response.Trailer.Del(header)
-	}
-	return response, nil
+	return isolateResponse(response)
 }
 
 func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerID) (*connection, error) {
@@ -69,6 +64,9 @@ func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerI
 		return nil, ErrDisabled
 	}
 	if entry.link == nil || entry.link.IsClosed() {
+		if entry.run != nil {
+			entry.run.nudge()
+		}
 		if entry.fault != nil {
 			return nil, entry.fault
 		}
