@@ -7,7 +7,13 @@ import * as React from "react";
 import type { LucideIcon } from "../../icons";
 import { XIcon } from "../../icons";
 import { DIALOG_CLOSE_BUTTON_CLASS } from "../../lib/dialog-shell";
-import { DIALOG_ICON_WELL_TONE, DIALOG_TONE_EYEBROW, type DialogTone } from "../../lib/dialog-tone";
+import {
+  DIALOG_ICON_WELL_TONE,
+  DIALOG_TITLE_ONLY_CLASS,
+  DIALOG_TONE_EYEBROW,
+  type DialogTone,
+} from "../../lib/dialog-tone";
+import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../dialog";
 import { Eyebrow } from "./eyebrow";
@@ -72,7 +78,12 @@ function EntityDialogHeader({
           icon={Icon}
           tone="well"
         />
-        <div className="min-w-0 flex-1 wrap-anywhere">
+        <div
+          className={cn(
+            "min-w-0 flex-1 wrap-anywhere",
+            !eyebrow && !description && DIALOG_TITLE_ONLY_CLASS
+          )}
+        >
           {eyebrow ? <Eyebrow className={DIALOG_TONE_EYEBROW[tone]}>{eyebrow}</Eyebrow> : null}
           <DialogTitle className={eyebrow ? "mt-1" : undefined}>{title}</DialogTitle>
           {description ? (

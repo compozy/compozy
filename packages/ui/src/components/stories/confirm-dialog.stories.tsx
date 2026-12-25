@@ -96,6 +96,43 @@ export const WithNote: Story = {
   ),
 };
 
+/** A title without a description sits on the center of its well. The error carries its own icon. */
+export const WithError: Story = {
+  args: {},
+  render: () => (
+    <ConfirmDialog
+      cancelLabel="Cancel"
+      confirmIcon={Trash2}
+      confirmLabel="Delete folder"
+      defaultOpen
+      error="The daemon did not answer. The folder is still in the list."
+      icon={Trash2}
+      onConfirm={() => undefined}
+      title="Delete the folder “Research”?"
+      tone="destructive"
+    />
+  ),
+};
+
+/** The error follows the note at one distance, with no line between them. */
+export const ErrorBelowNote: Story = {
+  args: {},
+  render: () => (
+    <ConfirmDialog
+      cancelLabel="Cancel"
+      confirmIcon={Trash2}
+      confirmLabel="Remove override"
+      defaultOpen
+      description="This removes the workspace override."
+      error="The workspace settings file is read-only."
+      note="The builtin provider remains available after the override is removed."
+      onConfirm={() => undefined}
+      title="Remove provider override?"
+      tone="destructive"
+    />
+  ),
+};
+
 export const TypingRequired: Story = {
   args: {},
   render: () => (
