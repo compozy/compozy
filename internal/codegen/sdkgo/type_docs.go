@@ -68,7 +68,10 @@ func readTypeComments(pkg string) (map[string]string, error) {
 				continue
 			}
 			for _, spec := range group.Specs {
-				typ := spec.(*ast.TypeSpec)
+				typ, isType := spec.(*ast.TypeSpec)
+				if !isType {
+					continue
+				}
 				doc := typ.Doc
 				if doc == nil && len(group.Specs) == 1 {
 					doc = group.Doc

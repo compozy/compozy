@@ -285,8 +285,9 @@ type PutLoopAnnotationsRequest struct {
 }
 
 // PutLoopConfigRequest is a daemon API value.
-// PutLoopConfigRequest preserves its custom JSON wire representation.
-type PutLoopConfigRequest = json.RawMessage
+type PutLoopConfigRequest struct {
+	Config LoopConfig `json:"config"`
+}
 
 // PutLoopInputDefaultRequest is a daemon API value.
 type PutLoopInputDefaultRequest struct {

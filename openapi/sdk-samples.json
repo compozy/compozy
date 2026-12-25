@@ -3888,7 +3888,7 @@
         },
         "putLoopConfig": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.putLoopConfig({ path: { \"workspace_id\": \"workspace_id\", \"name\": \"name\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PutLoopConfig(ctx, client.PutLoopConfigParams{WorkspaceID: \"workspace_id\", Name: \"name\"}, client.PutLoopConfigRequest(\"{}\"))\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PutLoopConfig(ctx, client.PutLoopConfigParams{WorkspaceID: \"workspace_id\", Name: \"name\"}, client.PutLoopConfigRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "loops",
             "app_access": "allowed"

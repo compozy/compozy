@@ -45,7 +45,9 @@ export class ExtensionLifecycle {
 
   public async ready(host: HostAPI, session: ExtensionSession): Promise<void> {
     this.initialized = { host, session };
-    for (const callback of [...this.callbacks]) await this.run(callback);
+    // onReady schedules later registrations itself, including ones made by a running callback.
+    const initialCallbacks = Array.from(this.callbacks);
+    for (const callback of initialCallbacks) await this.run(callback);
   }
 
   private async run(callback: ReadyCallback): Promise<void> {
