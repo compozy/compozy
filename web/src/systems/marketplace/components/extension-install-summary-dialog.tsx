@@ -74,7 +74,7 @@ export function ExtensionInstallSummaryDialog(props: SummaryDialogProps) {
         >
           <DialogHeader variant="ruled">
             <DialogTitle>
-              {actionLabel} {name}
+              {actionLabel} {model.title}
             </DialogTitle>
             <DialogDescription>{model.description}</DialogDescription>
           </DialogHeader>
@@ -118,6 +118,7 @@ function summaryDialogModel(props: SummaryDialogProps, locale = getLocale()) {
   if (props.action === "update")
     return {
       name: props.name,
+      title: props.name,
       definitions: props.definitions,
       actionLabel: m.marketplace_update({}, { locale }),
       pendingLabel: m.marketplace_updating({}, { locale }),
@@ -133,6 +134,7 @@ function summaryDialogModel(props: SummaryDialogProps, locale = getLocale()) {
     };
   return {
     name: props.preview.name,
+    title: props.entry.name,
     definitions: props.preview.inputs,
     // Catalog review confirms Add: install and turn on in one step.
     actionLabel: m.marketplace_add({}, { locale }),
@@ -160,7 +162,7 @@ function summaryDialogModel(props: SummaryDialogProps, locale = getLocale()) {
       </dl>
     ),
     trust: (
-      <span className="me-auto text-form-hint text-muted-foreground">
+      <span className="me-auto text-form-hint text-muted-foreground sm:self-center">
         {marketplaceTrustSentence(props.entry, locale)}
       </span>
     ),

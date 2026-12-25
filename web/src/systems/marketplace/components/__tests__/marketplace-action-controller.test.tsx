@@ -489,7 +489,7 @@ describe("useMarketplaceActionController", () => {
         },
       ],
     });
-    setup([verified]);
+    setup([{ ...verified, name: "Scoped Kit" }]);
     await waitFor(() =>
       expect(screen.getByRole("status", { name: "Destination" })).toHaveTextContent(
         `${workspaceId}:marketing`
@@ -497,7 +497,7 @@ describe("useMarketplaceActionController", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Run 0" }));
-    await screen.findByRole("heading", { name: "Add scoped-kit" });
+    await screen.findByRole("heading", { name: "Add Scoped Kit" });
     expect(screen.getByTestId("extension-install-destination")).toHaveTextContent(
       "This project · marketing"
     );
@@ -512,7 +512,7 @@ describe("useMarketplaceActionController", () => {
     void act(() => setProfileView({ kind: "profile", profile: "consulting" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Run 0" }));
-    await screen.findByRole("heading", { name: "Add scoped-kit" });
+    await screen.findByRole("heading", { name: "Add Scoped Kit" });
     expect(screen.getByTestId("extension-install-destination")).toHaveTextContent(
       "This project · consulting"
     );
@@ -1040,9 +1040,7 @@ describe("useMarketplaceActionController", () => {
       expect(dialog).not.toHaveTextContent(/permission|grant/i);
       expect(io.install).not.toHaveBeenCalled();
       await user.click(screen.getByTestId("extension-trust-confirm"));
-      await screen.findByRole("heading", {
-        name: `Add ${portable.install_slug!.split("/").pop()}`,
-      });
+      await screen.findByRole("heading", { name: `Add ${portable.name}` });
       await fillInstallRegion();
       await user.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(() =>
