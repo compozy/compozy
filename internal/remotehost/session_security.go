@@ -318,7 +318,7 @@ func (s *Sessions) revokeMatching(
 func (s *Sessions) expireLiveRequests() {
 	now := s.now()
 	// endRequests checks the published lease and detaches streams under mu.
-	// A session read can hold serial past the deadline for the stream close.
+	// A host write can hold serial past the deadline for the stream close.
 	s.endRequests(func(session Session) error {
 		if !now.Before(session.ExpiresAt) {
 			return ErrSessionExpired

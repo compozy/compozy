@@ -365,6 +365,67 @@ func TestRemoteSessionAdmission(t *testing.T) {
 		_, err = f.authenticate(t, "dev_member", mint)
 		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
 	})
+	t.Run("Should admit and refuse requests while a host write waits for storage", func(t *testing.T) {
+		t.Parallel()
+		var gated *blockingRemoteStore
+		f := newSessionFixtureWithStore(t, false, nil, func(base remotehost.Store) remotehost.Store {
+			gated = &blockingRemoteStore{Store: base}
+			return gated
+		})
+		f.lease(t, 1)
+		admin, err := f.sessions.Mint(t.Context(), f.input(t, "dev_admin", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		member, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		revokedCaller, err := f.authenticate(t, "dev_member", member)
+		remoteOK(t, err)
+		entered, release := make(chan struct{}), make(chan struct{})
+		gated.setBeforeWrite(func(context.Context) error {
+			close(entered)
+			<-release
+			return nil
+		})
+		unblock := sync.OnceFunc(func() { close(release) })
+		var wg sync.WaitGroup
+		defer wg.Wait()
+		defer unblock()
+		revokeErr := make(chan error, 1)
+		wg.Go(func() {
+			_, err := f.sessions.RevokeDevice(t.Context(), "dev_member")
+			revokeErr <- err
+		})
+		<-entered
+		// The limit ends a deadlock. A host that waits for the write reaches it.
+		limit := time.AfterFunc(10*time.Second, unblock)
+		defer limit.Stop()
+
+		principal, err := f.authenticate(t, "dev_admin", admin)
+		remoteOK(t, err)
+		_, end, err := f.sessions.BeginRequest(t.Context(), principal, false)
+		remoteOK(t, err)
+		end()
+		_, _, err = f.sessions.BeginRequest(t.Context(), revokedCaller, false)
+		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
+		select {
+		case <-release:
+			t.Fatal("remote requests waited for the host write")
+		default:
+		}
+		unblock()
+		remoteOK(t, <-revokeErr)
+	})
+	t.Run("Should refuse a caller whose session ended after its authentication", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		f.lease(t, 1)
+		mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		principal, err := f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		remoteOK(t, f.sessions.RevokeSession(t.Context(), mint.SessionID))
+		_, _, err = f.sessions.BeginRequest(t.Context(), principal, false)
+		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
+	})
 }
 
 func TestRemoteSigningKeyRetirement(t *testing.T) {
