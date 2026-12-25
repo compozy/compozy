@@ -10,6 +10,7 @@ import {
   CommandItem,
   CommandList,
   Eyebrow,
+  isImeKey,
   Kbd,
   KindIcon,
   Popover,
@@ -65,7 +66,7 @@ function ConnectionPickerPanel({ sourceNodeId, onOpenChange, onPick }: Connectio
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || isImeKey(event)) return;
 
     event.preventDefault();
     onOpenChange(false);

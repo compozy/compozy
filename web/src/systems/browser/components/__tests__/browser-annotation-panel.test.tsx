@@ -232,7 +232,10 @@ describe("BrowserAnnotationPanel", () => {
     await userEvent.type(screen.getByLabelText("Text color"), "#ff3366{Enter}");
     const reset = await screen.findByRole("button", { name: "Reset Text color" });
     await waitFor(() => expect(reset).toBeEnabled());
-    expect(screen.getByRole("complementary", { name: "Annotation tools" })).toHaveFocus();
+    const tools = screen.getByRole("complementary", { name: "Annotation tools" });
+    expect(tools).toHaveFocus();
+    // Safari marks the Escape of an input method only with key code 229.
+    expect(fireEvent.keyDown(tools, { key: "Escape", keyCode: 229 })).toBe(true);
     await userEvent.keyboard("{Escape}");
     await screen.findByRole("button", { name: "Start" });
     expect(cancel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(scope), "tab", "edit");
