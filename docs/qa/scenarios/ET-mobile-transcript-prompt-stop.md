@@ -82,6 +82,8 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     transcript.
 23. Archive the open session. The screen closes, the list shows **Undo**, and no error shows. Delete
     another open session. The app asks to confirm, and then for biometrics. The screen closes.
+    Archive a session on a slow network, and open another session before the answer. The other session
+    stays open.
 24. Turn the computer off. The menu and the details offer no session action.
 25. Let a turn with tool calls end. Its work folds behind "Worked for" and the time, and the answer
     stays in view. A tap opens the work. Open an edit call: the diff has colors, and a long one
@@ -138,6 +140,8 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     `adb shell am kill <package>`. Take a photo and accept it. The app starts again. Open the same
     session: the draft and the photo are in the field, and the prompt arrives with the photo. End the
     app and start it again: the photo does not come back. Repeat with the photo picker.
+
+QA impact 2026-12-25: step 23 now has an archive that ends after the user left. Not walked.
 
 QA impact 2026-12-25: steps 38 to 41 added for the address of a link, an interrupted image, the spoken
 status, and a photo after Android ends the app. Not walked.
