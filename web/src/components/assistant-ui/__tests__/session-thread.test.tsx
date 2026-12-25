@@ -10197,6 +10197,32 @@ describe("SessionThread composer attachments", () => {
       expect(screen.getByTestId("composer-send-button")).toBeEnabled();
     });
 
+    it("Should keep the edit while a file remains and end it with the last one", async () => {
+      stubBytes({ "att-shot": pngBytes });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-with-files", "What is wrong here?", [
+            { id: "att-shot", name: "shot.png" },
+          ]),
+        ]),
+        durableMessageIds: ["user-with-files"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      fireEvent.click(await screen.findByTestId("user-message-rewind"));
+      const send = screen.getByTestId("composer-send-button");
+      await screen.findByTestId("composer-attachment-tile");
+      await waitFor(() => expect(send).toBeEnabled());
+
+      await setComposerText("");
+      expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove shot.png" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+    });
+
     it("Should stage only the files of the open edit when an earlier one ended first", async () => {
       const first = createDeferred<Response>();
       const second = createDeferred<Response>();
@@ -10415,6 +10441,10 @@ describe("SessionThread composer attachments", () => {
     fireEvent.dragLeave(overlay, { dataTransfer });
 
     expect(overlay).toHaveAttribute("aria-hidden", "true");
+
+    // It comes back over the element that it never left, so the browser sends no dragenter.
+    fireEvent.dragOver(screen.getByTestId("chat-view"), { dataTransfer });
+    expect(overlay).toHaveAttribute("aria-hidden", "false");
   });
 
   it("Should not attach an image that is dragged inside the conversation", async () => {

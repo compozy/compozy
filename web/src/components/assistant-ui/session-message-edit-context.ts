@@ -11,7 +11,7 @@ export interface SessionMessageEdit {
   missingFiles: readonly string[];
   start: (messageId: string, text: string, files: readonly SessionMessageFile[]) => void;
   cancel: () => void;
-  /** Empty text ends the edit, because it leaves nothing to send. */
+  /** A composer without text and files ends the edit, because it leaves nothing to send. */
   composerEmptied: () => void;
   submit: () => Promise<void>;
 }

@@ -140,7 +140,8 @@ that sending replaces this message and later replies without undoing files or to
    Send a message with text, an image and a PDF, then select its Edit action. Both files return to the
    composer in their order. Send stays disabled until they are saved. Remove one, change the text and
    send: the replacement carries the text and the file that you kept. If a file is no longer stored,
-   the composer names it and the edit continues without it.
+   the composer names it and the edit continues without it. Clear the text while a file remains: the
+   edit stays open, and Send replaces the message with the file alone. Remove the last file: the edit ends.
 3. Select again, change the text, and submit with Enter and the send button. Verify one rewind before
    one prompt, the retained prefix, exactly one replacement message, and a fresh response in the same session.
 4. Hold the rewind response while the transcript removes the original row; the composer still completes

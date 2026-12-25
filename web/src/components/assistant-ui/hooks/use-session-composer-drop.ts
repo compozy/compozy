@@ -69,7 +69,10 @@ export function useSessionComposerDrop({
     const kind = kindOf(event);
     if (!kind) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = accepts(kind) ? "copy" : "none";
+    const accepted = accepts(kind);
+    event.dataTransfer.dropEffect = accepted ? "copy" : "none";
+    // A drag that comes back through the margin of the overlay enters no new element.
+    if (accepted) setDrag(current => current ?? { kind, depth: 1 });
   };
 
   const onDragLeave = (event: DragEvent<HTMLElement>) => {
