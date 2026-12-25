@@ -26,7 +26,10 @@ type InputValueRecord struct {
 }
 
 // InputState is the effective input snapshot for one extension instance.
-type InputState struct{ Values map[string]InputValueRecord }
+type InputState struct {
+	Values   map[string]InputValueRecord
+	BoundEnv map[string]bool
+}
 
 // Readiness separates missing typed inputs from requires_env requirements.
 type Readiness struct {
@@ -36,6 +39,8 @@ type Readiness struct {
 	InvalidInputs []string
 	// DaemonEnvInputs are server-and-subprocess inputs satisfied only by the daemon environment.
 	DaemonEnvInputs []string
+	// BareDaemonEnv lists unbound names that only the daemon sees.
+	BareDaemonEnv []string
 }
 
 // RequiredError names manifest input IDs while retaining the separate missing environment list.
@@ -145,7 +150,12 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 	for _, name := range manifest.RequiresEnv {
 		present, declared := satisfiedEnv[name]
 		if !declared {
-			present = strings.TrimSpace(getenv(name)) != ""
+			present = state.BoundEnv[name]
+			// Remove this enablement allowance in v0.10.0. Only bindings enter a child process.
+			if !present && strings.TrimSpace(getenv(name)) != "" {
+				result.BareDaemonEnv = append(result.BareDaemonEnv, name)
+				continue
+			}
 		}
 		if !present && !slices.Contains(result.MissingEnv, name) {
 			result.MissingEnv = append(result.MissingEnv, name)
@@ -155,6 +165,7 @@ func InputReadiness(manifest *Manifest, state InputState, getenv func(string) st
 	slices.Sort(result.MissingInputs)
 	slices.Sort(result.InvalidInputs)
 	slices.Sort(result.DaemonEnvInputs)
+	slices.Sort(result.BareDaemonEnv)
 	return result
 }
 

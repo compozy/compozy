@@ -2457,6 +2457,31 @@ func TestManifestInputReadiness(t *testing.T) {
 			record: &InputValueRecord{Type: "string", Value: json.RawMessage(`"readonly"`), Active: true},
 		},
 	}
+	t.Run("Should enable the bundled GitHub provider without an instance token", func(t *testing.T) {
+		t.Parallel()
+		manifest, err := LoadManifest(filepath.Join("..", "..", "extensions", "forge", "github"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready := InputReadiness(manifest, InputState{}, func(string) string { return "" })
+		if len(manifest.SubprocessInputs()) != 1 || len(ready.MissingEnv) != 0 || ready.RequiredError(manifest) != nil {
+			t.Fatalf("GitHub login readiness = %#v", ready)
+		}
+	})
+	t.Run("Should separate bound bare names from daemon-only and missing names", func(t *testing.T) {
+		t.Parallel()
+		manifest := &Manifest{RequiresEnv: []string{"BOUND", "DAEMON", "MISSING"}}
+		state := InputState{BoundEnv: map[string]bool{"BOUND": true}}
+		ready := InputReadiness(manifest, state, func(name string) string {
+			if name == "DAEMON" {
+				return "private"
+			}
+			return ""
+		})
+		if !slices.Equal(ready.MissingEnv, []string{"MISSING"}) || !slices.Equal(ready.BareDaemonEnv, []string{"DAEMON"}) {
+			t.Fatalf("readiness = %#v", ready)
+		}
+	})
 	for _, tc := range cases {
 		t.Run("Should "+tc.name+" [UT-071]", func(t *testing.T) {
 			t.Parallel()

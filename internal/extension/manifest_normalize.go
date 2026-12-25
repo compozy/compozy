@@ -2,7 +2,6 @@ package extensionpkg
 
 import (
 	"fmt"
-	"os"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mcppolicy"
@@ -113,16 +112,7 @@ func (m *Manifest) MissingEnv(getenv func(string) string) []string {
 	if m == nil || len(m.RequiresEnv) == 0 {
 		return nil
 	}
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	missing := make([]string, 0, len(m.RequiresEnv))
-	for _, name := range m.RequiresEnv {
-		if strings.TrimSpace(getenv(name)) == "" {
-			missing = append(missing, name)
-		}
-	}
-	return missing
+	return InputReadiness(m, InputState{}, getenv).MissingEnv
 }
 
 func normalizeResourcesConfig(cfg ResourcesConfig) ResourcesConfig {

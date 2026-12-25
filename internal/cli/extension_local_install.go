@@ -110,6 +110,7 @@ func localExtensionRecord(
 		ext.Status.MissingEnvChecked = len(manifest.RequiresEnv) > 0
 	}
 	payload := extensionpkg.DescribeExtension(ext, false, now())
+	payload.DaemonEnv = extensionpkg.InputReadiness(ext.Manifest, extensionpkg.InputState{}, getenv).BareDaemonEnv
 	contents, err := extensionpkg.InspectPackageContents(ctx, ext, payload.Profile)
 	if err != nil {
 		return ExtensionRecord{}, err

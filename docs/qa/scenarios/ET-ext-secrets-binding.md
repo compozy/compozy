@@ -84,3 +84,7 @@ install in this scenario's step 1 was not re-walked.
 QA impact 2026-12-25: a program that prints its bound secret and ends before the handshake gives
 `422 extension_activation_failed` with the cause. Check that the message, `compozy extension status` and the
 daemon log show `[REDACTED]` in place of the secret. Not walked yet.
+
+Disable and enable forge-github with only a GitHub CLI login. Confirm that Setup offers an optional token.
+For a bare name present only in the daemon, confirm status warns that the process cannot receive it.
+Bind that name and verify that the warning disappears for this instance only.

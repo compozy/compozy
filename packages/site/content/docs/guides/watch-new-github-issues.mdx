@@ -355,3 +355,6 @@ tells the agent once, so the problem reaches you as a report instead of silence.
 - [`config.toml`](/docs/configuration/config-toml) for `[agents.heartbeat.sources]` limits.
 
 The GitHub source reads at most one issue page per poll, oldest first. Its opaque state keeps page progress and advances the issue watermark only through delivered or filtered issues. A page can take several batches; `more` keeps the next check at the minimum interval until the backlog is drained.
+
+After each complete scan, the source filters updates from the start of that scan. Older saved states need one initial scan.
+It reads bodies only for new matching issues in the current batch. A saved cursor keeps the same time filter across pages.

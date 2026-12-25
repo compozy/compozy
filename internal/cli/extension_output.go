@@ -161,6 +161,10 @@ func extensionHumanDetail(item *ExtensionRecord, includeFormat bool) string {
 		keyValue{Label: "Summary", Value: extensionRuntimeSummary(item, OutputHuman)},
 		keyValue{Label: cliLastErrorValue, Value: stringOrDash(item.LastError)},
 	)
+	if len(item.DaemonEnv) > 0 {
+		note := extensionDaemonEnvNote(extensionPromptInput{Subprocess: true})
+		rows = append(rows, keyValue{Label: "Daemon only", Value: strings.Join(item.DaemonEnv, ", ") + " · " + note})
+	}
 	if len(item.UnmetDependencies) > 0 {
 		rows = append(rows, keyValue{
 			Label: extensionUnmetDependenciesValue,
@@ -210,9 +214,13 @@ func extensionEnableBundle(result *ExtensionEnableRecord) outputBundle {
 }
 
 func extensionEnableNextStep(item *ExtensionRecord) string {
-	if len(item.MissingEnv) > 0 {
+	names := item.MissingEnv
+	if len(names) == 0 {
+		names = item.DaemonEnv
+	}
+	if len(names) > 0 {
 		return humanLabel(extensionNextLabel) + "compozy extension secrets set " + strings.TrimSpace(item.Name) +
-			" --env " + strings.TrimSpace(item.MissingEnv[0])
+			" --env " + strings.TrimSpace(names[0])
 	}
 	return humanLabel(extensionNextLabel) + extensionStatusCommandPrefix + strings.TrimSpace(item.Name)
 }

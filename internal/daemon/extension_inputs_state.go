@@ -78,6 +78,12 @@ func (r extensionInputReader) addRequiresEnvInputs(
 	if err != nil {
 		return err
 	}
+	state.BoundEnv = make(map[string]bool, len(effective))
+	for _, binding := range effective {
+		if binding.MCPServer == "" && !binding.Inactive {
+			state.BoundEnv[binding.EnvName] = true
+		}
+	}
 	headerInputs := manifest.AgentPluginHeaderSecretInputs()
 	for _, input := range manifest.Inputs {
 		if input.Type != extensionInputTypeSecret && !manifest.SubprocessInput(input) {

@@ -95,6 +95,8 @@ O daemon registra e ativa a extensão integrada `forge-github` na inicializaçã
 2. `gh auth token --hostname github.com` no ambiente do operador que executa o daemon, com prazo de cinco segundos para consulta.
 3. Sem credencial.
 
+A entrada secreta `github_token` é opcional. Você pode reativar o provider apenas com o login da CLI do GitHub.
+
 O remoto pode usar um alias de host SSH de `github.com`, por exemplo `git@github.com-work:org/repo.git`, ou o host `ssh.github.com`, que atende na porta 443. O daemon lê sua configuração de SSH para identificar a plataforma, e o Git continua a fazer push com o alias e a chave dele. No link do navegador, os aliases de `gitlab.com` e `bitbucket.org` funcionam do mesmo modo. Um alias de qualquer outro host mantém o próprio nome. Uma mudança na configuração de SSH passa a valer depois de cerca de dez minutos ou quando o daemon reinicia.
 
 Vincule o token pela entrada oculta. Mantenha o valor fora de argv.

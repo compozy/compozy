@@ -130,6 +130,7 @@ function extensionPayload(): ExtensionEntry {
     digest_matched: false,
     format: mocks.extensionFormat,
     missing_env: ["PAGER_TOKEN"],
+    daemon_env: ["REGION"],
     name: "ops-extension",
     health: "healthy",
     health_message: "Runtime handshake is healthy.",
@@ -321,6 +322,7 @@ describe("Marketplace installed-detail management", () => {
 
     // Setup opens itself only because something is missing; problems surface without a click.
     expect(screen.getByText("PAGER_TOKEN")).toBeInTheDocument();
+    expect(screen.getByText(/extension process does not receive it/i)).toBeInTheDocument();
     expect(screen.getByText("Missing")).toBeInTheDocument();
     expect(screen.getByText("Runtime handshake passed.")).toBeInTheDocument();
     expect(screen.getByTestId("marketplace-extension-status-word")).toHaveTextContent("Running");

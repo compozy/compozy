@@ -150,6 +150,18 @@ func TestExtensionInputSetup(t *testing.T) {
 	t.Parallel()
 	target := extensionInputsTarget{Name: setupKitName}
 
+	t.Run("Should warn about bare daemon values without blocking enablement", func(t *testing.T) {
+		t.Parallel()
+		service := &daemonExtensionService{getenv: func(string) string { return "not-forwarded" }}
+		ext := &extensionpkg.Extension{Manifest: &extensionpkg.Manifest{RequiresEnv: []string{"TOKEN"}}}
+		var payload contract.ExtensionPayload
+		if err := service.populateExtensionInputStatus(t.Context(), ext, "profile", &payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.MissingEnv) != 0 || !slices.Equal(payload.DaemonEnv, []string{"TOKEN"}) {
+			t.Fatalf("status = %+v", payload)
+		}
+	})
 	t.Run("Should report state, targets and daemon_env without values [T-08]", func(t *testing.T) {
 		t.Parallel()
 		fixture := newExtensionSetupFixture(t, extensionpkg.InstallationScope{})

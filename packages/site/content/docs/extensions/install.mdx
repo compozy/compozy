@@ -519,6 +519,9 @@ CompozyOS validates `requires_env` at install and status load. Diagnostics repor
 An unset or empty variable surfaces through `missing_env` in `list`, `status`, the API, and the
 settings page.
 
+Status lists unbound names available only to the daemon in `daemon_env`. The extension process never receives those values.
+Enablement remains available during the transition. Use `compozy extension secrets set` to bind a value to the extension.
+
 Bind required values through the instance-scoped Vault flow described in
 [Extension secret bindings](/docs/extensions/secrets). Bindings survive an update of the same managed
 instance, while stale bindings remain visible but are never injected when the new manifest stops

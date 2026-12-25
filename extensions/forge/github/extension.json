@@ -3,12 +3,21 @@
         "name": "forge-github",
         "version": "0.1.0",
         "description": "First-party GitHub pull request provider and check-in source for new issues.",
-        "min_compozy_version": "0.3.0-beta.1"
+        "min_compozy_version": "0.7.9"
     },
     "capabilities": {
         "provides": ["forge.provider", "heartbeat.source"]
     },
     "requires_env": ["GITHUB_TOKEN"],
+    "inputs": [
+        {
+            "id": "github_token",
+            "prompt": "GitHub token",
+            "type": "secret",
+            "required": false,
+            "binding": { "type": "env", "name": "GITHUB_TOKEN" }
+        }
+    ],
     "permissions": {
         "requires": []
     },

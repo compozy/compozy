@@ -348,6 +348,9 @@ requires_env = ["DEPLOY_API_KEY", "DEPLOY_ORGANIZATION_ID"]
 
 O CompozyOS valida `requires_env` na instalação e ao carregar o status. Os diagnósticos informam apenas os nomes e nunca exibem os valores. Variáveis vazias ou não definidas aparecem em `missing_env` nos comandos `list` e `status`, na API e na página de configurações.
 
+O status lista em `daemon_env` os nomes sem vínculo disponíveis apenas para o daemon. O processo da extensão não recebe esses valores.
+A ativação continua disponível durante a transição. Use `compozy extension secrets set` para vincular um valor à extensão.
+
 Vincule os valores obrigatórios pelo fluxo do Vault para a instância descrito em [Vínculos de secrets das extensões](/docs/extensions/secrets). Os vínculos permanecem após uma atualização da mesma instância gerenciada. Se o novo manifesto deixar de declarar um nome, o vínculo antigo continuará visível, mas o CompozyOS não injetará o valor.
 
 ## Declare entradas dos servidores do pacote

@@ -261,6 +261,7 @@ type ExtensionPayload struct {
 	RequiresEnv         []string                          `json:"requires_env,omitempty"`
 	MissingEnv          []string                          `json:"missing_env,omitempty"`
 	BoundEnvKeys        []string                          `json:"bound_env_keys,omitempty"`
+	DaemonEnv           []string                          `json:"daemon_env,omitempty"`
 	PID                 int                               `json:"pid,omitzero"`
 	UptimeSeconds       int64                             `json:"uptime_seconds,omitzero"`
 	Health              string                            `json:"health,omitempty"`

@@ -94,10 +94,15 @@ func forgeProviderHandlers(provider *Provider) compozysdk.ForgeProviderHandlers 
 
 func providerDefinition() compozysdk.ExtensionDefinition {
 	return compozysdk.ExtensionDefinition{
-		Name:        Name,
-		Version:     "0.1.0",
-		Description: "First-party GitHub pull request provider and check-in source for new issues.",
-		RequiresEnv: []string{"GITHUB_TOKEN"},
+		Name:              Name,
+		Version:           "0.1.0",
+		Description:       "First-party GitHub pull request provider and check-in source for new issues.",
+		MinCompozyVersion: "0.7.9",
+		RequiresEnv:       []string{"GITHUB_TOKEN"},
+		Inputs: []compozysdk.Input{{
+			ID: "github_token", Prompt: "GitHub token", Type: "secret",
+			Binding: compozysdk.InputBinding{Type: "env", Name: "GITHUB_TOKEN"},
+		}},
 		Capabilities: compozysdk.CapabilitiesConfig{
 			Provides: []string{compozysdk.CapabilityProvideForgeProvider, compozysdk.CapabilityProvideHeartbeatSource},
 		},

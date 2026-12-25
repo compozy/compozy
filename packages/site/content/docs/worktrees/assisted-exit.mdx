@@ -113,6 +113,8 @@ remotes and resolves credentials in this order:
 2. `gh auth token --hostname github.com` from the daemon's operator environment, with a five-second lookup deadline.
 3. No credential.
 
+The `github_token` secret input is optional. You can enable the provider again with only your GitHub CLI login.
+
 The remote can use an SSH host alias of `github.com`, for example `git@github.com-work:org/repo.git`,
 or the port 443 host `ssh.github.com`. The daemon reads your SSH configuration to find the forge, and
 Git still pushes with the alias and its key. The aliases of `gitlab.com` and `bitbucket.org` work the
