@@ -8,7 +8,6 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/subprocess"
-	shellquote "github.com/kballard/go-shellquote"
 )
 
 // StrategyKind identifies how a provider command reaches its ACP runtime.
@@ -86,7 +85,7 @@ func ResolveNativeCLI(strategy Strategy, env []string, cwd string) (string, erro
 }
 
 func nativeCLIBridgeForCommand(command string) (NativeCLI, bool) {
-	args, err := shellquote.Split(strings.TrimSpace(command))
+	args, err := compozyconfig.SplitCommand(strings.TrimSpace(command))
 	if err != nil {
 		return NativeCLI{}, false
 	}
