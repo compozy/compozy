@@ -2,6 +2,7 @@ package sessioncheckpoint
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -57,14 +58,10 @@ func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
 }
 
 // Git status compares normalized data. Check the original bytes when attributes can change a blob.
-func (c checkout) verificationPaths(ctx context.Context, tracked map[string]treeEntry) (map[string]bool, error) {
+func (c checkout) verificationPaths(ctx context.Context, tracked map[string]treeEntry, trust bool) (map[string]bool, error) {
 	verify := make(map[string]bool)
 	if len(tracked) == 0 {
 		return verify, nil
-	}
-	trust, err := c.trustsIndex(ctx)
-	if err != nil {
-		return nil, err
 	}
 	var names strings.Builder
 	for name, entry := range tracked {
@@ -117,21 +114,18 @@ func localPath(name string) (string, error) {
 
 func (c checkout) inventory(
 	ctx context.Context,
-	status []byte,
 	opts CaptureOptions,
 ) (inventory, []string, []string, error) {
 	files := inventory{entries: make(map[string]treeEntry), copyLimits: make(map[string]int64)}
-	changed := make(map[string]bool)
-	for record := range strings.SplitSeq(string(status), "\x00") {
-		if len(record) >= 4 {
-			changed[record[3:]] = true
-		}
-	}
-	tracked, err := c.source.run(ctx, "ls-files", "--stage", "-v", "-z", "--", ".")
+	inputs, err := c.inventoryInputs(ctx)
 	if err != nil {
 		return files, nil, nil, err
 	}
-	for record := range strings.SplitSeq(string(tracked), "\x00") {
+	changed, ruleDirs, err := c.statusPaths(inputs.status, &files)
+	if err != nil {
+		return files, nil, nil, err
+	}
+	for record := range strings.SplitSeq(string(inputs.tracked), "\x00") {
 		if record == "" {
 			continue
 		}
@@ -140,28 +134,17 @@ func (c checkout) inventory(
 		if !ok || len(fields) != 4 || !validOID(fields[2]) {
 			return files, nil, nil, errors.New("invalid checkpoint index record")
 		}
+		if path.Base(name) == ".gitignore" {
+			ruleDirs[path.Dir(name)] = true
+		}
 		entry := treeEntry{fields[1], fields[2]}
-		if c.tree == "" || fields[0] != "H" || fields[3] != "0" || changed[path.Join(c.scope, name)] {
+		if c.tree == "" || fields[0] != "H" || fields[3] != "0" || changed[name] {
 			entry.oid = ""
 			files.dirty = true
 		}
 		files.entries[name] = entry
 	}
-	verify, err := c.verificationPaths(ctx, files.entries)
-	if err != nil {
-		return files, nil, nil, err
-	}
-	others, err := c.source.run(ctx, "ls-files", "--others", "--exclude-standard", "-z", "--", ".")
-	if err != nil {
-		return files, nil, nil, err
-	}
-	for name := range strings.SplitSeq(string(others), "\x00") {
-		if name != "" {
-			files.entries[strings.TrimSuffix(name, "/")] = treeEntry{}
-			files.dirty = true
-		}
-	}
-	fileMode, err := c.source.value(ctx, "config", "--bool", "--get", "--default=true", "core.fileMode")
+	verify, err := c.verificationPaths(ctx, files.entries, inputs.trustIndex)
 	if err != nil {
 		return files, nil, nil, err
 	}
@@ -169,11 +152,11 @@ func (c checkout) inventory(
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, verify, fileMode == "false")
+	skipped, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, verify, inputs.checkMode)
 	if err := errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
-	rules, err := c.ignoreRules(ctx, dirs)
+	rules, err := c.ignoreRules(ctx, ruleDirs)
 	return files, skipped, rules, err
 }
 
@@ -183,7 +166,7 @@ func (files *inventory) inspect(
 	limit int64,
 	verify map[string]bool,
 	checkMode bool,
-) ([]string, map[string]bool, error) {
+) ([]string, error) {
 	if limit <= 0 {
 		limit = defaultUntrackedLimit
 	}
@@ -191,16 +174,16 @@ func (files *inventory) inspect(
 	dirs := map[string]bool{".": true}
 	for _, name := range slices.Sorted(maps.Keys(files.entries)) {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		entry := files.entries[name]
 		local, err := localPath(name)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		blocked, err := checkAncestors(root, name, dirs)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if blocked != "" {
 			skipped[blocked] = true
@@ -217,13 +200,13 @@ func (files *inventory) inspect(
 		}
 		skip, err := files.inspectFile(ctx, root, name, local, limit, verify[name])
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if skip {
 			skipped[name] = true
 		}
 	}
-	return slices.Sorted(maps.Keys(skipped)), dirs, nil
+	return slices.Sorted(maps.Keys(skipped)), nil
 }
 
 func (files *inventory) inspectFile(
@@ -302,7 +285,7 @@ func checkAncestors(root *os.Root, name string, dirs map[string]bool) (string, e
 	return "", nil
 }
 
-func (c checkout) writeTree(ctx context.Context, files inventory, scratch string) (string, error) {
+func (c checkout) writeTree(ctx context.Context, files inventory, scratch string) (capturedTree, error) {
 	entries := files.entries
 	names := slices.Sorted(maps.Keys(entries))
 	var pending []string
@@ -313,7 +296,7 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return capturedTree{}, err
 		}
 		leaf := strconv.Itoa(len(pending))
 		if err := copyBlob(
@@ -323,7 +306,7 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			entry.mode,
 			files.copyLimits[name],
 		); err != nil {
-			return "", err
+			return capturedTree{}, err
 		}
 		pending = append(pending, name)
 		paths.WriteString(leaf + "\n")
@@ -341,11 +324,11 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 			"--stdin-paths",
 		)
 		if err != nil {
-			return "", err
+			return capturedTree{}, err
 		}
 		ids := strings.Fields(string(data))
 		if len(ids) != len(pending) {
-			return "", errors.New("incomplete checkpoint blob list")
+			return capturedTree{}, errors.New("incomplete checkpoint blob list")
 		}
 		for i, name := range pending {
 			entries[name] = treeEntry{entries[name].mode, ids[i]}
@@ -363,9 +346,13 @@ func (c checkout) writeTree(ctx context.Context, files inventory, scratch string
 		"-z",
 		"--index-info",
 	); err != nil {
-		return "", err
+		return capturedTree{}, err
 	}
-	return shadow.value(ctx, "write-tree")
+	oid, err := shadow.value(ctx, "write-tree")
+	if err != nil {
+		return capturedTree{}, err
+	}
+	return capturedTree{oid: oid, index: sha256.Sum256([]byte(index.String()))}, nil
 }
 
 var errUntrackedFileTooLarge = errors.New("untracked file exceeds the checkpoint size limit")

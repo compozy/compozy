@@ -110,7 +110,11 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 		if exited(err, 128) && bytes.HasPrefix(diagnostic.Bytes(), []byte("fatal: not a git repository (or any ")) {
 			return errors.Join(errNotRepository, err)
 		}
-		return fmt.Errorf("checkpoint Git command failed: %w", err)
+		command := args[0]
+		if command == "--no-pager" {
+			command = "read"
+		}
+		return fmt.Errorf("checkpoint Git %s failed: %w", command, err)
 	}
 	return nil
 }
@@ -137,7 +141,7 @@ func (g gitRepo) RunStreaming(
 
 func (g gitRepo) status(ctx context.Context, scope string) ([]byte, error) {
 	args, err := projectfiles.GitReadArgs(ctx, g, g.dir, "status",
-		"--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all", "--", scope)
+		"--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames", "--ignore-submodules=all", "--", scope)
 	if err != nil {
 		return nil, err
 	}

@@ -36,7 +36,7 @@ func TestRestoreExclusions(t *testing.T) {
 		}
 		defer f.lock(base)()
 		c := checkout{source: gitRepo{dir: f.root, excludes: os.DevNull}, shadow: shadow, top: f.root, scope: "."}
-		files, _, _, err := c.inventory(t.Context(), nil, opts)
+		files, _, _, err := c.inventory(t.Context(), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,8 +49,8 @@ func TestRestoreExclusions(t *testing.T) {
 			files,
 			scratch,
 		); !errors.Is(err, errUntrackedFileTooLarge) ||
-			tree != "" {
-			t.Fatalf("oversized copy = %q, %v", tree, err)
+			tree.oid != "" {
+			t.Fatalf("oversized copy = %q, %v", tree.oid, err)
 		}
 	})
 

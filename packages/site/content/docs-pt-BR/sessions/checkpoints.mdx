@@ -65,6 +65,11 @@ O CompozyOS captura o diretório de trabalho da sessão. Se a sessão começar a
 
 A primeira captura em um repositório copia os arquivos dos commits para o armazenamento de snapshots. Em um repositório grande, essa cópia pode demorar mais que o limite de tempo da captura. Nesse caso, ela continua em segundo plano, e seus prompts não esperam por ela. Até a cópia terminar, os novos checkpoints ficam sem snapshot de arquivos: `file_state` é `failed` e `unavailable_reason` é `capture_timeout`. Ainda é possível restaurar a conversa.
 
+Após um timeout, o daemon limita a 500 ms cada nova tentativa de captura inicial nesse checkout.
+O limite configurado volta a valer após uma captura bem-sucedida ou 30 segundos.
+O daemon conclui a tentativa antes que o provider possa alterar arquivos.
+Ele registra o fim do turno em segundo plano. O próximo turno espera esse registro.
+
 - A restauração preserva o HEAD do Git, o índice, as branches, os stashes e os commits. Ela não desfaz um push, uma gravação no banco de dados, uma solicitação de rede nem outros efeitos externos.
 - Arquivos ignorados na captura ou na restauração continuam protegidos. Repositórios aninhados e caminhos ignorados, inclusive arquivos não rastreados grandes demais, permanecem protegidos mesmo que a regra de exclusão ou o tamanho do arquivo mude. O arquivo global de exclusão do Git pode ser um link simbólico para um arquivo comum. Se o daemon não conseguir ler esse arquivo com segurança, por exemplo porque o link está quebrado, ele pula a captura de arquivos. Se a restauração não for segura, escolha **Somente conversa**.
 - O diretório atual deve corresponder ao checkout original. Outra sessão no mesmo diretório, em um diretório pai ou em um subdiretório pode impedir a restauração. Isso inclui processos que gravaram antes e processos que continuam ativos após o arquivamento da sessão. Uma sessão arquivada e inativa, por si só, não impede a restauração. Um processo independente no diretório pai também não impede a restauração.

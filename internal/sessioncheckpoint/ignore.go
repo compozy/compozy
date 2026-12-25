@@ -22,29 +22,7 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 	if err := c.excludes(ctx, &rules); err != nil {
 		return nil, err
 	}
-	// A directory can contain only ignored files, including its own .gitignore.
-	ignored, err := c.source.run(
-		ctx,
-		"ls-files",
-		"--others",
-		"--ignored",
-		"--directory",
-		"--exclude-standard",
-		"-z",
-		"--",
-		".",
-	)
-	if err != nil {
-		return nil, err
-	}
-	for name := range strings.SplitSeq(string(ignored), "\x00") {
-		if name == "" {
-			continue
-		}
-		for dir := path.Dir(strings.TrimSuffix(name, "/")); !dirs[dir]; dir = path.Dir(dir) {
-			dirs[dir] = true
-		}
-	}
+	// Status and the index already identify the local rule files, including ignored rules.
 	locations := make(map[string]bool)
 	for dir := range dirs {
 		locations[path.Join(c.scope, dir)] = true

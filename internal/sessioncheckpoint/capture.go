@@ -65,7 +65,10 @@ func (s *Store) capture(ctx context.Context, cwd, ref string, opts CaptureOption
 	if err != nil || result.UnavailableReason != "" {
 		return result, err
 	}
-	if err := s.PinTree(ctx, root, ref, result.TreeOID); err != nil {
+	if err := ValidateRef(ctx, ref); err != nil {
+		return CaptureResult{}, err
+	}
+	if err := s.shadow(root).pinSnapshot(ctx, ref, result.TreeOID); err != nil {
 		return CaptureResult{}, err
 	}
 	result.RefName = ref
@@ -124,6 +127,7 @@ type checkout struct {
 }
 
 func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) (result CaptureResult, err error) {
+	start := time.Now()
 	c := checkout{source: gitRepo{dir: root}, shadow: s.shadow(root)}
 	result.CheckoutRoot = root
 	top, err := c.source.value(ctx, "rev-parse", "--show-toplevel")
@@ -156,14 +160,16 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	c.shadow.index = filepath.Join(scratch, "index")
 	c.shadow.workTree = scratch
-	if err := s.seed(ctx, &c); err != nil {
-		return result, err
-	}
-	status, err := (gitRepo{dir: c.top, excludes: c.source.excludes}).status(ctx, c.scope)
+	result.Stats.DiscoveryMS = time.Since(start).Milliseconds()
+	start = time.Now()
+	err = s.seed(ctx, &c)
+	result.Stats.SeedMS = time.Since(start).Milliseconds()
 	if err != nil {
 		return result, err
 	}
-	files, skipped, rules, err := c.inventory(ctx, status, opts)
+	start = time.Now()
+	files, skipped, rules, err := c.inventory(ctx, opts)
+	result.Stats.InventoryMS = time.Since(start).Milliseconds()
 	if err != nil {
 		return result, err
 	}
@@ -173,15 +179,22 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	} else if head != c.head {
 		return result, errHeadMoved
 	}
+	start = time.Now()
+	defer func() { result.Stats.TreeMS = time.Since(start).Milliseconds() }()
 	result.SkippedPaths = skipped
 	result.BaselineIgnoreRules = rules
-	if len(status) == 0 && c.tree != "" && len(skipped) == 0 && !files.dirty {
+	if c.tree != "" && len(skipped) == 0 && !files.dirty {
 		result.TreeOID = c.tree
+	} else if oid := s.trees.reuse(ctx, &c, files); oid != "" {
+		result.TreeOID = oid
+		result.Stats.Reused = true
 	} else {
-		result.TreeOID, err = c.writeTree(ctx, files, scratch)
+		tree, err := c.writeTree(ctx, files, scratch)
 		if err != nil {
 			return result, err
 		}
+		s.trees.remember(c.shadow.dir, tree)
+		result.TreeOID = tree.oid
 	}
 	return result, nil
 }

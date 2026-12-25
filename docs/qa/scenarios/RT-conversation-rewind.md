@@ -77,6 +77,11 @@ Use a disposable clone for each case. Read `file_state` and `unavailable_reason`
 6. Commit in the checkout while the first import runs, inside the capture time limit. Expect `failed` with `capture_failed` for that checkpoint.
    Send the next prompt. Expect a `ready` checkpoint with the new `head_sha`.
 
+7. After a timeout, verify that the next baseline in that checkout has a 500 ms budget.
+   Confirm that another checkout retains the configured budget. Expect the full budget after success or 30 seconds.
+8. Change a tracked file and an untracked file twice. Keep the file sizes and modification times.
+   Verify that each checkpoint restores the correct bytes. Review the phase durations in the daemon log.
+
 ### Check other clients and recovery
 
 - Compare CLI, HTTP, UDS and `compozy__session_checkpoints` search results. Check `compozy__session_rewind_preview` before `compozy__session_rewind`.

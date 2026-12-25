@@ -98,6 +98,11 @@ repository, this copy can take longer than the capture time limit. The copy then
 background, and your prompts do not wait for it. Until it ends, new checkpoints have no file snapshot:
 `file_state` is `failed` and `unavailable_reason` is `capture_timeout`. You can still rewind the conversation.
 
+After a timeout, the daemon limits each new baseline attempt in that checkout to 500 ms.
+The configured limit applies again after a successful capture or 30 seconds.
+The daemon finishes the baseline attempt before the provider can change files.
+It records the end of the turn in the background. The next turn waits for that record.
+
 - Restore preserves Git HEAD, the index, branches, stashes and commits. It cannot reverse a push,
   a database write, a network request or other external effects.
 - Files ignored at capture or at restore stay protected. Nested repositories and skipped paths,

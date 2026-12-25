@@ -215,6 +215,27 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		requireCheckpointFile(t, root, "notes.private", "existing")
 	})
 
+	t.Run("Should shorten only the affected checkout budget until success or a new full probe", func(t *testing.T) {
+		t.Parallel()
+		var services checkpointServices
+		now := time.Now()
+		const full = 5 * time.Second
+		assertBudget := func(root string, at time.Time, want time.Duration) {
+			t.Helper()
+			if got := services.baselineBudget(root, at, full); got != want {
+				t.Fatalf("budget for %s at %s = %s, want %s", root, at, got, want)
+			}
+		}
+		services.recordCapture("slow", now, "capture_timeout")
+		assertBudget("slow", now, 500*time.Millisecond)
+		assertBudget("other", now, full)
+		services.recordCapture("slow", now.Add(time.Second), "capture_timeout")
+		assertBudget("slow", now.Add(30*time.Second), full)
+		services.recordCapture("slow", now, "capture_timeout")
+		services.recordCapture("slow", now, "")
+		assertBudget("slow", now, full)
+	})
+
 	t.Run("Should dispatch after a lock timeout and persist the degraded state", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)
@@ -234,6 +255,9 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		if budget := h.manager.checkpoints.baselineBudget(root, h.manager.now(), 5*time.Second); budget != 500*time.Millisecond {
+			t.Fatalf("budget after a real checkout timeout = %s", budget)
+		}
 		if cp.FileState != "failed" || cp.UnavailableReason != "capture_timeout" || len(h.driver.promptCalls) != 1 {
 			t.Fatalf("capture = %+v", cp)
 		}
