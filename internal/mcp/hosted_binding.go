@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/tools"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -136,7 +138,12 @@ func (s *HostedService) logBindOutcome(
 		} else {
 			attributes = append(attributes, "reason", hostedBindFailureReason(err))
 		}
-		s.logger.Warn("mcp: hosted MCP bind failed", attributes...)
+		s.logger.Log(
+			context.Background(),
+			loggerpkg.ErrorLevel(err, slog.LevelWarn),
+			"mcp: hosted MCP bind failed",
+			attributes...,
+		)
 		return
 	}
 	attributes = append(attributes, "tool_count", toolCount)

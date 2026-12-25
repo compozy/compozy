@@ -2,7 +2,9 @@ package logger
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -184,6 +186,26 @@ func TestParseLevelAcceptsConfiguredValues(t *testing.T) {
 			t.Fatalf("ParseLevel(%q) error = %v", tt, err)
 		}
 	}
+}
+
+func TestErrorLevel(t *testing.T) {
+	t.Parallel()
+	t.Run("Should lower only a call that its caller canceled", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			err  error
+			want slog.Level
+		}{
+			{err: fmt.Errorf("read sessions: %w", context.Canceled), want: slog.LevelDebug},
+			{err: fmt.Errorf("read sessions: %w", context.DeadlineExceeded), want: slog.LevelWarn},
+			{err: errors.New("read sessions failed"), want: slog.LevelWarn},
+			{err: nil, want: slog.LevelWarn},
+		} {
+			if got := ErrorLevel(tc.err, slog.LevelWarn); got != tc.want {
+				t.Errorf("ErrorLevel(%v) = %s, want %s", tc.err, got, tc.want)
+			}
+		}
+	})
 }
 
 func TestNewWithoutFileStillBuildsLogger(t *testing.T) {

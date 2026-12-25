@@ -8451,6 +8451,82 @@ func TestCatalogSortProjection(t *testing.T) {
 	})
 }
 
+// failingCatalogReads fails the page read, after an optional cancellation, and the read of the session moves.
+type failingCatalogReads struct {
+	*globaldb.GlobalDB
+	interrupt context.CancelFunc
+}
+
+func (c *failingCatalogReads) PageSessions(
+	context.Context,
+	store.SessionCatalogPageQuery,
+) (store.SessionCatalogPage, error) {
+	if c.interrupt != nil {
+		c.interrupt()
+	}
+	return store.SessionCatalogPage{}, errors.New("page read failed")
+}
+
+func (c *failingCatalogReads) SessionMoveProjections(
+	context.Context,
+	[]string,
+) (map[string]store.SessionMove, map[string]store.SessionMoveRequest, error) {
+	return nil, nil, errors.New("move read failed")
+}
+
+// Invariant: a failed catalog read names its own cause and does not replace newer live rows.
+// Owner: session catalog; canonical suite: query_test.go.
+func TestSessionCatalogReadFailures(t *testing.T) {
+	t.Parallel()
+	const workspace = "ws-read-00"
+	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+	newFixture := func(t *testing.T) (*Manager, *failingCatalogReads) {
+		t.Helper()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		db, ok := manager.sessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatal("expected SQLite catalog fixture")
+		}
+		catalog := &failingCatalogReads{GlobalDB: db}
+		manager.sessionCatalog = catalog
+		return manager, catalog
+	}
+
+	t.Run("Should separate a canceled label page from a label failure", func(t *testing.T) {
+		t.Parallel()
+		manager, catalog := newFixture(t)
+		query := ListQuery{WorkspaceID: workspace, ReadScope: scope, Labels: &store.LabelQuery{Include: true}}
+		_, err := manager.ListPage(t.Context(), query)
+		if failure, ok := errors.AsType[*store.LabelError](err); !ok || failure.Code != "session_labels_unavailable" {
+			t.Fatalf("failed page read error = %v, want unavailable labels", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		catalog.interrupt = cancel
+		_, err = manager.ListPage(ctx, query)
+		if _, ok := errors.AsType[*store.LabelError](err); ok || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled page read error = %v, want only the cancellation", err)
+		}
+	})
+
+	t.Run("Should keep the live rows when the move read fails", func(t *testing.T) {
+		t.Parallel()
+		manager, _ := newFixture(t)
+		live := &Session{
+			ID: "sess-read-000", ProfileID: scope.ProfileID, WorkspaceID: workspace, AgentName: "coder",
+			Provider: "claude", State: StateActive, CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+		}
+		manager.sessions[live.ID] = live
+		rows, excluded := manager.activeCatalogSnapshots(
+			t.Context(),
+			ListQuery{WorkspaceID: workspace, ReadScope: scope},
+		)
+		if len(rows) != 1 || rows[0].ID != live.ID || rows[0].State != StateActive || len(excluded) != 0 {
+			t.Fatalf("live rows = %+v, excluded = %v, want the active session", rows, excluded)
+		}
+	})
+}
+
 func TestSessionLabelThreads(t *testing.T) {
 	t.Parallel()
 	t.Run("Should signal stale labels before issuing an oversized continuation", func(t *testing.T) {
