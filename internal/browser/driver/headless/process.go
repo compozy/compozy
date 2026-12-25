@@ -42,8 +42,21 @@ type process struct {
 	workers        sync.WaitGroup
 }
 
+// exitGrace is the time that Chromium has to end after its debugging pipe closes.
+const exitGrace = 2 * time.Second
+
+// stop lets Chromium end on its own first. The closed pipe starts a clean exit, which writes the last cookie changes
+// to the profile. A signal goes to the whole process group, and it can end the network process before that write. An
+// imported login that moved to memory would then stay in the cookie file.
 func (p *process) stop() error {
-	err := errors.Join(p.client.Close(), procutil.StopParentOwnedCommand(p.cmd, p.done))
+	err := p.client.Close()
+	timer := time.NewTimer(exitGrace)
+	defer timer.Stop()
+	select {
+	case <-p.exited:
+	case <-timer.C:
+	}
+	err = errors.Join(err, procutil.StopParentOwnedCommand(p.cmd, p.done))
 	p.workers.Wait()
 	if p.temp != "" {
 		err = errors.Join(err, os.RemoveAll(p.temp))
