@@ -7,6 +7,7 @@ import type { SessionMoveEvent } from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 
 import type { ComputerMovePayload, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
@@ -99,14 +100,10 @@ export function applySessionMoveEventsToCache(
     { queryKey: lensRoot, predicate: query => query.queryKey.length === lensRoot.length + 1 },
     patch
   );
-  void queryClient.invalidateQueries(
-    { queryKey: keys.byIdRoot(sessionId) },
-    { cancelRefetch: false }
-  );
-  void queryClient.invalidateQueries(
-    { queryKey: keys.detail(workspaceId, sessionId) },
-    { cancelRefetch: false }
-  );
+  // Each event arrives here once. A session read that started before it can answer with the state
+  // before the move, so one more read follows that read.
+  void rereadWithoutAbort(queryClient, { queryKey: keys.byIdRoot(sessionId) });
+  void rereadWithoutAbort(queryClient, { queryKey: keys.detail(workspaceId, sessionId) });
   void queryClient.invalidateQueries(
     { queryKey: keys.workspaceLists(workspaceId) },
     { cancelRefetch: false }

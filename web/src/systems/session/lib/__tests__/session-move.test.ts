@@ -10,10 +10,11 @@
 // `applySessionMoveEventsToCache` on a real QueryClient.
 // Boundary OUT: rendering (components/__tests__/session-move-views.test.tsx).
 import { entriesSessionMoveEvents } from "@compozy/client-core";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MenuTreeNode } from "@compozy/ui";
+import { createDeferred } from "@/test/event-recorder";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 
 import {
@@ -916,6 +917,39 @@ describe("UT-065: a session.moved event seals the open copy", () => {
       { queryKey: keys.detail("ws_alpha", live.id) },
       { cancelRefetch: false }
     );
+  });
+
+  // Invariant: the stream reports a move event once, so an older read must not have the last word.
+  it("Should read the session again when a read in progress started before the event", async () => {
+    const queryClient = new QueryClient();
+    const detailKey = sessionKeys.forComputer("local").detail("ws_alpha", live.id);
+    const older = createDeferred<SessionPayload>();
+    const read = vi
+      .fn<() => Promise<SessionPayload>>()
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValue({ ...live, computer_move: computerMoveFixture() });
+    const observer = new QueryObserver<SessionPayload>(queryClient, {
+      queryKey: detailKey,
+      queryFn: read,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const raw = { move_id: "mv_01", role: "source" };
+    const events = entriesSessionMoveEvents([
+      {
+        message: { parts: [{ type: "data-compozy-event", data: { type: "session.moved", raw } }] },
+      },
+    ]);
+
+    applySessionMoveEventsToCache(queryClient, "ws_alpha", live.id, events, "local");
+    older.resolve(live);
+
+    await vi.waitFor(() =>
+      expect(
+        sessionMoveIsSealed(queryClient.getQueryData<SessionPayload>(detailKey)?.computer_move)
+      ).toBe(true)
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it("Should ignore events that are not about a move", () => {
