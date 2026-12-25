@@ -10,6 +10,7 @@ import type {
 } from "../types";
 
 import { MCPTargetField } from "./mcp-editor-fields";
+import { MCPToolTimeLimitField } from "./mcp-editor-launch-section";
 import { MCPEditorOAuthSection } from "./mcp-editor-oauth-section";
 import { MCPEditorProcessSection, type MCPSecretRowKeys } from "./mcp-editor-stdio-section";
 import { mcpScopeWords } from "./mcp-server-labels";
@@ -78,6 +79,7 @@ export function MCPEditorMoreOptions({
             secretRowKeys={secretRowKeys}
           />
         )}
+        <MCPToolTimeLimitField draft={draft} onChange={onChange} />
         {availableTargets.length > 1 ? (
           <MCPTargetField
             availableTargets={availableTargets}

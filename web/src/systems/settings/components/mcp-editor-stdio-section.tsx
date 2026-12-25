@@ -17,6 +17,7 @@ import type {
 } from "../lib/mcp-editor-model";
 
 import { MCPFieldLabel } from "./mcp-editor-fields";
+import { MCPLaunchFields } from "./mcp-editor-launch-section";
 
 export interface MCPEditorProcessSectionProps {
   draft: MCPDraft;
@@ -27,8 +28,8 @@ export interface MCPEditorProcessSectionProps {
 }
 
 /**
- * More options for a local program: ordered arguments, settings it reads, and the names of the
- * keys it needs (their values live in "Key it needs").
+ * More options for a local program: ordered arguments, settings it reads, the names of the keys it
+ * needs (their values live in "Key it needs"), its start folder and its home folder.
  *
  * Only stdio carries these — `toRequest` omits command, args, env, and secret_env entirely on a
  * remote definition — so the caller renders this only while the local transport is selected.
@@ -56,6 +57,7 @@ export function MCPEditorProcessSection({
         errors={errors.secretEnv}
         onChange={secretEnv => onChange(current => ({ ...current, secretEnv }))}
       />
+      <MCPLaunchFields draft={draft} onChange={onChange} />
     </div>
   );
 }

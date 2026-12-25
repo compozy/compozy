@@ -14,6 +14,8 @@ export interface ParsedMCPServer {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** Start folder of a local server. */
+  cwd?: string;
   url: string;
   /** Config keys the editor can't keep (headers, unknown transports' extras). */
   ignored: string[];
@@ -74,6 +76,7 @@ function toParsedServer(name: string, raw: JSONObject): ParsedMCPServer {
       command: raw.command,
       args,
       env: stringRecord(raw.env),
+      ...(typeof raw.cwd === "string" && raw.cwd.trim() ? { cwd: raw.cwd.trim() } : {}),
       url: "",
       ignored,
     };
@@ -353,7 +356,16 @@ export function applyParsedServer(
     return { ...base, name, url: server.url, command: "", args: [], env: [], secretEnv: [] };
   }
   const { env, secretEnv } = splitEnv(server.env);
-  return { ...base, name, command: server.command, args: server.args, env, secretEnv, url: "" };
+  return {
+    ...base,
+    name,
+    command: server.command,
+    args: server.args,
+    env,
+    secretEnv,
+    cwd: server.cwd,
+    url: "",
+  };
 }
 
 /**
@@ -368,6 +380,7 @@ export function clearPastedServer(draft: MCPDraft, keepName: boolean): MCPDraft 
     args: [],
     env: [],
     secretEnv: [],
+    cwd: undefined,
     url: "",
   };
 }

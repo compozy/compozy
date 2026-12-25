@@ -336,6 +336,14 @@ func setSessionMCPPreview(row *session.MCPServerRow, item *settingspkg.MCPServer
 	row.Command = diagnosticspkg.Redact(item.Command)
 	row.Args = redact.Args(item.Args)
 	row.Source.Path = diagnosticspkg.Redact(item.DefinitionSource)
+	if launch := item.Launch; launch != nil {
+		row.Launch = &session.MCPServerLaunch{
+			Folder:      diagnosticspkg.Redact(launch.Folder),
+			FolderError: diagnosticspkg.Redact(launch.FolderError),
+			Home:        string(launch.Home),
+			HomeFolder:  diagnosticspkg.Redact(launch.HomeFolder),
+		}
+	}
 	if endpoint, err := url.Parse(item.URL); err == nil {
 		endpoint.User = nil
 		query := endpoint.Query()

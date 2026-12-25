@@ -16,6 +16,7 @@ import type { SettingsMCPServerEntry, SettingsMCPServerRequest } from "../types"
 
 export type MCPTransport = "stdio" | "http";
 export type MCPAuthRegistration = "auto" | "pre_registered";
+export type MCPHomePolicy = "isolated" | "operator";
 export type MCPSecretMode = "preserve" | "typed" | "ref";
 
 export type MCPEnvPair = {
@@ -63,11 +64,16 @@ export interface MCPDraft {
   args: string[];
   env: MCPEnvPair[];
   secretEnv: MCPSecretEnvEntry[];
+  /** Start folder; empty uses the project folder or the server's own home. */
+  cwd?: string;
+  homePolicy?: MCPHomePolicy;
   // remote fields
   url: string;
   oauth: MCPOAuthDraft;
   headersEndpoint?: string;
   readOnlyTools?: string[];
+  /** Longest time of one tool call, as a duration like "10m"; empty uses the general limit. */
+  toolTimeout?: string;
 }
 
 export interface MCPDraftErrors {
@@ -126,7 +132,16 @@ export function withTransport(draft: MCPDraft, transport: MCPTransport): MCPDraf
   if (transport === "stdio") {
     return { ...draft, transport, url: "", oauth: emptyOAuth(), headersEndpoint: undefined };
   }
-  return { ...draft, transport, command: "", args: [], env: [], secretEnv: [] };
+  return {
+    ...draft,
+    transport,
+    command: "",
+    args: [],
+    env: [],
+    secretEnv: [],
+    cwd: undefined,
+    homePolicy: undefined,
+  };
 }
 
 function normalizeTransport(value: string | undefined): MCPTransport {
@@ -171,6 +186,9 @@ export function toDraft(entry: SettingsMCPServerEntry): MCPDraft {
     args: [...(entry.args ?? [])],
     env,
     secretEnv,
+    cwd: entry.cwd,
+    homePolicy: entry.home_policy === "operator" ? "operator" : undefined,
+    toolTimeout: entry.tool_timeout,
     url: entry.url ?? "",
     headersEndpoint: entry.headers_configured ? entry.url : undefined,
     oauth,
@@ -197,6 +215,12 @@ export function withoutMCPSecretPreservation(draft: MCPDraft): MCPDraft {
 }
 
 type ServerBody = SettingsMCPServerRequest["server"];
+
+function withToolTimeout(server: ServerBody, draft: MCPDraft): void {
+  const limit = draft.toolTimeout?.trim();
+  if (limit) server.tool_timeout = limit;
+}
+
 type AuthBody = NonNullable<ServerBody["auth"]>;
 
 type SecretResolution =
@@ -279,6 +303,10 @@ export function toRequest(draft: MCPDraft): SettingsMCPServerRequest {
     if (draft.readOnlyTools) server.read_only_tools = [...draft.readOnlyTools];
     // Arguments go to the program exactly as written: an empty or padded value is deliberate.
     if (draft.args.length > 0) server.args = [...draft.args];
+    const cwd = draft.cwd?.trim();
+    if (cwd) server.cwd = cwd;
+    if (draft.homePolicy === "operator") server.home_policy = draft.homePolicy;
+    withToolTimeout(server, draft);
     const env = collectEnv(draft.env);
     if (Object.keys(env.values).length > 0) server.env = env.values;
     const keptRefs: Record<string, string> = {};
@@ -304,6 +332,7 @@ export function toRequest(draft: MCPDraft): SettingsMCPServerRequest {
     return request;
   }
   const server: ServerBody = { name, transport: draft.transport, url: draft.url.trim() };
+  withToolTimeout(server, draft);
   if (draft.readOnlyTools) server.read_only_tools = [...draft.readOnlyTools];
   const request: SettingsMCPServerRequest = { server };
   if (draft.headersEndpoint) request.preserve_headers = true;
