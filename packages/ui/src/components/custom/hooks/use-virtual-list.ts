@@ -1,4 +1,9 @@
-import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type VirtualItem,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 import { useReducedMotionConfig } from "motion/react";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
@@ -18,6 +23,8 @@ export interface UseVirtualListOptions<T> {
   initialScroll?: VirtualListInitialScroll;
   /** Rows rendered beyond the viewport on each side. Defaults to 6. */
   overscan?: number;
+  /** Keep interactive rows mounted when they leave the viewport. */
+  pinnedKeys?: ReadonlySet<string>;
 }
 
 export interface VirtualListController<T> {
@@ -70,6 +77,7 @@ export function useVirtualList<T>({
   estimateSize,
   initialScroll = "start",
   overscan = 6,
+  pinnedKeys,
 }: UseVirtualListOptions<T>): VirtualListController<T> {
   "use no memo";
 
@@ -111,6 +119,15 @@ export function useVirtualList<T>({
       return item !== undefined && estimateSize ? estimateSize(item) : DEFAULT_ROW_PX;
     },
     overscan,
+    rangeExtractor: pinnedKeys?.size
+      ? range => {
+          const indices = new Set(defaultRangeExtractor(range));
+          items.forEach((item, index) => {
+            if (pinnedKeys.has(getKey(item))) indices.add(index);
+          });
+          return [...indices].sort((a, b) => a - b);
+        }
+      : defaultRangeExtractor,
   });
   const totalSize = virtualizer.getTotalSize();
   const isAtEnd = leftEndAtKey === null;

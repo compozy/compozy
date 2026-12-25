@@ -250,6 +250,7 @@ function sessionRowFrame(
     canAct,
     className: cn(
       alwaysOn ? SESSION_ROW_ALWAYS_ON_FRAME : SESSION_ROW_FRAME,
+      "[content-visibility:auto] [contain-intrinsic-block-size:auto_44px]",
       "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-inset",
       (selected || props.current) && "bg-selected hover:bg-selected",
       (offline || props.contextRow || archivedAgent) && "opacity-70"

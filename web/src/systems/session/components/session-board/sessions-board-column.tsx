@@ -17,6 +17,7 @@ import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-gro
 import type { SessionBoardColumnId, SessionBoardPayload } from "../../lib/session-board-contract";
 import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionBoardCardSlot, slottedCard } from "./session-board-card-slot";
+import { SessionsBoardCards } from "./sessions-board-cards";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 import {
@@ -171,15 +172,17 @@ export function SessionsBoardColumn({
         data-testid={`${testIdPrefix}-column-body-${column.id}`}
         id={bodyId}
       >
-        <SessionsBoardColumnBody
-          actions={actions}
-          column={column}
-          currentSessionId={currentSessionId}
-          onOpen={onOpen}
-          regionPrefix={regionPrefix}
-          testIdPrefix={testIdPrefix}
-          workspaceNameOf={workspaceNameOf}
-        />
+        {!collapsed && (
+          <SessionsBoardColumnBody
+            actions={actions}
+            column={column}
+            currentSessionId={currentSessionId}
+            onOpen={onOpen}
+            regionPrefix={regionPrefix}
+            testIdPrefix={testIdPrefix}
+            workspaceNameOf={workspaceNameOf}
+          />
+        )}
       </div>
     </section>
   );
@@ -355,20 +358,21 @@ function SessionsBoardColumnBody({
           {EMPTY_COPY(locale)[column.id]}
         </div>
       ) : (
-        column.sessions.map(session => {
-          const computerId = sessionComputerOf(session);
-          return (
-            <BoardCard
-              actions={actions}
-              computerId={computerId}
-              current={sessionOwnerKeyFor(session) === currentSessionId}
-              key={sessionRowKeyFor(session, computerId)}
-              onOpen={onOpen}
-              session={session}
-              workspaceName={workspaceNameOf(session)}
-            />
-          );
-        })
+        <SessionsBoardCards sessions={column.sessions}>
+          {session => {
+            const computerId = sessionComputerOf(session);
+            return (
+              <BoardCard
+                actions={actions}
+                computerId={computerId}
+                current={sessionOwnerKeyFor(session) === currentSessionId}
+                onOpen={onOpen}
+                session={session}
+                workspaceName={workspaceNameOf(session)}
+              />
+            );
+          }}
+        </SessionsBoardCards>
       )}
       {readError("more")}
       {column.hasMore && column.failure !== "more" ? (
