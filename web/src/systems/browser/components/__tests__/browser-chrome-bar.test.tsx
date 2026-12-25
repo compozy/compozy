@@ -274,6 +274,11 @@ it("shows one action for each download and keeps files in progress when it clear
   expect(clear).toHaveBeenCalledOnce();
   rerender(<BrowserDownloads items={items.slice(0, 1)} {...actions} onClear={clear} />);
   expect(screen.queryByRole("button", { name: "Clear list" })).toBeNull();
+  // This client reads the file from the daemon, and the app cannot stop that.
+  const read = { id: "e", name: "e.pdf", size: 1000, status: "progress" as const };
+  rerender(<BrowserDownloads items={[read]} {...actions} onClear={clear} />);
+  expect(screen.getByText("e.pdf")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel the download of e.pdf" })).toBeNull();
 });
 it("names the tab that could not close, or counts them, and tries again", async () => {
   const actions = { onRetry: vi.fn(), onDismiss: vi.fn() };

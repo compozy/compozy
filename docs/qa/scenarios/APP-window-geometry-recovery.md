@@ -25,3 +25,8 @@ Compozy menubar. Reset because native zoom/maximize must still persist usable no
 
 2026-08-17 QA: the packaged macOS relaunch and geometry checks passed with the native overlay.
 Linux remains blocked until the charter is walked on a Linux desktop environment.
+
+QA impact 2026-12-24 (start of a maximized window, walk pending): quit with the window maximized, then
+open the app. The boot window must stay visible with its progress until the product is ready, and no
+empty window may cover it. Then the window opens maximized. Repeat with full screen. Quit while the boot
+window is still open, then open the app again. The window must still open maximized.

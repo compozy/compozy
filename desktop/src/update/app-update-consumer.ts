@@ -11,6 +11,8 @@ const DOWNLOAD_IDLE_MS = 60 * 1000;
 const INSTALLER_WATCHDOG_MS = 5 * 60 * 1000;
 const QUIT_WATCHDOG_MS = 30 * 1000;
 const LEASE_RENEWAL_MS = 30 * 1000;
+const PROGRESS_REPORT_MS = 5 * 1000;
+const PROGRESS_REPORT_POINTS = 5;
 
 export type AppUpdateTransitions = UpdateTransitionPort;
 
@@ -120,6 +122,7 @@ export class AppUpdateConsumer {
     renewal.unref();
     try {
       let lastProgress = 0;
+      const reportDue = progressReports(() => this.#now().getTime());
       const downloaded = await withInstallerDeadline(
         APPLY_WATCHDOG_MS,
         m.desktop_update_download_timeout({}, { locale: "en" }),
@@ -132,6 +135,7 @@ export class AppUpdateConsumer {
                 lastProgress = percent;
                 heartbeat();
               }
+              if (!reportDue(percent)) return;
               await updateCurrent(async value => {
                 signal.throwIfAborted();
                 return await this.#transitions.progress(
@@ -283,6 +287,27 @@ export class AppUpdateConsumer {
     if (this.#deadlineTimer) clearTimeout(this.#deadlineTimer);
     this.#deadlineTimer = null;
   }
+}
+
+/**
+ * Decides which progress events go to the journal, because each report starts a process.
+ * The "applying" phase already reported 0. The end of the download is always reported.
+ */
+function progressReports(now: () => number): (percent: number) => boolean {
+  let reported = 0;
+  let reportedAt = now();
+  return percent => {
+    if (percent === reported) return false;
+    const at = now();
+    const due =
+      percent === 100 ||
+      Math.abs(percent - reported) >= PROGRESS_REPORT_POINTS ||
+      at - reportedAt >= PROGRESS_REPORT_MS;
+    if (!due) return false;
+    reported = percent;
+    reportedAt = at;
+    return true;
+  };
 }
 
 class InstallerDeadlineError extends Error {}

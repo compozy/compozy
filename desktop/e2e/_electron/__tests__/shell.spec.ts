@@ -838,6 +838,55 @@ test("E2E-006: bounded startup failure exposes retry, logs, quit, and recovers a
   await expect(await desktop.product()).toHaveTitle(/CompozyOS/u);
 });
 
+test("E2E-006: a product page that does not load shows its cause, and Try again opens one window", async ({
+  launchDesktop,
+}) => {
+  let ready = "";
+  const desktop = await launchDesktop({
+    prepare: async ({ home, environment }) => {
+      ready = join(home, "failing-product-ready");
+      environment.COMPOZY_DESKTOP_E2E_READY_FILE = ready;
+    },
+  });
+  await desktop.app.evaluate(({ session }) => {
+    session.defaultSession.webRequest.onBeforeRequest((details, reply) => {
+      reply({ cancel: details.resourceType === "mainFrame" });
+    });
+  });
+  await writeFile(ready, "ready\n", { flag: "wx", mode: 0o600 });
+  await expect(desktop.boot.getByText("The product window did not load.")).toBeVisible();
+  const windows = async () =>
+    await desktop.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  expect(await windows()).toBe(1);
+
+  await desktop.app.evaluate(({ session }) => {
+    session.defaultSession.webRequest.onBeforeRequest(null);
+  });
+  await desktop.boot.getByRole("button", { name: "Try again" }).click();
+  await expect((await desktop.product()).getByTestId("os-desktop")).toBeVisible();
+  await expect.poll(windows).toBe(1);
+});
+
+test("a page that failed to load during a runtime restart returns with the runtime", async ({
+  launchDesktop,
+}) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  await expect(product.getByTestId("os-desktop")).toBeVisible();
+  await desktop.cli(["daemon", "stop"]);
+  await desktop.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find(candidate =>
+      /^https?:/u.test(candidate.webContents.getURL())
+    );
+    if (!window) throw new Error("Product window missing before the reload.");
+    window.webContents.reload();
+  });
+  await expect(product.getByTestId("os-desktop")).toHaveCount(0);
+  await desktop.cli(["daemon", "start"]);
+  // The same runtime version answers, so only the failed load tells the shell to reload.
+  await expect(product.getByTestId("os-desktop")).toBeVisible({ timeout: 40_000 });
+});
+
 test("E2E-008 E2E-009: native chrome, geometry, and menu and shortcut zoom survive relaunch", async ({
   launchDesktop,
 }) => {
@@ -909,13 +958,34 @@ test("E2E-008 E2E-009: native chrome, geometry, and menu and shortcut zoom survi
     window.maximize();
   });
   await desktop.closeShell();
-  const maximized = await launchDesktop({ home: desktop.home });
+  const ready = join(desktop.home, "maximized-product-ready");
+  const maximized = await launchDesktop({
+    home: desktop.home,
+    prepare: async ({ environment }) => {
+      environment.COMPOZY_DESKTOP_E2E_READY_FILE = ready;
+    },
+  });
+  await maximized.app.evaluate(({ app }) => {
+    app.once("browser-window-created", (_event, window) => {
+      window.webContents.once("did-start-loading", () => {
+        Reflect.set(globalThis, "__compozyVisibleWhileLoading", window.isVisible());
+      });
+    });
+  });
+  await writeFile(ready, "ready\n", { flag: "wx", mode: 0o600 });
   await maximized.product();
-  expect(
-    await maximized.app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().some(window => window.isMaximized())
+  await expect
+    .poll(
+      async () =>
+        await maximized.app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some(window => window.isMaximized())
+        )
     )
-  ).toBe(true);
+    .toBe(true);
+  // Maximize shows a hidden window. It must not put an empty window over the boot progress.
+  expect(
+    await maximized.app.evaluate(() => Reflect.get(globalThis, "__compozyVisibleWhileLoading"))
+  ).toBe(false);
   expect(
     await maximized.app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()
@@ -1621,7 +1691,7 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
   }
 });
 
-test("E2E-012: renderer crashes reload within budget and surface the crash-loop dialog", async ({
+test("E2E-012: renderer crashes reload within budget, then a dialog offers to reopen the window", async ({
   launchDesktop,
 }) => {
   const desktop = await launchDesktop();
@@ -1635,10 +1705,15 @@ test("E2E-012: renderer crashes reload within budget and surface the crash-loop 
   await desktop.app.evaluate(() => {
     Reflect.set(globalThis, "__compozyCrashDialogs", 0);
     Reflect.set(globalThis, "__compozyCrashDecisions", []);
-    Reflect.set(globalThis, "__compozyCrashDialogObserver", () => {
-      const count = Reflect.get(globalThis, "__compozyCrashDialogs") as number;
-      Reflect.set(globalThis, "__compozyCrashDialogs", count + 1);
-    });
+    Reflect.set(
+      globalThis,
+      "__compozyRecoveryPromptObserver",
+      ({ buttons }: { buttons: readonly string[] }) => {
+        const count = Reflect.get(globalThis, "__compozyCrashDialogs") as number;
+        Reflect.set(globalThis, "__compozyCrashDialogs", count + 1);
+        return buttons.indexOf("Reopen window");
+      }
+    );
     Reflect.set(globalThis, "__compozyCrashDecisionObserver", (decision: string) => {
       const decisions = Reflect.get(globalThis, "__compozyCrashDecisions") as string[];
       decisions.push(decision);
@@ -1680,6 +1755,22 @@ test("E2E-012: renderer crashes reload within budget and surface the crash-loop 
   await expect
     .poll(
       async () => await desktop.app.evaluate(() => Reflect.get(globalThis, "__compozyCrashDialogs"))
+    )
+    .toBe(1);
+  await expect
+    .poll(async () => {
+      product = await desktop.product();
+      return await product
+        .getByTestId("os-desktop")
+        .isVisible()
+        .catch(() => false);
+    })
+    .toBe(true);
+  await expect(product).toHaveURL(originalURL);
+  await expect
+    .poll(
+      async () =>
+        await desktop.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
     )
     .toBe(1);
   expect(
@@ -1762,7 +1853,14 @@ test("E2E-015 E2E-025: cold-start deep links and CLI paths preserve the validati
   await expect(product).toHaveURL(/\/loops(?:\?|$)/u);
   await hostile.cli(["app", "open", "/tasks"]);
   await expect(product).toHaveURL(/\/sessions(?:\?|$)/u);
-  for (const invalid of ["../etc", "/../etc", "//host", "/http://evil.com", "/bad\\path"]) {
+  for (const invalid of [
+    "../etc",
+    "/../etc",
+    "//host",
+    "/http://evil.com",
+    "/bad\\path",
+    "/api/status",
+  ]) {
     expect(await invalidAppOpenCode(hostile, invalid)).toBe("invalid_target_path");
   }
 });

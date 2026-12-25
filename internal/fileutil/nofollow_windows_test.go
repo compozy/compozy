@@ -394,6 +394,52 @@ func TestWindowsPrivateFiles(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should restrict an owned directory and file and leave the public parent alone", func(t *testing.T) {
+		t.Parallel()
+		parent := t.TempDir()
+		if output, err := exec.Command("icacls", parent, "/grant", "*S-1-1-0:(OI)(CI)R").
+			CombinedOutput(); err != nil {
+			t.Fatalf("grant: %v: %s", err, output)
+		}
+		before, err := windows.GetNamedSecurityInfo(parent, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		directory := filepath.Join(parent, "owned")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		inside, beside := filepath.Join(directory, "secret"), filepath.Join(parent, "secret")
+		for _, path := range []string{inside, beside} {
+			if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadPrivateFile(path); !errors.Is(err, ErrNotPrivate) {
+				t.Fatalf("ReadPrivateFile(%s) = %v, want ErrNotPrivate", filepath.Base(path), err)
+			}
+		}
+		if err := SetPrivatePermissions(directory, 0o700); err != nil {
+			t.Fatalf("SetPrivatePermissions(directory) = %v", err)
+		}
+		if err := SetPrivatePermissions(beside, 0o600); err != nil {
+			t.Fatalf("SetPrivatePermissions(file) = %v", err)
+		}
+		if err := AtomicWritePrivateFile(inside, []byte("replaced")); err != nil {
+			t.Fatalf("AtomicWritePrivateFile() = %v", err)
+		}
+		for path, want := range map[string]string{inside: "replaced", beside: "private"} {
+			if got, err := ReadPrivateFile(path); err != nil || string(got) != want {
+				t.Fatalf("ReadPrivateFile() = %q, %v; want %q", got, err, want)
+			}
+		}
+		after, err := windows.GetNamedSecurityInfo(parent, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before.String() != after.String() {
+			t.Fatal("restricting an entry changed the ACL of its parent")
+		}
+	})
 	t.Run("Should refuse publication into a public directory without changing existing bytes", func(t *testing.T) {
 		t.Parallel()
 		directory := t.TempDir()

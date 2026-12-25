@@ -4,7 +4,7 @@ area: ET
 title: Follow a live transcript, send prompts and images, and stop a turn from the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "A running session streams messages, tool calls, and plans live and catches up after background without gaps or duplicates. A prompt starts a turn, waits above the field during a turn, and a retry after a network failure never creates two prompts. A long press on Send offers Queue, Steer, and Interrupt. A queued message offers Edit, Steer now, and Remove. The runtime sheet changes the provider, model, effort, and speed of the next message. An attached photo reaches the agent as a JPEG without EXIF and the transcript shows its thumbnail. Non-image files return `attachment_type_not_allowed_for_device_kind`. Stop confirms and stops the turn, and is absent on an idle session. The title opens the session details, which show only the facts the computer sent. The header menu and the details run the same session actions as the list. After an archive or a delete the screen closes with no error."
+expected: "A running session streams messages, tool calls, and plans live and catches up after background without gaps or duplicates. A prompt starts a turn, waits above the field during a turn, and a retry after a network failure never creates two prompts. A prompt or a photo that the user sends just before the app leaves the screen still arrives. A long press on Send offers Queue, Steer, and Interrupt. A queued message offers Edit, Steer now, and Remove. The runtime sheet changes the provider, model, effort, and speed of the next message. An attached photo reaches the agent as a JPEG without EXIF and the transcript shows its thumbnail. Non-image files return `attachment_type_not_allowed_for_device_kind`. Stop confirms and stops the turn, and is absent on an idle session. The title opens the session details, which show only the facts the computer sent. The header menu and the details run the same session actions as the list. After an archive or a delete the screen closes with no error."
 entry_points: Phone app transcript; composer; attach (camera, photo picker); Stop; session header and its menu; session details; session changes
 qa_status: untested
 bug_ids:
@@ -112,6 +112,23 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
 35. On the computer, let an agent take or read 30 or more screenshots in one session. Open that session
     on the phone. The transcript opens and older turns load. The same tool calls on the desktop still
     show their images.
+36. Send a prompt and lock the phone at once. Wait 10 seconds without a look at the phone.
+    `compozy session history <session>` on the computer shows the prompt one time. Attach a photo and
+    lock the phone at once. Unlock it: the photo is ready to send, with no error and no tap. Repeat
+    both on a slow cellular connection.
+37. Select **Settings → About → Copy diagnostics** and paste the text into a note. It has the version of
+    the app and of the system, and "Last error: none" on a fresh install. If a part of a transcript
+    shows "This part can't be shown on the phone." in this walk, confirm that the other parts stay and
+    that **Copy diagnostics** now names the error. If a screen shows "Something went wrong", confirm
+    that the tabs stay, that **Back** leaves the screen, and that **Try again** opens it. The text never
+    has a title, a prompt, an answer, a path, or a command of a session. Attach it to the report.
+
+QA impact 2026-12-24: step 37 added. Before, one message that the app could not draw closed the whole
+app. Unit tests own the broken part and the broken screen, because a normal session cannot make one.
+Not walked.
+
+QA impact 2026-12-24: step 36 added for a prompt and a photo that finish after the app leaves the
+screen. Not walked.
 
 QA impact 2026-12-22: step 35 added for phone reads without the bytes of tool images. Not walked.
 

@@ -6,7 +6,9 @@ import type { SessionOptions, SessionRef, SessionsApi } from "@/data/sessions";
 
 import { deriveComputerStatus } from "../../computers/computer-status";
 import { useComputers } from "../../computers/use-computers";
+import { createNewSessionDraft } from "../composer/draft-storage";
 import { createLastChoices } from "./last-choices";
+import { createAttemptStorage } from "./start-attempt";
 import {
   chooseAgent,
   chooseProject,
@@ -31,6 +33,8 @@ export interface NewSessionOptions {
   /** The computer that the session list shows. The sheet selects it when it is online. */
   preferredComputerId: string | null;
   onStarted(session: SessionRef): void;
+  /** The sheet also shows the error, but the user can close it before the start ends. */
+  onFailed(error: NewSessionError): void;
 }
 
 /** The computers that answer now. Null while the account did not answer. */
@@ -73,17 +77,20 @@ function useAnswers(sessions: SessionsApi) {
  * State of the new session sheet. The computer supplies every choice. The last choices on this
  * phone are the defaults, then the defaults of the computer.
  */
-export function useNewSession({ preferredComputerId, onStarted }: NewSessionOptions) {
+export function useNewSession({ preferredComputerId, onStarted, onFailed }: NewSessionOptions) {
   const { sessions, storage } = useDataSource();
   const { state: list } = useComputers();
-  const [starter] = useState(() => new SessionStarter(sessions, () => Crypto.randomUUID()));
+  const [starter] = useState(
+    () => new SessionStarter(sessions, () => Crypto.randomUUID(), createAttemptStorage(storage))
+  );
   const [last] = useState(() => createLastChoices(storage));
   const [pickedComputer, setPickedComputer] = useState(
     () => preferredComputerId ?? last.computerId()
   );
   const [pickedProject, setPickedProject] = useState<string | null>(null);
   const [pickedAgent, setPickedAgent] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("");
+  const [draft] = useState(() => createNewSessionDraft(storage));
+  const [prompt, setPrompt] = useState(() => draft.read());
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<NewSessionError | null>(null);
 
@@ -132,11 +139,17 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
       })
       .then(session => {
         last.save(computer.id, { projectId: project.id, agentName: agent.name });
+        // A new text can be in the store when the user opened the sheet again.
+        if (draft.read() === prompt) draft.write("");
         onStarted(session);
       })
-      .catch((cause: unknown) => setError(startSessionError(cause, computer.name)))
+      .catch((cause: unknown) => {
+        const failure = startSessionError(cause, computer.name);
+        setError(failure);
+        if (failure) onFailed(failure);
+      })
       .finally(() => setCreating(false));
-  }, [agent, computer, last, onStarted, project, prompt, starter]);
+  }, [agent, computer, draft, last, onFailed, onStarted, project, prompt, starter]);
 
   return {
     computers,
@@ -162,7 +175,10 @@ export function useNewSession({ preferredComputerId, onStarted }: NewSessionOpti
       if (agent) setPickedAgent(agent.name);
     },
     onSelectAgent: setPickedAgent,
-    onChangePrompt: setPrompt,
+    onChangePrompt: (text: string) => {
+      setPrompt(text);
+      draft.write(text);
+    },
     onRetryOptions: () => {
       if (!computerId) return;
       const failed = projects.status === "error" ? undefined : (projectId ?? undefined);

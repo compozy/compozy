@@ -1,10 +1,12 @@
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 
+import { useDataSource } from "@/data/data-source-context";
 import type { AccountSession } from "@/data/types";
 import { useSession } from "@/features/auth/session-context";
 import { useAccountOverview } from "@/features/billing/use-account-overview";
 import { useRestorePurchases } from "@/features/billing/use-restore-purchases";
+import { copyDiagnostics } from "@/features/diagnostics/copy-diagnostics";
 import { LanguageRow } from "@/features/language/language-row";
 import { useAppLock } from "@/features/lock/app-lock-provider";
 import { useNotificationSummary } from "@/features/notifications/use-notification-summary";
@@ -22,6 +24,7 @@ export default function SettingsRoute() {
 
 function Settings({ session }: { session: AccountSession }) {
   const router = useRouter();
+  const { storage } = useDataSource();
   const lock = useAppLock();
   const overview = useAccountOverview();
   const appearance = useAppearance();
@@ -51,6 +54,7 @@ function Settings({ session }: { session: AccountSession }) {
       onAccount={() => router.push("/account")}
       onDevices={() => router.push("/settings/devices")}
       onNotifications={() => router.push("/settings/notifications")}
+      onCopyDiagnostics={() => void copyDiagnostics(storage)}
     />
   );
 }

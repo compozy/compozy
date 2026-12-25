@@ -56,3 +56,48 @@ it("does not send a path to a page that a load replaces", () => {
   contents.emit("did-finish-load");
   expect(routes.open(target)).toBe(false);
 });
+
+// Electron ends the load of an error page with the same events as the load of a real page.
+function load(contents: EventEmitter, result: number | "offline") {
+  contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+  if (result === "offline") contents.emit("did-fail-load", {}, -102, "REFUSED", target, true);
+  else contents.emit("did-navigate", {}, target, result);
+  contents.emit("did-finish-load");
+  contents.emit("did-stop-loading");
+}
+
+it.each(["offline", 503] as const)("tells the error page of a %s load from a page", result => {
+  const { contents, routes, bridge } = shell();
+  load(contents, 200);
+  bridge.onOpen(vi.fn());
+  expect(routes.document).toBe("page");
+
+  load(contents, result);
+  expect(routes.document).toBe("failed");
+  expect(routes.open(target)).toBe(false);
+
+  load(contents, 200);
+  expect(routes.document).toBe("page");
+});
+
+it("keeps the page after a canceled load and after a frame that does not load", () => {
+  const { contents, routes, bridge } = shell();
+  load(contents, 200);
+  bridge.onOpen(vi.fn());
+  contents.emit("did-fail-load", {}, -3, "ABORTED", target, true);
+  contents.emit("did-fail-load", {}, -102, "REFUSED", "http://localhost:3000/", false);
+  expect(routes.document).toBe("page");
+  expect(routes.open(target)).toBe(true);
+});
+
+it("has no page after the renderer goes, until the next load", () => {
+  const { contents, routes, bridge } = shell();
+  load(contents, 200);
+  bridge.onOpen(vi.fn());
+  contents.emit("render-process-gone");
+  expect(routes.document).toBe("gone");
+  expect(routes.open(target)).toBe(false);
+
+  load(contents, 200);
+  expect(routes.document).toBe("page");
+});

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/account"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/update"
@@ -259,5 +260,9 @@ func (m *Manager) persist(ctx context.Context, row *store.ComputerSSHSetup) erro
 func setupTime() string { return store.FormatTimestamp(time.Now()) }
 
 func (m *Manager) ensurePins() error {
-	return os.MkdirAll(filepath.Dir(m.pins), 0o700)
+	directory := filepath.Dir(m.pins)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	return fileutil.SetPrivatePermissions(directory, 0o700)
 }

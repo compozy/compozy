@@ -6,9 +6,12 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { MenuItem, MenuItemConstructorOptions } from "electron";
 
+import { applicationMenu } from "../application-menu";
 import { DesktopLocale } from "../desktop-locale";
 import { productContextMenu } from "../context-menu";
 import { readWindowState, writeWindowState } from "../window-state-store";
+
+vi.mock("electron", () => ({ app: { name: "CompozyOS" }, Menu: {} }));
 
 const editable: Parameters<typeof productContextMenu>[0] = {
   isEditable: true,
@@ -16,6 +19,11 @@ const editable: Parameters<typeof productContextMenu>[0] = {
   linkURL: "",
   misspelledWord: "",
   dictionarySuggestions: [],
+  mediaType: "none",
+  hasImageContents: false,
+  srcURL: "",
+  x: 0,
+  y: 0,
   editFlags: {
     canUndo: true,
     canRedo: false,
@@ -33,6 +41,8 @@ function harness(params = editable, platform: NodeJS.Platform = "linux") {
   let languages = ["en-US"];
   const contents = {
     replaceMisspelling: vi.fn(),
+    copyImageAt: vi.fn(),
+    downloadURL: vi.fn(),
     session: {
       isSpellCheckerEnabled: () => enabled,
       setSpellCheckerEnabled: (value: boolean) => {
@@ -141,6 +151,24 @@ describe("product context menu", () => {
     expect(harness({ ...editable, isEditable: false, selectionText: "" }).menu()).toEqual([]);
   });
 
+  it("Should copy and save the image under the pointer", () => {
+    const srcURL = "http://127.0.0.1:2123/api/attachments/1/bytes";
+    const image = { ...editable, isEditable: false, selectionText: "", srcURL, x: 40, y: 60 };
+    const h = harness({ ...image, mediaType: "image", hasImageContents: true });
+    expect(h.menu().map(item => item.label)).toEqual(["Copy image", "Save image as…"]);
+    click(h.menu()[0]);
+    click(h.menu()[1]);
+    expect(h.contents.copyImageAt).toHaveBeenCalledExactlyOnceWith(40, 60);
+    expect(h.contents.downloadURL).toHaveBeenCalledExactlyOnceWith(srcURL);
+    // An image that did not load has nothing to copy, and a video is not an image.
+    expect(
+      harness({ ...image, mediaType: "image" })
+        .menu()
+        .map(item => item.label)
+    ).toEqual(["Save image as…"]);
+    expect(harness({ ...image, mediaType: "video" }).menu()).toEqual([]);
+  });
+
   it("Should replace misspellings and add the original word to the dictionary", () => {
     const h = harness({ ...editable, misspelledWord: "helo", dictionarySuggestions: ["hello"] });
     click(h.menu().find(item => item.label === "hello"));
@@ -178,6 +206,42 @@ describe("product context menu", () => {
       false
     );
   });
+});
+
+// Invariant: macOS gets the standard application commands, and no command takes Command+W from the
+// CompozyOS window manager.
+describe("application menu", () => {
+  function items(platform: NodeJS.Platform) {
+    const product = { navigate: vi.fn(), adjustZoom: vi.fn(), toggleDevTools: vi.fn() };
+    const menu = applicationMenu(() => product, undefined, platform);
+    return { product, items: menu.flatMap(({ label = "" }) => submenu(menu, label)) };
+  }
+
+  it("Should offer the standard macOS commands and open Settings in the product", () => {
+    const { product, items: entries } = items("darwin");
+    expect(entries.map(item => item.role)).toEqual(
+      expect.arrayContaining([
+        "services",
+        "hideOthers",
+        "unhide",
+        "togglefullscreen",
+        "minimize",
+        "zoom",
+        "front",
+      ])
+    );
+    click(entries.find(item => item.accelerator === "CommandOrControl+,"));
+    expect(product.navigate).toHaveBeenCalledExactlyOnceWith("/settings");
+  });
+
+  it.each(["darwin", "win32", "linux"] as const)(
+    "Should leave the close shortcut to the window manager on %s",
+    platform => {
+      const { items: entries } = items(platform);
+      expect(entries.some(item => item.role === "close")).toBe(false);
+      expect(entries.some(item => item.accelerator?.endsWith("+W"))).toBe(false);
+    }
+  );
 });
 
 // Invariant: existing window state upgrades without losing geometry, and spelling preferences survive reopening.

@@ -5,13 +5,16 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import type { BrowserWindow, DownloadItem, Session, WebContents } from "electron";
 
-import {
-  parseURL,
-  type NavigationGuard,
-  type NavigationPolicy,
-  type RequestingPage,
-} from "./navigation";
+import { askForClientCertificate } from "./client-certificate";
+import type { NavigationGuard, NavigationPolicy, RequestingPage } from "./navigation";
 import type { UntrustedCertificate } from "./page-certificates";
+import { site, watchOrigins } from "./page-origins";
+import {
+  pagePermission,
+  permitsPage,
+  requestPagePermission,
+  type MediaDevice,
+} from "./page-permissions";
 
 export function partitionHash(partition: string): string | null {
   if (/^incognito-[A-Za-z0-9_-]{16,80}$/u.test(partition)) return null;
@@ -20,29 +23,13 @@ export function partitionHash(partition: string): string | null {
   return hash;
 }
 
-function site(raw: string): string | null {
-  const url = parseURL(raw);
-  return url && ["http:", "https:"].includes(url.protocol) ? url.origin : null;
-}
-
-const permissionActions = new Map([
-  ["media", m.desktop_dialog_allow_media],
-  ["geolocation", m.desktop_dialog_allow_location],
-  ["clipboard-read", m.desktop_dialog_allow_read_clipboard],
-]);
-
 // The click or the key of the operator is the consent, so there is no question and no stored grant.
 const gesturePermissions = new Set(["clipboard-sanitized-write", "fullscreen", "pointerLock"]);
 
-function guestPermissionAction(
-  permission: string,
-  requesting: string,
-  embedding: string,
-  main: boolean
-) {
+/** Only the page itself can ask the operator, and not a frame of it. */
+function askingOrigin(requesting: string, embedding: string, main: boolean) {
   const origin = site(requesting);
-  if (!main || !origin || origin !== site(embedding)) return undefined;
-  return permissionActions.get(permission);
+  return main && origin && origin === site(embedding) ? origin : undefined;
 }
 
 export class PartitionGrants {
@@ -133,6 +120,10 @@ export interface GuestPolicy {
   operatorActed: (pressedAt?: number) => boolean;
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
+  /** Asks the operator for one of the choices, and returns its index. A refusal has none. */
+  choose: (message: string, choices: readonly string[]) => Promise<number | undefined>;
+  /** Whether the system lets the app use the devices. The operator gets the setting that blocks one. */
+  useDevices: (devices: readonly MediaDevice[]) => Promise<boolean>;
   /**
    * Shows the certificate in CompozyOS, or returns true when the operator already accepted it for
    * this load. Without it, an app message box asks the operator, because an older daemon and a
@@ -176,6 +167,7 @@ export function browserUserAgent(raw: string): string {
 export class BrowserSession {
   readonly #guests = new Map<number, GuestPolicy>();
   readonly #pages = new Map<number, RequestingPage>();
+  readonly #isFrom = new Map<number, (origin: string) => boolean>();
   readonly #closeGuest = new Map<number, () => Promise<void>>();
   readonly #session: Session;
   readonly #grants: PartitionGrants;
@@ -201,8 +193,9 @@ export class BrowserSession {
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
       if (gesturePermissions.has(permission))
         return site(origin) !== null && wc.isFocused() && guest.operatorActed();
-      const action = guestPermissionAction(permission, origin, top, details.isMainFrame);
-      return action !== undefined && grants.permits(JSON.stringify([site(top), permission]));
+      const page = askingOrigin(origin, top, details.isMainFrame);
+      const asked = pagePermission(permission, details.mediaType ? [details.mediaType] : undefined);
+      return Boolean(page && asked && permitsPage(grants, page, asked));
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
       const guest = this.#guests.get(wc.id);
@@ -212,32 +205,25 @@ export class BrowserSession {
         return reply(
           site(details.requestingUrl) !== null && wc.isFocused() && guest.operatorActed()
         );
-      const top = wc.getURL();
-      const action = guestPermissionAction(
+      const origin = askingOrigin(details.requestingUrl, wc.getURL(), details.isMainFrame);
+      const asked = pagePermission(
         permission,
-        details.requestingUrl,
-        top,
-        details.isMainFrame
+        "mediaTypes" in details ? details.mediaTypes : undefined
       );
-      if (!action) return reply(false);
-      const origin = site(top);
-      if (!origin) return reply(false);
-      const key = JSON.stringify([origin, permission]);
-      void grants
-        .request(key, () => guest.prompt(action({ site: origin }, { locale: getLocale() })))
-        .then(
-          ok =>
-            reply(
-              ok &&
-                !wc.isDestroyed() &&
-                site(wc.getURL()) === origin &&
-                this.#guests.get(wc.id) === guest
-            ),
-          () => reply(false)
-        );
+      if (!origin || !asked) return reply(false);
+      void requestPagePermission(grants, origin, asked, guest).then(
+        ok =>
+          reply(
+            ok &&
+              !wc.isDestroyed() &&
+              site(wc.getURL()) === origin &&
+              this.#guests.get(wc.id) === guest
+          ),
+        () => reply(false)
+      );
     });
     session.webRequest.onBeforeRequest((details, reply) => {
-      const id = details.webContentsId;
+      const id = details.webContentsId ?? this.#pageOfWorker(details);
       if (id === undefined) return reply({ cancel: true });
       const guest = this.#guests.get(id);
       if (this.#purging) return reply({ cancel: true });
@@ -266,12 +252,27 @@ export class BrowserSession {
     });
   }
 
+  /**
+   * A shared worker or a service worker has no page, so its request goes with a page of its origin
+   * that is open. A worker can outlive its pages, and then its requests go nowhere.
+   */
+  #pageOfWorker({
+    initiatorOrigin,
+    resourceType,
+  }: Electron.OnBeforeRequestListenerDetails): number | undefined {
+    const origin = initiatorOrigin && resourceType !== "mainFrame" ? site(initiatorOrigin) : null;
+    if (!origin) return undefined;
+    for (const [id, isFrom] of this.#isFrom) if (isFrom(origin)) return id;
+    return undefined;
+  }
+
   attach(wc: WebContents, policy: GuestPolicy, close = () => wc.close()): void {
     if (this.#purging || wc.session !== this.#session)
       throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
     this.#pages.set(id, { workspace: policy.workspace, permittedBy: undefined });
+    this.#isFrom.set(id, watchOrigins(wc));
     this.#closeGuest.set(id, () => {
       if (wc.isDestroyed()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
@@ -290,6 +291,7 @@ export class BrowserSession {
     wc.once("destroyed", () => {
       this.#guests.delete(id);
       this.#pages.delete(id);
+      this.#isFrom.delete(id);
       this.#closeGuest.delete(id);
     });
     wc.on("will-navigate", event => {
@@ -355,6 +357,11 @@ export class BrowserSession {
       policy.open(url, disposition !== "background-tab");
       return { action: "deny" };
     });
+    askForClientCertificate(
+      wc,
+      policy.choose,
+      () => !this.#purging && !policy.window.isDestroyed() && this.#guests.get(id) === policy
+    );
     wc.on("certificate-error", (event, url, error, cert, answer, main) => {
       event.preventDefault();
       // Electron emits this event again on the app, with the same address. The answer deletes that

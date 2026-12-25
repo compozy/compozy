@@ -1,10 +1,9 @@
-import { appendFile, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { publicSafeText } from "../state/public-safe-text";
+import { appendLogLine } from "../files/log-file";
 import { ensurePrivateDirectory } from "../files/private-directory";
 
-const MAXIMUM_LOG_BYTES = 1024 * 1024;
 const REDACTED = "[redacted]";
 
 function sanitizeField(key: string, value: unknown, depth = 0): unknown {
@@ -62,20 +61,8 @@ export class DesktopLogger {
     })}\n`;
     this.#writes = this.#writes
       .then(async () => {
-        const parent = dirname(this.#path);
-        await ensurePrivateDirectory(parent);
-        let size = 0;
-        try {
-          size = (await stat(this.#path)).size;
-        } catch (error) {
-          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-        }
-        if (size + Buffer.byteLength(line) > MAXIMUM_LOG_BYTES) {
-          const rotatedPath = `${this.#path}.1`;
-          await rm(rotatedPath, { force: true });
-          await rename(this.#path, rotatedPath);
-        }
-        await appendFile(this.#path, line, { encoding: "utf8", mode: 0o600 });
+        await ensurePrivateDirectory(dirname(this.#path));
+        await appendLogLine(this.#path, line);
       })
       .catch(error => {
         process.stderr.write(

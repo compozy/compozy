@@ -1,10 +1,12 @@
-import type { Session } from "electron";
+import { EventEmitter } from "node:events";
+
+import { shell, type BrowserWindow, type Session } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
 import { classifyNavigation, safeExternalURL } from "../navigation-policy";
-import { applyDefaultDenyPermissions } from "../security";
+import { applyDefaultDenyPermissions, guardWindowNavigation } from "../security";
 
-vi.mock("electron", () => ({ shell: { openExternal: vi.fn() } }));
+vi.mock("electron", () => ({ shell: { openExternal: vi.fn(async () => {}) } }));
 
 // Invariant: product navigation stays on the daemon origin; only parsed HTTP(S) URLs and the exact
 // Accessibility and Files & Folders settings links leave through the operating system. Same-origin API/bytes
@@ -42,6 +44,30 @@ describe("navigation policy", () => {
     expect(safeExternalURL("file:///tmp/a")).toBeNull();
     expect(safeExternalURL("x-apple.systempreferences:com.apple.preference.security")).toBeNull();
   });
+
+  it.each([
+    ["a product page", "http://127.0.0.1:2123/sessions", true, false, false],
+    ["an API document", "http://127.0.0.1:2123/api/status", true, true, false],
+    ["another site", "https://example.com/", true, true, true],
+    ["another site in a frame", "https://example.com/", false, false, false],
+  ])(
+    "Should apply the same rule to a redirect to %s",
+    (_label, url, isMainFrame, blocked, opened) => {
+      vi.mocked(shell.openExternal).mockClear();
+      const webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() });
+      const onError = vi.fn();
+      guardWindowNavigation(
+        { webContents } as unknown as BrowserWindow,
+        "http://127.0.0.1:2123",
+        onError
+      );
+      const preventDefault = vi.fn();
+      webContents.emit("will-redirect", { url, isMainFrame, preventDefault });
+      expect(preventDefault).toHaveBeenCalledTimes(blocked ? 1 : 0);
+      expect(shell.openExternal).toHaveBeenCalledTimes(opened ? 1 : 0);
+      expect(onError).not.toHaveBeenCalled();
+    }
+  );
 });
 
 // Invariant: both Electron permission paths allow only product main-frame notifications,

@@ -318,6 +318,185 @@ func TestClientRequest(t *testing.T) {
 	})
 }
 
+func TestClientDrain(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should finish a write after Suspend while the streams wait for Resume", func(t *testing.T) {
+		t.Parallel()
+		release := make(chan struct{})
+		gate := newStreamGate(1)
+		app := heldPrompt(release)
+		app.Handle("/api/sessions", tunnelfixture.DefaultApp())
+		app.HandleFunc("GET /api/gated", gate.serve)
+		client, fixture, _ := connectFixture(t, tunnelfixture.Options{App: app})
+		id := string(fixture.ComputerID)
+		sink := newRecordingSink()
+		stream, err := client.Stream(id, "/api/gated", "", sink)
+		if err != nil {
+			t.Fatalf("Stream() error = %v", err)
+		}
+		t.Cleanup(stream.Close)
+		sink.await(t, 1, 5*time.Second)
+		prompt := startPrompt(t, client, fixture)
+
+		client.Suspend()
+		gate.open(2)
+		close(release)
+		if got := <-prompt; got.err != nil || got.status != http.StatusCreated {
+			t.Fatalf("in-flight prompt = %d, %v, want 201", got.status, got.err)
+		}
+		// The app reads the session again after its prompt. This read must not start the streams.
+		if _, err := client.Request(id, requestJSON(t, http.MethodGet, "/api/sessions")); err != nil {
+			t.Fatalf("Request() while suspended error = %v", err)
+		}
+		if got := fixture.CountEvents(tunnelfixture.EventUpgrade); got != 2 {
+			t.Fatalf("WebSocket upgrades while suspended = %d, want 2", got)
+		}
+		client.Resume()
+		if got := sink.await(t, 1, 5*time.Second); !slices.Equal(got, []string{"2"}) {
+			t.Fatalf("events after Resume = %v, want [2]", got)
+		}
+		if got := streamOpens(fixture, "/api/gated"); !slices.Equal(got, []string{"", "1"}) {
+			t.Fatalf("stream Last-Event-ID headers = %q, want [\"\" \"1\"]", got)
+		}
+		if got := fixture.CountEvents(tunnelfixture.EventUpgrade); got != 3 {
+			t.Fatalf("WebSocket upgrades after Resume = %d, want 3", got)
+		}
+	})
+
+	t.Run("Should keep the tunnel of a write that still runs on Resume", func(t *testing.T) {
+		t.Parallel()
+		release := make(chan struct{})
+		client, fixture, _ := connectFixture(t, tunnelfixture.Options{App: heldPrompt(release)})
+		prompt := startPrompt(t, client, fixture)
+		client.Suspend()
+		client.Resume()
+		close(release)
+		if got := <-prompt; got.err != nil || got.status != http.StatusCreated {
+			t.Fatalf("prompt = %d, %v, want 201", got.status, got.err)
+		}
+		if got := fixture.CountEvents(tunnelfixture.EventUpgrade); got != 1 {
+			t.Fatalf("WebSocket upgrades = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should end a write that outlives the drain", func(t *testing.T) {
+		t.Parallel()
+		client, fixture, _ := connectFixture(t, tunnelfixture.Options{App: heldPrompt(nil)})
+		client.drainLimit = 20 * time.Millisecond
+		prompt := startPrompt(t, client, fixture)
+		client.Suspend()
+		select {
+		case got := <-prompt:
+			if errorCode(got.err) != CodeSuspended {
+				t.Fatalf("prompt error = %v, want %s", got.err, CodeSuspended)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the prompt still runs after the drain")
+		}
+	})
+
+	t.Run("Should end a write on Resume when the system froze the app for longer than the drain", func(t *testing.T) {
+		t.Parallel()
+		release := make(chan struct{})
+		client, fixture, _ := connectFixture(t, tunnelfixture.Options{App: heldPrompt(release)})
+		var frozen atomic.Int64
+		client.now = func() time.Time { return time.Now().Add(time.Duration(frozen.Load())) }
+		prompt := startPrompt(t, client, fixture)
+		client.Suspend()
+		frozen.Store(int64(client.drainLimit))
+		client.Resume()
+		if got := <-prompt; errorCode(got.err) != CodeSuspended {
+			t.Fatalf("prompt error = %v, want %s", got.err, CodeSuspended)
+		}
+		close(release)
+		if got := <-startPrompt(t, client, fixture); got.err != nil || got.status != http.StatusCreated {
+			t.Fatalf("prompt after Resume = %d, %v, want 201", got.status, got.err)
+		}
+	})
+
+	t.Run("Should hold AwaitDrain until the last call ends or the client resumes", func(t *testing.T) {
+		t.Parallel()
+		release := make(chan struct{})
+		client, fixture, _ := connectFixture(t, tunnelfixture.Options{App: heldPrompt(release)})
+		client.drainLinger = time.Millisecond
+		awaitDrain := func() <-chan bool {
+			busy := make(chan bool, 1)
+			go func() {
+				client.AwaitDrain()
+				busy <- client.busy()
+			}()
+			return busy
+		}
+		prompt := startPrompt(t, client, fixture)
+
+		client.Suspend()
+		resumed := awaitDrain()
+		client.Resume()
+		if busy := <-resumed; !busy {
+			t.Fatal("the prompt ended before Resume released AwaitDrain")
+		}
+		client.Suspend()
+		drained := awaitDrain()
+		close(release)
+		if got := <-prompt; got.err != nil {
+			t.Fatalf("prompt error = %v", got.err)
+		}
+		if busy := <-drained; busy {
+			t.Fatal("AwaitDrain() returned while the prompt was in progress")
+		}
+	})
+}
+
+// heldPrompt serves POST /api/prompt. The answer waits until release closes.
+func heldPrompt(release <-chan struct{}) *http.ServeMux {
+	app := http.NewServeMux()
+	app.HandleFunc("POST /api/prompt", func(w http.ResponseWriter, req *http.Request) {
+		select {
+		case <-release:
+			w.WriteHeader(http.StatusCreated)
+		case <-req.Context().Done():
+		}
+	})
+	return app
+}
+
+type promptResult struct {
+	status int
+	err    error
+}
+
+// startPrompt sends a prompt and returns when the computer has it.
+func startPrompt(t *testing.T, client *Client, fixture *tunnelfixture.Served) <-chan promptResult {
+	t.Helper()
+	request := requestJSON(t, http.MethodPost, "/api/prompt")
+	before := countInner(fixture, "/api/prompt")
+	done := make(chan promptResult, 1)
+	go func() {
+		data, err := client.Request(string(fixture.ComputerID), request)
+		var response bridgeResponse
+		if err == nil {
+			err = json.Unmarshal(data, &response)
+		}
+		done <- promptResult{status: response.Status, err: err}
+	}()
+	testutil.Eventually(t, "the prompt arrives", 5*time.Second, func() bool {
+		return countInner(fixture, "/api/prompt") > before
+	})
+	return done
+}
+
+// streamOpens returns the Last-Event-ID of each request for the path.
+func streamOpens(fixture *tunnelfixture.Served, path string) []string {
+	var opens []string
+	for _, event := range fixture.Events() {
+		if event.Kind == tunnelfixture.EventInner && event.Path == path {
+			opens = append(opens, event.LastEventID)
+		}
+	}
+	return opens
+}
+
 func TestClientStream(t *testing.T) {
 	t.Parallel()
 
@@ -347,15 +526,9 @@ func TestClientStream(t *testing.T) {
 		if got := sink.delivered(); !slices.Equal(got, []string{"1", "2", "3", "4", "5", "6"}) {
 			t.Fatalf("delivered = %v, want each event once", got)
 		}
-		var resumedFrom []string
-		for _, event := range fixture.Events() {
-			if event.Kind == tunnelfixture.EventInner && event.Path == "/api/gated" {
-				resumedFrom = append(resumedFrom, event.LastEventID)
-			}
-		}
-		if !slices.Equal(resumedFrom, []string{"", "3"}) {
+		if got := streamOpens(fixture, "/api/gated"); !slices.Equal(got, []string{"", "3"}) {
 			// Exactly two opens also proves that the suspended stream did not reconnect on its own.
-			t.Fatalf("stream Last-Event-ID headers = %q, want [\"\" \"3\"]", resumedFrom)
+			t.Fatalf("stream Last-Event-ID headers = %q, want [\"\" \"3\"]", got)
 		}
 		stream.Close()
 		select {

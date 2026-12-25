@@ -14,6 +14,12 @@ compozy app diagnose -o json
 running, it reads the latest persisted report instead, so a failed start does not require a healthy
 daemon. A present but unresponsive socket returns its control error.
 
+On Windows, the app keeps its control files in `$COMPOZY_HOME/app`. The app protects that folder and
+`$COMPOZY_HOME/logs`, and never changes the permissions of `$COMPOZY_HOME` or of your worktrees. If
+another user can read a control file, `compozy app status` and `compozy app diagnose` return
+`app_control_permission_denied` with the path of the file. Quit the app and open it again to repair
+the permissions.
+
 ## Copy or export startup diagnostics
 
 In the boot window, select **Load diagnostics**. **Copy diagnostics** copies the redacted report.
@@ -28,8 +34,9 @@ compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz
 ```
 
 `--yes` confirms the local write. The command refuses an existing output file or symbolic link.
-The archive contains `manifest.json` and may include bounded, redacted tails from the current
-boot's `desktop.log` and `desktop-bootstrap.jsonl`. It excludes `compozy.log`, raw logs,
+The archive contains `manifest.json` and may include bounded, redacted tails from `desktop.log` and
+`desktop-bootstrap.jsonl`. The tails cover the current boot and a boot that crashed before it, with
+the cause of each error. The archive excludes `compozy.log`, raw logs,
 databases, configuration, credentials, sessions, and transcripts.
 
 ## Log paths
@@ -41,7 +48,8 @@ Both supported desktop platforms use the active `COMPOZY_HOME`:
 | macOS    | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
 | Linux    | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
 
-The default home is `~/.compozy`.
+The default home is `~/.compozy`. `desktop.log` and `desktop-bootstrap.jsonl` rotate at 1 MiB and
+keep one earlier file with the suffix `.1`.
 
 ## Linux launch failures
 
@@ -148,6 +156,7 @@ listener. Remote access is a separate trust boundary and must use the authentica
 
 Right-click selected text to copy it, or right-click an editable field for Cut,
 Copy, Paste, Select All, Undo, and Redo. Right-click a link to copy its address.
+Right-click an image to copy it or to save it to a file.
 The app's own tab, dock, and editor context menus keep their existing actions.
 
 For a misspelled word, the menu offers the available dictionary suggestions and
@@ -165,6 +174,12 @@ under the selected CompozyOS home, alongside window geometry and zoom. Existing
 window files remain valid. Browser users continue to use their browser's spelling
 and context-menu preferences; no daemon `config.toml` key is needed.
 
+## macOS menu bar
+
+On macOS, the menu bar has the standard commands of an app. Press `Command` + `,` to open Settings,
+`Command` + `M` to minimize the app window, and `Control` + `Command` + `F` for full screen.
+`Command` + `W` closes the CompozyOS window in focus and does not quit the app.
+
 ## Attention count on the app icon
 
 The desktop app shows the open attention count on its app icon. This is the same number that the
@@ -174,7 +189,8 @@ count, as in the bell.
 - On macOS, the Dock icon shows the count. macOS can require notification permission for CompozyOS
   before it shows a Dock badge.
 - On Linux, docks and taskbars that support the LauncherEntry D-Bus API show the count.
-- On Windows, the taskbar icon shows no count.
+- On Windows, the taskbar button shows the count. A count of more than nine shows as `9+`, and screen
+  readers get the exact number.
 
 The badge clears when the count goes to zero, when the runtime disconnects, and when the app quits.
 It has no config key.

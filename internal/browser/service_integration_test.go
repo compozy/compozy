@@ -1047,6 +1047,27 @@ func TestBrowserInteractions(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should click a page that gets no animation frame", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><script>requestAnimationFrame = () => 0</script>
+				<button id="buy" onclick="this.dataset.clicked = 'yes'">Buy</button>`)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "#buy", TimeoutMS: 5000})
+		requireOK(t, err)
+		got, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{
+			Expression: `document.querySelector("#buy").dataset.clicked`,
+		})
+		requireOK(t, err)
+		if string(got.Value) != `"yes"` {
+			t.Fatalf("The button received no click: %s", got.Value)
+		}
+	})
 	t.Run("Should open one background tab next to the source of each modified link click", func(t *testing.T) {
 		t.Parallel()
 		m, owner, _ := chromiumService(t)

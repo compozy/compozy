@@ -54,6 +54,12 @@ export function subscribeDesktopDownloads(bridge: BrowserDesktopBridge, tab: str
       return;
     }
     active.delete(id);
+    if (state === "cancelled") {
+      // The operator asked for this end, so there is no result to report.
+      browserDownloadsStore.trigger.fileRemoved({ key, id });
+      if (released && !active.size) unsubscribe();
+      return;
+    }
     const row: BrowserDownloadRow = {
       id,
       name,

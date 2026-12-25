@@ -45,6 +45,7 @@ type Stream struct {
 
 // Stream opens an SSE stream at path (GET, starts with /api/). lastEventID resumes after that event;
 // empty starts at the live edge. Events arrive through sink until Close, Forget, or a terminal error.
+// A stream that starts while the client is suspended opens on Resume.
 func (c *Client) Stream(computerID, path, lastEventID string, sink StreamSink) (*Stream, error) {
 	if sink == nil {
 		return nil, failure(CodeInvalidRequest, "The stream sink is missing.")
@@ -61,7 +62,6 @@ func (c *Client) Stream(computerID, path, lastEventID string, sink StreamSink) (
 	ctx, cancel := context.WithCancel(c.life)
 	s := &Stream{client: c, computerID: computerID, target: target, sink: sink, cancel: cancel, lastID: lastEventID}
 	c.streams[s] = struct{}{}
-	c.setSuspendedLocked(false)
 	c.mu.Unlock()
 	go s.run(ctx)
 	return s, nil
@@ -137,7 +137,11 @@ func (s *Stream) reportStop() {
 func (s *Stream) attempt(ctx context.Context) *Error {
 	staleCredential := ""
 	for retry := 0; ; retry++ {
-		current, err := s.client.ensure(s.computerID, staleCredential, false)
+		call, err := s.client.attach(s.computerID)
+		if err != nil {
+			return classify(err)
+		}
+		current, err := s.client.ensure(call, staleCredential)
 		if err != nil {
 			return classify(err)
 		}
@@ -156,6 +160,11 @@ func (s *Stream) attempt(ctx context.Context) *Error {
 // follow sends the stream request and reads events until the response ends. It reports whether the
 // computer refused the credential as expired.
 func (s *Stream) follow(ctx context.Context, current lease) (bool, *Error) {
+	// Suspend ends the scope, but the tunnel can stay open for a write.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	release := context.AfterFunc(current.ctx, cancel)
+	defer release()
 	response, failed := s.open(ctx, current)
 	if failed != nil {
 		return false, failed

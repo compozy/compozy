@@ -2,7 +2,6 @@ import {
   buildNeedsYouQueue,
   interactionAnswerState,
   interactionReadState,
-  interactionStateForRefusal,
   needsYouItemKey,
   parseTimestamp,
   permissionCardModel,
@@ -21,6 +20,8 @@ import { AppState, type NativeEventSubscription } from "react-native";
 import { isSuspended, toComputerApiError } from "@/data/api-error";
 import { CONNECTING_COMPUTER_STATUS, type NeedsYouApi, type RequestTarget } from "@/data/needs-you";
 
+import { problemOf, refusedState, type AnswerProblem } from "./answer-refusal";
+
 /** `watch` reports each change. This slow poll covers a change that it missed. */
 export const NEEDS_YOU_POLL_MS = 30_000;
 /**
@@ -28,9 +29,6 @@ export const NEEDS_YOU_POLL_MS = 30_000;
  * card that was there before, so it does nothing. This also covers a double tap (US-018.EC-3).
  */
 export const MOVED_CARDS_GUARD_MS = 400;
-
-/** Why an answer did not apply. The request still waits and the choices stay available. */
-export type AnswerProblem = "queue-full" | "access-unconfirmed" | "unreachable" | "refused";
 
 /** What this phone does with one request. */
 export type AnswerPhase =
@@ -52,6 +50,11 @@ export interface NeedsYouEntry {
   draft: string;
 }
 
+interface NamedComputer {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface NeedsYouSnapshot {
   status: "loading" | "ready" | "error";
   /** The last load failed, so the requests are the last known ones. */
@@ -63,7 +66,9 @@ export interface NeedsYouSnapshot {
   phases: ReadonlyMap<string, AnswerPhase>;
   /** Unsent answer texts by request. */
   drafts: ReadonlyMap<string, string>;
-  offlineComputers: readonly { readonly id: string; readonly name: string }[];
+  offlineComputers: readonly NamedComputer[];
+  /** Online computers whose last read failed. Their requests are the last known ones. */
+  unreadComputers: readonly NamedComputer[];
   /** Requests that still wait: the tab badge (US-017.AC-2). */
   count: number;
   loadedAt: number;
@@ -144,8 +149,11 @@ export class NeedsYouStore {
   /** Requests with an answer from this phone. They stay visible after they leave the queue. */
   private readonly touched = new Map<string, NeedsYouEntry>();
   private readonly dismissed = new Set<string>();
+  /** Answers that wait for the app to return. They get false when the store stops first. */
+  private readonly interrupted = new Set<(returned: boolean) => void>();
   private queue: NeedsYouEntry[] = [];
-  private offlineComputers: NeedsYouSnapshot["offlineComputers"] = [];
+  private offlineComputers: readonly NamedComputer[] = [];
+  private unreadComputers: readonly NamedComputer[] = [];
   private movedAt = Number.NEGATIVE_INFINITY;
   private inFlight: Promise<void> | null = null;
   /** The user asked for a refresh. The next load that starts takes it. */
@@ -161,6 +169,7 @@ export class NeedsYouStore {
     phases: new Map(),
     drafts: new Map(),
     offlineComputers: [],
+    unreadComputers: [],
     count: 0,
     loadedAt: 0,
   };
@@ -309,7 +318,7 @@ export class NeedsYouStore {
     answer: string | null
   ): Promise<AnswerPhase> {
     try {
-      const result = await call(target);
+      const result = await this.deliver(() => call(target));
       const state = interactionAnswerState(result, await this.reader(result.resolved_by));
       if (state.kind === "queue-full") return { kind: "idle", problem: "queue-full" };
       return { kind: "settled", state, answer: state.kind === "answered" ? answer : null };
@@ -318,6 +327,31 @@ export class NeedsYouStore {
       if (state) return { kind: "settled", state, answer: null };
       return { kind: "idle", problem: problemOf(error) };
     }
+  }
+
+  /**
+   * Sends an answer one more time when the background stopped it. The user already gave it, and the
+   * computer knows an answer that it got before.
+   */
+  private async deliver<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (!isSuspended(error) || !(await this.returned())) throw error;
+    }
+    return call();
+  }
+
+  /** True when the app is active again. The error can arrive after the app is back. */
+  private returned(): Promise<boolean> {
+    if (!this.appState) return Promise.resolve(false);
+    if (AppState.currentState === "active") return Promise.resolve(true);
+    return new Promise(resolve => this.interrupted.add(resolve));
+  }
+
+  private releaseInterrupted(returned: boolean) {
+    for (const release of this.interrupted) release(returned);
+    this.interrupted.clear();
   }
 
   /** After a conflict, the stored outcome says who answered first (US-018.EC-1). */
@@ -361,6 +395,9 @@ export class NeedsYouStore {
         draft: "",
       }));
       this.offlineComputers = queue.offlineComputers;
+      this.unreadComputers = computers.flatMap(({ computer: { id, name }, stale }) =>
+        stale ? [{ id, name }] : []
+      );
       this.dropGoneProblems();
       // At launch the connections still open. "Nothing needs you" is not known before they do.
       const connecting =
@@ -377,11 +414,13 @@ export class NeedsYouStore {
     }
   }
 
-  /** A failed answer keeps its card while its computer is offline. After that, the queue decides. */
+  /** A failed answer keeps its card until a read of its computer works. Then the queue decides. */
   private dropGoneProblems() {
-    const offline = new Set(this.offlineComputers.map(({ id }) => id));
+    const unknown = new Set(
+      [...this.offlineComputers, ...this.unreadComputers].map(({ id }) => id)
+    );
     for (const [key, { item }] of this.touched) {
-      if (this.phaseOf(key).kind === "idle" && !offline.has(item.computerId)) {
+      if (this.phaseOf(key).kind === "idle" && !unknown.has(item.computerId)) {
         this.touched.delete(key);
       }
     }
@@ -423,6 +462,7 @@ export class NeedsYouStore {
       phases: new Map(this.phases),
       drafts: new Map(this.drafts),
       offlineComputers: this.offlineComputers,
+      unreadComputers: this.unreadComputers,
       count: entries.filter(entry => entry.phase.kind !== "settled").length,
     };
     for (const listener of this.listeners) listener();
@@ -440,11 +480,13 @@ export class NeedsYouStore {
     this.pause();
     this.appState?.remove();
     this.appState = null;
+    this.releaseInterrupted(false);
   }
 
   private resume() {
     this.unwatch ??= this.deps.api.watch(() => void this.reload());
     this.timer ??= setInterval(() => void this.load(), NEEDS_YOU_POLL_MS);
+    this.releaseInterrupted(true);
     void this.load();
   }
 
@@ -454,18 +496,4 @@ export class NeedsYouStore {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
-}
-
-/** The state that a refusal proves, such as "no longer available". Null for other errors. */
-function refusedState(error: unknown): InteractionState | null {
-  const { status, code } = toComputerApiError(error);
-  return interactionStateForRefusal({ status, code });
-}
-
-function problemOf(error: unknown): AnswerProblem | null {
-  // The app went to the background. The next load shows whether the answer arrived.
-  if (isSuspended(error)) return null;
-  const { status, code } = toComputerApiError(error);
-  if (code === "access_unconfirmed") return "access-unconfirmed";
-  return status === 0 ? "unreachable" : "refused";
 }

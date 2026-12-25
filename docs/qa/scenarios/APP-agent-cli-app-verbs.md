@@ -42,3 +42,23 @@ QA impact 2026-08-16: app state moved to schema v2 and the runtime/app operation
 QA impact 2026-08-27: desktop liveness now comes from an authenticated `app.sock` response instead
 of PID start-time comparison. Reset to verify `running:true` while the live control channel responds,
 `open /settings` uses that channel, and a stopped or unresponsive app reports `running:false`.
+
+QA impact 2026-12-24 (issue #2473, native Windows, pending): the app keeps `app.sock` and `app.token`
+in `COMPOZY_HOME\app`, and it no longer changes the permissions of the home. Use an isolated home with
+at least 20,000 files below `worktrees\`. Compare `icacls` of the home and of one worktree file before
+and after two launches. Both results must stay equal, and the boot window must appear without a delay
+that grows with the number of files. Then grant an inheritable read entry to another user on the home,
+as the Codex elevated sandbox does. `compozy app status -o json` must still report `running:true`. Grant
+the same entry on `COMPOZY_HOME\app`. `status` and `diagnose` must return
+`app_control_permission_denied` with the path, and `app open /settings` must still focus the app. A new
+launch must repair the folder. Repeat `status` with a CLI of the previous release, which reads the
+copies in the home. The owning automated checks are `control-server.test.ts`, `TestAppControlWindows`
+and `TestWindowsPrivateFiles`.
+
+QA impact 2026-12-24 (diagnostic archive, walk pending): make the start fail, then export the archive
+from the boot window and with `compozy app diagnose --bundle --yes -o json`. The lines of `desktop.log`
+must have the cause in `error`, without the path of the home and without a secret. End the app with
+`SIGKILL`, open it and export again. The archive must also have the lines of the run that ended. Repeat
+after a data upgrade that wrote more than 16 KiB to `desktop-bootstrap.jsonl`. The command must succeed
+and keep the newest lines. Quit the app and confirm that `desktop.log` has one `desktop shutdown
+completed` line for the quit.

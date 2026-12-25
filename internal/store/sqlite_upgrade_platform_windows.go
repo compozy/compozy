@@ -54,6 +54,12 @@ func checkSQLiteUpgradePrivateLiveFile(path string) error {
 	return checkSQLiteUpgradePrivateFile(path)
 }
 
+// restrictSQLiteUpgradeLiveFile removes the access that the live database inherits from the home.
+// Another program can add an entry there, and the publish step refuses a file that has one.
+func restrictSQLiteUpgradeLiveFile(path string) error {
+	return fileutil.SetPrivatePermissions(path, 0o600)
+}
+
 // acquireSQLiteUpgradeExclusiveHold opens path with FILE_SHARE_DELETE only (denying all external
 // read and write opens) while allowing POSIX-semantics FileRenameInfoEx to replace path atomically.
 func acquireSQLiteUpgradeExclusiveHold(path string) (*os.File, error) {

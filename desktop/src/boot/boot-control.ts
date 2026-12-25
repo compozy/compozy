@@ -1,5 +1,8 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/desktop_boot";
+import type { IpcMainInvokeEvent, WebContents } from "electron";
+
+import { isMainFrameOf } from "../window/main-frame";
 import { isForwardedBootMethod, type ForwardedBootMethod } from "./boot-contract";
 
 const RELEASES_URL = "https://github.com/compozy/compozy/releases/tag/v";
@@ -9,6 +12,8 @@ const ISSUES_URL = "https://github.com/compozy/compozy/issues";
 const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
 
 export interface BootControlDependencies {
+  /** The page of the boot window while that window is open. */
+  readonly bootPage: () => WebContents | null;
   readonly openLogs: () => Promise<string>;
   /** Opens the global config file; resolves to a failure message, or "" once it opened. */
   readonly openConfig: () => Promise<string>;
@@ -27,10 +32,19 @@ export function releaseNotesURL(version: string | undefined): string | null {
 
 /**
  * Answers the boot page's `boot:control` calls. Shell-local actions (logs, config, release notes,
- * quit) run here; diagnostics and retry go to the app control handler the CLI uses too.
+ * quit) run here; diagnostics and retry go to the app control handler the CLI uses too. Only the
+ * top document of the boot window can call them.
  */
 export function createBootControl(dependencies: BootControlDependencies) {
-  return async (method: unknown, params: unknown): Promise<unknown> => {
+  return async (
+    event: Pick<IpcMainInvokeEvent, "sender" | "senderFrame">,
+    method: unknown,
+    params: unknown
+  ): Promise<unknown> => {
+    const page = dependencies.bootPage();
+    if (!page || !isMainFrameOf(event, page)) {
+      throw new Error("The boot action is not allowed from this frame.");
+    }
     if (method === "open_logs") {
       const failure = await dependencies.openLogs();
       if (failure) throw new Error(failure);

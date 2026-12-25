@@ -12,6 +12,7 @@ import {
   EmptyState,
   Skeleton,
   Text,
+  useAnnouncement,
   type EmptyStateProps,
 } from "@/components/ui";
 import type { SessionChangeFile, SessionChanges } from "@/data/session-actions";
@@ -183,13 +184,15 @@ function ChangesHead({ changes }: { changes: SessionChanges }) {
 /** The list on the screen is from an earlier read. */
 function RefreshFailed({ busy, onRetry }: { busy: boolean; onRetry(): void }) {
   const locale = useLocale();
+  const text = m.mobile_transcript_couldnt_refresh({}, { locale });
+  useAnnouncement(text);
   return (
     <View
       className="flex-row items-center justify-between gap-3 border-b border-line-soft bg-surface-2 px-4 py-2"
       accessibilityLiveRegion="polite"
     >
       <Text variant="meta" tone="muted" className="shrink">
-        {m.mobile_transcript_couldnt_refresh({}, { locale })}
+        {text}
       </Text>
       <Button
         label={m.mobile_transcript_retry({}, { locale })}

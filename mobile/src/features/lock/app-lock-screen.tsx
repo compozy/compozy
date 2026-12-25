@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button, Text } from "@/components/ui";
+import { Button, Text, useAnnouncement } from "@/components/ui";
 import { BrandMark } from "@/features/auth/brand";
 
 import type { LockScreenState } from "./app-lock";
@@ -59,6 +59,9 @@ export function AppLockScreen({ state, checking = false, onUnlock }: AppLockScre
   const insets = useSafeAreaInsets();
   const failed = state.kind === "prompt" && state.failures > 0;
   const copy = copyFor(state);
+  const body = copy.body({}, { locale });
+  // VoiceOver reads the screen when it opens, so only a change is news.
+  useAnnouncement(body, { atMount: false });
 
   return (
     <ScrollView
@@ -84,7 +87,7 @@ export function AppLockScreen({ state, checking = false, onUnlock }: AppLockScre
               className="text-center"
               accessibilityLiveRegion="polite"
             >
-              {copy.body({}, { locale })}
+              {body}
             </Text>
           </View>
         </View>

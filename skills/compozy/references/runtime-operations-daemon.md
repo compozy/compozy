@@ -206,9 +206,9 @@ For a failed desktop start, use `compozy app diagnose -o json` before daemon dia
 the redacted desktop report even when the daemon is unavailable. To save a local-only archive, use
 `compozy app diagnose --bundle --yes -o json`; this explicit write never uploads or deletes data and
 is separate from the daemon-owned support bundle. The archive contains `manifest.json` and may
-include bounded, redacted `desktop.log` and `desktop-bootstrap.jsonl` tails from the current boot;
-it never includes `compozy.log`, raw logs, databases, configuration, credentials, sessions, or
-transcripts.
+include bounded, redacted `desktop.log` and `desktop-bootstrap.jsonl` tails from the current boot and
+from a boot that crashed before it; it never includes `compozy.log`, raw logs, databases,
+configuration, credentials, sessions, or transcripts.
 
 ## Marketplace Catalog Configuration
 

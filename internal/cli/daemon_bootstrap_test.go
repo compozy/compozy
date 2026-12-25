@@ -2599,6 +2599,21 @@ func TestBootstrapReadinessLanguage(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report the captured output from its first complete line", func(t *testing.T) {
+		t.Parallel()
+		homePaths := mustTestHomePaths(t)
+		logPath := daemonStdioLogPath(homePaths)
+		if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+			t.Fatalf("MkdirAll(logs) error = %v", err)
+		}
+		output := strings.Repeat("deprecated ", 100) + "\nduplicate column name\n"
+		if err := os.WriteFile(logPath, []byte(output), 0o600); err != nil {
+			t.Fatalf("WriteFile(daemon output) error = %v", err)
+		}
+		err := enrichBootstrapStartFailure(homePaths, "active", 1, context.DeadlineExceeded)
+		assertErrorContains(t, err, "after 1 attempts (duplicate column name): context deadline exceeded")
+	})
+
 	t.Run("Should format fractional seconds only for human timeouts", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		err := bootstrapMutationTimeout(1500*time.Millisecond, errors.New("active"))

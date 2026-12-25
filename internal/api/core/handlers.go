@@ -95,13 +95,35 @@ func (h *BaseHandlers) createLocalSession(
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	if !h.requireCreateSessionFolder(c, mutationScope.ProfileID, req) {
+	// The parent can come from the caller, so a repeat must have the same one.
+	req.ParentSessionID = parentSessionID
+	settle, claimed := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
+	if !claimed {
 		return
+	}
+	var info *session.Info
+	var folderID string
+	defer func() { settle(info, folderID) }()
+	info, folderID = h.acceptLocalSession(c, req, mutationScope)
+	if info != nil {
+		h.respondCreatedSession(c, info, folderID, computerID)
+	}
+}
+
+// acceptLocalSession creates the session of a checked request. It responds and returns nil when the
+// computer refuses the session.
+func (h *BaseHandlers) acceptLocalSession(
+	c *gin.Context,
+	req contract.CreateSessionRequest,
+	mutationScope profilepkg.ReadScope,
+) (*session.Info, string) {
+	if !h.requireCreateSessionFolder(c, mutationScope.ProfileID, req) {
+		return nil, ""
 	}
 	worktreeTarget, err := h.resolveCreateSessionWorktree(c, mutationScope.ProfileID, req)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
-		return
+		return nil, ""
 	}
 
 	opts := session.CreateOpts{
@@ -114,16 +136,16 @@ func (h *BaseHandlers) createLocalSession(
 		Worktree:      worktreeTarget.ID,
 		Type:          session.SessionTypeUser,
 	}
-	if parentSessionID != "" {
-		lineage, ok := h.createSessionLineage(c, parentSessionID, mutationScope, req.LineageKind)
+	if req.ParentSessionID != "" {
+		lineage, ok := h.createSessionLineage(c, req.ParentSessionID, mutationScope, req.LineageKind)
 		if !ok {
-			return
+			return nil, ""
 		}
 		opts.Lineage = lineage
 	}
 	origin, ok := h.createSessionOrigin(c)
 	if !ok {
-		return
+		return nil, ""
 	}
 	opts.Origin = origin
 	info, err := h.SessionAcceptance.CreateAccepted(c.Request.Context(), new(session.CreateAcceptedOpts{Session: opts}))
@@ -131,17 +153,9 @@ func (h *BaseHandlers) createLocalSession(
 		status := StatusForSessionError(err)
 		err = errors.Join(err, h.rollbackMaterializedSessionWorktree(c.Request.Context(), worktreeTarget))
 		h.respondError(c, status, err)
-		return
+		return nil, ""
 	}
-
-	folderID := h.placeCreatedSession(c.Request.Context(), info, req.FolderID)
-	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
-	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return
-	}
-	payload.FolderID = folderID
-	c.JSON(http.StatusCreated, contract.SessionResponse{Session: payload, ComputerID: computerID})
+	return info, h.placeCreatedSession(c.Request.Context(), info, req.FolderID)
 }
 
 // createSessionLineage checks the parent is readable in the mutation profile and links the child to it.

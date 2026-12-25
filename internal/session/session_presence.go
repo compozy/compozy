@@ -165,6 +165,13 @@ func (m *Manager) pruneExpiredPresenceLeasesLocked(now time.Time) {
 	}
 }
 
+// SessionWatched reports whether a client shows the session on a screen now.
+func (m *Manager) SessionWatched(sessionID string) bool {
+	m.presenceMu.Lock()
+	defer m.presenceMu.Unlock()
+	return m.hasLivePresenceLocked(sessionID, m.now().UTC())
+}
+
 func (m *Manager) hasLivePresenceLocked(sessionID string, now time.Time) bool {
 	m.pruneExpiredPresenceLeasesLocked(now)
 	for key := range m.presenceLeases {

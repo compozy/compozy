@@ -1,5 +1,5 @@
 import { getLocale } from "@compozy/i18n";
-import { BrowserWindow } from "electron";
+import { BrowserWindow, type WebContents } from "electron";
 
 import type { ShellSnapshot } from "../state/app-state";
 import { linuxWindowIcon } from "./product-window-chrome";
@@ -75,6 +75,11 @@ export class BootWindow {
     if (!this.#window.isDestroyed()) {
       presentWindow(this.#window, this.#presentation);
     }
+  }
+
+  /** The boot page, or `null` after the window closed. */
+  page(): WebContents | null {
+    return this.#window.isDestroyed() ? null : this.#window.webContents;
   }
 
   /** Whether the window was closed; a closed boot window cannot be shown again. */

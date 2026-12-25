@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -255,6 +256,7 @@ type pushFixture struct {
 	relay    *relayRecorder
 	observed *pushObservations
 	settings config.RemotePushConfig
+	watched  func(sessionID string) bool
 }
 
 func newPushFixture() *pushFixture {
@@ -269,7 +271,7 @@ func newPushFixture() *pushFixture {
 func (f *pushFixture) emitter() *mobilepush.Emitter {
 	return mobilepush.NewEmitter(mobilepush.Options{
 		Source: f.state.source(), Eligibility: f.phones, Relay: f.relay, Config: f.settings,
-		Observe: f.observed.add, Now: time.Now,
+		Observe: f.observed.add, Now: time.Now, Watched: f.watched,
 	})
 }
 
@@ -692,6 +694,112 @@ func TestEmitterRecovery(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Invariant: a request that the operator sees on a screen rings a phone only when it stays unanswered.
+// Owning layer: mobilepush Emitter with the presence of the session manager.
+func TestEmitterWatchedSession(t *testing.T) {
+	t.Parallel()
+
+	watchedFixture := func() (*pushFixture, *atomic.Bool) {
+		f, open := newPushFixture(), &atomic.Bool{}
+		open.Store(true)
+		f.watched = func(sessionID string) bool { return sessionID == pushSession && open.Load() }
+		return f, open
+	}
+
+	t.Run("Should send nothing for a request that the operator answers on the screen", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f, _ := watchedFixture()
+			f.run(t)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			time.Sleep(10 * time.Second)
+			f.state.settle(pushRequest, store.PendingInteractionStatusResolved, time.Now())
+			f.commit(pushSession)
+			time.Sleep(time.Minute)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 0 {
+				t.Fatalf("relay requests = %+v, want none", sent)
+			}
+		})
+	})
+
+	t.Run("Should send the alert after 30 seconds and then its resolution", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f, _ := watchedFixture()
+			f.run(t)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			time.Sleep(29 * time.Second)
+			synctest.Wait()
+			if sent := f.relay.requests(); len(sent) != 0 {
+				t.Fatalf("relay requests before 30 seconds = %+v, want none", sent)
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			f.state.settle(pushRequest, store.PendingInteractionStatusResolved, time.Now())
+			f.commit(pushSession)
+			sent := f.relay.requests()
+			if len(sent) != 2 || sent[0].Kind != "needs_you" || sent[0].Silent || sent[1].Kind != "resolved" {
+				t.Fatalf("relay requests = %+v, want an alert with sound and its resolution", sent)
+			}
+		})
+	})
+
+	t.Run("Should ring for the next request when no phone got the first one", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f, open := watchedFixture()
+			f.run(t)
+			f.state.ask(pushSession, "int-answered", time.Now())
+			f.commit(pushSession)
+			time.Sleep(5 * time.Second)
+			f.state.settle("int-answered", store.PendingInteractionStatusResolved, time.Now())
+			f.commit(pushSession)
+			open.Store(false)
+			f.state.ask(pushSession, pushRequest, time.Now())
+			f.commit(pushSession)
+			sent := f.relay.requests()
+			if len(sent) != 1 || sent[0].RequestID != pushRequest || sent[0].Silent {
+				t.Fatalf("relay requests = %+v, want only the second request, with sound", sent)
+			}
+		})
+	})
+
+	t.Run("Should send the waiting alert first when the next request finds a closed screen", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f, open := watchedFixture()
+			f.run(t)
+			f.state.ask(pushSession, "int-first", time.Now())
+			f.commit(pushSession)
+			time.Sleep(5 * time.Second)
+			open.Store(false)
+			f.state.ask(pushSession, "int-second", time.Now())
+			f.commit(pushSession)
+			sent := f.relay.requests()
+			if len(sent) != 2 || sent[0].RequestID != "int-first" || sent[0].Silent ||
+				sent[1].RequestID != "int-second" || !sent[1].Silent {
+				t.Fatalf("relay requests = %+v, want both in order and one sound", sent)
+			}
+		})
+	})
+
+	t.Run("Should alert at once for a session that no screen shows", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f, _ := watchedFixture()
+			f.run(t)
+			f.state.ask("sess-2", pushRequest, time.Now())
+			f.commit("sess-2")
+			if sent := f.relay.requests(); len(sent) != 1 || sent[0].SessionID != "sess-2" {
+				t.Fatalf("relay requests = %+v, want the request at once", sent)
+			}
+		})
+	})
 }
 
 // Invariant: only a turn the operator must act on or has not seen alerts a phone.

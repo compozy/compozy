@@ -1,13 +1,10 @@
-import { Linking, Text as NativeText } from "react-native";
+import { Text as NativeText } from "react-native";
 
 import { cn } from "@/lib/cn";
+import { openLink } from "@/lib/links";
 
+import { showLinkMenu } from "./link-menu";
 import type { MarkdownInline } from "./markdown-model";
-
-function openLink(href: string) {
-  // Only web links open. Other schemes in agent text stay inert.
-  if (/^https?:\/\//i.test(href)) void Linking.openURL(href);
-}
 
 export interface InlineProps {
   nodes: MarkdownInline[];
@@ -63,6 +60,7 @@ export function Inline({ nodes, codeSize = "text" }: InlineProps) {
             className="text-brand-strong underline"
             accessibilityRole="link"
             onPress={() => openLink(node.href)}
+            onLongPress={() => showLinkMenu(node.href)}
           >
             <Inline nodes={node.children} codeSize={codeSize} />
           </NativeText>

@@ -5,7 +5,7 @@ export interface BrowserDownloadRow {
   size?: number;
   /** A file without a status waits for the operator to save it. */
   status?: "progress" | "done" | "failed" | "kept";
-  /** Bytes that arrived, while the file downloads. */
+  /** Bytes that arrived, while the desktop app downloads the file. No other client reports them. */
   received?: number;
   /** The agent that downloaded the file. */
   agent?: string;

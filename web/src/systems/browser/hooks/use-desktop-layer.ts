@@ -24,12 +24,18 @@ function focusKeeper() {
   };
 }
 
+/** Keeps the focus of an element when React replaces it with an element that has the same ref. */
+export function useKeptFocus() {
+  const [keepFocus] = useState(focusKeeper);
+  return keepFocus;
+}
+
 /** A layer for the line of a split, while one of the windows beside the line has a native page. */
 export function useSeamLayer(windowIds: readonly string[]) {
   const native = useSyncExternalStore(watchDesktopSlots, () => holdsDesktopGuest(windowIds));
   const [line, setLine] = useState<HTMLElement | null>(null);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
-  const [keepFocus] = useState(focusKeeper);
+  const keepFocus = useKeptFocus();
   const members = windowIds.join(" ");
   useLayoutEffect(() => {
     if (!line || !layer) return;

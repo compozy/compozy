@@ -631,6 +631,19 @@ test.describe("A page that the app hosts", () => {
     expect(await selecting()).toBe(false);
     // The page did not get the key.
     expect(await inPage(desktop, page, "document.title")).toBe("invoice");
+
+    // The tools cover the page of a narrow window, so they are above it.
+    await annotate.click();
+    const tools = product.getByRole("complementary", { name: "Annotation tools" });
+    const comment = tools.getByRole("textbox", { name: "Comment", exact: true });
+    await comment.fill("Check the total");
+    await browser.evaluate(node => {
+      node.style.maxWidth = "566px";
+    });
+    await expectAbovePage(product, tab, tools);
+    await expect(comment).toHaveValue("Check the total");
+    await tools.getByRole("button", { name: "Cancel annotation", exact: true }).click();
+    await expect(tools).toHaveCount(0);
   });
 
   // Q-3. An agent can type in a page of the app only while the page has the keyboard, because
@@ -1227,6 +1240,62 @@ test.describe("A page that the app hosts", () => {
       await expect(refused).toHaveCount(0);
     } finally {
       await secure.close();
+    }
+  });
+
+  test("loads a page with a service worker and a shared worker, also on the next visit", async ({
+    launchDesktop,
+  }) => {
+    const scripts: Record<string, string> = {
+      "/service.js": `addEventListener("install", () => skipWaiting());
+        addEventListener("activate", event => event.waitUntil(clients.claim()));
+        addEventListener("fetch", event => event.respondWith(fetch(event.request)));`,
+      "/shared.js": `addEventListener("connect", ({ ports: [port] }) =>
+        fetch("/data").then(answer => answer.text()).then(text => port.postMessage(text)));`,
+    };
+    const server = await startPageServer(
+      createServer((request, response) => {
+        const script = scripts[request.url ?? ""];
+        response.writeHead(200, {
+          "cache-control": "no-store",
+          "content-type": script ? "text/javascript" : "text/html; charset=utf-8",
+        });
+        if (script) response.end(script);
+        else if (request.url === "/data") response.end("Order 817");
+        else
+          response.end(`<!doctype html><title>workers</title><p>Loading</p><script type="module">
+            await navigator.serviceWorker.register("/service.js");
+            await navigator.serviceWorker.ready;
+            new SharedWorker("/shared.js").port.onmessage = ({ data }) => {
+              document.querySelector("p").textContent = data;
+            };
+          </script>`);
+      })
+    );
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      const { browser, pages, product } = await openWorkspacePages(desktop, server, "/workers");
+      const [tab = ""] = pages;
+      const page = await showDesktopPage(product, browser, tab, "/workers");
+      const workers = () =>
+        inPage<[string, boolean]>(
+          desktop,
+          page,
+          `[document.querySelector("p").textContent, navigator.serviceWorker.controller !== null]`
+        );
+      await expect.poll(workers).toEqual(["Order 817", true]);
+
+      // Now the service worker loads the document, while the tab still shows another site.
+      const address = browser.getByRole("combobox", { name: "Address", exact: true });
+      await address.fill(site.url("/home"));
+      await address.press("Enter");
+      await desktopPageOnScreen(product, tab, "/home");
+      await address.fill(server.url("/workers"));
+      await address.press("Enter");
+      await desktopPageOnScreen(product, tab, "/workers");
+      await expect.poll(workers).toEqual(["Order 817", true]);
+    } finally {
+      await server.close();
     }
   });
 

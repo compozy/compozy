@@ -209,5 +209,6 @@
     "mobile_transcript_uncommitted": "Sem commit",
     "mobile_transcript_partial_totals": "Arquivos grandes ou binários sem rastreamento entram apenas em parte na contagem. Por isso, estes totais representam o mínimo.",
     "mobile_transcript_couldnt_refresh": "Não foi possível atualizar",
-    "mobile_transcript_loading_changes": "Carregando alterações"
+    "mobile_transcript_loading_changes": "Carregando alterações",
+    "mobile_transcript_part_failed": "Esta parte não pode ser mostrada no celular."
 }

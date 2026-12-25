@@ -111,9 +111,9 @@ type RowProps = Pick<
 
 function RowAction({ item, busy, onSave, onCancel, onRetry, onShow }: RowProps) {
   const locale = useLocale();
-  const { name, status = "kept" } = item;
+  const { name, status = "kept", received } = item;
   if (status === "progress")
-    return onCancel ? (
+    return onCancel && received !== undefined ? (
       <IconAction
         icon={X}
         label={m.browser_cancel_the_download_of_name({ name }, { locale })}

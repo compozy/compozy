@@ -1,6 +1,6 @@
 import "../../global.css";
 
-import { ThemeProvider } from "expo-router";
+import { ThemeProvider, type ErrorBoundaryProps } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
@@ -20,6 +20,7 @@ import { applySavedAppearance } from "@/features/settings/appearance";
 import { SessionNoticeHost } from "@/features/sessions/list/session-notice-bar";
 import { useNavigationTheme } from "@/features/shell/navigation-theme";
 import { RootStack } from "@/features/shell/root-stack";
+import { AppError, ScreenError } from "@/features/shell/screen-error";
 import { useAppFonts } from "@/theme/fonts";
 
 void SplashScreen.preventAutoHideAsync();
@@ -30,6 +31,14 @@ const WELCOME_WAIT_MS = 1500;
 const dataSource = createAppDataSource();
 applySavedAppearance(dataSource.preferences);
 applySavedLanguage(dataSource.preferences);
+
+/** A screen that cannot draw shows this in its place. The other screens and the tabs still work. */
+export const unstable_settings = { screenErrorBoundary: ScreenError };
+
+/** An error outside the screens, in a provider or a navigator. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <AppError {...props} storage={dataSource.storage} />;
+}
 
 export default function RootLayout() {
   return (

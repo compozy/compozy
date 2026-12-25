@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { View } from "react-native";
 
-import { Button, Text } from "@/components/ui";
+import { Button, Text, useAnnouncement } from "@/components/ui";
 
 import { SessionImage } from "../session-image";
 import { MessageBlock, MessageText } from "./user-message";
@@ -25,6 +25,11 @@ export function OutgoingMessage({
   onRetry(id: string): void;
 }) {
   const locale = useLocale();
+  // A message from an earlier start of the app is not news.
+  useAnnouncement(
+    prompt.status === "failed" ? m.mobile_transcript_not_sent({}, { locale }) : null,
+    { atMount: false }
+  );
   return (
     <MessageBlock
       media={

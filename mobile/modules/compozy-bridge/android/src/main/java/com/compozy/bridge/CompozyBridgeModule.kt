@@ -1,7 +1,6 @@
 package com.compozy.bridge
 
 import android.app.Activity
-import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
 import expo.modules.kotlin.functions.Coroutine
@@ -57,7 +56,7 @@ class CompozyBridgeModule : Module() {
     OnActivityEntersBackground { VisibleSession.foreground = false }
 
     AsyncFunction("getSession") {
-      val session = cloud.session()
+      val session = if (cloud.resumeSignOut()) null else cloud.session()
       if (session == null || DeviceKey.load() == null) {
         mapOf("signedIn" to false, "deviceId" to null, "accountId" to null, "account" to null)
       } else {
@@ -147,9 +146,7 @@ class CompozyBridgeModule : Module() {
     }
 
     AsyncFunction("signOut") Coroutine { ->
-      val revoked = revokeSelf()
-      // Local cleanup runs whatever the revoke result is (Business Rule 1).
-      cloud.wipe()
+      val revoked = cloud.signOut()
       sendEvent("sessionChange", mapOf("signedIn" to false, "reason" to "signed_out"))
       mapOf("revoked" to revoked)
     }
@@ -187,20 +184,6 @@ class CompozyBridgeModule : Module() {
    */
   private fun nativeAppleSignIn(): Map<String, Any?> =
     throw BridgeFailure("unsupported_platform", "Sign in with Apple uses the web flow on Android.")
-
-  /**
-   * `DELETE /v1/devices/{self}` revokes the device, its keys, its sessions, and its push
-   * registration. No logout call follows it (Business Rule 1).
-   */
-  private suspend fun revokeSelf(): Boolean {
-    val session = cloud.session() ?: return false
-    return try {
-      val response = cloud.send("DELETE", "/v1/devices/${Uri.encode(session.deviceId)}", auth = CloudAuth.Device)
-      response.status in 200..299 || response.status == 404
-    } catch (error: BridgeFailure) {
-      error.code == "signed_out"
-    }
-  }
 
   /** Go calls block for up to the request timeout; keep them on the IO pool. */
   private suspend fun <T> blocking(body: () -> T): T = withContext(Dispatchers.IO) {

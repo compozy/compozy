@@ -162,6 +162,9 @@ export function createNativeDataSource(): CompozyDataSource {
     generatePushKey: () => CompozyBridge.generatePushKey(),
   });
 
+  // The native client outlives a JavaScript runtime, so an earlier one can have left it suspended.
+  if (AppState.currentState !== "background") resumeBridge();
+
   // These listeners come before those of the screens. So the clock moves before the app lock reads
   // it, and the tunnels are open again before the first poll.
   Linking.addEventListener("url", ({ url }) => {

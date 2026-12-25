@@ -174,8 +174,15 @@ No Linux, execute `compozy browser setup` no host se o daemon informar `browser_
 ## Responda a uma solicitação de permissão
 
 No desktop, a solicitação identifica o site e a ação pretendida.
-Um site pode pedir permissão para ler a área de transferência, obter sua localização ou usar a câmera e o microfone.
+Um site pode pedir permissão para ler a área de transferência ou usar o microfone, a câmera ou os dois.
 Confira o site e a ação. Selecione **Permitir** ou **Negar**.
+
+No Mac, o macOS também pergunta uma vez se o CompozyOS pode usar o microfone ou a câmera.
+Se o macOS bloquear o dispositivo, ative o CompozyOS em **Ajustes do Sistema → Privacidade e Segurança**. Depois, tente de novo no site.
+Em **Este computador**, um site não consegue obter sua localização.
+
+Um site também pode pedir um certificado que identifica você. O Navegador mostra cada certificado com o emissor e a data de validade.
+Selecione o certificado que deseja enviar ou selecione **Negar**. O app para desktop pode usar essa resposta de novo no mesmo site até você encerrar o app.
 
 Um site pode copiar texto, entrar em tela cheia ou bloquear o ponteiro logo após seu clique ou tecla na página.
 O Navegador não exibe uma solicitação para essas ações. Ele as nega quando um agente causou o pedido.
@@ -200,6 +207,11 @@ Abra **Downloads** ao lado do endereço para ver o progresso de cada arquivo.
 Em **Este computador**, um clique no link de download em uma aba persistente pode salvar o arquivo diretamente na pasta Downloads.
 Se o nome já existir, o Navegador adiciona um sufixo, como em `receipt (1).pdf`. O arquivo existente permanece intacto.
 Depois de salvar o arquivo, selecione **Mostrar na pasta** ao lado dele para localizá-lo.
+No Mac, o macOS verifica um app ou instalador baixado no Navegador antes de abri-lo, como faz com outros navegadores.
+
+Em **Este computador**, se a conexão falhar, o Navegador espera e tenta de novo. Cada espera é maior que a anterior.
+Depois de cerca de dois minutos sem dados novos, o download falha.
+Para interromper um arquivo em andamento, selecione **Cancelar** ao lado dele. Essa ação exige um app para desktop atual.
 
 Em uma aba persistente transmitida, seu clique inicia o download sem outra confirmação do CompozyOS.
 Só o cliente que recebeu o clique salva o arquivo automaticamente no seu computador.

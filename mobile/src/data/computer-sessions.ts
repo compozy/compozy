@@ -94,6 +94,9 @@ const ACTIVE_BADGES = "needs-attention,waiting-for-auth,waiting-for-input,failed
 
 type QueryParams = Record<string, string | readonly string[]>;
 
+/** The computer does not let a phone send one of the fields. */
+const REFUSED_FIELD_CODE = "field_not_allowed_for_device_kind";
+
 const labelKey = (computerId: string, sessionId: string) => `${computerId}:${sessionId}`;
 
 function facetParams(name: string, matchName: string, facet: FacetQuery | undefined): QueryParams {
@@ -375,11 +378,16 @@ export function createComputerSessionsApi(
       };
     },
 
-    async create(computerId, input) {
-      const { session } = await read<Schemas["SessionResponse"]>(
-        computerId,
-        "/api/sessions",
-        jsonPost({ workspace: input.workspaceId, agent_name: input.agentName })
+    async create(computerId, { workspaceId, agentName, idempotencyKey }) {
+      const body = { workspace: workspaceId, agent_name: agentName };
+      const post = (fields: Record<string, string>) =>
+        read<Schemas["SessionResponse"]>(computerId, "/api/sessions", jsonPost(fields));
+      const { session } = await post({ ...body, idempotency_key: idempotencyKey }).catch(
+        (cause: unknown) => {
+          // A computer with an older version refuses the key, and it created nothing.
+          if (toComputerApiError(cause).code !== REFUSED_FIELD_CODE) throw cause;
+          return post(body);
+        }
       );
       return toSessionSummary(session, await namesFor(computerId, [session]));
     },

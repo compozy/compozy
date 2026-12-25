@@ -1,12 +1,15 @@
 package com.compozy.bridge
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 sealed interface CloudAuth {
@@ -28,6 +31,9 @@ sealed interface CloudAuth {
  */
 class CloudSession private constructor(private val context: Context) {
   companion object {
+    /** The user waits for the revoke of a sign-out, so it gets 10 seconds in total. */
+    private const val REVOKE_LIMIT_MS = 10_000L
+
     @Volatile private var instance: CloudSession? = null
 
     fun get(context: Context): CloudSession = instance ?: synchronized(this) {
@@ -45,6 +51,7 @@ class CloudSession private constructor(private val context: Context) {
   @Volatile var onRevoked: () -> Unit = {}
 
   private val store = SecureStore(context)
+  private val signOutMark = SignOutMark(context)
   private val http = CloudHttp()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val lock = Any()
@@ -82,7 +89,10 @@ class CloudSession private constructor(private val context: Context) {
     DeviceKey.delete()
     PushKey.delete(context)
     BridgeClientHolder.forget()
-    Enrollment(DeviceKey.create(), generation)
+    val key = DeviceKey.create()
+    // The mark belongs to the former session, and the next start must keep the new one.
+    signOutMark.clear()
+    Enrollment(key, generation)
   }
 
   /** Stores tokens from an enrollment response (`/v1/mobile/token`). */
@@ -112,22 +122,93 @@ class CloudSession private constructor(private val context: Context) {
   }
 
   /**
-   * Deletes every credential of this phone (sign-out). Keys go before the client: a call that
-   * runs in between finds no key, so it cannot cache a client that signs with the deleted one.
+   * Signs this phone out and returns false when the revoke failed. The local cleanup runs whatever
+   * the revoke result is (Business Rule 1). The mark comes first, so the next start of the app
+   * finishes a sign-out that stopped halfway.
    */
-  fun wipe() = synchronized(lock) {
-    DeviceKey.delete()
-    PushKey.delete(context)
-    BridgeClientHolder.forget()
-    endSession()
-    store.clearStorageKey()
+  suspend fun signOut(): Boolean {
+    signOutMark.set()
+    // The revoke does not need this key. Without it, a notification shows no text of a session.
+    runCatching { PushKey.delete(context) }
+    val revoked = finishSignOut()
+    runCatching { store.clearStorageKey() }
+    return revoked
+  }
+
+  /**
+   * Returns true when the app stopped during a sign-out. The phone then is signed out, and the rest
+   * of the sign-out runs in the background.
+   */
+  fun resumeSignOut(): Boolean {
+    if (!signOutMark.isSet) return false
+    // JavaScript empties its store after this answer and asks for a key. A later deletion would
+    // take the key of a store in use.
+    runCatching { store.clearStorageKey() }
+    scope.launch { finishSignOut() }
+    return true
+  }
+
+  private suspend fun finishSignOut(): Boolean {
+    val started = synchronized(lock) { generation }
+    try {
+      return revokeSelf()
+    } finally {
+      // A new sign-in, or the answer that the device is revoked, already deleted these credentials.
+      synchronized(lock) { if (started == generation) wipe() }
+    }
+  }
+
+  /**
+   * Ends the wait after [REVOKE_LIMIT_MS]. The request runs in the scope of this object, because a
+   * limit cannot stop a call that blocks its thread.
+   */
+  private suspend fun revokeSelf(): Boolean {
+    val request = scope.async { requestRevoke() }
+    return withTimeoutOrNull(REVOKE_LIMIT_MS) { request.await() } ?: false
+  }
+
+  /**
+   * `DELETE /v1/devices/{self}` revokes the device, its keys, its sessions, and its push
+   * registration. No logout call follows it (Business Rule 1).
+   */
+  private suspend fun requestRevoke(): Boolean {
+    try {
+      val session = session() ?: return false
+      val response = send("DELETE", "/v1/devices/${Uri.encode(session.deviceId)}", auth = CloudAuth.Device)
+      return response.status in 200..299 || response.status == 404
+    } catch (error: BridgeFailure) {
+      return error.code == "signed_out"
+    } catch (_: Exception) {
+      // The Keystore can fail with many exceptions, and none of them stops the cleanup.
+      return false
+    }
+  }
+
+  /**
+   * Deletes every credential of this phone. The session goes first, because it opens the account,
+   * and a step that fails does not stop the next one. Keys go before the client: a call that runs in
+   * between finds no key, so it cannot cache a client that signs with the deleted one. The mark
+   * stays while the session is still on the phone, so the next start tries again.
+   */
+  private fun wipe() {
+    synchronized(lock) {
+      val ended = runCatching { endSession() }.isSuccess
+      DeviceKey.delete()
+      runCatching { PushKey.delete(context) }
+      runCatching { BridgeClientHolder.forget() }
+      if (ended) signOutMark.clear()
+    }
   }
 
   /** The cloud no longer accepts this device: wipe local credentials and tell JavaScript. */
   private fun revokeLocally(started: Int) {
     synchronized(lock) {
       if (started != generation) return
+      val signingOut = signOutMark.isSet
       wipe()
+      // JavaScript already knows that this phone signs out.
+      if (signingOut) return
+      runCatching { store.clearStorageKey() }
     }
     onRevoked()
   }

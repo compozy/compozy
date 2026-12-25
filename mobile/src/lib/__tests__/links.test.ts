@@ -1,6 +1,6 @@
 import { waitFor } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
-import { Linking } from "react-native";
+import { Alert, Linking } from "react-native";
 
 import { openLink } from "../links";
 
@@ -27,6 +27,19 @@ describe("openLink", () => {
       await waitFor(() => expect(openURL).toHaveBeenCalledWith(url));
     }
   );
+
+  test("an email address opens the mail app, and shows itself without one", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    openLink("mailto:ana@example.com?subject=Hi");
+    expect(openURL).toHaveBeenCalledWith("mailto:ana@example.com?subject=Hi");
+    expect(openBrowser).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+
+    openURL.mockRejectedValue(new Error("no mail app"));
+    openLink("mailto:ana@example.com?subject=Hi");
+    await waitFor(() => expect(alert).toHaveBeenCalledWith("Write to ana@example.com."));
+    alert.mockRestore();
+  });
 
   test.each(["tel:123", "compozy://session", "file:///tmp/a", "example.com", ""])(
     '"%s" opens nothing',

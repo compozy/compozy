@@ -6,7 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScopedTheme } from "uniwind";
 
-import { Button, Text } from "@/components/ui";
+import { Button, Text, useAnnouncement } from "@/components/ui";
 import type { AuthProvider } from "@/data/types";
 import { LanguageButton } from "@/features/language/language-button";
 import { LINKS, openLink, openSupport } from "@/lib/links";
@@ -214,6 +214,7 @@ function Finishing() {
   const locale = useLocale();
   const spinner = useThemeColor("muted-foreground");
   const label = m.mobile_auth_signing_in({}, { locale });
+  useAnnouncement(label);
   return (
     <View
       className="absolute inset-0 flex-row items-center justify-center gap-3"
@@ -241,6 +242,7 @@ function MessageLine({
   onRetry(): void;
 }) {
   const locale = useLocale();
+  useAnnouncement(message?.text);
   return (
     <View className="min-h-8.5 flex-row flex-wrap items-center justify-center gap-x-2 px-6 py-1">
       {message && (

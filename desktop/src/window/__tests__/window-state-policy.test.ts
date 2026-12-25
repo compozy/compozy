@@ -8,6 +8,7 @@ import { WindowPlacement } from "../window-placement";
 const screenMock = vi.hoisted(() => ({
   getPrimaryDisplay: vi.fn(),
   getAllDisplays: vi.fn(),
+  getDisplayMatching: vi.fn(),
   on: vi.fn(),
   off: vi.fn(),
 }));
@@ -86,6 +87,7 @@ describe("window-state policy", () => {
     const placement = new WindowPlacement(saved);
     const save = vi.fn();
     placement.track(window as unknown as BrowserWindow, save);
+    placement.restore(window as unknown as BrowserWindow);
     screenMock.getAllDisplays.mockReturnValue([primary]);
     events.emit("display-removed");
     vi.advanceTimersByTime(100);
@@ -112,5 +114,30 @@ describe("window-state policy", () => {
     });
     window.emit("closed");
     expect(events.eventNames()).toEqual([]);
+  });
+  // Maximize and full screen show a hidden window, so they must wait for the first page.
+  it("Should maximize only at the restore and save no placement before it", () => {
+    screenMock.getAllDisplays.mockReturnValue(displays);
+    screenMock.getPrimaryDisplay.mockReturnValue(primary);
+    screenMock.getDisplayMatching.mockReturnValue(left);
+    let maximized = false;
+    let fullscreen = false;
+    const target = Object.assign(new EventEmitter(), {
+      getNormalBounds: () => ({ x: -1400, y: 50, width: 1280, height: 800 }),
+      isMaximized: () => maximized,
+      isFullScreen: () => fullscreen,
+      maximize: () => (maximized = true),
+      setFullScreen: (value: boolean) => (fullscreen = value),
+    });
+    const window = target as unknown as BrowserWindow;
+    const state = { ...saved, maximized: true, fullscreen: true };
+    const placement = new WindowPlacement(state);
+    placement.track(window, vi.fn());
+    expect([maximized, fullscreen]).toEqual([false, false]);
+    expect(placement.snapshot(window)).toBeNull();
+
+    placement.restore(window);
+    expect([maximized, fullscreen]).toEqual([true, true]);
+    expect(placement.snapshot(window)).toEqual(state);
   });
 });

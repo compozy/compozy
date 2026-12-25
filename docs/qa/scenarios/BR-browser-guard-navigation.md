@@ -107,6 +107,14 @@ On a native page, count guard requests for one document with 500 resources on an
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
 
+## Load a page with workers on both runtimes
+
+1. Open a page that registers a service worker and starts a shared worker. Verify that both start and get their data.
+2. Open another site in the tab. Then open the page again. Verify that it loads through the service worker.
+3. Deny one address with the guard. Fetch it from each worker. Verify that the server gets no request.
+4. On **This computer**, fetch a CompozyOS address from each worker. Verify that CompozyOS gets no request.
+5. Close the page while a worker sends a request each second. Verify that the requests stop.
+
 ## Check the desktop error after a window reload
 
 1. On **This computer**, repeat step 6 with two permitted pages and a denied link.

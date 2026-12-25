@@ -37,7 +37,8 @@ func prepareKeyringReceipt(home string) (bool, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	return true, fileutil.AtomicWritePrivateFile(path, []byte(keyringReceiptVersion))
+	// The receipt holds no secret, so a home that other users can read on Windows is acceptable.
+	return true, fileutil.AtomicWriteFile(path, []byte(keyringReceiptVersion), keyFileMode)
 }
 
 func removeKeyringReceipt(home string) error {

@@ -26,6 +26,11 @@ const (
 	// tunnelIOTimeout equals the yamux default that the remote host uses. The controller default is
 	// too short for an image upload on a slow cellular uplink.
 	tunnelIOTimeout = 10 * time.Second
+	// drainLimit is the time that a write has to finish after Suspend. iOS gives an app about 30 s.
+	drainLimit = 20 * time.Second
+	// drainLinger keeps AwaitDrain for the call that the app makes with the last result, such as the
+	// first prompt of a new session.
+	drainLinger = time.Second
 )
 
 var pinPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -39,20 +44,31 @@ type GrantSource interface {
 
 // Client holds per-computer tunnels and credentials. It is safe for concurrent use.
 type Client struct {
-	signer Signer
-	grants GrantSource
-	dialer remoteclient.Dialer
-	now    func() time.Time
+	signer      Signer
+	grants      GrantSource
+	dialer      remoteclient.Dialer
+	now         func() time.Time
+	drainLimit  time.Duration
+	drainLinger time.Duration
 
 	mu        sync.Mutex
 	adapter   *signerAdapter
 	gen       uint64 // changes on Forget
 	suspended bool
+	drain     *drain          // the time that writes have after Suspend, or nil
+	calls     int             // app calls in progress on every computer
+	idle      chan struct{}   // closed when calls becomes 0
 	changed   chan struct{}   // closed and replaced when suspended changes
 	life      context.Context // ends on Forget; parent of every computer and stream context
 	end       context.CancelFunc
 	computers map[string]*computer
 	streams   map[*Stream]struct{}
+}
+
+// drain is one period after Suspend in which the writes in progress finish.
+type drain struct {
+	until time.Time // wall clock: the process clock stops while the system freezes the app
+	timer *time.Timer
 }
 
 // NewClient wraps signer in a crypto.Signer adapter that converts r||s to ASN.1 DER,
@@ -65,6 +81,7 @@ func NewClient(signer Signer, grants GrantSource) *Client {
 			HTTP: outerClient(), Now: time.Now,
 			DialTimeout: dialTimeout, HeaderTimeout: headerTimeout, IOTimeout: tunnelIOTimeout,
 		},
+		drainLimit: drainLimit, drainLinger: drainLinger,
 		changed: make(chan struct{}), life: life, end: end,
 		computers: map[string]*computer{}, streams: map[*Stream]struct{}{},
 	}
@@ -105,7 +122,12 @@ func (c *Client) Connect(computerID, origin, rootPin string) error {
 	if changed && previous != nil {
 		previous.closeTunnel()
 	}
-	_, err = c.ensure(computerID, "", true)
+	current, err := c.enter(computerID, false)
+	if err != nil {
+		return err
+	}
+	defer c.leave(current)
+	_, err = c.ensure(current, "")
 	return err
 }
 
@@ -133,30 +155,122 @@ func localHost(host string) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
-// Suspend closes all tunnels (app background). Credentials stay. The next call, or Resume, reconnects.
-// Calls in progress fail with code "suspended". Open streams wait and resume with their Last-Event-ID.
+// Suspend stops the work of a visible app (app background). Credentials stay.
+// A read in progress fails with code "suspended". Open streams wait for Resume and continue with their
+// Last-Event-ID. A write in progress, such as a prompt or an approval, has drainLimit to finish. Then it
+// also fails with "suspended". The tunnel of a computer closes after its last call.
+// A new call while suspended opens a tunnel for itself only. It does not start the streams again.
 func (c *Client) Suspend() {
 	c.mu.Lock()
 	c.setSuspendedLocked(true)
+	if c.drain == nil {
+		started := &drain{until: c.wallClock().Add(c.drainLimit)}
+		started.timer = time.AfterFunc(c.drainLimit, func() { c.expire(started) })
+		c.drain = started
+	}
 	tunnels := make([]*remoteclient.Tunnel, 0, len(c.computers))
 	for _, current := range c.computers {
-		current.renew(c.life)
-		// Detach the tunnel under the lock, so this Suspend never closes a tunnel that a later call opens.
-		if tunnel := current.tunnel.Swap(nil); tunnel != nil {
-			tunnels = append(tunnels, tunnel)
+		current.reads.renew(c.life)
+		if current.calls == 0 {
+			// Detach the tunnel under the lock, so this Suspend never closes a tunnel that a later call opens.
+			tunnels = append(tunnels, current.tunnel.Swap(nil))
 		}
 	}
 	c.mu.Unlock()
-	for _, tunnel := range tunnels {
-		tunnel.Close()
+	closeTunnels(tunnels)
+}
+
+// Resume leaves the suspended state (app foreground). Open streams reconnect, and a write that still runs
+// continues without a limit.
+func (c *Client) Resume() {
+	c.mu.Lock()
+	var tunnels []*remoteclient.Tunnel
+	if c.drain != nil && !c.wallClock().Before(c.drain.until) {
+		// The system froze the app before the timer ran, so the connections of the calls are dead.
+		tunnels = c.expireLocked()
+	}
+	c.stopDrainLocked()
+	c.setSuspendedLocked(false)
+	c.mu.Unlock()
+	closeTunnels(tunnels)
+}
+
+// AwaitDrain blocks after Suspend until the calls in progress are complete. iOS holds its background time
+// for that long. It returns at the end of the drain, and at once when the client is not suspended.
+func (c *Client) AwaitDrain() {
+	for {
+		c.mu.Lock()
+		draining, calls, idle, changed := c.drain != nil, c.calls, c.idle, c.changed
+		c.mu.Unlock()
+		if !draining {
+			return
+		}
+		if calls > 0 {
+			select {
+			case <-idle:
+			case <-changed:
+			}
+			continue
+		}
+		linger := time.NewTimer(c.drainLinger)
+		select {
+		case <-linger.C:
+		case <-changed:
+			linger.Stop()
+		}
+		if !c.busy() {
+			return
+		}
 	}
 }
 
-// Resume leaves the suspended state (app foreground). Open streams reconnect.
-func (c *Client) Resume() {
+func (c *Client) busy() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.setSuspendedLocked(false)
+	return c.calls > 0
+}
+
+// wallClock returns the time without the process clock, which stops while the system freezes the app.
+func (c *Client) wallClock() time.Time { return c.now().Round(0) }
+
+// expire ends the calls that outlive the drain. A drain that Resume or Forget stopped has no effect.
+func (c *Client) expire(expired *drain) {
+	c.mu.Lock()
+	if c.drain != expired {
+		c.mu.Unlock()
+		return
+	}
+	tunnels := c.expireLocked()
+	c.mu.Unlock()
+	closeTunnels(tunnels)
+}
+
+// expireLocked ends every call and returns the tunnels that the caller closes without Client.mu.
+func (c *Client) expireLocked() []*remoteclient.Tunnel {
+	c.stopDrainLocked()
+	tunnels := make([]*remoteclient.Tunnel, 0, len(c.computers))
+	for _, current := range c.computers {
+		current.reads.renew(c.life)
+		current.writes.renew(c.life)
+		tunnels = append(tunnels, current.tunnel.Swap(nil))
+	}
+	return tunnels
+}
+
+func (c *Client) stopDrainLocked() {
+	if c.drain != nil {
+		c.drain.timer.Stop()
+		c.drain = nil
+	}
+}
+
+// closeTunnels closes each tunnel. A nil entry is a computer without a tunnel.
+func closeTunnels(tunnels []*remoteclient.Tunnel) {
+	for _, tunnel := range tunnels {
+		if tunnel != nil {
+			tunnel.Close()
+		}
+	}
 }
 
 func (c *Client) setSuspendedLocked(suspended bool) {
@@ -205,6 +319,7 @@ func (c *Client) Forget() {
 	c.adapter = nil
 	c.end()
 	c.life, c.end = context.WithCancel(context.Background())
+	c.stopDrainLocked()
 	c.setSuspendedLocked(false)
 	c.mu.Unlock()
 	for _, current := range computers {

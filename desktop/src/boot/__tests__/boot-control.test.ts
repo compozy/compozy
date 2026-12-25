@@ -1,22 +1,45 @@
+import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
 import { createBootControl, releaseNotesURL } from "../boot-control";
 
+function bootDocument() {
+  const mainFrame = {};
+  const page = { mainFrame } as unknown as WebContents;
+  const event = { sender: page, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent;
+  return { page, event };
+}
+
 function control(targetVersion: string | undefined, configFailure = "") {
+  const boot = bootDocument();
+  let bootPage: WebContents | null = boot.page;
+  const quit = vi.fn();
   const openExternal = vi.fn(async (_url: string) => {});
   const forward = vi.fn(async () => ({ accepted: true }));
-  const handle = createBootControl({
+  const bootControl = createBootControl({
+    bootPage: () => bootPage,
     openLogs: async () => "",
     openConfig: async () => configFailure,
     openExternal,
     targetVersion: () => targetVersion,
-    quit: () => {},
+    quit,
     forward,
   });
-  return { handle, openExternal, forward };
+  const handle = async (method: string, params: unknown, event = boot.event) =>
+    await bootControl(event, method, params);
+  return {
+    handle,
+    openExternal,
+    forward,
+    quit,
+    page: boot.page,
+    closeWindow: () => {
+      bootPage = null;
+    },
+  };
 }
 
-// Invariant: boot page actions run only the shell-local action they name, and release notes open
+// Invariant: only the boot page runs boot actions, each action does only what it names, and release notes open
 // only the GitHub release of the version this boot moves to.
 // Owner: desktop boot control boundary. Canonical suite: boot-control.test.ts.
 describe("boot control", () => {
@@ -55,6 +78,21 @@ describe("boot control", () => {
     await expect(handle("retry", {})).resolves.toEqual({ accepted: true });
     expect(forward).toHaveBeenCalledWith("retry", {});
     await expect(handle("format_disk", {})).rejects.toThrow("not supported");
+  });
+
+  it("Should refuse every sender that is not the top document of the open boot window", async () => {
+    const run = control("0.6.0");
+    const subframe = { sender: run.page, senderFrame: {} } as unknown as IpcMainInvokeEvent;
+    for (const method of ["quit", "retry", "open_logs", "open_issues"]) {
+      for (const event of [bootDocument().event, subframe]) {
+        await expect(run.handle(method, {}, event)).rejects.toThrow("not allowed from this frame");
+      }
+    }
+    run.closeWindow();
+    await expect(run.handle("quit", {})).rejects.toThrow("not allowed from this frame");
+    expect(run.quit).not.toHaveBeenCalled();
+    expect(run.forward).not.toHaveBeenCalled();
+    expect(run.openExternal).not.toHaveBeenCalled();
   });
 
   it("Should accept prerelease and v-prefixed versions", () => {

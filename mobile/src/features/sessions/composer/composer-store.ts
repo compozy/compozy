@@ -1,4 +1,5 @@
 import { canSendPrompt, type PromptAttachmentRef } from "@compozy/client-core";
+import { AppState } from "react-native";
 
 import { isSuspended, toComputerApiError } from "@/data/api-error";
 import type { PreparedImage } from "@/data/sessions";
@@ -94,6 +95,19 @@ export function draftPrompt({ text, quote }: Pick<ComposerDraft, "text" | "quote
   // An agent reads a command only at the start of the message.
   const parts = body.startsWith("/") ? [body, quoted] : [quoted, body];
   return parts.filter(Boolean).join("\n\n");
+}
+
+/** Runs `work` now when the app is active, and otherwise when it returns. */
+function inForeground(work: () => void) {
+  if (AppState.currentState === "active") {
+    work();
+    return;
+  }
+  const subscription = AppState.addEventListener("change", state => {
+    if (state !== "active") return;
+    subscription.remove();
+    work();
+  });
 }
 
 /** The draft of one session: its text, and its images from the pick to the upload (US-014.AC-3). */
@@ -267,12 +281,13 @@ export class ComposerStore {
     } catch (cause) {
       if (!this.work.has(id)) return;
       const error = toComputerApiError(cause);
-      if (error.status === 413) this.refuse(id, "too_large");
+      // The app went to the background. The upload starts again when it returns.
+      if (isSuspended(error)) inForeground(() => void this.upload(id));
+      else if (error.status === 413) this.refuse(id, "too_large");
       else if (error.code === REFUSED_TYPE_CODE) this.refuse(id, "refused_type");
       else {
         this.patch(id, { status: "failed" });
-        // The app went to the background. The image keeps its retry control, with no error text.
-        if (!isSuspended(error)) this.set({ notice: "upload_failed" });
+        this.set({ notice: "upload_failed" });
       }
     }
   }

@@ -15,7 +15,8 @@ The preserved app verbs are `open`, `status`, `retry`, and `diagnose`. Host upda
 an app subcommand.
 
 Open or focus the app. The optional argument is an absolute product path such as `/workspaces`, not
-a filesystem path:
+a filesystem path. An open app refuses an address of the HTTP API, such as `/api/status`, with
+`invalid_target_path`:
 
 ```bash
 compozy app open
@@ -58,8 +59,9 @@ returns its control error.
 `--bundle` writes a local archive only when `--yes` explicitly confirms the write. The default
 location is `$COMPOZY_HOME/support-bundles/`; `--bundle-output` selects a new `.gz` file path and
 refuses existing files or symbolic links. The archive has `manifest.json` containing the redacted
-report and may include bounded, redacted tails from the current boot's `desktop.log` and
-`desktop-bootstrap.jsonl`. It never includes `compozy.log`, raw logs, databases, configuration,
+report and may include bounded, redacted tails from `desktop.log` and `desktop-bootstrap.jsonl`. The
+tails cover the current boot and a boot that crashed before it, and `error` names the cause of a
+failure. The archive never includes `compozy.log`, raw logs, databases, configuration,
 credentials, sessions, or transcripts. It is never uploaded automatically and is separate from
 `compozy support bundle`, which is a daemon-owned runtime-support operation.
 
@@ -197,7 +199,10 @@ The Windows x64 desktop uses a per-user NSIS installer. It bundles `compozy.exe`
 required. The runtime lives at `%USERPROFILE%\.compozy\bin\compozy.exe` by default. A custom
 `COMPOZY_HOME` remains the authority for the app and CLI. Use the existing `app open`, `app status`,
 `app diagnose`, `app retry`, and `update` commands. The local app control uses a same-user named
-pipe discovered through the private `app.sock` file, with the existing rotated token. Do not treat
-that file as a Unix socket on Windows. App updates verify and run the signed installer and relaunch;
-standalone runtime archives still require manual replacement. Uninstalling the desktop preserves
-the CompozyOS home and workspace data.
+pipe discovered through the private `%COMPOZY_HOME%\app\app.sock` file, with the rotated token
+beside it. Do not treat that file as a Unix socket on Windows. The app protects only `app\` and
+`logs\`, and never changes the permissions of the home or its worktrees. The error
+`app_control_permission_denied` names a control file that another user can read. It does not mean
+that the app is stopped. Quit and open the app again to repair the file. App updates verify and run
+the signed installer and relaunch; standalone runtime archives still require manual replacement.
+Uninstalling the desktop preserves the CompozyOS home and workspace data.

@@ -124,7 +124,9 @@ A phone manages the sessions of the default profile only:
   `GET /api/mobile/session-options`. With the `workspace_id` query, the list has the agents of that
   project and the global agents. An agent of another project returns
   `403 field_not_allowed_for_device_kind`. The session uses the default settings of the project and
-  the agent.
+  the agent. When the request has an `idempotency_key`, a repeat of the same request within
+  10 minutes returns the first session. The same key with another request returns
+  `409 idempotency_conflict`.
 - An answer from a phone records `resolved_by` as `device:<device_id>`. The first answer wins. A
   later answer returns `200` with `outcome: "already-resolved"`, `resolved_by`, and `resolved_at`.
   `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}` returns the
@@ -210,12 +212,14 @@ lease window. Revoking a phone also deletes its push registration.
 ## Push notifications
 
 This computer sends a notification to the account's phones when a permission request or an agent
-question becomes pending, and when it is answered. A phone can also receive a notification when a
-turn finishes in a session of the default profile. Requests and questions send a notification in every
-profile. The computer encrypts the text for each phone with a push key that the phone's device
-key signed. Compozy Cloud relays the encrypted message to Apple or Google. None of them can read the
-text. They see the type of the event, the computer name, the push token, the time, and IDs of the
-event, session, project, and request. The phone shows its own words in the language of the app.
+question becomes pending, and when it is answered. When a visible CompozyOS window shows the
+session, the computer waits 30 seconds, and an answer in that time sends nothing. A phone can also
+receive a notification when a turn finishes in a session of the default profile. Requests and
+questions send a notification in every profile. The computer encrypts the text for each phone with a
+push key that the phone's device key signed. Compozy Cloud relays the encrypted message to Apple or
+Google. None of them can read the text. They see the type of the event, the computer name, the push
+token, the time, and IDs of the event, session, project, and request. The phone shows its own words
+in the language of the app.
 
 The recipients are the phones that this computer admits now: not revoked, approved when approval is
 required, with `sessions:operate`, and with the hosted route on. A phone without a valid push key

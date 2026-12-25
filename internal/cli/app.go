@@ -86,7 +86,8 @@ func newAppOpenCommand(deps commandDeps) *cobra.Command {
 				return wrapCLIError("app open: resolve platform registration", err)
 			}
 			running, err := appRecordRunning(cmd.Context(), homePaths, deps)
-			if err != nil {
+			// The app link also focuses a running app, so a refused control file does not stop this command.
+			if err != nil && (!installation.Installed || !isAppControlPermissionError(err)) {
 				return err
 			}
 			if !installation.Installed && !running {

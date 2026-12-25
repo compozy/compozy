@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 
 import { SessionRenameSheet } from "@/features/sessions/list/session-rename-sheet";
 import {
@@ -6,15 +6,16 @@ import {
   type SessionRouteParams,
 } from "@/features/sessions/list/session-sheet-routes";
 import { useSessionChange } from "@/features/sessions/list/use-session-change";
+import { useSheetClose } from "@/features/shell/use-sheet-close";
 
 /** "Rename session". `name` is the name now. */
 export default function SessionRenameRoute() {
-  const router = useRouter();
+  const { close } = useSheetClose();
   const params = useLocalSearchParams<SessionRouteParams & { name?: string }>();
   const ref = sessionRefOf(params);
   const { busy, error, submit } = useSessionChange(ref);
   const rename = async (name: string) => {
-    if (name === params.name || (await submit(api => api.rename(ref, name)))) router.back();
+    if (name === params.name || (await submit(api => api.rename(ref, name)))) close();
   };
   return (
     <SessionRenameSheet

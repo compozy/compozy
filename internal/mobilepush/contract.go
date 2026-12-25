@@ -60,7 +60,9 @@ type Options struct {
 	Eligibility Eligibility
 	Relay       Relay
 	Config      config.RemotePushConfig
-	Observe     Observer
-	Now         func() time.Time
-	Logger      *slog.Logger
+	// Watched reports whether a client shows the session on a screen now. Nil means that no session is watched.
+	Watched func(sessionID string) bool
+	Observe Observer
+	Now     func() time.Time
+	Logger  *slog.Logger
 }

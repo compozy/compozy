@@ -6,6 +6,7 @@
     "mobile_needs_you_try_again": "Tentar de novo",
     "mobile_needs_you_empty": "Nada precisa de você.",
     "mobile_needs_you_computer_offline": "{computer} está offline. Pode haver algo lá que precisa de você.",
+    "mobile_needs_you_computer_unread": "Não foi possível ler {computer}. Tentando de novo.",
     "mobile_needs_you_request_load_failed": "Não foi possível carregar esta solicitação",
     "mobile_needs_you_request_load_failed_text": "Verifique se o computador está online e tente de novo.",
     "mobile_needs_you_opens_session": "Abre a sessão",

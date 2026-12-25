@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -306,6 +307,8 @@ func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {
 	return strings.TrimSpace(strings.Join(lines, " | "))
 }
 
+// readFileTail returns the last maxBytes of a file without a cut first line. A tail inside one long
+// line keeps that line, because a cut reason tells more than none.
 func readFileTail(path string, maxBytes int64) (data []byte, err error) {
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
@@ -318,10 +321,20 @@ func readFileTail(path string, maxBytes int64) (data []byte, err error) {
 	if err != nil || info.Size() == 0 {
 		return nil, err
 	}
-	if offset := info.Size() - maxBytes; offset > 0 {
-		if _, err := file.Seek(offset, io.SeekStart); err != nil {
-			return nil, err
-		}
+	offset := info.Size() - maxBytes
+	if offset <= 0 {
+		return io.ReadAll(io.LimitReader(file, maxBytes))
 	}
-	return io.ReadAll(io.LimitReader(file, maxBytes))
+	// The byte before the tail tells whether the first line of the tail is complete.
+	if _, err := file.Seek(offset-1, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data, err = io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if _, lines, found := bytes.Cut(data, []byte{'\n'}); found && len(lines) > 0 {
+		return lines, nil
+	}
+	return data[min(1, len(data)):], nil
 }

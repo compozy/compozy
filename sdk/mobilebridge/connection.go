@@ -21,10 +21,11 @@ type computer struct {
 	target remoteclient.Target
 	tunnel atomic.Pointer[remoteclient.Tunnel]
 
-	// Client.mu guards ctx and cancel. ctx bounds the tunnel, the dial, the mint, and every request.
-	// It ends when the client suspends, forgets, or replaces the computer.
-	ctx    context.Context
-	cancel context.CancelFunc
+	// Client.mu guards reads, writes, and calls. Each span bounds the dial, the mint, and the request of
+	// its calls. Both end when the client forgets or replaces the computer.
+	reads  span // requests that change nothing, and streams; ends on Suspend
+	writes span // every other request; ends when the drain after Suspend expires
+	calls  int  // app calls in progress; a stream does not count
 
 	// connect is a one-slot semaphore for dial and mint. It guards credential, expiresAt, and fault.
 	connect    chan struct{}
@@ -32,6 +33,23 @@ type computer struct {
 	expiresAt  time.Time
 	fault      *Error
 	faults     atomic.Uint64
+}
+
+// span is a context that the client can end and start again.
+type span struct {
+	ctx context.Context
+	end context.CancelFunc
+}
+
+func newSpan(life context.Context) span {
+	ctx, end := context.WithCancel(life)
+	return span{ctx: ctx, end: end}
+}
+
+// renew ends the work of the span and starts a new one. The caller holds Client.mu.
+func (s *span) renew(life context.Context) {
+	s.end()
+	*s = newSpan(life)
 }
 
 // scope is the state of one call: the computer and the context that Suspend or Forget ends.
@@ -52,14 +70,15 @@ type lease struct {
 }
 
 func newComputer(life context.Context, target remoteclient.Target) *computer {
-	ctx, cancel := context.WithCancel(life)
-	return &computer{target: target, ctx: ctx, cancel: cancel, connect: make(chan struct{}, 1)}
+	return &computer{
+		target: target, reads: newSpan(life), writes: newSpan(life), connect: make(chan struct{}, 1),
+	}
 }
 
-// renew ends the work of the current context and starts a new one. The caller holds Client.mu.
-func (m *computer) renew(life context.Context) {
-	m.cancel()
-	m.ctx, m.cancel = context.WithCancel(life)
+// cancel ends every call. The caller holds Client.mu.
+func (m *computer) cancel() {
+	m.reads.end()
+	m.writes.end()
 }
 
 func (m *computer) closeTunnel() {
@@ -75,21 +94,58 @@ func (m *computer) fail(err *Error) *Error {
 	return err
 }
 
-// enter returns the scope for one call. A call from the app resumes the client. A retry or a stream
-// reconnect does not, so background work cannot undo Suspend.
-func (c *Client) enter(computerID string, resume bool) (scope, error) {
+// enter starts one call from the app and returns its scope. The caller must call leave. The client can be
+// suspended: a tap on a notification reads its session before the app is active.
+func (c *Client) enter(computerID string, write bool) (scope, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	current := c.computers[computerID]
 	if current == nil {
 		return scope{}, errNotConnected()
 	}
-	if resume {
-		c.setSuspendedLocked(false)
-	} else if c.suspended {
-		return scope{}, errSuspended()
+	if c.calls == 0 {
+		c.idle = make(chan struct{})
 	}
-	return scope{id: computerID, current: current, ctx: current.ctx, gen: c.gen}, nil
+	c.calls++
+	current.calls++
+	work := current.reads
+	if write {
+		work = current.writes
+	}
+	return scope{id: computerID, current: current, ctx: work.ctx, gen: c.gen}, nil
+}
+
+// leave ends a call that enter started. The last call of a computer closes the tunnel in the background.
+func (c *Client) leave(s scope) {
+	c.mu.Lock()
+	c.calls--
+	s.current.calls--
+	if c.calls == 0 {
+		close(c.idle)
+	}
+	var tunnel *remoteclient.Tunnel
+	if c.suspended && s.current.calls == 0 {
+		tunnel = s.current.tunnel.Swap(nil)
+	}
+	c.mu.Unlock()
+	if tunnel != nil {
+		tunnel.Close()
+	}
+}
+
+// attach returns the scope for one attempt of a stream. It refuses while the client is suspended.
+func (c *Client) attach(computerID string) (scope, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	current := c.computers[computerID]
+	switch {
+	case current == nil:
+		return scope{}, errNotConnected()
+	case c.suspended:
+		return scope{}, errSuspended()
+	default:
+		return scope{id: computerID, current: current, ctx: current.reads.ctx, gen: c.gen}, nil
+	}
 }
 
 // interrupted returns why the scope ended, or nil while it is live.
@@ -142,12 +198,8 @@ func (c *Client) signerFor(gen uint64) (*signerAdapter, error) {
 }
 
 // ensure returns a ready tunnel and credential. It re-mints when the credential is missing, equals
-// staleCredential, or expires within renewLead. resume is true for a new call from the app.
-func (c *Client) ensure(computerID, staleCredential string, resume bool) (lease, error) {
-	s, err := c.enter(computerID, resume)
-	if err != nil {
-		return lease{}, err
-	}
+// staleCredential, or expires within renewLead.
+func (c *Client) ensure(s scope, staleCredential string) (lease, error) {
 	signer, err := c.signerFor(s.gen)
 	if err != nil {
 		return lease{}, err
@@ -183,13 +235,9 @@ func (c *Client) connect(s scope, staleCredential string, signer *signerAdapter)
 	tunnel := current.tunnel.Load()
 	if tunnel.IsClosed() {
 		current.closeTunnel()
-		dialed, err := c.dialer.Dial(s.ctx, current.target)
-		if err != nil {
-			return nil, classify(err)
-		}
-		if !c.adopt(s, dialed) {
-			dialed.Close()
-			return nil, errSuspended()
+		dialed, failed := c.dial(s)
+		if failed != nil {
+			return nil, failed
 		}
 		tunnel = dialed
 	}
@@ -208,6 +256,25 @@ func (c *Client) connect(s scope, staleCredential string, signer *signerAdapter)
 		return nil, classify(err)
 	}
 	current.credential, current.expiresAt = session.Credential, time.Unix(session.ExpiresAt, 0)
+	return tunnel, nil
+}
+
+// dial opens the tunnel of the computer. The scope bounds the dial and not the tunnel, because a write can
+// use the tunnel that a read opened. The client closes the tunnel that it adopts.
+func (c *Client) dial(s scope) (*remoteclient.Tunnel, *Error) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(s.ctx))
+	release := context.AfterFunc(s.ctx, cancel)
+	tunnel, err := c.dialer.Dial(ctx, s.current.target)
+	release()
+	if err != nil {
+		cancel()
+		return nil, classify(err)
+	}
+	if !c.adopt(s, tunnel) {
+		cancel()
+		tunnel.Close()
+		return nil, errSuspended()
+	}
 	return tunnel, nil
 }
 

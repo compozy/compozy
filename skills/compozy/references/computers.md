@@ -160,6 +160,8 @@ Phone session management covers the default profile only. A phone can rename, pi
 
 `GET /api/mobile/runtime-options` lists the providers and models that a phone can select. With the same provider, a phone runtime change keeps the ACP options that the new model accepts. Another provider starts without them. CLI and desktop runtime changes replace the options as before.
 
+A permission request or a question sends a push at once. When a visible client window holds the presence of the session, the push waits 30 seconds, and an answer in that time sends nothing.
+
 ### Push status
 
 `compozy remote status --json`, `GET /api/remote`, and `compozy__remote_status` return a `push` object: `enabled`, `preview`, `recipients` (phones notified now), `unattested` (phones without a valid push key attestation; they get the generic text), `backlog` (events held for retry), `last_event_at`, and `last_error` (`null` or `{code, message, at}`; `cloud_unreachable` means the computer retries for up to 10 minutes).

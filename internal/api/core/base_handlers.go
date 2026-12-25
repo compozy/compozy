@@ -256,6 +256,8 @@ type BaseHandlers struct {
 	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
 	voiceModels  *localmodel.Store
 	filePreviews *filePreviewGrants
+	// sessionCreates holds the recent keyed create requests of this transport.
+	sessionCreates sessionCreateReplays
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.

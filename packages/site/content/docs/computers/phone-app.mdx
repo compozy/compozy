@@ -178,6 +178,9 @@ also when the app was closed. One session shows one notification. A newer reques
 a request is answered on another device, the phone removes its notification if the system wakes the
 app.
 
+When the session of the request is open in a CompozyOS window, the computer waits 30 seconds before
+it sends the notification. If you answer in that time, your phone stays silent.
+
 The words of the app in a notification follow the language of the app. The session title and the text
 of the request stay in the language of the session.
 
@@ -235,12 +238,26 @@ your computers. If you lose the phone, revoke it.
 ## Sign out and revoke a phone
 
 - **Settings → Account → Sign out** revokes the phone on the account and deletes its keys and local
-  data. The next sign-in adds a new device.
+  data. The next sign-in adds a new device. The app waits at most 10 seconds for Compozy Cloud.
+  Without an answer, it still deletes the keys and the data, and the phone may still be in the device
+  list. Revoke it then from another device. If you close the app during the sign-out, the next start
+  completes it.
 - To remove a lost phone, revoke it from an admin device: **Settings → Account → Devices** in the
   desktop app, or `compozy remote devices revoke <device>` on a linked computer. A phone can also
   revoke other phones of the account, but not a computer or a browser.
 - A revoked phone loses its connections to a computer within 60 seconds. If the computer lost its
   link to Compozy Cloud, it stops all phones within 5 minutes of the last access confirmation.
+
+## Report a problem with the app
+
+When a screen cannot open, it shows **Something went wrong** and **Try again**. The other screens
+still work. When the app cannot show one part of a transcript, a line takes its place: **This part
+can't be shown on the phone.** Read that part on the computer.
+
+The app sends no error report. It keeps only the last error of its screens, encrypted on the phone.
+To send it to support, select **Settings → About → Copy diagnostics** and paste the text into a
+message to support@compozy.com. The text has the version of the app and of the system, the time of
+the error, and its place in the code. It has no content of your sessions. Sign-out deletes the error.
 
 ## Delete your account from the phone
 

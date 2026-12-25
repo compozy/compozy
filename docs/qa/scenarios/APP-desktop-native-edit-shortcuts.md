@@ -29,3 +29,10 @@ QA impact 2026-10-10 (verification pending): Verify right-click Copy on selected
 Verification 2026-10-10: The packaged macOS Electron suite passed 24 unchanged cases, including native Edit shortcuts. The focused context-menu case passed after correcting the test driver to dispatch macOS roles through AppKit and wait for window focus. It verified native menu availability, real clipboard contents, disabled spelling after relaunch, and the renderer dock, tab, and loop-editor node menus. The cold-start deep-link case passed on repeat after an initial app-exit timeout. Dictionary suggestions and multilingual controls are covered at the Electron boundary by the desktop unit suite; the packaged test also selects and restores English and Portuguese on Windows/Linux; those native results and the remaining manual transcript/composer spelling walks remain pending.
 
 Automated retest 2026-10-10: [Linux packaged desktop CI](https://github.com/compozy/compozy/actions/runs/38111594503/job/114388256118) passed all 26 cases at `0fd722591`. The native context-menu case exercised real clipboard Copy, simultaneous English/Portuguese selection, disabled spelling and both languages after relaunch, and dock/tab/loop-editor custom menus. This closes the pending Linux automated result above; it does not claim a full manual transcript/composer dictionary walk.
+
+QA impact 2026-12-24 (native menus, verification pending): Right-click a picture in the transcript and in
+the Files preview. **Copy image** must put the picture on the clipboard, and **Save image as…** must
+ask for a place and write the file, also for a picture that the page shows from memory. On macOS, press
+⌘, and confirm that Settings opens in the product, ⌘M minimizes the app window, ⌃⌘F starts and ends full
+screen, and the Services, Hide Others, Show All and Bring All to Front items work. Press ⌘W and confirm
+that only the CompozyOS window in focus closes. Repeat the labels in Portuguese.

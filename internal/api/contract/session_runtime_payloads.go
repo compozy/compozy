@@ -37,6 +37,9 @@ type CreateSessionRequest struct {
 	// FolderID places the new session at the end of one of the caller's
 	// session folders in the target workspace.
 	FolderID string `json:"folder_id,omitempty"`
+	// IdempotencyKey makes a repeat safe: for ten minutes, the same request with the same key
+	// returns the first session. The computer that creates the session keeps the key.
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
 // RenameSessionRequest changes the durable display name of one user session.

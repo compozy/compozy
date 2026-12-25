@@ -21,7 +21,7 @@ O app segue esta sequência de inicialização.
 2. Tenta iniciar o runtime instalado em `$COMPOZY_HOME/bin/compozy`.
 3. Se o arquivo estiver ausente, verifica o runtime incluído, copia-o para o diretório do CompozyOS e o inicia.
 
-A janela de inicialização mostra a fase atual. Os intervalos entre as tentativas de iniciar o runtime aumentam até um limite. Após uma falha definitiva, você ainda pode selecionar **Tentar operação novamente**, **Abrir logs**, **Carregar diagnóstico** e **Sair**. O app nunca executa um runtime incluído que falhe na verificação interna de integridade.
+A janela de inicialização mostra a fase atual. Os intervalos entre as tentativas de iniciar o runtime aumentam até um limite. Após uma falha definitiva, você ainda pode selecionar **Tentar novamente**, **Abrir logs**, **Carregar diagnóstico** e **Sair**. O app nunca executa um runtime incluído que falhe na verificação interna de integridade.
 
 Se o app não conseguir carregar `config.toml`, informa o problema uma vez e encerra as tentativas. A janela mostra o arquivo e as configurações desconhecidas ou a linha de TOML inválido. Também oferece **Abrir arquivo de configuração**. Consulte [Solução de problemas](/docs/operations/troubleshooting#desktop-app-could-not-start-because-of-a-config-error).
 
@@ -34,6 +34,13 @@ Quando o runtime está ocupado, o app aguarda.
 O app abre assim que o runtime responde, mesmo durante a retomada das sessões interrompidas. O status “Retomando” na barra de menus mostra o progresso, por exemplo, “Retomando 3/5”. Passe o ponteiro sobre ele para ver cada etapa. A mensagem indica que a leitura está disponível e que o envio volta ao fim da recuperação. O status desaparece automaticamente. Com runtimes anteriores a esse recurso, o app abre quando a inicialização termina.
 
 Após uma reinicialização com a mesma versão do runtime, a janela mantém a página e atualiza os dados. As janelas abertas e os rascunhos permanecem intactos. A janela recarrega se a versão do runtime mudar, se a página falhar durante a interrupção ou se o runtime for anterior a esse recurso.
+
+Uma janela que não consegue mostrar o produto sempre informa a causa e oferece uma ação.
+
+- Se a primeira página não carregar ou não responder em 10 segundos, a janela de inicialização mostra a causa e **Tentar novamente**.
+- Se a página falhar, o app abre a mesma página em uma nova janela. Após a quarta falha em um minuto, um diálogo oferece **Reabrir janela**, **Abrir logs** e **Sair do CompozyOS**.
+- Se a página parar de responder, um diálogo oferece **Esperar** e **Recarregar**. Ao recarregar, você perde o texto que não enviou nem salvou.
+- Se o próprio app não conseguir iniciar, uma mensagem mostra a causa e o caminho de `desktop.log`. Depois, o app encerra.
 
 ## Desenvolva localmente
 
@@ -57,7 +64,7 @@ compozy app diagnose --bundle --yes -o json
 compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz -o json
 ```
 
-Sem `--bundle-output`, o arquivo fica em `$COMPOZY_HOME/support-bundles/`. Ele contém `manifest.json` e pode incluir trechos finais limitados de `desktop.log` e `desktop-bootstrap.jsonl`, sem dados sensíveis. Esse arquivo é separado do [pacote de suporte](/docs/operations/support-bundles) gerenciado pelo daemon.
+Sem `--bundle-output`, o arquivo fica em `$COMPOZY_HOME/support-bundles/`. Ele contém `manifest.json` e pode incluir trechos finais limitados de `desktop.log` e `desktop-bootstrap.jsonl`, sem dados sensíveis. Os trechos incluem a execução atual e a execução que falhou antes dela, com a causa de cada erro. Esse arquivo é separado do [pacote de suporte](/docs/operations/support-bundles) gerenciado pelo daemon.
 
 ## Controle do runtime
 

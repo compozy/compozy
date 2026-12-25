@@ -71,6 +71,49 @@ func TestSessionControl(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should give a hidden desktop page more time to release its input", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, client string
+			visible      bool
+			drain, wait  time.Duration
+			lost         bool
+		}{
+			{"streamed page", "", false, time.Second, DrainTimeout, true},
+			{"visible page", "desk", true, time.Second, DrainTimeout, true},
+			{"hidden page", "desk", false, time.Second, time.Second, false},
+			{"hidden page without an answer", "desk", false, time.Minute, hiddenDrainTimeout, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					c := NewSessionControl(fenceDriver{fence: func(ctx context.Context, _ uint64) error {
+						select {
+						case <-time.After(tc.drain):
+							return nil
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}})
+					defer c.Close()
+					c.page.desktopClient = tc.client
+					c.page.views = map[*Viewer]clientView{{}: {id: "desk", visible: tc.visible, desktop: true}}
+					start := time.Now()
+					err := c.Take(t.Context(), human)
+					if waited := time.Since(start); waited != tc.wait {
+						t.Fatalf("The takeover ended after %s, want %s", waited, tc.wait)
+					}
+					if tc.lost {
+						requireCode(t, err, ErrorCodeControlLost)
+						return
+					}
+					requireOK(t, err)
+					if state := c.Observe(); state.Owner != human.OwnerKey() || state.Draining {
+						t.Fatal(state)
+					}
+				})
+			})
+		}
+	})
 	t.Run("Should expire a paused desktop viewer after its last current input", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

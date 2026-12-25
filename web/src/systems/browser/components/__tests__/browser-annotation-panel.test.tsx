@@ -3,6 +3,7 @@ import { Button } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "@/test/event-recorder";
 import { browserApi } from "../../adapters/browser-api";
@@ -12,9 +13,14 @@ import { pendingBrowserAnnotationsStore as drafts } from "../../stores/pending-b
 import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import type { BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserAnnotationPanel } from "../browser-annotation-panel";
+import { DesktopWindowLayer } from "../desktop-layers";
 
+const endDictation = vi.hoisted(() => vi.fn());
 vi.mock("../../hooks/use-browser-dictation", () => ({
-  useBrowserDictation: () => ({ engine: { kind: "none" }, dictation: { phase: "idle" } }),
+  useBrowserDictation: () => {
+    useEffect(() => () => endDictation(), []);
+    return { engine: { kind: "none" }, dictation: { phase: "idle" } };
+  },
 }));
 const scope = { workspaceId: "test", computerId: "runner" };
 const tab = browserTabFixture({
@@ -344,6 +350,71 @@ it("offers session creation without presenting an unsent attachment as Send", as
   await userEvent.click(await screen.findByRole("button", { name: "Start session" }));
   expect(create).toHaveBeenCalledOnce();
   expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});
+
+it("puts the tools of a narrow window above a native page, and beside it in a wide window", async () => {
+  const watched = new Set<() => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      changed: () => void;
+      constructor(changed: () => void) {
+        this.changed = changed;
+      }
+      observe() {
+        watched.add(this.changed);
+      }
+      unobserve() {}
+      disconnect() {
+        watched.delete(this.changed);
+      }
+    }
+  );
+  // jsdom has no container query. The probe of the panel is one pixel wide in a narrow window.
+  let width = 1;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, 0, width, 10)
+  );
+  const resize = (next: number) =>
+    act(() => {
+      width = next;
+      for (const changed of watched) changed();
+    });
+  const { app, client } = setup();
+  const { unmount } = render(
+    <QueryClientProvider client={client}>
+      <DesktopWindowLayer nativeTabId={tab.tab_id}>
+        <Editor app={app} current={tab} />
+      </DesktopWindowLayer>
+    </QueryClientProvider>
+  );
+  const layer = () =>
+    screen
+      .getByRole("complementary", { name: "Annotation tools" })
+      .closest(`[data-browser-layer="${tab.tab_id}"]`);
+  try {
+    await userEvent.click(screen.getByRole("button", { name: "Start" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Pick" }));
+    await screen.findByText("Pay");
+    expect(layer()).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Live styles" }));
+    await userEvent.type(screen.getByLabelText("Comment"), "Check contrast");
+    endDictation.mockClear();
+    for (const [next, above] of [
+      [16, false],
+      [1, true],
+    ] as const) {
+      resize(next);
+      expect(layer() !== null).toBe(above);
+      expect(screen.getByLabelText("Comment")).toHaveValue("Check contrast");
+      expect(screen.getByLabelText("Comment")).toHaveFocus();
+      expect(screen.getByLabelText("Text color")).toBeInTheDocument();
+    }
+    expect(endDictation).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("Should keep an annotation draft and the target session across language changes", async () => {

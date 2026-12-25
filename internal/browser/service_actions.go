@@ -165,6 +165,10 @@ func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (N
 	return NodeRef{BackendNodeID: desc.Node.BackendNodeID}, nil
 }
 
+// The desktop app draws a hidden page once each second. The timer ends the wait
+// for a frame, because the caller compares positions and does not need a frame.
+const nextFrame = "new Promise(r => { requestAnimationFrame(() => r(true)); setTimeout(() => r(true), 50) })"
+
 func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64) (cursorPoint, cursorPoint, error) {
 	params := map[string]int64{fieldBackendNodeID: node.BackendNodeID}
 	call := func(method string, p, out any) error {
@@ -179,7 +183,7 @@ func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64
 			if err := call(
 				cdpEvaluate,
 				map[string]any{
-					fieldExpression:   "new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))",
+					fieldExpression:   nextFrame,
 					fieldAwaitPromise: true,
 				},
 				nil,

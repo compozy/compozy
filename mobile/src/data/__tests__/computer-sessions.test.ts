@@ -149,6 +149,25 @@ describe("createComputerSessionsApi", () => {
     expect(sent(`DELETE ${SESSION}/runtime`)[0]!.url.search).toBe("?expected_revision=5");
   });
 
+  it("Should start a session on an older computer, which refuses the key", async () => {
+    let refused = false;
+    const { api, sent } = setup({
+      "POST /api/sessions": () => {
+        if (refused) return { status: 201, body: { session } };
+        refused = true;
+        return { status: 403, body: { code: "field_not_allowed_for_device_kind", error: "No." } };
+      },
+    });
+    const input = { workspaceId: REF.workspaceId, agentName: "coder", idempotencyKey: "start-1" };
+    await expect(api.create(REF.computerId, input)).resolves.toMatchObject({ id: REF.sessionId });
+
+    const fields = { workspace: REF.workspaceId, agent_name: "coder" };
+    expect(sent("POST /api/sessions").map(request => request.body)).toEqual([
+      { ...fields, idempotency_key: "start-1" },
+      fields,
+    ]);
+  });
+
   it("Should map the runtime options of the computer", async () => {
     const { api } = setup({
       "GET /api/mobile/runtime-options": {

@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { useThemeColor } from "@/theme/use-theme-color";
 
 import { Text } from "./text";
+import { useAnnouncement } from "./use-announcement";
 
 export interface TextFieldProps extends Omit<TextInputProps, "style" | "editable"> {
   label: string;
@@ -30,6 +31,7 @@ export function TextField({
   const placeholder = useThemeColor("subtle");
   const cursor = useThemeColor("brand");
   const help = error ?? hint;
+  useAnnouncement(error);
   return (
     <View className="gap-2">
       <Text variant="meta" tone="muted" weight="medium" className="px-1">
