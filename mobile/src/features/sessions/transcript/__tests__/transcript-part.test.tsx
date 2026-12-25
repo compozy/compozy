@@ -1,7 +1,9 @@
-import { render, screen, userEvent } from "@testing-library/react-native";
+import { act, render, screen, userEvent } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
+import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
+import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { agentMessage, fixtureTranscript, textPart, userMessage } from "@/data/fixture-transcripts";
@@ -12,8 +14,8 @@ import { OutgoingMessage } from "../outgoing-message";
 import { transcriptRows, type TranscriptRow } from "../transcript-model";
 import { TranscriptPart, type TranscriptView } from "../transcript-part";
 
-// Images draw with native views and gestures that Jest does not have. No message here has one.
-jest.mock("../attachment-thumbnail", () => ({ AttachmentThumbnail: () => null }));
+// The image over the whole screen uses native gestures that Jest does not have.
+jest.mock("../image-viewer", () => ({ ImageViewer: () => null }));
 jest.mock("expo-image", () => ({ Image: "ExpoImage" }));
 
 const ANSWER = "Read `import.go`:\n\n- **Two** files changed.";
@@ -152,6 +154,71 @@ describe("the actions of a message", () => {
 
     await screen.rerender(<Parts onFork={onFork} forkDisabled />);
     expect(screen.getByRole("button", { name: "Fork from here" })).toBeDisabled();
+  });
+});
+
+describe("an image that did not load", () => {
+  const IMAGE = { uri: "data:image/jpeg;base64,AA==" };
+  const [row] = transcriptRows(
+    fixtureTranscript([
+      userMessage("msg_4", "", [{ id: "att_1", name: "trace.png", width: 1200, height: 800 }]),
+    ]),
+    false,
+    "en"
+  );
+  const message = (loadAttachment: TranscriptView["loadAttachment"]) => (
+    <TranscriptPart
+      row={row!}
+      view={{
+        isOpen: () => false,
+        toggle: jest.fn(),
+        session: null,
+        loadAttachment,
+        forkDisabled: false,
+      }}
+    />
+  );
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("loads again when the user presses it", async () => {
+    const user = userEvent.setup();
+    const load = jest
+      .fn()
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0 }))
+      .mockResolvedValue(IMAGE);
+    await render(message(load));
+
+    await user.press(
+      await screen.findByRole("button", { name: "Image not available, trace.png. Retry" })
+    );
+
+    expect(await screen.findByRole("imagebutton", { name: "Image, trace.png" })).toBeOnTheScreen();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads again by itself when the app left during the read", async () => {
+    const listeners = new Set<(status: AppStateStatus) => void>();
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) } as unknown as NativeEventSubscription;
+    });
+    const state = jest.replaceProperty(AppState, "currentState", "background");
+    const load = jest
+      .fn()
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0, code: SUSPENDED_CODE }))
+      .mockResolvedValue(IMAGE);
+    await render(message(load));
+    await act(async () => undefined);
+    expect(screen.queryByRole("button")).toBeNull();
+
+    state.replaceValue("active");
+    await act(async () => {
+      for (const listener of listeners) listener("active");
+    });
+
+    expect(await screen.findByRole("imagebutton", { name: "Image, trace.png" })).toBeOnTheScreen();
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
 
