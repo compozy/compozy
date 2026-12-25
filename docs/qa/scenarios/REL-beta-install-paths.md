@@ -96,3 +96,9 @@ installed `compozy` with its default version. Walk on macOS and Linux:
 2. In a clean folder, run `compozy version`. Confirm stdout contains only the release version and the folder stays empty.
 3. Extract the Windows zip and confirm it contains `compozy.exe`. Compare its hash with the program in the Windows tarball.
 4. Confirm the publication report lists both compressed and extracted sizes. Keep the old clients' limits until a migration is available.
+
+## License notices and completions
+
+1. Inspect each release archive and desktop runtime folder for LICENSE and THIRD_PARTY_NOTICES.md.
+2. In the Linux packages, locate both files under `/usr/share/doc/compozy` and the Bash, Zsh and Fish completion files.
+3. Install with Homebrew and verify command completion in each supported shell.

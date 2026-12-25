@@ -652,6 +652,49 @@ func TestDirectoryDigest(t *testing.T) {
 	})
 }
 
+func TestThirdPartyNotices(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the source of each linked module once and fail if its license is missing", func(t *testing.T) {
+		t.Parallel()
+		modules := map[string]noticeModule{}
+		listing := `{"Module":{"Main":true}}
+{"Module":{"Path":"a.io/module","Replace":{"Path":"b.io/module","Version":"v1.0.0","Dir":"b"}}}
+{"Module":{"Path":"x.io/module","Version":"v1.2.3","Dir":"x"}}
+{"Module":{"Path":"x.io/module","Version":"v1.2.3","Dir":"x"}}`
+		if err := readNoticeModules(strings.NewReader(listing), modules); err != nil {
+			t.Fatal(err)
+		}
+		if len(modules) != 2 {
+			t.Fatalf("linked modules = %#v", modules)
+		}
+		for key, m := range modules {
+			m.Dir = t.TempDir()
+			modules[key] = m
+			if err := os.WriteFile(filepath.Join(m.Dir, "NOTICE"), []byte("NOTICE "+key), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := renderGoNotices(modules); err == nil || !strings.Contains(err.Error(), "b.io/module") {
+			t.Fatalf("missing license = %v", err)
+		}
+		for key, m := range modules {
+			if err := os.WriteFile(filepath.Join(m.Dir, "LICENSE.txt"), []byte("LICENSE "+key), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		data, err := renderGoNotices(modules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if strings.Index(text, "b.io/module") >= strings.Index(text, "x.io/module") ||
+			strings.Count(text, "NOTICE x.io/module") != 1 || !strings.Contains(text, "LICENSE b.io/module") ||
+			!strings.Contains(text, "https://proxy.golang.org/b.io/module/@v/v1.0.0.zip") {
+			t.Fatalf("notices = %q", text)
+		}
+	})
+}
+
 func TestWebAssetsMetadata(t *testing.T) {
 	t.Parallel()
 

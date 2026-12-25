@@ -28,6 +28,8 @@ before:
   hooks:
     - go run github.com/magefile/mage@v1.17.2 webBuild
     - go run github.com/magefile/mage@v1.17.2 webAssetsCheck
+    - go run github.com/magefile/mage@v1.17.2 thirdPartyNotices
+    - bash scripts/render-shell-completions.sh
     - bash scripts/render-install-script.sh {{ .Tag }} .artifacts/install.sh
 
 builds:
@@ -106,6 +108,13 @@ archives:
           group: root
           mode: 0644
           mtime: "{{ .CommitDate }}"
+      - src: .artifacts/THIRD_PARTY_NOTICES.md
+        dst: THIRD_PARTY_NOTICES.md
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
 
 nfpms:
   - id: compozy-linux-packages
@@ -122,6 +131,17 @@ nfpms:
     bindir: /usr/bin
     section: utils
     priority: optional
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/compozy/copyright
+      - src: .artifacts/THIRD_PARTY_NOTICES.md
+        dst: /usr/share/doc/compozy/THIRD_PARTY_NOTICES.md
+      - src: .artifacts/completions/compozy.bash
+        dst: /usr/share/bash-completion/completions/compozy
+      - src: .artifacts/completions/compozy.zsh
+        dst: /usr/share/zsh/site-functions/_compozy
+      - src: .artifacts/completions/compozy.fish
+        dst: /usr/share/fish/vendor_completions.d/compozy.fish
     formats:
       - deb
       - rpm

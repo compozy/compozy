@@ -114,6 +114,11 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 		if !stringSliceContains(hooks, "go run github.com/magefile/mage@v1.17.2 webAssetsCheck") {
 			t.Fatalf("before.hooks = %#v, want webAssetsCheck before GoReleaser builds binaries", hooks)
 		}
+		for _, hook := range []string{"go run github.com/magefile/mage@v1.17.2 thirdPartyNotices", "bash scripts/render-shell-completions.sh"} {
+			if !stringSliceContains(hooks, hook) {
+				t.Fatalf("missing package hook %q", hook)
+			}
+		}
 		if !stringSliceContains(hooks, "bash scripts/render-install-script.sh {{ .Tag }} .artifacts/install.sh") {
 			t.Fatalf("before.hooks = %#v, want the installer rendered with the release tag", hooks)
 		}
@@ -208,6 +213,20 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 		}
 		if !stringSliceContains(sliceAt(t, nfpm, "ids"), "compozy") {
 			t.Fatalf("nfpms[0].ids = %#v, want compozy build id", nfpm["ids"])
+		}
+		files := map[string]string{}
+		for _, entry := range sliceAt(t, nfpm, "contents") {
+			file := asMap(t, entry, "nfpm contents")
+			files[stringAt(t, file, "dst")] = stringAt(t, file, "src")
+		}
+		for dst, source := range map[string]string{
+			"/usr/share/doc/compozy/copyright":                  "LICENSE",
+			"/usr/share/doc/compozy/THIRD_PARTY_NOTICES.md":     ".artifacts/THIRD_PARTY_NOTICES.md",
+			"/usr/share/bash-completion/completions/compozy":    ".artifacts/completions/compozy.bash",
+			"/usr/share/zsh/site-functions/_compozy":            ".artifacts/completions/compozy.zsh",
+			"/usr/share/fish/vendor_completions.d/compozy.fish": ".artifacts/completions/compozy.fish",
+		} {
+			assertEqualString(t, "package file "+dst, files[dst], source)
 		}
 		formats := sliceAt(t, nfpm, "formats")
 		for _, want := range []string{"deb", "rpm"} {
@@ -430,10 +449,10 @@ func TestGoReleaserArchivesStayAlignedWithPublicInstaller(t *testing.T) {
 	assertEqualString(t, "archive binary mtime", stringAt(t, buildsInfo, "mtime"), "{{ .CommitDate }}")
 
 	archiveFiles := sliceAt(t, archive, "files")
-	if len(archiveFiles) != 3 {
-		t.Fatalf("archives[0].files length = %d, want 3", len(archiveFiles))
+	if len(archiveFiles) != 4 {
+		t.Fatalf("archives[0].files length = %d, want 4", len(archiveFiles))
 	}
-	for index, wantSource := range []string{"CHANGELOG.md", "LICENSE", "README.md"} {
+	for index, wantSource := range []string{"CHANGELOG.md", "LICENSE", "README.md", ".artifacts/THIRD_PARTY_NOTICES.md"} {
 		file := asMap(t, archiveFiles[index], fmt.Sprintf("archives[0].files[%d]", index))
 		assertEqualString(t, "archive file source", stringAt(t, file, "src"), wantSource)
 		info := mapAt(t, file, "info")

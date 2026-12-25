@@ -42,6 +42,10 @@ describe("OsAboutDialog", () => {
     renderDialog();
     expect(screen.getByRole("status")).toHaveTextContent("Reading CompozyOS status");
     expect(screen.getByText("Version")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download licenses" })).toHaveAttribute(
+      "href",
+      "/THIRD_PARTY_NOTICES.md"
+    );
     expect(screen.queryByTestId("os-about-row-version")).not.toBeInTheDocument();
   });
 

@@ -78,6 +78,7 @@ class Compozy < Formula
 
   def install
     bin.install "compozy"
+    generate_completions_from_executable(bin/"compozy", "completion")
   end
 
   def caveats
