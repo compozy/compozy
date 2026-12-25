@@ -1,10 +1,10 @@
 ---
 id: RT-upgrade-loop-substrate-retirement
 area: RT
-title: Upgrade a real v0.8.x home to the v0.9.0 Loop execution substrate and Tasks removal
+title: Upgrade a real v0.8.4 or earlier home to the Loop execution substrate that v0.8.5 shipped
 persona: Dora
 journey: J-validate-compozy-hard-cut
-expected: A copy of a real v0.8.x home upgrades automatically through the atomic copy-then-swap SQLite flow with a verified backup, preserves saved config/agents/hooks/automations/layouts without rewriting files, runs Loops and Goals cleanly on `loop_executions`, supports single and bulk quarantined node recovery, exports archived Task history offline with claim-token redaction, and retires every Task/Coordinator/Autonomy surface cleanly.
+expected: A copy of a real home from v0.8.4 or earlier upgrades automatically through the atomic copy-then-swap SQLite flow with a verified backup, preserves saved config/agents/hooks/automations/layouts without rewriting files, runs Loops and Goals cleanly on `loop_executions`, supports single and bulk quarantined node recovery, exports archived Task history offline with claim-token redaction, retires every Task/Coordinator/Autonomy surface cleanly, and goes back to v0.8.4 from a cold copy of the complete home.
 entry_points: `compozy daemon start`; `compozy status -o json`; `compozy loop executions`; `compozy loop execution show|result --output`; `compozy loop node requeue|cancel|amend --reason`; `compozy tasks-archive export --out`; `compozy task` (hidden stub exit 1); `compozy profile delete`; HTTP/UDS `/api/tasks*` (`410 task_surface_removed`); Web Home, Loops (`LoopExecutionSheet`), Dock, Command Palette, `/tasks` redirect
 qa_status: untested
 bug_ids:
@@ -16,13 +16,14 @@ last_report:
 overlaps: ET-retired-product-surfaces-absent; APP-boot-long-data-upgrade; TA-web-automations-upgrade; TA-workspace-run-capacity; LP-terminal-loop-settlement; LP-oversized-action-result-fails; RT-home-dashboard-zones; RT-web-attention-bell-jump
 ---
 
-Compatibility regime: user state and public surfaces (`v0.9.0`, `.compozy/tasks/loop-substrate/`).
-Covers IT-001..IT-058 and E2E-001..E2E-007 on an isolated copy of a real pre-v0.9.0 home.
+Compatibility regime: user state and public surfaces (shipped in `v0.8.5`, `.compozy/tasks/loop-substrate/`).
+Covers IT-001..IT-058 and E2E-001..E2E-007 on an isolated copy of a real home from v0.8.4 or
+earlier.
 
-## Lab Setup (Pre-v0.9.0 Fixture Copy)
+## Lab Setup (Fixture Copy From v0.8.4 Or Earlier)
 
-Create an isolated lab (`eng-qa-bootstrap`) from a cold copy of a real `v0.8.x` `COMPOZY_HOME`
-(never the operator's live home). Ensure the fixture contains:
+Create an isolated lab (`eng-qa-bootstrap`) from a cold copy of a real `COMPOZY_HOME` of `v0.8.4`
+or earlier (never the operator's live home). Ensure the fixture contains:
 
 - Active and completed sessions, Loops (including an active or paused run, a Goal, a queued execution,
   and a `watch-events` Loop subscribed to a retired `task.run.completed` or `coordinator.spawned`
@@ -36,29 +37,35 @@ Create an isolated lab (`eng-qa-bootstrap`) from a cold copy of a real `v0.8.x` 
   `job.task` automation definition with prior run history; a saved `task.run.pre_claim` hook and a
   non-blocking `task.blocked` hook; and a saved desktop layout containing a `tasks` or `scheduler`
   window alongside a session window.
-- A historical pre-v0.9.0 `coordinator` session with transcript history.
+- A historical `coordinator` session with transcript history.
 
 Record pre-upgrade `compozy.db` checksum, per-Loop token totals, `config.toml` checksums, and
-session/Loop counts before stopping the v0.8.x daemon cleanly.
+session/Loop counts before stopping the old daemon cleanly. Keep a second cold copy of the complete
+stopped home for the rollback.
 
 ## Walk
 
 ### 1. Automatic copy-then-swap SQLite upgrade and rollback verification
 
-1. Start the `v0.9.0` daemon against the copied home. During the upgrade, verify desktop bootstrap
-   stays alive and `GET /api/status` reports `database_upgrade_pending` or
+1. Start the daemon under test (`v0.8.5` or later) against the copied home. During the upgrade,
+   verify desktop bootstrap stays alive and `GET /api/status` reports `database_upgrade_pending` or
    `database_upgrade_in_progress` until ready.
 2. Confirm `$COMPOZY_HOME/upgrade/` is cleaned up on success, `$COMPOZY_HOME/backups/` holds one
    mode-`0600` pre-upgrade snapshot `compozy-<schema>-<ts>.db` paired with a matching `.ok` marker
    (and optional `.telemetry.db` backup), and `compozy support bundle --yes` excludes `backups/`.
-3. Restart the `v0.9.0` daemon a second time: confirm no duplicate backup is created and all row
+3. Restart the same daemon a second time: confirm no duplicate backup is created and all row
    counts stay unchanged.
-4. On a separate copy, follow the published `MIGRATION_GUIDE.md` restore procedure (stop daemon,
-   verify `.ok`, delete `compozy.db-wal`/`compozy.db-shm`, copy the backup over `compozy.db`, and
-   reconcile `compozy.db.telemetry.db` by backup `<schema>`: keep live telemetry untouched for
-   `>= 00191`, restore the `.telemetry.db` backup pair for `<= 00190` Bucket 1B, or remove
-   upgrade-created telemetry for `<= 00190` Bucket 1A) and confirm the `v0.8.x` binary boots cleanly
-   and opens retained sessions.
+4. Follow the published
+   [Update and roll back](../../../packages/site/content/docs/operations/upgrade-and-rollback.mdx)
+   page as written, with the second cold copy and the released `v0.8.4` binary. Confirm that the
+   daemon boots, opens retained sessions, and shows the historical Tasks.
+5. Confirm the limit that the page states: in an upgraded home, restore only the automatic backup
+   from `backups/` and start the `v0.8.4` binary. It must not start, and the error must name the
+   newer database with `database schema is ahead of this binary`.
+6. On a separate upgraded copy, follow `MIGRATION_GUIDE.md` "Restoring the automatic backup" for a
+   failed `reconcile_publish` step (telemetry stays untouched for `<schema>` `>= 00191`, comes from
+   the `.telemetry.db` backup pair for Bucket 1B, or is removed for Bucket 1A). Start the daemon
+   under test again and confirm that it completes the upgrade.
 
 ### 2. Permanent load-boundary preservation (zero file rewrites)
 
