@@ -14,7 +14,6 @@ import {
   DialogTitle,
   Eyebrow,
   Kbd,
-  Pill,
   dialogShellClass,
 } from "@compozy/ui";
 
@@ -104,9 +103,6 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
         <DialogHeader variant="ruled">
           <div className="flex min-w-0 flex-wrap items-center gap-2 pe-10">
             <DialogTitle>{m.shell_keyboard_shortcuts({}, { locale })}</DialogTitle>
-            <Pill size="xs" tone="neutral">
-              {m.shell_live_keymap({}, { locale })}
-            </Pill>
           </div>
           <DialogDescription className="sr-only">
             {m.shell_defaults_overrides_and_surface_local_keyboard_controls_in({}, { locale })}
@@ -189,7 +185,10 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             </section>
           </div>
         </div>
-        <DialogFooter className="justify-between sm:flex-wrap sm:items-center" variant="ruled">
+        <DialogFooter
+          className="justify-between sm:flex-wrap sm:items-center sm:justify-between"
+          variant="ruled"
+        >
           <span className="text-form-hint text-muted-foreground">
             {m.shell_surface_local_rows_are_read_only({}, { locale })}
           </span>

@@ -148,9 +148,9 @@ export function DesktopsOverview({
                 </p>
               </div>
               <div className="ml-auto flex items-center gap-2">
-                {ready && !empty ? (
+                {(ready && !empty) || state.status === "loading" ? (
                   <CreateDesktopButton
-                    disabled={mutationsDisabled}
+                    disabled={state.status === "loading" || mutationsDisabled}
                     variant="secondary"
                     onClick={onCreateDesktop}
                   />
@@ -297,7 +297,7 @@ function DesktopsOverviewAlert({
         <AlertDescription>{message}</AlertDescription>
         {onAction ? (
           <AlertActions>
-            <Button type="button" size="cta-lg" variant="neutral" onClick={onAction}>
+            <Button type="button" variant="neutral" onClick={onAction}>
               <RefreshCw aria-hidden="true" />
               {actionLabel}
             </Button>

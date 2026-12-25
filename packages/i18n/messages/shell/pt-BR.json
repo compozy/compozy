@@ -187,11 +187,10 @@
     "shell_steer_the_agent": "Redirecionar o agente",
     "shell_focus_composer": "Focar no campo de mensagem",
     "shell_keyboard_shortcuts": "Atalhos de teclado",
-    "shell_live_keymap": "Atalhos ativos",
-    "shell_defaults_overrides_and_surface_local_keyboard_controls_in": "Atalhos padrão, personalizados e específicos da tela em uso agora.",
+    "shell_defaults_overrides_and_surface_local_keyboard_controls_in": "Atalhos padrão, personalizados e da janela de sessão.",
     "shell_override": "personalizado",
-    "shell_in_this_surface_session_window": "Nesta tela — janela de sessão",
-    "shell_surface_local_rows_are_read_only": "Os atalhos desta tela são somente leitura.",
+    "shell_in_this_surface_session_window": "Na janela de sessão",
+    "shell_surface_local_rows_are_read_only": "Os atalhos da janela de sessão são fixos.",
     "shell_edit_shortcuts": "Editar atalhos",
     "shell_minimum_size": "Tamanho mínimo",
     "shell_resize_windows": "Redimensionar janelas",
@@ -310,5 +309,6 @@
     "shell_search_result_count": "{count} resultados",
     "shell_sessions_that_used": "Sessões que usaram {file}",
     "shell_use_filter": "usar filtro",
-    "shell_next_match": "próximo resultado"
+    "shell_next_match": "próximo resultado",
+    "shell_status": "Estado"
 }

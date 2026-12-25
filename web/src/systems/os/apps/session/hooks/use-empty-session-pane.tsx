@@ -23,7 +23,7 @@ export function useEmptySessionPane(windowId: string) {
   const railWidth = bodyWidth === null ? savedRailWidth : Math.min(savedRailWidth, bodyWidth / 2);
 
   useTopbarSlot({
-    crumb: <span className="text-muted-foreground">{m.shell_apps_sessions({}, { locale })}</span>,
+    crumb: m.shell_apps_sessions({}, { locale }),
     start: (
       <SessionListHeadStart
         onManageComputers={manageComputers}

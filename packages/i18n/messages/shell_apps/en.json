@@ -248,5 +248,6 @@
     "shell_apps_recent_sessions": "Recent sessions",
     "shell_apps_search_sessions": "Search sessions",
     "shell_apps_browser_of_session": "Browser · {name}",
-    "shell_apps_show_sessions": "Show sessions"
+    "shell_apps_show_sessions": "Show sessions",
+    "shell_apps_no_matching_sessions": "No matching sessions"
 }

@@ -140,7 +140,11 @@ function FilesChatSessions({
             </Button>
           </div>
         ) : (
-          <CommandEmpty>{m.shell_apps_no_sessions_here({}, { locale })}</CommandEmpty>
+          <CommandEmpty>
+            {empty
+              ? m.shell_apps_no_sessions_here({}, { locale })
+              : m.shell_apps_no_matching_sessions({}, { locale })}
+          </CommandEmpty>
         )}
         {sessions.length > 0 ? (
           <CommandGroup

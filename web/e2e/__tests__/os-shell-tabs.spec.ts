@@ -412,6 +412,7 @@ test("E2E-039 (logical E2E-004/013): a crowded tab bar keeps overflow, tooltip, 
   await expect
     .poll(() => shell.tabStrip.evaluate(strip => strip.scrollWidth > strip.clientWidth))
     .toBe(true);
+  await expect(shell.newTab).toBeInViewport({ ratio: 1 });
   const lastID = ids.at(-1);
   if (!lastID) throw new Error("overflow fixture must retain its last tab");
   const lastTab = shell.tabOfWindow(lastID);
@@ -422,6 +423,14 @@ test("E2E-039 (logical E2E-004/013): a crowded tab bar keeps overflow, tooltip, 
   await expect(appPage.locator('[data-slot="tooltip-content"]')).toContainText("Loops");
   await lastTab.click();
   await expect(lastTab).toHaveAttribute("aria-selected", "true");
+  await expect(shell.newTab).toBeInViewport({ ratio: 1 });
+  const panel = appPage
+    .getByRole("tabpanel", { name: "Loops", exact: true })
+    .filter({ has: shell.window(lastID) });
+  await expect(panel).toBeVisible();
+  const panelId = await panel.getAttribute("id");
+  if (!panelId) throw new Error("The active panel has no ID");
+  await expect(lastTab).toHaveAttribute("aria-controls", panelId);
   await expect(shell.window(lastID)).toBeVisible();
 });
 

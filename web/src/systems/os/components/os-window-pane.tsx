@@ -108,7 +108,7 @@ export const OsWindowPane = memo(function OsWindowPane({ windowId }: { windowId:
             </Suspense>
           </OsWindowErrorBoundary>
         ) : (
-          <div className="flex min-h-32 flex-1 items-center justify-center">
+          <div className="flex min-h-32 flex-1 animate-skeleton-reveal items-center justify-center">
             <Spinner className="size-4 text-subtle" />
           </div>
         )}

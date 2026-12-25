@@ -177,3 +177,5 @@ At 360 px, focus a project with a long unbroken folder name. Read its complete p
 QA impact 2026-12-24 (web sweep): the picker owns the keyboard while it is open. Command+Shift+O closes
 it and Command+Shift+G still toggles all projects. Command+W, Command+N, Command+Shift+D and the
 desktop digits do nothing behind it.
+
+Move between a project and New project. Verify that the project actions stay beside the name and the strip stays still.

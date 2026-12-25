@@ -83,7 +83,7 @@ export function TerminalLauncherTerminals({
             return (
               <div aria-labelledby={headingId} key={group.sessionId ?? ""} role="group">
                 <p
-                  className="truncate px-2.5 pt-1.5 pb-1 text-micro text-muted-foreground"
+                  className="truncate px-2 pt-1.5 pb-1 text-micro text-muted-foreground"
                   id={headingId}
                 >
                   <bdi>

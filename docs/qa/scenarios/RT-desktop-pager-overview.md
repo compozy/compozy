@@ -59,3 +59,6 @@ qa-impact: 2026-11-13 window-tabs-split S10 (review fixes). Walk: drag a window 
 qa-impact: 2026-11-17 #1799. A desktop whose last tab leaves is empty (no tabs, the destination prompt on the desk), not a New Tab window; walk the drag-away step once.
 
 Open the overview with a long desktop name and multiple tabs. Identify the current tab, then use the keyboard to reach Rename and the menu. Confirm the pager changes the active indicator without width animation under reduced motion.
+
+Open the overview while the layout loads. Verify that New desktop stays disabled until the layout is ready.
+Compare split and single-window tabs. Their titles must align. Verify the drop target in both themes.

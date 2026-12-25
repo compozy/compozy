@@ -57,3 +57,6 @@ shortcuts" and opens Settings › Shortcuts, the page that took the shortcut tab
 Layouts. Earlier results above are history.
 
 Open the shortcut reference in a narrow window with two bindings for one command. Check full labels, alternate keys, overrides and the Edit shortcuts action. Open About and expand technical details. Keep the close button separate from the header text.
+
+Switch languages while About stays open. Verify that the status changes from Running to Em execução.
+Open Keyboard shortcuts. Find the session window shortcuts and the note about fixed bindings.

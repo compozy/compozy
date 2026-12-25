@@ -1,7 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 import { useProfileReadScopeParams } from "@/systems/profiles";
@@ -219,7 +219,14 @@ function useTabWidths(tabs: readonly OsTabModel[]) {
     const width = allocation?.widths[index];
     if (width !== undefined) widthByTabId.set(model.tab.id, width);
   });
-  return { stripRef, widthByTabId, overflow: allocation?.overflow ?? false };
+  const overflow = allocation?.overflow ?? false;
+  const activeTabId = tabs.find(model => model.active)?.tab.id;
+  useLayoutEffect(() => {
+    if (!overflow || !activeTabId) return;
+    const plate = strip?.querySelector<HTMLElement>('[data-slot="os-tab"][data-active]');
+    plate?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeTabId, overflow, strip, stripWidth]);
+  return { stripRef, widthByTabId, overflow };
 }
 
 /**

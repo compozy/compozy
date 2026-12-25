@@ -2,6 +2,7 @@
 // Invariant: only the open dialog reads full daemon status; pending and resolved rows stay truthful.
 // Boundary IN: OsAboutDialog over real status query hooks.
 // Boundary OUT: the status HTTP adapter.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,10 +18,11 @@ vi.mock("@/systems/status/adapters/daemon-api", async importOriginal => ({
 
 const clients: QueryClient[] = [];
 
-function renderDialog(open = true) {
+function renderDialog(open = true, locale?: "en" | "pt-BR") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
-  return render(<OsAboutDialog open={open} onOpenChange={vi.fn()} />, {
+  const dialog = <OsAboutDialog open={open} onOpenChange={vi.fn()} />;
+  return render(locale ? <LocaleProvider locale={locale}>{dialog}</LocaleProvider> : dialog, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -59,6 +61,21 @@ describe("OsAboutDialog", () => {
     });
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
     expect(screen.getByTestId("os-about-row-version")).toHaveTextContent("0.4.0");
+  });
+
+  it("Should translate the status of the open dialog without a second request", async () => {
+    vi.mocked(fetchStatus).mockResolvedValue(statusFixture);
+    const { rerender } = renderDialog(true, "en");
+    expect(await screen.findByTestId("os-about-row-status")).toHaveTextContent("Running");
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <OsAboutDialog open onOpenChange={vi.fn()} />
+      </LocaleProvider>
+    );
+    const status = screen.getByTestId("os-about-row-status");
+    expect(status).toHaveTextContent("Estado");
+    expect(status).toHaveTextContent("Em execução");
+    expect(fetchStatus).toHaveBeenCalledTimes(1);
   });
 
   it("Should read and poll full status only while About is open", async () => {

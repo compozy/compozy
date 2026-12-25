@@ -187,11 +187,10 @@
     "shell_steer_the_agent": "Steer the agent",
     "shell_focus_composer": "Focus composer",
     "shell_keyboard_shortcuts": "Keyboard shortcuts",
-    "shell_live_keymap": "Live keymap",
-    "shell_defaults_overrides_and_surface_local_keyboard_controls_in": "Defaults, overrides, and surface-local keyboard controls in effect now.",
+    "shell_defaults_overrides_and_surface_local_keyboard_controls_in": "Default shortcuts, custom shortcuts, and shortcuts for the session window.",
     "shell_override": "override",
-    "shell_in_this_surface_session_window": "In this surface — session window",
-    "shell_surface_local_rows_are_read_only": "Surface-local rows are read-only.",
+    "shell_in_this_surface_session_window": "In a session window",
+    "shell_surface_local_rows_are_read_only": "You can't change session window shortcuts.",
     "shell_edit_shortcuts": "Edit shortcuts",
     "shell_minimum_size": "Minimum size",
     "shell_resize_windows": "Resize windows",
@@ -310,5 +309,6 @@
     "shell_search_result_count": "{count} results",
     "shell_sessions_that_used": "Sessions that used {file}",
     "shell_use_filter": "use filter",
-    "shell_next_match": "next match"
+    "shell_next_match": "next match",
+    "shell_status": "Status"
 }

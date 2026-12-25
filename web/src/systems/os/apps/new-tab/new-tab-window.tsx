@@ -12,7 +12,7 @@ import { OsDestinationPrompt } from "../../components/os-destination-prompt";
 export function NewTabWindow({ windowId }: { windowId: string }) {
   const locale = useLocale();
   useTopbarSlot({
-    crumb: <span className="text-muted-foreground">{m.shell_apps_new_tab({}, { locale })}</span>,
+    crumb: m.shell_apps_new_tab({}, { locale }),
   });
 
   return (

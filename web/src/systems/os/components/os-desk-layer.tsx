@@ -22,6 +22,7 @@ import { useOsShell } from "../hooks/use-os-shell";
 import { useOsSplitSeam } from "../hooks/use-os-split-seam";
 import { useOsTabDragPreviewTab, useOsTabDropTarget } from "../hooks/use-os-tab-drag-view";
 import type { OsWindow } from "../lib/os-types";
+import { tabControlId, tabPanelId } from "../lib/tab-model";
 import { windowSessionLookup } from "../lib/window-session";
 import type { WindowPaneHosts } from "../lib/window-pane-hosts";
 import type { LayoutTab, TabProjection } from "../lib/window-manager-types";
@@ -184,6 +185,8 @@ function DeskTabContent({
   return (
     <div
       role="tabpanel"
+      id={tabPanelId(tab.id)}
+      aria-labelledby={tabControlId(tab.id)}
       hidden={!active}
       className="absolute inset-0 flex"
       data-slot="os-tab-content"

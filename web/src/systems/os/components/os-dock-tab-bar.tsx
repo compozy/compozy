@@ -1,10 +1,11 @@
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { PillCount, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { Volume2 } from "@compozy/ui/icons";
 
+import { observeEdgeFade } from "@/lib/edge-fade";
 import { cn } from "@/lib/utils";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
 
@@ -32,11 +33,16 @@ function TabBarItem({
 
   const preload = useCallback(() => onPreload?.(item.id), [item.id, onPreload]);
   const intent = useIntentPreload(preload, !!onPreload && !disabled);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (item.active) buttonRef.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [item.active]);
   const badge = item.pendingLogins ?? item.badge;
   const state = item.running ? "running" : "closed";
   const button = (
     <button
       {...intent}
+      ref={buttonRef}
       type="button"
       data-slot="os-dock-item"
       data-app={item.id}
@@ -48,7 +54,7 @@ function TabBarItem({
       className={cn(
         "relative grid size-rail-item shrink-0 place-items-center rounded-lg text-muted-foreground",
         "transition-[background-color,color,box-shadow] duration-base ease-spring",
-        "hover:bg-rail-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none",
+        "enabled:hover:bg-rail-hover enabled:hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none disabled:cursor-not-allowed disabled:text-disabled",
         item.active && "bg-rail-selected text-fg hover:bg-rail-selected"
       )}
       onFocus={() => {
@@ -132,8 +138,9 @@ export function OsDockTabBar({
       {...props}
     >
       <nav
+        ref={observeEdgeFade}
         aria-label={m.shell_dock({}, { locale })}
-        className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-2 py-2"
+        className="no-scrollbar flex min-w-0 flex-1 scroll-px-6 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-2 py-2"
         style={{ paddingInlineStart: "calc(var(--spacing) * 2 + env(safe-area-inset-left, 0px))" }}
         onKeyDown={event => moveDockRovingFocus(event, "horizontal")}
       >

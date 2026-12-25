@@ -30,7 +30,7 @@ const UNKNOWN = "—";
 function aboutLabels(locale: Locale) {
   return {
     version: m.shell_version({}, { locale }),
-    status: "Status",
+    status: m.shell_status({}, { locale }),
     started: m.shell_started({}, { locale }),
   };
 }
@@ -49,7 +49,14 @@ export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
   const rows = daemon.data
     ? [
         { id: "version", label: labels.version, value: daemon.data.version ?? UNKNOWN },
-        { id: "status", label: labels.status, value: daemon.data.status },
+        {
+          id: "status",
+          label: labels.status,
+          value:
+            daemon.data.status === "running"
+              ? m.shell_running_2({}, { locale })
+              : daemon.data.status,
+        },
         {
           id: "started",
           label: labels.started,
@@ -129,7 +136,11 @@ function AboutRows({
           key={row.id}
           data-testid={`os-about-row-${row.id}`}
           label={row.label}
-          valueProps={ABOUT_VALUE_PROPS}
+          valueProps={
+            row.id === "status" || row.id === "started"
+              ? { className: "text-small-body text-fg" }
+              : ABOUT_VALUE_PROPS
+          }
         >
           {row.value}
         </MetadataListRow>
