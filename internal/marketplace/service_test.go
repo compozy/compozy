@@ -864,6 +864,78 @@ func TestCatalogServiceStaleFallbackAndNotifications(t *testing.T) {
 		}
 	})
 
+	// Invariant: one failed read of the feed does not leave the catalog stale for a complete TTL.
+	// Owner: refresh scheduling; canonical suite: service_test.go.
+	for _, test := range []struct {
+		name     string
+		fetchErr error
+		waits    []time.Duration
+	}{
+		{
+			name:     "Should retry a failed refresh soon and then return to the TTL",
+			fetchErr: errors.New("feed unavailable"),
+			waits: []time.Duration{
+				time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, time.Hour,
+			},
+		},
+		{
+			name:     "Should wait for the TTL after a refresh used its complete budget",
+			fetchErr: ErrRefreshBudgetExhausted,
+			waits:    []time.Duration{time.Hour, time.Hour},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t)
+			source := &recordingSource{fetch: func(context.Context) (*Document, error) { return nil, test.fetchErr }}
+			var clock atomic.Int64
+			clock.Store(time.Date(2026, time.September, 13, 12, 0, 0, 0, time.UTC).UnixNano())
+			service, err := NewService(
+				t.Context(),
+				openMarketplaceTestStore(t),
+				marketplaceTestBindings(t, source),
+				time.Hour,
+				time.Minute,
+				WithNow(func() time.Time { return time.Unix(0, clock.Load()).UTC() }),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := service.Close(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			requireAttempts := func(reason string, want int) {
+				t.Helper()
+				if _, err := service.Browse(ctx, "", 0, 10); err != nil {
+					t.Fatal(err)
+				}
+				service.flightWG.Wait()
+				if got := int(source.calls.Load()); got != want {
+					t.Fatalf("attempts %s = %d, want %d", reason, got, want)
+				}
+			}
+
+			requireAttempts("on the first read", 1)
+			attempts := 1
+			for _, wait := range test.waits {
+				clock.Add(int64(wait - time.Second))
+				requireAttempts("before "+wait.String(), attempts)
+				clock.Add(int64(time.Second))
+				attempts++
+				requireAttempts("after "+wait.String(), attempts)
+			}
+			if _, err := service.Refresh(ctx); !errors.Is(err, test.fetchErr) {
+				t.Fatalf("Refresh() error = %v, want %v", err, test.fetchErr)
+			}
+			attempts++
+			clock.Add(int64(test.waits[0]))
+			requireAttempts("after an explicit refresh", attempts+1)
+		})
+	}
+
 	t.Run("Should return a source refresh error without fabricating a projection", func(t *testing.T) {
 		t.Parallel()
 

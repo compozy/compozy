@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/githubauth"
@@ -73,7 +74,10 @@ func (s *CatalogService) startRefreshFlight(source *registeredSource, force bool
 	if now.Before(source.backoffUntil) {
 		return source.lastRefresh, nil
 	}
-	if !force && !source.lastAttempt.IsZero() && source.lastAttempt.Add(s.ttl).After(now) {
+	if force {
+		// A failure of an explicit refresh starts the short retry schedule again.
+		source.failures = 0
+	} else if !source.lastAttempt.IsZero() && source.lastAttempt.Add(s.refreshWait(source)).After(now) {
 		return nil, nil
 	}
 	source.lastAttempt = now
@@ -104,11 +108,37 @@ func (s *CatalogService) startRefreshFlight(source *registeredSource, force bool
 			source.backoffUntil = limited.RetryAt
 			source.lastRefresh = flight
 		}
+		s.recordRefreshResult(source, flight.err)
 		s.completedRefreshes++
 		close(flight.done)
 		s.flightMu.Unlock()
 	})
 	return flight, nil
+}
+
+// refreshRetryDelays follow consecutive failed refreshes. After the last delay the source uses its TTL.
+var refreshRetryDelays = [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute}
+
+// refreshWait returns the time from the last attempt to the next automatic one. The caller holds flightMu.
+func (s *CatalogService) refreshWait(source *registeredSource) time.Duration {
+	if source.failures == 0 || source.failures > len(refreshRetryDelays) {
+		return s.ttl
+	}
+	return min(refreshRetryDelays[source.failures-1], s.ttl)
+}
+
+// recordRefreshResult counts consecutive failures from the end of each attempt. The caller holds flightMu.
+func (s *CatalogService) recordRefreshResult(source *registeredSource, err error) {
+	if err == nil {
+		source.failures = 0
+		return
+	}
+	source.lastAttempt = s.now().UTC()
+	source.failures++
+	if errors.Is(err, ErrRefreshBudgetExhausted) {
+		// This attempt used its complete time budget. A fast retry would only repeat that load.
+		source.failures = len(refreshRetryDelays) + 1
+	}
 }
 
 func awaitRefreshFlight(ctx context.Context, flight *refreshFlight) (RefreshOutcome, error) {
@@ -168,18 +198,7 @@ func (s *CatalogService) refreshSource(ctx context.Context, source *registeredSo
 	if err != nil {
 		return s.recordFailure(source, "store", err)
 	}
-	if s.logger != nil {
-		skipped := 0
-		for _, entry := range fetched.Entries {
-			if entry.InstallBlocker == budgetExhausted {
-				skipped++
-			}
-		}
-		if skipped > 0 {
-			s.logger.WarnContext(ctx, "marketplace.source.budget_exhausted",
-				"source", name, "listed", len(fetched.Entries), "skipped", skipped)
-		}
-	}
+	s.logSkippedEntries(ctx, name, &fetched)
 	outcome := RefreshOutcome{
 		Source:     name,
 		Generation: source.generation,
@@ -190,6 +209,27 @@ func (s *CatalogService) refreshSource(ctx context.Context, source *registeredSo
 		return outcome, fmt.Errorf("marketplace catalog: persist %q refresh event: %w", name, err)
 	}
 	return outcome, nil
+}
+
+func (s *CatalogService) logSkippedEntries(ctx context.Context, name string, document *Document) {
+	if s.logger == nil {
+		return
+	}
+	skipped := 0
+	for _, entry := range document.Entries {
+		if entry.InstallBlocker == budgetExhausted {
+			skipped++
+		}
+	}
+	if skipped > 0 {
+		s.logger.WarnContext(ctx, "marketplace.source.budget_exhausted",
+			"source", name, "listed", len(document.Entries), "skipped", skipped)
+	}
+	if document.SourceKind == SourceKindFeed && len(document.Diagnostics) > 0 {
+		s.logger.WarnContext(ctx, "marketplace.source.entries_skipped",
+			"source", name, "listed", len(document.Entries), "skipped", len(document.Diagnostics),
+			"first", document.Diagnostics[0].Message)
+	}
 }
 
 func (s *CatalogService) recordFailure(
