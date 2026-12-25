@@ -2,9 +2,11 @@ import { useEffect, useEffectEvent } from "react";
 
 import { eligiblePaletteKeyBinding, paletteKeyBindings } from "../lib/cmd-palette-keymap";
 import type { PaletteRegistry } from "../lib/cmd-palette-types";
+import { openShellDialog } from "../lib/shell-dialog";
 import { primaryShortcutModifier } from "../lib/window-manager-shortcuts";
 
 const PALETTE_OPEN_COMMAND_ID = "palette.open";
+const NO_COMMANDS: readonly string[] = [];
 
 function isInsidePalette(target: EventTarget | null): boolean {
   return (
@@ -15,6 +17,8 @@ function isInsidePalette(target: EventTarget | null): boolean {
 export interface OsShortcutOptions {
   /** Off while a blocking surface owns the shell (first-run setup). */
   enabled?: boolean;
+  /** The commands that run over the open shell overlay, such as the one that closes it. */
+  overlayCommandIds?: readonly string[];
   /** Escape stays the one hardcoded shell key; the registry owns every other chord. */
   onEscape: () => void;
 }
@@ -32,7 +36,7 @@ export interface OsShortcutOptions {
 export function useOsShortcuts(
   registry: PaletteRegistry,
   run: (commandId: string) => void,
-  { enabled = true, onEscape }: OsShortcutOptions
+  { enabled = true, overlayCommandIds = NO_COMMANDS, onEscape }: OsShortcutOptions
 ): void {
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // An IME composition owns every key, Escape included (it cancels the composition).
@@ -47,11 +51,14 @@ export function useOsShortcuts(
       primaryShortcutModifier(navigator.platform)
     );
     if (!binding) return;
-    // The palette, and the destination picker it becomes, owns the keyboard while
-    // it is open: only its own chord (to close it) runs, so a window chord cannot
-    // change the layout behind it.
+    // A shell dialog owns the keyboard while it is open, and so does the palette with the
+    // destination picker it becomes: only the palette chord and the chords of the open
+    // overlay run, so a window chord cannot change the layout behind it.
     // The chord is still swallowed there, so ⌘W cannot reach the browser either.
-    if (binding.commandId !== PALETTE_OPEN_COMMAND_ID && isInsidePalette(event.target)) {
+    const runsOverDialog =
+      binding.commandId === PALETTE_OPEN_COMMAND_ID ||
+      overlayCommandIds.includes(binding.commandId);
+    if (!runsOverDialog && (isInsidePalette(event.target) || openShellDialog() !== null)) {
       event.preventDefault();
       return;
     }

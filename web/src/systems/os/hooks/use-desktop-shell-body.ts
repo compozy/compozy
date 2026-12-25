@@ -31,13 +31,14 @@ import type { PresentAttentionToast } from "../lib/attention-toast-request";
 import type { PaletteShellHandlers } from "../lib/cmd-palette-client-ops";
 import type { ClientCommandChannel } from "../lib/client-command-channel";
 import type { OsDesktopRuntimeStore, OsOpenTarget, OsSplitEdge } from "../lib/os-types";
+import { hasOpenDialog, openShellDialog } from "../lib/shell-dialog";
 import { shortcutActionLabel } from "../lib/window-manager-shortcuts";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { windowManagerStore } from "../stores/window-manager-store";
 import type { DesktopOverviewSegmentRequest } from "../stores/window-manager-store-types";
 import type { FocusedSessionControls } from "../components/focused-session-controls";
 import { useDesktop } from "./use-desktop";
-import { useDesktopOverlays } from "./use-desktop-overlays";
+import { useDesktopOverlays, type DesktopOverlay } from "./use-desktop-overlays";
 import { useDesktopPager, useDesktopShellState } from "./use-desktop-shell-state";
 import type { DesktopShellModel } from "./use-desktop-shell-model";
 import { useDesktopTransitionIntent } from "./use-window-manager-store";
@@ -57,6 +58,12 @@ import { useOsShell } from "./use-os-shell";
 import { useOsShortcuts } from "./use-os-shortcuts";
 import { useReopenClosed } from "./use-reopen-closed";
 import { usePaletteRegistry } from "./use-palette-registry";
+
+/** The commands that toggle an overlay or that the overlay shows. They run while it is open. */
+const OVERLAY_COMMAND_IDS: Partial<Record<DesktopOverlay, readonly string[]>> = {
+  sessions: ["shell.sessions.toggle"],
+  workspaces: ["workspace.picker", "scope.global.toggle"],
+};
 
 function subscribeDesktopSummon(
   listener: (payload: DesktopShellEventMap["shell:summon"]) => void
@@ -384,7 +391,7 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
     ...paletteInvokeIdentity(options.client),
   });
   const onDesktopSummon = useEffectEvent((payload: DesktopShellEventMap["shell:summon"]) => {
-    const dialog = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+    const dialog = openShellDialog();
     if (dialog !== null) {
       dialog.focus();
       return;
@@ -416,9 +423,10 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
 
   useOsShortcuts(paletteRegistry, commandId => void paletteDispatch.runById(commandId), {
     enabled: !firstRun,
+    overlayCommandIds:
+      overlays.activeOverlay === null ? undefined : OVERLAY_COMMAND_IDS[overlays.activeOverlay],
     onEscape: () => {
-      if (overlays.activeOverlay !== null) return;
-      if (document.querySelector('[data-slot="dialog-content"]')) return;
+      if (overlays.activeOverlay !== null || hasOpenDialog()) return;
       desktopRef.current?.focus();
     },
   });
