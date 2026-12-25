@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useWindowQueryRefresh } from "@/hooks/use-window-query";
 import { useSelector } from "@xstate/store-react";
 import {
   matchQuery,
@@ -69,6 +70,7 @@ export function useBrowserTabPages(scope: BrowserScope, home?: BrowserHomeId, en
     ...browserQueries.tabs(scope, home),
     enabled: active,
     refetchInterval: live ? false : BROWSER_RECOVERY_INTERVAL_MS,
+    ...useWindowQueryRefresh(),
   });
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   useEffect(() => {

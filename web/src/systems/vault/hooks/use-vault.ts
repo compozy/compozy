@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 
 import {
   sessionVaultSecretsOptions,
@@ -12,16 +12,16 @@ interface QueryEnabledOptions {
 }
 
 export function useVaultSecrets(filter: VaultListFilter = {}, options: QueryEnabledOptions = {}) {
-  return useQuery({
+  return useWindowQuery({
     ...vaultSecretsListOptions(filter),
     enabled: options.enabled ?? true,
   });
 }
 
 export function useVaultSecret(ref: string, options: QueryEnabledOptions = {}) {
-  return useQuery(vaultSecretDetailOptions(ref, options.enabled ?? true));
+  return useWindowQuery(vaultSecretDetailOptions(ref, options.enabled ?? true));
 }
 
 export function useSessionVaultSecrets(sessionId: string, options: QueryEnabledOptions = {}) {
-  return useQuery(sessionVaultSecretsOptions(sessionId, options.enabled ?? true));
+  return useWindowQuery(sessionVaultSecretsOptions(sessionId, options.enabled ?? true));
 }

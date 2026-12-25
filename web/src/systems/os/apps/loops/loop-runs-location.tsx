@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
+import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 import { useLocale } from "@compozy/i18n/react";
 import { useDeferredValue, ViewTransition, type ReactNode } from "react";
 import { Activity, AlertCircle } from "@compozy/ui/icons";
@@ -42,7 +43,8 @@ export function LoopRunsLocation({ search }: { search: LoopRunsRouteSearch }) {
     void navigate({ to: "/loops" });
   };
   // Inventory ages and roster durations tick on one clock.
-  const nowMs = useNowTick(true);
+  const liveEnabled = useCurrentWindowLiveDataEnabled();
+  const nowMs = useNowTick(liveEnabled);
   // Query transitions must preserve the focused control and any empty text-chip draft.
   const showToolbar = ready;
 

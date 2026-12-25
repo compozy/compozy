@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { marketplaceKeys } from "@/systems/marketplace";
 import { updateSettingsMarketplace } from "../adapters/settings-marketplace-api";
 import { settingsMarketplaceOptions } from "../lib/query-options";
@@ -11,7 +12,7 @@ import {
 import type { SettingsUpdateMarketplaceRequest } from "../types";
 
 export function useSettingsMarketplace() {
-  return useQuery(settingsMarketplaceOptions());
+  return useWindowQuery(settingsMarketplaceOptions());
 }
 
 export function useUpdateSettingsMarketplace() {

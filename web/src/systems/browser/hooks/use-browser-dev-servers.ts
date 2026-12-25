@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { browserQueries } from "../lib/query-options";
 import type { BrowserScope } from "../types";
 export function useBrowserDevServers(scope: BrowserScope, enabled = true) {
-  return useQuery({
+  return useWindowQuery({
     ...browserQueries.servers(scope),
     enabled: enabled && Boolean(scope.workspaceId),
   });

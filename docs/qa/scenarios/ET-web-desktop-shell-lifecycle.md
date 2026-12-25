@@ -314,3 +314,10 @@ Not walked yet. Automated: `page-guards.test.tsx`, `os-window-error-boundary.tes
 
 1. Hide a tab with open live views. Confirm that the tab releases streams and stops periodic reads.
 2. Return to that tab. Confirm that its data updates and only one stream opens per view.
+
+## Background reads
+
+1. Open Home, Terminal, Settings, Vault, Browser and Loop runs. Hide all six tabs.
+2. Confirm that periodic reads and elapsed time updates stop. Return to each tab and confirm that they resume.
+3. Delay a project list response. Archive a project and confirm that its row disappears before the response.
+4. Confirm that the dialog closes without a settings refresh. Restore the project and repeat the check.

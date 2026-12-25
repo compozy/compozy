@@ -13,11 +13,12 @@ export interface HomeSystemState {
 export function useHomeSystem(
   hookRunsToday: number | undefined,
   hookFailuresToday: number | undefined,
-  retentionDays: number | undefined
+  retentionDays: number | undefined,
+  enabled = true
 ): HomeSystemState {
   const locale = useLocale();
 
-  const statusQuery = useQuery(statusOptions());
+  const statusQuery = useQuery({ ...statusOptions(), enabled });
   return {
     system: buildHomeSystemModel(
       statusQuery.data,

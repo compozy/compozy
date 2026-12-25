@@ -19,10 +19,10 @@ export interface HomeAgentsModel {
 
 const HOME_AGENT_LIMIT = 6;
 
-export function useHomeAgents(): HomeAgentsModel {
+export function useHomeAgents(enabled = true): HomeAgentsModel {
   const { dataScope, runtimeWorkspaceId } = useActiveWorkspace();
   const workspaceId = dataScope?.kind === "user" ? USER_SCOPE_SELECTOR : (runtimeWorkspaceId ?? "");
-  const catalogQuery = useAgentCatalog(workspaceId, { limit: HOME_AGENT_LIMIT });
+  const catalogQuery = useAgentCatalog(workspaceId, { limit: HOME_AGENT_LIMIT }, { enabled });
 
   const agents = catalogQuery.agents;
   const maxRuntime = agents.reduce(

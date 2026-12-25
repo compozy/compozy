@@ -1,8 +1,8 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import { type Locale, getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_core";
 import type { ComputerId } from "@/lib/computer-scope";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { ModelCatalogApiError } from "../adapters/model-catalog-api";
@@ -70,12 +70,12 @@ export function useRuntimeModelCatalog(
 
   const { enabled = true, includeStale = true, computerId, profile, workspaceId } = options;
   const scope = profile || workspaceId ? { profile, workspaceId } : undefined;
-  const query = useQuery(
+  const query = useWindowQuery(
     allModelsListOptions({ view: "all", includeStale, enabled, computerId, ...scope })
   );
   const refreshMutation = useRefreshAllModels(computerId, scope);
   const { mutate: refreshAllModels } = refreshMutation;
-  const sourceStatus = useQuery(modelSourceStatusOptions(enabled, computerId, scope));
+  const sourceStatus = useWindowQuery(modelSourceStatusOptions(enabled, computerId, scope));
 
   // Without explicit memoization, React Compiler rebuilds these Map/array
   // projections on unrelated shell renders and wakes their consumers.

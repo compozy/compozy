@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 
 import {
   providerDetailOptions,
@@ -8,9 +8,9 @@ import {
 } from "../lib/query-options";
 
 export function useProviders(args?: ProviderListOptionsArgs) {
-  return useQuery(providerListOptions(args));
+  return useWindowQuery(providerListOptions(args));
 }
 
 export function useProvider(args: ProviderDetailOptionsArgs) {
-  return useQuery(providerDetailOptions(args));
+  return useWindowQuery(providerDetailOptions(args));
 }

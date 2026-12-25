@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 import type { SetStateAction } from "react";
 
 import { useProfileReadScope } from "@/systems/profiles";
@@ -27,7 +27,7 @@ export function useSettingsPersonaPage() {
   const page = useSettingsPage({ currentSlug: "general" });
   const filter = settingsPersonaFilterForProfile(profile.destination);
   const filterKey = profileFilterKey(filter);
-  const query = useQuery(settingsPersonaOptions(filter));
+  const query = useWindowQuery(settingsPersonaOptions(filter));
   const envelope = query.data ?? null;
   const draftStore = useSettingsDraftStore<PersonaConfig>(
     filterKey,

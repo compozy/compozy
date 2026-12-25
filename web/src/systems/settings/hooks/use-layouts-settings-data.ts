@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
 
 import {
   type WindowManagerConfig,
@@ -47,12 +47,12 @@ export function useLayoutsSettingsData(): LayoutsSettingsData {
   // it is editing rather than letting the daemon resolve `default` (US-026).
   const profileName = useProfileReadScope().destination;
   const clientId = useWindowManagerDocumentClientId();
-  const settings = useQuery({
+  const settings = useWindowQuery({
     ...windowManagerSettingsOptions(null, clientId, profileName),
     enabled: clientId !== undefined,
   });
-  const profiles = useQuery(windowManagerLayoutProfilesOptions(workspaceId, profileName));
-  const layout = useQuery(windowManagerLayoutOptions(workspaceId, profileName));
+  const profiles = useWindowQuery(windowManagerLayoutProfilesOptions(workspaceId, profileName));
+  const layout = useWindowQuery(windowManagerLayoutOptions(workspaceId, profileName));
   const waitingForWorkspace = !workspace.hasHydrated || workspace.isLoading || workspace.pending;
   const firstError = [settings.error, profiles.error, workspace.error, layout.error]
     .filter(entry => entry instanceof Error)

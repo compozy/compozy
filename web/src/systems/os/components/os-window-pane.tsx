@@ -10,7 +10,7 @@ import {
   type WorkspaceBadgeIdentity,
 } from "@/systems/workspace";
 
-import { WindowLiveDataContext } from "../contexts/window-live-data-context";
+import { WindowLiveDataContext } from "@/hooks/use-window-live-data";
 import { useOsWindowPane } from "../hooks/use-os-window-pane";
 import { osAppId } from "../lib/app-catalog";
 import { getOsApp } from "../lib/app-registry";

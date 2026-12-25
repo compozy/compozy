@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { statusOptions, type StatusPayload } from "@/systems/status";
@@ -52,11 +53,11 @@ export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
     },
   });
 
-  const statusQuery = useQuery(
+  const statusQuery = useWindowQuery(
     settingsRestartStatusOptions(operationId, true, options.pollIntervalMs)
   );
-  const daemonStatusQuery = useQuery({ ...statusOptions(), select: selectRestartReadiness });
-  const applyRecordsQuery = useQuery(settingsApplyRecordsOptions({ limit: 1 }));
+  const daemonStatusQuery = useWindowQuery({ ...statusOptions(), select: selectRestartReadiness });
+  const applyRecordsQuery = useWindowQuery(settingsApplyRecordsOptions({ limit: 1 }));
   // A temporary daemon outage keeps polling until the operation ends or becomes inaccessible.
   const isStatusUnreachable = isRestartStatusUnreachable(statusQuery.error);
   const resolvedOperationId = isTerminalRestartError(statusQuery.error) ? null : operationId;

@@ -1,5 +1,5 @@
+import { useWindowQuery } from "@/hooks/use-window-query";
 import type { ComputerId } from "@/lib/computer-scope";
-import { useQuery } from "@tanstack/react-query";
 
 import {
   settingsHookCatalogOptions,
@@ -28,19 +28,19 @@ interface MCPQueryOptions extends QueryEnabledOptions {
 }
 
 export function useSettingsProviders(options: QueryEnabledOptions = {}) {
-  return useQuery(settingsProvidersListOptions(options.enabled ?? true));
+  return useWindowQuery(settingsProvidersListOptions(options.enabled ?? true));
 }
 
 export function useSettingsProvider(name: string, options: QueryEnabledOptions = {}) {
-  return useQuery(settingsProviderDetailOptions(name, options.enabled ?? true));
+  return useWindowQuery(settingsProviderDetailOptions(name, options.enabled ?? true));
 }
 
 export function useSettingsHooks(filter: SettingsHookListFilter = {}) {
-  return useQuery(settingsHooksListOptions(filter));
+  return useWindowQuery(settingsHooksListOptions(filter));
 }
 
 export function useHookCatalog(filter: HookCatalogFilter = {}) {
-  return useQuery(settingsHookCatalogOptions(filter));
+  return useWindowQuery(settingsHookCatalogOptions(filter));
 }
 
 export function useSettingsMCPServer(
@@ -48,7 +48,7 @@ export function useSettingsMCPServer(
   filter: SettingsMCPServerGetFilter = {},
   options: MCPQueryOptions = {}
 ) {
-  return useQuery(
+  return useWindowQuery(
     settingsMCPServerDetailOptions(
       name,
       filter,
@@ -63,7 +63,7 @@ export function useSettingsMCPServers(
   filter: SettingsMCPServerListFilter = {},
   options: MCPQueryOptions = {}
 ) {
-  return useQuery(
+  return useWindowQuery(
     settingsMCPServersListOptions(
       filter,
       options.enabled ?? true,
@@ -77,5 +77,5 @@ export function useRuntimeMCPInventory(
   filter: RuntimeMCPInventoryFilter = {},
   options: QueryEnabledOptions = {}
 ) {
-  return useQuery(settingsRuntimeMCPInventoryOptions(filter, options.enabled ?? true));
+  return useWindowQuery(settingsRuntimeMCPInventoryOptions(filter, options.enabled ?? true));
 }

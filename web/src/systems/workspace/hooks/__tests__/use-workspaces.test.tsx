@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createDeferred } from "@/test/event-recorder";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,7 @@ import {
 import { useUserHomeDir } from "../use-user-home-dir";
 import {
   useDeleteWorkspace,
+  useSetWorkspaceArchived,
   useCreateWorkspace,
   useResolveWorkspace,
   useWorkspace,
@@ -33,6 +35,7 @@ import {
 
 vi.mock("@/systems/workspace/adapters/workspace-api", () => ({
   deleteWorkspace: vi.fn(),
+  setWorkspaceArchived: vi.fn(),
   createWorkspace: vi.fn(),
   fetchWorkspace: vi.fn(),
   fetchWorkspaces: vi.fn(),
@@ -41,6 +44,7 @@ vi.mock("@/systems/workspace/adapters/workspace-api", () => ({
 
 import {
   deleteWorkspace,
+  setWorkspaceArchived,
   createWorkspace,
   fetchWorkspace,
   fetchWorkspaces,
@@ -74,6 +78,41 @@ describe("workspace hooks", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each([true, false])(
+    "Should complete archived=%s before the list refresh and preserve unrelated reads",
+    async archived => {
+      const client = new QueryClient();
+      const project = makeWorkspace();
+      const updated = archived ? makeWorkspace({ archived_at: "2026-10-28T12:00:00Z" }) : project;
+      const after = archived ? [] : [updated];
+      const pending = createDeferred<WorkspacePayload[]>();
+      client.setQueryData(workspaceKeys.list(), archived ? [project] : []);
+      vi.mocked(fetchWorkspaces).mockReturnValueOnce(pending.promise);
+      vi.mocked(setWorkspaceArchived).mockResolvedValue(updated);
+      const read = vi.fn(async () => "untouched");
+      const { result, unmount } = renderHook(
+        () => ({
+          list: useWorkspaces(),
+          unrelated: useQuery({ queryKey: ["other"], queryFn: read }),
+          action: useSetWorkspaceArchived(),
+        }),
+        { wrapper: createWrapper(client) }
+      );
+      try {
+        await waitFor(() => expect(result.current.unrelated.data).toBe("untouched"));
+        act(() => result.current.action.mutate({ id: project.id, archived }));
+        await waitFor(() => expect(result.current.action.isSuccess).toBe(true));
+        expect(result.current.list.isFetching).toBe(true);
+        expect(result.current.list.data).toEqual(after);
+        expect(read).toHaveBeenCalledTimes(1);
+      } finally {
+        pending.resolve(after);
+        unmount();
+        client.clear();
+      }
+    }
+  );
 
   it("loads the workspace registry", async () => {
     vi.mocked(fetchWorkspaces).mockResolvedValue([

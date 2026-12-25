@@ -1,4 +1,5 @@
-import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useWindowQuery } from "@/hooks/use-window-query";
+import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { useWorkspaces, workspaceKeys, type WorkspacePayload } from "@/systems/workspace";
@@ -25,40 +26,40 @@ import type {
 } from "../types";
 
 export function useSettingsGeneral() {
-  return useQuery(settingsGeneralOptions());
+  return useWindowQuery(settingsGeneralOptions());
 }
 
 export function useSettingsPersona(filter: SettingsPersonaFilter) {
-  return useQuery(settingsPersonaOptions(filter));
+  return useWindowQuery(settingsPersonaOptions(filter));
 }
 
 export function useSettingsUpdate(restingInterval?: number) {
-  return useQuery(settingsUpdateOptions(restingInterval));
+  return useWindowQuery(settingsUpdateOptions(restingInterval));
 }
 
 export function useSettingsApplyRecords(filter: SettingsApplyRecordsFilter = {}) {
-  return useQuery(settingsApplyRecordsOptions(filter));
+  return useWindowQuery(settingsApplyRecordsOptions(filter));
 }
 
 export function useRolesStatus() {
-  return useQuery(settingsRolesStatusOptions());
+  return useWindowQuery(settingsRolesStatusOptions());
 }
 
 export function useSettingsRoles() {
-  return useQuery(settingsRolesOptions());
+  return useWindowQuery(settingsRolesOptions());
 }
 
 export function useSettingsSkills(filter: SettingsSkillsFilter = {}) {
-  return useQuery(settingsSkillsOptions(filter));
+  return useWindowQuery(settingsSkillsOptions(filter));
 }
 
 export function useSettingsAutomation(computerId?: string) {
-  return useQuery(settingsAutomationOptions(computerId));
+  return useWindowQuery(settingsAutomationOptions(computerId));
 }
 
 export function useSettingsAttention(filter: SettingsAttentionFilter) {
   const queryClient = useQueryClient();
-  const query = useQuery(settingsAttentionOptions(filter));
+  const query = useWindowQuery(settingsAttentionOptions(filter));
   const { scope, profile } = filter;
   // Keeps the catalog observed for the reconcile subscription below; the render
   // reads none of it, so no catalog refresh re-renders the attention surfaces.
@@ -97,13 +98,13 @@ export function useSettingsAttention(filter: SettingsAttentionFilter) {
 }
 
 export function useSettingsShell() {
-  return useQuery(settingsShellOptions());
+  return useWindowQuery(settingsShellOptions());
 }
 
 export function useSettingsObservability() {
-  return useQuery(settingsObservabilityOptions());
+  return useWindowQuery(settingsObservabilityOptions());
 }
 
 export function useSettingsHooksExtensions() {
-  return useQuery(settingsHooksExtensionsOptions());
+  return useWindowQuery(settingsHooksExtensionsOptions());
 }

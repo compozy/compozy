@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/computers";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { useCurrentWindowLiveDataEnabled } from "@/systems/os/hooks/use-window-live-data-enabled";
+import { useCurrentWindowLiveDataEnabled } from "@/hooks/use-window-live-data";
 import { toast } from "@compozy/ui";
 
 import {
