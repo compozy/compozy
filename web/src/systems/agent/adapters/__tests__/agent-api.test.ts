@@ -135,6 +135,71 @@ describe("fetchAgents", () => {
 
     expect(result).toEqual([]);
   });
+
+  // Invariant: a device with only the sessions permission gets the choices of the agent switch, and
+  // only that refusal opens the second read. Owner and canonical suite: this adapter.
+  describe("on a device without the settings permission", () => {
+    const refusal = { error: "This device needs settings access.", code: "remote_scope_denied" };
+
+    it("Should read the session choices with the runtime and the routes of each agent", async () => {
+      vi.mocked(globalThis.fetch)
+        .mockResolvedValueOnce(Response.json(refusal, { status: 403 }))
+        .mockResolvedValueOnce(
+          Response.json({
+            agents: [
+              {
+                name: "codex-agent",
+                label: "Codex agent",
+                kind: "on_demand",
+                appearance: { version: 1, avatar: "icon", icon: "bot", color: "#8a8f98" },
+                provider: "codex",
+                model: "gpt-5",
+                speed: "fast",
+                fallback_chain: [{ provider: "claude", model: "opus" }],
+              },
+            ],
+            instances: [],
+          })
+        );
+
+      const [agent] = await fetchAgents("ws_alpha", undefined, "work", "cmp_remote");
+
+      await expectFetchRequest({
+        callIndex: 1,
+        path: "/c/cmp_remote/api/sessions/agent-choices?workspace=ws_alpha&profile=work",
+      });
+      expect(agent).toMatchObject({
+        name: "codex-agent",
+        label: "Codex agent",
+        kind: "on_demand",
+        resolved_appearance: { avatar: "icon", icon: "bot" },
+        effective_runtime: { provider: "codex", model: "gpt-5", speed: "fast" },
+        fallback_chain: [{ provider: "claude", model: "opus" }],
+      });
+    });
+
+    it("Should keep the refusal of an older computer that has no such read", async () => {
+      vi.mocked(globalThis.fetch)
+        .mockResolvedValueOnce(Response.json(refusal, { status: 403 }))
+        .mockResolvedValueOnce(Response.json({ error: "session not found" }, { status: 404 }));
+
+      await expect(fetchAgents(null, undefined, "work", "cmp_remote")).rejects.toMatchObject({
+        message: refusal.error,
+        status: 403,
+      });
+    });
+
+    it("Should not open the second read for another refusal", async () => {
+      vi.mocked(globalThis.fetch).mockResolvedValue(
+        Response.json({ error: "This computer removed your access." }, { status: 403 })
+      );
+
+      await expect(fetchAgents(null, undefined, "work", "cmp_remote")).rejects.toThrow(
+        "This computer removed your access."
+      );
+      expect(globalThis.fetch).toHaveBeenCalledOnce();
+    });
+  });
 });
 
 describe("fetchAgent", () => {

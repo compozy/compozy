@@ -42,15 +42,15 @@ Use local HTTP or UDS on the computer to call `POST /api/remote/link` or `DELETE
 
 ## Operator scopes
 
-| Scope              | Access on this computer                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions:operate` | Sessions, prompts, approvals, Automations, profile and workspace lists, provider sign-in state, model catalogs, and Vault entry names |
-| `terminal:operate` | Open, attach to, write to, signal, and close terminals                                                                                |
-| `files:read`       | Browse workspace files, read Changes, and inspect worktrees                                                                           |
-| `files:write`      | Write files and create or remove worktrees                                                                                            |
-| `tasks:operate`    | Manage Tasks, enqueue runs, and operate the task scheduler                                                                            |
-| `settings:write`   | Manage configuration, providers, extensions, MCP, Vault entries, hooks, and agents                                                    |
-| `remote:admin`     | Manage remote access, devices, ingress bindings, and app tokens                                                                       |
+| Scope              | Access on this computer                                                                                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions:operate` | Sessions, prompts, approvals, Automations, profile and workspace lists, provider sign-in state, model catalogs, the agents that a session can continue with, and Vault entry names |
+| `terminal:operate` | Open, attach to, write to, signal, and close terminals                                                                                                                             |
+| `files:read`       | Browse workspace files, read Changes, and inspect worktrees                                                                                                                        |
+| `files:write`      | Write files and create or remove worktrees                                                                                                                                         |
+| `tasks:operate`    | Manage Tasks, enqueue runs, and operate the task scheduler                                                                                                                         |
+| `settings:write`   | Manage configuration, providers, extensions, MCP, Vault entries, hooks, and agents                                                                                                 |
+| `remote:admin`     | Manage remote access, devices, ingress bindings, and app tokens                                                                                                                    |
 
 For [session checkpoints](/docs/sessions/checkpoints), `sessions:operate` allows listing, previewing
 conversation impact and rewinding the conversation. Add `files:read` to preview paths and the plan
@@ -59,6 +59,12 @@ Restoring files requires `sessions:operate` and `files:write`. Missing write acc
 `403 remote_scope_required` before the daemon stops a turn or changes files.
 Only an operator with `files:write` can acknowledge incomplete recovery remotely.
 Use `files:read` to obtain `recovery_checkout_root` and `recovery_token` from the preview before inspection.
+
+A computer with only `sessions:operate` can switch the agent of a session and use
+[Continue with another agent](/docs/sessions/lifecycle). It reads `GET /api/sessions/agent-choices`.
+The answer gives the name, avatar, model, and fallback routes of each agent, and the main sessions of
+the always-on agents. It has no instructions, environment, MCP servers, account commands, or permission
+data. To read or change the agent definitions, the computer needs `settings:write`.
 
 A device with terminal access can run commands as the daemon's OS user. Across a connection drop, a live terminal replays retained output from the client's last received byte cursor. The shell and the provider sign-in command run on this computer.
 

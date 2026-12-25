@@ -314,6 +314,64 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(result.current.agentSwitch.agents).toEqual([]);
   });
 
+  // Invariant: the sessions permission alone is enough to switch agents on a remote computer.
+  // Owner: session-window submit interceptor. Suite: useSessionWindowAgentSwitch.
+  it("Should switch agents on a remote computer with only the sessions permission", async () => {
+    const computerId = "cmp_remote";
+    const child = continuedSessionFixture(source, "codex");
+    const onContinue = vi.fn<(request: ContinueSessionRequest, url: URL) => void>();
+    const { result, openInThisWindow } = renderSwitch({
+      computerId,
+      catalogHandlers: [
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json(
+            { error: "This device needs settings access.", code: "remote_scope_denied" },
+            { status: 403 }
+          )
+        ),
+        http.get("*/c/cmp_remote/api/sessions/agent-choices", () =>
+          HttpResponse.json({
+            agents: [
+              { name: "claude", label: "claude", appearance: {}, provider: "claude" },
+              { name: "codex", label: "codex", appearance: {}, provider: "codex" },
+              {
+                name: "secretary",
+                label: "secretary",
+                kind: "always_on",
+                appearance: {},
+                provider: "claude",
+              },
+            ],
+            instances: [],
+          })
+        ),
+      ],
+      result: deriveResultFixture(child),
+      onContinue,
+    });
+
+    await waitFor(() =>
+      expect(result.current.agentSwitch.agents.map(agent => agent.name)).toEqual([
+        "claude",
+        "codex",
+      ])
+    );
+    expect(result.current.agentSwitch.remoteError).toBeNull();
+    act(() => result.current.agentSwitch.selectAgent("codex"));
+    await act(async () => {
+      expect(
+        await result.current.submitInterceptor.submit({
+          text: "Keep going",
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        })
+      ).toBe(true);
+    });
+    expect(onContinue.mock.calls[0]?.[0]).toMatchObject({ agent_name: "codex" });
+    expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId });
+  });
+
   it("Should disarm the switch when the session's own agent is chosen again", () => {
     const { result } = renderSwitch();
 

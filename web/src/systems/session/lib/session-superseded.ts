@@ -7,7 +7,7 @@ import type { SessionPayload } from "../types";
  */
 export function sessionSuccessorId(
   session: SessionPayload & { instance_id?: string },
-  instances: readonly AgentInstancePayload[]
+  instances: readonly Pick<AgentInstancePayload, "id" | "main_session_id">[]
 ): string | null {
   if (session.replaced_by_session_id) return session.replaced_by_session_id;
   if (!session.instance_id) return null;
