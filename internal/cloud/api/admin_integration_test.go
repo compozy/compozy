@@ -345,6 +345,12 @@ func TestCloudAdmin(t *testing.T) {
 		f.requestAdmin(t, http.MethodGet, action.Header.Get("Location"), nil).
 			expect(t, http.StatusOK, "Please detach my Google identity.")
 		assertAuthRow(t, f.authFixture, "SELECT count(*) FROM identities", 1)
+		f.db.Exec(t, `INSERT INTO %s.identities (provider, subject, account_id, email)
+			VALUES ('apple', 'apple-export', $1, $2)`, owner.account, address)
+		form.Set("provider", "apple")
+		form.Set("target", "apple-export")
+		f.action(t, form, "detach-identity", "identity_detached")
+		assertAuthRow(t, f.authFixture, "SELECT count(*) FROM identities", 1)
 		assertAdminRevocations(t, f, owner, other)
 		assertAdminGatePolicy(t, f)
 

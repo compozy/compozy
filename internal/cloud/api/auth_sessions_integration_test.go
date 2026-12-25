@@ -532,6 +532,7 @@ func TestCloudDeviceSessions(t *testing.T) {
 			auth := map[string]string{"Authorization": "Bearer " + metricsToken}
 			read := callAuth(t, f.replica, http.MethodGet, "/metrics", nil, nil, auth)
 			read.expect(t, http.StatusOK, `cloud_accounts_total{provider="google"} 2`)
+			read.expect(t, http.StatusOK, `cloud_accounts_total{provider="apple"} 0`)
 			read.expect(t, http.StatusOK, `cloud_accounts_active{window="1d"} 1`)
 			for _, source := range []string{"session", "link", "token"} {
 				read.expect(t, http.StatusOK, `cloud_installations_active{window="1d",source="`+source+`"} 1`)

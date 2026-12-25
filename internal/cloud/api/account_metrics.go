@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
@@ -55,7 +56,7 @@ func accountMetrics(ctx context.Context, db AccountMetricsStore, now time.Time) 
 		byProvider[row.Provider] = row.Total
 	}
 	metrics := []byte("# TYPE cloud_accounts_total gauge\n")
-	for _, provider := range []string{"google", "github"} {
+	for _, provider := range auth.Providers() {
 		metrics = fmt.Appendf(metrics, "cloud_accounts_total{provider=%q} %d\n", provider, byProvider[provider])
 	}
 	metrics = append(metrics, "# TYPE cloud_accounts_active gauge\n# TYPE cloud_installations_active gauge\n"...)
