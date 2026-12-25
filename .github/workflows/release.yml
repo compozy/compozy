@@ -668,17 +668,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Run the credentialed nightly E2E gate on a fresh runner.
   e2e-nightly:
-    name: E2E Nightly Lane
+    name: Extension lifecycle
     if: |
       github.event_name == 'pull_request' &&
       (github.event.action != 'labeled' || github.event.label.name == 'ci:full') &&
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     runs-on: ubuntu-latest
-    # Runs only the nightly-only Go and @nightly Playwright suites; ci.yml
-    # verifies e2e-runtime and sharded e2e-web on the same release PR head.
+    # CI runs the runtime and sharded web suites for the same release PR head.
     timeout-minutes: 120
     # The Remote Computers specs start the in-process cloud test server, which needs Postgres.
     services:
@@ -732,7 +730,7 @@ jobs:
           zsh -fc 'autoload -Uz compaudit; compaudit'
           zsh --version
 
-      - name: Run E2E nightly lane (credentialed)
+      - name: Run the extension lifecycle
         env:
           CI: "true"
           CGO_ENABLED: 0

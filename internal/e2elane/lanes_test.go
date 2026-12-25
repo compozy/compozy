@@ -15,7 +15,6 @@ func TestPlanForLaneMapsRuntimeWebCombinedAndNightlySlices(t *testing.T) {
 		wantGo      []GoSuite
 		wantScripts []ScriptSuite
 		wantDaemon  bool
-		wantNightly bool
 	}{
 		{
 			name:        "Should keep daemon and transport parity in the runtime lane",
@@ -38,20 +37,18 @@ func TestPlanForLaneMapsRuntimeWebCombinedAndNightlySlices(t *testing.T) {
 			wantDaemon:  true,
 		},
 		{
-			name:        "Should add credentialed runtime and browser suites in the nightly lane",
+			name:        "Should add the extension lifecycle to the runtime and browser suites",
 			lane:        LaneNightly,
-			wantGo:      append(expectedRuntimeGoSuites(), expectedNightlyGoSuites()...),
+			wantGo:      expectedRuntimeGoSuites(),
 			wantScripts: append(expectedDaemonServedWebSuites(), expectedNightlyWebSuites()...),
 			wantDaemon:  true,
-			wantNightly: true,
 		},
 		{
-			name:        "Should run only nightly runtime and browser suites in the nightly-only lane",
+			name:        "Should run only the extension lifecycle in the nightly-only lane",
 			lane:        LaneNightlyOnly,
-			wantGo:      expectedNightlyGoSuites(),
+			wantGo:      nil,
 			wantScripts: expectedNightlyWebSuites(),
 			wantDaemon:  true,
-			wantNightly: true,
 		},
 	}
 
@@ -80,13 +77,6 @@ func TestPlanForLaneMapsRuntimeWebCombinedAndNightlySlices(t *testing.T) {
 					tt.wantDaemon,
 				)
 			}
-			if plan.IncludesCredentialedNightly != tt.wantNightly {
-				t.Fatalf(
-					"plan.IncludesCredentialedNightly = %v, want %v",
-					plan.IncludesCredentialedNightly,
-					tt.wantNightly,
-				)
-			}
 		})
 	}
 }
@@ -105,12 +95,6 @@ func TestLaneRunPatternsCompileAndMatchRepresentativeTests(t *testing.T) {
 			pattern: RuntimeE2EPattern,
 			matches: []string{"TestDaemonE2EAutomationTaskBackedJobDelegatesTaskRun"},
 			rejects: []string{"TestDaemonNightlyE2EProviderExecution"},
-		},
-		{
-			name:    "Should match nightly daemon tests only with the nightly daemon pattern",
-			pattern: NightlyRuntimeE2EPattern,
-			matches: []string{"TestDaemonNightlyE2EProviderExecution"},
-			rejects: []string{"TestDaemonE2EAutomationTaskBackedJobDelegatesTaskRun"},
 		},
 		{
 			name:    "Should match HTTP transport e2e tests with the HTTP transport pattern",
@@ -200,7 +184,7 @@ func TestNightlyOnlyAndCIPartitionMatchesFullNightlyLane(t *testing.T) {
 		}
 	})
 
-	t.Run("Should include both nightly daemon Go and @nightly browser scripts without CI replay", func(t *testing.T) {
+	t.Run("Should serve the extension lifecycle without an empty Go selection", func(t *testing.T) {
 		t.Parallel()
 
 		nightlyOnlyPlan, err := PlanForLane(LaneNightlyOnly)
@@ -210,12 +194,8 @@ func TestNightlyOnlyAndCIPartitionMatchesFullNightlyLane(t *testing.T) {
 		if !nightlyOnlyPlan.RequiresDaemonServedBrowser {
 			t.Fatal("nightlyOnlyPlan.RequiresDaemonServedBrowser = false, want true")
 		}
-		if !nightlyOnlyPlan.IncludesCredentialedNightly {
-			t.Fatal("nightlyOnlyPlan.IncludesCredentialedNightly = false, want true")
-		}
-		wantGo := []GoSuite{{Packages: []string{lanesInternalDaemonPath}, Run: NightlyRuntimeE2EPattern}}
-		if !reflect.DeepEqual(nightlyOnlyPlan.GoSuites, wantGo) {
-			t.Fatalf("nightlyOnlyPlan.GoSuites = %#v, want %#v", nightlyOnlyPlan.GoSuites, wantGo)
+		if len(nightlyOnlyPlan.GoSuites) != 0 {
+			t.Fatalf("unexpected nightly-only Go suites: %#v", nightlyOnlyPlan.GoSuites)
 		}
 		wantScripts := []ScriptSuite{{Dir: WebDir, Script: NightlyWebScript}}
 		if !reflect.DeepEqual(nightlyOnlyPlan.ScriptSuites, wantScripts) {
@@ -230,12 +210,6 @@ func expectedRuntimeGoSuites() []GoSuite {
 		{Packages: []string{"./internal/api/httpapi"}, Run: "^TestHTTPTransport"},
 		{Packages: []string{"./internal/api/udsapi"}, Run: "^TestUDSTransport"},
 		{Packages: []string{"./internal/testutil/e2e"}, Run: "^TestStartRuntimeHarness"},
-	}
-}
-
-func expectedNightlyGoSuites() []GoSuite {
-	return []GoSuite{
-		{Packages: []string{"./internal/daemon"}, Run: "^TestDaemonNightlyE2E"},
 	}
 }
 

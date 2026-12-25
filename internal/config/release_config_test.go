@@ -458,6 +458,9 @@ func TestReleaseTemplatesStayAlignedWithPublicInstallMethods(t *testing.T) {
 
 		for _, snippet := range []string{
 			"### Verification posture",
+			"`make test-e2e-nightly-only`",
+			"`goreleaser release --clean --prepare`",
+			"`goreleaser publish`",
 			"`checksums.txt.sigstore.json`",
 			"Syft SBOMs for archives, packages, and source",
 			"does not claim a manual post-release install smoke",

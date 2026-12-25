@@ -42,16 +42,11 @@ func TestShouldEnsureWebBundle(t *testing.T) {
 		{
 			name: "Should require the bundle for the nightly-only lane",
 			plan: e2elane.Plan{
-				GoSuites: []e2elane.GoSuite{{
-					Packages: []string{"./internal/daemon"},
-					Run:      e2elane.NightlyRuntimeE2EPattern,
-				}},
 				ScriptSuites: []e2elane.ScriptSuite{{
 					Dir:    e2elane.WebDir,
 					Script: e2elane.NightlyWebScript,
 				}},
 				RequiresDaemonServedBrowser: true,
-				IncludesCredentialedNightly: true,
 			},
 			want: true,
 		},
@@ -154,6 +149,41 @@ func TestIntegrationEnsureE2EAssetsRespectsCodegenChecked(t *testing.T) {
 			}
 			if got := strings.Join(calls, ","); got != tc.want {
 				t.Fatalf("ensureE2EAssetsWith() calls = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIntegrationSuiteReceipt(t *testing.T) {
+	t.Parallel()
+
+	suite := e2elane.GoSuite{Packages: []string{"./internal/daemon"}, Run: "^TestDaemonE2E"}
+	for _, tt := range []struct {
+		name      string
+		receipt   string
+		wantError string
+	}{
+		{"Should reject an empty file", "", "no E2E test started"},
+		{"Should reject a package pass without tests", `{"Action":"start"}
+{"Action":"pass","Package":"daemon"}`, "no E2E test started"},
+		{"Should reject an event without a test name", `{"Action":"run"}`, "no E2E test started"},
+		{"Should reject invalid JSON", `{"Action":`, "decode E2E receipt"},
+		{"Should accept a named test start", `{"Action":"start"}
+{"Action":"run","Test":"TestDaemonE2EContract"}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeTestFile(t, dir, "receipt.json", tt.receipt)
+			err := requireIntegrationTestRun(filepath.Join(dir, "receipt.json"), suite)
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("requireIntegrationTestRun() error = %v, want %q", err, tt.wantError)
 			}
 		})
 	}
