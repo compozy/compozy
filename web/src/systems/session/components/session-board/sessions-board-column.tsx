@@ -321,8 +321,10 @@ function SessionsBoardColumnBody({
       >
         <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
         <span>
-          {m.session_board_couldnt_load({}, { locale })} {column.label.toLowerCase()}{" "}
-          {m.session_board_sessions({}, { locale })}
+          {m.session_board_couldnt_load_value_sessions(
+            { value: column.label.toLowerCase() },
+            { locale }
+          )}
         </span>
         {column.canRetry !== false ? (
           <Button onClick={column.retry} size="sm" type="button" variant="secondary">

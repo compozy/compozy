@@ -6,6 +6,7 @@
 // writers review marks what is new.
 // Owning layer: the pure views in `components/session-move-*`; data wiring is out of scope.
 // Canonical suite: this file. Read models live in lib/__tests__/session-move.test.ts.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -32,6 +33,7 @@ import {
 import type { SessionMoveNote, SessionMoveRequestStatus } from "../../lib/session-move-view";
 import { SessionMoveWritersReview } from "../session-move-dialog-parts";
 import { SessionMoveDivider } from "../session-move-divider";
+import { SessionMoveReleaseBlock } from "../session-move-release-block";
 import { SessionMoveRequestCardView } from "../session-move-request-card-view";
 import { SessionMoveTargetList } from "../session-move-target-list";
 import {
@@ -337,6 +339,26 @@ describe("UT-068: the card's computer list", () => {
       target: { value: MOVE_TARGET_STUDIO.name },
     });
     await waitFor(() => expect(within(group).getAllByRole("radio")).toHaveLength(1));
+  });
+});
+
+describe("Release and move block", () => {
+  it.each([
+    [1, "Mais 1 item ignorado será excluído junto com ele."],
+    [3, "Mais 3 itens ignorados serão excluídos junto com ele."],
+  ])("Should count %d ignored items in one Portuguese sentence", (ignoredCount, sentence) => {
+    withUI(
+      <LocaleProvider locale="pt-BR">
+        <SessionMoveReleaseBlock
+          branch="feat/login"
+          files={[]}
+          ignoredCount={ignoredCount}
+          targetName="devbox"
+        />
+      </LocaleProvider>
+    );
+
+    expect(screen.getByText(sentence)).toBeInTheDocument();
   });
 });
 
