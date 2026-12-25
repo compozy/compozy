@@ -1391,7 +1391,11 @@ describe("Keys of a Browser window (UT-023)", () => {
   // Other tests close pages of a lower life, and a client remembers them.
   const live: BrowserTab = { ...page, life: 5000 };
   const key = (code: string, init: KeyboardEventInit = { metaKey: true }) =>
-    new KeyboardEvent("keydown", { key: code.slice(-1).toLowerCase(), code, ...init });
+    new KeyboardEvent("keydown", {
+      key: code === "BracketLeft" ? "[" : code.slice(-1).toLowerCase(),
+      code,
+      ...init,
+    });
 
   it("reads each chord from the keymap of the moment", () => {
     let keymap = registry(
@@ -1420,6 +1424,8 @@ describe("Keys of a Browser window (UT-023)", () => {
     expect(kind(key("KeyN", { metaKey: true, shiftKey: true }))).toBe("reserved");
     expect(kind(key("Digit1"))).toBe("reserved");
     expect(kind(key("BracketLeft"))).toBe("back");
+    expect(kind(key("BracketRight", { key: "[", metaKey: true }))).toBe("back");
+    expect(kind(key("BracketLeft", { key: "]", metaKey: true }))).toBeUndefined();
     expect(kind(key("KeyK"))).toBe("page-first");
     expect(kind(key("KeyB"))).toBe("page-first");
     // Undo belongs to the page, and so does a chord whose command cannot run.

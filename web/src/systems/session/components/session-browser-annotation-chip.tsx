@@ -113,9 +113,17 @@ export function SessionBrowserAnnotationChip({ item }: { item: PendingBrowserAnn
               {change.selector} · {change.property} {change.before} → {change.after}
             </p>
           ))}
-          {annotation.elements?.map(({component_name,source,selector},index) => source && (
-            <p key={JSON.stringify([selector,index])} className="text-meta text-muted-foreground wrap-anywhere">{component_name || selector} · {source}</p>
-          ))}
+          {annotation.elements?.map(
+            ({ component_name, source, selector }, index) =>
+              source && (
+                <p
+                  key={JSON.stringify([selector, index])}
+                  className="text-meta text-muted-foreground wrap-anywhere"
+                >
+                  {component_name || selector} · {source}
+                </p>
+              )
+          )}
         </PopoverContent>
       </Popover>
       <Button
