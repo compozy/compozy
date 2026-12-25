@@ -46,6 +46,14 @@ skill, one Loop, and one `tool.pre_call` hook that denies a tool. Give project B
    `compozy doctor` names the file.
 4. Correct each file. Check that the warnings go away. Delete the Loop file. Check that the Loop goes away.
 
+## Broken extension and unreadable Loop folder
+
+1. Link a development extension to project A. Give it one hook whose `matcher.workspace_id` is the ID of project
+   B. Restart the daemon. Check that it reaches `ready`, that the hook does not run, and that the hooks of the
+   other extensions and projects run.
+2. Remove the read permission of one Loop folder in project A. Edit a Loop of project B. Check that the catalog
+   shows the edit without a restart. Restore the permission.
+
 ## Folders without an owner in the extension directory
 
 1. Stop the daemon. Add a folder to `$COMPOZY_HOME/extensions` that belongs to no installed extension.
