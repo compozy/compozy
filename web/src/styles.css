@@ -16,6 +16,13 @@
 @source "../../packages/ui/src/**/*.{ts,tsx}";
 @source "../../node_modules/streamdown/dist/*.js";
 
+/* A sideways swipe that reaches the edge of a wide code block, table or diff must not go back in
+   the browser history. The public site keeps that gesture, so the rule is not in `@compozy/ui`. */
+html,
+body {
+  overscroll-behavior-x: none;
+}
+
 #app {
   min-height: 100%;
 }
