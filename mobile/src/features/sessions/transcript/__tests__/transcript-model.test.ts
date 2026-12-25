@@ -121,6 +121,19 @@ describe("transcriptRows", () => {
     }
   );
 
+  it("warns in the language of the reader that the CompozyOS tools did not load", () => {
+    const kind = "transcript_marker.tools_unavailable";
+    const parts = [event({ type: "marker", marker: { kind, summary: "Tools unavailable." } })];
+    const rows = transcriptRows(fixtureTranscript([agentMessage("msg_1", parts)]), false, "pt-BR");
+
+    expect(rows).toEqual([
+      expect.objectContaining({
+        tone: "warning",
+        text: "As ferramentas do CompozyOS não carregaram. O agente trabalha sem elas até a sua próxima mensagem.",
+      }),
+    ]);
+  });
+
   it("says where to sign in when the provider needs it (US-016.EC-2)", () => {
     const parts = [
       event({

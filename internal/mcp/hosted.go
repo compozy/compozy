@@ -77,6 +77,8 @@ type HostedConfig struct {
 
 	// ProjectionChanges returns a channel closed by the next daemon epoch advance; streams block on it.
 	ProjectionChanges func() <-chan struct{}
+	// ProjectionFailed runs when the first tool list of a started agent could not be built.
+	ProjectionFailed func(ctx context.Context, sessionID string)
 	// StreamRefresh is the projection stream fallback re-read interval during a run; zero selects
 	// HostedProjectionFallbackRefresh. A stream without a run waits longer.
 	StreamRefresh time.Duration
@@ -97,6 +99,7 @@ type HostedService struct {
 	projectionGeneration HostedProjectionGeneration
 	projectionEpoch      func() uint64
 	projectionChanges    func() <-chan struct{}
+	projectionFailed     func(ctx context.Context, sessionID string)
 	streamRefresh        time.Duration
 	logger               *slog.Logger
 	now                  func() time.Time
@@ -269,6 +272,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		projectionGeneration: cfg.ProjectionGeneration,
 		projectionEpoch:      cfg.ProjectionEpoch,
 		projectionChanges:    cfg.ProjectionChanges,
+		projectionFailed:     cfg.ProjectionFailed,
 		streamRefresh:        cfg.StreamRefresh,
 		logger:               cfg.Logger,
 		now:                  now,

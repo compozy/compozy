@@ -168,6 +168,7 @@ type Session struct {
 	interactionLifecycleMu       sync.Mutex
 	lifecycleNotifyMu            sync.Mutex // Orders creation and terminal callbacks across activation hooks.
 	hostedMCPRequiresReload      bool
+	startReportsHostedTools      bool // The start tells the reader about unavailable CompozyOS tools.
 	activation                   activationState
 	hostedMCPDigest              string
 	directMCPDigest              string

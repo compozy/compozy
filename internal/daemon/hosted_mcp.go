@@ -85,6 +85,11 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 			}
 			return state.toolProjectionEpoch.Changes()
 		},
+		ProjectionFailed: func(ctx context.Context, sessionID string) {
+			if manager, ok := state.sessions.(*session.Manager); ok {
+				manager.ReportHostedToolsUnavailable(ctx, sessionID)
+			}
+		},
 	})
 }
 
@@ -172,6 +177,10 @@ func (l hostedMCPLauncherAdapter) WaitForBindToolDigest(ctx context.Context, ses
 		return "", &session.HostedMCPReadinessError{Cause: err}
 	}
 	return digest, err
+}
+
+func (l hostedMCPLauncherAdapter) BindStarted(sessionID string) bool {
+	return l.service.BindStarted(sessionID)
 }
 
 func (l hostedMCPLauncherAdapter) InitialToolDigest(sessionID string) (string, bool) {

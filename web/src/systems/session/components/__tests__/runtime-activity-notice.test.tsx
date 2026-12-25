@@ -537,6 +537,29 @@ describe("RuntimeActivityNotice", () => {
     expect(screen.getByTestId("transcript-marker-summary")).toHaveTextContent(summary);
   });
 
+  it("warns in the words of the interface that the CompozyOS tools did not load", () => {
+    const summary = "Tools unavailable.";
+    render(
+      <RuntimeActivityNotice
+        event={{
+          type: "transcript_marker.created",
+          text: summary,
+          title: "transcript_marker.tools_unavailable",
+          raw: {
+            kind: "transcript_marker.tools_unavailable",
+            occurred_at: "2026-12-24T12:05:00Z",
+            summary,
+          },
+        }}
+      />
+    );
+
+    expect(screen.getByRole("alert")).toHaveAttribute("data-tone", "warning");
+    expect(screen.getByTestId("transcript-marker-summary")).toHaveTextContent(
+      "CompozyOS tools did not load. The agent works without them until your next message."
+    );
+  });
+
   it("does not render non-runtime events", () => {
     render(<RuntimeActivityNotice event={{ type: "agent_message", text: "hello" }} />);
 

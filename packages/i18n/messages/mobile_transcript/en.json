@@ -30,6 +30,7 @@
     "mobile_transcript_mcp_changed": "MCP servers updated · servers changed",
     "mobile_transcript_session_moved": "Session moved · {from} → {to}",
     "mobile_transcript_queued_removed": "You removed a queued follow-up",
+    "mobile_transcript_tools_unavailable": "CompozyOS tools did not load. The agent works without them until your next message.",
     "mobile_transcript_compacting": "Compacting context…",
     "mobile_transcript_compacted": "Context compacted",
     "mobile_transcript_compaction_failed": "Context compaction failed",

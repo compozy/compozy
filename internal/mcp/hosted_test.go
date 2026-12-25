@@ -251,6 +251,8 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		upstreamErr := errors.New("private upstream error")
 		registry.err = upstreamErr
 		registry.mu.Unlock()
+		reported := make(chan string, 1)
+		service.projectionFailed = func(_ context.Context, sessionID string) { reported <- sessionID }
 		if _, err := service.Bind(
 			t.Context(),
 			HostedBindRequest{SessionID: "sess-projection-failed", Nonce: hostedLaunchNonce(t, launch.Args)},
@@ -267,6 +269,39 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		) {
 			t.Fatalf("readiness = %v, want safe projection failure", err)
 		}
+		if sessionID := <-reported; sessionID != "sess-projection-failed" {
+			t.Fatalf("reported session = %q, want the session without tools", sessionID)
+		}
+	})
+
+	t.Run("Should not report the build of a released session", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			executable := hostedTestExecutable(t, "compozy")
+			registry := &hostedRegistryStub{releaseList: make(chan struct{})}
+			service := newHostedTestService(t, executable, registry, time.Now)
+			service.projectionFailed = func(_ context.Context, sessionID string) {
+				t.Errorf("released session %q reported missing tools", sessionID)
+			}
+			launch, err := service.Launch(
+				t.Context(), HostedLaunchRequest{SessionID: "sess-released", EagerTools: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.ArmLaunch(t.Context(), "sess-released"); err != nil {
+				t.Fatal(err)
+			}
+			request := HostedBindRequest{SessionID: "sess-released", Nonce: hostedLaunchNonce(t, launch.Args)}
+			bound := make(chan error, 1)
+			go func() { _, err := service.Bind(t.Context(), request, hostedTestPeer(executable)); bound <- err }()
+			synctest.Wait()
+			service.ReleaseSession("sess-released")
+			if err := <-bound; err == nil {
+				t.Fatal("bind of a released session succeeded")
+			}
+			synctest.Wait()
+		})
 	})
 
 	for _, action := range []string{"replace", "release", "cancel"} {

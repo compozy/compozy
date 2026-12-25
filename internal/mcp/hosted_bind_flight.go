@@ -27,9 +27,17 @@ func newHostedBindFlight(request func() error, cancel context.CancelFunc) *hoste
 	return &hostedBindFlight{cancel: cancel, done: make(chan struct{}), request: request}
 }
 
-// runBindFlight builds and publishes the projection. The bind owns this goroutine: the release of the bind
-// cancels it, and it lasts at most until the deadline of the launch.
+// runBindFlight builds the projection and reports a failure that leaves a running agent without tools. The bind
+// owns this goroutine: the release of the bind cancels it, and it lasts at most until the deadline of the launch.
 func (s *HostedService) runBindFlight(ctx context.Context, record *hostedBindRecord) {
+	if s.buildBind(ctx, record) || s.projectionFailed == nil {
+		return
+	}
+	s.projectionFailed(context.WithoutCancel(ctx), record.sessionID)
+}
+
+// buildBind builds and publishes the projection. It returns false when the build failed for a live launch.
+func (s *HostedService) buildBind(ctx context.Context, record *hostedBindRecord) bool {
 	flight := record.flight
 	defer close(flight.done)
 	defer flight.cancel()
@@ -40,12 +48,12 @@ func (s *HostedService) runBindFlight(ctx context.Context, record *hostedBindRec
 		err = ErrHostedBindNotFound
 	}
 	flight.projection, flight.err = projection, err
-	if err != nil {
-		if record.eagerTools {
-			s.failHostedProjection(record)
-		}
-		s.ReleaseBind(record.bindID)
+	if err == nil {
+		return true
 	}
+	failed := record.eagerTools && s.failHostedProjection(record)
+	s.ReleaseBind(record.bindID)
+	return !failed
 }
 
 // wait returns the projection, or the end of the request that waits for it.

@@ -92,6 +92,7 @@ function markerLabel(marker: TranscriptMarkerPayload | null, event: AgentEventPa
 
 const POST_STOP_MARKER = "transcript_marker.post_stop";
 const QUEUE_CLEARED_MARKER = "transcript_marker.queue_cleared";
+const TOOLS_UNAVAILABLE_MARKER = "transcript_marker.tools_unavailable";
 
 function evidenceString(marker: TranscriptMarkerPayload, key: string): string | null {
   const value = marker.evidence?.[key];
@@ -233,7 +234,9 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
       icon={<Icon />}
     >
       <span data-testid="transcript-marker-summary">
-        {marker?.summary || event.text || m.transcript_agent_update({}, { locale })}
+        {marker?.kind === TOOLS_UNAVAILABLE_MARKER
+          ? m.transcript_compozy_os_tools_did_not_load({}, { locale })
+          : marker?.summary || event.text || m.transcript_agent_update({}, { locale })}
       </span>{" "}
       <ClusterCount count={count} />
     </Marker>
