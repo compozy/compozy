@@ -36,7 +36,7 @@ Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos
 | `target_kind`                | Não                          | `agent`, `loop` ou o valor experimental `agent_instance`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                           |
 | `event`                      | Sim                          | Nome do evento que deve corresponder. Os eventos internos aparecem abaixo. Eventos de extensões usam `ext.*`.                                                                                                       |
 | `agent` / `agent_name`       | Destinos de agente           | Agente a executar quando houver correspondência. Após remover os espaços nas extremidades, o nome deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
-| `prompt`                     | Destinos de agente           | Template de Go `text/template` processado com o envelope de ativação. Deixe em branco para destinos de Loop.                                                                                                        |
+| `prompt`                     | Destinos de agente           | Template de Go `text/template` processado com o envelope de ativação. Obrigatório para `agent` e opcional para `agent_instance`. Deixe em branco para destinos de Loop.                                             |
 | `loop_target`                | Destinos de Loop             | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas, `input_command` opcional executado no disparo e `input_mapping` opcional do evento.                                                                      |
 | `filter`                     | Não                          | Condições de correspondência exata nos campos do envelope.                                                                                                                                                          |
 | `enabled`                    | Não                          | O padrão é `true` para definições lidas da configuração.                                                                                                                                                            |
@@ -47,7 +47,7 @@ Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos
 
 ## Envie um evento à verificação de um agente sempre ativo
 
-O destino experimental `agent_instance` identifica um agente sempre ativo existente por `agent_name` e `target_instance_scope`. O escopo precisa coincidir com o do gatilho, ou seja, o próprio `workspace_id` ou `global` para um gatilho global. Jobs agendados não aceitam esse destino.
+O destino experimental `agent_instance` identifica um agente sempre ativo existente por `agent_name` e `target_instance_scope`. O escopo precisa coincidir com o do gatilho, ou seja, o próprio `workspace_id` ou `global` para um gatilho global. O `prompt` é uma instrução opcional para a verificação. Jobs agendados aceitam o mesmo destino. Consulte [verificações agendadas](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent).
 
 ```bash
 compozy automation triggers create --name deploy-failed --event webhook \

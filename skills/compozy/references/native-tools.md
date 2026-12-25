@@ -1270,7 +1270,7 @@ HTTP/UDS uses `?wait=true&timeout=5m` on the existing trigger route.
 Tools, CLI verbs, routes, and config keep `job`/`trigger`; never send `automations` to them.
 Automation catalogs use CLI, HTTP/UDS, and `compozy__automation_jobs_list` / `compozy__automation_triggers_list`.
 Their counted cursor pages filter by scope/workspace, source, enabled, Loop target, `target`
-(`agent`|`loop`|`agent_instance`; `agent_instance` is trigger-only), search, and event;
+(`agent`|`loop`|`agent_instance`), search, and event;
 run history stays uncounted and defaults to 50 records per page (maximum 200; zero uses 50).
 `automation_runs_list`, `automation_jobs_history`, and `automation_triggers_history` return
 `page.limit`, `page.has_more`, and `page.next_cursor`. Continue with `cursor` and unchanged filters

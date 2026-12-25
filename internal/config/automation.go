@@ -267,7 +267,8 @@ func (t AutomationTrigger) validateWithEnv(path string, _ envLookup) error {
 	if err := automationpkg.ValidateTriggerFilter(t.Filter, path+".filter"); err != nil {
 		return err
 	}
-	if targetKind == automationpkg.TargetKindAgent || targetKind == automationpkg.TargetKindAgentInstance {
+	if targetKind == automationpkg.TargetKindAgent ||
+		(targetKind == automationpkg.TargetKindAgentInstance && strings.TrimSpace(t.Prompt) != "") {
 		if err := automationpkg.ValidateTriggerPromptTemplate(t.Prompt); err != nil {
 			return fmt.Errorf("%s.prompt is invalid: %w", path, err)
 		}
