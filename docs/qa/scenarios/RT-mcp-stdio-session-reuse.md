@@ -51,3 +51,12 @@ that discovery fails with the default arguments. Add the fixture's `--socket` ar
 literal absolute path to that server, check that discovery succeeds, and invoke one of its tools.
 Confirm a server without the override still uses an isolated home. The Go unit CI lane exercises
 the socket failure and successful tool invocation in `TestStdioSessionPool`.
+
+QA impact 2026-12-24 (process group of a stdio server)
+
+Configure a stdio server through `sh -c` that starts a second process, for example
+`sleep 600 & exec <server>`. Run one tool call, and then stop the server in three ways: wait for
+`idle_timeout`, change its definition, and stop the daemon. After each stop, confirm that the server and
+the second process are gone. The unit cases "Should stop the child that a pooled server leaves behind"
+and "Should stop the child that a server for one call leaves behind" in `TestStdioSessionPool` own the
+invariant. Lab walk pending.

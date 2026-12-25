@@ -2026,6 +2026,10 @@ directory). Tool discovery, `compozy__mcp_status` probes, and tool calls share t
 of starting a new one per request. A changed definition replaces the process; an unused one closes
 after `idle_timeout`; daemon shutdown closes every process.
 
+Each server runs in its own process group. When the server stops, CompozyOS also stops the processes
+that it started, for example the real server behind `npx`, `uvx`, or `sh -c`. To keep a helper running
+after its server stops, start the helper outside the MCP server.
+
 When a process fails to start or exits unexpectedly, the next launch waits 1 second, then 2, 4, and
 so on up to 60 seconds. Requests during that window fail fast with a `mcp_unreachable` diagnostic
 instead of starting another process. Status diagnostics include the last 2 KiB of the server's

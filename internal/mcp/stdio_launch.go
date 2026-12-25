@@ -48,6 +48,8 @@ type mcpStdioLayout struct {
 
 type mcpStdioLaunch struct {
 	command *exec.Cmd
+	// cleanup stops the processes that the server left behind and removes its isolated home. Call it
+	// after the session ended or the connection failed.
 	cleanup func() error
 }
 
@@ -136,9 +138,6 @@ func newMCPStdioProcess(
 	if err != nil {
 		return mcpStdioLaunch{}, err
 	}
-	cleanup := func() error {
-		return os.RemoveAll(home)
-	}
 	npmCache := firstNonEmpty(layout.npmCache, filepath.Join(home, "npm-cache"))
 	uvCache := firstNonEmpty(layout.uvCache, filepath.Join(home, "uv-cache"))
 	env := append(slices.Clone(spec.env),
@@ -151,8 +150,12 @@ func newMCPStdioProcess(
 	command := mcpStdioCommandWithExactEnv(ctx, spec.command, env, spec.args)
 	command.Dir = spec.dir
 	command.WaitDelay = mcpStdioWaitDelay
+	ownMCPStdioGroup(command)
 	if stderr != nil {
 		command.Stderr = stderr
+	}
+	cleanup := func() error {
+		return errors.Join(stopMCPStdioGroup(command), os.RemoveAll(home))
 	}
 	return mcpStdioLaunch{command: command, cleanup: cleanup}, nil
 }

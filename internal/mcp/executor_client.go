@@ -105,7 +105,7 @@ func (e *CallExecutor) openRenderedClient(
 		if err != nil {
 			return nil, err
 		}
-		session, err := e.connectClient(ctx, &mcpsdk.CommandTransport{Command: launch.command})
+		session, err := e.connectClient(ctx, mcpStdioTransport{command: launch.command})
 		if err != nil {
 			return nil, errors.Join(err, launch.cleanup())
 		}

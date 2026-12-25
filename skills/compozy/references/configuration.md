@@ -484,7 +484,8 @@ layers; none is agent-mutable.
 A process that fails to start or exits unexpectedly is relaunched only after an exponential backoff
 (1 second doubling up to 60 seconds); requests inside the window fail fast with `mcp_unreachable`
 and a diagnostic naming the remaining wait. `compozy__mcp_status` diagnostics append the redacted
-stderr tail of the current or last process. Isolated homes live under
+stderr tail of the current or last process. When a server stops, every process in its process group
+stops too, including a background helper that the server started. Isolated homes live under
 `$COMPOZY_HOME/cache/mcp/homes/` and are removed when the process ends or at the next daemon start;
 `npx` and `uvx` package caches persist in `$COMPOZY_HOME/cache/mcp/npm` and
 `$COMPOZY_HOME/cache/mcp/uv`.
