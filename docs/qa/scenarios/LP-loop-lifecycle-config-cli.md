@@ -42,3 +42,7 @@ limits and annotations, queue a second run in each profile, then complete the fi
 A's queue advances. Verify snapshots and admission keys cannot cross profiles, and a project run
 never appears in the User aggregate. Worker coverage: `TestGlobalDBLoopUserScope` with real SQLite;
 the integrated CLI journey remains pending.
+
+QA impact 2026-12-24: `loops.breaker.threshold` and `loops.breaker.probe_interval` report
+`lifecycle: "live"` and apply without a restart. All `loops.defaults.*` paths,
+`loops.reconcile_interval` and `loops.max_active_executions_per_workspace` stay restart-required.

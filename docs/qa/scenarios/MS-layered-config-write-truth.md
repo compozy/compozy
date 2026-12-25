@@ -54,3 +54,18 @@ untimed. Profile/workspace overrides are denied. A combined timeout/log change m
 restart requirement. Existing config reload/profile and CLI timeout suites own automated coverage,
 including the default loader's typed rejection. Local verification and the scenario walk are
 prohibited by release mode; main CI owns execution and the live scenario remains unverified.
+
+QA impact 2026-12-24: a config change says truthfully if it is active.
+
+1. Run `compozy config set http.port <free port> --scope user -o json`. Verify `applied: false`,
+   `lifecycle: "restart-required"` and `next_action: "restart-daemon"`.
+2. Do not restart. Save a live key, for example `attention.sound`, with the CLI and then in Settings.
+   Verify that the key applies at once.
+3. Verify that `compozy status --json` still has `config.restart_required: true` and that
+   `compozy config reload -o json` still reports the pending restart. Restart and verify that it clears.
+4. Edit `worktrees.setup_command` and `browser.idle_tab_timeout` in the file. Run `compozy config reload`.
+   Verify that both values are active without a restart.
+5. With `compozy__config_set` and `compozy__config_unset`, change `cases.retention` and
+   `agents.heartbeat.max_interval`. Verify that both succeed.
+6. Write a retired key, for example `task.orchestration.max_active_runs_per_workspace`, in the user file. Verify that
+   `compozy__config_unset` removes it and that `compozy__config_set` refuses it.

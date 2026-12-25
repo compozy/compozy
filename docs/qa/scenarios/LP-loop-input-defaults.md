@@ -24,3 +24,12 @@ src: .compozy/tasks/compozy-migration/task_09.md
 
 QA 2026-08-18: a partial runtime object round-tripped through exact `config get`, effective
 workspace defaults, dry-run values, and origin reporting after the object-path reader fix.
+
+QA impact 2026-12-24: input defaults are live, and config reads mask secret names at each level.
+
+1. Set `loops.inputs.<loop>.region` with the CLI. Verify `lifecycle: "live"` and `applied: true`.
+   Start a run with the same daemon PID and verify that it uses the value.
+2. Write `api_token = "example"` below `[loops.inputs.<loop>]` in the file, at the first level and in a
+   nested object. Verify that `compozy config list|get|show|diff -o json`, `compozy__config_list` and
+   `compozy__config_get` show the mask and never the value.
+3. Verify that the run still receives the real value.
