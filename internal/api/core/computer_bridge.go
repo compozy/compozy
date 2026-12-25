@@ -65,6 +65,7 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 		invalidComputerBody(c)
 		return
 	}
+	out.Body = bridgedUpload(c.Writer, out)
 	proxy := httputil.ReverseProxy{
 		Rewrite: func(*httputil.ProxyRequest) {},
 		Transport: computerBridgeTransport{
