@@ -4,6 +4,7 @@ import {
   isClarifyEventData,
   isCompactionItemData,
   parseClarifyEvent,
+  parseProviderFailure,
   type AgentEventPayload,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
@@ -157,8 +158,8 @@ function isSessionError(event: AgentEventPayload): boolean {
 
 function errorText(event: AgentEventPayload, { computerName, locale }: Place): string {
   const error =
-    textOf(event.failure?.summary) ??
-    textOf(event.error) ??
+    parseProviderFailure(event.failure?.summary).detail ??
+    parseProviderFailure(event.error).detail ??
     textOf(event.text) ??
     m.mobile_transcript_turn_not_completed({}, { locale });
   // The provider account is on the computer, so the phone cannot sign in to it (US-016.EC-2).
