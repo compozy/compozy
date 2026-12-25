@@ -5112,6 +5112,15 @@ func TestHostAPIHiddenTriage(t *testing.T) {
 			{ID: "visible-child", WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID,
 				Type: session.SessionTypeSpawned, State: session.StateActive,
 				Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: "visible"}},
+			// A fork is a new top-level session. A title session is internal work of the daemon.
+			{ID: "side-fork", WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID,
+				Type: session.SessionTypeUser, State: session.StateActive,
+				Lineage: &store.SessionLineage{Kind: store.LineageKindFork, ParentSessionID: "side"}},
+			{ID: "title", WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID,
+				Type: session.SessionTypeSpawned, State: session.StateActive,
+				Lineage: &store.SessionLineage{
+					Kind: store.LineageKindSpawn, ParentSessionID: "visible", SpawnRole: session.SpawnRoleAutoTitle,
+				}},
 			{
 				ID:          "visible",
 				WorkspaceID: env.workspaceID,
@@ -5126,8 +5135,9 @@ func TestHostAPIHiddenTriage(t *testing.T) {
 		}
 		var visible []hostAPISessionSummary
 		decodeResult(t, result, &visible)
-		if len(visible) != 2 ||
+		if len(visible) != 3 ||
 			!slices.ContainsFunc(visible, func(info hostAPISessionSummary) bool { return info.ID == "visible" }) ||
+			!slices.ContainsFunc(visible, func(info hostAPISessionSummary) bool { return info.ID == "side-fork" }) ||
 			!slices.ContainsFunc(visible, func(info hostAPISessionSummary) bool { return info.ID == "visible-child" }) {
 			t.Fatalf("public list=%+v", visible)
 		}
