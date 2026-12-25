@@ -112,6 +112,10 @@ Com o painel aberto, edite o texto em `render` e salve. O monitor de desenvolvim
 
 ## Publique atualizações e forneça intervalos
 
+O daemon permite três segundos para cada chamada de `view/open`, `view/event` e `view/close`.
+Retorne a primeira árvore nesse prazo. Carregue os dados lentos em segundo plano e publique as atualizações depois.
+Em Go, se `errors.Is(err, sdk.ErrPanelResetRequired)`, chame `Updates.Reset(tree)` com a árvore atual completa antes do próximo patch.
+
 A solicitação de abertura inclui a anotação da sessão que o daemon registrou, os blocos e os recursos aceitos pelo host. Retorne a árvore inicial em `Open`. Guarde `req.Updates` para publicar mudanças de outros pontos do provedor e libere esse recurso no handler de `Close`. Em um callback de evento, use `ev.Updates` na resposta para que o host a associe ao evento de origem.
 
 - Use `panel.Diff(previous, next)` com `Updates.Patch(ops...)` para alterar a árvore. Os caminhos dos patches começam na raiz da árvore, como em `/header/state/word`. Se uma atualização mudar os itens e os metadados da janela, inclua ambos no mesmo patch.

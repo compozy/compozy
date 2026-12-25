@@ -61,3 +61,15 @@ Install the generated directory without the source or its dependencies. Submit o
 Check that the workspace prefix occurs once. Verify the first Host API call in `onReady`.
 Set the Node entry to `dist/index.js` in a copy. Confirm that the build reports the missing generation file.
 Keep a timer open and disable the extension. Verify that the process stops and the extension stays disabled.
+
+## Extension runtime recovery
+
+1. Run a Go provider with an immediate Host API read in `OnReady`. Confirm the first read succeeds without a retry.
+2. Print a plain line to stdout. Inspect the redacted log and invoke another tool in the same process.
+3. Trigger a handler panic and a result above 10 MiB. Each call must fail independently.
+4. Invoke a tool with invalid input. Confirm the agent sees a corrective reason without credential data.
+5. Wrap a Host API refusal. Confirm the failure keeps the tool context and its backend category.
+6. Request session events in pages of 200. Continue from the last sequence. Confirm an oversized reply leaves the runtime active.
+7. Start a tool and reload before it finishes. Confirm the reply arrives before shutdown within the drain period.
+8. Cancel an in-flight panel patch. Reset the panel and confirm that the next update uses the new revision.
+9. Use the Go test host to exercise denied grants, a rate limit and a canceled request.

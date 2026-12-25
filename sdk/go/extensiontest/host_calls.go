@@ -86,7 +86,9 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 			return
 		}
 		if err == nil {
-			if writeErr := h.write(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result}); writeErr == nil {
+			if writeErr := h.write(
+				map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result},
+			); writeErr == nil {
 				return
 			} else {
 				err = writeErr
@@ -98,12 +100,22 @@ func (h *Host) accept(ctx context.Context, request sdk.JSONRPCRequestEnvelope) {
 		}
 		reply := sdk.JSONRPCErrorObject{Code: rpc.Code, Message: rpc.Message, Data: rpc.Data}
 		if err := h.write(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": reply}); err != nil {
-			_ = h.write(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": sdk.JSONRPCErrorObject{Code: -32603, Message: "Error exceeds the message limit"}})
+			_ = h.write(
+				map[string]any{
+					"jsonrpc": "2.0",
+					"id":      request.ID,
+					"error":   sdk.JSONRPCErrorObject{Code: -32603, Message: "Error exceeds the message limit"},
+				},
+			)
 		}
 	}()
 }
 
-func (h *Host) patch(ctx context.Context, handler sdk.TransportHandler, request sdk.JSONRPCRequestEnvelope) (any, error) {
+func (h *Host) patch(
+	ctx context.Context,
+	handler sdk.TransportHandler,
+	request sdk.JSONRPCRequestEnvelope,
+) (any, error) {
 	var frame contracts.ViewFrame
 	if err := json.Unmarshal(request.Params, &frame); err != nil {
 		return nil, sdk.NewInvalidParamsError(err.Error(), nil)

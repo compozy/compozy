@@ -60,11 +60,22 @@ func Offer(name, version string, capabilities sdk.InitializeCapabilities) sdk.In
 	}
 	slices.Sort(methods)
 	return sdk.InitializeRequest{
-		ProtocolVersion: sdk.ProtocolVersion, SupportedProtocolVersions: []string{sdk.ProtocolVersion},
-		CompozyVersion: "test", SessionNonce: "test-session",
-		Extension:    sdk.InitializeExtension{Name: name, Version: version, SourceTier: "user"},
-		Capabilities: capabilities,
-		Methods:      sdk.InitializeMethods{DaemonRequests: []string{"health_check", "shutdown"}, ExtensionServices: slices.Compact(methods)},
-		Runtime:      sdk.InitializeRuntime{HealthCheckIntervalMS: 30000, HealthCheckTimeoutMS: 5000, ShutdownTimeoutMS: 10000, DefaultHookTimeoutMS: 5000, DefaultViewTimeoutMS: 3000},
+		ProtocolVersion:           sdk.ProtocolVersion,
+		SupportedProtocolVersions: []string{sdk.ProtocolVersion},
+		CompozyVersion:            "test",
+		SessionNonce:              "test-session",
+		Extension:                 sdk.InitializeExtension{Name: name, Version: version, SourceTier: "user"},
+		Capabilities:              capabilities,
+		Methods: sdk.InitializeMethods{
+			DaemonRequests:    []string{"health_check", "shutdown"},
+			ExtensionServices: slices.Compact(methods),
+		},
+		Runtime: sdk.InitializeRuntime{
+			HealthCheckIntervalMS: 30000,
+			HealthCheckTimeoutMS:  5000,
+			ShutdownTimeoutMS:     10000,
+			DefaultHookTimeoutMS:  5000,
+			DefaultViewTimeoutMS:  3000,
+		},
 	}
 }

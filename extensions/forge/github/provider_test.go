@@ -175,7 +175,10 @@ func TestRunProviderForgeProtocolConformanceIT035(t *testing.T) {
 	err = runtime.Call(t.Context(), "heartbeat/source_poll", map[string]any{
 		"kind": "issues", "params": map[string]string{"repo": "invalid"},
 	}, nil)
-	if rpc, ok := errors.AsType[*compozysdk.RPCError](err); !ok || !strings.Contains(string(rpc.Data), "source_params_invalid") {
+	if rpc, ok := errors.AsType[*compozysdk.RPCError](
+		err,
+	); !ok ||
+		!strings.Contains(string(rpc.Data), "source_params_invalid") {
 		t.Fatalf("source RPC response = %+v", err)
 	}
 
@@ -223,12 +226,29 @@ func TestRunProviderForgeProtocolConformanceIT035(t *testing.T) {
 
 func forgeInitializeParams() compozysdk.InitializeRequest {
 	return compozysdk.InitializeRequest{
-		ProtocolVersion: "1", SupportedProtocolVersions: []string{"1"}, CompozyVersion: "test", SessionNonce: "nonce",
-		Extension:    compozysdk.InitializeExtension{Name: Name, Version: "0.1.0", SourceTier: "bundled"},
-		Capabilities: compozysdk.InitializeCapabilities{Provides: []string{"forge.provider", "heartbeat.source"}},
-		Methods: compozysdk.InitializeMethods{DaemonRequests: []string{"health_check", "shutdown"},
-			ExtensionServices: []string{"forge/capabilities", "forge/status", "forge/pr_create", "heartbeat/source_poll"}},
-		Runtime: compozysdk.InitializeRuntime{HealthCheckIntervalMS: 30000, HealthCheckTimeoutMS: 5000, ShutdownTimeoutMS: 10000, DefaultHookTimeoutMS: 5000},
+		ProtocolVersion:           "1",
+		SupportedProtocolVersions: []string{"1"},
+		CompozyVersion:            "test",
+		SessionNonce:              "nonce",
+		Extension:                 compozysdk.InitializeExtension{Name: Name, Version: "0.1.0", SourceTier: "bundled"},
+		Capabilities: compozysdk.InitializeCapabilities{
+			Provides: []string{"forge.provider", "heartbeat.source"},
+		},
+		Methods: compozysdk.InitializeMethods{
+			DaemonRequests: []string{"health_check", "shutdown"},
+			ExtensionServices: []string{
+				"forge/capabilities",
+				"forge/status",
+				"forge/pr_create",
+				"heartbeat/source_poll",
+			},
+		},
+		Runtime: compozysdk.InitializeRuntime{
+			HealthCheckIntervalMS: 30000,
+			HealthCheckTimeoutMS:  5000,
+			ShutdownTimeoutMS:     10000,
+			DefaultHookTimeoutMS:  5000,
+		},
 	}
 }
 

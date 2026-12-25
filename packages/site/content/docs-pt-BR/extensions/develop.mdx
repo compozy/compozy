@@ -305,7 +305,48 @@ O campo `remote_urls` contém o endereço da plataforma, e não o alias de host 
 
 O provider integrado `forge-github` atende `github.com` e aceita rascunhos. Ele consulta o `GITHUB_TOKEN` vinculado antes de recorrer a `gh auth token` do operador. Consulte o guia de saída assistida para vincular secrets e usar o fluxo do navegador sem credenciais.
 
+## Teste uma extensão em Go
+
+Use `extensiontest.NewHost(t, run, options)` do pacote `github.com/compozy/compozy/sdk/go/extensiontest`.
+A função recebe um contexto, stdin, stdout e stderr. Passe os fluxos para `sdk.WithStdio` e `sdk.WithStderr`.
+Registre os handlers antes de `extension.Run(ctx)`.
+
+```go
+host := extensiontest.NewHost(t, run, extensiontest.HostOptions{})
+offer := extensiontest.Offer("notes", "1.0.0", sdk.InitializeCapabilities{
+    Provides: []string{"tool.provider"},
+})
+if _, err := host.Initialize(t.Context(), offer); err != nil {
+    t.Fatal(err)
+}
+result, err := host.CallTool(t.Context(), sdk.ExtensionToolCallRequest{
+    ToolID: "ext__notes__search", Handler: "search",
+    Input: json.RawMessage(`{"query":"draft"}`),
+})
+if err != nil || len(result.Content) == 0 {
+    t.Fatalf("search returned %v, %v", result, err)
+}
+if err := host.Shutdown(t.Context()); err != nil {
+    t.Fatal(err)
+}
+```
+
+Configure `HostOptions.Handlers` para simular respostas da Host API. Conceda cada método em `offer.Capabilities.GrantedPermissions`.
+Use `OpenPanel` e `SendEvent` para testar uma visualização. Cancele o contexto de uma chamada ou use `host.Cancel()` para cancelar todas as chamadas pendentes.
+
 ## Chame a Host API
+
+Reserve stdout para JSON-RPC. Envie logs para stderr. O daemon registra linhas de texto isoladas, mas um frame JSON inválido pode encerrar o processo.
+Em Go, `OnReady` começa depois que o SDK envia a resposta de inicialização. A primeira chamada já pode acessar a Host API. Os erros vão para stderr.
+
+Cada mensagem tem limite de 10 MiB. Um resultado maior falha apenas naquela chamada.
+Para `sessions/events`, comece com `forward: true`, `limit: 200` e `offset: 0`.
+Use a última sequência recebida como próximo offset. Reduza o limite para eventos grandes.
+Sem limite, a versão atual mantém a resposta completa se ela couber. O limite padrão passa a 200 na versão v0.8.21.
+
+Retorne `sdk.NewToolFailure("tool_invalid_input", "missing_query", "Informe a consulta.", nil)` para um erro de entrada corrigível.
+Inclua apenas dados seguros para o agente. Uma falha da Host API mantém o contexto do handler e o código original em `data.host_code`.
+Em Go, use `sdk.RetryAfter(err)` para identificar limites. Consulte os [limites da Host API](/docs/extensions/permissions) antes de repetir a chamada.
 
 Declare em uma única lista os métodos que a extensão chama.
 
@@ -610,9 +651,15 @@ Use `extension.onClose` para fechar sockets e timers. O SDK espera as chamadas a
 O transporte stdio padrão encerra o processo após um segundo se restarem recursos abertos.
 Use `exitOnClose: false` se outro aplicativo controla o processo.
 
-O supervisor monitora as verificações de integridade e o encerramento dos processos. Em caso de falha, o CompozyOS registra o erro e reinicia o subprocesso com intervalos de espera que aumentam exponencialmente. Após falhas consecutivas recorrentes, desativa a extensão, cancela o registro dos recursos, marca a extensão como inativa e armazena o último erro.
+Por padrão, cinco falhas consecutivas desativam a extensão instalada no profile afetado. O estado persiste após reiniciar o daemon.
+O operador recebe um aviso. Consulte `compozy extension list` e `compozy extension logs <name>` para ver a causa e até 20 registros com dados sensíveis ocultos.
+Corrija a causa e execute `compozy extension enable <name>` nesse profile. Também é possível ativar a extensão no Marketplace.
 
-O comando `compozy extension status <name>` informa o estado atual, incluindo `consecutive_failures` e `restart_backoff_ms`. Esses campos permitem distinguir um ciclo de falhas e reinicializações de uma falha persistente sem reinício.
+O daemon aguarda até cinco segundos pelas tools em execução durante o encerramento, o reload e a troca de versão em desenvolvimento.
+Após o início do encerramento, o SDK recusa novas chamadas da Host API com `-32004`.
+
+O supervisor reinicia o processo com intervalos de espera que aumentam a cada falha.
+Use `compozy extension status <name>` para consultar `consecutive_failures` e `restart_backoff_ms`.
 
 - A instalação, a atualização, os comandos `enable` e `disable` e a remoção reiniciam apenas os processos da extensão alterada. As demais extensões continuam em execução. As chamadas em andamento na extensão alterada têm até cinco segundos para terminar. Depois desse prazo, elas terminam com um erro.
 - Ao encerrar, o daemon envia primeiro um pedido cooperativo de `shutdown`. Se necessário, a camada de subprocessos força o encerramento.

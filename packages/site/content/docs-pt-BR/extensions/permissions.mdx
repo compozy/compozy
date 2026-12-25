@@ -130,6 +130,11 @@ Planeje a versão publicada para operações de leitura. Distribua os recursos q
 
 ## Aplicação das permissões
 
+A Host API permite 10 chamadas por segundo por extensão, com pico de 20.
+`view/patch` tem limite separado de 60 chamadas por segundo, com pico de 120 no profile e workspace.
+Para `-32002` ou `429`, aguarde `data.retry_after_ms` antes de repetir uma chamada segura.
+Apenas `automation/triggers/create` e `automation/triggers/update` aceitam `webhook_secret_value` na raiz. Nunca registre esse valor nos logs.
+
 A cada chamada da Host API, o CompozyOS verifica as permissões efetivas da extensão. Se negar a chamada, o protocolo retorna o erro `capability_denied` com o nome do método, sem resultados parciais. O CompozyOS calcula as permissões uma vez por escopo da sessão. Considera a lista declarada, o limite da origem e a política de recursos do operador em `[extensions.resources]`. As permissões nunca aumentam durante a execução.
 
 A publicação de recursos (`resources/snapshot`) tem uma restrição adicional. Em `[resources.publish]`, o manifesto declara as famílias de recursos e o limite de escopo solicitado. Vale a condição mais restritiva entre o pedido do manifesto, o nível da origem, a política do operador e o escopo da sessão.

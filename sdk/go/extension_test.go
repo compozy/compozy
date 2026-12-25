@@ -598,7 +598,9 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 					Permissions: compozysdk.PermissionsConfig{Requires: []compozysdk.HostAPIMethod{permission}},
 					Resources: compozysdk.DescribeResources{
 						CmdPalette: contracts.CmdPaletteConfig{
-							Views: []contracts.CmdPaletteView{{ID: "browser", Title: "Notes", Kind: "list", Program: true}},
+							Views: []contracts.CmdPaletteView{
+								{ID: "browser", Title: "Notes", Kind: "list", Program: true},
+							},
 						},
 					},
 				}, compozysdk.WithStdio(input, output), compozysdk.WithStderr(stderr),
@@ -617,11 +619,15 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			}
 			return extension.Run(ctx)
 		}
-		host := extensiontest.NewHost(t, run, extensiontest.HostOptions{Handlers: map[compozysdk.HostAPIMethod]compozysdk.TransportHandler{
-			permission: func(context.Context, json.RawMessage, compozysdk.JSONRPCRequestEnvelope) (any, error) {
-				return nil, compozysdk.NewInvalidParamsError("workspace refused", nil)
-			},
-		}})
+		host := extensiontest.NewHost(
+			t,
+			run,
+			extensiontest.HostOptions{Handlers: map[compozysdk.HostAPIMethod]compozysdk.TransportHandler{
+				permission: func(context.Context, json.RawMessage, compozysdk.JSONRPCRequestEnvelope) (any, error) {
+					return nil, compozysdk.NewInvalidParamsError("workspace refused", nil)
+				},
+			}},
+		)
 		offer := extensiontest.Offer("Go Tool", "0.1.0", compozysdk.InitializeCapabilities{
 			Provides: []string{"tool.provider"}, GrantedPermissions: []compozysdk.HostAPIMethod{permission},
 		})
@@ -664,7 +670,10 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 		}
 		request.Input = json.RawMessage(`{"query":"remote"}`)
 		_, err = host.CallTool(t.Context(), request)
-		if rpc, ok := errors.AsType[*compozysdk.RPCError](err); !ok || rpc.Code != -32010 || !strings.Contains(rpc.Error(), "list sessions: Invalid params: workspace refused") || !strings.Contains(string(rpc.Data), `"host_code":-32602`) {
+		if rpc, ok := errors.AsType[*compozysdk.RPCError](
+			err,
+		); !ok || rpc.Code != -32010 || !strings.Contains(rpc.Error(), "list sessions: Invalid params: workspace refused") ||
+			!strings.Contains(string(rpc.Data), `"host_code":-32602`) {
 			t.Fatalf("wrapped Host API failure = %#v", err)
 		}
 		if err := host.Shutdown(t.Context()); err != nil {
@@ -1367,7 +1376,12 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 		if err := absent.HeartbeatSource("valid", compozysdk.HeartbeatSourceKind{}, nil); err == nil {
 			t.Fatal("nil extension accepted")
 		}
-		if err := extension.HeartbeatSource("valid", compozysdk.HeartbeatSourceKind{}, nil); err == nil || !strings.Contains(err.Error(), "handler") {
+		if err := extension.HeartbeatSource(
+			"valid",
+			compozysdk.HeartbeatSourceKind{},
+			nil,
+		); err == nil ||
+			!strings.Contains(err.Error(), "handler") {
 			t.Fatalf("nil handler = %v", err)
 		}
 		for _, kind := range []string{"my.kind", "a/b", "space kind", " issues "} {
@@ -1434,7 +1448,12 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 		}
 		var initialized compozysdk.InitializeResponse
 		decodeResult(t, init.Result, &initialized)
-		if err := extension.HeartbeatSource("late", compozysdk.HeartbeatSourceKind{}, nil); err == nil || !strings.Contains(err.Error(), "initialization") {
+		if err := extension.HeartbeatSource(
+			"late",
+			compozysdk.HeartbeatSourceKind{},
+			nil,
+		); err == nil ||
+			!strings.Contains(err.Error(), "initialization") {
 			t.Fatalf("late registration = %v", err)
 		}
 		if len(initialized.HeartbeatSourceKinds) != 1 {

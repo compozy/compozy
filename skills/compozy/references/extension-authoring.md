@@ -108,7 +108,9 @@ Pass `{ signal }` to Host API methods. Shutdown and stdin closure abort the sign
 Register cleanup with `extension.onClose`. The default stdio runtime exits after a one-second grace period.
 Use `exitOnClose: false` when another application owns the process.
 
-Go `OnReady` callbacks start after initialization. Register them before `Run`, treat `ctx.Done()` as
+Reserve stdout for JSON-RPC. Write diagnostics to stderr.
+Check `supported_protocol_versions` for protocol 1 when the daemon prefers a newer version.
+Go `OnReady` callbacks start after the SDK writes the initialization response. Register them before `Run`, treat `ctx.Done()` as
 the stop signal, and return promptly. On shutdown, the SDK cancels accepted callbacks and takes one
 bounded drain snapshot at the request deadline or negotiated runtime timeout. Observable completion
 wins when completion and deadline are both ready; `Run` reports non-cancellation failures captured
@@ -116,6 +118,16 @@ by that snapshot, while failures recorded after a deadline decision are excluded
 outlives that decision may outlive `Run`. Registrations after shutdown or runtime closure are ignored.
 
 ## Permissions And Consent
+
+The default Host API limit is 10 calls per second with a burst of 20.
+`view/patch` permits 60 per second with a burst of 120 per profile and workspace.
+Use `sdk.RetryAfter(err)` for `-32002` and `429`. Retry only safe operations.
+View handlers have three seconds. Publish slow results later.
+For `sessions/events`, set `limit: 200` and `forward: true`. Continue from the last sequence with `offset`.
+Each JSON-RPC frame must fit in 10 MiB. An oversized result fails only its own call.
+Use `sdk.NewToolFailure` for public domain errors. Keep private details out of messages.
+The Go SDK accepts `webhook_secret_value` only for trigger creation and updates.
+Use `extensiontest.NewHost` for tests with real frames, deadlines and grants.
 
 `permissions.requires` is the single authored list: the Host API method paths the extension calls,
 validated against the closed Host API method set at build, validate, install, and load. An unknown value is a

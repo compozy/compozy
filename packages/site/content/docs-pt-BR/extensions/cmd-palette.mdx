@@ -98,6 +98,9 @@ A ferramenta de origem deve ser somente leitura. A validação rejeita ferrament
 
 ## Visualizações programáveis
 
+O daemon permite três segundos para cada chamada de `view/open`, `view/event` e `view/close`.
+Retorne a primeira árvore nesse prazo. Carregue os dados lentos em segundo plano e publique as atualizações depois.
+
 Uma visualização programável usa `program: true` em vez de `source`. A interface pública `view.provider` fornece a visualização. Para criar um programa em TypeScript, comece pelo modelo completo.
 
 ```bash

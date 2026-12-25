@@ -110,6 +110,9 @@ rejected at validation time, so opening a declarative view never starts an appro
 
 ## Programmable views
 
+The daemon allows three seconds for each `view/open`, `view/event` and `view/close` call.
+Return the first tree within this period. Load slow data in the background and publish updates later.
+
 A programmable view sets `program: true` instead of `source`. It is backed by the public
 `view.provider` provide surface. For a TypeScript program, start from the complete
 template:

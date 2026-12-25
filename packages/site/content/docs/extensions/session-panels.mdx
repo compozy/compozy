@@ -121,6 +121,10 @@ when that generation changes. The next open renders the new text.
 
 ## Publish updates and serve ranges
 
+The daemon allows three seconds for each `view/open`, `view/event` and `view/close` call.
+Return the first tree within this period. Load slow data in the background and publish updates later.
+In Go, if `errors.Is(err, sdk.ErrPanelResetRequired)`, call `Updates.Reset(tree)` with the complete current tree before the next patch.
+
 The open request includes the daemon-stamped session annotation and the host's supported blocks and
 capabilities. Return the first tree from `Open`. Keep `req.Updates` if you need to publish changes from
 elsewhere in the provider, and release it from your `Close` handler. Use `ev.Updates` for a response
