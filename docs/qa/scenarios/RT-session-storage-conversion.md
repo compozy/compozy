@@ -19,6 +19,14 @@ overlaps: RT-session-event-owner-isolation; RT-session-delete-owned-history
 Use an isolated home that an earlier release wrote. It needs one session database of 500 MB or more and
 several small ones, all with long tool output. The worker starts two minutes after readiness.
 
+## Before conversion
+
+Open one stopped session immediately after startup. Read events and history concurrently.
+Confirm that both calls preserve the original events, including pending rewind receipts.
+Check a separate older database with a different owner. Confirm that the daemon refuses access and leaves the files unchanged.
+Stop the daemon during background upgrades. Restart and verify that the remaining sessions still open.
+Confirm that `compozy doctor` reports the ownership failure and that the worker never converts that database.
+
 ## Lab
 
 Run the lab only with the permission of the operator of the computer.

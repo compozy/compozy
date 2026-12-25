@@ -47,6 +47,7 @@ const (
 	bootSessionUpgradeSkipped bootSessionUpgradeOutcome = iota
 	bootSessionUpgradeUnchanged
 	bootSessionUpgradeOpened
+	bootSessionUpgradeDeferred
 )
 
 // bootSessionProgress serializes the restart journal's counts of one stage across the worker pool.
@@ -93,11 +94,9 @@ func (p *bootSessionProgress) advance(count int64) {
 	p.report.Report(globaldb.MigrationProgress{Stage: p.stage, Completed: p.completed, Total: p.total})
 }
 
-// upgradeBootSessionDatabases brings every retained session database to the current schema and
-// projection. A session whose files are byte-identical to the ones a previous boot verified
-// against the same schema head is not opened again; every other session is verified by a bounded
-// worker pool. A coordinated-restart replacement reports each session to the restart journal, so
-// the desktop shows real counts while a large history upgrades instead of a frozen install stage.
+// upgradeBootSessionDatabases verifies recovery candidates before serving. It hands idle histories
+// to the storage worker. A first read can upgrade a history before the worker reaches it.
+// The restart journal counts each decision and reports a fixed total across the worker pool.
 // A session that cannot be opened is held back and its files stay unchanged: corruption, a missing or
 // foreign database, an incompatible schema or a timeout of one session never stops the start.
 func upgradeBootSessionDatabases(
@@ -117,6 +116,7 @@ func upgradeBootSessionDatabases(
 
 	refusals := make([]error, len(infos))
 	outcomes, pending := planBootSessionUpgrades(infos, watermarks)
+	pending = state.queueIdleUpgrades(infos, outcomes, pending, watermarks)
 	tracker.advance(int64(len(infos) - len(pending)))
 
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -157,7 +157,7 @@ func upgradeBootSessionDatabases(
 	}
 	failures := bootSessionFailures(infos, refusals)
 	// An unchanged session counts as readable, because its boot proof reads the database file.
-	if err := sharedSessionStorageFailure(len(ready), failures); err != nil {
+	if err := sharedSessionStorageFailure(len(ready)-counts[bootSessionUpgradeDeferred], failures); err != nil {
 		return nil, err
 	}
 	for index := range failures {
@@ -167,13 +167,14 @@ func upgradeBootSessionDatabases(
 		"sessions", len(infos),
 		"unchanged_sessions", counts[bootSessionUpgradeUnchanged],
 		"opened_sessions", counts[bootSessionUpgradeOpened],
+		"deferred_sessions", counts[bootSessionUpgradeDeferred],
 		"refused_sessions", len(failures),
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
 }
 
-// planBootSessionUpgrades returns the positions of the sessions that this boot must open.
+// planBootSessionUpgrades finds the sessions without a current proof.
 func planBootSessionUpgrades(
 	infos []*session.Info,
 	watermarks *bootSessionWatermarks,

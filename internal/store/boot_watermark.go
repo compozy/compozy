@@ -10,11 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
-	"github.com/compozy/compozy/internal/version"
 )
 
 const (
@@ -234,68 +232,4 @@ func MigrationStreamHead(stream MigrationStream) (string, error) {
 	}
 	return fmt.Sprintf("%s:%d:%d:%s",
 		stream.Name, directory.maxVersion, directory.migrationCount, directory.sumDigest), nil
-}
-
-// BootWatermarkBinary identifies the running build. Proofs recorded by another build are never
-// honored, because the checks that build ran at boot may differ from this one's. The identity is
-// resolved once per process.
-func BootWatermarkBinary() (string, error) {
-	return bootWatermarkBinary()
-}
-
-var bootWatermarkBinary = sync.OnceValues(func() (string, error) {
-	path, err := os.Executable()
-	if err != nil {
-		return "", fmt.Errorf("store: resolve executable for boot watermark: %w", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("store: stat executable for boot watermark: %w", err)
-	}
-	build := version.Current()
-	return BootWatermarkBuildIdentity(build.Version, build.Commit, info.Size(), info.ModTime().UnixNano(),
-		func() (string, error) { return executableDigest(path) })
-})
-
-// BootWatermarkBuildIdentity names one build. Executable size and modification time can collide
-// across builds, so they are only ever combined with a build-specific identifier: the stamped
-// release version and commit, or, for a build that carries no commit stamp, a digest of the
-// executable's content. A build that can supply neither has no identity.
-func BootWatermarkBuildIdentity(
-	release string,
-	commit string,
-	size int64,
-	modTime int64,
-	contentDigest func() (string, error),
-) (string, error) {
-	commit = strings.TrimSpace(commit)
-	// A build from a modified tree shares its commit stamp with every other such build.
-	if commit != "" && commit != "unknown" && !strings.Contains(release, "dirty") {
-		return fmt.Sprintf("build:%s:%s:%d:%d", strings.TrimSpace(release), commit, size, modTime), nil
-	}
-	digest, err := contentDigest()
-	if err != nil {
-		return "", fmt.Errorf("store: digest executable for boot watermark: %w", err)
-	}
-	if strings.TrimSpace(digest) == "" {
-		return "", errors.New("store: executable digest for boot watermark is empty")
-	}
-	return fmt.Sprintf("sha256:%s:%d:%d", digest, size, modTime), nil
-}
-
-func executableDigest(path string) (digest string, err error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		if closeErr := file.Close(); closeErr != nil && err == nil {
-			err = closeErr
-		}
-	}()
-	hash := sha256.New()
-	if _, err = io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
 }

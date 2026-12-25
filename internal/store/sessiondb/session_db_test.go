@@ -6185,6 +6185,21 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 			t.Fatalf("OpenSessionDBReadOnly(behind) error = %v, want ErrSchemaBehind", err)
 		}
 		assertReadOnlySessionDatabaseUnchanged(t, path, before)
+
+		// Background consumers can migrate only the database of the verified owner.
+		if _, err := OpenExistingSessionReader(ctx, testSessionDBOwner("foreign"), path); !errors.Is(
+			err, ErrSessionDBOwnerMismatch,
+		) {
+			t.Fatalf("foreign upgrade error = %v", err)
+		}
+		assertReadOnlySessionDatabaseUnchanged(t, path, before)
+		reader, err := OpenExistingSessionReader(ctx, testSessionDBOwner("sess-read-only-behind"), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reader.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	t.Run("Should query an existing database through the read-only contract", func(t *testing.T) {

@@ -479,7 +479,7 @@ func (m *Manager) openDeriveQueryRecorder(
 		}
 		return nil, nil, fmt.Errorf("session: stat events database for %q: %w", snapshot.meta.ID, err)
 	}
-	reader, err := m.openQueryStore(ctx, owner, dbPath)
+	reader, err := m.openStoredQuery(ctx, owner, dbPath)
 	if err != nil {
 		return nil, nil, normalizeRecorderOpenError(snapshot.meta.ID, err)
 	}

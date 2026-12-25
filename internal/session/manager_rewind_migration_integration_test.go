@@ -20,6 +20,21 @@ import (
 func TestManagerRewindMigration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve an interrupted rewind when the first read upgrades its history [IT-004]", func(t *testing.T) {
+		t.Parallel()
+		h, id := legacyRewindHarness(t)
+		if _, err := h.manager.Events(t.Context(), id, store.EventQuery{}); err != nil {
+			t.Fatal(err)
+		}
+		pending, found, err := h.manager.pendingRewind(t.Context(), id)
+		if err != nil || !found || pending.IdempotencyKey != "interrupted" || pending.Finalized {
+			t.Fatalf("pending receipt after first read = %+v, %t, %v", pending, found, err)
+		}
+		requireRewindAudits(t, h, id, "completed")
+		requireLegacyRewindReplay(t, h, id)
+		requireLegacyRewindRecovered(t, h, id)
+	})
+
 	t.Run("Should replay the original five-field request after migration [IT-004]", func(t *testing.T) {
 		t.Parallel()
 		h, id := migratedRewindHarness(t)
@@ -65,7 +80,7 @@ func TestManagerRewindMigration(t *testing.T) {
 	})
 }
 
-func migratedRewindHarness(t *testing.T) (*harness, string) {
+func legacyRewindHarness(t *testing.T) (*harness, string) {
 	t.Helper()
 	ctx := t.Context()
 	epochs := newFakeTranscriptEpochStore()
@@ -84,15 +99,22 @@ func migratedRewindHarness(t *testing.T) (*harness, string) {
 	seedRewindVersion13(t, path, s.ID, s.WorkspaceID)
 	substituteManagerSessionDBFamily(t, s.DBPath(), path)
 	h.manager = newManagerWithHarness(t, h, WithTranscriptEpochStore(epochs))
-	if err := h.manager.UpgradeSessionDatabase(ctx, s.ID); err != nil {
+	return h, s.ID
+}
+
+func migratedRewindHarness(t *testing.T) (*harness, string) {
+	t.Helper()
+	h, id := legacyRewindHarness(t)
+	ctx := t.Context()
+	if err := h.manager.UpgradeSessionDatabase(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	pending, found, err := h.manager.pendingRewind(ctx, s.ID)
+	pending, found, err := h.manager.pendingRewind(ctx, id)
 	if err != nil || !found || pending.IdempotencyKey != "interrupted" || pending.Finalized {
 		t.Fatalf("pending receipt after migration = %+v, %t, %v", pending, found, err)
 	}
-	requireRewindAudits(t, h, s.ID, "completed")
-	return h, s.ID
+	requireRewindAudits(t, h, id, "completed")
+	return h, id
 }
 
 func requireLegacyRewindReplay(t *testing.T, h *harness, id string) {

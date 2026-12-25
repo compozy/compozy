@@ -9171,53 +9171,114 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
-	// Invariant: a proof belongs to one build. Executable size and modification time can collide
-	// across builds, so the identity always carries the commit stamp or a content digest.
-	t.Run("Should bind proofs to the build instead of executable size and timestamp", func(t *testing.T) {
+	// Invariant: a build-only update can reuse proofs. Changed checks, projection or migrations must invalidate them.
+	t.Run("Should bind stored proofs to the verification rules and complete schema head", func(t *testing.T) {
 		t.Parallel()
-		digest := func(value string, err error) func() (string, error) {
-			return func() (string, error) { return value, err }
+		head, err := store.MigrationStreamHead(sessiondb.MigrationStream())
+		if err != nil {
+			t.Fatal(err)
 		}
-		identity := func(release, commit string, content func() (string, error)) string {
-			t.Helper()
-			got, err := store.BootWatermarkBuildIdentity(release, commit, 4096, 1700000000, content)
-			if err != nil {
-				t.Fatalf("BootWatermarkBuildIdentity(%q, %q) error = %v", release, commit, err)
+		paths := compozyconfig.HomePaths{HomeDir: t.TempDir(), SessionsDir: t.TempDir()}
+		marks := loadBootSessionWatermarks(paths, discardLogger())
+		current := bootSessionProfile(bootSessionCheckVersion, transcript.ProjectionVersion, head)
+		entries := map[string]bootSessionWatermark{"history": {Verified: true}}
+		for _, profile := range []string{
+			current,
+			bootSessionProfile(bootSessionCheckVersion+1, transcript.ProjectionVersion, head),
+			bootSessionProfile(bootSessionCheckVersion, transcript.ProjectionVersion+1, head),
+			bootSessionProfile(bootSessionCheckVersion, transcript.ProjectionVersion, head+"-different-digest"),
+			"build:previous-release",
+			"sha256:unstamped-build",
+		} {
+			if err := store.WriteBootWatermarks(marks.path, profile, entries); err != nil {
+				t.Fatal(err)
 			}
-			return got
-		}
-		unused := digest("", errors.New("a stamped build must not be digested"))
-		if identity("1.2.3", "abc1234", unused) == identity("1.2.3", "def5678", unused) ||
-			identity("1.2.3", "abc1234", unused) == identity("1.2.4", "abc1234", unused) {
-			t.Fatal("stamped builds with equal size and timestamp share an identity")
-		}
-		if identity("1.2.3-dirty", "abc1234", digest("aaaa", nil)) ==
-			identity("1.2.3-dirty", "abc1234", digest("bbbb", nil)) {
-			t.Fatal("builds of a modified tree with one stamp, size and timestamp share an identity")
-		}
-		if identity("dev", "unknown", digest("aaaa", nil)) == identity("dev", "unknown", digest("bbbb", nil)) {
-			t.Fatal("unstamped builds with equal size and timestamp share an identity")
-		}
-		first, second := identity(
-			"dev",
-			"unknown",
-			digest("aaaa", nil),
-		), identity(
-			"dev",
-			"unknown",
-			digest("aaaa", nil),
-		)
-		if first != second {
-			t.Fatal("one unstamped build reports two identities")
-		}
-		for _, content := range []func() (string, error){digest("", errors.New("unreadable")), digest("", nil)} {
-			if got, err := store.BootWatermarkBuildIdentity("dev", "unknown", 4096, 1700000000, content); err == nil {
-				t.Fatalf("unidentifiable build = %q, want an error that disables proofs", got)
+			next := loadBootSessionWatermarks(paths, discardLogger())
+			if next.previous["history"].Verified != (profile == current) {
+				t.Fatalf("proof from profile %q under %q = %+v", profile, next.profile, next.previous)
 			}
 		}
-		running, err := store.BootWatermarkBinary()
-		if err != nil || running == "" {
-			t.Fatalf("BootWatermarkBinary() = %q, %v; want the running build's identity", running, err)
+	})
+
+	// Invariant: only settled, stopped sessions can move to the storage worker. Deferral is never a proof.
+	t.Run("Should leave idle history to the worker and keep restart candidates eager", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		paths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+		infos := []*session.Info{
+			{ID: "idle", State: session.StateStopped, StopReason: store.StopCompleted},
+			{ID: "foreign", State: session.StateStopped, StopReason: store.StopUserCanceled},
+			{ID: "crashed", State: session.StateStopped, StopReason: store.StopAgentCrashed},
+			{ID: "restart", State: session.StateStopped, StopReason: store.StopShutdown},
+			{ID: "instance", State: session.StateStopped, StopReason: store.StopCompleted, InstanceID: "inst"},
+			{ID: "active", State: session.StateActive},
+			{ID: "uncertain", State: session.StateStopped},
+			{ID: "missing", State: session.StateStopped, StopReason: store.StopCompleted},
+		}
+		past := time.Now().Add(-time.Hour)
+		for _, info := range infos {
+			dir := filepath.Join(paths.SessionsDir, info.ID)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{store.SessionDatabaseName, store.SessionMetaName} {
+				if info.ID == "missing" && name == store.SessionDatabaseName {
+					continue
+				}
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(info.ID), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, past, past); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		catalog := &storageWorkerFixture{}
+		manager := &struct {
+			*databaseUpgradeManager
+			sessionStorageSource
+		}{&databaseUpgradeManager{
+			fakeSessionManager: &fakeSessionManager{infos: infos},
+			upgradeErrors:      map[string]error{"foreign": sessiondb.ErrSessionDBOwnerMismatch},
+		}, catalog}
+		registry := &struct {
+			Registry
+			sessionStorageCatalog
+		}{nil, catalog}
+		state := &bootState{logger: discardLogger(), sessions: manager, registry: registry}
+		marks := loadBootSessionWatermarks(paths, state.logger)
+		ready, err := upgradeBootSessionDatabases(t.Context(), state, infos, nil, marks)
+		if err != nil || len(ready) != len(infos) || len(state.idleUpgrades) != 2 {
+			t.Fatalf("ready=%d, queue=%+v, error=%v", len(ready), state.idleUpgrades, err)
+		}
+		slices.Sort(manager.upgraded)
+		if !slices.Equal(manager.upgraded, []string{"active", "crashed", "instance", "missing", "restart", "uncertain"}) {
+			t.Fatalf("eager sessions = %v", manager.upgraded)
+		}
+		if _, ok := marks.current("idle"); ok {
+			t.Fatal("merely queueing a session recorded a successful check")
+		}
+		draining := true
+		worker := sessionStorageWorker{
+			sessions: manager, idleUpgrades: state.idleUpgrades, watermarks: marks, logger: state.logger,
+			draining: func() bool { return draining },
+		}
+		if worker.upgradeIdleSessions(t.Context()) || len(worker.idleUpgrades) != 2 {
+			t.Fatal("a draining worker consumed the upgrade queue")
+		}
+		draining = false
+		if !worker.upgradeIdleSessions(t.Context()) || len(manager.held) != 1 ||
+			manager.held[0].Cause != session.RecoveryCauseOwnerMismatch {
+			t.Fatalf("recovery failures = %+v", manager.held)
+		}
+		next := loadBootSessionWatermarks(paths, state.logger)
+		if next.verified("foreign") {
+			t.Fatal("a refused history obtained a proof")
+		}
+		if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") &&
+			(!next.verified("idle") || !next.rewindClear("idle")) {
+			t.Fatal("the worker lost the verified session or its rewind result")
 		}
 	})
 
@@ -9442,7 +9503,7 @@ func TestBootSessionRepair(t *testing.T) {
 		if err := os.WriteFile(indexPath, foreign, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		expect("another build or schema head",
+		expect("another verification profile or schema head",
 			[]string{"sess-crashed", "sess-idle", "sess-new"}, []string{"sess-crashed"})
 
 		// A timestamp inside the settle window cannot distinguish a later write, so it is never recorded.

@@ -79,6 +79,7 @@ type bootState struct {
 	runtimeWorkers       daemonRuntimeWorkers
 	accountToken         string
 	signInDeferred       []func(context.Context) error
+	idleUpgrades         []idleSessionUpgrade
 	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
 	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
 	remoteOperator       *remoteOperatorHandler

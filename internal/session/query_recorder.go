@@ -24,6 +24,18 @@ type storedRecorderTarget struct {
 }
 
 func (m *Manager) openQueryRecorder(ctx context.Context, id string) (EventReadCloser, func() error, error) {
+	reader, closeReader, err := m.openQueryRecorderOnce(ctx, id)
+	if !errors.Is(err, store.ErrSchemaBehind) || ctx.Err() != nil {
+		return reader, closeReader, err
+	}
+	if err := m.UpgradeSessionDatabase(ctx, id); err != nil {
+		return nil, nil, err
+	}
+	// Resolve the target again. The session could have become live during the upgrade.
+	return m.openQueryRecorderOnce(ctx, id)
+}
+
+func (m *Manager) openQueryRecorderOnce(ctx context.Context, id string) (EventReadCloser, func() error, error) {
 	if m.openQueryStore == nil {
 		return nil, nil, errors.New("session: query recorder opener is required")
 	}
@@ -53,6 +65,18 @@ func (m *Manager) openQueryRecorder(ctx context.Context, id string) (EventReadCl
 	return nil, nil, errors.New("session: query recorder retry exhausted")
 }
 
+// openStoredQuery preserves the owner's original lookup for derive snapshots and usage windows.
+func (m *Manager) openStoredQuery(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+	reader, err := m.openQueryStore(ctx, owner, path)
+	if !errors.Is(err, store.ErrSchemaBehind) || ctx.Err() != nil {
+		return reader, err
+	}
+	if err := m.UpgradeSessionDatabase(ctx, owner.SessionID); err != nil {
+		return nil, err
+	}
+	return m.openQueryStore(ctx, owner, path)
+}
+
 // BorrowEventWindowReader lends the handle that already serves a session: the recorder of a live
 // session, or the pooled reader of a stored one. It returns false when it has no handle to lend, so
 // the caller opens its own. The reader is valid until release.
@@ -70,7 +94,7 @@ func (m *Manager) BorrowEventWindowReader(
 		return nil, nil, false
 	}
 	path := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, owner.SessionID))
-	stored, err := m.openQueryStore(ctx, owner, path)
+	stored, err := m.openStoredQuery(ctx, owner, path)
 	if err != nil {
 		m.logger.DebugContext(
 			ctx,
@@ -92,12 +116,28 @@ func (m *Manager) BorrowEventWindowReader(
 	return nil, nil, false
 }
 
-// UpgradeSessionDatabase lets the daemon migrate retained histories before
-// publishing read-only surfaces. Older schemas, stale rewind baselines, and projection repairs
-// that outlast the reader's open bound open a writer; unknown, ahead, corrupt, or foreign
+// UpgradeSessionDatabase serializes first access and background maintenance per session.
+// Increase daemon.bootSessionCheckVersion when the checks here change.
+// Older schemas, stale rewind baselines, and projection repairs
+// that outlast the reader's open bound open a writer. Unknown, ahead, corrupt, or foreign
 // databases retain their refusal unchanged.
 func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
-	reader, cleanup, err := m.openQueryRecorder(ctx, id)
+	id = strings.TrimSpace(id)
+	if ctx == nil {
+		return errors.New("session: upgrade context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err, _ := m.databaseUpgrades.Do(id, func() (any, error) {
+		return nil, m.upgradeSessionDatabase(ctx, id)
+	})
+	return err
+}
+
+func (m *Manager) upgradeSessionDatabase(ctx context.Context, id string) error {
+	// Recheck under the flight. A concurrent reader can already have finished the migration.
+	reader, cleanup, err := m.openQueryRecorderOnce(ctx, id)
 	if err == nil {
 		stateReader, ok := reader.(store.ConversationRewindReader)
 		stale := false

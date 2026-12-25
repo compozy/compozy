@@ -224,12 +224,6 @@ func (m *Manager) pendingRewind(
 	id string,
 ) (receipt store.ConversationRewindResult, found bool, retErr error) {
 	r, cleanup, err := m.openQueryRecorder(ctx, id)
-	if errors.Is(err, store.ErrSchemaBehind) {
-		if err := m.UpgradeSessionDatabase(ctx, id); err != nil {
-			return receipt, false, err
-		}
-		r, cleanup, err = m.openQueryRecorder(ctx, id)
-	}
 	if errors.Is(err, ErrSessionNotFound) {
 		return receipt, false, nil
 	}

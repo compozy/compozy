@@ -93,7 +93,7 @@ func (o *Observer) queryTokenUsageWindow(
 		}
 	}
 	path := store.SessionDBFile(filepath.Join(o.homePaths.SessionsDir, q.SessionID))
-	ledger, err := sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+	ledger, err := sessiondb.OpenExistingSessionReader(ctx, owner, path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 )
 
+// Increase bootSessionCheckVersion when the repair checks or their results change.
 // bootSessionRepair installs lifecycle handlers before replaying pending stops and repairing history.
 // A failure of one session holds that session back. Only a failure that the sessions share, such as the
 // global database or the storage of the sessions, stops the start.

@@ -60,6 +60,9 @@ Read tool output through `compozy session events`, `history` or the HTTP/UDS rou
 `content_blobs` table in place of long tool literals. Public reads restore the original bytes. A missing or
 damaged blob gives a notice in that value only, and the daemon log names the blob.
 
+A first read of a stopped session can upgrade an older history before background maintenance starts.
+Use `compozy doctor` to inspect any failure. Preserve the session folder and all database sidecars.
+
 The daemon converts stopped sessions from earlier releases to this format in the background, and then
 makes their `events.db` files smaller. This maintenance has no command or setting, and it gives way when a
 session is used. A smaller file after an upgrade is not data loss. Do not copy or replace `events.db` while
