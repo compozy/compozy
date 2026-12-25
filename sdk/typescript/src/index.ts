@@ -1,6 +1,6 @@
 export { Extension } from "./extension.js";
 export type { HookHandler, HookOptions } from "./extension-hooks.js";
-export { HostAPI } from "./host-api.js";
+export { HostAPI, type HostCallOptions } from "./host-api.js";
 export {
   registerSessionSubscriber,
   SESSION_CHANGED_METHOD,
@@ -31,8 +31,9 @@ export {
   ensureRPCError,
   errorFromObject,
   isRPCError,
+  newToolFailure,
 } from "./errors.js";
-export type { ToolExecutionData } from "./errors.js";
+export type { ToolExecutionData, ToolFailureCategory } from "./errors.js";
 export {
   FORGE_CAPABILITIES_METHOD,
   FORGE_PR_CREATE_METHOD,
@@ -374,3 +375,4 @@ export type {
   PanelReadRequest,
   PanelSession,
 } from "./session-panel.js";
+export type * from "./types.js";

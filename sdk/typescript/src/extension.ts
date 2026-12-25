@@ -124,8 +124,11 @@ export class Extension {
     this.describeProcess = options.describeProcess ?? defaultExtensionDescribeProcess();
     this.host = new HostAPI(
       {
-        call: async <TResult>(method: string, params?: unknown): Promise<TResult> =>
-          await this.transport.call<TResult>(method, params),
+        call: async <TResult>(
+          method: string,
+          params?: unknown,
+          signal?: AbortSignal
+        ): Promise<TResult> => await this.transport.call<TResult>(method, params, signal),
       },
       { isReady: () => this.initialized && !this.shutdownStarted }
     );

@@ -23,6 +23,7 @@ import {
   NotInitializedError,
   ShutdownInProgressError,
   ToolExecutionError,
+  newToolFailure,
 } from "../errors.js";
 import { panel, panelBlocks } from "../panel-blocks.js";
 import { panelLocale, type PanelSession } from "../session-panel.js";
@@ -115,11 +116,9 @@ describe("Extension", () => {
         },
       }
     );
-    extension
-      .onReady(ready)
-      .hook("prompt.post_assemble", { profile: "finance" }, payload => ({
-        prompt: "Hello " + payload.prompt,
-      }));
+    extension.onReady(ready).hook("prompt.post_assemble", { profile: "finance" }, payload => ({
+      prompt: "Hello " + payload.prompt,
+    }));
     expect(extension.describe().hook_events).toEqual([
       { event: "prompt.post_assemble", profile: "finance", handler: true },
     ]);
@@ -142,6 +141,25 @@ describe("Extension", () => {
       }
     );
     await expect(extension.start()).rejects.toThrow("No hook handler");
+  });
+
+  it("selects version 1 when a newer host still advertises it", async () => {
+    const pair = createMockTransportPair();
+    const extension = new Extension(
+      { name: "sample", version: "1.0.0" },
+      { transport: pair.extension }
+    );
+    const started = extension.start();
+    const request = { ...initializeFor(extension), protocol_version: "2" };
+    await expect(
+      pair.host.call("initialize", { ...request, supported_protocol_versions: ["2"] })
+    ).rejects.toMatchObject({
+      data: { reason: "unsupported_protocol_version", supported_protocol_versions: ["1"] },
+    });
+    await expect(
+      pair.host.call("initialize", { ...request, supported_protocol_versions: ["2", "1"] })
+    ).resolves.toMatchObject({ protocol_version: "1" });
+    await started;
   });
 
   it("start performs initialize handshake first", async () => {
@@ -1188,6 +1206,48 @@ describe("Extension", () => {
     );
     await pair.host.call("initialize", initializeFor(late));
     await expect(started).resolves.toBeDefined();
+  });
+
+  it("separates host refusals from public tool failures", async () => {
+    const harness = new TestHarness();
+    harness.mockHostAPI("sessions/list", () => {
+      throw new InvalidParamsError("Host unavailable");
+    });
+    const extension = new Extension({
+      name: "example",
+      version: "1.0.0",
+      permissions: { requires: ["sessions/list"] },
+    });
+    const options = { readOnly: true, inputSchema: { type: "object" } };
+    extension.tool("list", options, async ({ host }) => {
+      await host.sessions.list();
+    });
+    extension.tool("wrapped", options, async ({ host }) => {
+      try {
+        await host.sessions.list();
+      } catch (cause) {
+        throw new Error("Could not load sessions", { cause });
+      }
+    });
+    extension.tool("missing", options, () => {
+      throw newToolFailure("tool_not_found", "unknown_record", "Record missing", { id: 42 });
+    });
+    await harness.loadExtension(extension);
+    const call = (handler: string) =>
+      harness.call("tools/call", { handler, tool_id: `ext__example__${handler}`, input: {} });
+    await expect(call("list")).rejects.toMatchObject({
+      code: -32010,
+      data: { host_code: -32602, error: "Host unavailable" },
+    });
+    await expect(call("wrapped")).rejects.toMatchObject({
+      code: -32010,
+      data: { host_code: -32602, error: "Could not load sessions" },
+    });
+    await expect(call("missing")).rejects.toMatchObject({
+      code: -32010,
+      message: "Record missing",
+      data: { code: "tool_not_found", domain_code: "unknown_record", details: { id: 42 } },
+    });
   });
 
   it("redacts sensitive tool input from handler errors", async () => {
