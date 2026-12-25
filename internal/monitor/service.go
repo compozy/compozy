@@ -59,7 +59,8 @@ type Service struct {
 	quiesced    chan struct{}
 	quiesceOnce sync.Once
 	// watchGate holds session watches during boot; it is closed by default.
-	watchGate <-chan struct{}
+	watchGate    <-chan struct{}
+	ownerResumes chan struct{} // One token for each running owner-resume retry.
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -115,18 +116,19 @@ func NewService(ctx context.Context, terminals TerminalWatcher, waker Waker, opt
 	}
 	serviceCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	service := &Service{
-		terminals:   terminals,
-		waker:       waker,
-		logger:      slog.Default(),
-		now:         func() time.Time { return time.Now().UTC() },
-		ctx:         serviceCtx,
-		cancel:      cancel,
-		sessions:    make(map[string]map[string]*entry),
-		perTerminal: make(map[string]int),
-		pending:     make(map[string]*entry),
-		retryKick:   make(chan struct{}, 1),
-		quiesced:    make(chan struct{}),
-		watchGate:   openWatchGate(),
+		ownerResumes: make(chan struct{}, ownerResumeConcurrency),
+		terminals:    terminals,
+		waker:        waker,
+		logger:       slog.Default(),
+		now:          func() time.Time { return time.Now().UTC() },
+		ctx:          serviceCtx,
+		cancel:       cancel,
+		sessions:     make(map[string]map[string]*entry),
+		perTerminal:  make(map[string]int),
+		pending:      make(map[string]*entry),
+		retryKick:    make(chan struct{}, 1),
+		quiesced:     make(chan struct{}),
+		watchGate:    openWatchGate(),
 	}
 	for _, opt := range opts {
 		opt(service)
