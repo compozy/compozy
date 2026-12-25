@@ -274,6 +274,13 @@ func (f *providerLimitHarness) waitForHeldWakes(
 // waitForMessages waits until the queues are empty and the provider got exactly these messages.
 func (f *providerLimitHarness) waitForMessages(t *testing.T, want ...string) {
 	t.Helper()
+	f.waitForQueuedWakes(t, len(want))
+	f.requireMessages(t, want...)
+}
+
+// waitForQueuedWakes waits until the queues are empty and the provider got at least this many messages.
+func (f *providerLimitHarness) waitForQueuedWakes(t *testing.T, count int) {
+	t.Helper()
 	waitForCondition(t, "the queued wakes to run", func() bool {
 		for _, session := range []*Session{f.session, f.other} {
 			pending, err := f.manager.ListPendingInputs(t.Context(), session.ID)
@@ -284,9 +291,8 @@ func (f *providerLimitHarness) waitForMessages(t *testing.T, want ...string) {
 				return false
 			}
 		}
-		return len(managerPromptCalls(f.harness)) >= len(want)
+		return len(managerPromptCalls(f.harness)) >= count
 	})
-	f.requireMessages(t, want...)
 }
 
 func (f *providerLimitHarness) requireMessages(t *testing.T, want ...string) {
@@ -405,11 +411,18 @@ func TestSyntheticWakesWaitForProviderReset(t *testing.T) {
 		}, 0); err != nil {
 			t.Fatalf("SetRuntimeSelection() error = %v", err)
 		}
-		f.waitForMessages(t, "first", "first")
+		f.waitForQueuedWakes(t, 2)
+		// The new provider did not see the conversation, so its first message starts with the history.
+		calls := managerPromptCalls(f.harness)
+		if len(calls) != 2 || calls[0].Message != "first" ||
+			!strings.HasPrefix(calls[1].Message, resumeReplayInstruction) ||
+			!strings.HasSuffix(calls[1].Message, "\n\nUser request:\n\nfirst") {
+			t.Fatalf("messages to the providers = %+v, want the wake and then the history with the wake", calls)
+		}
 
 		record := logs.record(t, "session.prompt.failed")
 		if record["level"] != slog.LevelWarn.String() || record["session_id"] != f.session.ID ||
-			record["turn_id"] != managerPromptCalls(f.harness)[0].TurnID ||
+			record["turn_id"] != calls[0].TurnID ||
 			record["provider_code"] != acp.ProviderErrorRateLimited ||
 			record["retry_at"] != f.reset.Format(time.RFC3339) {
 			t.Fatalf("refused turn record = %#v", record)
