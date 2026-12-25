@@ -734,6 +734,26 @@ func TestWorkspaceContractAgentConfigDependencyPoll(t *testing.T) {
 			}
 		},
 	)
+	// Invariant: one project that does not load never stops the observation of the other scopes.
+	t.Run("Should observe the healthy projects beside a project with an invalid identity", func(t *testing.T) {
+		t.Parallel()
+		homePaths := newTestHomePaths(t)
+		broken := Workspace{ID: "ws_broken", RootDir: t.TempDir(), Name: "broken"}
+		healthy := Workspace{ID: "ws_healthy", RootDir: t.TempDir(), Name: "healthy"}
+		writeFile(t, identityPath(broken.RootDir), `workspace_id = "invalid"`)
+		agentPath := filepath.Join(healthy.RootDir, compozyconfig.DirName, "agents", "coder", agentDefinitionFile)
+		writeAgentDef(t, agentPath, "coder", "before")
+		resolver := newTestResolver(t, newMockWorkspaceStore(broken, healthy), WithHomePaths(homePaths))
+		if err := resolver.WatchAgentConfigs(t.Context(), []AgentConfigScope{
+			{WorkspaceRef: broken.ID}, {WorkspaceRef: healthy.ID},
+		}); err != nil {
+			t.Fatalf("WatchAgentConfigs() error = %v, want the healthy project observed", err)
+		}
+		writeAgentDef(t, agentPath, "coder", "a-longer-model-name")
+		if changed, err := resolver.PollAgentConfig(t.Context()); err != nil || !changed {
+			t.Fatalf("PollAgentConfig() = %t, %v, want the edit of the healthy project", changed, err)
+		}
+	})
 	// Invariant: creating AGENT.md inside an existing directory invalidates both resolver caches.
 	// Owner: workspace scanner; canonical suite: agent-config dependency polling.
 	t.Run("Should observe a definition created inside an existing empty agent directory", func(t *testing.T) {

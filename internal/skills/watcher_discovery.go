@@ -25,6 +25,7 @@ type watcherRootState struct {
 	sidecarTargets []watcherSidecarTarget
 	hasProvenance  bool
 	agentRoot      bool
+	failure        string
 }
 
 func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
@@ -66,11 +67,8 @@ func (w *Watcher) allRootsUnchanged(
 			return false, err
 		}
 		_, isAgentRoot := agentRoots[root]
-		unchanged, err := w.isRootUnchanged(ctx, root, isAgentRoot)
-		if err != nil {
-			return false, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
-		}
-		if !unchanged {
+		// The next scan of the roots handles a root whose state does not load.
+		if unchanged, err := w.isRootUnchanged(ctx, root, isAgentRoot); err != nil || !unchanged {
 			return false, nil
 		}
 	}
@@ -118,7 +116,8 @@ func (w *Watcher) snapshotRootsFor(
 		if _, isAgentRoot := agentRoots[root]; isAgentRoot {
 			discovery, state, err := w.snapshotAgentRoot(root)
 			if err != nil {
-				return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
+				nextRootStates[root] = w.unreadableRootState(root, true, err)
+				continue
 			}
 			nextAgentDiscoveries[root] = discovery
 			nextRootStates[root] = state
@@ -127,7 +126,12 @@ func (w *Watcher) snapshotRootsFor(
 		}
 		discovery, state, err := w.snapshotSkillRoot(ctx, root)
 		if err != nil {
-			return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
+			// An ended context is not a problem of the root.
+			if ctxErr := checkRegistryContext(ctx); ctxErr != nil {
+				return nil, ctxErr
+			}
+			nextRootStates[root] = w.unreadableRootState(root, false, err)
+			continue
 		}
 		nextDiscoveries[root] = discovery
 		nextRootStates[root] = state
@@ -137,6 +141,16 @@ func (w *Watcher) snapshotRootsFor(
 	w.agentDiscoveries = nextAgentDiscoveries
 	w.rootStates = nextRootStates
 	return snapshots, nil
+}
+
+// unreadableRootState keeps the other roots in the poll. The root has no definitions until a later poll
+// reads it. The log has one line for each cause.
+func (w *Watcher) unreadableRootState(root string, agentRoot bool, err error) *watcherRootState {
+	cause := err.Error()
+	if previous := w.rootStates[root]; previous == nil || previous.failure != cause {
+		w.logger.Warn("skills: watcher skipped an unreadable root", "root", root, "error", err)
+	}
+	return &watcherRootState{agentRoot: agentRoot, failure: cause}
 }
 
 func (w *Watcher) snapshotRoot(ctx context.Context, root string, agentRoot bool) (map[string]filesnap.Snapshot, error) {
