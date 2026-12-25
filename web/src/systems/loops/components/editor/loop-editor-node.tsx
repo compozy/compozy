@@ -187,7 +187,7 @@ function LoopEditorNodeHeader({
         {nodeId}
       </span>
       <Pill size="xs" tone="neutral" mono>
-        {editorNodeClassLabel(nodeClass, kind, locale)}
+        {editorNodeClassLabel(nodeClass, locale)}
       </Pill>
     </div>
   );
