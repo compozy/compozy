@@ -11,6 +11,7 @@ import {
 } from "../automation-drafts";
 import {
   buildAutomationJobRequest,
+  buildAutomationJobUpdateRequest,
   normalizeAutomationSchedule,
   projectAutomationJobRequest,
   projectAutomationTriggerRequest,
@@ -100,6 +101,19 @@ describe("automation schedule normalization", () => {
     expect(typeof schedule.time).toBe("string");
     expect(schedule).not.toHaveProperty("catch_up_policy");
     expect(schedule).not.toHaveProperty("misfire_grace_seconds");
+  });
+
+  it("Should send the time of an edited one-time job as the daemon stored it", () => {
+    const draft = {
+      ...createAutomationJobDraft("ws_alpha"),
+      prompt: "A new prompt",
+      schedule: { mode: "at" as const, time: "2026-12-25T09:00:00-03:00" },
+    };
+
+    expect(buildAutomationJobUpdateRequest(draft).schedule).toEqual({
+      mode: "at",
+      time: "2026-12-25T09:00:00-03:00",
+    });
   });
 
   it("Should keep a recurring catch-up policy and a positive grace", () => {

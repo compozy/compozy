@@ -294,6 +294,31 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).not.toHaveTextContent("UTC");
   });
 
+  it.each([
+    {
+      zone: "the automation time zone",
+      schedule: { mode: "cron" as const, expr: "0 9 * * *" },
+      timeZone: "America/Sao_Paulo",
+      relative: "in 17h",
+    },
+    {
+      zone: "the time zone of the job",
+      schedule: { mode: "cron" as const, expr: "0 9 * * *", timezone: "Asia/Tokyo" },
+      timeZone: "Asia/Tokyo",
+      relative: "in 5h",
+    },
+  ])("Should show the runs at their real times in $zone", ({ schedule, timeZone, relative }) => {
+    automationTimeZone.value = "America/Sao_Paulo";
+    render(<EditorHarness draft={readyDraft({ schedule })} />);
+    expect(readout()).toHaveTextContent(`Every day at 09:00 ${timeZone} · next ${relative}`);
+
+    togglePreview();
+    expect(screen.getByTestId("automation-preview")).toHaveTextContent(timeZone);
+    const [first] = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+    expect(first).toHaveTextContent(relative);
+    expect(first).toHaveTextContent("Thu Oct 8, 09:00");
+  });
+
   it("UT-095 reads out Every… and Once in plain words and uses zero native time inputs", () => {
     const { container } = render(<EditorHarness draft={readyDraft()} />);
     expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
@@ -707,6 +732,48 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear date and time" }));
     expect(status()).toHaveTextContent("Needs a fix");
+  });
+
+  it("Should open and save a schedule that an agent wrote with weekday names", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "0 9 * * MON-FRI" } })}
+        mode="edit"
+      />
+    );
+
+    expect(readout()).toHaveTextContent("Every weekday at 09:00 UTC");
+    expect(screen.getByRole("button", { name: "Friday" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "false");
+    expect(submit()).toBeEnabled();
+  });
+
+  it("Should save an edit that keeps a schedule which the form cannot read", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "CRON_TZ=Asia/Tokyo 0 9 * * *" } })}
+        mode="edit"
+      />
+    );
+    expect(submit()).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Cron expression"), {
+      target: { value: "CRON_TZ=Asia/Tokyo 0 25 * * *" },
+    });
+    expect(submit()).toBeDisabled();
+  });
+
+  it("Should need a fix when all days of a saved schedule are cleared", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "0 8 * * 1" } })}
+        mode="edit"
+      />
+    );
+    expect(submit()).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Monday" }));
+    expect(submit()).toBeDisabled();
   });
 
   it("m-19 never submits while a save is pending", () => {

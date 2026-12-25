@@ -64,7 +64,10 @@ beforeEach(() => {
 });
 
 const NOW = new Date("2026-10-07T19:00:00Z");
-const ctx = { workspaceName: (id: string) => (id === "ws_checkout_api" ? "checkout-api" : id) };
+const ctx = {
+  timeZone: "UTC",
+  workspaceName: (id: string) => (id === "ws_checkout_api" ? "checkout-api" : id),
+};
 
 function renderPanel(
   entity: AutomationEntity | undefined,
@@ -241,6 +244,36 @@ describe("AutomationDetailPanel", () => {
       expect(nextRuns[0]).toHaveTextContent("in 14h");
       expect(nextRuns[0]).toHaveTextContent("Thu Oct 8, 09:00");
       expect(screen.queryByTestId("automation-rule-only-if")).not.toBeInTheDocument();
+    });
+
+    it("Should start the next runs with the run that the daemon holds, in the zone of the schedule", () => {
+      // The held run can differ from the expression, for example while its agent has no capacity.
+      const held = "2026-10-08T12:05:00Z";
+      renderPanel(
+        makeDetailJob({
+          next_run: held,
+          scheduler: { ...morningDigestJob.scheduler!, next_run_at: held },
+        }),
+        { sentenceContext: { ...ctx, timeZone: "America/Sao_Paulo" } }
+      );
+
+      expect(screen.getByTestId("automation-rule-starts")).toHaveTextContent(
+        "Monday to Friday · times in America/Sao_Paulo · 0 9 * * 1-5"
+      );
+      const nextRuns = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+      expect(nextRuns.map(run => run.textContent)).toEqual([
+        expect.stringContaining("Thu Oct 8, 09:05"),
+        expect.stringContaining("Fri Oct 9, 09:00"),
+        expect.stringContaining("Mon Oct 12, 09:00"),
+      ]);
+    });
+
+    it("Should show only the run that the daemon holds while the zone is unknown", () => {
+      renderPanel(morningDigestJob, { sentenceContext: { workspaceName: ctx.workspaceName } });
+
+      const nextRuns = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+      expect(nextRuns).toHaveLength(1);
+      expect(nextRuns[0]).toHaveTextContent("Thu Oct 8, 09:00");
     });
 
     it("Should count an every schedule from turn-on and mark a past once as already ran (UT-064)", () => {

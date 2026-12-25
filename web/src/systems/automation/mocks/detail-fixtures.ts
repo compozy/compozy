@@ -74,6 +74,7 @@ export const nightlyDeliveryJob = makeDetailJob({
   prompt: "",
   schedule: { mode: "cron", expr: "0 2 * * *" },
   scheduler: { job_id: "nightly-delivery", registered: true },
+  next_run: "2026-10-08T02:00:00Z",
   target_kind: "loop",
   loop_target: {
     workspace_id: WORKSPACE_ID,
