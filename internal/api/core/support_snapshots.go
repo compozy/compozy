@@ -50,18 +50,14 @@ func (h *BaseHandlers) EventSummariesSnapshot(ctx context.Context) (contract.Log
 	if h.Observer == nil {
 		return contract.LogsListResponse{}, errors.New("api: observer is required")
 	}
-	events, err := h.Observer.QueryEvents(ctx, store.EventSummaryQuery{
+	page, err := store.ReadEventSummaryPage(ctx, store.EventSummaryQuery{
 		ReadScope: store.ReadScope{AllProfiles: true},
 		Limit:     500,
-	})
+	}, h.Observer.QueryEvents)
 	if err != nil {
 		return contract.LogsListResponse{}, fmt.Errorf("api: query event summaries: %w", err)
 	}
-	payload := make([]contract.LogEventPayload, 0, len(events))
-	for _, event := range events {
-		payload = append(payload, LogEventPayloadFromSummary(event))
-	}
-	return contract.LogsListResponse{Events: payload}, nil
+	return logsListResponseFromPage(page), nil
 }
 
 // SessionsSnapshot returns all known session payloads for support bundles.

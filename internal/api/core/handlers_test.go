@@ -8105,6 +8105,99 @@ func assertSessionContextGolden(t *testing.T, name string, actual []byte) {
 		t.Fatal(err)
 	}
 	var got, want any
+// Invariant: the log list is one bounded page, and its cursor and its filters reach the ledger.
+func TestListLogsReadsBoundedPages(t *testing.T) {
+	t.Parallel()
+
+	newFixture := func(t *testing.T, retained int, queries *[]store.EventSummaryQuery) handlerFixture {
+		t.Helper()
+		return newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{
+			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
+				*queries = append(*queries, query)
+				events := make([]store.EventSummary, 0, min(query.Limit, retained))
+				for index := range min(query.Limit, retained) {
+					sequence := int64(retained - min(query.Limit, retained) + index + 1)
+					if query.ReadsForward() {
+						sequence = query.AfterSequence + int64(index) + 1
+					}
+					events = append(events, store.EventSummary{ID: fmt.Sprintf("sum-%d", sequence), Sequence: sequence})
+				}
+				return events, nil
+			},
+		}, testutil.StubWorkspaceService{})
+	}
+
+	for _, tc := range []struct {
+		name, path string
+		retained   int
+		wantQuery  store.EventSummaryQuery
+		want       contract.LogsListResponse
+		wantEvents int
+	}{
+		{
+			name: "Should read the default page without a limit", path: "/logs", retained: 500,
+			wantQuery: store.EventSummaryQuery{Limit: 201}, wantEvents: 200,
+			want: contract.LogsListResponse{Truncated: true, NextBeforeSeq: 301},
+		},
+		{
+			name: "Should clamp a large limit", path: "/logs?limit=100000", retained: 5000,
+			wantQuery: store.EventSummaryQuery{Limit: 1001}, wantEvents: 1000,
+			want: contract.LogsListResponse{Truncated: true, NextBeforeSeq: 4001},
+		},
+		{
+			name: "Should continue with older rows", path: "/logs?limit=5&before_seq=40&type=settings.changed", retained: 3,
+			wantQuery: store.EventSummaryQuery{Limit: 6, BeforeSequence: 40, Type: "settings.changed"}, wantEvents: 3,
+		},
+		{
+			name: "Should continue with newer rows", path: "/logs?limit=2&after_seq=10", retained: 9,
+			wantQuery: store.EventSummaryQuery{Limit: 3, AfterSequence: 10}, wantEvents: 2,
+			want: contract.LogsListResponse{Truncated: true, NextAfterSeq: 12},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var queries []store.EventSummaryQuery
+			fixture := newFixture(t, tc.retained, &queries)
+			resp := performRequest(t, fixture.Engine, http.MethodGet, tc.path, nil)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", resp.Code, resp.Body.String())
+			}
+			var got contract.LogsListResponse
+			decodeJSON(t, resp.Body.Bytes(), &got)
+			if len(queries) != 1 {
+				t.Fatalf("ledger reads = %d, want 1", len(queries))
+			}
+			query := queries[0]
+			query.ReadScope = store.ReadScope{}
+			if query != tc.wantQuery {
+				t.Fatalf("ledger query = %+v, want %+v", query, tc.wantQuery)
+			}
+			if len(got.Events) != tc.wantEvents || got.Truncated != tc.want.Truncated ||
+				got.NextBeforeSeq != tc.want.NextBeforeSeq || got.NextAfterSeq != tc.want.NextAfterSeq {
+				t.Fatalf("page has %d events, truncated = %t, cursors = %d and %d; want %d events and %+v",
+					len(got.Events), got.Truncated, got.NextBeforeSeq, got.NextAfterSeq, tc.wantEvents, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should reject cursors that the ledger cannot read", func(t *testing.T) {
+		t.Parallel()
+		var queries []store.EventSummaryQuery
+		fixture := newFixture(t, 1, &queries)
+		for _, path := range []string{
+			"/logs?limit=-1", "/logs?before_seq=-1", "/logs?before_seq=x", "/logs?before_seq=9&after_seq=3",
+		} {
+			resp := performRequest(t, fixture.Engine, http.MethodGet, path, nil)
+			if resp.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d, want %d; body=%s", path, resp.Code, http.StatusBadRequest, resp.Body.String())
+			}
+		}
+		if len(queries) != 0 {
+			t.Fatalf("ledger reads after invalid cursors = %d, want none", len(queries))
+		}
+	})
+}
+
 	if err := json.Unmarshal(actual, &got); err != nil {
 		t.Fatal(err)
 	}

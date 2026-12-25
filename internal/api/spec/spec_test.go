@@ -2785,6 +2785,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved extension input state field: no historical extension input schemas found")
 		}
 		addNativeReadPagingSchemas(t, baseline)
+		addLogsPageSchemas(t, baseline)
 		addManualJobWaitParameters(t, baseline)
 		if addToolDescriptorSchemaFields(baseline) == 0 {
 			t.Fatal("approved output_views and remote_scope additions: no historical tool descriptors found")
