@@ -125,8 +125,8 @@ export interface CompozyShellBridge {
     set(preference: ThemePreference): Promise<void>;
   };
   /**
-   * Shows the open attention count on the app icon (macOS Dock, Linux launchers);
-   * `0` hides it. Absent on desktop shells that predate it.
+   * Shows the open attention count on the app icon (macOS Dock, Linux launchers,
+   * Windows taskbar); `0` hides it. Absent on desktop shells that predate it.
    */
   readonly attention?: {
     setBadgeCount(count: number): Promise<void>;
