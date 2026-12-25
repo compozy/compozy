@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type fakeCoordinatorExecService struct {
@@ -324,5 +326,94 @@ func TestCoordinatorExecutor(t *testing.T) {
 		if meta.Kind != execution.CoordinatorFailureKind {
 			t.Fatalf("safe failure kind = %q, want %q", meta.Kind, execution.CoordinatorFailureKind)
 		}
+	})
+
+	t.Run("Should repeat the plan and the commit while the database is busy", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			busy := &store.WriteContentionError{
+				Operation: "test",
+				Phase:     "begin",
+				Err:       errors.New("database is locked"),
+			}
+			execSvc := &fakeCoordinatorExecService{startedLease: execution.Lease{
+				Key: key, Kind: execution.KindCoordinator, Status: execution.StatusRunning, ClaimTokenHash: tokenHash,
+			}}
+			planStore := &fakeCoordinatorPlanStore{
+				errs: []error{busy, busy, nil},
+				results: []loop.CoordinatorCompletionResult{{}, {}, {
+					Execution: execution.Execution{ID: "exec-coord-1", Status: execution.StatusCompleted},
+					LoopRunID: "run-1",
+				}},
+			}
+			plans := 0
+			planner := fakeCoordinatorPlanner(
+				func(_ context.Context, _ string) (loop.CoordinatorCompletionPlan, error) {
+					plans++
+					if plans < 3 {
+						return loop.CoordinatorCompletionPlan{}, busy
+					}
+					return loop.CoordinatorCompletionPlan{
+						Snapshot: loop.GenerationSnapshot{LoopRunID: "run-1", Generation: 1},
+						Terminal: &loop.CoordinatorTerminal{Status: string(loop.StatusDone)},
+					}, nil
+				},
+			)
+			executor, err := loop.NewCoordinatorExecutor(execSvc, planStore, planner, noopFinalizer{})
+			if err != nil {
+				t.Fatalf("NewCoordinatorExecutor() error = %v", err)
+			}
+
+			state, err := executor.Start(t.Context(), fence, daemonActor)
+			if err != nil || state.Status != execution.StatusCompleted {
+				t.Fatalf("Start(busy database) = %#v, %v; want completed", state, err)
+			}
+			if plans != 3 || len(planStore.mutations) != 3 || len(execSvc.failCalls) != 0 {
+				t.Fatalf("attempts = plans:%d commits:%d fails:%d, want 3/3/0",
+					plans, len(planStore.mutations), len(execSvc.failCalls))
+			}
+		})
+	})
+
+	t.Run("Should fail the execution when the database stays busy", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			busy := &store.WriteContentionError{
+				Operation: "test",
+				Phase:     "begin",
+				Err:       errors.New("database is locked"),
+			}
+			execSvc := &fakeCoordinatorExecService{
+				startedLease: execution.Lease{
+					Key:            key,
+					Kind:           execution.KindCoordinator,
+					Status:         execution.StatusRunning,
+					ClaimTokenHash: tokenHash,
+				},
+				currentExec: execution.Execution{
+					ID: "exec-coord-1", Status: execution.StatusRunning, ClaimTokenHash: tokenHash,
+				},
+			}
+			planner := fakeCoordinatorPlanner(
+				func(_ context.Context, _ string) (loop.CoordinatorCompletionPlan, error) {
+					return loop.CoordinatorCompletionPlan{}, busy
+				},
+			)
+			executor, err := loop.NewCoordinatorExecutor(
+				execSvc, &fakeCoordinatorPlanStore{}, planner, noopFinalizer{},
+			)
+			if err != nil {
+				t.Fatalf("NewCoordinatorExecutor() error = %v", err)
+			}
+
+			if _, err := executor.Start(t.Context(), fence, daemonActor); !errors.Is(err, busy) {
+				t.Fatalf("Start(busy database) error = %v, want %v", err, busy)
+			}
+			if len(execSvc.failCalls) != 1 {
+				t.Fatalf("Fail calls = %d, want 1 after the last attempt", len(execSvc.failCalls))
+			}
+		})
 	})
 }

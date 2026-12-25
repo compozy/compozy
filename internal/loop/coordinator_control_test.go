@@ -472,6 +472,36 @@ func TestCoordinatorWaitExpiryRouteShouldSkipNormalPath(t *testing.T) {
 	}
 }
 
+// Invariant: an authored value that ends the plan leaves a coordinator failure that names its node.
+func TestCoordinatorRunnerShouldNameTheNodeOfAnInvalidValue(t *testing.T) {
+	t.Parallel()
+
+	definition := fanOutControlDefinition(1, 1, 1)
+	definition.Inputs = map[string]dsl.Input{"deadline": {Type: dsl.InputTypeString}}
+	definition.Graph = dsl.Graph{Nodes: []dsl.Node{{
+		ID: "hold", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
+		Params: dsl.NodeParams{"until": "{{ .inputs.deadline }}"},
+	}}}
+	loopRun := controlLoopRun("looprun-invalid-until", map[string]any{"deadline": "tomorrow"})
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newCoordinatorRunnerForControlTest(
+		t, loopRun, &coordinatorRun, nil,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{Generation: 1, NodeID: "hold", Status: generationOutputPending, Attempt: 1},
+		}}},
+		compileCoordinatorControlDefinition(t, definition),
+	)
+
+	_, err := runner.Run(t.Context(), coordinatorRun.ID)
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("Run() error = %v, want ErrValidation", err)
+	}
+	details, ok := execution.CoordinatorFailureFromFailure(execution.SafeCoordinatorFailure(err))
+	if !ok || !strings.Contains(details.Cause, `"hold"`) || !strings.Contains(details.Cause, "RFC3339") {
+		t.Fatalf("coordinator failure = %#v, want the node and the reason", details)
+	}
+}
+
 func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 	t.Run("Should materialize chunks and hold collect until all branch items are terminal", func(t *testing.T) {
 		t.Parallel()
@@ -644,6 +674,47 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			t.Fatalf("node run task = %q, want source-index task %q", got, want)
 		}
 	})
+
+	for _, testCase := range []struct {
+		name  string
+		items string
+	}{
+		{name: "null", items: `null`},
+		{name: "text", items: `"none"`},
+	} {
+		t.Run("Should settle the node when the fan-out collection is "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolved := compileCoordinatorControlDefinition(t, fanOutControlDefinition(1, 1, 2))
+			loopRun := controlLoopRun("looprun-fanout-"+testCase.name, map[string]any{})
+			coordinatorRun := controlCoordinatorRun(loopRun, 1)
+			loadRun := controlWorkerRun(loopRun, "load", 0, execution.StatusCompleted)
+			runner := newCoordinatorRunnerForControlTest(
+				t,
+				loopRun,
+				&coordinatorRun,
+				map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
+				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+					{Generation: 1, NodeID: "load", Status: generationOutputEnqueued,
+						OutputRef: `{"items":` + testCase.items + `}`, ExecutionID: loadRun.ID},
+					{Generation: 1, NodeID: "fan", Status: generationOutputPending},
+					{Generation: 1, NodeID: "collect", Status: generationOutputPending},
+				}}},
+				resolved,
+			)
+
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+			if err != nil {
+				t.Fatalf("Run() error = %v, want a settled fan-out node", err)
+			}
+			fan := outputsByNodeAndItemForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)["fan/0"]
+			if fan.Status != generationOutputFailed ||
+				!strings.Contains(fan.OutputRef, string(ReasonCodeActionMaterializationFailed)) ||
+				!strings.Contains(fan.OutputRef, "nodes.fan.collection") {
+				t.Fatalf("fan output = %#v, want a failure that names nodes.fan.collection", fan)
+			}
+		})
+	}
 
 	t.Run("Should materialize eight lanes for a five-hundred-lane collection", func(t *testing.T) {
 		t.Parallel()

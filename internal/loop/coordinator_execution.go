@@ -8,6 +8,12 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/execution"
+	storepkg "github.com/compozy/compozy/internal/store"
+)
+
+const (
+	coordinatorBusyAttempts   = 5
+	coordinatorBusyRetryDelay = 100 * time.Millisecond
 )
 
 // CoordinatorExecutionService is the Loop execution surface consumed by CoordinatorExecutor.
@@ -128,12 +134,14 @@ func (r *CoordinatorExecutor) Start(
 		started,
 		principal,
 		func(evalCtx context.Context) error {
-			computed, evalErr := r.runner.Run(evalCtx, started.ExecutionID)
-			if evalErr != nil {
-				return evalErr
-			}
-			plan = computed
-			return nil
+			return retryBusyDatabase(evalCtx, func() error {
+				computed, evalErr := r.runner.Run(evalCtx, started.ExecutionID)
+				if evalErr != nil {
+					return evalErr
+				}
+				plan = computed
+				return nil
+			})
 		},
 	)
 	if runErr != nil {
@@ -184,11 +192,7 @@ func (r *CoordinatorExecutor) apply(
 	plan CoordinatorCompletionPlan,
 	principal actor.Context,
 ) (CoordinatorCompletionResult, error) {
-	result, err := r.store.ApplyLoopCoordinatorPlan(
-		ctx,
-		&CoordinatorPlanMutation{Fence: fence, Plan: plan, Actor: principal, At: r.now().UTC()},
-		r.finalizer,
-	)
+	result, err := r.commitPlan(ctx, fence, plan, principal)
 	if result.Execution.ID != "" {
 		return result, err
 	}
@@ -213,16 +217,66 @@ func (r *CoordinatorExecutor) apply(
 			},
 		},
 	}
-	result, retryErr := r.store.ApplyLoopCoordinatorPlan(
-		ctx,
-		&CoordinatorPlanMutation{Fence: fence, Plan: replacement, Actor: principal, At: r.now().UTC()},
-		r.finalizer,
-	)
+	result, retryErr := r.commitPlan(ctx, fence, replacement, principal)
 	if retryErr != nil && result.Execution.ID == "" {
 		return result, errors.Join(err, retryErr)
 	}
 	result.PlanSuperseded = true
 	return result, retryErr
+}
+
+// commitPlan applies one plan and repeats the commit while the database is busy. A result with an
+// execution is committed, so its error belongs to the work after the commit and never repeats it.
+func (r *CoordinatorExecutor) commitPlan(
+	ctx context.Context,
+	fence execution.Fence,
+	plan CoordinatorCompletionPlan,
+	principal actor.Context,
+) (CoordinatorCompletionResult, error) {
+	var result CoordinatorCompletionResult
+	var commitErr error
+	err := retryBusyDatabase(ctx, func() error {
+		result, commitErr = r.store.ApplyLoopCoordinatorPlan(
+			ctx,
+			&CoordinatorPlanMutation{Fence: fence, Plan: plan, Actor: principal, At: r.now().UTC()},
+			r.finalizer,
+		)
+		if result.Execution.ID != "" {
+			return nil
+		}
+		return commitErr
+	})
+	if result.Execution.ID != "" {
+		return result, commitErr
+	}
+	return result, err
+}
+
+// retryBusyDatabase repeats one coordinator step while SQLite refuses it for a moment. A busy database
+// says nothing about the Loop, so it must not end the run.
+func retryBusyDatabase(ctx context.Context, step func() error) error {
+	delay := coordinatorBusyRetryDelay
+	for attempt := 1; ; attempt++ {
+		err := step()
+		if err == nil || attempt >= coordinatorBusyAttempts || !databaseBusy(err) {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(err, context.Cause(ctx))
+		case <-timer.C:
+		}
+		delay *= 2
+	}
+}
+
+func databaseBusy(err error) bool {
+	if _, contended := errors.AsType[*storepkg.WriteContentionError](err); contended {
+		return true
+	}
+	return storepkg.IsSQLiteBusy(err)
 }
 
 func (r *CoordinatorExecutor) fail(
