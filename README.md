@@ -282,6 +282,15 @@ compozy doctor -o json
 > Coming from v0.2? That product has reached end of life and receives no further releases. Read
 > the [migration guide](MIGRATION_GUIDE.md) before replacing an existing v0.2 installation.
 
+## Get help
+
+- [Troubleshooting](https://compozy.com/docs/operations/troubleshooting) lists the messages that users
+  see most, with the action for each one.
+- Ask a question in [GitHub Discussions](https://github.com/compozy/compozy/discussions).
+- [Report a problem](https://compozy.com/docs/operations/troubleshooting#get-help-and-report-a-problem)
+  with the exact message and a redacted support bundle.
+- For your account, your plan, or a payment, write to [support@compozy.com](mailto:support@compozy.com).
+
 ## Development
 
 CompozyOS is a Go and Bun monorepo. Start the daemon with automatic Go rebuilds and the web UI

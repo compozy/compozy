@@ -37,6 +37,37 @@ keeps the inherited desktop environment.
 | `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL            | unset        | Absolute `http`, `https`, or local `file` URL.      | Runtime-only catalog source override. Development commands set it to the checkout catalog; it takes precedence over `config.toml` and is never written back to that file.                                         |
 | `GITHUB_TOKEN`                         | token string   | unset        | Non-empty token.                                    | Used by the GitHub registry client for private repositories and higher rate limits.                                                                                                                               |
 
+## CLI and headless variables
+
+Set these variables in the shell or the service that starts the command. If the description starts with "Daemon", the
+variable must be in the environment of the daemon when it starts.
+
+| Variable                  | Default       | Valid values                                         | Description                                                                                                                                                           |
+| ------------------------- | ------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_PROFILE`         | unset         | Profile name.                                        | [Selects the profile](/docs/profiles/selection) for one command. The `--profile` option has priority.                                                                 |
+| `COMPOZY_WORKSPACE`       | unset         | Project ID, registered name or path.                 | [Selects the project](/docs/cli#workspace-inference-and-overrides) for one command. The `--workspace` option has priority.                                            |
+| `COMPOZY_LANG`            | English       | `pt-BR`. Each other value gives English.             | Language of the terminal text. Command names, flags and structured output do not change.                                                                              |
+| `COMPOZY_CLIENT_TIMEOUT`  | `30s`         | Duration from `5s` to `30m`.                         | Time that a command waits for the daemon. It has priority over `[client].request_timeout`.                                                                            |
+| `COMPOZY_ACCOUNT_TOKEN`   | unset         | [Account token](/docs/account/tokens).               | Daemon: signs in without a browser, for CI and servers. The daemon removes the variable from its environment.                                                         |
+| `COMPOZY_VAULT_KEY`       | unset         | Encryption key of the Vault.                         | Daemon: replaces `vault.key`. The key is then not in a backup of the home. See [Vault](/docs/configuration/vault).                                                    |
+| `COMPOZY_MCP_SERVE_TOKEN` | unset         | Secret with high entropy.                            | Bearer token for [`compozy mcp serve`](/docs/operations/mcp-serve) over HTTP. `--token-env` selects a different variable.                                             |
+| `COMPOZY_MANAGED`         | unset         | Name of the package manager, for example `homebrew`. | Tells CompozyOS that a package manager owns the installation. `compozy update`, `compozy uninstall` and `compozy config set`, `unset` and `edit` then change nothing. |
+| `COMPOZY_CLOUD_URL`       | Compozy Cloud | HTTP or HTTPS origin.                                | Daemon: selects the staging service. Only a [build from source](/docs/getting-started/installation#build-from-source) reads it.                                       |
+| `VISUAL`, `EDITOR`        | unset         | Editor command.                                      | `compozy config edit` uses `VISUAL`, then `EDITOR`. `compozy loop edit` uses only `EDITOR`.                                                                           |
+| `COMPOZY_WEB_DIST_DIR`    | unset         | Directory with an `index.html`.                      | Daemon: serves the web UI from this directory. Only for the development of CompozyOS.                                                                                 |
+
+## Installer variables
+
+The [install script](/docs/getting-started/installation#option-1-verified-binary-installer) reads these variables. Each option
+of the script has priority over its variable.
+
+| Variable                 | Same as            | Description                                                                          |
+| ------------------------ | ------------------ | ------------------------------------------------------------------------------------ |
+| `COMPOZY_VERSION`        | `--version`        | Release to install, for example `v0.8.17`. The default is the latest stable release. |
+| `COMPOZY_INSTALL_DIR`    | `--dir`            | Directory for the `compozy` command.                                                 |
+| `COMPOZY_SKIP_BOOTSTRAP` | `--skip-bootstrap` | Installs only the command. An empty value and `0` do not skip the bootstrap.         |
+| `COMPOZY_LANG`           | none               | Language of the messages: `en` or `pt-BR`.                                           |
+
 ## Provider credential variables
 
 Provider config binds launch-time credentials only when a provider uses
@@ -109,6 +140,9 @@ Declare a variable in `session_env` when an agent needs it. CompozyOS then appli
 | `COMPOZY_SESSION_ID`           | string        | set for every managed session                                        | Session ID.                           | Injected into the agent process and read by `compozy whoami`.                          |
 | `COMPOZY_AGENT`                | string        | resolved agent name                                                  | Agent name.                           | Injected for agent identity metadata.                                                  |
 | `COMPOZY_AGENT_NAME`           | string        | resolved agent name                                                  | Agent name.                           | Injected for agent identity metadata.                                                  |
+| `COMPOZY_PROFILE_ID`           | string        | profile of the session                                               | Profile ID.                           | Identifies the profile that owns the session.                                          |
+| `COMPOZY_WORKSPACE_ID`         | string        | project of the session                                               | Workspace ID.                         | Identifies the project of the session.                                                 |
+| `COMPOZY_REASONING_EFFORT`     | string        | set only when the session selects an effort                          | Reasoning effort of the model.        | Injected for provider-aware tools and diagnostics.                                     |
 | `COMPOZY_PROVIDER`             | string        | resolved provider id                                                 | Provider id.                          | Injected for provider-aware tools and diagnostics.                                     |
 | `COMPOZY_PROVIDER_HARNESS`     | string        | resolved provider harness                                            | `acp`, `pi_acp`.                      | Injected for provider-aware tools and diagnostics.                                     |
 | `COMPOZY_PROVIDER_AUTH_MODE`   | string        | resolved provider auth mode                                          | `native_cli`, `bound_secret`, `none`. | Identifies whether auth is native CLI, CompozyOS-bound secret, or none.                |

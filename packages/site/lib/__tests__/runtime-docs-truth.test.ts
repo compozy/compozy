@@ -83,6 +83,10 @@ function extractGoStringConstants(source: string, typeName: string): Set<string>
   return constants;
 }
 
+function firstGroups(source: string, pattern: RegExp): string[] {
+  return [...source.matchAll(pattern)].map(match => match[1] ?? "");
+}
+
 function parseMarkdownTableRow(row: string): string[] {
   return row
     .trim()
@@ -212,6 +216,46 @@ describe("runtime docs truth", () => {
     );
 
     expect(fileLocations).toContain("<workspace>/.compozy/workspace.toml");
+  });
+
+  it.each(["docs", "docs-pt-BR"])("locates each named path of the home in %s", locale => {
+    const home = readRepoFile("internal/config/home.go");
+    const names = firstGroups(home, /^\s+\w+Name\s*=\s*"([^"]+)"/gm);
+    const page = readRepoFile("packages/site/content", locale, "configuration/file-locations.mdx");
+    const segments = new Set(page.split(/[`/\s]/));
+
+    expect(names).toContain("compozy.db");
+    expect(names.filter(name => !segments.has(name))).toEqual([]);
+  });
+
+  it.each(["docs", "docs-pt-BR"])("lists each public environment variable in %s", locale => {
+    const readers = [
+      "internal/account/environment.go",
+      "internal/api/httpapi/static.go",
+      "internal/cli/client_request_timeout.go",
+      "internal/cli/language.go",
+      "internal/cli/mcp_serve.go",
+      "internal/cli/profile_flag.go",
+      "internal/cli/workspace_resolution.go",
+      "internal/cloudclient/client.go",
+      "internal/session/manager_start_env.go",
+      "internal/update/types.go",
+      "internal/vault/crypto.go",
+    ].map(path => ({ path, names: firstGroups(readRepoFile(path), /"(COMPOZY_[A-Z_]+)"/g) }));
+    const installer = "scripts/install.template.sh";
+    readers.push({
+      path: installer,
+      names: firstGroups(readRepoFile(installer), /^ {2}(COMPOZY_[A-Z_]+)/gm),
+    });
+    const page = readRepoFile("packages/site/content", locale, "configuration/env-vars.mdx");
+    const listed = new Set(firstGroups(page, /^\| `(COMPOZY_[A-Z_]+)`/gm));
+
+    expect(readers.filter(reader => reader.names.length === 0)).toEqual([]);
+    expect(
+      readers.flatMap(({ path, names }) =>
+        names.filter(name => !listed.has(name)).map(name => `${path}: ${name}`)
+      )
+    ).toEqual([]);
   });
 
   it("keeps prod-ready hard-cut surfaces out of current runtime docs", () => {
