@@ -22,7 +22,9 @@ func TestEmbeddedResources(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan, ok := parsePlan(string(data))
-			if !ok || len(plan) != 2 || !plan[0].TestsKnown || !plan[1].TestsKnown || !overviewIDs(plan[0].Tests)["UT-001"] || !overviewIDs(plan[1].Tests)["IT-001"] {
+			if !ok || len(plan) != 2 || !plan[0].TestsKnown || !plan[1].TestsKnown ||
+				!overviewIDs(plan[0].Tests)["UT-001"] ||
+				!overviewIDs(plan[1].Tests)["IT-001"] {
 				t.Fatalf("plan from %s = %#v, valid %t", path, plan, ok)
 			}
 		}

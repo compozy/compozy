@@ -77,7 +77,10 @@ func nativeToolReferenceGroups(ctx context.Context) ([]toolReferenceGroup, error
 		if err != nil {
 			return nil, fmt.Errorf("expand native toolset %q: %w", id, err)
 		}
-		group := toolReferenceGroup{id: id.String(), slug: strings.ReplaceAll(strings.TrimPrefix(id.String(), "compozy__"), "_", "-")}
+		group := toolReferenceGroup{
+			id:   id.String(),
+			slug: strings.ReplaceAll(strings.TrimPrefix(id.String(), "compozy__"), "_", "-"),
+		}
 		for _, member := range ids {
 			group.entries = append(group.entries, byID[member])
 			seen[member] = true
@@ -124,7 +127,12 @@ func (pt toolDocLanguage) referencePage(group *toolReferenceGroup) string {
 		"IDs, entradas, risco e aprovação das ferramentas nativas no modo approve-reads.",
 	)))
 	if group.id != "" {
-		body.WriteString(pt.text("Inspect the toolset with ", "Consulte o conjunto com ") + "`compozy toolsets info " + group.id + "`.\n\n")
+		body.WriteString(
+			pt.text(
+				"Inspect the toolset with ",
+				"Consulte o conjunto com ",
+			) + "`compozy toolsets info " + group.id + "`.\n\n",
+		)
 	}
 	body.WriteString(pt.text(
 		"Bold inputs are required. Approval assumes `approve-reads` with no additional grants or restrictions. The actual request can change the decision.",
@@ -164,8 +172,10 @@ func (pt toolDocLanguage) referencePage(group *toolReferenceGroup) string {
 
 // Metadata is plain text. Keep punctuation in descriptions out of the MDX parser.
 func docText(text string) string {
-	return strings.NewReplacer("{", "&#123;", "}", "&#125;", "`", "&#96;", "[", "&#91;", "]", "&#93;", "*", "&#42;").Replace(
-		html.EscapeString(strings.Join(strings.Fields(text), " ")))
+	return strings.NewReplacer("{", "&#123;", "}", "&#125;", "`", "&#96;", "[", "&#91;", "]", "&#93;", "*", "&#42;").
+		Replace(
+			html.EscapeString(strings.Join(strings.Fields(text), " ")),
+		)
 }
 
 func (pt toolDocLanguage) pages(groups []toolReferenceGroup) ([]generatedArtifact, error) {
@@ -176,14 +186,19 @@ func (pt toolDocLanguage) pages(groups []toolReferenceGroup) ([]generatedArtifac
 		"Find a native tool by its toolset. Inspect its input fields and approval policy.",
 		"Encontre uma ferramenta nativa pelo conjunto. Consulte as entradas e as regras de aprovação.",
 	))
-	index += pt.text("A tool can belong to more than one toolset. Use `compozy tool list` to see what your session can call.",
-		"Uma ferramenta pode pertencer a vários conjuntos. Use `compozy tool list` para consultar as ferramentas disponíveis na sessão.") + "\n\n"
+	index += pt.text(
+		"A tool can belong to more than one toolset. Use `compozy tool list` to see what your session can call.",
+		"Uma ferramenta pode pertencer a vários conjuntos. Use `compozy tool list` para consultar as ferramentas disponíveis na sessão.",
+	) + "\n\n"
 	slugs := []string{"index"}
 	for i := range groups {
 		group := &groups[i]
 		slugs = append(slugs, group.slug)
 		index += "- [" + pt.title(group) + "](/docs/tools/reference/" + group.slug + ")\n"
-		artifacts = append(artifacts, generatedArtifact{path: filepath.Join(base, group.slug+".mdx"), content: []byte(pt.referencePage(group))})
+		artifacts = append(
+			artifacts,
+			generatedArtifact{path: filepath.Join(base, group.slug+".mdx"), content: []byte(pt.referencePage(group))},
+		)
 	}
 	meta, err := json.Marshal(map[string]any{"title": title, "pages": slugs})
 	if err != nil {

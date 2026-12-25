@@ -98,10 +98,16 @@ func RenderOverview(ctx context.Context, workspaceRoot, specDir string, summaryR
 		result.Warnings = append(result.Warnings, "The test document is missing or unreadable")
 	}
 	if len(facts.MissingTestSlices) > 0 {
-		result.Warnings = append(result.Warnings, "List test IDs or none for slices "+strings.Join(facts.MissingTestSlices, ", "))
+		result.Warnings = append(
+			result.Warnings,
+			"List test IDs or none for slices "+strings.Join(facts.MissingTestSlices, ", "),
+		)
 	}
 	if len(facts.UnlinkedIDs) > 0 {
-		result.Warnings = append(result.Warnings, "Assign these tests to slices: "+strings.Join(facts.UnlinkedIDs, ", "))
+		result.Warnings = append(
+			result.Warnings,
+			"Assign these tests to slices: "+strings.Join(facts.UnlinkedIDs, ", "),
+		)
 	}
 	err = writeOverviewPage(ctx, result.Path, page, mode)
 	if errors.Is(err, fileutil.ErrPublishedNotDurable) {

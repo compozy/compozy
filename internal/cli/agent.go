@@ -160,7 +160,11 @@ func newAgentInfoCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			diagnostics, err := agentToolsetDiagnostics(agent.Name, agent.Toolsets, func(text string) string { return commandLabel(cmd, text) })
+			diagnostics, err := agentToolsetDiagnostics(
+				agent.Name,
+				agent.Toolsets,
+				func(text string) string { return commandLabel(cmd, text) },
+			)
 			if err != nil {
 				return err
 			}
@@ -396,7 +400,14 @@ func renderAgentHuman(item *AgentRecord) string {
 		"Prompt",
 		[]keyValue{{Label: agentBodyValue, Value: stringOrDash(item.Prompt)}},
 	)
-	return renderHumanBlocks(base, mcp, fallbackChain, renderAgentEnvironment(item, OutputHuman), renderAgentDiagnostics(item.Diagnostics, OutputHuman), prompt)
+	return renderHumanBlocks(
+		base,
+		mcp,
+		fallbackChain,
+		renderAgentEnvironment(item, OutputHuman),
+		renderAgentDiagnostics(item.Diagnostics, OutputHuman),
+		prompt,
+	)
 }
 
 func renderAgentEnvironment(item *AgentRecord, format OutputFormat) string {

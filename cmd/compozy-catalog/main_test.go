@@ -166,7 +166,9 @@ func TestPublishCatalog(t *testing.T) {
 			{Hooks: []extensionpkg.HookConfig{{Event: "task.needs_attention"}}},
 			{Tools: map[string]extensionpkg.ToolConfig{"old": {ID: "compozy__task_list"}}},
 		} {
-			if err := validateCurrentResources(&extensionpkg.Manifest{Name: "example", Resources: resources}); err == nil {
+			if err := validateCurrentResources(
+				&extensionpkg.Manifest{Name: "example", Resources: resources},
+			); err == nil {
 				t.Fatalf("retired resource accepted: %+v", resources)
 			}
 		}
@@ -188,14 +190,18 @@ func TestPublishCatalog(t *testing.T) {
 		changedOutput := t.TempDir()
 		before := readPublishedExtensions(t, source)["herdr-bridge"]
 		err := run(t.Context(), []string{"publish", changedSource, changedOutput}, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "herdr-bridge") || !strings.Contains(err.Error(), before.Version) {
+		if err == nil || !strings.Contains(err.Error(), "herdr-bridge") ||
+			!strings.Contains(err.Error(), before.Version) {
 			t.Fatalf("unchanged version error = %v", err)
 		}
 		filename, err := curatedArtifactFilename(before.ArtifactURL)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if digest, err := marketplace.DigestFile(filepath.Join(changedSource, "artifacts", filename)); err != nil || digest != before.DigestSHA256 {
+		if digest, err := marketplace.DigestFile(
+			filepath.Join(changedSource, "artifacts", filename),
+		); err != nil ||
+			digest != before.DigestSHA256 {
 			t.Fatalf("previous artifact changed: %q, %v", digest, err)
 		}
 		manifestPath := filepath.Join(changedSource, "packages", "herdr-bridge", "extension.toml")
@@ -203,7 +209,11 @@ func TestPublishCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(manifestPath, bytes.Replace(raw, []byte(before.Version), []byte("99.0.0"), 1), 0o600); err != nil {
+		if err := os.WriteFile(
+			manifestPath,
+			bytes.Replace(raw, []byte(before.Version), []byte("99.0.0"), 1),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if err := run(t.Context(), []string{"publish", changedSource, changedOutput}, io.Discard); err != nil {

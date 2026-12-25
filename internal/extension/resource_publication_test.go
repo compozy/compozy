@@ -570,12 +570,18 @@ func TestResolveManifestMCPServerInputs(t *testing.T) {
 				}
 				state.Values["docker_host"] = InputValueRecord{Type: "string", Value: raw, Active: true}
 			}
-			servers, err := ResolveManifestMCPServerResources(t.TempDir(), manifest, state, func(string) string { return "" })
+			servers, err := ResolveManifestMCPServerResources(
+				t.TempDir(),
+				manifest,
+				state,
+				func(string) string { return "" },
+			)
 			if err != nil || len(servers) != 1 {
 				t.Fatalf("servers = %#v, %v", servers, err)
 			}
 			got, ok := servers[0].Env["DOCKER_HOST"]
-			if got != endpoint || ok != (endpoint != "") || servers[0].SecretEnv["GITHUB_PERSONAL_ACCESS_TOKEN"] != "vault:github" {
+			if got != endpoint || ok != (endpoint != "") ||
+				servers[0].SecretEnv["GITHUB_PERSONAL_ACCESS_TOKEN"] != "vault:github" {
 				t.Fatalf("GitHub launch config = %+v", servers[0])
 			}
 		}

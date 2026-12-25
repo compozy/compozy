@@ -11,7 +11,11 @@ import (
 )
 
 // Native toolsets belong to the binary. Extension toolsets require a live registry.
-func agentToolsetDiagnostics(name string, ids []string, label func(string) string) ([]contract.AgentDiagnosticPayload, error) {
+func agentToolsetDiagnostics(
+	name string,
+	ids []string,
+	label func(string) string,
+) ([]contract.AgentDiagnosticPayload, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -34,7 +38,11 @@ func agentToolsetDiagnostics(name string, ids []string, label func(string) strin
 		results = append(results, contract.AgentDiagnosticPayload{
 			Path:      fmt.Sprintf("toolsets[%d]", i),
 			ErrorKind: string(toolspkg.ReasonToolsetUnknown),
-			Message:   fmt.Sprintf(label("Agent %q names an unknown toolset %q. Check the IDs with compozy toolsets list."), name, id),
+			Message: fmt.Sprintf(
+				label("Agent %q names an unknown toolset %q. Check the IDs with compozy toolsets list."),
+				name,
+				id,
+			),
 		})
 	}
 	return results, nil

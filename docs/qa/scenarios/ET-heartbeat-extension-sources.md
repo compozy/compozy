@@ -112,3 +112,6 @@ hook, configuration, isolation or official skill contract changed in this repair
 status while the heartbeat still succeeds.
 
 Inspect the wake prompt. It names the session context and the Loop execution tool. It assigns no work or execution credentials.
+
+Poll GitHub with an old issue watermark and a page of older issues. Confirm an empty backlog does not trigger a check-in.
+Create a matching issue during the scan. Confirm that the next poll delivers it once with its body excerpt.

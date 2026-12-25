@@ -75,7 +75,8 @@ func TestOverviewGeneration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(result.Warnings, "List test IDs or none for slices S2") || !slices.Contains(result.Warnings, "Assign these tests to slices: E2E-001, IT-001") {
+		if !slices.Contains(result.Warnings, "List test IDs or none for slices S2") ||
+			!slices.Contains(result.Warnings, "Assign these tests to slices: E2E-001, IT-001") {
 			t.Fatalf("warnings = %v", result.Warnings)
 		}
 	})

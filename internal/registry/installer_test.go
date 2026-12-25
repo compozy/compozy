@@ -438,9 +438,14 @@ func TestInstallerInstallRequiresManifestAtRoot(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			archive := mustTarGz(t, test.entries)
-			downloader := &stubDownloader{downloadFunc: func(context.Context, string, DownloadOpts) (*DownloadResult, error) {
-				return &DownloadResult{ContentType: "application/gzip", Reader: io.NopCloser(bytes.NewReader(archive))}, nil
-			}}
+			downloader := &stubDownloader{
+				downloadFunc: func(context.Context, string, DownloadOpts) (*DownloadResult, error) {
+					return &DownloadResult{
+						ContentType: "application/gzip",
+						Reader:      io.NopCloser(bytes.NewReader(archive)),
+					}, nil
+				},
+			}
 			target := filepath.Join(t.TempDir(), "demo")
 			result, err := NewInstaller(downloader).Install(t.Context(), "acme/demo", DownloadOpts{}, target)
 			if test.ambiguous {

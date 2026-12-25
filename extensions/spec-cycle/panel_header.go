@@ -32,7 +32,10 @@ func (m *panelModel) header() contracts.PanelBlock {
 }
 
 func (m *panelModel) forgeAge() string {
-	return m.locale.format("spec_cycle_forge_stale", map[string]any{"time": m.source.ForgeStaleSince.UTC().Format("2006-01-02 15:04 UTC")})
+	return m.locale.format(
+		"spec_cycle_forge_stale",
+		map[string]any{"time": m.source.ForgeStaleSince.UTC().Format("2006-01-02 15:04 UTC")},
+	)
 }
 
 func joinFacts(first, second string) string {

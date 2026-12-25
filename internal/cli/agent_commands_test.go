@@ -32,9 +32,15 @@ func TestAgentListAndInfoCommands(t *testing.T) {
 
 	t.Run("Should diagnose unknown native toolsets without rejecting a retired reference", func(t *testing.T) {
 		t.Parallel()
-		deps := newWorkspaceTestDeps(t, &stubClient{getAgentFn: func(context.Context, string, AgentQuery) (AgentRecord, error) {
-			return AgentRecord{Name: "reviewer", Toolsets: []string{"compozy__missing", "compozy__gateway", "compozy__sessions"}}, nil
-		}})
+		deps := newWorkspaceTestDeps(
+			t,
+			&stubClient{getAgentFn: func(context.Context, string, AgentQuery) (AgentRecord, error) {
+				return AgentRecord{
+					Name:     "reviewer",
+					Toolsets: []string{"compozy__missing", "compozy__gateway", "compozy__sessions"},
+				}, nil
+			}},
+		)
 		stdout, _, err := executeRootCommand(t, deps, "agent", "info", "reviewer", "-o", "json")
 		if err != nil {
 			t.Fatalf("agent info: %v", err)

@@ -106,7 +106,11 @@ func TestDoctorCommandWithoutDaemon(t *testing.T) {
 	t.Run("Should report an unknown toolset in a local user agent", func(t *testing.T) {
 		t.Parallel()
 		deps, home := newStoppedDaemonTestDeps(t)
-		writeFile(t, filepath.Join(home.AgentsDir, "reviewer", "AGENT.md"), "---\nname: reviewer\ntoolsets: [compozy__missing]\n---\nReview changes.\n")
+		writeFile(
+			t,
+			filepath.Join(home.AgentsDir, "reviewer", "AGENT.md"),
+			"---\nname: reviewer\ntoolsets: [compozy__missing]\n---\nReview changes.\n",
+		)
 		report, err := runDoctorJSON(t, deps, "--only", "local.config")
 		if err != nil {
 			t.Fatalf("doctor: %v", err)

@@ -108,7 +108,11 @@ func (m *Manager) refreshSoulLocked(
 	if active, activeErr := m.hasActiveSoulRun(durableCtx, info.ID, refreshedAt); activeErr != nil {
 		return SoulRefreshResult{}, activeErr
 	} else if active {
-		return SoulRefreshResult{}, fmt.Errorf("%w: session %q owns an active Loop execution", ErrSoulRefreshConflict, info.ID)
+		return SoulRefreshResult{}, fmt.Errorf(
+			"%w: session %q owns an active Loop execution",
+			ErrSoulRefreshConflict,
+			info.ID,
+		)
 	}
 
 	snapshot, err := m.persistResolvedSoul(

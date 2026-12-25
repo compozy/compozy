@@ -42,6 +42,8 @@ type issuesState struct {
 	MaxNumber     int       `json:"max_number"`
 	Cursor        string    `json:"cursor,omitempty"`
 	BackfillSince time.Time `json:"backfill_since,omitzero"`
+	Since         time.Time `json:"since,omitzero"`
+	DrainStarted  time.Time `json:"drain_started,omitzero"`
 }
 
 func registerIssuesSource(extension *compozysdk.Extension, provider *Provider) error {
@@ -104,21 +106,23 @@ func (p *Provider) pollIssues(
 		backfill = now.Sub(state.BackfillSince)
 		initial = true
 	}
+	if state.DrainStarted.IsZero() {
+		state.DrainStarted = now.UTC()
+	}
 	issues, baseline, cursor, more, err := p.fetchIssues(
 		ctx,
 		repo,
 		credential.token,
-		state.MaxNumber,
-		initial,
-		backfill,
-		now,
-		state.Cursor,
+		state, initial, backfill, now,
 	)
 	if err != nil {
 		return compozysdk.HeartbeatSourceResult{}, issueSourceError(err)
 	}
 	if initial {
 		state.MaxNumber = baseline
+	}
+	if err := p.readIssueBodies(ctx, repo, credential.token, issues, params, req.Limits.MaxItems); err != nil {
+		return compozysdk.HeartbeatSourceResult{}, issueSourceError(err)
 	}
 	result, err := issueBatch(issues, params, repo, state, req.Limits)
 	if err != nil {
@@ -143,8 +147,10 @@ func finishIssuesPage(
 			state.Cursor = cursor
 		}
 	}
-	if !more {
+	if !more && !result.More {
 		state.BackfillSince = time.Time{}
+		state.Since = state.DrainStarted
+		state.DrainStarted = time.Time{}
 	}
 	result.More = result.More || more
 	result.State, err = json.Marshal(state)

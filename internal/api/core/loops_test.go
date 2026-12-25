@@ -1764,7 +1764,10 @@ func TestLoopHandlersExposeValidationAndConflictBodies(t *testing.T) {
 				)
 				assertLoopStatus(t, resp.Code, http.StatusBadRequest, resp.Body.String())
 				if responseBody := resp.Body.String(); !strings.Contains(responseBody, testCase.wantPath) ||
-					!strings.Contains(responseBody, "https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance") {
+					!strings.Contains(
+						responseBody,
+						"https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance",
+					) {
 					t.Fatalf("retired runtime response = %s, want path and migration guide", responseBody)
 				}
 			})

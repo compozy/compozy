@@ -72,10 +72,12 @@ type graphContexts struct {
 type graphResponse struct {
 	Data struct {
 		Repository *struct {
-			PullRequests graphPage
-			Pages        map[string]graphPage `json:"-"`
-			Issues       *graphIssuesPage
-			Object       *struct {
+			PullRequests  graphPage
+			Pages         map[string]graphPage `json:"-"`
+			Issues        *graphIssuesPage
+			Latest        *graphIssuesPage
+			First, Second *graphIssue
+			Object        *struct {
 				OID               string
 				StatusCheckRollup *struct{ Contexts graphContexts }
 			}
@@ -126,7 +128,7 @@ func (p *Provider) graphRequest(
 		operation = "checks"
 	case reviewsQuery:
 		operation = "reviews"
-	case issuesQuery:
+	case issuesQuery, issueBodiesQuery:
 		operation = "issues"
 	case pullQuery:
 		operation = "pull_lookup"

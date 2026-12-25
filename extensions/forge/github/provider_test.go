@@ -2038,7 +2038,8 @@ func TestProviderIssues(t *testing.T) {
 		t.Parallel()
 		provider := issueTestProvider(t, []map[string]any{issueFixture(1201), issueFixture(1202)}, http.StatusOK)
 		result, err := provider.pollIssues(t.Context(), issueRequest("", `{"repo":"compozy/compozy"}`))
-		if err != nil || len(result.Items) != 0 || string(result.State) != `{"max_number":1202}` {
+		if err != nil || len(result.Items) != 0 ||
+			string(result.State) != `{"max_number":1202,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})
@@ -2080,7 +2081,7 @@ func TestProviderIssues(t *testing.T) {
 			!slices.Equal(attrs.Labels, []string{"bug"}) ||
 			len([]rune(attrs.BodyExcerpt)) != 400 ||
 			len(item.Summary) > 1024 || !utf8.ValidString(item.Summary) ||
-			string(result.State) != `{"max_number":1201}` {
+			string(result.State) != `{"max_number":1201,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("item=%+v attrs=%+v state=%s", item, attrs, result.State)
 		}
 	})
@@ -2132,13 +2133,13 @@ func TestProviderIssues(t *testing.T) {
 		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
 		first, err := provider.pollIssues(t.Context(), req)
 		if err != nil || len(first.Items) != 20 || !first.More || first.Items[0].Key != "compozy/compozy#1201" ||
-			string(first.State) != `{"max_number":1220}` {
+			string(first.State) != `{"max_number":1220,"drain_started":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("first=%+v err=%v", first, err)
 		}
 		req.State = first.State
 		second, err := provider.pollIssues(t.Context(), req)
 		if err != nil || len(second.Items) != 10 || second.More || second.Items[0].Key != "compozy/compozy#1221" ||
-			string(second.State) != `{"max_number":1230}` {
+			string(second.State) != `{"max_number":1230,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("second=%+v err=%v", second, err)
 		}
 		req.State = second.State
@@ -2162,7 +2163,7 @@ func TestProviderIssues(t *testing.T) {
 			),
 		)
 		if err != nil || len(result.Items) != 1 || result.Items[0].Key != "compozy/compozy#1201" ||
-			string(result.State) != `{"max_number":1202}` {
+			string(result.State) != `{"max_number":1202,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})
@@ -2174,12 +2175,16 @@ func TestProviderIssues(t *testing.T) {
 		req := issueRequest("", `{"repo":"compozy/compozy","backfill":"24h"}`)
 		req.Limits.MaxItems = 1
 		first, err := provider.pollIssues(t.Context(), req)
-		if err != nil || len(first.Items) != 1 || !first.More || string(first.State) != `{"max_number":1201}` {
+		if err != nil || len(first.Items) != 1 || !first.More ||
+			string(
+				first.State,
+			) != `{"max_number":1201,"backfill_since":"2026-08-11T12:00:00Z","drain_started":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("first=%+v err=%v", first, err)
 		}
 		req.State = first.State
 		second, err := provider.pollIssues(t.Context(), req)
-		if err != nil || len(second.Items) != 1 || second.More || string(second.State) != `{"max_number":1202}` {
+		if err != nil || len(second.Items) != 1 || second.More ||
+			string(second.State) != `{"max_number":1202,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("second=%+v err=%v", second, err)
 		}
 	})
@@ -2244,7 +2249,8 @@ func TestProviderIssuesAssigneeFilters(t *testing.T) {
 			for _, item := range result.Items {
 				keys = append(keys, item.Key)
 			}
-			if !slices.Equal(keys, tc.wantKeys) || result.More || string(result.State) != `{"max_number":1204}` {
+			if !slices.Equal(keys, tc.wantKeys) || result.More ||
+				string(result.State) != `{"max_number":1204,"since":"2026-08-12T12:00:00Z"}` {
 				t.Fatalf("keys=%v want=%v state=%s more=%v", keys, tc.wantKeys, result.State, result.More)
 			}
 		})
@@ -2368,6 +2374,65 @@ func issueTestProvider(t *testing.T, issues []map[string]any, status int) *Provi
 
 func TestProviderIssuesPagination(t *testing.T) {
 	t.Parallel()
+	t.Run("Should skip old issues and request bodies only for the current batch", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Query     string
+				Variables struct {
+					Since string
+					First int
+					Pair  bool
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			repo := map[string]any{}
+			switch calls.Add(1) {
+			case 1, 2:
+				if !strings.Contains(req.Query, "filterBy:{since:$since}") || strings.Contains(req.Query, " body ") {
+					t.Errorf("list query = %s", req.Query)
+				}
+				nodes := []map[string]any{issueFixture(1100)}
+				latest := 1200
+				if req.Variables.Since != "" {
+					if req.Variables.Since != "2026-08-12T12:00:00Z" {
+						t.Errorf("since = %s", req.Variables.Since)
+					}
+					nodes = []map[string]any{issueFixture(1201)}
+					delete(nodes[0], "body")
+					latest = 1201
+				}
+				repo["issues"] = map[string]any{
+					"nodes":    nodes,
+					"pageInfo": map[string]any{"hasNextPage": true, "endCursor": "after"},
+				}
+				repo["latest"] = map[string]any{"nodes": []any{map[string]int{"number": latest}}}
+			case 3:
+				if req.Variables.First != 1201 || req.Variables.Pair {
+					t.Errorf("body variables = %+v", req.Variables)
+				}
+				repo["first"] = map[string]any{"number": 1201, "body": "fresh"}
+			default:
+				t.Error("unexpected call")
+			}
+			writeJSON(t, w, http.StatusOK, map[string]any{"data": map[string]any{"repository": repo}})
+		})
+		t.Cleanup(closeServer)
+		req := issueRequest(`{"max_number":1200}`, `{"repo":"compozy/compozy"}`)
+		result, err := provider.pollIssues(t.Context(), req)
+		if err != nil || result.More || len(result.Items) != 0 || calls.Load() != 1 {
+			t.Fatalf("legacy drain = %+v, %v", result, err)
+		}
+		req.State = result.State
+		result, err = provider.pollIssues(t.Context(), req)
+		if err != nil || result.More || len(result.Items) != 1 || result.Items[0].Summary != "fresh" ||
+			calls.Load() != 3 {
+			t.Fatalf("filtered poll = %+v, %v", result, err)
+		}
+	})
 	t.Run("Should bound each poll and advance only through delivered oldest pages", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
@@ -2409,7 +2474,7 @@ func TestProviderIssuesPagination(t *testing.T) {
 		result, err := provider.pollIssues(t.Context(), req)
 		if err != nil || calls.Load() != 1 || len(result.Items) != 2 || !result.More ||
 			result.Items[0].Key != "compozy/compozy#1201" ||
-			string(result.State) != `{"max_number":1202,"cursor":"page2"}` ||
+			string(result.State) != `{"max_number":1202,"cursor":"page2","drain_started":"2026-08-12T12:00:00Z"}` ||
 			result.Items[0].Summary != "Det" ||
 			result.Items[1].Summary != "" {
 			t.Fatalf("result=%+v calls=%d err=%v", result, calls.Load(), err)
@@ -2418,7 +2483,7 @@ func TestProviderIssuesPagination(t *testing.T) {
 		result, err = provider.pollIssues(t.Context(), req)
 		if err != nil || calls.Load() != 2 || result.More || len(result.Items) != 2 ||
 			result.Items[0].Key != "compozy/compozy#1203" ||
-			string(result.State) != `{"max_number":1204}` {
+			string(result.State) != `{"max_number":1204,"since":"2026-08-12T12:00:00Z"}` {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})

@@ -69,7 +69,8 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		for _, minutes := range []int{1, 2, 5, 15, 15} {
 			now = entry.until
 			entry.update(forgePR{}, now)
-			if entry.pr.HeadRefOid != "head" || !entry.readAt.Equal(start) || entry.until.Sub(now) != time.Duration(minutes)*time.Minute {
+			if entry.pr.HeadRefOid != "head" || !entry.readAt.Equal(start) ||
+				entry.until.Sub(now) != time.Duration(minutes)*time.Minute {
 				t.Fatalf("failed refresh = %+v, delay %d minutes", entry, minutes)
 			}
 		}

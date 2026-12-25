@@ -13,7 +13,10 @@ import (
 
 // A source repository may include one built extension. Open both levels relative
 // to the extraction directory so the normal no-follow move still owns publication.
-func installedGeneration(ctx context.Context, root *fileutil.Directory) (result *installedPackage, manifest string, err error) {
+func installedGeneration(
+	ctx context.Context,
+	root *fileutil.Directory,
+) (result *installedPackage, manifest string, err error) {
 	dist, err := root.OpenDirectory("dist")
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, fileutil.ErrNotDirectory) {
 		return nil, "", nil
@@ -65,7 +68,10 @@ func installedGeneration(ctx context.Context, root *fileutil.Directory) (result 
 		}
 		return &installedPackage{parent: dist, name: candidates[0], directory: dir, closeParent: true}, manifest, nil
 	default:
-		return nil, "", fmt.Errorf("registry: include only one generation in dist. Found %s", strings.Join(candidates, ", "))
+		return nil, "", fmt.Errorf(
+			"registry: include only one generation in dist. Found %s",
+			strings.Join(candidates, ", "),
+		)
 	}
 }
 

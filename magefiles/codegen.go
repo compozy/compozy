@@ -105,7 +105,15 @@ func CodegenCheck() error {
 	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-manifest-check"); err != nil {
 		return err
 	}
-	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "native-tool-docs", "--check"); err != nil {
+	if err := runCommandInDir(
+		ctx,
+		".",
+		"go",
+		"run",
+		"./cmd/compozy-codegen",
+		"native-tool-docs",
+		"--check",
+	); err != nil {
 		return err
 	}
 	if err := CLIDocsCheck(); err != nil {
