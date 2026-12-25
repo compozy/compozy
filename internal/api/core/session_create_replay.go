@@ -1,0 +1,175 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+)
+
+// sessionCreateReplayTTL is how long a repeated create request gets the first session.
+const sessionCreateReplayTTL = 10 * time.Minute
+
+var errSessionCreateKeyReused = errors.New("api: idempotency key belongs to another create request")
+
+type sessionCreateKey struct {
+	profileID string
+	id        string
+}
+
+// sessionCreateReplay is one keyed create request. Its result is final when done closes.
+type sessionCreateReplay struct {
+	request   contract.CreateSessionRequest
+	done      chan struct{}
+	sessionID string
+	folderID  string
+	expiresAt time.Time
+}
+
+// sessionCreateReplays lets a client that lost the answer of a create request send the request
+// again without a second session. The zero value is ready.
+type sessionCreateReplays struct {
+	mu      sync.Mutex
+	entries map[sessionCreateKey]*sessionCreateReplay
+}
+
+// claim returns the entry of the key. The first request owns the entry and must settle it. A repeat
+// waits for the owner, and takes its place when the owner created nothing.
+func (r *sessionCreateReplays) claim(
+	ctx context.Context,
+	key sessionCreateKey,
+	request contract.CreateSessionRequest,
+	now time.Time,
+) (*sessionCreateReplay, bool, error) {
+	for {
+		entry, owner := r.reserve(key, request, now)
+		if owner {
+			return entry, true, nil
+		}
+		if !reflect.DeepEqual(entry.request, request) {
+			return nil, false, errSessionCreateKeyReused
+		}
+		select {
+		case <-entry.done:
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+		if entry.sessionID != "" {
+			return entry, false, nil
+		}
+	}
+}
+
+func (r *sessionCreateReplays) reserve(
+	key sessionCreateKey,
+	request contract.CreateSessionRequest,
+	now time.Time,
+) (*sessionCreateReplay, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	maps.DeleteFunc(r.entries, func(_ sessionCreateKey, entry *sessionCreateReplay) bool {
+		return entry.sessionID != "" && !now.Before(entry.expiresAt)
+	})
+	if entry, found := r.entries[key]; found {
+		return entry, false
+	}
+	if r.entries == nil {
+		r.entries = make(map[sessionCreateKey]*sessionCreateReplay)
+	}
+	entry := &sessionCreateReplay{request: request, done: make(chan struct{})}
+	r.entries[key] = entry
+	return entry, true
+}
+
+// settle publishes the session of the owner. Without a session the key is free again.
+func (r *sessionCreateReplays) settle(key sessionCreateKey, info *session.Info, folderID string, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry := r.entries[key]
+	if info == nil {
+		delete(r.entries, key)
+	} else {
+		entry.sessionID, entry.folderID, entry.expiresAt = info.ID, folderID, now.Add(sessionCreateReplayTTL)
+	}
+	close(entry.done)
+}
+
+// forget frees the key of a session that is gone.
+func (r *sessionCreateReplays) forget(key sessionCreateKey, entry *sessionCreateReplay) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.entries[key] == entry {
+		delete(r.entries, key)
+	}
+}
+
+// claimSessionCreate answers a repeated create request with the session of the first one. When it
+// returns true, the caller creates the session and must call settle with the result.
+func (h *BaseHandlers) claimSessionCreate(
+	c *gin.Context,
+	profileID string,
+	req contract.CreateSessionRequest,
+	computerID remoteproto.ComputerID,
+) (settle func(*session.Info, string), claimed bool) {
+	id := strings.TrimSpace(req.IdempotencyKey)
+	if id == "" {
+		return func(*session.Info, string) {}, true
+	}
+	ctx := c.Request.Context()
+	key := sessionCreateKey{profileID: profileID, id: id}
+	for {
+		entry, owner, err := h.sessionCreates.claim(ctx, key, req, h.nowUTC())
+		if errors.Is(err, errSessionCreateKeyReused) {
+			c.AbortWithStatusJSON(http.StatusConflict, contract.ErrorPayload{
+				Code:  deriveCodeIdempotencyConflict,
+				Error: "This idempotency key was already used for a different create request.",
+			})
+			return nil, false
+		}
+		if err != nil {
+			h.respondError(c, StatusForSessionError(err), err)
+			return nil, false
+		}
+		if owner {
+			return func(info *session.Info, folderID string) {
+				h.sessionCreates.settle(key, info, folderID, h.nowUTC())
+			}, true
+		}
+		info, err := h.Sessions.Status(ctx, entry.sessionID)
+		if errors.Is(err, session.ErrSessionNotFound) {
+			h.sessionCreates.forget(key, entry)
+			continue
+		}
+		if err != nil {
+			h.respondError(c, StatusForSessionError(err), err)
+			return nil, false
+		}
+		h.respondCreatedSession(c, info, entry.folderID, computerID)
+		return nil, false
+	}
+}
+
+func (h *BaseHandlers) respondCreatedSession(
+	c *gin.Context,
+	info *session.Info,
+	folderID string,
+	computerID remoteproto.ComputerID,
+) {
+	payload, err := h.sessionPayloadWithOptionalHealth(c.Request.Context(), info, false)
+	if err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
+	payload.FolderID = folderID
+	c.JSON(http.StatusCreated, contract.SessionResponse{Session: payload, ComputerID: computerID})
+}

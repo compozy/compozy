@@ -106,7 +106,12 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: mobileSessionPath + "/attachments/:attachment_id/bytes"},
 	// Create.
 	{Method: http.MethodGet, Route: "/api/mobile/session-options"},
-	{Method: http.MethodPost, Route: "/api/sessions", Fields: []string{"workspace", "agent_name", fieldName}},
+	{Method: http.MethodPost, Route: "/api/sessions", Fields: []string{
+		"workspace",
+		"agent_name",
+		fieldName,
+		fieldIdempotencyKey,
+	}},
 	// Workspaces.
 	{Method: http.MethodGet, Route: "/api/workspaces"},
 	{Method: http.MethodGet, Route: mobileWorkspacePath},
