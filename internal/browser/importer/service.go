@@ -316,7 +316,7 @@ func (s *Service) available(ctx context.Context, source string) error {
 	case browser.ErrorCodeLoginImportUnsignedDaemon:
 		return failure(
 			code,
-			"macOS cannot verify this daemon. Stop it with compozy daemon stop. Open the CompozyOS desktop app again.",
+			"macOS cannot verify CompozyOS. Stop CompozyOS in the terminal. Open the desktop app again.",
 		)
 	case browser.ErrorCodeLoginImportCustomBrowser:
 		return failure(code, "Clear browser.executable_path to import logins.")

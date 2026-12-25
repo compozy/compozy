@@ -584,7 +584,7 @@
     "browser_login_import_format_unknown": "CompozyOS needs an update to read this version of {browser}.",
     "browser_login_import_off": "The import is off in Settings.",
     "browser_login_import_unsupported": "The import needs a Mac with Google Chrome or Dia.",
-    "browser_login_import_unsigned_daemon": "macOS cannot verify this daemon. Stop it with compozy daemon stop. Open the CompozyOS desktop app again.",
+    "browser_login_import_unsigned_daemon": "macOS cannot verify CompozyOS. Stop CompozyOS in the terminal. Open the desktop app again.",
     "browser_login_import_unprotected": "Install or update the CompozyOS desktop app to import browser logins.",
     "browser_login_import_custom_browser": "The import does not work with a custom browser path. Remove the path from the configuration.",
     "browser_login_import_local_only": "Import browser logins on the Mac that runs CompozyOS.",
