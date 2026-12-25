@@ -174,6 +174,11 @@ describe("changelog release page", () => {
 
     render(await ChangelogReleasePage({ params: Promise.resolve({ version: "v0.5.0" }) }));
 
+    const archive = screen.getByRole("img", {
+      name: "A grid of agents that keep watch over projects",
+    });
+    expect(archive.getAttribute("src")).toBe("/images/changelog/s-agents.jpg");
+
     expect(
       screen.getByRole("heading", {
         level: 1,
