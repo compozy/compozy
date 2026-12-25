@@ -76,7 +76,7 @@ export function SettingsSkillCustomSources({
           onRemove={() => onRemove(entry)}
         />
       ))}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-2.5">
         <label className="me-auto text-body text-fg" htmlFor={inputId}>
           {m.settings_forms_add_your_own_folder({}, { locale })}
         </label>
@@ -114,7 +114,7 @@ export function SettingsSkillCustomSources({
       </div>
       {error !== null ? (
         <p
-          className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 text-form-hint text-destructive"
+          className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 text-form-hint text-destructive"
           data-testid={`${TEST_ID}-error`}
           id={errorId}
         >
@@ -143,7 +143,7 @@ function PendingCustomRow({
 
   return (
     <div
-      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 last:border-b-0"
+      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-4 py-1.5 last:border-b-0"
       data-testid={`${TEST_ID}-pending-${entry}`}
     >
       <FolderPlus aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
