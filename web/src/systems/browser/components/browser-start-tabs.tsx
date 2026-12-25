@@ -108,8 +108,15 @@ function sectionName(section: BrowserTabSection, locale: ReturnType<typeof useLo
 }
 
 type Entry = StartTab | BrowserTabSection<StartTab>;
+function isTab(entry: Entry | undefined): entry is StartTab {
+  return entry !== undefined && "id" in entry;
+}
 function entryKey(entry: Entry) {
-  return "id" in entry ? entry.id : "group:" + entry.key;
+  return isTab(entry) ? entry.id : "group:" + entry.key;
+}
+/** A tab row is 52px. A group head is its line plus the space above it. */
+function entrySize(entry: Entry) {
+  return isTab(entry) ? 52 : 68;
 }
 
 function VirtualSections({
@@ -117,27 +124,35 @@ function VirtualSections({
   ...actions
 }: Actions & { sections: BrowserTabSection<StartTab>[] }) {
   const items = sections.flatMap((section): Entry[] => [section, ...section.tabs]);
-  const list = useVirtualList<Entry>({ items, getKey: entryKey, estimateSize: () => 52 });
+  const list = useVirtualList<Entry>({ items, getKey: entryKey, estimateSize: entrySize });
   return (
     <VirtualList
       list={list}
       className="max-h-120"
-      renderItem={entry =>
-        "id" in entry ? (
-          <TabRow {...actions} tab={entry} />
+      renderItem={(entry, index) =>
+        isTab(entry) ? (
+          <TabRow {...actions} divided={isTab(items[index + 1])} tab={entry} />
         ) : (
-          <ListGroup.Header
-            className="h-13 flex-nowrap"
-            label={<BrowserGroupLabel section={entry} />}
-            count={entry.tabs.length}
-          />
+          // Padding, not a margin: the list measures the box of each entry.
+          <div className={cn(index > 0 && "pt-8")}>
+            <ListGroup.Header
+              label={<BrowserGroupLabel section={entry} />}
+              count={entry.tabs.length}
+            />
+          </div>
         )
       }
     />
   );
 }
 
-function TabRow({ tab, onOpenTab, onJournal, onClose }: Actions & { tab: StartTab }) {
+interface TabRowProps extends Actions {
+  tab: StartTab;
+  /** Draws the hairline to the next tab in a list where each row is alone in its wrapper. */
+  divided?: boolean;
+}
+
+function TabRow({ tab, divided = false, onOpenTab, onJournal, onClose }: TabRowProps) {
   const locale = useLocale();
 
   const detailId = useId();
@@ -183,7 +198,9 @@ function TabRow({ tab, onOpenTab, onJournal, onClose }: Actions & { tab: StartTa
       <ContextMenuTrigger
         role="group"
         aria-label={tab.title}
-        render={<ListingRow className="group/tab relative h-13 py-1" />}
+        render={
+          <ListingRow className={cn("group/tab relative h-13 py-1", divided && "last:border-b")} />
+        }
       >
         <ListingRow.Icon>
           <span className={cn("grid", tab.asleep && "opacity-45 grayscale")}>

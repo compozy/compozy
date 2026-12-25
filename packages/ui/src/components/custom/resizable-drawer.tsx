@@ -163,7 +163,7 @@ export function ResizableDrawer({
                 </>
               ) : (
                 <header className="flex shrink-0 items-start gap-2 border-b border-line p-4">
-                  <DialogPrimitive.Title className="min-w-0 flex-1 text-item-title font-medium text-fg-strong">
+                  <DialogPrimitive.Title className="flex min-h-button-sm min-w-0 flex-1 items-center text-item-title font-medium text-fg-strong">
                     {title}
                   </DialogPrimitive.Title>
                   {actions}

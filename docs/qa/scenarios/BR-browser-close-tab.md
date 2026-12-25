@@ -96,3 +96,6 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 41. Return 500 for one page of a group and close the group. Verify that only this page returns to the group. Verify the message below the address bar.
 42. Close all pages from the strip. Verify that Start shows and that the address field has the focus.
 43. Open a read-only view. Verify that no tab has × and that **Close group** is disabled.
+
+QA impact 2026-12-24: not walked. Open 31 tabs in two or more groups. The start page looks as it does
+with 30 tabs: a hairline between two rows, compact group heads, and space above each later group.
