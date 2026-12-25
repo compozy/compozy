@@ -79,6 +79,33 @@ describe("AddComputerDialog (live mode)", () => {
     expect(live.onDeclineHost).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for the actual key when the setup event precedes the prompt", () => {
+    const live = makeLiveController({
+      sshStage: "trust_host",
+      setupStatus: {
+        setup_id: "stp_pending",
+        computer_id: null,
+        state: "needs_input",
+        step: "connect",
+        prompt_kind: "trust_host",
+        prompt: null,
+        error: null,
+      },
+    });
+    render(
+      <AddComputerDialog
+        accountEmail="dev@example.com"
+        live={live}
+        open
+        sshSuggestions={[]}
+        unaddedComputers={[]}
+      />
+    );
+    expect(screen.getByTestId("add-computer-ssh-steps")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Trust and continue/i })).toBeNull();
+    expect(screen.queryByText(/SHA256:/i)).toBeNull();
+  });
+
   it("reads each host sentence as one Portuguese sentence", () => {
     const trust = makeLiveController({
       sshStage: "trust_host",

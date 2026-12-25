@@ -15,6 +15,11 @@ const bundle = [
 ];
 
 describe("Web shell bundle", () => {
+  it("Should reject mock modules even in a lazy feature", () => {
+    const chunks = [...bundle, chunk("computer", "/web/src/systems/computers/mocks/fixture.ts")];
+    expect(() => measureShell(chunks, () => [])).toThrow(/mock module/);
+  });
+
   it("Should count the entry and split route closures once and omit lazy features", () => {
     const { startup, shell, metrics } = measureShell(bundle, () => []);
     expect(startup).toEqual(new Set(["entry", "shared"]));

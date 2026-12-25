@@ -92,7 +92,6 @@ export {
   extensionOperationErrorMetadata,
 } from "./api";
 export type { ExtensionOperationErrorMetadata } from "./api";
-export { extensionFixtures } from "./mocks/fixtures";
 
 export {
   extensionInstallationScope,

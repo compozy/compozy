@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import { toast } from "@compozy/ui";
+import { toast, Alert, AlertDescription, AlertTitle, CodeBlock } from "@compozy/ui";
+import { useDraftAddComputer, type DraftOptions } from "./use-draft-add-computer";
+import { SSH_LINGER_NOTE_FIXTURE } from "@/systems/computers/mocks/remote-computers-fixtures-lane-b";
 
 import {
   AddComputerDialog,
@@ -47,7 +49,11 @@ export const meta = definePrototype({
 
 interface StateConfig {
   isFreePlan?: boolean;
-  dialog: Omit<AddComputerDialogProps, "open" | "onClose" | "onUpgrade" | "onOpenComputer">;
+  dialog: Omit<
+    AddComputerDialogProps,
+    "live" | "open" | "onClose" | "onUpgrade" | "onOpenComputer"
+  > &
+    DraftOptions;
 }
 
 function configFor(state: string): StateConfig {
@@ -174,6 +180,39 @@ function configFor(state: string): StateConfig {
   }
 }
 
+function DraftDialog({
+  config,
+  ...props
+}: Omit<AddComputerDialogProps, "live" | keyof StateConfig["dialog"]> & {
+  config: StateConfig["dialog"];
+}) {
+  const live = useDraftAddComputer(config);
+  return (
+    <AddComputerDialog
+      {...config}
+      {...props}
+      live={live}
+      setupNote={
+        live.sshStage === "done" ? (
+          <Alert variant="info">
+            <AlertTitle>{SSH_LINGER_NOTE_FIXTURE.summary}</AlertTitle>
+            <AlertDescription className="flex flex-col gap-2">
+              <span>{SSH_LINGER_NOTE_FIXTURE.detail}</span>
+              <CodeBlock
+                code={SSH_LINGER_NOTE_FIXTURE.command}
+                copyable
+                density="compact"
+                language="bash"
+                showPrompt
+              />
+            </AlertDescription>
+          </Alert>
+        ) : null
+      }
+    />
+  );
+}
+
 export default function AddComputerDraft({ state }: PrototypeProps) {
   const [open, setOpen] = useState(true);
   const config = configFor(state);
@@ -191,9 +230,9 @@ export default function AddComputerDraft({ state }: PrototypeProps) {
         }
         unadded={config.isFreePlan ? [] : ACCOUNT_UNADDED_COMPUTERS}
       />
-      <AddComputerDialog
+      <DraftDialog
         key={`dialog-${state}`}
-        {...config.dialog}
+        config={config.dialog}
         onClose={() => {
           setOpen(false);
           toast.message("Dialog closed. Switch state to reopen.");

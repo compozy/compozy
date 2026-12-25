@@ -12,7 +12,7 @@ import { unlinkRemoteHost } from "@/systems/computers/adapters/remote-host-api";
 import type {
   SignInProvider,
   SignInWaitingAttemptFixture,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+} from "@/systems/account/lib/sign-in-contract";
 
 import {
   AccountApiError,

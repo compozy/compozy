@@ -12,7 +12,7 @@ import { evictAccountScopedState, onAccountScopeEvicted } from "@/lib/computer-s
 import { unlinkRemoteHost } from "@/systems/computers/adapters/remote-host-api";
 import { computerRegistryKeys } from "@/systems/computers/lib/query-keys";
 import { computersListOptions, remoteStatusOptions } from "@/systems/computers/lib/query-options";
-import type { CreatedAccountTokenFixture } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
+import type { CreatedAccountTokenFixture } from "@/systems/account/lib/account-token";
 import type {
   AccountDeviceFixture,
   AccountProvider,

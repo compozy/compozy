@@ -1,4 +1,5 @@
-import { extensionFixtures, type ExtensionEntry } from "@/systems/extensions";
+import type { ExtensionEntry } from "@/systems/extensions";
+import { extensionFixtures } from "@/systems/extensions/mocks";
 import type { MarketplaceCatalogListing } from "../types";
 
 // Installed-side fixtures shared by stories: the daemon-joined listing and the inventory row it joins to.

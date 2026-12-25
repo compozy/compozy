@@ -96,3 +96,10 @@ Check that a failed step and its action remain readable together.
 
 - Start an SSH connection that requests a password. Check that the countdown starts at two minutes.
   Hide the tab, then return to it. Confirm the timer reflects elapsed time and the dialog does not name a fixed release.
+
+### Live setup and update data
+
+1. Open **Add computer** and select **Link with a command**. Verify that the list stays empty until the daemon detects a computer.
+2. Inspect the SSH prompt. Compare its host key with the key from the target VM.
+3. Select a provider in **Computer details**. Start sign-in and verify that the target terminal supplies the device code.
+4. Start an update. Compare each step and error with the setup status from the controller.

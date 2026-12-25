@@ -456,7 +456,7 @@ export function useComputersSettingsPage(options: UseComputerProvidersOptions = 
     liveUpdateState: toLiveUpdateState(updateStatus),
     liveUpdateSteps: selectedComputer
       ? buildLiveUpdateSteps(updateStatus, selectedComputer.name, locale)
-      : undefined,
+      : [],
     handleRequestToggleRunAgents: localSettings.handleRequestToggleRunAgents,
     handleConfirmDisableAgents: localSettings.handleConfirmDisableAgents,
     handleToggleLoadBalancing: localSettings.handleToggleLoadBalancing,

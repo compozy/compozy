@@ -63,6 +63,9 @@ export function measureShell(
     }
     if (!enforce) continue;
     for (const id of chunk.moduleIds) {
+      if (id.replaceAll("\\", "/").match(/\/web\/src\/(?:.*\/)?mocks\//)) {
+        throw new Error(`Remove the mock module ${id} from the production bundle.`);
+      }
       if (shell.has(chunk.fileName) && heavyModule.test(id)) {
         throw new Error(
           `Load ${id} only when a feature needs it. The shell imports ${chunk.fileName}.`
@@ -90,14 +93,16 @@ export function compareShellBudget(base: number, head: number) {
 // Use the application's real production graph. Keep measurements outside the embedded web assets.
 export function localeBundleReport(enforce = true): Plugin {
   let directory: string;
+  let renderBuild = false;
   return {
     name: "compozy:locale-bundle-report",
     apply: "build",
     configResolved(config) {
       directory = join(config.root, ".artifacts");
+      renderBuild = Boolean(config.define?.["import.meta.env.PROTO_RENDER_BUILD"]);
     },
     writeBundle(_options, bundle) {
-      if (this.environment.name !== "client") return;
+      if (renderBuild || this.environment.name !== "client") return;
       const chunks = Object.values(bundle).filter(output => output.type === "chunk");
       const { startup, shell, metrics } = measureShell(
         chunks,

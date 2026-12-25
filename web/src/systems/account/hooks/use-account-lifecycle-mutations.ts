@@ -7,7 +7,7 @@ import { useRouter } from "@tanstack/react-router";
 import { toast } from "@compozy/ui";
 
 import { evictAccountScopedState, onAccountScopeEvicted } from "@/lib/computer-scope";
-import type { CreatedAccountTokenFixture } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
+import type { CreatedAccountTokenFixture } from "@/systems/account/lib/account-token";
 import type { AccountTokenFixture } from "@/systems/computers/lib/remote-computers-types";
 
 import {

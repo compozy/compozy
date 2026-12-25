@@ -12,7 +12,7 @@ import {
   SIGN_IN_REFUNDS_URL,
   SIGN_IN_TERMS_URL,
   type SignInProvider,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+} from "@/systems/account/lib/sign-in-contract";
 
 import { providerDisplayName } from "../lib/provider-display-name";
 

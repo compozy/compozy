@@ -13,10 +13,7 @@ import type {
 } from "@/systems/computers/lib/remote-computers-types";
 import type { Locale } from "@compozy/i18n";
 import { accountPlanOptions } from "../lib/plan-options";
-import {
-  CLOUD_DOWNLOAD_URL,
-  CLOUD_OPEN_APP_URL,
-} from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
+import { CLOUD_DOWNLOAD_URL, CLOUD_OPEN_APP_URL } from "@/systems/account/lib/sign-in-contract";
 
 import { providerDisplayName } from "../lib/provider-display-name";
 

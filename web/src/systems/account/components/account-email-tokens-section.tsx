@@ -28,7 +28,7 @@ import {
 } from "@compozy/ui";
 
 import type { AccountTokenFixture } from "@/systems/computers/lib/remote-computers-types";
-import type { CreatedAccountTokenFixture } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
+import type { CreatedAccountTokenFixture } from "@/systems/account/lib/account-token";
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 

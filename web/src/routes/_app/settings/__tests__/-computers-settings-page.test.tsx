@@ -148,7 +148,7 @@ function makeView(overrides: Record<string, unknown> = {}) {
     isUpdatingLoadBalancing: false,
     addingAccountId: null,
     liveUpdateState: "idle",
-    liveUpdateSteps: undefined,
+    liveUpdateSteps: [],
     handleRequestToggleRunAgents: vi.fn(),
     handleConfirmDisableAgents: vi.fn(),
     handleToggleLoadBalancing: vi.fn(),

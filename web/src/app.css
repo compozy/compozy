@@ -7,14 +7,14 @@
 @source not "./**/__tests__";
 @source not "./**/mocks";
 @source not "./**/*.stories.tsx";
+@source not "./**/*.proto.tsx";
 @source not "../e2e";
 @source not "../flows";
 @source not "../proto";
 @source not "../../packages/ui/src/**/__tests__";
 @source not "../../packages/ui/src/**/*.stories.tsx";
 
-/* The streamdown path in `styles.css` matches no file, so these utilities of its elements came
-   only from excluded files that use the same names. Keep them. */
+/* Streamdown uses these utilities. The scanner cannot see its generated elements. */
 @source inline("min-h-28 border-border bg-sidebar text-2xl text-xl backdrop-blur-sm");
 
 /* The desktop app drags its window by the menubar. Electron reads the drag area from the page

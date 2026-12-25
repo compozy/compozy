@@ -43,6 +43,7 @@ export default defineConfig(({ command }) => ({
     proto(),
     dropOnnxRuntimeWasm(),
     splitShellCatalogs(),
+    // Also reject mock modules in every emitted app chunk. The gallery uses its own graph.
     localeBundleReport(),
   ],
   resolve: presentationConfig.resolve,

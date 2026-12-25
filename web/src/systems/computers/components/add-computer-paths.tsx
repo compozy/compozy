@@ -15,10 +15,10 @@ import {
 
 import type { AccountUnaddedComputerFixture } from "../lib/remote-computers-types";
 import {
-  LINK_WITH_COMMAND_FIXTURE,
+  REMOTE_LINK_COMMAND,
   type AddComputerMethod,
   type AddComputerSshStage,
-} from "../mocks/remote-computers-fixtures-lane-b";
+} from "../lib/computer-setup-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 export interface AddComputerAccountPathProps {
@@ -130,8 +130,7 @@ export function AddComputerAccountPath({
 
 export interface AddComputerCommandPathProps {
   accountEmail: string;
-  detected: boolean;
-  detectedComputer?: AccountUnaddedComputerFixture | null;
+  detectedComputer: AccountUnaddedComputerFixture | null;
   addedIds: readonly string[];
   onAdd: (computer: AccountUnaddedComputerFixture) => void;
 }
@@ -139,15 +138,13 @@ export interface AddComputerCommandPathProps {
 /** "Link with a command" path inside `AddComputerDialog`: copyable command + live watcher. */
 export function AddComputerCommandPath({
   accountEmail,
-  detected,
-  detectedComputer: detectedComputerProp,
+  detectedComputer,
   addedIds,
   onAdd,
 }: AddComputerCommandPathProps) {
   const locale = useLocale();
 
-  const detectedComputer = detectedComputerProp ?? LINK_WITH_COMMAND_FIXTURE.detectedComputer;
-  const isAdded = addedIds.includes(detectedComputer.id);
+  const isAdded = detectedComputer && addedIds.includes(detectedComputer.id);
 
   return (
     <div className="flex flex-col gap-4">
@@ -161,7 +158,7 @@ export function AddComputerCommandPath({
           {m.computers_and_turns_on_remote_access_automatically({}, { locale })}
         </p>
         <CodeBlock
-          code={LINK_WITH_COMMAND_FIXTURE.command}
+          code={REMOTE_LINK_COMMAND}
           copyable
           density="compact"
           language="bash"
@@ -170,7 +167,7 @@ export function AddComputerCommandPath({
       </div>
 
       <div className="overflow-hidden rounded-lg border border-line bg-sunken/70">
-        {detected ? (
+        {detectedComputer ? (
           <ListingRow className="border-b-0 py-3" interactive={false}>
             <ListingRow.Icon>
               <ComputerPlatformIcon

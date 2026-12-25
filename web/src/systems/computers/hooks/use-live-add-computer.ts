@@ -29,10 +29,7 @@ import type {
   AccountUnaddedComputerFixture,
   SshHostSuggestionFixture,
 } from "../lib/remote-computers-types";
-import type {
-  AddComputerMethod,
-  AddComputerSshStage,
-} from "../mocks/remote-computers-fixtures-lane-b";
+import type { AddComputerMethod, AddComputerSshStage } from "../lib/computer-setup-types";
 import type { ComputerPayload, ComputerSetupStatusPayload } from "../types";
 
 export interface AddComputerLiveController {
