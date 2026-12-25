@@ -122,6 +122,8 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{err: errors.New("origin HEAD is absent")}
 		case command == "symbolic-ref --quiet --short HEAD":
 			return gitResponse{stdout: []byte("main\n")}
+		case strings.HasPrefix(command, "check-ref-format refs/heads/"):
+			return gitResponse{}
 		case strings.HasPrefix(command, "branch "):
 			return gitResponse{}
 		case strings.HasPrefix(command, "rev-parse --verify "):
@@ -395,6 +397,44 @@ func TestServiceCreate(t *testing.T) {
 		stored, err := fixture.store.Get(t.Context(), fixture.workspace.ID, "wt-requested")
 		if err != nil || stored == nil {
 			t.Fatalf("store.Get(wt-requested) = %#v, %v, want the created record", stored, err)
+		}
+	})
+
+	t.Run("Should retry the same child only after its creation rollback completes", func(t *testing.T) {
+		t.Parallel()
+		fixture := newCreateTestFixture(t, config.DefaultWorktreesConfig())
+		fixture.interruptWorktreeAdd.Store(true)
+		fixture.failCheckoutRemoval.Store(true)
+		opts := CreateOptions{
+			ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "Child", Branch: "child",
+			ExtensionOwner: "swarm", BaseRef: "original",
+		}
+		ctx := t.Context()
+		if _, _, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts); err == nil {
+			t.Fatal("interrupted creation succeeded")
+		}
+		item := requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")
+		fixture.listOutput = append(worktreeListFixture(fixture.workspace.Root, "main"),
+			[]byte("worktree "+item.Path+"\x00HEAD created-head\x00branch refs/heads/child\x00locked initializing\x00\x00")...)
+		opts.BaseRef = "later"
+		if _, _, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts); !errors.Is(err, ErrNotReady) {
+			t.Fatalf("retry during rollback = %v", err)
+		}
+		requireFailedCreation(t, fixture, opts.ID, "rollback incomplete")
+		fixture.interruptWorktreeAdd.Store(false)
+		fixture.failCheckoutRemoval.Store(false)
+		// The list no longer includes the interrupted checkout after its removal.
+		previous := fixture.runner.run
+		fixture.runner.run = func(call gitInvocation) gitResponse {
+			result := previous(call)
+			if strings.Contains(strings.Join(call.args, " "), "worktree remove") && result.err == nil {
+				fixture.listOutput = worktreeListFixture(fixture.workspace.Root, "main")
+			}
+			return result
+		}
+		retried, created, err := fixture.service.CreateOrAdoptChild(ctx, fixture.workspace.ID, opts)
+		if err != nil || !created || retried.BaseRef != item.BaseRef || retried.State != StateReady {
+			t.Fatalf("retry = %#v, %t, %v", retried, created, err)
 		}
 	})
 

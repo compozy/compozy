@@ -38,6 +38,15 @@ func (s *Service) retryFailedCreateRollback(ctx context.Context, workspace Works
 		return err
 	}
 	defer release()
+	return s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, item)
+}
+
+func (s *Service) retryFailedCreateRollbackLocked(
+	ctx context.Context, workspace Workspace, commonDir string, item Worktree,
+) error {
+	if item.CreateRollbackError == "" {
+		return nil
+	}
 	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
 	if err != nil {
 		return err

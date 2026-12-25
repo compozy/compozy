@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -37,6 +38,8 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		trees.git(t, "-c", "user.name=Host API Test", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false",
+			"commit", "--allow-empty", "-m", "advance the lead during retry")
 		for _, name := range []string{"tracked.txt", "untracked.txt"} {
 			if err := os.WriteFile(filepath.Join(trees.workspace.Root, name), []byte("dirty"), 0o600); err != nil {
 				t.Fatal(err)
@@ -59,6 +62,65 @@ func TestHostAPIIntegrationChildWorktreeProvisioning(t *testing.T) {
 			t.Fatalf("adopted checkout binding = %#v", rows)
 		}
 	})
+
+	for _, action := range []string{"retry", "discard", "preserve"} {
+		t.Run("Should "+action+" an interrupted extension checkout after recovery", func(t *testing.T) {
+			t.Parallel()
+			trees := &childHostTestTrees{}
+			env := newChildHostAPITestEnv(t, trees)
+			params := childHostWorktreeParams(t, env, childHostTestParent(t, env, store.DefaultProfileID))
+			ctx := t.Context()
+			base := trees.git(t, "rev-parse", "HEAD")
+			now := time.Now().UTC()
+			item := worktree.Worktree{
+				ID: params.Worktree.ID, ProfileID: store.DefaultProfileID, WorkspaceID: env.workspaceID,
+				Name: params.Worktree.Name, Branch: params.Worktree.Branch, Path: filepath.Join(t.TempDir(), "child"),
+				BaseRef: base, CreatedHead: base, CreatedBranch: true, State: worktree.StatePending,
+				PendingPhase: worktree.PhaseBranch, Origin: worktree.OriginManual, SetupState: worktree.SetupNone,
+				ExtensionOwner: childTestExtension, CreatedAt: now, UpdatedAt: now,
+			}
+			if err := env.registry.Worktrees.Insert(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			trees.git(t, "branch", item.Branch, base)
+			trees.git(t, "-c", "user.name=Host API Test", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false",
+				"commit", "--allow-empty", "-m", "advance the lead")
+			if action == "preserve" {
+				trees.git(t, "branch", "-f", item.Branch, "HEAD")
+			}
+			if err := trees.service.RecoverCreations(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if recovered, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID); err != nil || recovered.State != worktree.StateFailed {
+				t.Fatalf("interrupted checkout = %#v, %v", recovered, err)
+			}
+			if action == "retry" {
+				child := mustCreateHostTestChild(t, env, ctx, params)
+				if child.Worktree == nil || child.Worktree.ID != item.ID || child.Worktree.BaseCommit != base {
+					t.Fatalf("recovered checkout = %#v, want the original base", child.Worktree)
+				}
+				return
+			}
+			WithHostAPIWorktrees(trees.service, env.registry)(env.handler)
+			const remove = "worktrees/remove"
+			env.grant(childTestExtension, []string{remove}, nil)
+			request := extensioncontract.WorktreesRemoveParams{WorkspaceID: item.WorkspaceID, WorktreeID: item.ID}
+			result, err := callChildHost(t, env, ctx, childTestExtension, remove, request)
+			if action == "preserve" {
+				assertChildHostCode(t, err, "worktree_not_ready")
+				if trees.git(t, "rev-parse", item.Branch) != trees.git(t, "rev-parse", "HEAD") {
+					t.Fatal("recovery discarded a new commit")
+				}
+				return
+			}
+			if err != nil || result != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
+				t.Fatalf("abandoned checkout removal = %#v, %v", result, err)
+			}
+			if stored, err := env.registry.Worktrees.Get(ctx, item.WorkspaceID, item.ID); err != nil || stored.State != worktree.StateDismissed {
+				t.Fatalf("discarded checkout = %#v, %v", stored, err)
+			}
+		})
+	}
 
 	t.Run("Should create a new checkout from detached caller HEAD without copying changes", func(t *testing.T) {
 		t.Parallel()

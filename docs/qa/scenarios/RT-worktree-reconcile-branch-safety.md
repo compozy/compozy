@@ -149,3 +149,10 @@ Existing behavior outside this change: the interrupted member stays in the Swarm
 `remove --delete-branch` must keep `trunk` with the reason `default_branch` and must delete a merged feature
 branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. The deletion must fail with
 `delete_failed`, and `detail` must give the `git remote set-head` command.
+
+## Interrupted member checkout
+
+1. Stop the daemon during creation of a member checkout. Start the daemon again.
+2. Commit on the lead branch and retry the same member. Verify the original base commit.
+3. Repeat without a retry. Verify that recovery releases the slot after a safe rollback.
+4. Repeat with a new commit on the member branch. Verify that recovery keeps the branch and reports the incomplete rollback.

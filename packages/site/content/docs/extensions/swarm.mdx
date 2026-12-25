@@ -322,6 +322,9 @@ to `null`, then resume.
 
 ## Recover a swarm
 
+After an interrupted checkout, a retry uses the original lead commit. Swarm releases the member slot after a safe rollback.
+If another checkout uses the branch or the branch has new commits, recovery preserves it.
+
 Stopping the lead session pauses the swarm and holds queued Swarm wakes.
 Prompting the lead again lets it work. Use `ext__swarm__resume` to reopen the
 swarm. Archiving the lead pauses the swarm with `lead_archived`. Unarchive the

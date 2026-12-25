@@ -95,6 +95,8 @@ func (s *Service) adoptChildUnderLock(
 	if !childCheckoutMatches(item, options) {
 		return nil, false, refusal(ErrNameTaken, "worktree id belongs to a different creation")
 	}
+	// caller_head can move between attempts. The assigned ID pins the first base.
+	options.BaseRef = item.BaseRef
 	if item.State == StateReady {
 		presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
 		if err != nil {
@@ -105,8 +107,27 @@ func (s *Service) adoptChildUnderLock(
 		}
 		return &item, false, nil
 	}
-	if item.State != StatePending || s.getCreateOperation(workspace.ID, item.ID) != nil {
+	if item.State == StateRemoving || s.getCreateOperation(workspace.ID, item.ID) != nil {
 		return nil, false, refusal(ErrOperationInProgress, "worktree is not available for adoption")
+	}
+	if item.State == StateFailed {
+		if err := s.retryFailedCreateRollbackLocked(ctx, workspace, commonDir, item); err != nil {
+			return nil, false, refusal(ErrNotReady, err.Error())
+		}
+		changed, err := s.store.CompareAndSwapState(ctx, workspace.ID, item.ID, StateFailed, StatePending, s.now().UTC())
+		if err != nil {
+			return nil, false, err
+		}
+		if !changed {
+			return nil, false, ErrNotReady
+		}
+		if err := s.store.DeletePending(ctx, workspace.ID, item.ID); err != nil {
+			return nil, false, err
+		}
+		return s.createChildUnderLock(ctx, workspace, commonDir, options)
+	}
+	if item.State != StatePending {
+		return nil, false, ErrNotReady
 	}
 	presence, err := s.inspectInterruptedCheckout(ctx, workspace, item)
 	if err != nil {
@@ -136,7 +157,7 @@ func childCheckoutMatches(item Worktree, options CreateOptions) bool {
 	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
 		item.ExtensionOwner == options.ExtensionOwner &&
 		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&
-		item.BaseRef == options.BaseRef && item.CreatedBranch
+		item.CreatedBranch
 }
 
 // UndoChildCreation releases the exact creation that a failed session accept owns.

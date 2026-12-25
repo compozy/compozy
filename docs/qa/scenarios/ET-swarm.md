@@ -454,3 +454,10 @@ Existing behavior outside this change:
   also reached its 5-second limit for each member. The add times were 10.08 s to 10.60 s with clones and 10.69 s to
   13.81 s without clones. The daemon deleted older lab checkouts during those two sets, so they are not a clean comparison.
 - After a daemon restart, an interrupted member stays in the roster as `adding`.
+
+## Interrupted member checkout
+
+1. Stop the daemon during creation of a member checkout. Start the daemon again.
+2. Commit on the lead branch and retry the same member. Verify the original base commit.
+3. Repeat without a retry. Verify that recovery releases the slot after a safe rollback.
+4. Repeat with a new commit on the member branch. Verify that recovery keeps the branch and reports the incomplete rollback.

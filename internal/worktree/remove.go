@@ -86,7 +86,7 @@ func (s *Service) remove(
 	if item.State == StateRemoved || item.State == StateDismissed {
 		return nil, nil
 	}
-	if item.State != StateReady && item.State != StateMissing {
+	if item.State != StateReady && item.State != StateMissing && !(mode.guarded && item.State == StateFailed) {
 		return nil, ErrNotReady
 	}
 	releaseUsage, acquired := s.usage.tryAcquireExclusive(worktreeUsageKey(item.WorkspaceID, item.ID))
@@ -101,6 +101,9 @@ func (s *Service) remove(
 	}
 	if item.State == StateRemoved || item.State == StateDismissed {
 		return nil, nil
+	}
+	if mode.guarded && item.State == StateFailed {
+		return nil, s.discardFailedCreate(ctx, *item, mode)
 	}
 	if item.State != StateReady && item.State != StateMissing {
 		return nil, ErrNotReady

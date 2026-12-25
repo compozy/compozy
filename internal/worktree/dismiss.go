@@ -28,7 +28,11 @@ func (s *Service) Dismiss(ctx context.Context, workspaceID, id string) error {
 		return ErrOperationInProgress
 	}
 	defer release()
-	item, err = s.store.Get(ctx, workspaceID, item.ID)
+	return s.dismissUnderUsage(ctx, workspaceID, item.ID)
+}
+
+func (s *Service) dismissUnderUsage(ctx context.Context, workspaceID, id string) error {
+	item, err := s.store.Get(ctx, workspaceID, id)
 	if err != nil {
 		return fmt.Errorf("worktree: reread dismiss target: %w", err)
 	}
