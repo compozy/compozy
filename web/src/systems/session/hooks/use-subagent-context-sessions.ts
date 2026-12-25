@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
-import { sessionDetailOptions } from "../lib/query-options";
+import { SESSION_NAME_STALE_TIME_MS, sessionDetailOptions } from "../lib/query-options";
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
@@ -68,6 +68,7 @@ export function useSubagentContextSessions(
   useQueries({
     queries: reads.map(request => ({
       ...sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId),
+      staleTime: SESSION_NAME_STALE_TIME_MS,
       refetchInterval: false as const,
     })),
   });

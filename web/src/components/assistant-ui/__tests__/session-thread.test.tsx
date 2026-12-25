@@ -87,6 +87,7 @@ import { primarySessionFixture, sessionTranscriptFixture } from "@/systems/sessi
 import { SessionSideDraftComposer } from "@/systems/session/components/side-chat/session-side-draft-composer";
 import { emptySideDraft } from "@/systems/session/contexts/session-side-panel-state";
 import type { SideDraftComposerModel } from "@/systems/session/hooks/use-side-draft-composer";
+import { useSessionLabel } from "@/systems/session/components/session-messages/use-session-label";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import {
   getSessionDebugCounters,
@@ -12631,6 +12632,56 @@ describe("SessionThread session messages", () => {
       ],
     } as SessionMessage;
   }
+
+  it("Should keep an active peer read until the thread releases the message", async () => {
+    const client = createQueryClient();
+    const request = createDeferred<Response>();
+    const aborted = vi.fn();
+    const fetchPeer = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = input instanceof Request ? input.signal : init?.signal;
+      signal?.addEventListener("abort", aborted);
+      return request.promise;
+    });
+    const base = createFetchMock();
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      getPathname(input).endsWith("/sessions/" + targetId)
+        ? fetchPeer(input, init)
+        : base(input, init)
+    );
+    const messages = toReadonlyThreadMessages([replyWake("reply", "completed")]);
+    function Label() {
+      const title = useSessionLabel({
+        workspaceId: fixtureWorkspaceId(),
+        currentWorkspaceId: fixtureWorkspaceId(),
+        sessionId: targetId,
+        agentName: null,
+      });
+      return <span>{title.title}</span>;
+    }
+    const view = (show: boolean) => (
+      <QueryClientProvider client={client}>
+        <SessionTranscriptThreadProvider
+          messages={messages}
+          status="success"
+          error={null}
+          retry={vi.fn()}
+        >
+          {show ? <Label /> : null}
+        </SessionTranscriptThreadProvider>
+      </QueryClientProvider>
+    );
+    const { rerender, unmount } = render(view(false));
+    expect(fetchPeer).not.toHaveBeenCalled();
+    rerender(view(true));
+    await waitFor(() => expect(fetchPeer).toHaveBeenCalledTimes(1));
+    rerender(view(false));
+    expect(aborted).not.toHaveBeenCalled();
+    rerender(view(true));
+    expect(fetchPeer).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(aborted).toHaveBeenCalledTimes(1);
+    request.resolve(Response.json({ session: primarySessionFixture }));
+  });
 
   it("Should reserve the operator bubble, queue attribution and actions for the human copy of a Swarm update", async () => {
     renderThreadState(

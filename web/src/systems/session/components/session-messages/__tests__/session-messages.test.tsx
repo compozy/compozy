@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
-import { sessionOwnerKeys } from "@/systems/session/lib/query-options";
+import { sessionDetailOptions, sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import {
@@ -641,6 +641,39 @@ describe("useSessionLabel", () => {
   beforeEach(() => {
     alwaysOn.instances = [];
     stubDetailReads({ [SENDER_ID]: sessionDetail(SENDER_ID, "Billing refactor · PR split") });
+  });
+
+  it("Should reuse a title after remount until its exact detail is invalidated", async () => {
+    const client = new QueryClient();
+    const shared = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <UIProvider>{children}</UIProvider>
+      </QueryClientProvider>
+    );
+    const useSender = () =>
+      useSessionLabel({
+        sessionId: SENDER_ID,
+        workspaceId: WS,
+        currentWorkspaceId: WS,
+        agentName: null,
+      });
+    const first = renderHook(useSender, { wrapper: shared });
+    await waitFor(() => expect(first.result.current.title).toBe("Billing refactor · PR split"));
+    first.unmount();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 30_000);
+    stubDetailReads({ [SENDER_ID]: sessionDetail(SENDER_ID, "After rename") });
+    const next = renderHook(useSender, { wrapper: shared });
+    expect(next.result.current.title).toBe("Billing refactor · PR split");
+    expect(fetch).not.toHaveBeenCalled();
+    next.unmount();
+    await client.invalidateQueries({
+      queryKey: sessionDetailOptions(WS, SENDER_ID).queryKey,
+      exact: true,
+    });
+    const updated = renderHook(useSender, { wrapper: shared });
+    await waitFor(() => expect(updated.result.current.title).toBe("After rename"));
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("Should open a resolved User sender and drop the link when the owner disappears", async () => {
