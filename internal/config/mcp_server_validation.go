@@ -27,12 +27,7 @@ func (s MCPServer) Validate(path string) error {
 		return fmt.Errorf("%s.name: %w", path, err)
 	}
 	if s.Reference {
-		if s.Command != "" || s.URL != "" || s.Transport != "" || s.CatalogEntry != "" || s.CatalogVersion != "" ||
-			len(s.Args)+len(s.Env)+len(s.SecretEnv)+len(s.Headers)+len(s.SecretHeaders)+len(s.InputValues) > 0 ||
-			s.CWD != "" || s.HomePolicy != "" || s.ToolTimeout != "" || !s.Auth.IsZero() {
-			return fmt.Errorf("%s: a reference must contain only name and reference", path)
-		}
-		return nil
+		return s.validateReference(path)
 	}
 	if err := vault.ValidateMCPOwner(s.Owner); err != nil {
 		return fmt.Errorf("%s.owner: %w", path, err)
@@ -62,6 +57,15 @@ func (s MCPServer) Validate(path string) error {
 		return nil
 	}
 	return validateRemoteMCPServer(path, s)
+}
+
+func (s MCPServer) validateReference(path string) error {
+	if s.Command != "" || s.URL != "" || s.Transport != "" || s.CatalogEntry != "" || s.CatalogVersion != "" ||
+		len(s.Args)+len(s.Env)+len(s.SecretEnv)+len(s.Headers)+len(s.SecretHeaders)+len(s.InputValues) > 0 ||
+		s.CWD != "" || s.HomePolicy != "" || s.ToolTimeout != "" || !s.Auth.IsZero() {
+		return fmt.Errorf("%s: a reference must contain only name and reference", path)
+	}
+	return nil
 }
 
 func validateMCPServerTransportFields(path string, transport MCPServerTransport, server MCPServer) error {

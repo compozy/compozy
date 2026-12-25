@@ -324,7 +324,7 @@ func (s *service) finishMCPServerWrite(
 			root,
 			name,
 			target,
-			*secretCleanup,
+			secretCleanup,
 			secretMutations,
 			importing,
 		)

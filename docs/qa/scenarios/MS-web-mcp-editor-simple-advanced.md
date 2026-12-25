@@ -50,6 +50,6 @@ In a 320px window, select a project with a long name. Check both transports and 
 
 QA impact 2026-12-24 (MCP calls): new section, not walked. Open a local server and select More options. Check the
 fields Start folder, Home folder and Time limit for each tool call in English and in Brazilian Portuguese. Enter
-`20m` and a folder, save, and open the editor again: both values are there. Enter `soon` as the limit and check
-the error beside the field. Paste a JSON definition with `cwd` and check that Start folder has its value. A remote
-server shows the time limit only.
+`20m` and a folder, save, and open the editor again: both values are there. Enter `soon` as the limit: the save is
+refused with a message that names the time limit. Paste a JSON definition with `cwd` and check that Start folder has
+its value. A remote server shows the time limit only.

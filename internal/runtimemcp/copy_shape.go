@@ -29,8 +29,10 @@ func representableCopyShape(transport string, d object) bool {
 			return false
 		}
 	}
-	if has(d, fieldCommand) || has(d, fieldArgs) || has(d, fieldCWD) || has(d, fieldEnv) || has(d, fieldEnvironment) {
-		return false
+	for _, key := range []string{fieldCommand, fieldArgs, fieldCWD, fieldEnv, fieldEnvironment} {
+		if has(d, key) {
+			return false
+		}
 	}
 	headers := literalMap(d, fieldHeaders, fieldHTTPHeaders, fieldHeader)
 	return mcppolicy.ValidateHeaders(
