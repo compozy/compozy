@@ -5,6 +5,7 @@ import { QuickLinks } from "./browser-start-links";
 import { useState } from "react";
 import {
   Alert,
+  AlertActions,
   AlertDescription,
   AlertTitle,
   Button,
@@ -231,14 +232,14 @@ function EngineNotice(props: StartProps) {
         <AlertCircle />
         <AlertTitle>{m.browser_browser_is_unavailable({}, { locale })}</AlertTitle>
         <AlertDescription>{props.error}</AlertDescription>
-        <div className="flex gap-2">
+        <AlertActions className="justify-start">
           <Button size="sm" variant="secondary" onClick={props.onRetry}>
             {m.browser_retry({}, { locale })}
           </Button>
           <Button size="sm" variant="ghost" onClick={props.onSettings}>
             {m.browser_open_settings({}, { locale })}
           </Button>
-        </div>
+        </AlertActions>
       </Alert>
     );
   if (props.installing)
@@ -277,14 +278,11 @@ function StartResults(props: StartProps & { first: boolean }) {
         <Alert variant="destructive">
           <AlertCircle />
           <AlertTitle>{m.browser_tabs_could_not_load({}, { locale })}</AlertTitle>
-          <Button
-            className="justify-self-start"
-            size="sm"
-            variant="secondary"
-            onClick={props.onReload}
-          >
-            {m.browser_retry({}, { locale })}
-          </Button>
+          <AlertActions className="justify-start">
+            <Button size="sm" variant="secondary" onClick={props.onReload}>
+              {m.browser_retry({}, { locale })}
+            </Button>
+          </AlertActions>
         </Alert>
       )}
       {props.limit && (

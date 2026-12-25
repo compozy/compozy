@@ -400,7 +400,7 @@ export function AddCheckInSourceDialog({
   };
   return (
     <Dialog onOpenChange={open => (open ? undefined : onClose())} open>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>

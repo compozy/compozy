@@ -180,7 +180,7 @@ export const RuledHeader: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="ruled-header-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="ruled-header-dialog">
         <DialogHeader variant="ruled">
           <DialogTitle>Add workspace</DialogTitle>
           <DialogDescription>
@@ -205,7 +205,7 @@ export const RuledFooter: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="ruled-footer-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="ruled-footer-dialog">
         <div className="p-5">
           <DialogTitle className="text-base font-medium">Discard draft?</DialogTitle>
           <DialogDescription className="mt-2">
@@ -233,7 +233,7 @@ export const Unframed: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="unframed-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="unframed-dialog">
         <div
           data-testid="unframed-body"
           className="flex flex-col gap-3 p-5 text-sm text-muted-foreground"
@@ -258,7 +258,7 @@ export const RuledFull: Story = {
   },
   render: () => (
     <Dialog defaultOpen>
-      <DialogContent unframed className="max-w-md" data-testid="ruled-full-dialog">
+      <DialogContent unframed className="sm:max-w-md" data-testid="ruled-full-dialog">
         <DialogHeader variant="ruled">
           <DialogTitle>Connect workspace</DialogTitle>
           <DialogDescription>

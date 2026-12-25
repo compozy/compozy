@@ -35,7 +35,7 @@ export function SpecFilesDialog({ open, onOpenChange, slug, title, files }: Spec
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-2xl gap-0 p-0">
+      <DialogContent className="gap-0 p-0 sm:max-w-2xl">
         <DialogHeader className="border-b border-line px-5 py-4">
           <DialogTitle>{title} spec files</DialogTitle>
           <DialogDescription className="flex items-center gap-1.5">

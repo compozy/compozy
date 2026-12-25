@@ -18,6 +18,7 @@
     "ui_to": "to",
     "ui_type_and_press_enter_to_add_tag": "Type and press Enter to add tag",
     "ui_selected": "selected",
+    "ui_required": "required",
     "ui_add_filter": "Add filter",
     "ui_is": "is",
     "ui_is_not": "is not",

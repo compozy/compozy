@@ -3,7 +3,14 @@ import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
-import { Alert, AlertDescription, AlertTitle, ListingToolbar, buttonVariants } from "@compozy/ui";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  ListingToolbar,
+  PAGE_CONTENT_GUTTER,
+  buttonVariants,
+} from "@compozy/ui";
 
 import type { useAutomationsPage } from "../automation/use-automation-page";
 import {
@@ -62,24 +69,26 @@ export function AutomationsCatalogBanner({ page }: { page: AutomationsPage }) {
   const locale = useLocale();
   if (page.unavailableMessage) {
     return (
-      <div className="border-b border-line px-9 py-3">
-        <Alert data-testid="automations-runtime-alert" variant="warning">
-          <AlertCircle aria-hidden="true" className="size-4" />
-          <AlertTitle>
-            {m.shell_apps_automations_arent_available_right_now({}, { locale })}
-          </AlertTitle>
-          <AlertDescription>
-            {page.unavailableMessage}
-            <div className="mt-2">
-              <Link
-                className={buttonVariants({ size: "sm", variant: "secondary" })}
-                to="/settings/automation"
-              >
-                {m.shell_apps_open_settings({}, { locale })}
-              </Link>
-            </div>
-          </AlertDescription>
-        </Alert>
+      <div className="border-b border-line py-3">
+        <div className={PAGE_CONTENT_GUTTER}>
+          <Alert data-testid="automations-runtime-alert" variant="warning">
+            <AlertCircle aria-hidden="true" className="size-4" />
+            <AlertTitle>
+              {m.shell_apps_automations_arent_available_right_now({}, { locale })}
+            </AlertTitle>
+            <AlertDescription>
+              {page.unavailableMessage}
+              <div className="mt-2">
+                <Link
+                  className={buttonVariants({ size: "sm", variant: "secondary" })}
+                  to="/settings/automation"
+                >
+                  {m.shell_apps_open_settings({}, { locale })}
+                </Link>
+              </div>
+            </AlertDescription>
+          </Alert>
+        </div>
       </div>
     );
   }

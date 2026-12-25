@@ -4,7 +4,7 @@ import { AlertCircle, GitCompare } from "@compozy/ui/icons";
 
 import { Empty, ListingPage, useTopbarSlot } from "@compozy/ui";
 
-import { loopRunsTrail } from "./loop-window-crumbs";
+import { loopRunCrumbLabel, loopRunsTrail } from "./loop-window-crumbs";
 import { useLoopRunDiffPage } from "./use-loop-run-diff-page";
 
 import {
@@ -61,7 +61,7 @@ function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
         openLoops: page.goToLoops,
         openRun: page.goToRun,
         openRuns: page.goToRuns,
-        runId,
+        runLabel: loopRunCrumbLabel(page.run, locale),
       },
       locale
     ),

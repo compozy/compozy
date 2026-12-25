@@ -132,7 +132,7 @@ function SideChatsStatus({
     return (
       <span
         aria-label={m.composer_unread_reply({}, { locale })}
-        className="size-1.5 rounded-full bg-accent"
+        className="size-1.5 rounded-full bg-fg-strong"
         data-testid={testId + "-unread"}
         role="img"
       />

@@ -24,6 +24,9 @@ const customTwMerge = extendTailwindMerge({
       container: [...containerScale],
     },
     classGroups: {
+      // The named motion tiers (`duration-fast`, …), so a caller's duration
+      // replaces the primitive's. utils.test.ts holds the list to the tokens.
+      duration: [{ duration: ["fast", "base", "slow", "shell-fast", "shell-base", "shell-slow"] }],
       "font-size": [...fontSizeClasses],
     },
   },

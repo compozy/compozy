@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { loopRunsTrail } from "../loop-window-crumbs";
+import { loopRunCrumbLabel, loopRunsTrail } from "../loop-window-crumbs";
 
 describe("loopRunsTrail", () => {
   const openLoops = vi.fn();
@@ -28,10 +28,10 @@ describe("loopRunsTrail", () => {
       onBack,
       openLoops,
       openRuns,
-      runId: "looprun_running",
+      runLabel: "Run",
     });
 
-    expect(trail.crumb).toBe("looprun_running");
+    expect(trail.crumb).toBe("Run");
     expect(crumbIds(trail.crumbs)).toEqual(["loops", "runs"]);
   });
 
@@ -43,10 +43,10 @@ describe("loopRunsTrail", () => {
       openLoop,
       openLoops,
       openRuns,
-      runId: "looprun_running",
+      runLabel: "Run",
     });
 
-    expect(trail.crumb).toBe("looprun_running");
+    expect(trail.crumb).toBe("Run");
     expect(crumbIds(trail.crumbs)).toEqual(["loops", "runs", "loop"]);
     expect(trail.crumbs?.[2]).toEqual({
       id: "loop",
@@ -64,14 +64,13 @@ describe("loopRunsTrail", () => {
       openLoops,
       openRun,
       openRuns,
-      runId: "looprun_running",
       runLabel: "Run from 5m ago",
     });
 
     expect(trail.crumbs?.[3]).toEqual({ id: "run", label: "Run from 5m ago", onSelect: openRun });
   });
 
-  it("Should keep Runs and the run id as parents on the compare leaf", () => {
+  it("Should keep Runs and the run as parents on the compare leaf", () => {
     const trail = loopRunsTrail({
       level: "compare",
       loopName: "implement-tasks",
@@ -80,16 +79,26 @@ describe("loopRunsTrail", () => {
       openLoops,
       openRun,
       openRuns,
-      runId: "looprun_running",
+      runLabel: "Run",
     });
 
     expect(trail.crumb).toBe("Compare");
     expect(crumbIds(trail.crumbs)).toEqual(["loops", "runs", "loop", "run"]);
     expect(trail.crumbs?.[3]).toEqual({
       id: "run",
-      label: "looprun_running",
+      label: "Run",
       onSelect: openRun,
     });
+  });
+});
+
+describe("loopRunCrumbLabel", () => {
+  it("Should call the run a run until it loads, then name it by when it started", () => {
+    const startedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+
+    expect(loopRunCrumbLabel(undefined, "en")).toBe("Run");
+    expect(loopRunCrumbLabel(undefined, "pt-BR")).toBe("Execução");
+    expect(loopRunCrumbLabel({ created_at: startedAt }, "en")).toBe("Run from 5m ago");
   });
 });
 

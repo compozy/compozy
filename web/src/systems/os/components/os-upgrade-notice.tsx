@@ -77,7 +77,10 @@ export function OsUpgradeNoticeView({
         actions={
           <>
             <Button disabled={retrying} onClick={onRetry} size="sm" variant="neutral">
-              <RefreshCw aria-hidden="true" className={retrying ? "animate-spin" : undefined} />
+              <RefreshCw
+                aria-hidden="true"
+                className={retrying ? "app-motion-safe:animate-spin" : undefined}
+              />
               {retrying ? m.shell_retrying({}, { locale }) : m.shell_retry({}, { locale })}
             </Button>
             {dismiss}

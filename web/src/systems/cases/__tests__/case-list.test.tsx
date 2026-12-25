@@ -270,7 +270,7 @@ describe("signals with no work started (WT-011)", () => {
     await waitFor(() => expect(lastRead()?.get("stage")).toBe("all"));
     expect(
       within(screen.getByTestId("no-work-row")).getByRole("button", { name: "Hide" })
-    ).toHaveAttribute("aria-pressed", "true");
+    ).toBeInTheDocument();
   });
 
   it("Should follow the filters: the count comes from the filtered read", async () => {

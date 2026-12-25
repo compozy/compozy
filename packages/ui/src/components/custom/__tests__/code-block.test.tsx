@@ -1,6 +1,5 @@
 import html from "@shikijs/langs/html";
 import typescript from "@shikijs/langs/typescript";
-import vitesseDark from "@shikijs/themes/vitesse-dark";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
@@ -12,6 +11,7 @@ import {
   type CodeHighlightStream,
   type HighlightedCodeLine,
 } from "../../../lib/shiki-highlighter";
+import { codeThemes } from "../../../lib/code-themes";
 import { CodeBlock, CopyIconButton } from "../code-block";
 
 const toastMocks = vi.hoisted(() => ({
@@ -518,7 +518,7 @@ describe("incremental highlighting", () => {
   const oracle = createHighlighterCore({
     engine: createJavaScriptRegexEngine(),
     langs: [html, typescript],
-    themes: [vitesseDark],
+    themes: [codeThemes.dark],
     warnings: false,
   });
   const expectShikiColors = async (

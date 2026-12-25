@@ -1,12 +1,14 @@
 "use client";
 
-import * as React from "react";
+import * as m from "@compozy/i18n/messages/ui";
+import { useLocale } from "@compozy/i18n/react";
+import type * as React from "react";
 
 import { cn } from "../../lib/utils";
 import { Eyebrow } from "./eyebrow";
 
 export interface RequiredMarkProps extends React.ComponentProps<"span"> {
-  /** Overrides the affix text; defaults to the `required` contract label. */
+  /** Overrides the affix text; defaults to "required" in the interface language. */
   children?: React.ReactNode;
 }
 
@@ -18,14 +20,15 @@ export interface RequiredMarkProps extends React.ComponentProps<"span"> {
  * instead of relying on a glyph. Pair it with real submit gating — the affix
  * announces the rule, it does not enforce it.
  */
-function RequiredMark({ children = "required", className, ...props }: RequiredMarkProps) {
+function RequiredMark({ children, className, ...props }: RequiredMarkProps) {
+  const locale = useLocale();
   return (
     <Eyebrow
       data-slot="required-mark"
       className={cn("ml-1.5 text-brand-strong", className)}
       {...props}
     >
-      {children}
+      {children ?? m.ui_required({}, { locale })}
     </Eyebrow>
   );
 }

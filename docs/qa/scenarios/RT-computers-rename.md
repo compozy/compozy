@@ -29,3 +29,6 @@ qa_status: pending
     - Open the app on its hosted address. Confirm that this stream does not use a WebSocket there.
 
 Record command output, redacted IDs, and timestamps in the QA report.
+
+In Settings → Computers, the accessible name of the button in the Computer name row is "Rename
+Computer name": the action first, then the row.

@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowRight, FolderGit2, GitFork } from "@compozy/ui/icons";
 
-import { Button } from "@compozy/ui";
+import { Alert, Button } from "@compozy/ui";
 
 import { ComputerStatusChip } from "@/systems/computers/components/computer-status-chip";
 import type { ComputerStatus } from "@/systems/computers/mocks/remote-computers-types";
@@ -83,9 +83,8 @@ export function SessionMovedBanner({
       className="mx-auto flex w-full max-w-3xl px-3 pt-2 pb-4 sm:px-6 sm:pb-5"
       data-state={waiting ? "waiting" : "moved"}
       data-testid="session-moved-banner"
-      role="status"
     >
-      <div className="flex min-w-0 flex-1 flex-col rounded-lg border border-line bg-surface-2">
+      <Alert className="flex flex-1 flex-col gap-0 border-line p-0" role="status" variant="neutral">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-3.5 py-3 sm:flex-nowrap sm:px-4 sm:py-3.5">
           <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5 sm:items-center sm:gap-3">
             <ArrowRight
@@ -155,7 +154,7 @@ export function SessionMovedBanner({
             </Button>
           </div>
         ) : null}
-      </div>
+      </Alert>
     </div>
   );
 }

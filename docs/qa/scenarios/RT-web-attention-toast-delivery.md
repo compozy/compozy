@@ -48,3 +48,7 @@ QA impact 2026-12-24 (system notifications):
 - In the desktop app, turn on system notifications, minimize the window, and let one session ask for input. Click the system notification. The window comes back in front and shows that session.
 - Let a second session ask while the app is in the background, and answer it from another client. Its system notification leaves the notification list of the operating system, also after its toast is gone. A terminal request behaves the same way.
 - Not walked yet. Automated: `system-notification-channel.test.ts`, `use-attention-notifier.test.ts`, `product-bridge-controller.test.ts`.
+
+qa-impact: 2026-12-24 toasts use the interface font that Settings › Appearance selects. They start 8px
+below the menu bar at every width. At 390px, a toast takes the width of the window less 8px on each
+side, and the bell stays visible and can be clicked.

@@ -450,7 +450,11 @@ export function useSessionTopbarSlot(input: UseSessionTopbarSlotInput): void {
     actions: (
       <>
         {instance && (
-          <Pill size="sm">
+          <Pill
+            // Always-on is the normal state, so a narrow head gives its room to the session name.
+            className={instance.state === "paused" ? undefined : "@max-md/topbar:sr-only"}
+            size="sm"
+          >
             {instance.state === "paused"
               ? m.session_actions_paused({}, { locale })
               : m.session_actions_always_on({}, { locale })}

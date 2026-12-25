@@ -134,7 +134,7 @@ export function ThinkingBlock({
           className={cn(
             "mt-0.5 mb-1 ml-transcript-detail-indent max-h-60 overflow-y-auto border-l border-line pl-transcript-detail-gutter",
             "text-transcript-body leading-relaxed text-subtle select-text",
-            "[&_p]:text-fg/50 [&_li]:text-fg/50 [&_strong]:text-fg/60",
+            "[&_p]:text-subtle [&_li]:text-subtle [&_strong]:text-muted-foreground",
             "focus-visible:shadow-focus-ring focus-visible:outline-none"
           )}
         >

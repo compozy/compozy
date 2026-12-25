@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
 import { Check, Upload } from "@compozy/ui/icons";
 
-import { Button, Pill } from "@compozy/ui";
+import { Pill, TopbarAction } from "@compozy/ui";
 
 import { loopSourceLabel } from "../../lib/loop-catalog";
 import type { LoopSource } from "../../types";
@@ -42,6 +42,8 @@ export function LoopEditorTopbarStatus({
 
   return (
     <span
+      // A narrow head has room for the page name and the actions only.
+      className="@max-md/topbar:sr-only"
       data-testid={
         isDirty
           ? "loop-editor-dirty-chip"
@@ -75,28 +77,24 @@ export function LoopEditorTopbarActions({
 
   return (
     <div className="flex items-center gap-2" data-testid="loop-editor-topbar-actions">
-      <Button
+      <TopbarAction
         type="button"
         variant="ghost"
-        size="sm"
         disabled={busy}
+        icon={<Check aria-hidden="true" />}
+        label={m.loops_validate({}, { locale })}
         onClick={onValidate}
         data-testid="loop-editor-validate"
-      >
-        <Check aria-hidden="true" className="size-3.5" />
-        {m.loops_validate({}, { locale })}
-      </Button>
-      <Button
+      />
+      <TopbarAction
         type="button"
         variant="secondary"
-        size="sm"
         disabled={publishDisabled}
+        icon={<Upload aria-hidden="true" />}
+        label={m.loops_publish({}, { locale })}
         onClick={onPublish}
         data-testid="loop-editor-publish"
-      >
-        <Upload aria-hidden="true" className="size-3.5" />
-        {m.loops_publish({}, { locale })}
-      </Button>
+      />
     </div>
   );
 }

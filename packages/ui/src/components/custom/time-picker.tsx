@@ -139,14 +139,14 @@ export function TimePicker({
                   return (
                     <Button
                       aria-pressed={selected}
-                      className="w-full justify-center font-mono font-normal tabular-nums aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
+                      className="w-full justify-center font-mono font-normal text-muted-foreground tabular-nums hover:text-fg aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
                       data-slot="time-picker-hour"
                       key={hour}
                       onClick={() => pickHour(hour)}
                       ref={selected ? selectedHourRef : undefined}
                       size="xs"
                       type="button"
-                      variant="quiet"
+                      variant="ghost"
                     >
                       {hour}
                     </Button>
@@ -171,14 +171,14 @@ export function TimePicker({
                   return (
                     <Button
                       aria-pressed={selected}
-                      className="w-full justify-center font-mono font-normal tabular-nums aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
+                      className="w-full justify-center font-mono font-normal text-muted-foreground tabular-nums hover:text-fg aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
                       data-slot="time-picker-minute"
                       key={minute}
                       onClick={() => pickMinute(minute)}
                       ref={selected ? selectedMinuteRef : undefined}
                       size="xs"
                       type="button"
-                      variant="quiet"
+                      variant="ghost"
                     >
                       {minute}
                     </Button>

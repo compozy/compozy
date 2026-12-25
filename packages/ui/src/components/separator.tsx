@@ -23,12 +23,13 @@ function Separator({
 }: SeparatorProps) {
   if (label) {
     return (
+      // Never `role="separator"`: its children are presentational, so a button in
+      // the label would stay in the tab order without a name.
       <div
         data-slot="separator"
         data-orientation={orientation}
         data-tone={tone}
-        role="separator"
-        aria-orientation={orientation}
+        role={props["aria-label"] ? "group" : undefined}
         className={cn(
           "flex shrink-0 items-center gap-3 data-vertical:flex-col data-vertical:self-stretch",
           className

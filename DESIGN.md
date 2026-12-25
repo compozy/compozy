@@ -603,7 +603,8 @@ asset work that cannot consume CSS variables.
 Accessibility floor: body text and labels must meet WCAG AA contrast against
 their owning surface, in both themes (`muted-foreground`, `subtle`, and `faint` all carry
 text, so each clears 4.5:1). Non-text indicators such as dots, bars, and rails must
-meet the 3:1 non-text floor. If a token retune drops below those floors, fix the
+meet the 3:1 non-text floor. Syntax inks are text: `packages/ui/src/lib/code-themes.ts`
+corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff tints. If a token retune drops below those floors, fix the
 token or component at the source; do not locally override one callsite.
 
 ### Surface ramp
@@ -1000,8 +1001,15 @@ head (`--height-window-head`, 48px), which is the route's `<Topbar>` with the
 window controls injected into its leading zone. Detail surfaces may add `<DetailHeader>` inside the window body, but
 list and route pages should not invent body-side page H1s.
 
+A head narrower than 448px keeps the page name first. Back stands for the
+parent crumbs, each `<TopbarAction>` folds to its icon and keeps its name for
+assistive technology, and status text leaves the row. Use `<TopbarAction>` for
+every head action with an icon and a label.
+
 The page envelope is calm by default. Route content gets constrained width,
 predictable gutters, generous row rhythm, and scrollable interior panels.
+`PAGE_CONTENT_GUTTER` is the one page inset. It follows the width of the window:
+36px, 24px below 672px, and 16px below 448px.
 Compact geometry belongs to inspection surfaces built for comparison — event
 trails, tables, wire views — never to a route's default read. Repeated list
 rows should hold their geometry when hover states, icons, counts, or loading
@@ -1106,7 +1114,8 @@ darkest outside → lightest inside: rail chrome → canvas pane → `card`
   an inverted pill). Dialogs share the `bg-popover` fill with
   `--shadow-overlay`.
 - Pressed toggles and active segments take the `surface-2` plate, never a
-  ring or outline.
+  ring or outline. On a `sunken` rail, where `surface-2` is only the hover
+  plate, they take `selected`, as the selected row does.
 - `--shadow-overlay` separates modals and sheets. `--shadow-highlight` is the
   small active rim used by selected controls that need a top-edge lift.
 - Focus rings live in the same shadow namespace because they replace
@@ -1170,7 +1179,9 @@ edge fades dissolve tiles into its popover surface.
 Motion is short, functional, and interruptible. It clarifies state changes,
 panel entry, hover feedback, and activity. It should not create spectacle.
 
-Use the named duration and easing tokens. Reduced motion is global and
+Use the named duration and easing tokens (`duration-fast`, `duration-base`,
+`duration-slow` and the `duration-shell-*` tiers). JavaScript motion reads the
+same values from `packages/ui/src/lib/motion.ts`. Reduced motion is global and
 implemented in `tokens-runtime.css` with a near-zero duration so animation
 lifecycle callbacks still fire. An endless loop would spin at that duration, so
 a looping animation stops outright under reduced motion (`animation: none`).
@@ -1268,8 +1279,15 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   actions; text links ("Edit ›", "View all ›") are `link` or `quiet` at `sm`,
   `muted-foreground` ink stepping to `fg` on hover. A pressed toggle (`aria-pressed`) is
   the `surface-2` plate, never a ring; a pressed `quiet` icon toggle (window and
-  session head toggles) is its glyph in `brand` ink with no plate. New callsites should not use outline as
-  the default secondary choice.
+  session head toggles) is its glyph in `brand` ink with no plate. A toggle with a text
+  label uses `ghost` or `outline`: pressed text in `brand` ink reads as a link. New
+  callsites should not use outline as the default secondary choice. An `<Alert>`
+  paints `surface-2` or a signal tint, so a `secondary`, `neutral`, `outline` or
+  disabled button inside one shows a `line-strong` edge. A callsite adds no class
+  for this.
+- `<Checkbox>`, `<RadioGroupItem>` and the `<Slider>` thumb: the outline is
+  `indicator`, because it alone shows the empty control. `line-strong` is a
+  decorative hairline and does not reach 3:1.
 - `<Pill>`: compact status/category chip. Neutral pills are tint-only.
   Status indicators ("Idle", "Running") use `form="plain"` — dot + 12px
   `muted-foreground` text, no plate — so a state never reads as a button. Identifier
@@ -1352,6 +1370,10 @@ is listed.
   reject white/black ring ink and hand-rolled `shadow-[…rgba(255,255,255,…)]`
   rings in favor of `shadow-focus-ring` / `shadow-focus-inset`. Rule:
   `compozy-design-system/no-low-contrast-focus-ring`.
+- Utilities without a token. Pattern: a named `bg-*`, `text-*`, `border-*`,
+  `shadow-*` or `duration-*` class that no `@theme` token defines. Tailwind drops
+  the class without an error, so the surface is transparent or the text inherits
+  its size. Rule: `compozy-design-system/no-unknown-design-utility`.
 - Banned loading imports. Pattern: direct runtime imports of Lucide loading
   glyphs that bypass the shared spinner semantics. Replace with `<Spinner>` or
   the entity activity dot. Rule: `compozy-design-system/no-banned-imports`.

@@ -65,13 +65,15 @@ export function ProfileRenameDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={dialogShellClass("sm")}
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
         data-testid="profile-rename-dialog"
         showCloseButton={false}
+        unframed
       >
         <EntityDialogHeader
           eyebrow={m.profiles_profiles({}, { locale })}
           icon={TextCursorInput}
+          onClose={isPending ? undefined : () => onOpenChange(false)}
           title={m.profiles_rename({ profile }, { locale })}
         />
         <EntityDialogBody>

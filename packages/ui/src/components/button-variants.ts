@@ -1,10 +1,17 @@
 import { cva } from "class-variance-authority";
 
+// An alert paints `surface-2` or a signal tint, so a `surface-2` plate disappears
+// on it. There a quiet button keeps its shape with a `line-strong` edge, and its
+// hover steps to `selected`.
+const ALERT_EDGE = "group-data-variant/alert:border-line-strong";
+const ALERT_PLATE = `group-data-variant/alert:bg-transparent ${ALERT_EDGE}`;
+const ALERT_HOVER = "group-data-variant/alert:hover:bg-selected";
+const ALERT_DISABLED_EDGE =
+  "group-data-variant/alert:disabled:border-line-strong group-data-variant/alert:aria-disabled:border-line-strong";
 // Disabled is a deliberate state, not a fade: a faded inverted pill reads as a
 // washed-out grey. Filled variants settle on the quiet `surface-2` plate with
 // `subtle` ink; bare variants keep no fill and only lose their ink.
-const DISABLED_FILLED =
-  "disabled:bg-surface-2 disabled:text-subtle aria-disabled:bg-surface-2 aria-disabled:text-subtle aria-disabled:hover:bg-surface-2";
+const DISABLED_FILLED = `disabled:bg-surface-2 disabled:text-subtle aria-disabled:bg-surface-2 aria-disabled:text-subtle aria-disabled:hover:bg-surface-2 ${ALERT_DISABLED_EDGE}`;
 const DISABLED_BARE =
   "disabled:text-subtle aria-disabled:text-subtle aria-disabled:hover:bg-transparent aria-disabled:hover:text-subtle";
 const DISABLED_OUTLINE =
@@ -28,16 +35,16 @@ const buttonVariants = cva(
       variant: {
         default: `bg-primary text-primary-foreground hover:bg-primary-hover aria-expanded:bg-primary-hover [a]:hover:bg-primary-hover ${DISABLED_FILLED}`,
         primary: `bg-primary text-primary-foreground hover:bg-primary-hover aria-expanded:bg-primary-hover [a]:hover:bg-primary-hover ${DISABLED_FILLED}`,
-        outline: `border-line bg-transparent text-fg hover:bg-surface-2 aria-expanded:bg-surface-2 ${PRESSED_PLATE} ${DISABLED_OUTLINE}`,
-        secondary: `bg-surface-2 text-fg hover:bg-selected aria-expanded:bg-selected aria-pressed:bg-selected ${DISABLED_FILLED}`,
-        ghost: `text-fg hover:bg-surface-2 aria-expanded:bg-surface-2 aria-expanded:text-fg ${PRESSED_PLATE} ${DISABLED_BARE}`,
-        quiet: `text-muted-foreground hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg ${PRESSED_BRAND_INK} ${DISABLED_BARE}`,
+        outline: `border-line bg-transparent text-fg hover:bg-surface-2 aria-expanded:bg-surface-2 ${PRESSED_PLATE} ${DISABLED_OUTLINE} ${ALERT_EDGE} ${ALERT_HOVER} ${ALERT_DISABLED_EDGE}`,
+        secondary: `bg-surface-2 text-fg hover:bg-selected aria-expanded:bg-selected aria-pressed:bg-selected ${DISABLED_FILLED} ${ALERT_PLATE}`,
+        ghost: `text-fg hover:bg-surface-2 aria-expanded:bg-surface-2 aria-expanded:text-fg ${PRESSED_PLATE} ${DISABLED_BARE} ${ALERT_HOVER}`,
+        quiet: `text-muted-foreground hover:bg-surface-2 hover:text-fg aria-expanded:bg-surface-2 aria-expanded:text-fg ${PRESSED_BRAND_INK} ${DISABLED_BARE} ${ALERT_HOVER}`,
         destructive: `bg-destructive-tint text-destructive hover:bg-destructive-tint hover:opacity-90 ${DISABLED_FILLED}`,
         "destructive-solid": `bg-destructive text-destructive-ink hover:bg-[color-mix(in_srgb,var(--color-destructive)_88%,black)] ${DISABLED_FILLED}`,
         success: `bg-success-tint text-success hover:opacity-90 ${DISABLED_FILLED}`,
         /** Text link ("Edit ›", "View all ›"): muted ink that steps to `fg` on hover, no plate. */
         link: `text-muted-foreground hover:text-fg aria-expanded:text-fg ${DISABLED_BARE}`,
-        neutral: `bg-surface-2 text-fg hover:bg-selected aria-expanded:bg-selected aria-pressed:bg-selected ${DISABLED_FILLED}`,
+        neutral: `bg-surface-2 text-fg hover:bg-selected aria-expanded:bg-selected aria-pressed:bg-selected ${DISABLED_FILLED} ${ALERT_PLATE}`,
       },
       size: {
         default:

@@ -15,8 +15,7 @@ const ROWS = [
 ] as const;
 
 /**
- * The rows of the tree while it loads: the 26 px grid, icon and indent of the real rows. The bars
- * take the fill of a selected row, because the default one is lost on the sunken panel in light.
+ * The rows of the tree while it loads: the 26 px grid, icon and indent of the real rows.
  */
 export function FilesTreeSkeleton() {
   return (
@@ -27,8 +26,8 @@ export function FilesTreeSkeleton() {
           className="flex h-6.5 items-center gap-1.5 pe-1.5"
           style={{ paddingInlineStart: `calc(var(--spacing) * ${1.5 + row.depth * 3.875})` }}
         >
-          <Skeleton className="size-4 shrink-0 rounded-xs bg-selected" />
-          <Skeleton className={cn("h-2.5 bg-selected", row.width)} />
+          <Skeleton className="size-4 shrink-0 rounded-xs" />
+          <Skeleton className={cn("h-2.5", row.width)} />
         </div>
       ))}
     </div>

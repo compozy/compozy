@@ -128,7 +128,14 @@ function RadioCard({
         ) : null}
       </div>
       {description ? (
-        <p data-slot="radio-card-description" className="text-form-label text-muted-foreground">
+        <p
+          data-slot="radio-card-description"
+          className={cn(
+            "text-form-label text-muted-foreground",
+            // One text edge: the sentence starts under the title, past the icon well and its 8px gap.
+            Icon && (iconWellSize === "lg" ? "ps-9" : "ps-7")
+          )}
+        >
           {description}
         </p>
       ) : null}

@@ -211,7 +211,7 @@ function LoopEditorNodeBody({
           className="min-h-0 gap-2 py-0"
           key={row.key}
           label={
-            row.destructive ? <span className="text-destructive/70">{row.label}</span> : row.label
+            row.destructive ? <span className="text-destructive">{row.label}</span> : row.label
           }
           mono
         >

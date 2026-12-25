@@ -787,6 +787,8 @@ describe("AutomationDetailPanel", () => {
 
       expect(screen.getByTestId("automation-detail-loading")).toBeInTheDocument();
       expect(screen.queryByTestId("automation-detail-sentence")).not.toBeInTheDocument();
+      // The head says what loads until the automation gives its own name.
+      expect(screen.getByRole("heading", { level: 1, name: "Automation" })).toBeInTheDocument();
     });
 
     it.each([

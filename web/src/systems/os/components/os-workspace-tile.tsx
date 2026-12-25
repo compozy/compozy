@@ -114,7 +114,7 @@ export function OsWorkspaceTile({
       </span>
       <span className={NAME_CLASS}>{name}</span>
       {rootMissing ? (
-        <span className="text-caption text-muted-foreground">
+        <span className="text-form-hint text-muted-foreground">
           {m.shell_folder_not_found_2({}, { locale })}
         </span>
       ) : null}

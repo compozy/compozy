@@ -96,7 +96,7 @@ export function SessionDeleteDialogSet({
     >
       <DialogContent
         showCloseButton={!isDeleting}
-        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col overflow-hidden"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-xl"
         data-testid="delete-dialog"
         aria-busy={isDeleting}
       >
@@ -365,7 +365,11 @@ function SessionDeleteSetFooter({
     <DialogFooter className="shrink-0 flex-wrap gap-2">
       {note ? (
         <span
-          className="mr-auto flex items-center gap-1.5 text-micro text-muted-foreground"
+          className={cn(
+            "mr-auto flex items-center gap-1.5 text-micro text-muted-foreground",
+            // The process choice adds a third button, so the note takes its own line.
+            processChoice && "sm:basis-full"
+          )}
           data-testid="delete-dialog-note"
         >
           {!isDeleting ? <Info className="size-3 shrink-0" /> : null}
@@ -411,7 +415,7 @@ function SessionDeleteResultRow({
     <li
       data-testid={`delete-dialog-row-${session.id}`}
       className={cn(
-        "grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-form",
+        "grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body",
         className
       )}
       {...props}
@@ -461,7 +465,7 @@ function SubagentDeleteResultRow({
   return (
     <li
       data-testid={`delete-dialog-subagent-${subagentId}`}
-      className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
+      className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body"
     >
       <span aria-hidden="true" />
       <span className="min-w-0 wrap-anywhere">{title}</span>

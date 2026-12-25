@@ -69,7 +69,7 @@ EXPO_PUBLIC_COMPOZY_FIXTURE_PLAN=free bun run start:go
 
 The app uses Figtree and Geist Mono as static files, one family for each typeface. The `expo-font` plugin in `app.config.ts` embeds them in a build. Expo Go has no embedded files, so `src/theme/fonts.ts` loads the same files there. After you add a face, change both places and make a new build.
 
-`src/theme/code-colors.ts` holds the syntax colors of the web theme pair (`vitesse-light` and `vitesse-dark`). Prism splits the code, because it needs no WASM and no native module. To add a language, load its Prism file in `src/components/ui/code-grammar.ts`. Then add its differences to `code-inks.ts`.
+`src/theme/code-colors.ts` holds the syntax colors of the web theme pair (`vitesse-light` and `vitesse-dark`, with the contrast corrections of `packages/ui/src/lib/code-themes.ts`). Prism splits the code, because it needs no WASM and no native module. To add a language, load its Prism file in `src/components/ui/code-grammar.ts`. Then add its differences to `code-inks.ts`.
 
 `assets/tabs/` holds the tab bar glyphs as template images, because the system tab bar takes no React component. They are the Lucide icons of `src/features/shell/tabs.ts` at 23 pt with a stroke of 1.75. When you change an icon there, replace its three images too.
 

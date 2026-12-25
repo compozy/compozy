@@ -425,6 +425,8 @@ cross-scope 404s) and `internal/tools/clarify_test.go` (event validation accepts
 30. Finish decoding during process exit. Confirm that retired commands persist and the old text stays out of the transcript.
 31. Send 1,500 user echoes before the original prompt returns. Check the resumed text, tool ownership and next prompt.
 32. Block replay after activity for the two-minute attachment budget. Expect a timeout and verify the next prompt works.
+33. Move through the offered answers with Tab and with the arrow keys. Each answer in focus shows the
+    2px focus ring on its full outline, in the card and in the panel, in both themes.
 
 ## Forms of MCP servers
 

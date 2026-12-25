@@ -101,7 +101,10 @@ export function SelectorSearch({
           onClick={() => onRefreshCatalog()}
           className="grid size-6 shrink-0 place-items-center rounded-sm text-subtle outline-none transition-colors hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:shadow-focus-ring disabled:cursor-not-allowed"
         >
-          <RefreshCw aria-hidden="true" className={cn("size-3.5", refreshing && "animate-spin")} />
+          <RefreshCw
+            aria-hidden="true"
+            className={cn("size-3.5", refreshing && "app-motion-safe:animate-spin")}
+          />
         </button>
       ) : null}
     </div>

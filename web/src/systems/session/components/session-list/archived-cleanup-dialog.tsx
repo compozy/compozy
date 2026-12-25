@@ -424,7 +424,7 @@ export function ArchivedCleanupDialog({
   // A running cleanup belongs to the daemon, so closing the dialog never stops it.
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-lg" data-testid="archived-cleanup-dialog">
+      <DialogContent className="sm:max-w-lg" data-testid="archived-cleanup-dialog">
         {body}
       </DialogContent>
     </Dialog>

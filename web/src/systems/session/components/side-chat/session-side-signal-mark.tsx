@@ -25,7 +25,7 @@ export function SessionSideSignalMark({
   return (
     <span
       aria-label={signal.label}
-      className="size-1.5 shrink-0 rounded-full bg-accent"
+      className="size-1.5 shrink-0 rounded-full bg-fg-strong"
       data-testid="side-chat-unread-dot"
       role="img"
     />

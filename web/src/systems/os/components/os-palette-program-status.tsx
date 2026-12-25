@@ -17,7 +17,7 @@ export function OsPaletteProgramBand({
   if (phase === "busy") {
     return (
       <div
-        className="flex items-center gap-2 bg-surface-muted px-4 py-2 text-small-body text-muted-foreground"
+        className="flex items-center gap-2 bg-surface-2 px-4 py-2 text-small-body text-muted-foreground"
         data-program-band="busy"
         role="status"
       >

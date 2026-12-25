@@ -60,7 +60,7 @@ export function SubagentDeleteDialog({
     >
       <DialogContent
         showCloseButton={!isDeleting}
-        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col overflow-y-auto wrap-anywhere"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto wrap-anywhere sm:max-w-md"
         data-testid="subagent-delete-dialog"
       >
         <DialogHeader className="shrink-0">
@@ -155,7 +155,7 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
         {shown.map(({ key, subagent, result }) => (
           <li
             key={key}
-            className="grid grid-cols-[minmax(0,1fr)_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
+            className="grid grid-cols-[minmax(0,1fr)_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body"
           >
             <span className="min-w-0 wrap-anywhere">{subagent.title}</span>
             <span className="grid size-3.5 place-items-center">

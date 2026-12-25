@@ -66,3 +66,9 @@ remaining editor entry points have been walked. The fix commit and required gate
 2026-10-04 closure: the recorded original-persona walks and affected gate pass at baec8d019.
 Contextual-help coverage includes every named editor; Vault field identity, desktop/narrow
 targets, keyboard/touch dismissal and draft retention pass.
+
+qa-impact: 2026-12-24 the 44x44 target at 760px and below is an overlay, and the trigger keeps its 24px
+box at every width. At 390px, a label with help and a label without help have the same line height,
+the icon stays 6px from its label, and a settings row title aligns with its switch. Tap 8px above the
+icon: the tip opens. Tap the input below the label: the input takes the focus. In Portuguese, the
+mark of a required field reads "obrigatório".

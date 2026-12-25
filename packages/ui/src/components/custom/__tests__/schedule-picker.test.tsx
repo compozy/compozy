@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -264,6 +265,18 @@ describe("SchedulePicker", () => {
     await user.click(await screen.findByRole("option", { name: "days" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ interval: "2d" }));
     expect(screen.getByText("Every 2 days · Next runs")).toBeInTheDocument();
+  });
+
+  it("Should name the chosen interval unit in the interface language", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <Harness initial={{ ...DEFAULT_VALUE, mode: "every", interval: "2h" }} />
+      </LocaleProvider>
+    );
+
+    expect(screen.getByRole("combobox", { name: "Unidade do intervalo" })).toHaveTextContent(
+      "horas"
+    );
   });
 
   it("Should pick and clear a one-time schedule preset in Once mode", async () => {

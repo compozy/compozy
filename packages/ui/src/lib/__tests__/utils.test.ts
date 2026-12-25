@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { TOKENS_CSS } from "../../__tests__/token-source";
 import { fontSizeClasses, radiusScale, sizingScale } from "../font-size-classes.generated";
 import { cn } from "../utils";
 
@@ -49,6 +50,16 @@ describe("cn", () => {
 
   it("Should resolve every generated sizing token against a size utility", () => {
     const kept = sizingScale.filter(stem => cn(`w-${stem} w-full`) !== "w-full");
+    expect(kept).toEqual([]);
+  });
+
+  it("Should let a caller's duration replace any named motion tier", () => {
+    const tiers = Array.from(
+      TOKENS_CSS.matchAll(/--transition-duration-([a-z-]+)\s*:/g),
+      m => m[1]
+    );
+    expect(tiers.length).toBeGreaterThan(0);
+    const kept = tiers.filter(tier => cn(`duration-${tier}`, "duration-0") !== "duration-0");
     expect(kept).toEqual([]);
   });
 

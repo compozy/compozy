@@ -186,7 +186,7 @@ export function SessionFindBar({
           <FindStatus find={find} hasQuery={hasQuery} activeIndex={activeIndex} />
         </span>
         {hasMatches ? (
-          <div className="flex shrink-0 items-center">
+          <div className="flex shrink-0 items-center gap-0.5">
             <FindIconButton
               label={m.transcript_previous_match({}, { locale })}
               shortcut="⇧⏎"

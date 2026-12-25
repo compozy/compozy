@@ -27,7 +27,7 @@ export function SessionSideCloseDialog({
 
   return (
     <Dialog open={open} onOpenChange={next => onOpenChange(next)}>
-      <DialogContent className="max-w-sm" data-testid="side-chat-close-dialog">
+      <DialogContent data-testid="side-chat-close-dialog">
         <DialogHeader>
           <DialogTitle>
             {sideMessages.composer_states_side_close_confirm_title({}, { locale })}

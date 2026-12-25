@@ -40,7 +40,7 @@ function StepImage({ step }: { step: BrowserStep }) {
       >
         <PageImage />
       </DialogTrigger>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogTitle>{step.page.title}</DialogTitle>
         <PageImage />
       </DialogContent>

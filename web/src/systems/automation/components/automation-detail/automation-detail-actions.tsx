@@ -8,6 +8,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   MenuTreeItems,
+  TopbarAction,
   TopbarOverflowIcon,
 } from "@compozy/ui";
 
@@ -45,31 +46,29 @@ export function AutomationDetailActions({
   return (
     <>
       {view.canRunNow ? (
-        <Button
+        <TopbarAction
           data-testid="automation-run-now-btn"
           disabled={runNow.disabled || runNow.pending}
+          icon={<Play aria-hidden="true" />}
+          label={
+            runNow.pending
+              ? m.automation_starting({}, { locale })
+              : m.automation_run_now({}, { locale })
+          }
           onClick={onRunNow}
-          size="sm"
           type="button"
           variant="neutral"
-        >
-          <Play aria-hidden="true" />
-          {runNow.pending
-            ? m.automation_starting({}, { locale })
-            : m.automation_run_now({}, { locale })}
-        </Button>
+        />
       ) : null}
       {view.canEdit ? (
-        <Button
+        <TopbarAction
           data-testid="automation-edit-btn"
+          icon={<Pencil aria-hidden="true" />}
+          label={m.automation_edit({}, { locale })}
           onClick={onEdit}
-          size="sm"
           type="button"
           variant="ghost"
-        >
-          <Pencil aria-hidden="true" />
-          {m.automation_edit({}, { locale })}
-        </Button>
+        />
       ) : null}
     </>
   );

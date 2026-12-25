@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, AlertTitle, Button } from "@compozy/ui";
+import { Alert, AlertDescription, AlertTitle, Button, PAGE_CONTENT_GUTTER } from "@compozy/ui";
 
 import { formatRelativeTime } from "@/systems/automation";
 
@@ -29,7 +29,7 @@ export function AutomationListFooter({
     : null;
   return (
     <p
-      className="px-1 pt-3 text-caption text-subtle tabular-nums"
+      className="px-1 pt-3 text-form-hint text-subtle tabular-nums"
       data-testid="automations-list-footer"
     >
       {total === 1
@@ -66,16 +66,18 @@ export function AutomationPartialAlert({
         ? m.shell_apps_couldnt_load_scheduled_automations({}, { locale })
         : m.shell_apps_couldnt_load_event_automations({}, { locale });
   return (
-    <div className="border-b border-line px-9 py-3">
-      <Alert data-testid="automations-partial-alert" variant="warning">
-        <AlertCircle aria-hidden="true" className="size-4" />
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>
-          <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-            {m.shell_apps_try_again({}, { locale })}
-          </Button>
-        </AlertDescription>
-      </Alert>
+    <div className="border-b border-line py-3">
+      <div className={PAGE_CONTENT_GUTTER}>
+        <Alert data-testid="automations-partial-alert" variant="warning">
+          <AlertCircle aria-hidden="true" className="size-4" />
+          <AlertTitle>{title}</AlertTitle>
+          <AlertDescription>
+            <Button onClick={onRetry} size="sm" type="button" variant="secondary">
+              {m.shell_apps_try_again({}, { locale })}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
     </div>
   );
 }

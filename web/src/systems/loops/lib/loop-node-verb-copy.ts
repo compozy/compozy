@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/loops";
 import { formatRelativeTime } from "@compozy/ui";
 
 import { loopStatusLabel } from "./loop-formatters";
-import type { LoopNodePauseMode, LoopNodeVerb, LoopRunVerb } from "./loop-node-controls";
+import type { LoopNodeVerb, LoopRunVerb } from "./loop-node-controls";
 import type { LoopNodeLifecycle } from "./loop-node-lifecycle";
 
 /**
@@ -22,8 +22,8 @@ export interface LoopVerbConfirmCopy {
   confirmLabel: string;
   cancelLabel: string;
   tone: "destructive" | "warning" | "brand" | "neutral";
-  /** Mono trail naming the event the verb will produce. */
-  micro: string;
+  /** One short line about the effect of the verb. Absent when the dialog already shows it. */
+  micro?: string;
 }
 
 function attentionClause(node: LoopNodeLifecycle, locale = getLocale()): string | null {
@@ -170,16 +170,16 @@ const NODE_VERB_COPY = (
   locale = getLocale()
 ): Record<
   Exclude<LoopNodeVerb, "amend" | "open-quarantine" | "rerun">,
-  (node: LoopNodeLifecycle, pauseMode: LoopNodePauseMode) => LoopVerbConfirmCopy
+  (node: LoopNodeLifecycle) => LoopVerbConfirmCopy
 > => ({
-  pause: (node, pauseMode) => ({
+  // The mode cards in the dialog show what pause does to the current attempt.
+  pause: node => ({
     eyebrow: m.loops_pause_node({}, { locale }),
     title: m.loops_pause_nodeid({ nodeId: node.nodeId }, { locale }),
     body: m.loops_the_lane_stops_being_scheduled_the_rest_of({}, { locale }),
     confirmLabel: m.loops_pause_lane({}, { locale }),
     cancelLabel: m.loops_keep_running({}, { locale }),
     tone: "brand",
-    micro: m.loops_mode_pausemode({ pauseMode }, { locale }),
   }),
   resume: node => ({
     eyebrow: m.loops_resume_node({}, { locale }),
@@ -245,35 +245,30 @@ const NODE_VERB_COPY = (
 export function loopNodeVerbConfirmCopy(
   verb: LoopNodeVerb,
   node: LoopNodeLifecycle,
-  options?: { pauseMode?: LoopNodePauseMode },
   locale = getLocale()
 ): LoopVerbConfirmCopy | null {
   if (verb === "open-quarantine" || verb === "amend" || verb === "rerun") return null;
-  return NODE_VERB_COPY(locale)[verb](node, options?.pauseMode ?? "drain");
+  return NODE_VERB_COPY(locale)[verb](node);
 }
 
 const RUN_VERB_COPY = (
   locale = getLocale()
-): Record<
-  Extract<LoopRunVerb, "cancel">,
-  (runId: string, status: string) => LoopVerbConfirmCopy
-> => ({
-  cancel: (runId, status) => ({
+): Record<Extract<LoopRunVerb, "cancel">, (runId: string) => LoopVerbConfirmCopy> => ({
+  cancel: runId => ({
     eyebrow: m.loops_cancel_run({}, { locale }),
     title: m.loops_cancel_run_runid({ runId }, { locale }),
     body: m.loops_the_run_closes_immediately_active_sessions_are_stopped({}, { locale }),
     confirmLabel: m.loops_cancel_run({}, { locale }),
     cancelLabel: m.loops_keep_running({}, { locale }),
     tone: "destructive",
-    micro: `status_changed · ${status} → canceled · cause operator_cancel`,
+    micro: m.loops_stops_immediately({}, { locale }),
   }),
 });
 
 export function loopRunVerbConfirmCopy(
   verb: "cancel",
   runId: string,
-  status: string,
   locale = getLocale()
 ): LoopVerbConfirmCopy {
-  return RUN_VERB_COPY(locale)[verb](runId, status);
+  return RUN_VERB_COPY(locale)[verb](runId);
 }
