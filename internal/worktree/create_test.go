@@ -94,7 +94,7 @@ func newCreateTestFixture(t *testing.T, worktreesConfig config.WorktreesConfig) 
 			return gitResponse{}
 		case strings.HasPrefix(command, "show-ref --verify --quiet refs/heads/"):
 			return gitResponse{err: errors.New("reference does not exist")}
-		case command == "symbolic-ref --quiet --short refs/remotes/origin/HEAD":
+		case command == "symbolic-ref --quiet refs/remotes/origin/HEAD":
 			return gitResponse{err: errors.New("origin HEAD is absent")}
 		case command == "symbolic-ref --quiet --short HEAD":
 			return gitResponse{stdout: []byte("main\n")}

@@ -1569,6 +1569,18 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		if branch, err := reader.CurrentBranch(t.Context(), root); err != nil || branch != "" {
 			t.Fatalf("origin default=%q %v", branch, err)
 		}
+		for _, args := range [][]string{
+			{"symbolic-ref", "--delete", "refs/remotes/origin/HEAD"},
+			{"remote", "add", "upstream", "https://forge.test/acme/project.git"},
+			{"symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/topic"},
+		} {
+			if _, _, err := runner.Run(t.Context(), root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if branch, err := reader.CurrentBranch(t.Context(), root); err != nil || branch != "" {
+			t.Fatalf("default of another remote=%q %v", branch, err)
+		}
 		if branch, err := reader.CurrentBranch(t.Context(), t.TempDir()); err != nil || branch != "" {
 			t.Fatalf("nonrepo=%q %v", branch, err)
 		}

@@ -293,12 +293,12 @@ func (a sessionBranchAdapter) CurrentBranch(ctx context.Context, root string) (s
 		return "", nil
 	} // Detached HEAD and non-repositories have no branch.
 	branch := strings.TrimSpace(string(head))
-	origin, _, originErr := a.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-	if originErr == nil {
-		if branch == strings.TrimPrefix(strings.TrimSpace(string(origin)), "origin/") {
-			return "", nil
-		}
-	} else if branch == "main" || branch == "master" {
+	remote, known, err := worktree.RemoteDefaultBranch(ctx, worktree.ReadGitWith(a.runner, root))
+	isDefault := branch == "main" || branch == "master"
+	if err == nil && known {
+		isDefault = branch == remote.Branch
+	}
+	if isDefault {
 		return "", nil
 	}
 	return branch, nil

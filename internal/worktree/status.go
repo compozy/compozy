@@ -102,7 +102,11 @@ func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
 	}
 	var aheadOfBase *int
 	if !parsed.HasUpstream && item.BaseRef != "" {
-		stdout, _, countErr := s.runner.Run(ctx, item.Path, "rev-list", "--count", item.BaseRef+"..HEAD")
+		// A merge of the default branch brings commits that the recorded base does not have. They are not commits of
+		// this branch.
+		stdout, _, countErr := s.runner.Run(
+			ctx, item.Path, "rev-list", "--count", item.BaseRef+"..HEAD", "--not", "--remotes=*/HEAD",
+		)
 		if countErr == nil {
 			if count, parseErr := strconv.Atoi(strings.TrimSpace(string(stdout))); parseErr == nil {
 				aheadOfBase = &count

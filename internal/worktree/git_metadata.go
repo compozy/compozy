@@ -15,15 +15,9 @@ import (
 func (s *Service) resolveBaseRef(ctx context.Context, root, requested string) (string, string, error) {
 	ref := strings.TrimSpace(requested)
 	if ref == "" {
-		stdout, _, err := s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-		if err == nil && strings.TrimSpace(string(stdout)) != "" {
-			ref = strings.TrimPrefix(strings.TrimSpace(string(stdout)), "origin/")
-		} else {
-			stdout, stderr, headErr := s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
-			if headErr != nil {
-				return "", "", refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
-			}
-			ref = strings.TrimSpace(string(stdout))
+		var err error
+		if ref, err = s.defaultBaseRef(ctx, root); err != nil {
+			return "", "", err
 		}
 	}
 	stdout, stderr, err := s.runner.Run(ctx, root, "rev-parse", "--verify", ref+"^{commit}")
@@ -31,6 +25,41 @@ func (s *Service) resolveBaseRef(ctx context.Context, root, requested string) (s
 		return "", "", refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 	}
 	return ref, strings.TrimSpace(string(stdout)), nil
+}
+
+// defaultBaseRef returns the default branch of the remote, or the current branch when the remote has none.
+func (s *Service) defaultBaseRef(ctx context.Context, root string) (string, error) {
+	remote, known, err := RemoteDefaultBranch(ctx, ReadGitWith(s.runner, root))
+	if err != nil {
+		s.logger.WarnContext(ctx, "worktree remote default branch is unavailable; the current branch is the base",
+			"error", diagnostics.RedactAndBound(err.Error(), 2048))
+	}
+	if known {
+		return s.newestDefaultBranch(ctx, root, remote), nil
+	}
+	stdout, stderr, err := s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return "", refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
+	}
+	return strings.TrimSpace(string(stdout)), nil
+}
+
+// newestDefaultBranch prefers the remote-tracking branch. A person who works only in worktrees does not move the
+// local default branch, so it can be old. The local branch wins when it has commits that the remote does not have.
+func (s *Service) newestDefaultBranch(ctx context.Context, root string, remote RemoteBranch) string {
+	local := "refs/heads/" + remote.Branch
+	_, _, err := s.runner.Run(ctx, root, "merge-base", "--is-ancestor", local, remote.Ref())
+	if err == nil {
+		return remote.Name()
+	}
+	if gitExitedWithCode(err, 1) {
+		return remote.Branch
+	}
+	// Git cannot compare the branches when this repository has only one of them.
+	if _, _, err := s.runner.Run(ctx, root, "show-ref", "--verify", "--quiet", local); err == nil {
+		return remote.Branch
+	}
+	return remote.Name()
 }
 
 // ResolveCommit pins a ref using the service's configured Git runner and repository lock.

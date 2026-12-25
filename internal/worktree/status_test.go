@@ -203,7 +203,7 @@ func TestServiceStatus(t *testing.T) {
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/status\x00")}
 			case "diff --numstat -z", "diff --cached --numstat -z":
 				return gitResponse{}
-			case "rev-list --count main..HEAD":
+			case "rev-list --count main..HEAD --not --remotes=*/HEAD":
 				return gitResponse{stdout: []byte("2\n")}
 			default:
 				return gitResponse{err: errors.New("unexpected status call")}

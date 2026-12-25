@@ -88,22 +88,21 @@ func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, 
 	return key, err
 }
 
-// IsDefaultBranch uses the local origin HEAD; absent metadata falls back to the
+// IsDefaultBranch uses the local remote HEAD; absent metadata falls back to the
 // conventional names. It never contacts the remote and caches each root briefly.
 func (s *PullRequestService) IsDefaultBranch(ctx context.Context, root, branch string) bool {
 	return slices.Contains(s.DefaultBranchNames(ctx, root), branch)
 }
 
-// DefaultBranchNames shares the cached local origin HEAD with display filtering.
+// DefaultBranchNames shares the cached local remote HEAD with display filtering.
 func (s *PullRequestService) DefaultBranchNames(ctx context.Context, root string) []string {
 	s.mu.Lock()
 	cached, ok := s.defaults[root]
 	s.mu.Unlock()
 	if !ok || !s.now().Before(cached.until) {
-		out, _, err := s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 		name := ""
-		if err == nil {
-			name = strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/")
+		if remote, known, err := RemoteDefaultBranch(ctx, ReadGitWith(s.runner, root)); err == nil && known {
+			name = remote.Branch
 		}
 		cached = repoKeyCache{key: name, until: s.now().Add(time.Minute)}
 		s.mu.Lock()
