@@ -18,6 +18,31 @@ func TestNaming(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep the letter under each accent", func(t *testing.T) {
+		t.Parallel()
+		for value, want := range map[string]string{
+			"Correção do login":     "correcao-do-login",
+			"Revisa\u0303o à noite": "revisao-a-noite",
+			"Über_Straße":           "uber-stra-e",
+		} {
+			if got := DeriveNames(value); got.Branch != want || got.Directory != want {
+				t.Fatalf("DeriveNames(%q) = %#v, want %q", value, got, want)
+			}
+		}
+	})
+
+	t.Run("Should give projects without a Latin letter separate folders", func(t *testing.T) {
+		t.Parallel()
+		first := projectDirectory(Workspace{ID: "ws_a1", Name: "登录"})
+		second := projectDirectory(Workspace{ID: "ws_b2", Name: "支付"})
+		if first != "ws-a1" || second != "ws-b2" {
+			t.Fatalf("projectDirectory() = %q and %q, want the project ids", first, second)
+		}
+		if named := projectDirectory(Workspace{ID: "ws_c3", Name: "Correção"}); named != "correcao" {
+			t.Fatalf("projectDirectory(named) = %q, want correcao", named)
+		}
+	})
+
 	t.Run("Should use a deterministic fallback for invalid input", func(t *testing.T) {
 		t.Parallel()
 		first := DeriveNames("///___")
