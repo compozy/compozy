@@ -1000,19 +1000,6 @@ compozy config set shell.appearance.text_size large
 compozy config unset shell.appearance.text_size
 ```
 
-## `[user_scope]`
-
-```toml
-[user_scope]
-work_dir = "~"
-```
-
-O escopo Usuário obtém o diretório de execução desta opção. Uma camada de perfil pessoal pode substituir o valor. Após expandir `~`, o valor deve indicar o caminho absoluto de um diretório existente. Valores inválidos impedem a resolução com `user_scope_work_dir_invalid`. A validação ocorre quando o trabalho começa. A ausência do diretório não impede a listagem de trabalhos existentes. Mudanças afetam as próximas inicializações.
-
-O diretório de execução não fornece configurações de workspace nem de perfil do workspace. A resolução do escopo Usuário dispensa o registro de um workspace. Não é possível registrar o diretório pessoal do operador ou `COMPOZY_HOME` como projeto (`workspace_home_forbidden`). Nomes de novos projetos não podem ser `user`, `global` nem começar com `@` (`workspace_name_reserved`).
-
-`@user` é a referência explícita ao escopo Usuário. A CLI encaminha o valor sem consultar um workspace. Uma rota que exige um projeto retorna `user_scope_unsupported` ou, para worktrees, `user_scope_worktree_unsupported`. Consulte o passo a passo em [Escopo Usuário](/docs/user-scope).
-
 ## `[cmd_palette]`
 
 As opções da paleta de comandos definem um estado global desejado com substituições por workspace. O sistema valida e aplica as mudanças em conjunto, sem reiniciar. A interface tipada de Configurações oferece a alternativa de usar um agente e `personalization`. Os aliases continuam disponíveis por `compozy config` e `config.toml`.
@@ -1479,70 +1466,6 @@ Somente o operador pode gravar nesta tabela. Edite o arquivo ou execute `compozy
 `[agents.heartbeat]` não controla o sinal de atividade da [concessão de uma execução de Loop](/docs/loops/executions) nem o sinal de atividade de `[session.supervision]`. Os três mecanismos são independentes.
 
 O resumo da versão salva de `HEARTBEAT.md` abrange o corpo normalizado, o JSON canônico do cabeçalho e um resumo canônico do subconjunto resolvido da configuração `[agents.heartbeat]`. Alterar qualquer campo que afete leitura, resolução de preferências, elegibilidade, retenção ou agrupamento invalida o resumo. A próxima decisão de ativação resolve os valores novamente.
-
-## Verificações proativas
-
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Essas opções entram em vigor após reiniciar o daemon.
-
-A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
-
-| Chave                      | Padrão      | Restrição                                      |
-| -------------------------- | ----------- | ---------------------------------------------- |
-| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
-| `max_active_instances`     | `10`        | Positivo                                       |
-| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
-| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
-| `max_proposals`            | `2`         | 1–20                                           |
-| `triage_timeout`           | `"10m"`     | Duração positiva                               |
-| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                        |
-| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
-| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
-| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
-
-As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
-
-Verificações consecutivas por temporizador sem novidades dobram o intervalo até `quiet_backoff_cap`. Verificações por temporizador com falha usam `max_interval` como limite. Um resultado comunicado restaura o intervalo definido pela configuração em vigor. Verificações explícitas atualizam as sequências sem alterar o prazo do temporizador. Repetir um resultado já registrado não aumenta o intervalo.
-
-O sistema omite propostas repetidas na mesma instância durante 24 horas, inclusive as já entregues. Ele compara as chaves dos itens ou, na ausência de chaves, o título normalizado. Se um lote misturar propostas novas e repetidas, o sistema preservará as novas. Um lote inteiramente repetido não gera outro relatório.
-
-### Provedor e modelos de triagem
-
-`agents.heartbeat.triage_provider` substitui o provedor usado nas verificações proativas ocultas e mantém o provedor da sessão principal do agente. Deixe o campo vazio (padrão) para usar o provedor do agente. Se o provedor principal não aceitar o modo de triagem somente leitura exigido, informe um provedor configurado, como `"claude"` ou `"codex"`.
-
-`[agents.heartbeat.triage_models]` seleciona um modelo por provedor para as verificações proativas ocultas. O mapa vazio padrão usa o modelo do agente. Um provedor ausente do mapa também usa esse modelo. Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia remove as substituições. Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
-
-```toml
-[agents.heartbeat]
-triage_provider = "claude"
-
-[agents.heartbeat.triage_models]
-claude = "claude-haiku-5-5"
-```
-
-Se o provedor recusar o modelo ou as opções do runtime, a verificação termina como `failed`, com o motivo `triage_config_unavailable` e um detalhe que identifica o valor recusado. Esse diagnóstico de configuração não conta para `fatigue_limit` e nunca pausa o agente. Verificações por temporizador só repetem a tentativa após `max_interval`. Corrija o modelo e execute uma verificação manual ou aguarde a próxima verificação programada.
-
-### `[agents.heartbeat.sources]`
-
-Essas configurações valem para todo o daemon e exigem reinicialização. O sistema ignora camadas de workspace e de perfil e emite um aviso.
-
-```toml
-[agents.heartbeat.sources]
-scripts_enabled = true
-timeout = "30s"
-max_concurrent_polls = 4
-max_per_agent = 8
-max_items = 20
-max_output_bytes = 262144
-max_state_bytes = 16384
-failure_threshold = 3
-env_allow = []
-```
-
-`timeout` deve ficar entre 1 s e 5 min. As consultas simultâneas e as fontes por agente aceitam de 1 a 32. O limite de itens vai de 1 a 100, o de saída de 4 KiB a 4 MiB e o de estado de 1 KiB a 256 KiB. O limite de falhas vai de 1 a 20. Scripts exigem aprovação do hash pelo operador mesmo quando estão ativados. `env_allow` lista as variáveis do daemon fornecidas explicitamente aos scripts.
-
-### Limite de aceitação automática
-
-`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
 
 ## `[cases]`
 
@@ -2510,6 +2433,83 @@ steer_capability = "none"
 ```
 
 Consulte [Controle de sessões](/docs/sessions/control-plane) para conhecer os resultados de entrega e os limites estritos.
+
+## `[user_scope]`
+
+```toml
+[user_scope]
+work_dir = "~"
+```
+
+O escopo Usuário obtém o diretório de execução desta opção. Uma camada de perfil pessoal pode substituir o valor. Após expandir `~`, o valor deve indicar o caminho absoluto de um diretório existente. Valores inválidos impedem a resolução com `user_scope_work_dir_invalid`. A validação ocorre quando o trabalho começa. A ausência do diretório não impede a listagem de trabalhos existentes. Mudanças afetam as próximas inicializações.
+
+O diretório de execução não fornece configurações de workspace nem de perfil do workspace. A resolução do escopo Usuário dispensa o registro de um workspace. Não é possível registrar o diretório pessoal do operador ou `COMPOZY_HOME` como projeto (`workspace_home_forbidden`). Nomes de novos projetos não podem ser `user`, `global` nem começar com `@` (`workspace_name_reserved`).
+
+`@user` é a referência explícita ao escopo Usuário. A CLI encaminha o valor sem consultar um workspace. Uma rota que exige um projeto retorna `user_scope_unsupported` ou, para worktrees, `user_scope_worktree_unsupported`. Consulte o passo a passo em [Escopo Usuário](/docs/user-scope).
+
+## Verificações proativas
+
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Essas opções entram em vigor após reiniciar o daemon.
+
+A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
+
+| Chave                      | Padrão      | Restrição                                      |
+| -------------------------- | ----------- | ---------------------------------------------- |
+| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
+| `max_active_instances`     | `10`        | Positivo                                       |
+| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
+| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
+| `max_proposals`            | `2`         | 1–20                                           |
+| `triage_timeout`           | `"10m"`     | Duração positiva                               |
+| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                        |
+| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
+| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
+| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
+
+As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
+
+Verificações consecutivas por temporizador sem novidades dobram o intervalo até `quiet_backoff_cap`. Verificações por temporizador com falha usam `max_interval` como limite. Um resultado comunicado restaura o intervalo definido pela configuração em vigor. Verificações explícitas atualizam as sequências sem alterar o prazo do temporizador. Repetir um resultado já registrado não aumenta o intervalo.
+
+O sistema omite propostas repetidas na mesma instância durante 24 horas, inclusive as já entregues. Ele compara as chaves dos itens ou, na ausência de chaves, o título normalizado. Se um lote misturar propostas novas e repetidas, o sistema preservará as novas. Um lote inteiramente repetido não gera outro relatório.
+
+### Provedor e modelos de triagem
+
+`agents.heartbeat.triage_provider` substitui o provedor usado nas verificações proativas ocultas e mantém o provedor da sessão principal do agente. Deixe o campo vazio (padrão) para usar o provedor do agente. Se o provedor principal não aceitar o modo de triagem somente leitura exigido, informe um provedor configurado, como `"claude"` ou `"codex"`.
+
+`[agents.heartbeat.triage_models]` seleciona um modelo por provedor para as verificações proativas ocultas. O mapa vazio padrão usa o modelo do agente. Um provedor ausente do mapa também usa esse modelo. Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia remove as substituições. Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
+
+```toml
+[agents.heartbeat]
+triage_provider = "claude"
+
+[agents.heartbeat.triage_models]
+claude = "claude-haiku-5-5"
+```
+
+Se o provedor recusar o modelo ou as opções do runtime, a verificação termina como `failed`, com o motivo `triage_config_unavailable` e um detalhe que identifica o valor recusado. Esse diagnóstico de configuração não conta para `fatigue_limit` e nunca pausa o agente. Verificações por temporizador só repetem a tentativa após `max_interval`. Corrija o modelo e execute uma verificação manual ou aguarde a próxima verificação programada.
+
+### `[agents.heartbeat.sources]`
+
+Essas configurações valem para todo o daemon e exigem reinicialização. O sistema ignora camadas de workspace e de perfil e emite um aviso.
+
+```toml
+[agents.heartbeat.sources]
+scripts_enabled = true
+timeout = "30s"
+max_concurrent_polls = 4
+max_per_agent = 8
+max_items = 20
+max_output_bytes = 262144
+max_state_bytes = 16384
+failure_threshold = 3
+env_allow = []
+```
+
+`timeout` deve ficar entre 1 s e 5 min. As consultas simultâneas e as fontes por agente aceitam de 1 a 32. O limite de itens vai de 1 a 100, o de saída de 4 KiB a 4 MiB e o de estado de 1 KiB a 256 KiB. O limite de falhas vai de 1 a 20. Scripts exigem aprovação do hash pelo operador mesmo quando estão ativados. `env_allow` lista as variáveis do daemon fornecidas explicitamente aos scripts.
+
+### Limite de aceitação automática
+
+`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
 
 ## Páginas relacionadas
 

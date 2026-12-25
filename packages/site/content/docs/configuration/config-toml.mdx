@@ -1148,27 +1148,6 @@ compozy config set shell.appearance.text_size large
 compozy config unset shell.appearance.text_size
 ```
 
-## `[user_scope]`
-
-```toml
-[user_scope]
-work_dir = "~"
-```
-
-The User scope resolves its execution directory from this setting. A personal profile overlay can
-replace it. After `~` expansion the value must name an existing absolute directory; invalid values
-fail resolution with `user_scope_work_dir_invalid`. Validation happens when work starts, so a missing
-directory does not prevent existing work from being listed. Changes apply to later starts.
-
-The execution directory does not contribute workspace or workspace-profile configuration. User
-resolution has no workspace registration. Neither the operator home nor `COMPOZY_HOME` can be
-registered as a project (`workspace_home_forbidden`); new project names cannot be `user`, `global`,
-or start with `@` (`workspace_name_reserved`).
-
-`@user` is the explicit User reference; the CLI forwards it without a workspace lookup. A route that
-requires a project returns `user_scope_unsupported`, or `user_scope_worktree_unsupported` for worktrees.
-See [User scope](/docs/user-scope) for the walkthrough.
-
 ## `[cmd_palette]`
 
 Command-palette settings are global desired state with workspace overrides. Changes apply live as
@@ -1881,100 +1860,6 @@ These three mechanisms are independent.
 canonical digest of the resolved `[agents.heartbeat]` config subset. Editing any field that
 affects parsing, preference resolution, eligibility, retention, or coalescing invalidates the
 digest and triggers a fresh resolution at the next wake decision.
-
-## Proactive checks
-
-The `[agents.always_on]` section bounds instance lifecycle and triage execution. These settings apply after a daemon restart.
-
-v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
-`[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
-old config paths, and the error names the `agents.always_on` replacement. See
-[the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
-`agents.always_on.*`.
-
-| Key                        | Default     | Constraint                       |
-| -------------------------- | ----------- | -------------------------------- |
-| `rotation_threshold`       | `0.8`       | Greater than 0, at most 1        |
-| `max_active_instances`     | `10`        | Positive                         |
-| `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables        |
-| `approval_timeout`         | `"12h"`     | 1m–72h                           |
-| `max_proposals`            | `2`         | 1–20                             |
-| `triage_timeout`           | `"10m"`     | Positive duration                |
-| `check_in_tools`           | `"enabled"` | `enabled` or `disabled`          |
-| `check_in_max_tool_calls`  | `25`        | 1–100 attempts per check-in      |
-| `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in |
-| `check_in_audit_retention` | `"720h"`    | 24h–8760h                        |
-
-Checks use `[agents.heartbeat]` for `max_concurrent_triage` (default 2, positive) and
-`max_interval` (default `"24h"`, at least `quiet_backoff_cap`), alongside enablement,
-default interval, batch size, and wake event retention.
-Interrupted occurrences are finalized before the scheduler begins checking due instances.
-Pausing an instance cancels its running check-in. That occurrence finishes as
-`cancelled`, without adding fatigue or a failure report. A working turn already
-in progress finishes. Each reported or failed check counts once toward
-`unattended_turn_limit`; quiet and cancelled checks do not count. Replaying a
-completed occurrence does not add another count or repeat its pause effects.
-
-Consecutive quiet timer checks double the delay up to `quiet_backoff_cap`; failed timer checks
-use `max_interval` as their ceiling. A reported
-outcome resets the delay to the resolved cadence. Explicit checks update streaks without
-moving the timer deadline. Retrying an already committed outcome does not increase the delay.
-
-Repeated proposals are suppressed for 24 hours within the same instance, including proposals
-already delivered. Matching uses item keys, or the normalized title when there are no keys.
-New proposals in a mixed batch are retained. A fully repeated batch produces no new report.
-
-### Triage provider and models
-
-`agents.heartbeat.triage_provider` overrides the provider used for hidden proactive checks
-while keeping the agent's main session provider unchanged. Leave it empty (the default) to
-use the agent's own provider. Set it to a configured provider name (for example `"claude"`
-or `"codex"`) when the main provider cannot run the required read-only triage mode.
-
-`[agents.heartbeat.triage_models]` selects a model per provider for hidden proactive
-checks. The default empty map uses the agent's model. A provider omitted from the
-map also uses the agent's model. A more specific layer replaces the map; an empty
-table clears the overrides. Provider names and model IDs must be nonempty and trimmed.
-
-```toml
-[agents.heartbeat]
-triage_provider = "claude"
-
-[agents.heartbeat.triage_models]
-claude = "claude-haiku-5-5"
-```
-
-If the provider rejects the configured model or runtime options, the check finishes
-`failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
-This configuration diagnostic does not count toward `fatigue_limit`, so the agent is
-never paused for it. Timer checks retry it only after `max_interval`. Correct the model,
-then run a manual check or wait for the next timer check.
-
-### `[agents.heartbeat.sources]`
-
-These settings are daemon-wide and require a restart. Workspace and profile overlays are ignored with a warning.
-
-```toml
-[agents.heartbeat.sources]
-scripts_enabled = true
-timeout = "30s"
-max_concurrent_polls = 4
-max_per_agent = 8
-max_items = 20
-max_output_bytes = 262144
-max_state_bytes = 16384
-failure_threshold = 3
-env_allow = []
-```
-
-`timeout` must be 1s–5m; concurrent polls and sources per agent 1–32; items 1–100; output 4 KiB–4 MiB; state 1 KiB–256 KiB; failure threshold 1–20. Scripts require operator hash approval even when enabled. `env_allow` names daemon variables explicitly passed to scripts.
-
-### Auto-accept limit
-
-`[agents.always_on].auto_accept_per_day` limits auto-accepted check-in proposals per
-instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
-Set it to `0` to disable auto picks. An action must still have operator-approved
-`auto_accept: true` authority; the limit grants no tool permissions.
 
 ## `[cases]`
 
@@ -3325,6 +3210,121 @@ steer_capability = "none"
 ```
 
 See [Session control plane](/docs/sessions/control-plane) for delivery outcomes and strict fences.
+
+## `[user_scope]`
+
+```toml
+[user_scope]
+work_dir = "~"
+```
+
+The User scope resolves its execution directory from this setting. A personal profile overlay can
+replace it. After `~` expansion the value must name an existing absolute directory; invalid values
+fail resolution with `user_scope_work_dir_invalid`. Validation happens when work starts, so a missing
+directory does not prevent existing work from being listed. Changes apply to later starts.
+
+The execution directory does not contribute workspace or workspace-profile configuration. User
+resolution has no workspace registration. Neither the operator home nor `COMPOZY_HOME` can be
+registered as a project (`workspace_home_forbidden`); new project names cannot be `user`, `global`,
+or start with `@` (`workspace_name_reserved`).
+
+`@user` is the explicit User reference; the CLI forwards it without a workspace lookup. A route that
+requires a project returns `user_scope_unsupported`, or `user_scope_worktree_unsupported` for worktrees.
+See [User scope](/docs/user-scope) for the walkthrough.
+
+## Proactive checks
+
+The `[agents.always_on]` section bounds instance lifecycle and triage execution. These settings apply after a daemon restart.
+
+v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
+`[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
+old config paths, and the error names the `agents.always_on` replacement. See
+[the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
+`agents.always_on.*`.
+
+| Key                        | Default     | Constraint                       |
+| -------------------------- | ----------- | -------------------------------- |
+| `rotation_threshold`       | `0.8`       | Greater than 0, at most 1        |
+| `max_active_instances`     | `10`        | Positive                         |
+| `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables        |
+| `approval_timeout`         | `"12h"`     | 1m–72h                           |
+| `max_proposals`            | `2`         | 1–20                             |
+| `triage_timeout`           | `"10m"`     | Positive duration                |
+| `check_in_tools`           | `"enabled"` | `enabled` or `disabled`          |
+| `check_in_max_tool_calls`  | `25`        | 1–100 attempts per check-in      |
+| `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in |
+| `check_in_audit_retention` | `"720h"`    | 24h–8760h                        |
+
+Checks use `[agents.heartbeat]` for `max_concurrent_triage` (default 2, positive) and
+`max_interval` (default `"24h"`, at least `quiet_backoff_cap`), alongside enablement,
+default interval, batch size, and wake event retention.
+Interrupted occurrences are finalized before the scheduler begins checking due instances.
+Pausing an instance cancels its running check-in. That occurrence finishes as
+`cancelled`, without adding fatigue or a failure report. A working turn already
+in progress finishes. Each reported or failed check counts once toward
+`unattended_turn_limit`; quiet and cancelled checks do not count. Replaying a
+completed occurrence does not add another count or repeat its pause effects.
+
+Consecutive quiet timer checks double the delay up to `quiet_backoff_cap`; failed timer checks
+use `max_interval` as their ceiling. A reported
+outcome resets the delay to the resolved cadence. Explicit checks update streaks without
+moving the timer deadline. Retrying an already committed outcome does not increase the delay.
+
+Repeated proposals are suppressed for 24 hours within the same instance, including proposals
+already delivered. Matching uses item keys, or the normalized title when there are no keys.
+New proposals in a mixed batch are retained. A fully repeated batch produces no new report.
+
+### Triage provider and models
+
+`agents.heartbeat.triage_provider` overrides the provider used for hidden proactive checks
+while keeping the agent's main session provider unchanged. Leave it empty (the default) to
+use the agent's own provider. Set it to a configured provider name (for example `"claude"`
+or `"codex"`) when the main provider cannot run the required read-only triage mode.
+
+`[agents.heartbeat.triage_models]` selects a model per provider for hidden proactive
+checks. The default empty map uses the agent's model. A provider omitted from the
+map also uses the agent's model. A more specific layer replaces the map; an empty
+table clears the overrides. Provider names and model IDs must be nonempty and trimmed.
+
+```toml
+[agents.heartbeat]
+triage_provider = "claude"
+
+[agents.heartbeat.triage_models]
+claude = "claude-haiku-5-5"
+```
+
+If the provider rejects the configured model or runtime options, the check finishes
+`failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
+This configuration diagnostic does not count toward `fatigue_limit`, so the agent is
+never paused for it. Timer checks retry it only after `max_interval`. Correct the model,
+then run a manual check or wait for the next timer check.
+
+### `[agents.heartbeat.sources]`
+
+These settings are daemon-wide and require a restart. Workspace and profile overlays are ignored with a warning.
+
+```toml
+[agents.heartbeat.sources]
+scripts_enabled = true
+timeout = "30s"
+max_concurrent_polls = 4
+max_per_agent = 8
+max_items = 20
+max_output_bytes = 262144
+max_state_bytes = 16384
+failure_threshold = 3
+env_allow = []
+```
+
+`timeout` must be 1s–5m; concurrent polls and sources per agent 1–32; items 1–100; output 4 KiB–4 MiB; state 1 KiB–256 KiB; failure threshold 1–20. Scripts require operator hash approval even when enabled. `env_allow` names daemon variables explicitly passed to scripts.
+
+### Auto-accept limit
+
+`[agents.always_on].auto_accept_per_day` limits auto-accepted check-in proposals per
+instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
+Set it to `0` to disable auto picks. An action must still have operator-approved
+`auto_accept: true` authority; the limit grants no tool permissions.
 
 ## Related Pages
 
