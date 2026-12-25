@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.18 - 2026-12-25
+
+### Bug Fixes
+
+- Import Chrome logins on macOS 27 through the desktop app (#2555)
+- Open the English changelog and restore the config reference on compozy.com (#2558)
+
+### Performance Improvements
+
+- Make the compozy.com docs light and send the security headers (#2559)
+
+### Testing
+
+- Match the login proof kit to macOS and Chrome behavior
+
 ## 0.8.17 - 2026-12-24
 
 ### Bug Fixes
@@ -2443,6 +2458,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.18]: https://github.com/compozy/compozy/compare/v0.8.17...v0.8.18
 [0.8.17]: https://github.com/compozy/compozy/compare/v0.8.16...v0.8.17
 [0.8.16]: https://github.com/compozy/compozy/compare/v0.8.15...v0.8.16
 [0.8.15]: https://github.com/compozy/compozy/compare/v0.8.14...v0.8.15
