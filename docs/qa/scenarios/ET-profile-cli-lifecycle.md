@@ -80,3 +80,10 @@ restores its targets. Isolated lab walk on the fix branch: the archive → resta
 archive → restart cycle passed. Before the fix, it reproduced
 `daemon: start provider usage: profile "<name>" is archived`. Canonical suite:
 `TestDaemonProfileEventRecorder`.
+
+## Resume a Loop after an archive
+
+1. Archive a profile with an unfinished Loop and no active lease.
+2. Restart the daemon. Confirm that the Loop stays frozen.
+3. Unarchive the profile. Confirm that the Loop resumes before the next restart.
+4. Confirm that paused automations and the Loops of other archived profiles stay inactive.

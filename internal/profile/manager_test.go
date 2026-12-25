@@ -2890,6 +2890,12 @@ func TestManagerLoopExecutionArchiveAndCounts(t *testing.T) {
 		if _, err := manager.Unarchive(ctx, "loops"); err != nil {
 			t.Fatalf("Unarchive() error = %v", err)
 		}
+		var coordinators int
+		if err := database.DB().QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = 'lr-profile-1'
+			AND kind = 'coordinator' AND status = 'queued'`).Scan(&coordinators); err != nil || coordinators != 1 {
+			t.Fatalf("queued coordinators after unarchive = %d, %v, want one before restart", coordinators, err)
+		}
 	})
 
 	t.Run("Should block archiving while a loop execution holds an active lease", func(t *testing.T) {

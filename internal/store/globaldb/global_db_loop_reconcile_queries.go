@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 )
 
 type loopCoordinatorCandidate struct {
+	promote     bool
 	loopRunID   string
 	workspaceID string
 	loopName    string
@@ -55,67 +57,57 @@ func oldestQueuedLoopRunReadyForPromotion(
 	}, nil
 }
 
-func (g *LoopRepo) reconcileMissingRunningLoopCoordinators(
+func (g *LoopRepo) recoverLoopCandidate(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	candidate loopCoordinatorCandidate,
 	origin actor.Origin,
 	now time.Time,
-) ([]execution.Execution, error) {
-	missing, err := loopRunsMissingActiveCoordinator(ctx, exec)
+) (execution.Execution, bool, error) {
+	// A failed reservation must also undo its promotion without discarding other runs.
+	if _, err := exec.ExecContext(ctx, "SAVEPOINT loop_recovery"); err != nil {
+		return execution.Execution{}, false, fmt.Errorf("store: begin Loop recovery: %w", err)
+	}
+	recoverOne := g.restoreMissingCoordinator
+	if candidate.promote {
+		recoverOne = g.promoteQueuedLoopCoordinator
+	}
+	created, added, err := recoverOne(ctx, exec, candidate, origin, now)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return execution.Execution{}, false, ctx.Err()
+		}
+		if _, rollbackErr := exec.ExecContext(ctx, "ROLLBACK TO loop_recovery"); rollbackErr != nil {
+			return execution.Execution{}, false, errors.Join(err, rollbackErr)
+		}
+		slog.WarnContext(ctx, "globaldb: cannot recover Loop coordinator", "loop_run_id", candidate.loopRunID, "error", err)
+		added = false
 	}
-	enqueued := make([]execution.Execution, 0, len(missing))
-	for _, candidate := range missing {
-		current, err := getLoopRunByIDWithExecutor(ctx, exec, loop.RunID(strings.TrimSpace(candidate.loopRunID)))
-		if err != nil {
-			return nil, err
-		}
-		generation := candidate.generation + 1
-		previousExecID, err := lastCoordinatorExecutionIDForLoopRun(ctx, exec, string(current.ID))
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		created, added, err := g.reserveLoopCoordinatorExecutionWithExecutor(
-			ctx,
-			exec,
-			current,
-			origin,
-			now,
-			"",
-			loopCoordinatorRecoveryIdempotencyKey(current.ID, generation, previousExecID),
-		)
-		if err != nil {
-			return nil, err
-		}
-		if added {
-			enqueued = append(enqueued, created)
-		}
+	if _, releaseErr := exec.ExecContext(ctx, "RELEASE loop_recovery"); releaseErr != nil {
+		return execution.Execution{}, false, errors.Join(err, releaseErr)
 	}
-	return enqueued, nil
+	return created, added, nil
 }
 
-func (g *LoopRepo) promoteQueuedLoopCoordinators(
+func (g *LoopRepo) restoreMissingCoordinator(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	candidate loopCoordinatorCandidate,
 	origin actor.Origin,
 	now time.Time,
-) ([]execution.Execution, error) {
-	promotable, err := queuedLoopRunsReadyForPromotion(ctx, exec)
+) (execution.Execution, bool, error) {
+	current, err := getLoopRunByIDWithExecutor(ctx, exec, loop.RunID(candidate.loopRunID))
 	if err != nil {
-		return nil, err
+		return execution.Execution{}, false, err
 	}
-	enqueued := make([]execution.Execution, 0, len(promotable))
-	for _, candidate := range promotable {
-		created, added, err := g.promoteQueuedLoopCoordinator(ctx, exec, candidate, origin, now)
-		if err != nil {
-			return nil, err
-		}
-		if added {
-			enqueued = append(enqueued, created)
-		}
+	previousExecID, err := lastCoordinatorExecutionIDForLoopRun(ctx, exec, string(current.ID))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return execution.Execution{}, false, err
 	}
-	return enqueued, nil
+	return g.reserveLoopCoordinatorExecutionWithExecutor(
+		ctx, exec, current, origin, now, "",
+		loopCoordinatorRecoveryIdempotencyKey(current.ID, candidate.generation+1, previousExecID),
+	)
 }
 
 func (g *LoopRepo) promoteQueuedLoopCoordinator(
@@ -149,8 +141,9 @@ func (g *LoopRepo) promoteQueuedLoopCoordinator(
 func loopRunsMissingActiveCoordinator(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	profileID string,
 ) ([]loopCoordinatorCandidate, error) {
-	rows, err := sqlcgen.New(exec).ListLoopRunsMissingActiveCoordinator(ctx)
+	rows, err := sqlcgen.New(exec).ListLoopRunsMissingActiveCoordinator(ctx, profileID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list running loops missing coordinator: %w", err)
 	}
@@ -164,14 +157,16 @@ func loopRunsMissingActiveCoordinator(
 func queuedLoopRunsReadyForPromotion(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	profileID string,
 ) ([]loopCoordinatorCandidate, error) {
-	rows, err := sqlcgen.New(exec).ListQueuedLoopRunsReadyForPromotion(ctx)
+	rows, err := sqlcgen.New(exec).ListQueuedLoopRunsReadyForPromotion(ctx, profileID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list queued loops ready for promotion: %w", err)
 	}
 	candidates := make([]loopCoordinatorCandidate, 0, len(rows))
 	for _, row := range rows {
 		candidates = append(candidates, loopCoordinatorCandidate{
+			promote:     true,
 			loopRunID:   row.ID,
 			workspaceID: row.WorkspaceID,
 			loopName:    row.LoopName,

@@ -199,6 +199,9 @@ func (m *Manager) Unarchive(ctx context.Context, name string) (UnarchiveResult, 
 		}
 		m.recordEvent(eventspkg.ProfileUnarchived, result.Profile, opID)
 	}
+	if err := m.store.ResumeProfileLoops(context.WithoutCancel(ctx), result.Profile.ID); err != nil {
+		return UnarchiveResult{}, fmt.Errorf("profile: resume Loops for %q: %w", name, err)
+	}
 	return result, nil
 }
 

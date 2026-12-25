@@ -717,6 +717,37 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		}
 	})
 
+	t.Run("Should isolate a failed coordinator reservation and preserve the other profile", func(t *testing.T) {
+		t.Parallel()
+		db := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 13, 10, 0, 0, 0, time.UTC)
+		ws := registerWorkspaceForGlobalTests(t, db, "restore-profile", t.TempDir())
+		owner := seedAdversarialProfile(ctx, t, db, "01ARZ3NDEKTSV4RRFFQ69G5FAW", now)
+		for _, id := range []string{"bad", "healthy"} {
+			seedAdversarialLoopRun(ctx, t, db, id, ws, owner, now)
+		}
+		seedAdversarialLoopRun(ctx, t, db, "other", ws, store.DefaultProfileID, now)
+		if _, err := db.DB().ExecContext(ctx, `
+			CREATE TRIGGER refuse_one_loop BEFORE INSERT ON loop_executions
+			WHEN NEW.loop_run_id = 'bad' BEGIN SELECT RAISE(ABORT, 'bad run'); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ResumeProfileLoops(ctx, owner); err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[string]int{"healthy": 1, "bad": 0, "other": 0} {
+			runs, err := db.ListLoopRunExecutions(ctx, id)
+			if err != nil || len(runs) != want {
+				t.Fatalf("executions for %q = %v, %v, want %d", id, runs, err, want)
+			}
+		}
+		created, err := db.ReconcileLoopCoordinatorsOnBoot(ctx, coordinatorActorContextForTest().Origin, now)
+		if err != nil || len(created) != 1 || created[0].LoopRunID != "other" {
+			t.Fatalf("boot recovery = %v, %v, want only the other profile", created, err)
+		}
+	})
+
 	t.Run("Should freeze queued claims when profile is archived and unfreeze when active", func(t *testing.T) {
 		t.Parallel()
 
