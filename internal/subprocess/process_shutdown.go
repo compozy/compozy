@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 )
 
 type processShutdownOperation struct {
@@ -123,6 +124,12 @@ func (p *Process) WaitIdle(ctx context.Context) error {
 	return p.transport.waitIdle(ctx)
 }
 
+// ShutdownBudget includes the cooperative deadline, both process group waits,
+// and time for the caller to observe the final process state.
+func (p *Process) ShutdownBudget() time.Duration {
+	return p.shutdownTimeout + p.postSignalGrace + 2*defaultProcessGroupWait + time.Second
+}
+
 // Shutdown performs cooperative shutdown when transport is enabled, then escalates signals if needed.
 func (p *Process) Shutdown(ctx context.Context) error {
 	if ctx == nil {
@@ -198,10 +205,9 @@ func (p *Process) runShutdown(ctx context.Context) error {
 	p.setState(processStateDraining)
 
 	var stopCtxErr error
+	shutdownCtx, cancel := context.WithTimeout(ctx, p.shutdownTimeout)
+	defer cancel()
 	if p.transport != nil && p.currentState() != processStateStopped {
-		shutdownCtx, cancel := context.WithTimeout(ctx, p.shutdownTimeout)
-		defer cancel()
-
 		var response ShutdownResponse
 		err := p.Call(shutdownCtx, shutdownMethod, ShutdownRequest{
 			Reason:     p.shutdownReason,
@@ -216,7 +222,7 @@ func (p *Process) runShutdown(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("subprocess: close stdin: %w", err))
 	}
 
-	if waitErr := p.waitWithContext(ctx, p.shutdownTimeout); waitErr == nil {
+	if waitErr := p.waitWithContext(shutdownCtx, p.shutdownTimeout); waitErr == nil {
 		stopCtxErr = shutdownContextError(ctx, stopCtxErr)
 		return joinShutdownResult(errs, p.Wait(), stopCtxErr)
 	} else if shutdownWaitInterruptedByCaller(ctx, waitErr) {

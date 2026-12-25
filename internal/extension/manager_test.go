@@ -1860,6 +1860,8 @@ func TestManagerStopKillsHungSubprocessAfterTimeout(t *testing.T) {
 		WithSubprocessSignalGrace(20*time.Millisecond),
 	)
 
+	// Match production, where the manager default and cooperative timeout coincide.
+	manager.defaultShutdownTimeout = 40 * time.Millisecond
 	if err := manager.Start(testutil.Context(t)); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
