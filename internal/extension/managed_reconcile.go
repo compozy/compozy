@@ -3,10 +3,12 @@ package extensionpkg
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/fileutil"
@@ -22,10 +24,13 @@ type managedInstallReconcileRegistry interface {
 }
 
 // ReconcileManagedExtensionArtifacts restores the managed install tree to the
-// state committed in the registry before extension traffic starts.
+// state committed in the registry before extension traffic starts. It deletes
+// only what the installer created. A folder that no installed extension owns
+// moves aside. A problem with one folder is logged and does not stop the pass.
 func ReconcileManagedExtensionArtifacts(
 	homePaths compozyconfig.HomePaths,
 	registry managedInstallReconcileRegistry,
+	logger *slog.Logger,
 ) error {
 	if registry == nil {
 		return errors.New("extension: registry is required to reconcile managed installs")
@@ -42,7 +47,8 @@ func ReconcileManagedExtensionArtifacts(
 	if err != nil {
 		return err
 	}
-	if err := reconcileExtensionDataQuarantines(canonicalHome, homePaths.ExtensionDataRoot); err != nil {
+	reconciler := newManagedArtifactReconciler(root, time.Now().UTC(), logger)
+	if err := reconciler.reconcileDataQuarantines(canonicalHome, homePaths.ExtensionDataRoot); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(root)
@@ -56,34 +62,36 @@ func ReconcileManagedExtensionArtifacts(
 	if err != nil {
 		return fmt.Errorf("extension: list registry rows for managed install reconciliation: %w", err)
 	}
-	owners, err := managedInstallOwners(root, infos)
-	if err != nil {
-		return err
-	}
+	owners := reconciler.managedInstallOwners(infos)
 	backups := make(map[string][]string)
 	for _, entry := range entries {
 		name := entry.Name()
 		path := filepath.Join(root, name)
+		_, owned := owners[name]
 		switch {
 		case strings.HasPrefix(name, managedInstallStagingPrefix):
-			if err := removeReconcilePath(path); err != nil {
-				return err
-			}
+			reconciler.remove(path)
+		case strings.HasPrefix(name, managedInstallOrphanPrefix):
+			reconciler.removeExpiredOrphan(name)
 		case isManagedInstallBackupName(name):
 			base, _, _ := strings.Cut(name, managedInstallBackupMarker)
 			backups[base] = append(backups[base], path)
-		case owners[name] == nil && SupersededBundledSuccessor(name) == "":
-			if err := removeReconcilePath(path); err != nil {
-				return err
-			}
+		case !owned && SupersededBundledSuccessor(name) == "" && isFolderOrLink(entry):
+			reconciler.moveAside(name, path, "no installed extension owns this folder")
 		}
 	}
 	for name, paths := range backups {
-		if err := reconcileManagedInstallBackups(root, name, paths, owners[name]); err != nil {
-			return err
+		owner, owned := owners[name]
+		if owned && owner == nil {
+			continue
 		}
+		reconciler.reconcileBackups(name, paths, owner)
 	}
 	return nil
+}
+
+func isFolderOrLink(entry os.DirEntry) bool {
+	return entry.IsDir() || entry.Type()&os.ModeSymlink != 0
 }
 
 func canonicalContainedPath(home string, path string, label string) (string, error) {
@@ -101,7 +109,7 @@ func canonicalContainedPath(home string, path string, label string) (string, err
 	return canonical, nil
 }
 
-func reconcileExtensionDataQuarantines(home string, dataRoot string) error {
+func (r *managedArtifactReconciler) reconcileDataQuarantines(home string, dataRoot string) error {
 	root, err := canonicalContainedPath(home, dataRoot, "extension data root")
 	if err != nil {
 		return err
@@ -123,9 +131,7 @@ func reconcileExtensionDataQuarantines(home string, dataRoot string) error {
 		if parseErr != nil || createdAt <= 0 {
 			continue
 		}
-		if err := removeReconcilePath(filepath.Join(root, name)); err != nil {
-			return err
-		}
+		r.remove(filepath.Join(root, name))
 	}
 	return nil
 }
@@ -142,28 +148,21 @@ func isManagedInstallBackupName(name string) bool {
 	return err == nil && nanoseconds > 0
 }
 
-func managedInstallOwners(root string, infos []ExtensionInfo) (map[string]*ExtensionInfo, error) {
+// managedInstallOwners maps each folder of the managed root to the extension
+// that owns it. A row whose folder cannot be resolved maps its name to nil, so
+// that the pass does not touch the files of that extension.
+func (r *managedArtifactReconciler) managedInstallOwners(infos []ExtensionInfo) map[string]*ExtensionInfo {
 	owners := make(map[string]*ExtensionInfo)
 	for idx := range infos {
-		installDir, err := InstalledExtensionDir(&infos[idx])
+		relative, err := managedInstallFolder(r.root, &infos[idx])
 		if err != nil {
-			return nil, fmt.Errorf(
-				"extension: resolve registered install %q during reconciliation: %w",
-				infos[idx].Name,
-				err,
+			r.logger.Warn(
+				"extension.managed.unresolved_install",
+				"extension", infos[idx].Name,
+				"error", err,
 			)
-		}
-		installDir, err = fileutil.CanonicalPathWithExistingPrefix(installDir)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"extension: resolve registered install %q during reconciliation: %w",
-				infos[idx].Name,
-				err,
-			)
-		}
-		relative, err := filepath.Rel(root, installDir)
-		if err != nil {
-			return nil, fmt.Errorf("extension: relate registered install %q to managed root: %w", infos[idx].Name, err)
+			owners[infos[idx].Name] = nil
+			continue
 		}
 		if relative == "." || filepath.IsAbs(relative) || strings.Contains(relative, string(filepath.Separator)) ||
 			relative == ".." {
@@ -171,66 +170,69 @@ func managedInstallOwners(root string, infos []ExtensionInfo) (map[string]*Exten
 		}
 		owners[relative] = &infos[idx]
 	}
-	return owners, nil
+	return owners
 }
 
-func reconcileManagedInstallBackups(
-	root string,
-	name string,
-	backups []string,
-	owner *ExtensionInfo,
-) error {
-	if owner == nil {
-		return removeReconcilePaths(backups)
+func managedInstallFolder(root string, info *ExtensionInfo) (string, error) {
+	installDir, err := InstalledExtensionDir(info)
+	if err != nil {
+		return "", fmt.Errorf("extension: resolve registered install %q during reconciliation: %w", info.Name, err)
 	}
-	target := filepath.Join(root, name)
+	installDir, err = fileutil.CanonicalPathWithExistingPrefix(installDir)
+	if err != nil {
+		return "", fmt.Errorf("extension: resolve registered install %q during reconciliation: %w", info.Name, err)
+	}
+	relative, err := filepath.Rel(root, installDir)
+	if err != nil {
+		return "", fmt.Errorf("extension: relate registered install %q to managed root: %w", info.Name, err)
+	}
+	return relative, nil
+}
+
+// reconcileBackups completes an update that stopped before its cleanup. When no
+// artifact matches the registry, the installed folder stays in use. A process
+// that wrote into its own folder has that effect.
+func (r *managedArtifactReconciler) reconcileBackups(name string, backups []string, owner *ExtensionInfo) {
+	if owner == nil {
+		r.removeAll(backups)
+		return
+	}
+	target := filepath.Join(r.root, name)
 	if checksumMatchesManagedInstall(target, owner.Checksum) {
-		return removeReconcilePaths(backups)
+		r.removeAll(backups)
+		return
 	}
 	matching := ""
+	remaining := make([]string, 0, len(backups))
 	for _, backup := range backups {
-		if checksumMatchesManagedInstall(backup, owner.Checksum) {
-			if matching != "" {
-				return fmt.Errorf("extension: multiple backups match registered extension %q", name)
-			}
+		if matching == "" && checksumMatchesManagedInstall(backup, owner.Checksum) {
 			matching = backup
+			continue
 		}
+		remaining = append(remaining, backup)
 	}
 	if matching == "" {
-		return fmt.Errorf("extension: no managed artifact matches registered checksum for %q", name)
+		for _, backup := range remaining {
+			r.moveAside(name, backup, "neither the installed folder nor the backup matches the registered checksum")
+		}
+		return
 	}
-	if err := removeReconcilePath(target); err != nil {
-		return err
+	if !r.remove(target) {
+		return
 	}
 	if err := os.Rename(matching, target); err != nil {
-		return fmt.Errorf("extension: restore managed install backup %q: %w", matching, err)
+		r.logger.Warn(
+			"extension.managed.restore_failed",
+			"extension", name,
+			"backup", matching,
+			"error", err,
+		)
+		return
 	}
-	remaining := make([]string, 0, len(backups)-1)
-	for _, backup := range backups {
-		if backup != matching {
-			remaining = append(remaining, backup)
-		}
-	}
-	return removeReconcilePaths(remaining)
+	r.removeAll(remaining)
 }
 
 func checksumMatchesManagedInstall(path string, expected string) bool {
 	checksum, err := ComputeDirectoryChecksum(path)
 	return err == nil && checksum == strings.TrimSpace(expected)
-}
-
-func removeReconcilePaths(paths []string) error {
-	for _, path := range paths {
-		if err := removeReconcilePath(path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func removeReconcilePath(path string) error {
-	if err := os.RemoveAll(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("extension: remove orphaned managed install path %q: %w", path, err)
-	}
-	return nil
 }

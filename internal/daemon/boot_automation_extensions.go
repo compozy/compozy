@@ -23,7 +23,7 @@ func (d *Daemon) bootExtensions(ctx context.Context, state *bootState, cleanup *
 	}
 
 	extRegistry := extensionpkg.NewRegistry(dbSource.DB(), extensionpkg.WithRegistryReadDB(dbSource.ReadDB()))
-	if err := extensionpkg.ReconcileManagedExtensionArtifacts(d.homePaths, extRegistry); err != nil {
+	if err := extensionpkg.ReconcileManagedExtensionArtifacts(d.homePaths, extRegistry, state.logger); err != nil {
 		return fmt.Errorf("daemon: reconcile managed extension artifacts: %w", err)
 	}
 	for _, builtin := range bundledEnrollments {
