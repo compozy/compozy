@@ -24,6 +24,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
+	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -344,6 +345,39 @@ func TestRouteSelection(t *testing.T) {
 			return err == nil && view.RouteInUse != nil && view.Status == NeedsAttention && view.Diagnosis != nil &&
 				view.Diagnosis.Code == "linger_off" && strings.Contains(view.Diagnosis.Message, "sudo loginctl enable-linger pedro")
 		})
+	})
+	t.Run("Should show an offline password computer and end the wait of its setup", func(t *testing.T) {
+		t.Parallel()
+		pin, _ := tunnelCertificates(t, time.Now())
+		rows := []store.Computer{{
+			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
+			Routes: []store.ComputerRoute{{ID: "ssh", Kind: remoteproto.RouteSSH, SSH: &store.ComputerSSHTarget{
+				Alias: "devbox", User: "pedro",
+			}}},
+		}}
+		refused := &sshsetup.Failure{
+			HTTPStatus: http.StatusServiceUnavailable, Code: sshsetup.CodeAuthFailed, Message: "add a key",
+		}
+		registry := New(
+			t.Context(),
+			&routingStore{computers: rows},
+			newRoutingAccount(t),
+			&routingCloud{},
+			WithClock(clockwork.NewFakeClock()),
+			WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return "", refused }),
+		)
+		t.Cleanup(registry.Close)
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+		defer cancel()
+		err := registry.WaitForSSHComputer(ctx, probeAccount, probeComputer)
+		failure, ok := errors.AsType[*sshsetup.Failure](err)
+		if !ok || failure.Code != refused.Code || failure.Message != refused.Message {
+			t.Fatalf("wait for the SSH route = %v, want %v", err, refused)
+		}
+		view, err := registry.Get(t.Context(), probeComputer)
+		if err != nil || view.Status != Offline || view.Diagnosis == nil || view.Diagnosis.Code != refused.Code {
+			t.Fatalf("computer = %#v, %v, want an offline computer that names the SSH authentication", view, err)
+		}
 	})
 }
 

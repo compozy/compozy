@@ -1316,6 +1316,7 @@
     "Hosted route TLS handshake failed. Check the edge certificate.": "Falha na negociação TLS da rota hospedada. Verifique o certificado de borda.",
     "The remote session has expired.": "A sessão remota expirou.",
     "This computer is turned off here.": "Este computador está desativado neste controlador.",
+    "This computer needs an SSH key or agent to reconnect. CompozyOS does not store SSH passwords. Load a key, or run compozy computer update to enter the password again.": "Este computador precisa de uma chave SSH ou de um agente SSH para se reconectar. O CompozyOS não armazena senhas SSH. Carregue uma chave ou execute compozy computer update para informar a senha de novo.",
     "Hosted route is part of Pro.": "A rota hospedada faz parte do plano Pro.",
     "Different computer at this address": "Há outro computador neste endereço",
     "The computer's TLS identity has changed.": "A identidade TLS do computador mudou.",

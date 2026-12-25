@@ -291,7 +291,7 @@ func computerStatusText(item contract.Computer) string {
 	row := computerHumanRow(item)
 	text := fmt.Sprintf("%s (%s)  %s  %s", row[0], row[1], row[2], row[3])
 	if item.Diagnosis != nil {
-		text += "\n" + item.Diagnosis.Message
+		text += "\n" + humanLabel(item.Diagnosis.Message)
 	}
 	return text
 }

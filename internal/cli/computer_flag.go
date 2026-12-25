@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -126,7 +127,7 @@ func renderComputerExecutionError(err error) (string, bool) {
 		case "computer_ambiguous", "computer_not_found", "computer_route_not_found", "computer_offline",
 			"computer_response_timeout", "computer_request_failed", "hosted_route_tls_failed", "remote_session_expired",
 			"computer_disabled", "plan_required", "route_identity_mismatch", "tls_pin_mismatch", "computer_incompatible",
-			"claim_token_not_remote", "route_not_remote":
+			"claim_token_not_remote", "route_not_remote", sshsetup.CodeAuthFailed:
 			if message, found := portugueseOutput()[failure.payload.Error]; found {
 				return humanLabel(humanErrorPrefix) + message, true
 			}

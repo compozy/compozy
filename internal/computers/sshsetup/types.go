@@ -41,6 +41,9 @@ const (
 
 	KindAdd    = "add"
 	KindUpdate = "update"
+
+	CodeAuthFailed     = "ssh_auth_failed"
+	CodeHostKeyChanged = "ssh_host_key_changed"
 )
 
 type Request struct {

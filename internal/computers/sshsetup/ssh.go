@@ -3,6 +3,7 @@ package sshsetup
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -11,8 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -76,6 +79,7 @@ func invalidSSHRequest() *Failure {
 type sshRunner interface {
 	resolve(context.Context, Request) (target, error)
 	run(context.Context, []string, io.Reader, []string) (commandResult, error)
+	start(ctx context.Context, args, env []string) *sshProcess
 }
 
 type commandResult struct {
@@ -145,9 +149,29 @@ func (s openSSH) run(ctx context.Context, args []string, stdin io.Reader, env []
 	result, err := runSSHCommand(s.command(ctx, args, stdin, env), &sshOutput{})
 	if err != nil && ctx.Err() != nil {
 		// A context kill surfaces only as an exit error. Keep the deadline or cancel cause.
-		err = errors.Join(err, ctx.Err())
+		err = errors.Join(err, ctx.Err(), context.Cause(ctx))
 	}
 	return result, err
+}
+
+// start opens a connection that lasts until ctx ends or the host closes it.
+func (s openSSH) start(ctx context.Context, args, env []string) *sshProcess {
+	process := &sshProcess{ready: make(chan struct{}), done: make(chan struct{})}
+	confirm := sync.OnceFunc(func() { close(process.ready) })
+	marker := "compozy-ready-" + rand.Text()
+	stdout := &sshOutput{onWrite: func(output []byte) {
+		if bytes.Contains(output, []byte(marker)) {
+			confirm()
+		}
+	}}
+	// OpenSSH runs LocalCommand after it opens the control socket and binds the forwards.
+	args = slices.Concat([]string{"-o", "PermitLocalCommand=yes", "-o", "LocalCommand=echo " + marker}, args)
+	cmd := s.command(ctx, args, nil, env)
+	go func() {
+		defer close(process.done)
+		process.result, process.err = runSSHCommand(cmd, stdout)
+	}()
+	return process
 }
 
 func runSSHCommand(cmd *exec.Cmd, stdout *sshOutput) (commandResult, error) {
@@ -268,10 +292,10 @@ func sshFailure(t target, result commandResult, err error) error {
 	switch {
 	case strings.Contains(stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED"),
 		strings.Contains(stderr, "Host key verification failed"):
-		return failure(http.StatusUnprocessableEntity, "ssh_host_key_changed",
+		return failure(http.StatusUnprocessableEntity, CodeHostKeyChanged,
 			fmt.Sprintf("%s's key changed since you trusted it.", t.Alias))
 	case strings.Contains(stderr, "Permission denied"), strings.Contains(stderr, "Too many authentication failures"):
-		return failure(http.StatusUnprocessableEntity, "ssh_auth_failed",
+		return failure(http.StatusUnprocessableEntity, CodeAuthFailed,
 			fmt.Sprintf("SSH authentication failed for %s@%s.", t.User, t.Alias))
 	default:
 		return interruptedSSH(result, err)

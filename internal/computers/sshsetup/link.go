@@ -181,6 +181,7 @@ func (m *Manager) connectComputer(job *setupRun, t target) error {
 	route := t.route()
 	route.SSH.TunnelAddress = listener.String()
 	route.SSH.ServiceWarning = job.row.ServiceWarning
+	m.offerConnection(job)
 	if err := m.registry.RegisterSSHComputer(
 		job.ctx,
 		job.row.AccountID,
