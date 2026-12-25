@@ -27,6 +27,8 @@ type completionRuntime struct {
 // discarding a root command allows the entire command tree to be garbage-collected.
 func newCompletionRuntime(deps commandDeps) *completionRuntime {
 	deps.windowManagerWarning = nil
+	deps.configLoadWarning = nil
+	deps.configOfflineNote = nil
 	deps.commandContext = nil
 	deps.runMCPServe = nil
 	if deps.defaultLoadConfig {

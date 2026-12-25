@@ -44,7 +44,9 @@ func maybeApplyConfigSetViaDaemon(
 	default:
 		cfg, loadErr := deps.loadConfig()
 		if loadErr != nil {
-			return nil, wrapCLIError("cli: load current config for daemon-backed config set", loadErr)
+			// The daemon also needs a valid configuration. A local write can correct the rejected value.
+			deps.warnConfigNotLoaded(loadErr)
+			return nil, nil
 		}
 		result, err = applyDaemonManagedConfigValue(cmd.Context(), client, &cfg, path, value)
 	}

@@ -40,7 +40,7 @@ func accountClientFromDeps(deps commandDeps) (accountCommandClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := deps.newClient(target)
+	client, err := newClientForTarget(deps, target)
 	if err != nil {
 		return nil, err
 	}

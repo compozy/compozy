@@ -15,9 +15,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/version"
@@ -326,6 +329,92 @@ func TestRootUnknownCommand(t *testing.T) {
 	})
 }
 
+func TestUnknownSubcommand(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, args ...string) (int, string, string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := executeContextWithDeps(t.Context(), newWorkspaceTestDeps(t, &stubClient{}), args, &stdout, &stderr)
+		return code, stdout.String(), stderr.String()
+	}
+	t.Run("Should refuse a word that is not a command of the group", func(t *testing.T) {
+		t.Parallel()
+		code, stdout, stderr := run(t, "daemon", "stats")
+		if code != 2 || stdout != "" {
+			t.Fatalf("daemon stats = exit %d, stdout %q", code, stdout)
+		}
+		for _, want := range []string{
+			`error: unknown command "stats" for "compozy daemon"`, "\n\tstatus", "Run 'compozy daemon --help' for usage.",
+		} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("daemon stats stderr = %q, want %q", stderr, want)
+			}
+		}
+	})
+	t.Run("Should give a script the usage error of the group", func(t *testing.T) {
+		t.Parallel()
+		code, stdout, stderr := run(t, "service", "restart", "-o", "json")
+		var failure contract.ErrorPayload
+		if err := json.Unmarshal([]byte(stderr), &failure); err != nil {
+			t.Fatalf("service restart stderr = %q: %v", stderr, err)
+		}
+		if code != 2 || stdout != "" || failure.Code != "usage_error" {
+			t.Fatalf("service restart = exit %d, stdout %q, error %#v", code, stdout, failure)
+		}
+	})
+	for _, args := range [][]string{{"daemon"}, {"daemon", "--help"}, {"daemon", "help"}, {"daemon", "-o", "json"}} {
+		t.Run("Should show the help of the group for "+strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			code, stdout, stderr := run(t, args...)
+			if code != 0 || stderr != "" || !strings.Contains(stdout, "compozy daemon [command]") {
+				t.Fatalf("%v = exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestExtraArguments(t *testing.T) {
+	t.Parallel()
+	t.Run("Should make each command decide about its arguments", func(t *testing.T) {
+		t.Parallel()
+		var visit func(*cobra.Command)
+		visit = func(cmd *cobra.Command) {
+			// Cobra checks the words of the root command itself.
+			if cmd.HasParent() && cmd.Runnable() && cmd.Args == nil {
+				t.Errorf("%s ignores extra arguments: set Args", cmd.CommandPath())
+			}
+			for _, child := range cmd.Commands() {
+				visit(child)
+			}
+		}
+		visit(newRootCommand(commandDeps{}))
+	})
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"Should not drop the name of an agent", []string{"session", "new", "reviewer"}, `use --agent "reviewer"`},
+		{
+			"Should not drop the name of a worktree",
+			[]string{"session", "new", "--new-worktree", "feature-api"},
+			`use --new-worktree="feature-api"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &stubClient{createSessionFn: func(context.Context, CreateSessionRequest) (SessionRecord, error) {
+				t.Error("session new created a session with the defaults")
+				return SessionRecord{}, nil
+			}}
+			code, _, stderr := executeRootCommandWithExit(t, newWorkspaceTestDeps(t, client), tc.args...)
+			if code != 2 || !strings.Contains(stderr, tc.want) {
+				t.Fatalf("%v = exit %d, stderr %q, want %q", tc.args, code, stderr, tc.want)
+			}
+		})
+	}
+}
+
 func TestRootAccountGate(t *testing.T) {
 	t.Parallel()
 
@@ -381,6 +470,171 @@ func TestRootAccountGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAccountGateWithoutDaemon(t *testing.T) {
+	t.Parallel()
+
+	find := func(t *testing.T, args ...string) *cobra.Command {
+		t.Helper()
+		cmd, _, err := newRootCommand(newTestDeps(t, &stubClient{})).Find(args)
+		if err != nil || cmd.CommandPath() != "compozy "+strings.Join(args, " ") {
+			t.Fatalf("Find(%v) = %v, %v; want that command", args, cmd, err)
+		}
+		cmd.SetContext(t.Context())
+		return cmd
+	}
+	account := func(t *testing.T, readAccount roundTripperFunc) commandDeps {
+		t.Helper()
+		return newTestDeps(t, &daemonClient{
+			target:     LocalClientTarget("/tmp/compozy-gate-fixture.sock"),
+			httpClient: &http.Client{Transport: readAccount},
+		})
+	}
+	stopped := func(*http.Request) (*http.Response, error) { return nil, os.ErrNotExist }
+	signedOut := func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"state":"signed_out","gate":"enforced","signed_in":false}`)),
+		}, nil
+	}
+
+	// Invariant: a command that works on files runs when no daemon can say who is signed in.
+	for _, args := range [][]string{
+		{"config", "validate"}, {"config", "set"}, {"whoami"}, {"doctor"}, {"support", "bundle"}, {"skill", "create"},
+		{"extension", "init"}, {"extension", "build"}, {"extension", "validate"}, {"extension", "list"},
+		{"extension", "install"}, {"extension", "enable"}, {"extension", "disable"},
+		{"provider", "auth", "login"}, {"mcp", "auth", "status"},
+	} {
+		t.Run("Should gate "+strings.Join(args, " ")+" only on a known account", func(t *testing.T) {
+			t.Parallel()
+			if err := checkAccountGate(find(t, args...), account(t, stopped)); err != nil {
+				t.Fatalf("gate without a daemon = %v, want admission", err)
+			}
+			err := checkAccountGate(find(t, args...), account(t, signedOut))
+			failure, ok := errors.AsType[*daemonAPIError](err)
+			if !ok || failure.payload.Code != "sign_in_required" {
+				t.Fatalf("gate while signed out = %v, want sign_in_required", err)
+			}
+		})
+	}
+	for _, args := range [][]string{
+		{"session", "list"}, {"extension", "dev"}, {"config", "reload"}, {"config", "apply-history"},
+	} {
+		t.Run("Should report the stopped daemon for "+strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			err := checkAccountGate(find(t, args...), account(t, stopped))
+			assertDaemonUnavailableDiagnostic(t, err, "/tmp/compozy-gate-fixture.sock")
+		})
+	}
+
+	t.Run("Should print the version without a daemon request", func(t *testing.T) {
+		t.Parallel()
+		deps := account(t, func(*http.Request) (*http.Response, error) {
+			t.Error("version asked the daemon for the account")
+			return nil, os.ErrNotExist
+		})
+		if err := checkAccountGate(find(t, "version"), deps); err != nil {
+			t.Fatalf("version gate = %v, want admission", err)
+		}
+	})
+
+	t.Run("Should stop a daemon that does not answer", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			deps := account(t, func(request *http.Request) (*http.Response, error) {
+				<-request.Context().Done()
+				return nil, request.Context().Err()
+			})
+			started := time.Now()
+			if err := checkAccountGate(find(t, "daemon", "stop"), deps); err != nil {
+				t.Fatalf("daemon stop gate = %v, want admission", err)
+			}
+			if waited := time.Since(started); waited > accountAdvisoryTimeout {
+				t.Fatalf("daemon stop waited %s for the account, want at most %s", waited, accountAdvisoryTimeout)
+			}
+		})
+	})
+}
+
+// Invariant: a local command reaches the daemon that runs, not the daemon that the file describes.
+func TestLocalClientTargetFollowsRunningDaemon(t *testing.T) {
+	t.Parallel()
+
+	const recorded = "/run/user/compozy-recorded.sock"
+	newFixture := func(t *testing.T, owner compozydaemon.LockOwner) (commandDeps, *ClientTarget) {
+		t.Helper()
+		deps := newTestDeps(t, &stubClient{})
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{PID: 42, Socket: recorded, StartedAt: fixedTestNow}, nil
+		}
+		deps.processAlive = func(pid int) bool { return pid == 42 }
+		deps.inspectDaemonLock = func(string) (compozydaemon.LockOwner, error) { return owner, nil }
+		target := &ClientTarget{}
+		deps.newClient = func(selected ClientTarget) (DaemonClient, error) {
+			*target = selected
+			return &stubClient{}, nil
+		}
+		return deps, target
+	}
+
+	for _, test := range []struct {
+		name  string
+		owner compozydaemon.LockOwner
+		want  string
+	}{
+		{
+			name:  "Should use the recorded socket after an edit of daemon.socket",
+			owner: compozydaemon.LockOwner{PID: 42, Held: true}, want: recorded,
+		},
+		{
+			name:  "Should ignore a record that this home does not own",
+			owner: compozydaemon.LockOwner{PID: 42}, want: "/run/user/compozy-edited.sock",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			deps, target := newFixture(t, test.owner)
+			deps.loadConfig = func() (compozyconfig.Config, error) {
+				return compozyconfig.Config{
+					Daemon: compozyconfig.DaemonConfig{Socket: "/run/user/compozy-edited.sock"},
+				}, nil
+			}
+			if _, err := clientFromDeps(deps); err != nil {
+				t.Fatalf("clientFromDeps() error = %v", err)
+			}
+			if *target != LocalClientTarget(test.want) {
+				t.Fatalf("client target = %+v, want %q", *target, test.want)
+			}
+		})
+	}
+
+	rejected := errors.New("config: toml: line 2: expected value")
+	t.Run("Should reach the running daemon while the configuration does not load", func(t *testing.T) {
+		t.Parallel()
+		deps, target := newFixture(t, compozydaemon.LockOwner{PID: 42, Held: true})
+		deps.loadConfig = func() (compozyconfig.Config, error) { return compozyconfig.Config{}, rejected }
+		var warnings []error
+		deps.configLoadWarning = func(err error) { warnings = append(warnings, err) }
+		if _, err := clientFromDeps(deps); err != nil {
+			t.Fatalf("clientFromDeps() error = %v", err)
+		}
+		if *target != LocalClientTarget(recorded) || len(warnings) != 1 || !errors.Is(warnings[0], rejected) {
+			t.Fatalf("client target = %+v, warnings = %v; want the running daemon and one warning", *target, warnings)
+		}
+	})
+
+	t.Run("Should name the validation command when no daemon runs", func(t *testing.T) {
+		t.Parallel()
+		deps, _ := newFixture(t, compozydaemon.LockOwner{})
+		deps.processAlive = func(int) bool { return false }
+		deps.loadConfig = func() (compozyconfig.Config, error) { return compozyconfig.Config{}, rejected }
+		_, err := clientFromDeps(deps)
+		if !errors.Is(err, rejected) {
+			t.Fatalf("clientFromDeps() error = %v, want the load failure", err)
+		}
+		assertErrorContains(t, err, "compozy config validate")
+	})
 }
 
 // UT-111. Root dispatch owns the one-release tombstones and their precedence over sign-in.
@@ -501,6 +755,40 @@ func TestOpenCommandLanguage(t *testing.T) {
 			code := executeContextWithDeps(t.Context(), deps, []string{openCommandKey}, io.Discard, &stderr)
 			if code == 0 || !strings.Contains(stderr.String(), item.want) {
 				t.Fatalf("open error = %q, exit = %d", stderr.String(), code)
+			}
+		})
+	}
+}
+
+func TestOpenCommandPrintsTheURL(t *testing.T) {
+	t.Parallel()
+
+	for _, item := range []struct {
+		name string
+		host string
+		args []string
+		want string
+	}{
+		{"Should print the URL that the browser gets", "127.0.0.1", nil, "http://127.0.0.1:2123\n"},
+		{"Should bracket an IPv6 host", "::1", nil, "http://[::1]:2123\n"},
+		{"Should give a script the URL", "localhost", []string{"-o", "jsonl"}, `{"url":"http://localhost:2123"}` + "\n"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Parallel()
+			deps := newTestDeps(t, &stubClient{daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return DaemonStatus{HTTPHost: item.host, HTTPPort: 2123}, nil
+			}})
+			opened := ""
+			deps.openBrowser = func(_ context.Context, target string) error {
+				opened = target
+				return nil
+			}
+			stdout, _, err := executeRootCommand(t, deps, append([]string{openCommandKey}, item.args...)...)
+			if err != nil || stdout != item.want {
+				t.Fatalf("open = %q, %v; want %q", stdout, err, item.want)
+			}
+			if opened == "" || !strings.Contains(stdout, opened) {
+				t.Fatalf("browser URL = %q, want the printed URL %q", opened, stdout)
 			}
 		})
 	}
