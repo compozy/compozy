@@ -20,7 +20,11 @@ const (
 )
 
 // schemaValidator keeps maximum length enforcement opt-in for descriptor input contracts.
-type schemaValidator struct{ enforceMaxLength bool }
+type schemaValidator struct {
+	enforceMaxLength bool
+	refs             *schemaReferences
+	refDepth         int
+}
 
 func normalizeCallInput(input json.RawMessage) json.RawMessage {
 	if len(bytes.TrimSpace(input)) == 0 {
@@ -72,6 +76,7 @@ func (v schemaValidator) validateJSONSchemaValue(id ToolID, schema json.RawMessa
 			ReasonSchemaInvalid,
 		)
 	}
+	v.refs = &schemaReferences{root: schema}
 	if err := v.validateSchemaNode("$", schemaValue, value); err != nil {
 		toolErr := NewToolError(
 			ErrorCodeInvalidInput,
@@ -92,6 +97,16 @@ func (v schemaValidator) validateJSONSchemaValue(id ToolID, schema json.RawMessa
 }
 
 func (v schemaValidator) validateSchemaNode(path string, schema map[string]json.RawMessage, value any) error {
+	if ref, ok := schema["$ref"]; ok {
+		if err := v.validateReference(path, ref, value); err != nil {
+			return err
+		}
+	}
+	if constant, ok := schema["const"]; ok {
+		if err := validateSchemaEnum(path, json.RawMessage("["+string(constant)+"]"), value); err != nil {
+			return err
+		}
+	}
 	types, err := schemaTypes(schema["type"])
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
