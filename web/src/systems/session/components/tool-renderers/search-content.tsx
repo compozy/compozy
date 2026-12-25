@@ -26,6 +26,22 @@ function SearchMatchLines({ lines }: { lines: string[] }) {
   );
 }
 
+function SearchResultCount({ files, count }: { files: boolean; count: number }) {
+  const locale = useLocale();
+  const singular = files
+    ? tools.transcript_tools_file_count_one
+    : tools.transcript_tools_match_count_one;
+  const plural = files
+    ? tools.transcript_tools_file_count_many
+    : tools.transcript_tools_match_count_many;
+  const label = count === 1 ? singular : plural;
+  return (
+    <span className="text-transcript-meta text-subtle">
+      {label({ count: count.toLocaleString(locale) }, { locale })}
+    </span>
+  );
+}
+
 /**
  * Search detail as bare mono lines in the rail — the pattern as a context line,
  * matches as plain subtle text. No bordered list, no per-line icons.
@@ -48,18 +64,7 @@ export function SearchContent({ message }: { message: UIMessage }) {
         </div>
       ) : null}
       {hasResult && lines.length > 0 ? (
-        <span className="text-transcript-meta text-subtle">
-          {(message.toolName === "Glob"
-            ? lines.length === 1
-              ? tools.transcript_tools_file_count_one
-              : tools.transcript_tools_file_count_many
-            : lines.length === 1
-              ? tools.transcript_tools_match_count_one
-              : tools.transcript_tools_match_count_many)(
-            { count: lines.length.toLocaleString(locale) },
-            { locale }
-          )}
-        </span>
+        <SearchResultCount files={message.toolName === "Glob"} count={lines.length} />
       ) : null}
       {lines.length > 0 ? (
         <SearchMatchLines lines={lines} />
