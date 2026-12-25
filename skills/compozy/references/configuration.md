@@ -166,6 +166,16 @@ Read or change the cadence with `compozy config get|set|unset app.update_check -
 available. Both keys are restart-required. Read each key back from the same structured surface after
 mutation, then restart the daemon.
 
+## Desktop close and host sleep
+
+Read `desktop.close_behavior` and `daemon.keep_awake` with `compozy config get <key> -o json`.
+The operator changes these preferences through Settings → General → Advanced or `compozy config set`.
+The native `compozy__config_set` tool cannot change them.
+
+- `desktop.close_behavior` accepts `quit` (default), `ask`, or `tray`. Quit stops only the desktop app. Without a tray, close quits the app.
+- `daemon.keep_awake` accepts `off` (default), `working` for active turns, or `always` for the daemon lifetime. Changes require a daemon restart.
+- Read `keep_awake_active` in `compozy daemon status -o json` for the actual state. The display can sleep. A closed lid can suspend the host.
+
 ## Editor command
 
 `[desktop] editor_command` is the command the desktop app runs when the operator Cmd/Ctrl+clicks a

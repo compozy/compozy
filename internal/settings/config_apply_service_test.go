@@ -301,6 +301,40 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		}
 	})
 
+	t.Run("Should preserve host and tray preferences when a previous client changes the editor", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		writeFile(t, home.ConfigFile, baseSettingsConfig())
+		service := testService(t, home, Dependencies{})
+		cfg, err := compozyconfig.LoadForHome(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		general := generalSettingsFromConfig(&cfg)
+		general.Desktop.CloseBehavior = "tray"
+		general.Daemon.KeepAwake = "working"
+		save := func() {
+			t.Helper()
+			if _, err := service.UpdateSection(ctx, SectionUpdateRequest{Section: SectionGeneral, General: &general}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		save()
+		general.Desktop = &compozyconfig.DesktopConfig{EditorCommand: "zed {path}"}
+		general.Daemon.KeepAwake = ""
+		save()
+		replayed, err := compozyconfig.LoadForHome(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if replayed.Desktop.CloseBehavior != "tray" || replayed.Daemon.KeepAwake != "working" ||
+			replayed.Desktop.EditorCommand != "zed {path}" {
+			t.Fatalf("older client changed saved preferences: %q, %q, %q",
+				replayed.Desktop.CloseBehavior, replayed.Daemon.KeepAwake, replayed.Desktop.EditorCommand)
+		}
+	})
+
 	t.Run("Should persist and apply the desktop editor command live [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

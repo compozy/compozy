@@ -623,6 +623,16 @@ test("E2E-007: Quit asks before it drops unsaved edits, and Stay keeps the app o
   });
   try {
     await desk.click({ position: { x: 4, y: 4 } });
+    await test.step("Set close to tray before an explicit Quit", async () => {
+      await product.evaluate(async () => {
+        const shell = Reflect.get(window, "compozyShell") as {
+          attention: {
+            setBadgeCount(count: number, working: boolean, behavior: string): Promise<void>;
+          };
+        };
+        await shell.attention.setBadgeCount(0, true, "tray");
+      });
+    });
     await test.step("Stay keeps the app, its window and its runtime connection", async () => {
       await desktop.app.evaluate(({ app }) => app.quit());
       await expect.poll(prompts).toEqual(["Leave with unsaved changes?"]);

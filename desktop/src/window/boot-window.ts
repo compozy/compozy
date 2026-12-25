@@ -26,6 +26,7 @@ export class BootWindow {
   readonly #window: BrowserWindow;
   readonly #presentation: WindowPresentation;
   #lastSnapshot: ShellSnapshot;
+  #ready = false;
 
   constructor(options: {
     pagePath: string;
@@ -62,6 +63,7 @@ export class BootWindow {
     this.#window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     this.#window.webContents.on("will-navigate", event => event.preventDefault());
     this.#window.webContents.on("did-finish-load", () => {
+      this.#ready = true;
       this.render(this.#lastSnapshot);
       presentWindow(this.#window, this.#presentation);
     });
@@ -76,7 +78,10 @@ export class BootWindow {
   }
 
   presentation(): WindowPresentation {
-    return recoveryPresentation(this.#window, this.#presentation);
+    // A fast runtime restart can replace the boot window before its first paint.
+    return this.#ready
+      ? recoveryPresentation(this.#window, this.#presentation)
+      : this.#presentation;
   }
 
   show(): void {
