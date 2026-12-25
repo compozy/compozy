@@ -17,6 +17,7 @@ type Kind string
 const (
 	KindNeedsYou Kind = remoteproto.PushKindNeedsYou
 	KindFinished Kind = remoteproto.PushKindFinished
+	KindReminder Kind = remoteproto.PushKindReminder
 	KindResolved Kind = remoteproto.PushKindResolved
 	KindTest     Kind = remoteproto.PushKindTest
 )
@@ -34,6 +35,7 @@ const (
 // Event is one push transition. Title and Body hold the full preview; the emitter narrows them per preview mode.
 type Event struct {
 	EventID     string
+	ExpiresAt   time.Time
 	Kind        Kind
 	ComputerID  remoteproto.ComputerID
 	ProfileID   string
@@ -50,11 +52,14 @@ type Event struct {
 
 // alert reports an event that shows a visible notification.
 func (e Event) alert() bool {
-	return e.Kind == KindNeedsYou || e.Kind == KindFinished
+	return e.Kind == KindNeedsYou || e.Kind == KindFinished || e.Kind == KindReminder
 }
 
-// sourceID names the durable transition: the request, or the settled turn.
+// sourceID names the durable transition: the request, the reminder, or the settled turn.
 func (e Event) sourceID() string {
+	if e.Kind == KindReminder {
+		return e.SessionID + "#" + strconv.FormatInt(e.Seq, 10)
+	}
 	if e.RequestID != "" {
 		return e.RequestID
 	}
@@ -64,6 +69,9 @@ func (e Event) sourceID() string {
 // stamp adds the identity that depends on the linked computer.
 func (e Event) stamp(computer remoteproto.ComputerID) Event {
 	e.ComputerID = computer
+	if e.ExpiresAt.IsZero() && e.Kind != KindTest {
+		e.ExpiresAt = time.UnixMilli(e.Seq).Add(remoteproto.PushDeliveryLifetime).UTC()
+	}
 	e.EventID = EventID(computer, e.Kind, e.sourceID())
 	e.GroupKey = GroupKey(computer, e.SessionID)
 	return e

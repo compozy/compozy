@@ -115,6 +115,9 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 	if err := json.Unmarshal(entry.Payload, &route); err != nil {
 		return s.drop(ctx, entry, remoteproto.PushReasonExpired)
 	}
+	if !route.ExpiresAt.IsZero() && !route.ExpiresAt.After(now) {
+		return s.drop(ctx, entry, remoteproto.PushReasonExpired)
+	}
 	sender := s.senders[target.Platform]
 	if sender == nil {
 		s.countSend(target.Platform, "not_configured")
@@ -126,7 +129,7 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 		Token: target.Token, Environment: target.Environment, Kind: entry.Kind, EventID: entry.EventID,
 		SessionID: entry.SessionID, WorkspaceID: route.WorkspaceID, RequestID: entry.RequestID,
 		ComputerID: entry.ComputerID, GroupKey: entry.GroupKey, Seq: entry.Seq, Silent: route.Silent,
-		JWE: route.JWE,
+		JWE: route.JWE, ExpiresAt: providerDeadline(now, route.ExpiresAt),
 	}
 	if entry.Fallback != remoteproto.PushFallbackAnonymous {
 		message.Computer = target.ComputerName

@@ -177,5 +177,6 @@
     "mobile_list_below_needs_you": "needs you below",
     "mobile_list_below_failed": "failed below",
     "mobile_list_below_working": "working below",
-    "mobile_list_pull_request": "Pull request {number}"
+    "mobile_list_pull_request": "Pull request {number}",
+    "mobile_list_later_scheduled": "“{title}” stops with everything it runs until {date}, or until you bring it back."
 }

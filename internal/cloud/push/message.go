@@ -5,12 +5,14 @@ package push
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 // Message is one provider request.
 type Message struct {
+	ExpiresAt   time.Time
 	Token       string
 	Environment string
 	Kind        string
@@ -26,6 +28,18 @@ type Message struct {
 	// Computer names the computer in the generic title. It is empty when the title must not show a name.
 	// The phone selects the words of the title in its own language and then decrypts the preview.
 	Computer string
+}
+
+// Old clients omit the delivery deadline. Keep their ten-minute delivery window.
+func providerDeadline(now, requested time.Time) time.Time {
+	if requested.IsZero() {
+		return now.Add(OutboxLifetime)
+	}
+	maximum := now.Add(remoteproto.PushDeliveryLifetime)
+	if requested.After(maximum) {
+		return maximum
+	}
+	return requested
 }
 
 // Background reports a message that carries no visible alert (a resolved event).

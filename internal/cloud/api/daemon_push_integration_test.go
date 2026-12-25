@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,9 +49,9 @@ const (
 
 // pushDelivery is one message that reached the fake Apple service.
 type pushDelivery struct {
-	token, pushType string
-	body            []byte
-	payload         struct {
+	token, pushType, expiration string
+	body                        []byte
+	payload                     struct {
 		APS struct {
 			Alert struct {
 				TitleKey  string   `json:"title-loc-key"`
@@ -102,7 +103,7 @@ func (s *pushServices) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	switch token, apple := strings.CutPrefix(req.URL.Path, pushAPNsPath); {
 	case apple:
-		delivery := pushDelivery{token: token, pushType: req.Header.Get("apns-push-type"), body: body}
+		delivery := pushDelivery{token: token, pushType: req.Header.Get("apns-push-type"), expiration: req.Header.Get("apns-expiration"), body: body}
 		if err := json.Unmarshal(body, &delivery.payload); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -381,6 +382,29 @@ func runPushCLI(t *testing.T, home string, args ...string) (int, string, string)
 }
 
 func TestDaemonPhonePush(t *testing.T) {
+	t.Run("Should send the request deadline to both push providers", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		services := &pushServices{t: t}
+		server := httptest.NewServer(services)
+		t.Cleanup(server.Close)
+		providers := pushSenders(t, server, func() time.Time { return now })
+		message := push.Message{Kind: remoteproto.PushKindNeedsYou, ExpiresAt: now.Add(2 * time.Hour), Token: "fixture"}
+		if sent := providers.APNs.Send(t.Context(), message); !sent.Accepted {
+			t.Fatalf("APNs refused: %s", sent.Code)
+		}
+		if got := services.deliveries()[0].expiration; got != strconv.FormatInt(message.ExpiresAt.Unix(), 10) {
+			t.Fatalf("apns-expiration = %q", got)
+		}
+		message.Kind = remoteproto.PushKindResolved
+		if sent := providers.FCM.Send(t.Context(), message); !sent.Unregistered {
+			t.Fatalf("FCM fixture returned %s", sent.Code)
+		}
+		if !bytes.Contains(services.bytes(), []byte(`"ttl":"7200s"`)) {
+			t.Fatal("FCM did not keep the resolution for two hours")
+		}
+	})
+
 	t.Parallel()
 	root := t.TempDir()
 

@@ -58,6 +58,8 @@ export function SessionLaterSheet({
   const reasonError = laterReasonError(reason, locale);
   const problem = passed ? m.mobile_list_choose_future_time({}, { locale }) : error;
 
+  const selectedDate =
+    choice === "none" ? null : choice === "date" ? date : laterPresetTime(choice, now);
   const choose = (next: LaterChoice) => {
     haptic("selection");
     setPassed(false);
@@ -98,7 +100,12 @@ export function SessionLaterSheet({
     >
       <View className="gap-5 px-4 pb-2">
         <Text variant="meta" tone="muted">
-          {m.mobile_list_later_text({ title }, { locale })}
+          {selectedDate
+            ? m.mobile_list_later_scheduled(
+                { title, date: formatReturnTime(selectedDate, now, locale) },
+                { locale }
+              )
+            : m.mobile_list_later_text({ title }, { locale })}
         </Text>
         <View className="gap-1">
           <Text variant="meta" tone="muted" weight="medium" accessibilityRole="header">

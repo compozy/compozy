@@ -36,16 +36,24 @@ function laterDialogTitle(count: number, locale: Locale): string {
 }
 
 /** Parking stops the tree, so the dialog says so before the operator confirms. */
-function laterDialogDescription(count: number, title: string | null, locale: Locale): string {
+function laterDialogDescription(
+  count: number,
+  title: string | null,
+  locale: Locale,
+  returnDate: Date | null
+): string {
+  const date = returnDate?.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
   if (count === 1) {
     // Titles can carry Markdown from the agent; the quote reads it as plain text.
     const plain = title ? markdownLineToPlainText(title) : "";
     const subject = plain ? `“${plain}”` : m.session_dialogs_this_session({}, { locale });
+    if (date) return m.session_dialogs_later_scheduled({ subject, date }, { locale });
     return m.session_dialogs_subject_stops_with_everything_it_runs_and_stays(
       { subject },
       { locale }
     );
   }
+  if (date) return m.session_dialogs_later_scheduled_bulk({ date }, { locale });
   return m.session_dialogs_these_sessions_stop_with_everything_they_run_and({}, { locale });
 }
 
@@ -96,7 +104,9 @@ function SessionLaterForm({
     <form className="flex flex-col gap-4" noValidate onSubmit={submit} ref={formRef}>
       <DialogHeader>
         <DialogTitle>{laterDialogTitle(count, locale)}</DialogTitle>
-        <DialogDescription>{laterDialogDescription(count, title, locale)}</DialogDescription>
+        <DialogDescription>
+          {laterDialogDescription(count, title, locale, returnDate)}
+        </DialogDescription>
       </DialogHeader>
       <Field data-invalid={Boolean(reasonError)}>
         <FieldLabel id="session-later-reason-label">

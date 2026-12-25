@@ -175,7 +175,7 @@ object PushNotifications {
   private fun build(
     context: Context, channel: String, seq: Long, data: Map<String, String>, words: AlertText,
   ): Notification {
-    val kind = data["kind"].takeIf { it == "finished" || it == "test" } ?: "needs_you"
+    val kind = data["kind"].takeIf { it == "finished" || it == "test" || it == "reminder" } ?: "needs_you"
     val generic = words.title(kind, data["computer"])
     // A test holds no text of a session, so the title of the app is complete.
     val text = if (kind == "test") null else decrypt(context, data["jwe"])
