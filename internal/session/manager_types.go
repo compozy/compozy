@@ -51,6 +51,9 @@ type CreateOpts struct {
 	RuntimeMode     string
 	Type            Type
 	Lineage         *store.SessionLineage
+	// ParentInferred marks a lineage parent that comes from the identity of the caller and not from the
+	// request. The session drops a parent that it cannot link to, instead of refusing the creation.
+	ParentInferred bool
 	// ProvenanceParentSessionID links an internal system session to its informational origin.
 	// It does not grant spawn governance and is unavailable on public create surfaces.
 	ProvenanceParentSessionID string

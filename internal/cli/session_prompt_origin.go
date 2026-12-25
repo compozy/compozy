@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	// fromSessionAuto sends as the managed session the CLI runs in (its daemon-issued environment).
+	fromSessionFlagName = "from-session"
+	// fromSessionAuto acts as the managed session the CLI runs in (its daemon-issued environment).
 	fromSessionAuto = "auto"
-	// fromSessionNone sends as operator input; it is also the default this release.
+	// fromSessionNone acts as the operator. It is the default of session prompt this release, and the
+	// default of session new outside a managed session.
 	fromSessionNone = "none"
 )
 
@@ -51,12 +53,13 @@ var (
 	errFromSessionAutoOutsideSession = cliErrorf(
 		"cli: --from-session auto requires a managed session (%s is not set)", agentidentity.EnvSessionID,
 	)
+	errFromSessionBlank = cliErrorf("cli: --from-session must not be blank")
 )
 
 func bindSessionPromptOriginFlags(cmd *cobra.Command, flags *sessionPromptCommandFlags) {
 	cmd.Flags().StringVar(
 		&flags.fromSession,
-		"from-session",
+		fromSessionFlagName,
 		"",
 		"Send as an agent session so the receiver sees who wrote it and can reply: a session id, or "+
 			"\"auto\" for the managed session this runs in ("+agentidentity.EnvSessionID+"). "+
@@ -87,10 +90,8 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 	client any,
 ) (agentidentity.Credentials, error) {
 	fromSession := strings.TrimSpace(flags.fromSession)
-	env := agentCredentialsFromEnv(deps)
-	switch fromSession {
-	case "":
-		if env.SessionID != "" {
+	if fromSession == "" {
+		if env := agentCredentialsFromEnv(deps); env.SessionID != "" {
 			if _, err := fmt.Fprintf(
 				cmd.ErrOrStderr(),
 				commandLabel(cmd, fromSessionHint)+"\n",
@@ -100,8 +101,28 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 			}
 		}
 		return agentidentity.Credentials{}, flags.requireNoReply()
-	case fromSessionNone:
+	}
+	credentials, err := fromSessionCredentials(cmd, deps, client, fromSession)
+	if err != nil {
+		return agentidentity.Credentials{}, err
+	}
+	if !hasOriginCredentials(credentials) {
 		return agentidentity.Credentials{}, flags.requireNoReply()
+	}
+	return credentials, nil
+}
+
+// fromSessionCredentials resolves a named --from-session value. "none" gives no identity.
+func fromSessionCredentials(
+	cmd *cobra.Command,
+	deps commandDeps,
+	client any,
+	fromSession string,
+) (agentidentity.Credentials, error) {
+	env := agentCredentialsFromEnv(deps)
+	switch fromSession {
+	case fromSessionNone:
+		return agentidentity.Credentials{}, nil
 	case fromSessionAuto:
 		if env.SessionID == "" {
 			return agentidentity.Credentials{}, errFromSessionAutoOutsideSession
@@ -121,6 +142,10 @@ func (flags *sessionPromptCommandFlags) originCredentials(
 	return agentidentity.Credentials{SessionID: fromSession, AgentName: strings.TrimSpace(record.AgentName)}, nil
 }
 
+func fromSessionFlagIsBlank(cmd *cobra.Command, value string) bool {
+	return cmd.Flags().Changed(fromSessionFlagName) && strings.TrimSpace(value) == ""
+}
+
 func (flags *sessionPromptCommandFlags) requireNoReply() error {
 	if strings.TrimSpace(flags.inReplyTo) != "" {
 		return errPromptReplyRequiresSession
@@ -132,13 +157,14 @@ func (flags *sessionPromptCommandFlags) requireNoReply() error {
 }
 
 func (flags *sessionPromptCommandFlags) validateOriginFlags(cmd *cobra.Command) error {
-	if cmd.Flags().Changed("from-session") && strings.TrimSpace(flags.fromSession) == "" {
-		return cliErrorf("cli: --from-session must not be blank")
+	if fromSessionFlagIsBlank(cmd, flags.fromSession) {
+		return errFromSessionBlank
 	}
 	if cmd.Flags().Changed("in-reply-to") && strings.TrimSpace(flags.inReplyTo) == "" {
 		return cliErrorf("cli: --in-reply-to must not be blank")
 	}
-	if flags.steer && (cmd.Flags().Changed("from-session") || cmd.Flags().Changed("in-reply-to") || flags.supersede) {
+	if flags.steer &&
+		(cmd.Flags().Changed(fromSessionFlagName) || cmd.Flags().Changed("in-reply-to") || flags.supersede) {
 		return cliErrorf("cli: --from-session, --in-reply-to, and --supersede apply only to submitted prompts")
 	}
 	return nil

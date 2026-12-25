@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestCreateManualSessionProducesRootLineage(t *testing.T) {
@@ -606,6 +607,74 @@ func TestCreateUserSessionRecordsProvenanceLineage(t *testing.T) {
 		)
 		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "another workspace") {
 			t.Fatalf("normalizeCreateLineage(cross-workspace) error = %v, want workspace validation", err)
+		}
+	})
+
+	// Invariant: a creator that the request did not name gets a link only where a named parent is valid. In
+	// each other place the session starts without a parent, and its origin still names the creator.
+	t.Run("Should link an inferred creator only where provenance can reach it", func(t *testing.T) {
+		t.Parallel()
+
+		const profileID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+		h := newHarness(t, WithProfileNameResolver(profileNameResolverMap{profileID: "marketing"}))
+		foreign, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatalf("Resolve(home) error = %v", err)
+		}
+		foreign.ID, foreign.Name = "ws-other", "other"
+		h.resolver.upsert(&foreign)
+		creator := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, creator.ID) })
+		side := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, side.ID) })
+		side.mu.Lock()
+		side.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSide, ParentSessionID: creator.ID, RootSessionID: creator.ID,
+			SpawnDepth: 1, OriginAgentName: creator.AgentName,
+		}
+		side.mu.Unlock()
+
+		for _, tc := range []struct {
+			name      string
+			creatorID string
+			workspace string
+			profileID string
+			linked    bool
+		}{
+			{name: "Should link a creator in the same place", creatorID: creator.ID, workspace: h.workspaceID, linked: true},
+			{name: "Should not link across workspaces", creatorID: creator.ID, workspace: foreign.ID},
+			{name: "Should not link across profiles", creatorID: creator.ID, workspace: h.workspaceID, profileID: profileID},
+			{name: "Should not link to a side chat", creatorID: side.ID, workspace: h.workspaceID},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				created, err := h.manager.CreateAccepted(t.Context(), new(CreateAcceptedOpts{Session: CreateOpts{
+					AgentName: "coder", Workspace: tc.workspace, ProfileID: tc.profileID,
+					Lineage:        &store.SessionLineage{ParentSessionID: tc.creatorID},
+					ParentInferred: true,
+					Origin:         workspaceaccess.Origin{Kind: workspaceaccess.ActorAgentSession, ID: tc.creatorID},
+				}}))
+				if err != nil {
+					t.Fatalf("CreateAccepted(inferred creator) error = %v", err)
+				}
+				t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+				if tc.linked {
+					if created.Lineage == nil || created.Lineage.ParentSessionID != tc.creatorID ||
+						created.Lineage.Kind != store.LineageKindProvenance {
+						t.Fatalf("lineage = %#v, want provenance to %q", created.Lineage, tc.creatorID)
+					}
+					return
+				}
+				if created.Lineage != nil && created.Lineage.ParentSessionID != "" {
+					t.Fatalf("lineage = %#v, want no parent", created.Lineage)
+				}
+				if created.InitiatorKind != string(workspaceaccess.ActorAgentSession) ||
+					created.InitiatorID != tc.creatorID {
+					t.Fatalf(
+						"initiator = %q/%q, want the agent session %q",
+						created.InitiatorKind, created.InitiatorID, tc.creatorID,
+					)
+				}
+			})
 		}
 	})
 

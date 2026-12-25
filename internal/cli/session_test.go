@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
@@ -1023,6 +1024,107 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 		}
 		if output.ResolutionSource != "cross_workspace_attempt" {
 			t.Fatalf("session new resolution source = %q, want cross_workspace_attempt", output.ResolutionSource)
+		}
+	})
+}
+
+// Invariant: the create request names the session that creates the new one, and only that request does. The
+// lookups before it keep the access of the operator. Owner: session new.
+func TestSessionNewCreator(t *testing.T) {
+	t.Parallel()
+
+	managed := map[string]string{agentidentity.EnvSessionID: "sess-agent", agentidentity.EnvAgent: "coder"}
+	record := func(id string) SessionRecord {
+		agent := "coder"
+		if id == "sess-other" {
+			agent = "reviewer"
+		}
+		return SessionRecord{
+			ID: id, ProfileID: store.DefaultProfileID, AgentName: agent,
+			WorkspaceID: "ws_abc", State: session.StateActive,
+		}
+	}
+	run := func(
+		t *testing.T, env map[string]string, createErr error, extra ...string,
+	) (creator agentidentity.Credentials, err error) {
+		t.Helper()
+		refuseIdentity := func(ctx context.Context, read string) {
+			t.Helper()
+			if hasOriginCredentials(clientAgentCredentials(ctx)) {
+				t.Errorf("%s carries the creator identity", read)
+			}
+		}
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionFn: func(ctx context.Context, id string) (SessionRecord, error) {
+				refuseIdentity(ctx, "session lookup")
+				return record(id), nil
+			},
+			getWorkspaceFn: func(ctx context.Context, ref string) (WorkspaceDetailRecord, error) {
+				refuseIdentity(ctx, "workspace lookup")
+				return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: ref, RootDir: "/workspace/project"}}, nil
+			},
+			createSessionFn: func(ctx context.Context, _ CreateSessionRequest) (SessionRecord, error) {
+				creator = clientAgentCredentials(ctx)
+				return record("sess-new"), createErr
+			},
+		})
+		deps.getenv = func(key string) string { return env[key] }
+		args := append([]string{"session", "new", "--workspace", "ws_abc", "-o", "json"}, extra...)
+		_, _, err = executeRootCommand(t, deps, args...)
+		return creator, err
+	}
+
+	for _, tt := range []struct {
+		name  string
+		env   map[string]string
+		args  []string
+		want  agentidentity.Credentials
+		fault error
+	}{
+		{
+			name: "Should record the managed session by default", env: managed,
+			want: agentidentity.Credentials{SessionID: "sess-agent", AgentName: "coder"},
+		},
+		{name: "Should record the operator outside a managed session"},
+		{
+			name: "Should record the operator without a complete identity",
+			env:  map[string]string{agentidentity.EnvSessionID: "sess-agent"},
+		},
+		{name: "Should record the operator for none", env: managed, args: []string{"--from-session", "none"}},
+		{
+			name: "Should record a named session", env: managed, args: []string{"--from-session", "sess-other"},
+			want: agentidentity.Credentials{SessionID: "sess-other", AgentName: "reviewer"},
+		},
+		{
+			name: "Should refuse auto outside a managed session", args: []string{"--from-session", "auto"},
+			fault: errFromSessionAutoOutsideSession,
+		},
+		{
+			name: "Should refuse a blank creator", env: managed, args: []string{"--from-session", " "},
+			fault: errFromSessionBlank,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			creator, err := run(t, tt.env, nil, tt.args...)
+			if !errors.Is(err, tt.fault) {
+				t.Fatalf("session new error = %v, want %v", err, tt.fault)
+			}
+			if creator != tt.want {
+				t.Fatalf("creator = %+v, want %+v", creator, tt.want)
+			}
+		})
+	}
+
+	t.Run("Should name none when the daemon refuses the creator", func(t *testing.T) {
+		t.Parallel()
+		refusal := diagnosticspkg.NewStructuredError(contract.DiagnosticItem{
+			Code: contract.CodeIdentityStale, Title: "Agent identity error",
+			Message: "agent session identity is not active",
+		}, nil)
+		if _, err := run(t, managed, refusal); err == nil ||
+			!strings.Contains(err.Error(), "compozy session new --from-session none") {
+			t.Fatalf("refused creator error = %v, want the operator alternative", err)
 		}
 	})
 }

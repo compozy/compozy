@@ -31,6 +31,26 @@ func (m *Manager) normalizeCreateOptsLineage(
 	return lineage, nil
 }
 
+// unlinkInferredParent drops a creator that the new session cannot link to. The caller did not name the
+// parent, so a creator in another workspace or profile, or in a side chat, does not refuse the creation.
+func (m *Manager) unlinkInferredParent(ctx context.Context, workspaceID string, opts *CreateOpts) error {
+	if !opts.ParentInferred || opts.Lineage == nil {
+		return nil
+	}
+	creatorID := strings.TrimSpace(opts.Lineage.ParentSessionID)
+	creator, err := m.readSessionMetaReadOnly(ctx, creatorID)
+	if err != nil {
+		return fmt.Errorf("session: resolve creating session %q: %w", creatorID, err)
+	}
+	if strings.TrimSpace(creator.WorkspaceID) != strings.TrimSpace(workspaceID) ||
+		normalizeCreateProfileID(creator.ProfileID) != normalizeCreateProfileID(opts.ProfileID) ||
+		normalizeSessionType(Type(creator.SessionType)) == SessionTypeTriage ||
+		isSideLineage(creator.Lineage) {
+		opts.Lineage = nil
+	}
+	return nil
+}
+
 func (m *Manager) prepareInternalSystemProvenance(
 	ctx context.Context,
 	sessionID string,
