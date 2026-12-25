@@ -70,14 +70,22 @@ export function LoopCatalogRow({
       </ListingRow.Link>
       <ListingRow.Trail className="flex-wrap justify-end @max-2xl/catalog:col-span-full">
         {entry.last_run ? (
-          <LoopStatusMark className="@max-2xl/catalog:me-auto" status={entry.last_run.status} />
+          <LoopStatusMark
+            className="min-w-28 @max-2xl/catalog:me-auto @max-2xl/catalog:min-w-0"
+            status={entry.last_run.status}
+          />
         ) : null}
-        {/* Keep status and Run together when the activity needs its own line. */}
+        {/* One width per slot, so statuses and rates share a left and a right edge down the list.
+            On a narrow window the activity takes its own line and status and Run stay together. */}
         <ListingRow.Stat
-          className="min-w-0 @max-sm/catalog:order-last @max-sm/catalog:basis-full @max-sm/catalog:flex-row @max-sm/catalog:items-baseline @max-sm/catalog:gap-2"
+          className="min-w-36 @max-sm/catalog:order-last @max-sm/catalog:min-w-0 @max-sm/catalog:basis-full @max-sm/catalog:flex-row @max-sm/catalog:items-baseline @max-sm/catalog:gap-2"
           data-testid="loop-catalog-row-activity"
         >
-          <ListingRow.Stat.Value>{activity.rate}</ListingRow.Stat.Value>
+          <ListingRow.Stat.Value>
+            {activity.hasRuns
+              ? m.loops_rate_success({ rate: activity.rate }, { locale })
+              : activity.rate}
+          </ListingRow.Stat.Value>
           <ListingRow.Stat.Label>{activity.runs}</ListingRow.Stat.Label>
         </ListingRow.Stat>
         <LoopRunButton loopName={entry.name} onRun={() => onRun(entry)} />
