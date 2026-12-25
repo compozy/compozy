@@ -374,6 +374,48 @@ func TestSubprocessExecutorExecuteFiltersEnvironment(t *testing.T) {
 	}
 }
 
+func TestSubprocessExecutorExecuteResolvesSecretEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("subprocess shell test requires POSIX shell")
+	}
+
+	t.Setenv("HOOK_TEST_SECRET_SOURCE", "resolved-secret-value")
+	script := []string{"-c", `printf '%s|%s' "${HOOK_SECRET:-}" "${HOOK_CUSTOM_ENV:-}"`}
+	testCases := []struct {
+		name string
+		opts []SubprocessExecutorOption
+		want string
+	}{
+		{
+			name: "Should run a hook that declares only secret_env",
+			opts: []SubprocessExecutorOption{
+				WithSubprocessSecretEnv(map[string]string{"HOOK_SECRET": "env:HOOK_TEST_SECRET_SOURCE"}, nil),
+			},
+			want: "resolved-secret-value|",
+		},
+		{
+			name: "Should resolve a secret_env name that has surrounding spaces",
+			opts: []SubprocessExecutorOption{
+				WithSubprocessEnv(map[string]string{"HOOK_CUSTOM_ENV": "custom-value"}),
+				WithSubprocessSecretEnv(map[string]string{" HOOK_SECRET ": "env:HOOK_TEST_SECRET_SOURCE"}, nil),
+			},
+			want: "resolved-secret-value|custom-value",
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			output, err := NewSubprocessExecutor("/bin/sh", script, tc.opts...).
+				Execute(t.Context(), RegisteredHook{Name: "secret-env-hook"}, nil)
+			if err != nil {
+				t.Fatalf("Execute() error = %v, want nil", err)
+			}
+			if got := string(output); got != tc.want {
+				t.Fatalf("output = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSubprocessProcessEnvPassesCATrustBundles(t *testing.T) {
 	t.Parallel()
 
