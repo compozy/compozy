@@ -319,7 +319,8 @@ Verification 2026-12-20, Storybook + component suite only: verified via `Session
 
 1. Ask for a checklist with done and open tasks, with one long task that wraps and one nested task. A
    done task has a filled mark with a check and an open task has an empty mark. The mark takes the place
-   of the bullet, and the lines of a wrapped task align. A task in a numbered list keeps its number.
+   of the bullet, and the lines of a wrapped task align. A task in a numbered list keeps its number. In a
+   narrow window, a task that starts with a long file path keeps the path on the line of its mark.
 2. A screen reader reads each mark as "Done" or "Not done" in the language of the app. A click does not
    change a mark. Reload and check that the state of each task is the same.
 3. Ask for a one-line code block with a language and a longer one without a language. The space above and

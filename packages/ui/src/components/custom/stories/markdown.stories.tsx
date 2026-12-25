@@ -69,6 +69,7 @@ const TASKS = [
   "- [x] Add `message_bodies` with a foreign key.",
   "- [ ] Switch the thread list query, then compare the p95 of both queries on a workspace with more than 25k rows before the old one goes.",
   "  - [ ] Keep the old column during the window.",
+  "- [x] `packages/ui/src/components/custom/__tests__/stream-markdown.test.tsx`",
   "- Tell the team.",
   "",
   "Before the release:",
@@ -77,14 +78,34 @@ const TASKS = [
   "2. [ ] Run the migration.",
 ].join("\n");
 
-/** A task's mark takes the place of its bullet. A task in an ordered list keeps its number. */
+/**
+ * A task's mark takes the place of its bullet. A task in an ordered list keeps its number. In a
+ * narrow column a long path starts on the line of its mark.
+ */
 export const TaskList: Story = {
+  tags: ["play-fn"],
   render: () => (
     <div className="grid gap-6">
       <Markdown>{TASKS}</Markdown>
       <Markdown compact>{TASKS}</Markdown>
+      <div className="w-60">
+        <Markdown>{TASKS}</Markdown>
+      </div>
     </div>
   ),
+  play: async ({ canvasElement }) => {
+    const marks = canvasElement.querySelectorAll<HTMLElement>('[data-slot="markdown-task"]');
+    await expect(marks).toHaveLength(18);
+    for (const mark of marks) {
+      const text = document.createRange();
+      text.setStartAfter(mark);
+      text.setEndAfter(mark.parentNode!.lastChild!);
+      const firstLine = [...text.getClientRects()].find(rect => rect.width > 0)!;
+      const box = mark.getBoundingClientRect();
+      const offset = (box.top + box.bottom - firstLine.top - firstLine.bottom) / 2;
+      await expect(Math.abs(offset)).toBeLessThan(4);
+    }
+  },
 };
 
 const PUNCTUATION = [

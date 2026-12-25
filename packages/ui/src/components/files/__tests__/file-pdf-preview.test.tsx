@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FilePdfPreview } from "../file-pdf-preview";
@@ -155,6 +156,16 @@ describe("FilePdfPreview", () => {
     expect(page).toHaveStyle({ width: "600px" });
     rerender(preview(blob, 150));
     expect(page).toHaveStyle({ width: "900px" });
+  });
+
+  // Invariant: the keyboard reaches the scroller, so the arrow and Page keys scroll the pages.
+  it("Should make the scrolling document a tab stop", async () => {
+    stubPane();
+    getDocument.mockReturnValue(loadTask(1));
+    render(preview(new Blob(["keyboard"])));
+    await screen.findByRole("region", { name: "Page 1" });
+    await userEvent.tab();
+    expect(screen.getByRole("document", { name: "receipt.pdf" })).toHaveFocus();
   });
 
   it("Should ignore bytes that become available after the preview closes", async () => {

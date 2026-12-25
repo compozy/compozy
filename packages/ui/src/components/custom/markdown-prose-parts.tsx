@@ -132,8 +132,7 @@ export function MarkdownUl({ className, node: _node, ...props }: MdProps<"ul">) 
     <ul
       className={cn(
         "list-disc pl-6 marker:text-muted-foreground group-data-[compact=true]/md:pl-5 [&_ul]:list-[circle] [&_ul_ul]:list-[square]",
-        // The mark of a task takes the place of its bullet, so every line of the text aligns.
-        "[&>.task-list-item]:list-none [&>.task-list-item>[data-slot=markdown-task]]:-ms-5 [&>.task-list-item>p>[data-slot=markdown-task]]:-ms-5",
+        "[&>.task-list-item]:list-none",
         className
       )}
       {...props}
@@ -159,6 +158,11 @@ export function MarkdownLi({ className, node: _node, ...props }: MdProps<"li">) 
   );
 }
 
+// In a bullet list the mark takes the bullet's place, centered on the first line. It floats with no
+// width of its own, so a long path stays on that line and does not wrap below a lone mark.
+const TASK_BULLET_CLASS =
+  "[:is(ul>.task-list-item,ul>.task-list-item>p)>&]:float-start [:is(ul>.task-list-item,ul>.task-list-item>p)>&]:-ms-5 [:is(ul>.task-list-item,ul>.task-list-item>p)>&]:mt-[calc((1lh_-_0.875rem)/2)]";
+
 /** The state of a task list item. It is a mark and not a control: the source owns the state. */
 export function MarkdownTaskMark({ "data-done": state }: { "data-done"?: string }) {
   const locale = useLocale();
@@ -170,11 +174,12 @@ export function MarkdownTaskMark({ "data-done": state }: { "data-done"?: string 
       role="img"
       aria-label={done ? m.ui_content_done({}, { locale }) : m.ui_content_not_done({}, { locale })}
       className={cn(
-        "me-1.5 inline-flex size-3.5 items-center justify-center rounded-xxs border align-[-0.15em]",
+        "me-1.5 inline-block size-3.5 rounded-xxs border align-[-0.15em]",
+        TASK_BULLET_CLASS,
         done ? "border-fg bg-fg text-canvas" : "border-indicator"
       )}
     >
-      {done ? <CheckIcon aria-hidden className="size-2.5" strokeWidth={3} /> : null}
+      {done ? <CheckIcon aria-hidden className="m-px block size-2.5" strokeWidth={3} /> : null}
     </span>
   );
 }
