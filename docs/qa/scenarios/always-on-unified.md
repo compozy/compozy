@@ -80,3 +80,8 @@ flat with location lines, whatever the placement; the walk lives in `ET-web-sess
    the schedule" with its name, and the switch keeps the state that the daemon last sent.
 2. In the memory editor of the agent, press Go back to Version 1 while the daemon is stopped. A
    notice says "Couldn't restore MEMORY.md" with the reason, and the notes on screen stay.
+3. Set the automation time zone to America/Sao_Paulo. Create a schedule for the agent with its own
+   zone and one without a zone. The Companion Panel and Check-ins show the second one in
+   America/Sao_Paulo, also when HEARTBEAT.md has another zone. Each row names its zone one time.
+4. Open Check-ins on a slow connection. The schedules card shows a loading state, and it says
+   "No schedules yet" only after the daemon answers with no schedule.
