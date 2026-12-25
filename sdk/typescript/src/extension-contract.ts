@@ -38,6 +38,7 @@ export interface ExtensionDescribeProcess {
 
 export interface ExtensionOptions {
   transport?: TransportLike;
+  exitOnClose?: boolean;
   stderr?: NodeJS.WritableStream;
   sdkVersion?: string;
   describeProcess?: ExtensionDescribeProcess;
@@ -99,7 +100,12 @@ export type ExtensionToolHandler<TInput = unknown> = (
   request: ExtensionToolContext<TInput>
 ) => Promise<ToolResult | JSONValue | string | void> | ToolResult | JSONValue | string | void;
 
-export type ReadyCallback = (host: HostAPI, session: ExtensionSession) => Promise<void> | void;
+export type ReadyCallback = (
+  host: HostAPI,
+  session: ExtensionSession,
+  lifecycle: { readonly signal: AbortSignal }
+) => Promise<void> | void;
+export type CloseCallback = () => Promise<void> | void;
 
 export interface RegisteredTool {
   descriptor: ExtensionToolRuntimeDescriptor;

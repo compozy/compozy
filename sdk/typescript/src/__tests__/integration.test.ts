@@ -148,12 +148,14 @@ describe("SDK integration", () => {
        );
        extension.handle("models/list", async (_ctx, params) => ({ models: [params.source] }));
        extension.handle("health_check", async () => ({ healthy: true, message: "", details: {} }));
-       extension.onReady(async (host) => {
+       extension.onReady(async (host, _session, {signal}) => {
+         setInterval(() => {}, 60000);
+         signal.addEventListener("abort", () => console.log("stopping extension"));
          const sessions = await host.sessions.list();
          console.error("ready sessions", sessions.length);
        });
        void extension.start();`,
-        async ({ send, read, waitForStderr }) => {
+        async ({ send, read, waitForStderr, finish }) => {
           send({
             id: 1,
             method: "initialize",
@@ -214,6 +216,13 @@ describe("SDK integration", () => {
           const healthResponse = await read("health_check response");
 
           await waitForStderr("ready callback stderr", /ready sessions.*1/);
+          send({ id: 4, method: "shutdown", params: { reason: "disabled", deadline_ms: 10000 } });
+          expect(await read("shutdown acknowledgement")).toMatchObject({
+            id: 4,
+            result: { acknowledged: true },
+          });
+          await waitForStderr("stop signal", /stopping extension/);
+          expect(await finish()).toBe(0);
           return { initializeResponse, sessionsListRequest, modelsResponse, healthResponse };
         }
       );

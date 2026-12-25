@@ -942,6 +942,13 @@ profile-specific state.
 
 ## Runtime failure and recovery
 
+In TypeScript, register `extension.onReady((host, session, { signal }) => ...)`.
+Pass `{ signal }` to Host API calls such as `host.sessions.list({}, { signal })`.
+The SDK aborts the signal on shutdown or when stdin closes.
+Use `extension.onClose` to close sockets and timers. The SDK waits for active requests within the shutdown deadline.
+The default stdio runtime exits after one second if resources remain open.
+Set `exitOnClose: false` when another application owns the process.
+
 The supervisor monitors health checks and process exits. On failure CompozyOS records the failure,
 applies exponential restart backoff, and relaunches the subprocess. After repeated consecutive
 failures it disables the extension, unregisters its resources, marks it inactive, and stores the last

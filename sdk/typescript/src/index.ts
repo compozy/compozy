@@ -54,6 +54,8 @@ export type { ViewProviderHandlers, ViewProviderOptions } from "./view-provider.
 export { ViewSessionRegistry } from "./view-session-registry.js";
 export { canonicalJSON, schemaDigest } from "./schema-digest.js";
 export type {
+  CloseCallback,
+  ReadyCallback,
   ExtensionContext,
   ExtensionDescribeProcess,
   ExtensionHandler,

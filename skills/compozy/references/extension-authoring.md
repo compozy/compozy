@@ -102,6 +102,12 @@ before `Run`/`start`.
 
 ## Ready Callback Lifecycle
 
+The TypeScript SDK selects protocol 1 when `supported_protocol_versions` includes it.
+Use `extension.onReady((host, session, { signal }) => ...)` to start work after initialization.
+Pass `{ signal }` to Host API methods. Shutdown and stdin closure abort the signal.
+Register cleanup with `extension.onClose`. The default stdio runtime exits after a one-second grace period.
+Use `exitOnClose: false` when another application owns the process.
+
 Go `OnReady` callbacks start after initialization. Register them before `Run`, treat `ctx.Done()` as
 the stop signal, and return promptly. On shutdown, the SDK cancels accepted callbacks and takes one
 bounded drain snapshot at the request deadline or negotiated runtime timeout. Observable completion

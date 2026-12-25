@@ -603,6 +603,13 @@ Por padrão, a instalação ativa o pacote. A ativação e a associação por pe
 
 ## Falhas e recuperação durante a execução
 
+No TypeScript, registre `extension.onReady((host, session, { signal }) => ...)`.
+Passe `{ signal }` para as chamadas da Host API, como `host.sessions.list({}, { signal })`.
+O SDK cancela o sinal durante o encerramento ou quando stdin fecha.
+Use `extension.onClose` para fechar sockets e timers. O SDK espera as chamadas ativas dentro do prazo de encerramento.
+O transporte stdio padrão encerra o processo após um segundo se restarem recursos abertos.
+Use `exitOnClose: false` se outro aplicativo controla o processo.
+
 O supervisor monitora as verificações de integridade e o encerramento dos processos. Em caso de falha, o CompozyOS registra o erro e reinicia o subprocesso com intervalos de espera que aumentam exponencialmente. Após falhas consecutivas recorrentes, desativa a extensão, cancela o registro dos recursos, marca a extensão como inativa e armazena o último erro.
 
 O comando `compozy extension status <name>` informa o estado atual, incluindo `consecutive_failures` e `restart_backoff_ms`. Esses campos permitem distinguir um ciclo de falhas e reinicializações de uma falha persistente sem reinício.

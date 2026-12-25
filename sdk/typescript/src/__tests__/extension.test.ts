@@ -345,6 +345,58 @@ describe("Extension", () => {
     });
   });
 
+  it("aborts ready work and closes once on EOF without a shutdown frame", async () => {
+    const input = new PassThrough();
+    const transport = new StdioTransport({ input, output: new PassThrough() });
+    const stderr = new PassThrough();
+    const extension = new Extension({ name: "eof", version: "1.0.0" }, { transport, stderr });
+    const aborted = vi.fn();
+    const closed = new Promise<void>(resolve => {
+      extension.onClose(() => resolve());
+    });
+    extension.onReady((_host, _session, { signal }) => {
+      signal.addEventListener("abort", aborted);
+    });
+    const started = extension.start();
+    input.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: initializeFor(extension),
+      }) + "\n"
+    );
+    await started;
+    input.end();
+    await closed;
+    expect(aborted).toHaveBeenCalledTimes(1);
+    expect(stderr.readableLength).toBe(0);
+  });
+
+  it("drains existing requests before acknowledging shutdown", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "example", version: "1.0.0" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const order: string[] = [];
+    extension.handle("work", async () => {
+      await pending;
+      return "completed";
+    });
+    await harness.loadExtension(extension);
+    const work = harness.call("work", {}).then(result => {
+      order.push(String(result));
+    });
+    const stop = harness.call("shutdown", { reason: "disable", deadline_ms: 1000 }).then(() => {
+      order.push("closed");
+    });
+    finish();
+    await Promise.all([work, stop]);
+    expect(order).toEqual(["completed", "closed"]);
+  });
+
   it("rejects new work after shutdown begins", async () => {
     const harness = new TestHarness();
     const extension = new Extension({
@@ -352,10 +404,20 @@ describe("Extension", () => {
       version: "0.1.0",
     });
 
+    const closed = vi.fn();
+    let signal: AbortSignal | undefined;
+    extension
+      .onReady((_host, _session, lifecycle) => {
+        signal = lifecycle.signal;
+      })
+      .onClose(closed);
     await harness.loadExtension(extension);
+    expect(signal?.aborted).toBe(false);
     await expect(harness.call("shutdown", { reason: "test", deadline_ms: 1000 })).resolves.toEqual({
       acknowledged: true,
     });
+    expect(signal?.aborted).toBe(true);
+    expect(closed).toHaveBeenCalledTimes(1);
     await expect(harness.call("health_check", {})).rejects.toBeInstanceOf(ShutdownInProgressError);
   });
 
