@@ -80,7 +80,7 @@ tokens:
       group-8: "#99bdd3"
       group-quiet: "#9e9e9e"
       neutral: "#7a7a80"
-      neutral-ink: "#8a8a90"
+      neutral-ink: "#9e9ea4"
       neutral-tint: "rgba(150, 150, 155, 0.06)"
       viz-line: "rgba(255, 255, 255, 0.42)"
       viz-fill: "rgba(255, 255, 255, 0.055)"
@@ -164,7 +164,7 @@ tokens:
       canvas: "#ffffff"
       canvas-soft: "#ffffff"
       sunken: "#f7f7f8"
-      surface-2: "#f4f4f5"
+      surface-2: "#f1f1f3"
       selected: "#ededef"
       code-bg: "#f6f6f7"
       elevated: "#ffffff"
@@ -218,7 +218,7 @@ tokens:
       group-8: "#47687c"
       group-quiet: "#626262"
       neutral: "#8a8a90"
-      neutral-ink: "#6b6b70"
+      neutral-ink: "#63636a"
       neutral-tint: "rgba(110, 110, 120, 0.07)"
       viz-line: "rgba(10, 13, 18, 0.45)"
       viz-fill: "rgba(10, 13, 18, 0.05)"
@@ -245,6 +245,7 @@ tokens:
       avatar-human-1-fg: "#6e5a3f"
       avatar-human-2-bg: "rgba(170, 130, 140, 0.16)"
       avatar-human-2-fg: "#74525c"
+      avatar-system-bg: "rgba(10, 13, 18, 0.06)"
       destructive-foreground: "#ffffff"
       ring: "#808080"
     fonts:
@@ -620,7 +621,7 @@ token or component at the source; do not locally override one callsite.
 | `--color-canvas`        | `#131313`                | `#ffffff`                |
 | `--color-canvas-soft`   | `#1a1a1a`                | `#ffffff`                |
 | `--color-sunken`        | `#0a0a0a`                | `#f7f7f8`                |
-| `--color-surface-2`     | `#232323`                | `#f4f4f5`                |
+| `--color-surface-2`     | `#232323`                | `#f1f1f3`                |
 | `--color-selected`      | `#2e2e2e`                | `#ededef`                |
 | `--color-code-bg`       | `#1a1a1a`                | `#f6f6f7`                |
 | `--color-sidebar`       | `var(--color-sunken)`    | `var(--color-sunken)`    |
@@ -770,7 +771,7 @@ families so owner color is deterministic by kind and id.
 | `--color-avatar-human-1-fg` | `#d6c5aa`                   | `#6e5a3f`                   |
 | `--color-avatar-human-2-bg` | `rgba(192, 173, 178, 0.2)`  | `rgba(170, 130, 140, 0.16)` |
 | `--color-avatar-human-2-fg` | `#d2bfc5`                   | `#74525c`                   |
-| `--color-avatar-system-bg`  | `var(--color-elevated)`     | `var(--color-elevated)`     |
+| `--color-avatar-system-bg`  | `var(--color-elevated)`     | `rgba(10, 13, 18, 0.06)`    |
 | `--color-avatar-system-fg`  | `var(--color-subtle)`       | `var(--color-subtle)`       |
 
 <!-- END:tokens:owner-avatar -->

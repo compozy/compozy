@@ -363,6 +363,7 @@ type ProviderErrorDiagnostic struct {
 	OccurrenceCount uint64                `json:"occurrence_count"`
 	FirstSeenAt     time.Time             `json:"first_seen_at"`
 	LastSeenAt      time.Time             `json:"last_seen_at"`
+	RetryAt         *time.Time            `json:"retry_at,omitempty"`
 }
 
 // ProviderFailureAction is a daemon API value.

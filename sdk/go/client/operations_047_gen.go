@@ -64,6 +64,7 @@ type StreamSessionParams struct {
 	Epoch         *int64  `url:"epoch"`
 	Generation    *int64  `url:"generation"`
 	Limit         *int    `url:"limit"`
+	ToolImages    *string `url:"tool_images"`
 	Profile       *string `url:"profile"`
 	AllProfiles   *bool   `url:"all_profiles"`
 }
@@ -210,6 +211,9 @@ func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) 
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

@@ -5167,6 +5167,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/transcript/images/{digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one image of a tool output that a transcript page references for a Global session */
+    get: operations["readGlobalSessionTranscriptImage"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/transcript/inherited": {
     parameters: {
       query?: never;
@@ -9824,6 +9841,23 @@ export interface paths {
     };
     /** Get a bounded materialized transcript page */
     get: operations["getSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one image of a tool output that a transcript page references */
+    get: operations["readSessionTranscriptImage"];
     put?: never;
     post?: never;
     delete?: never;
@@ -17019,6 +17053,11 @@ export interface components {
     };
     LogsListResponse: {
       events: components["schemas"]["LogEventPayload"][];
+      /** Format: int64 */
+      next_after_seq?: number;
+      /** Format: int64 */
+      next_before_seq?: number;
+      truncated: boolean;
     };
     LogsResult: {
       /** Format: uint64 */
@@ -20242,6 +20281,8 @@ export interface components {
       /** Format: uint64 */
       occurrence_count: number;
       provider: string;
+      /** Format: date-time */
+      retry_at?: string | null;
     };
     ProviderListResponse: {
       providers: components["schemas"]["ProviderSummaryPayload"][];
@@ -47159,7 +47200,9 @@ export interface operations {
         after_seq?: number;
         /** @description Only logs emitted since this timestamp */
         since?: string;
-        /** @description Maximum number of records to return */
+        /** @description Return the newest rows before this event summary sequence */
+        before_seq?: number;
+        /** @description Maximum number of records in one page. Default 200, maximum 1000 */
         limit?: number;
         /** @description Read one profile's rows by name */
         profile?: string;
@@ -58441,6 +58484,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58597,6 +58642,8 @@ export interface operations {
         limit?: number;
         /** @description Return entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58658,6 +58705,90 @@ export interface operations {
       };
     };
   };
+  readGlobalSessionTranscriptImage: {
+    parameters: {
+      query: {
+        /** @description toolCallId of the transcript part that holds the reference */
+        tool_call_id: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Digest of the image reference; hexadecimal SHA-256 of the image bytes */
+        digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid digest or tool call id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or image not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionInheritedTranscript: {
     parameters: {
       query?: {
@@ -58665,6 +58796,8 @@ export interface operations {
         limit?: number;
         /** @description Return inherited entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -77746,7 +77879,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found, or the attachment is not stored (attachment_not_found) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -77823,7 +77956,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found, or the attachment is not stored (attachment_not_found) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -83777,6 +83910,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -84264,6 +84399,8 @@ export interface operations {
         limit?: number;
         /** @description Return entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -84327,6 +84464,92 @@ export interface operations {
       };
     };
   };
+  readSessionTranscriptImage: {
+    parameters: {
+      query: {
+        /** @description toolCallId of the transcript part that holds the reference */
+        tool_call_id: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Digest of the image reference; hexadecimal SHA-256 of the image bytes */
+        digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid digest or tool call id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or image not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSessionInheritedTranscript: {
     parameters: {
       query?: {
@@ -84334,6 +84557,8 @@ export interface operations {
         limit?: number;
         /** @description Return inherited entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

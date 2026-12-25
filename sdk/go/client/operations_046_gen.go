@@ -11,6 +11,26 @@ import (
 	"strings"
 )
 
+// StreamCases Stream case revision changes
+func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[CaseChange], error) {
+	path := "/api/cases/stream"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[CaseChange](ctx, c, "GET", path, nil, nil, "streamCases")
+}
+
+// StreamCmdPaletteParams carries the path, query, and header parameters.
+type StreamCmdPaletteParams struct {
+	Workspace   string  `url:"workspace"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // StreamCmdPalette Stream command palette catalog invalidations
 func (c *Client) StreamCmdPalette(ctx context.Context, params StreamCmdPaletteParams) (*Stream[CmdPaletteCatalogChangedEvent], error) {
 	path := "/api/cmd-palette/stream"
@@ -116,6 +136,7 @@ type StreamGlobalSessionParams struct {
 	Epoch         *int64  `url:"epoch"`
 	Generation    *int64  `url:"generation"`
 	Limit         *int    `url:"limit"`
+	ToolImages    *string `url:"tool_images"`
 	Profile       *string `url:"profile"`
 	AllProfiles   *bool   `url:"all_profiles"`
 }
@@ -261,6 +282,9 @@ func (c *Client) StreamGlobalSession(ctx context.Context, params StreamGlobalSes
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

@@ -2453,8 +2453,8 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "35a630f036c48afb86e72fdf888e9fc86499cd24e550e3deec369018a8914862",
-    "output_schema_digest": "f6c923e448d7f451e037ed7ef540bf9e43fc3048001f6ac9e60beb36b2580de7",
+    "input_schema_digest": "f622a979939298babfd8445ddf62545a2d71761139b7ce4095142fade257b821",
+    "output_schema_digest": "3308cee1e137ad246c710ceb6803f20d2712e622bd259a41245752f0f6befbde",
     "result_contract": "single",
     "single_result_reason": "content"
   },
@@ -3560,9 +3560,9 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "113b1e7ba4b74577f0c185e78e98897be06ba04cac25fc2d8304f01ed05872df",
-    "output_schema_digest": "19a96b8f969d35b748435bfe8a1c50a50a6e653a63f2db1f76ab4e753022e27d",
+    "output_schema_digest": "32be76ee2451c53e2e199f0d38c568c083419d351aa760606075f0cdd5ae7233",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "19a96b8f969d35b748435bfe8a1c50a50a6e653a63f2db1f76ab4e753022e27d",
+    "compact_output_schema_digest": "32be76ee2451c53e2e199f0d38c568c083419d351aa760606075f0cdd5ae7233",
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
@@ -4521,8 +4521,8 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "15f1b182b5310c93c162330d238e893296ea0b5b247f200b79173bbdd938c699",
-    "output_schema_digest": "88e1121337493382d7a168c2d67059a215ca081d35dc1ec020caf8dfebb10f46",
+    "input_schema_digest": "f05a5b90bd3a0ea3244dcd4e3836c0c9072133b0b5959b0776d243e416e815e5",
+    "output_schema_digest": "a655057217e5817bbb25fb1817191b4f7f2cff001a86049d4373032caf9553fa",
     "result_contract": "single",
     "single_result_reason": "content"
   },
@@ -4867,7 +4867,7 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "ec03f93ab0a10581f28dc6712edf27c2c0cbf5f113f01b7d9650f5265a1b6c42",
+    "input_schema_digest": "09503ce91690f168669aa011e9b0b42a9ed0a491ec6528dbefeeb7d15a5c12bc",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "content"

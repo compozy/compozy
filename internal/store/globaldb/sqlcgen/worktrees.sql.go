@@ -578,6 +578,35 @@ func (q *Queries) InsertWorktreeExitOperation(ctx context.Context, arg InsertWor
 	return err
 }
 
+const listActiveSessionWorktrees = `-- name: ListActiveSessionWorktrees :many
+SELECT s.worktree_id FROM sessions s
+JOIN worktrees w ON w.id = s.worktree_id AND w.workspace_id = s.workspace_id
+WHERE s.state IN ('starting', 'active', 'stopping')
+`
+
+func (q *Queries) ListActiveSessionWorktrees(ctx context.Context) ([]sql.NullString, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveSessionWorktrees)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []sql.NullString{}
+	for rows.Next() {
+		var worktree_id sql.NullString
+		if err := rows.Scan(&worktree_id); err != nil {
+			return nil, err
+		}
+		items = append(items, worktree_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecoverableWorktrees = `-- name: ListRecoverableWorktrees :many
 SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
 WHERE state IN ('pending', 'removing', 'missing')
@@ -669,15 +698,113 @@ func (q *Queries) ListRunningWorktreeExitOperations(ctx context.Context) ([]Work
 	return items, nil
 }
 
+const listWorktreeStatuses = `-- name: ListWorktreeStatuses :many
+SELECT ws.worktree_id, ws.branch, ws.detached, ws.head_sha, ws.dirty_files, ws.insertions, ws.deletions, ws.has_upstream, ws.ahead, ws.behind, ws.read_error, ws.refreshed_at FROM worktree_status ws
+JOIN worktrees w ON w.id = ws.worktree_id
+WHERE w.workspace_id = ?1
+  AND w.state <> 'dismissed'
+  AND (CAST(?2 AS BOOLEAN) OR w.state <> 'removed')
+`
+
+type ListWorktreeStatusesParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	IncludeRemoved bool   `json:"include_removed"`
+}
+
+func (q *Queries) ListWorktreeStatuses(ctx context.Context, arg ListWorktreeStatusesParams) ([]WorktreeStatus, error) {
+	rows, err := q.db.QueryContext(ctx, listWorktreeStatuses, arg.WorkspaceID, arg.IncludeRemoved)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorktreeStatus{}
+	for rows.Next() {
+		var i WorktreeStatus
+		if err := rows.Scan(
+			&i.WorktreeID,
+			&i.Branch,
+			&i.Detached,
+			&i.HeadSha,
+			&i.DirtyFiles,
+			&i.Insertions,
+			&i.Deletions,
+			&i.HasUpstream,
+			&i.Ahead,
+			&i.Behind,
+			&i.ReadError,
+			&i.RefreshedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorktreeStatusesAggregate = `-- name: ListWorktreeStatusesAggregate :many
+SELECT ws.worktree_id, ws.branch, ws.detached, ws.head_sha, ws.dirty_files, ws.insertions, ws.deletions, ws.has_upstream, ws.ahead, ws.behind, ws.read_error, ws.refreshed_at FROM worktree_status ws
+JOIN worktrees w ON w.id = ws.worktree_id
+WHERE w.state <> 'dismissed'
+  AND (CAST(?1 AS BOOLEAN) OR w.state <> 'removed')
+`
+
+func (q *Queries) ListWorktreeStatusesAggregate(ctx context.Context, includeRemoved bool) ([]WorktreeStatus, error) {
+	rows, err := q.db.QueryContext(ctx, listWorktreeStatusesAggregate, includeRemoved)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorktreeStatus{}
+	for rows.Next() {
+		var i WorktreeStatus
+		if err := rows.Scan(
+			&i.WorktreeID,
+			&i.Branch,
+			&i.Detached,
+			&i.HeadSha,
+			&i.DirtyFiles,
+			&i.Insertions,
+			&i.Deletions,
+			&i.HasUpstream,
+			&i.Ahead,
+			&i.Behind,
+			&i.ReadError,
+			&i.RefreshedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorktrees = `-- name: ListWorktrees :many
 SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
 WHERE workspace_id = ?1
   AND state <> 'dismissed'
+  AND (CAST(?2 AS BOOLEAN) OR state <> 'removed')
 ORDER BY created_at, id
 `
 
-func (q *Queries) ListWorktrees(ctx context.Context, workspaceID string) ([]Worktree, error) {
-	rows, err := q.db.QueryContext(ctx, listWorktrees, workspaceID)
+type ListWorktreesParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	IncludeRemoved bool   `json:"include_removed"`
+}
+
+func (q *Queries) ListWorktrees(ctx context.Context, arg ListWorktreesParams) ([]Worktree, error) {
+	rows, err := q.db.QueryContext(ctx, listWorktrees, arg.WorkspaceID, arg.IncludeRemoved)
 	if err != nil {
 		return nil, err
 	}
@@ -724,11 +851,14 @@ func (q *Queries) ListWorktrees(ctx context.Context, workspaceID string) ([]Work
 }
 
 const listWorktreesAggregate = `-- name: ListWorktreesAggregate :many
-SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees WHERE state <> 'dismissed' ORDER BY created_at, id
+SELECT id, profile_id, workspace_id, name, branch, path, git_dir, state, pending_phase, origin, setup_state, setup_error, create_error, create_rollback_error, base_ref, created_branch, run_namespace, created_head, run_id, created_at, updated_at, removal_mode, extension_owner FROM worktrees
+WHERE state <> 'dismissed'
+  AND (CAST(?1 AS BOOLEAN) OR state <> 'removed')
+ORDER BY created_at, id
 `
 
-func (q *Queries) ListWorktreesAggregate(ctx context.Context) ([]Worktree, error) {
-	rows, err := q.db.QueryContext(ctx, listWorktreesAggregate)
+func (q *Queries) ListWorktreesAggregate(ctx context.Context, includeRemoved bool) ([]Worktree, error) {
+	rows, err := q.db.QueryContext(ctx, listWorktreesAggregate, includeRemoved)
 	if err != nil {
 		return nil, err
 	}

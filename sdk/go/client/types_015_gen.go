@@ -37,7 +37,10 @@ type LoginRuntime string
 
 // LogsListResponse is a daemon API value.
 type LogsListResponse struct {
-	Events []LogEventPayload `json:"events"`
+	Events        []LogEventPayload `json:"events"`
+	Truncated     bool              `json:"truncated"`
+	NextBeforeSeq int64             `json:"next_before_seq,omitzero"`
+	NextAfterSeq  int64             `json:"next_after_seq,omitzero"`
 }
 
 // LogsResult is a daemon API value.
@@ -432,19 +435,4 @@ type LoopGateDecision string
 type LoopGateDiagnosticWarning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-}
-
-// LoopGateVerdictEventPayload is a daemon API value.
-type LoopGateVerdictEventPayload struct {
-	NodeID         string                          `json:"node_id"`
-	Generation     int64                           `json:"generation"`
-	GateID         string                          `json:"gate_id"`
-	ItemIndex      int                             `json:"item_index"`
-	Verdict        string                          `json:"verdict"`
-	Reason         string                          `json:"reason"`
-	Route          string                          `json:"route"`
-	BlockingIssues []LoopGateBlockingIssuePayload  `json:"blocking_issues"`
-	Criteria       []LoopGateCriterionEventPayload `json:"criteria"`
-	Score          *float64                        `json:"score,omitzero"`
-	BestGeneration *int64                          `json:"best_generation,omitzero"`
 }

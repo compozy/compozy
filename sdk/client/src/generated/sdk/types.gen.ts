@@ -6147,6 +6147,9 @@ export type LoginResult = {
 
 export type LogsListResponse = {
   events: Array<LogEventPayload>;
+  next_after_seq?: number;
+  next_before_seq?: number;
+  truncated: boolean;
 };
 
 export type LogsResult = {
@@ -9279,6 +9282,7 @@ export type ProviderErrorDiagnostic = {
   next_action: string;
   occurrence_count: number;
   provider: string;
+  retry_at?: string | null;
 };
 
 export type ProviderListResponse = {
@@ -30077,7 +30081,11 @@ export type ListLogsData = {
      */
     since?: string;
     /**
-     * Maximum number of records to return
+     * Return the newest rows before this event summary sequence
+     */
+    before_seq?: number;
+    /**
+     * Maximum number of records in one page. Default 200, maximum 1000
      */
     limit?: number;
     /**
@@ -38323,6 +38331,10 @@ export type GetGlobalSessionTranscriptData = {
      */
     before_sequence?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -38366,6 +38378,75 @@ export type GetGlobalSessionTranscriptResponses = {
 export type GetGlobalSessionTranscriptResponse =
   GetGlobalSessionTranscriptResponses[keyof GetGlobalSessionTranscriptResponses];
 
+export type ReadGlobalSessionTranscriptImageData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Digest of the image reference; hexadecimal SHA-256 of the image bytes
+     */
+    digest: string;
+  };
+  query: {
+    /**
+     * toolCallId of the transcript part that holds the reference
+     */
+    tool_call_id: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/transcript/images/{digest}";
+};
+
+export type ReadGlobalSessionTranscriptImageErrors = {
+  /**
+   * Invalid digest or tool call id
+   */
+  400: ErrorPayload;
+  /**
+   * Session or image not found
+   */
+  404: ErrorPayload;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadGlobalSessionTranscriptImageError =
+  ReadGlobalSessionTranscriptImageErrors[keyof ReadGlobalSessionTranscriptImageErrors];
+
+export type ReadGlobalSessionTranscriptImageResponses = {
+  /**
+   * Image bytes
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadGlobalSessionTranscriptImageResponse =
+  ReadGlobalSessionTranscriptImageResponses[keyof ReadGlobalSessionTranscriptImageResponses];
+
 export type GetGlobalSessionInheritedTranscriptData = {
   body?: never;
   path: {
@@ -38383,6 +38464,10 @@ export type GetGlobalSessionInheritedTranscriptData = {
      * Return inherited entries whose stable start sequence is before this cursor
      */
     before_sequence?: number;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */
@@ -52578,7 +52663,7 @@ export type DeleteSessionAttachmentErrors = {
    */
   400: ErrorPayload;
   /**
-   * Session not found
+   * Session not found, or the attachment is not stored (attachment_not_found)
    */
   404: ErrorPayload;
   /**
@@ -52643,7 +52728,7 @@ export type ReadSessionAttachmentBytesErrors = {
    */
   400: ErrorPayload;
   /**
-   * Session not found
+   * Session not found, or the attachment is not stored (attachment_not_found)
    */
   404: ErrorPayload;
   /**
@@ -57829,6 +57914,10 @@ export type GetSessionTranscriptData = {
      */
     before_sequence?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -57872,6 +57961,79 @@ export type GetSessionTranscriptResponses = {
 export type GetSessionTranscriptResponse =
   GetSessionTranscriptResponses[keyof GetSessionTranscriptResponses];
 
+export type ReadSessionTranscriptImageData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Digest of the image reference; hexadecimal SHA-256 of the image bytes
+     */
+    digest: string;
+  };
+  query: {
+    /**
+     * toolCallId of the transcript part that holds the reference
+     */
+    tool_call_id: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}";
+};
+
+export type ReadSessionTranscriptImageErrors = {
+  /**
+   * Invalid digest or tool call id
+   */
+  400: ErrorPayload;
+  /**
+   * Session or image not found
+   */
+  404: ErrorPayload;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadSessionTranscriptImageError =
+  ReadSessionTranscriptImageErrors[keyof ReadSessionTranscriptImageErrors];
+
+export type ReadSessionTranscriptImageResponses = {
+  /**
+   * Image bytes
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadSessionTranscriptImageResponse =
+  ReadSessionTranscriptImageResponses[keyof ReadSessionTranscriptImageResponses];
+
 export type GetSessionInheritedTranscriptData = {
   body?: never;
   path: {
@@ -57893,6 +58055,10 @@ export type GetSessionInheritedTranscriptData = {
      * Return inherited entries whose stable start sequence is before this cursor
      */
     before_sequence?: number;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */

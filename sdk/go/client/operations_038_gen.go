@@ -414,13 +414,34 @@ func (c *Client) ReadFilePreview(ctx context.Context, params ReadFilePreviewPara
 	return &out, nil
 }
 
-// ReadLoopExecutionResultParams carries the path, query, and header parameters.
-type ReadLoopExecutionResultParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	RunID       string  `url:"run_id"`
-	ExecutionID string  `url:"execution_id"`
+// ReadGlobalSessionTranscriptImageParams carries the path, query, and header parameters.
+type ReadGlobalSessionTranscriptImageParams struct {
+	SessionID   string  `url:"session_id"`
+	Digest      string  `url:"digest"`
+	ToolCallID  string  `url:"tool_call_id"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
-	Offset      *int64  `url:"offset"`
-	Limit       *int    `url:"limit"`
+}
+
+// ReadGlobalSessionTranscriptImage Read one image of a tool output that a transcript page references for a Global session
+func (c *Client) ReadGlobalSessionTranscriptImage(ctx context.Context, params ReadGlobalSessionTranscriptImageParams) (*[]byte, error) {
+	path := "/api/sessions/{session_id}/transcript/images/{digest}"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{digest}", url.PathEscape(params.Digest))
+	query := url.Values{}
+	query.Set("tool_call_id", params.ToolCallID)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

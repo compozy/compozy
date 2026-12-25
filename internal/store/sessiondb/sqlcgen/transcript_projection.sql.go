@@ -190,6 +190,26 @@ func (q *Queries) GetTranscriptProjectionState(ctx context.Context) (GetTranscri
 	return i, err
 }
 
+const getTranscriptToolEntry = `-- name: GetTranscriptToolEntry :one
+SELECT e.entry_key, e.message_json, e.part_count
+FROM transcript_tool_routes AS r
+JOIN transcript_entries AS e ON e.entry_key = r.entry_key
+WHERE r.tool_key = ?1 AND e.message_json IS NOT NULL
+`
+
+type GetTranscriptToolEntryRow struct {
+	EntryKey    string         `json:"entry_key"`
+	MessageJson sql.NullString `json:"message_json"`
+	PartCount   int64          `json:"part_count"`
+}
+
+func (q *Queries) GetTranscriptToolEntry(ctx context.Context, toolKey string) (GetTranscriptToolEntryRow, error) {
+	row := q.db.QueryRowContext(ctx, getTranscriptToolEntry, toolKey)
+	var i GetTranscriptToolEntryRow
+	err := row.Scan(&i.EntryKey, &i.MessageJson, &i.PartCount)
+	return i, err
+}
+
 const getTranscriptToolEntryIdentity = `-- name: GetTranscriptToolEntryIdentity :one
 SELECT e.entry_key, e.kind, e.logical_id, e.turn_id, e.base_message_id,
        COALESCE(e.message_id, '') AS message_id,
@@ -911,6 +931,61 @@ func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTr
 	for rows.Next() {
 		var i ListTranscriptEntryPartHeadersRow
 		if err := rows.Scan(&i.PartIndex, &i.Header); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTranscriptEntryPartResult = `-- name: ListTranscriptEntryPartResult :many
+SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+WHERE entry_key = ?1 AND part_index = ?2
+  AND field IN (?3, ?4)
+ORDER BY field
+`
+
+type ListTranscriptEntryPartResultParams struct {
+	EntryKey    string `json:"entry_key"`
+	PartIndex   int64  `json:"part_index"`
+	OutputField int64  `json:"output_field"`
+	ErrorField  int64  `json:"error_field"`
+}
+
+type ListTranscriptEntryPartResultRow struct {
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
+}
+
+// The other parts of a long turn stay unread.
+func (q *Queries) ListTranscriptEntryPartResult(ctx context.Context, arg ListTranscriptEntryPartResultParams) ([]ListTranscriptEntryPartResultRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptEntryPartResult,
+		arg.EntryKey,
+		arg.PartIndex,
+		arg.OutputField,
+		arg.ErrorField,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptEntryPartResultRow{}
+	for rows.Next() {
+		var i ListTranscriptEntryPartResultRow
+		if err := rows.Scan(
+			&i.PartIndex,
+			&i.Field,
+			&i.Content,
+			&i.ContentEncoding,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

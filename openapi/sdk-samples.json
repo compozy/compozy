@@ -3998,6 +3998,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "readGlobalSessionTranscriptImage": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.readGlobalSessionTranscriptImage({ path: { \"session_id\": \"session_id\", \"digest\": \"digest\" }, query: { \"tool_call_id\": \"tool_call_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadGlobalSessionTranscriptImage(ctx, client.ReadGlobalSessionTranscriptImageParams{SessionID: \"session_id\", Digest: \"digest\", ToolCallID: \"tool_call_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
         "readLoopExecutionResult": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.readLoopExecutionResult({ path: { \"workspace_id\": \"workspace_id\", \"run_id\": \"run_id\", \"execution_id\": \"execution_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadLoopExecutionResult(ctx, client.ReadLoopExecutionResultParams{WorkspaceID: \"workspace_id\", RunID: \"run_id\", ExecutionID: \"execution_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -4032,6 +4039,13 @@
             "kind": "json",
             "resource": "sessions",
             "app_access": "denied"
+        },
+        "readSessionTranscriptImage": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.readSessionTranscriptImage({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"digest\": \"digest\" }, query: { \"tool_call_id\": \"tool_call_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadSessionTranscriptImage(ctx, client.ReadSessionTranscriptImageParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", Digest: \"digest\", ToolCallID: \"tool_call_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
         },
         "readTerminal": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.readTerminal({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" } });",

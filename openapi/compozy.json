@@ -22353,10 +22353,22 @@
               "$ref": "#/components/schemas/LogEventPayload"
             },
             "type": "array"
+          },
+          "next_after_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "next_before_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
-          "events"
+          "events",
+          "truncated"
         ],
         "type": "object"
       },
@@ -34003,6 +34015,11 @@
             "type": "integer"
           },
           "provider": {
+            "type": "string"
+          },
+          "retry_at": {
+            "format": "date-time",
+            "nullable": true,
             "type": "string"
           }
         },
@@ -89805,7 +89822,16 @@
             }
           },
           {
-            "description": "Maximum number of records to return",
+            "description": "Return the newest rows before this event summary sequence",
+            "in": "query",
+            "name": "before_seq",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum number of records in one page. Default 200, maximum 1000",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -106484,6 +106510,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106768,6 +106807,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106847,6 +106899,132 @@
         ]
       }
     },
+    "/api/sessions/{session_id}/transcript/images/{digest}": {
+      "get": {
+        "operationId": "readGlobalSessionTranscriptImage",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Digest of the image reference; hexadecimal SHA-256 of the image bytes",
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "toolCallId of the transcript part that holds the reference",
+            "in": "query",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image bytes"
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image byte range"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid digest or tool call id"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or image not found"
+          },
+          "416": {
+            "description": "Requested range not satisfiable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one image of a tool output that a transcript page references for a Global session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/transcript/inherited": {
       "get": {
         "operationId": "getGlobalSessionInheritedTranscript",
@@ -106876,6 +107054,19 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
             }
           },
           {
@@ -134923,7 +135114,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session not found, or the attachment is not stored (attachment_not_found)"
           },
           "409": {
             "content": {
@@ -135045,7 +135236,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session not found, or the attachment is not stored (attachment_not_found)"
           },
           "500": {
             "content": {
@@ -144458,6 +144649,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -145318,6 +145522,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -145397,6 +145614,141 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}": {
+      "get": {
+        "operationId": "readSessionTranscriptImage",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Digest of the image reference; hexadecimal SHA-256 of the image bytes",
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "toolCallId of the transcript part that holds the reference",
+            "in": "query",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image bytes"
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image byte range"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid digest or tool call id"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or image not found"
+          },
+          "416": {
+            "description": "Requested range not satisfiable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one image of a tool output that a transcript page references",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/inherited": {
       "get": {
         "operationId": "getSessionInheritedTranscript",
@@ -145435,6 +145787,19 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
             }
           },
           {
