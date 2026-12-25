@@ -144,6 +144,7 @@ type bootState struct {
 	hooks                 hookRuntime
 	hookDispatcher        *hookspkg.Hooks
 	hookBindings          hookBindingPublisher
+	heldSources           *heldSourceTracker
 	resourceKernel        *resources.Kernel
 	resourceCodecs        *resources.CodecRegistry
 	agentMemory           *agentmemory.Store
@@ -343,7 +344,12 @@ func (d *Daemon) bootSkillsPromptProvider(
 		skills.WithActivationContextProvider(newSkillActivationContextProvider(state)),
 	)
 	if err := state.skillsRegistry.LoadAll(ctx); err != nil {
-		return nil, fmt.Errorf("daemon: load skills registry: %w", err)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("daemon: load skills registry: %w", err)
+		}
+		// One skill source that does not load must not stop the start. The publication keeps the
+		// published skills, and it reports the source.
+		state.logger.WarnContext(ctx, "daemon: skill sources do not load", "error", err)
 	}
 	state.commandService = newSessionCommandService(
 		state.skillsRegistry,

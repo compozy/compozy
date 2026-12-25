@@ -45,7 +45,12 @@ func reconcileDeclaredExtensionProfiles(
 			continue
 		}
 		if _, err := extensionpkg.ApplyDeclaredProfiles(ctx, profiles, manifest); err != nil {
-			return fmt.Errorf("daemon: reconcile extension %q declared profiles: %w", installed[infoIndex].Name, err)
+			err = fmt.Errorf("daemon: reconcile extension %q declared profiles: %w", installed[infoIndex].Name, err)
+			if ctx.Err() != nil {
+				return err
+			}
+			// The next start tries again. The profiles of the other extensions are independent.
+			logger.WarnContext(ctx, "daemon: skip declared profiles of extension", "error", err)
 		}
 	}
 	return nil

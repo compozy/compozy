@@ -101,7 +101,7 @@ func (s *daemonExtensionService) reloadExtensions(ctx context.Context, names ...
 	if runtime, ok := s.runtime.(interface {
 		ReloadForExtensions(context.Context, []string) error
 	}); ok {
-		return errors.Join(runtime.ReloadForExtensions(ctx, names), s.syncExtensionConsumers(ctx))
+		return errors.Join(runtime.ReloadForExtensions(ctx, names), s.syncExtensionConsumers(ctx, names...))
 	}
 	return s.reload(ctx)
 }
@@ -114,13 +114,15 @@ func (s *daemonExtensionService) reloadExtensionProfile(
 	}); ok {
 		return errors.Join(
 			runtime.ReloadForExtensionProfile(ctx, name, profileID, enabled),
-			s.syncExtensionConsumers(ctx),
+			s.syncExtensionConsumers(ctx, name),
 		)
 	}
 	return s.reloadExtensions(ctx, name)
 }
 
-func (s *daemonExtensionService) syncExtensionConsumers(ctx context.Context) error {
+// syncExtensionConsumers publishes the resources again. With names, only the failures of these
+// extensions are an error: another broken extension must not abort the change of a healthy one.
+func (s *daemonExtensionService) syncExtensionConsumers(ctx context.Context, names ...string) error {
 	const waitError = "daemon: wait for extension consumer sync: %w"
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf(waitError, err)
@@ -141,19 +143,19 @@ func (s *daemonExtensionService) syncExtensionConsumers(ctx context.Context) err
 
 	var syncErr error
 	if s.agentSkill != nil {
-		syncErr = errors.Join(syncErr, s.agentSkill.Sync(ctx))
+		syncErr = errors.Join(syncErr, projectionErrorFor(s.agentSkill.Sync(ctx), names))
 	}
 	if s.hookBinds != nil {
 		syncErr = errors.Join(syncErr, s.hookBinds.Sync(ctx))
 	}
 	if s.toolMCP != nil {
-		syncErr = errors.Join(syncErr, s.toolMCP.Sync(ctx))
+		syncErr = errors.Join(syncErr, projectionErrorFor(s.toolMCP.Sync(ctx), names))
 	}
 	if s.loops != nil {
-		syncErr = errors.Join(syncErr, s.loops.Sync(ctx))
+		syncErr = errors.Join(syncErr, projectionErrorFor(s.loops.Sync(ctx), names))
 	}
 	if s.extensionKit != nil {
-		syncErr = errors.Join(syncErr, s.extensionKit.Sync(ctx))
+		syncErr = errors.Join(syncErr, projectionErrorFor(s.extensionKit.Sync(ctx), names))
 	}
 	return syncErr
 }

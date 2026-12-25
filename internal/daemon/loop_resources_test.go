@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -670,8 +672,8 @@ func TestLoopSourceSyncerShouldProjectAndDeleteManagedRecords(t *testing.T) {
 			loopSyncActor(),
 			discardLogger(),
 			nil,
-			func(context.Context) ([]loopPublicationInput, error) {
-				return append([]loopPublicationInput(nil), providerItems...), nil
+			func(context.Context) (loopDeclarations, error) {
+				return loopDeclarations{loops: slices.Clone(providerItems)}, nil
 			},
 		)
 
@@ -709,6 +711,79 @@ func TestLoopSourceSyncerShouldProjectAndDeleteManagedRecords(t *testing.T) {
 			t.Fatalf("len(records second) = %d, want 0", got)
 		}
 	})
+
+	// Invariant: a Loop file that does not load keeps its published version and never stops the other Loops.
+	t.Run("Should keep the published version of a broken loop and publish the others", func(t *testing.T) {
+		t.Parallel()
+
+		db := openDaemonTestGlobalDB(t)
+		kernel, err := resources.NewKernel(db.DB())
+		if err != nil {
+			t.Fatalf("resources.NewKernel() error = %v", err)
+		}
+		codec, err := looppkg.NewResourceCodec()
+		if err != nil {
+			t.Fatalf("looppkg.NewResourceCodec() error = %v", err)
+		}
+		store, err := resources.NewStore[looppkg.ResourceSpec](kernel, codec)
+		if err != nil {
+			t.Fatalf("resources.NewStore() error = %v", err)
+		}
+		homePaths := testHomePaths(t)
+		writeLoop := func(name string, description string) string {
+			t.Helper()
+			path := filepath.Join(homePaths.LoopsDir, name, looppkg.DefinitionFileName)
+			writeDaemonFile(t, path, testLoopYAML(name, description))
+			return path
+		}
+		syncer, ok := newLoopSourceSyncer(
+			store, codec, loopSyncActor(), discardLogger(), nil,
+			daemonLoopDeclarationProvider(homePaths, nil, nil, discardLogger()),
+		).(*loopSourceSyncer)
+		if !ok {
+			t.Fatal("newLoopSourceSyncer() did not return a loop syncer")
+		}
+		syncer.held = newHeldSourceTracker(discardLogger(), nil)
+		requirePublished := func(want map[string]string) {
+			t.Helper()
+			if err := syncer.Sync(t.Context()); err != nil {
+				t.Fatalf("Sync() error = %v", err)
+			}
+			records, err := store.List(
+				t.Context(), loopSyncActor(), resources.ResourceFilter{Kind: looppkg.ResourceKind},
+			)
+			if err != nil {
+				t.Fatalf("store.List() error = %v", err)
+			}
+			got := make(map[string]string, len(records))
+			for idx := range records {
+				got[records[idx].Spec.Name] = records[idx].Spec.Description
+			}
+			if !maps.Equal(got, want) {
+				t.Fatalf("published loops = %v, want %v", got, want)
+			}
+		}
+
+		brokenPath := writeLoop("guarded", "first")
+		writeLoop("healthy", "first")
+		requirePublished(map[string]string{"guarded": "first", "healthy": "first"})
+
+		writeDaemonFile(t, brokenPath, "meta: [\n")
+		writeLoop("healthy", "second")
+		requirePublished(map[string]string{"guarded": "first", "healthy": "second"})
+		held := syncer.held.HeldSourceDiagnostics()
+		if len(held) != 1 || held[0].Path != brokenPath || !strings.Contains(held[0].Message, "guarded") {
+			t.Fatalf("held sources = %#v, want the broken loop file", held)
+		}
+
+		if err := os.RemoveAll(filepath.Dir(brokenPath)); err != nil {
+			t.Fatal(err)
+		}
+		requirePublished(map[string]string{"healthy": "second"})
+		if held := syncer.held.HeldSourceDiagnostics(); len(held) != 0 {
+			t.Fatalf("held sources = %#v, want none after the removal", held)
+		}
+	})
 }
 
 func TestLoopSourceSyncerShouldSerializeConvergence(t *testing.T) {
@@ -743,10 +818,10 @@ func TestLoopSourceSyncerShouldSerializeConvergence(t *testing.T) {
 			loopSyncActor(),
 			discardLogger(),
 			nil,
-			func(context.Context) ([]loopPublicationInput, error) {
+			func(context.Context) (loopDeclarations, error) {
 				entered <- int(calls.Add(1))
 				<-release
-				return nil, wantErr
+				return loopDeclarations{}, wantErr
 			},
 		)
 

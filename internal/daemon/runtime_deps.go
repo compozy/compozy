@@ -73,6 +73,7 @@ type RuntimeDeps struct {
 	RuntimeMemory       doctor.RuntimeMemorySnapshotSource
 	HostLoad            doctor.HostLoadSnapshotSource
 	TelemetryStatus     core.TelemetryStatusSource
+	HeldSources         core.HeldSourceReader
 	DeadEntities        doctor.DeadEntitySource
 	WorkspaceResolver   workspacepkg.RuntimeResolver
 	WorkspaceService    core.WorkspaceService

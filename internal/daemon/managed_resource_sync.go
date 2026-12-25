@@ -46,6 +46,7 @@ func syncManagedResources[T any](
 	codec resources.KindCodec[T],
 	desired map[string]managedResourceValue[T],
 	label string,
+	held ...heldSource,
 ) (bool, error) {
 	source := actor.Source
 	current, err := store.List(ctx, actor, resources.ResourceFilter{Source: &source})
@@ -98,6 +99,9 @@ func syncManagedResources[T any](
 	slices.Sort(staleIDs)
 	for _, id := range staleIDs {
 		stale := currentByID[id]
+		if heldSources(held).keepsRecord(stale.Scope, stale.Owner) {
+			continue
+		}
 		if err := store.Delete(ctx, actor, stale.ID, stale.Version); err != nil {
 			return false, fmt.Errorf("daemon: delete stale %s %q: %w", label, stale.ID, err)
 		}

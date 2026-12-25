@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
+	"slices"
 	"sync"
 
-	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/resources"
-	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 const loopManagedIDPrefix = "daemon.sync.loop."
@@ -29,7 +27,14 @@ type loopPublicationInput struct {
 	spec      looppkg.ResourceSpec
 }
 
-type loopDeclarationProvider func(context.Context) ([]loopPublicationInput, error)
+// loopDeclarations are the Loops of one provider. The publisher keeps the published records of the
+// held sources, because a definition that does not load is not a removed Loop.
+type loopDeclarations struct {
+	loops []loopPublicationInput
+	held  heldSources
+}
+
+type loopDeclarationProvider func(context.Context) (loopDeclarations, error)
 
 type loopSourceSyncer struct {
 	syncMu    sync.Mutex
@@ -39,6 +44,7 @@ type loopSourceSyncer struct {
 	logger    *slog.Logger
 	trigger   func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
 	providers []loopDeclarationProvider
+	held      *heldSourceTracker
 }
 
 var _ loopResourcePublisher = (*loopSourceSyncer)(nil)
@@ -114,7 +120,7 @@ func (d *Daemon) newLoopPublisher(
 	if state.deps.Profiles != nil {
 		profiles = state.deps.Profiles
 	}
-	return newLoopSourceSyncer(
+	publisher := newLoopSourceSyncer(
 		store,
 		codec,
 		loopSyncActor(),
@@ -132,7 +138,11 @@ func (d *Daemon) newLoopPublisher(
 			state.currentExtensionRuntime,
 			profiles,
 		),
-	), nil
+	)
+	if syncer, ok := publisher.(*loopSourceSyncer); ok {
+		syncer.held = state.heldSources
+	}
+	return publisher, nil
 }
 
 func loopSyncActor() resources.MutationActor {
@@ -157,11 +167,11 @@ func (s *loopSourceSyncer) Sync(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
-	desired, err := s.desiredLoops(ctx)
-	if err != nil {
-		return err
+	desired, held, projectionErr := s.desiredLoops(ctx)
+	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
+		return projectionErr
 	}
-	changed, err := s.syncLoops(ctx, desired)
+	changed, err := s.syncLoops(ctx, desired, held)
 	if err != nil {
 		return err
 	}
@@ -170,7 +180,7 @@ func (s *loopSourceSyncer) Sync(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return projectionErr
 }
 
 type desiredLoopResource struct {
@@ -181,20 +191,41 @@ type desiredLoopResource struct {
 	encoded []byte
 }
 
-func (s *loopSourceSyncer) desiredLoops(ctx context.Context) (map[string]desiredLoopResource, error) {
+// An isolated extension error comes with the complete healthy set.
+func (s *loopSourceSyncer) desiredLoops(
+	ctx context.Context,
+) (map[string]desiredLoopResource, heldSources, error) {
 	desired := make(map[string]desiredLoopResource)
+	var held heldSources
+	var projectionErr error
 	for _, provider := range s.providers {
 		if provider == nil {
 			continue
 		}
 		items, err := provider(ctx)
-		if err != nil {
-			return nil, err
+		if err != nil && !isExtensionProjectionError(err) {
+			return nil, nil, err
 		}
-		for _, item := range items {
+		projectionErr = joinExtensionProjectionErrors(projectionErr, err)
+		held = append(held, items.held...)
+		for idx := range items.loops {
+			item := &items.loops[idx]
+			if items.held.leavesOut(item.scope, item.owner) {
+				continue
+			}
 			spec, encoded, err := validateAndEncodeLoop(ctx, s.codec, item.scope, item.spec)
+			if err == nil {
+				err = checkPublishedSpecSize(encoded)
+			}
 			if err != nil {
-				return nil, err
+				invalid, err := heldInvalidItem(ctx, heldSource{
+					kind: heldSourceLoop, name: item.spec.Name, path: item.spec.FilePath, scope: item.scope,
+				}, item.owner, err)
+				if err != nil {
+					return nil, nil, err
+				}
+				held = append(held, invalid)
+				continue
 			}
 			id := managedPublicationID(loopManagedIDPrefix, item.scope.Normalize(), item.sourceKey, encoded, item.owner)
 			desired[id] = desiredLoopResource{
@@ -206,12 +237,14 @@ func (s *loopSourceSyncer) desiredLoops(ctx context.Context) (map[string]desired
 			}
 		}
 	}
-	return desired, nil
+	s.held.report(ctx, "loops", slices.Concat(held, heldExtensions(projectionErr)))
+	return desired, held, joinExtensionProjectionErrors(projectionErr, held.extensionError())
 }
 
 func (s *loopSourceSyncer) syncLoops(
 	ctx context.Context,
 	desired map[string]desiredLoopResource,
+	held heldSources,
 ) (bool, error) {
 	source := s.actor.Source
 	current, err := s.store.List(ctx, s.actor, resources.ResourceFilter{
@@ -250,6 +283,9 @@ func (s *loopSourceSyncer) syncLoops(
 		delete(currentByID, id)
 	}
 	for _, stale := range currentByID {
+		if held.keepsLoop(stale.Scope, stale.Owner, stale.Spec.Name) {
+			continue
+		}
 		if err := s.store.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
 			return false, fmt.Errorf("daemon: delete stale loop %q: %w", stale.ID, err)
 		}
@@ -276,97 +312,4 @@ func (s *loopSourceSyncer) sameLoop(
 		return false
 	}
 	return bytes.Equal(currentEncoded, encoded)
-}
-
-func daemonLoopDeclarationProvider(
-	homePaths compozyconfig.HomePaths,
-	registry workspaceRegistryReader,
-	workspaceResolver workspacepkg.RuntimeResolver,
-	logger *slog.Logger,
-) loopDeclarationProvider {
-	return func(ctx context.Context) ([]loopPublicationInput, error) {
-		userScope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
-		var desired []loopPublicationInput
-
-		global, err := scanLoopResourceDir(ctx, homePaths.LoopsDir, looppkg.SourceUser)
-		if err != nil {
-			return nil, fmt.Errorf("daemon: discover global loops: %w", err)
-		}
-		appendLoopResources(&desired, userScope, "loops/global", global)
-
-		workspaces, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
-		if err != nil {
-			return nil, err
-		}
-		for idx := range workspaces {
-			resolved := &workspaces[idx]
-			scope := resources.ResourceScope{
-				Kind: resources.ResourceScopeKindWorkspace,
-				ID:   strings.TrimSpace(resolved.ID),
-			}
-			for _, root := range compozyconfig.WorkspaceDiscoveryRoots(
-				resolved.RootDir,
-				resolved.AdditionalDirs,
-				homePaths,
-				"",
-			) {
-				if root.Source == compozyconfig.WorkspaceDiscoverySourceGlobal {
-					continue
-				}
-				source := loopSourceForDiscoveryRoot(root.Source)
-				loops, err := scanLoopResourceDir(ctx, root.LoopsDir(), source)
-				if err != nil {
-					return nil, fmt.Errorf("daemon: discover workspace %q loops: %w", scope.ID, err)
-				}
-				sourceKey := "loops/" + string(root.Source) + "/" + scope.ID + "/" + root.LoopsDir()
-				appendLoopResources(&desired, scope, sourceKey, loops)
-			}
-		}
-		return desired, nil
-	}
-}
-
-func extensionLoopDeclarationProvider(
-	registry *extensionpkg.Registry,
-	runtime func() extensionRuntime,
-	profileCatalog extensionProfileCatalog,
-) loopDeclarationProvider {
-	return func(ctx context.Context) ([]loopPublicationInput, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if registry == nil || runtime == nil {
-			return nil, nil
-		}
-		manager := runtime()
-		if manager == nil {
-			return nil, nil
-		}
-		var desired []loopPublicationInput
-		var snapshots []scopedExtensionResourceSnapshot
-		var err error
-		if profileCatalog != nil {
-			snapshots, err = extensionResourceSnapshotsForProfiles(ctx, registry, manager, profileCatalog)
-		} else {
-			snapshots, err = extensionResourceSnapshots(registry, manager, nil)
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, snapshot := range snapshots {
-			ext := snapshot.extension
-			if ext == nil || ext.Manifest == nil || !ext.Status.Registered {
-				continue
-			}
-			for _, spec := range ext.Loops {
-				desired = append(desired, loopPublicationInput{
-					sourceKey: "extension/" + ext.Info.Name + "/loops/" + strings.TrimSpace(spec.Name),
-					scope:     snapshot.scope,
-					owner:     extensionOwner(ext.Info.Name),
-					spec:      looppkg.CloneResourceSpec(spec),
-				})
-			}
-		}
-		return desired, nil
-	}
 }

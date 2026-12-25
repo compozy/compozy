@@ -9,6 +9,7 @@ func (d *Daemon) supportBundleSnapshotHandlers(state *bootState) *core.BaseHandl
 		Scheduler:     state.deps.Scheduler,
 		Observer:      state.deps.Observer,
 		SchemaStreams: state.deps.SchemaStreams,
+		HeldSources:   state.heldSources.HeldSourceDiagnostics,
 		Resources:     state.deps.Resources,
 		Automation:    state.deps.Automation,
 

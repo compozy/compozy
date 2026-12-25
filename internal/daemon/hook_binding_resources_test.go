@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -545,7 +547,7 @@ func TestNewHookBindingPublisherUsesResourceBackedSync(t *testing.T) {
 			resourceKernel: kernel,
 			resourceCodecs: codecs,
 		}, runtime, []hookBindingDeclarationProvider{
-			func(context.Context) ([]hookspkg.HookDecl, error) {
+			completeHookDeclarations(func(context.Context) ([]hookspkg.HookDecl, error) {
 				return []hookspkg.HookDecl{{
 					Name:    "tool-hook",
 					Event:   hookspkg.HookToolPreCall,
@@ -554,7 +556,7 @@ func TestNewHookBindingPublisherUsesResourceBackedSync(t *testing.T) {
 					Command: "/bin/true",
 					Matcher: hookspkg.HookMatcher{ToolID: "Read"},
 				}}, nil
-			},
+			}),
 		})
 		if err != nil {
 			t.Fatalf("newHookBindingPublisher() error = %v", err)
@@ -595,6 +597,182 @@ func TestNewHookBindingPublisherUsesResourceBackedSync(t *testing.T) {
 		}
 		if got := records[0].Spec.Name; got != "tool-hook" {
 			t.Fatalf("record.Spec.Name = %q, want %q", got, "tool-hook")
+		}
+	})
+}
+
+// Invariant: one project or agent that does not load keeps the hooks that it already published, and
+// the hooks of the other projects still change. Owner: the hook binding publisher.
+func TestHookBindingPublisherHoldsBrokenSources(t *testing.T) {
+	t.Parallel()
+
+	projectHook := func(name string) hookspkg.HookDecl {
+		return hookspkg.HookDecl{
+			Name: name, Event: hookspkg.HookToolPreCall, Source: hookspkg.HookSourceConfig,
+			Mode: hookspkg.HookModeSync, Command: "/bin/true",
+		}
+	}
+	type fixture struct {
+		projects  map[string]*workspace.ResolvedWorkspace
+		failures  map[string]error
+		publisher hookBindingPublisher
+		tracker   *heldSourceTracker
+		logs      *hookTestLogHandler
+		hookNames func() string
+	}
+	setup := func(t *testing.T) *fixture {
+		t.Helper()
+		db := openDaemonTestGlobalDB(t)
+		kernel, err := resources.NewKernel(db.DB())
+		if err != nil {
+			t.Fatalf("resources.NewKernel() error = %v", err)
+		}
+		codec, err := newHookBindingCodec()
+		if err != nil {
+			t.Fatalf("newHookBindingCodec() error = %v", err)
+		}
+		codecs := resources.NewCodecRegistry()
+		if err := resources.RegisterCodec(codecs, codec); err != nil {
+			t.Fatalf("RegisterCodec() error = %v", err)
+		}
+		store, err := newHookBindingStore(kernel, codec)
+		if err != nil {
+			t.Fatalf("newHookBindingStore() error = %v", err)
+		}
+		f := &fixture{
+			projects: make(map[string]*workspace.ResolvedWorkspace),
+			failures: make(map[string]error),
+			logs:     &hookTestLogHandler{},
+		}
+		registry := &stubHookWorkspaceRegistry{}
+		for _, id := range []string{"ws-a", "ws-b"} {
+			root := t.TempDir()
+			registry.workspaces = append(registry.workspaces, workspace.Workspace{ID: id, Name: id, RootDir: root})
+			resolved := &workspace.ResolvedWorkspace{ID: id, RootDir: root}
+			resolved.Config.Hooks.Declarations = []hookspkg.HookDecl{projectHook(id + "-guard")}
+			f.projects[id] = resolved
+		}
+		resolver := &stubHookWorkspaceResolver{
+			resolveFunc: func(_ context.Context, id string) (workspace.ResolvedWorkspace, error) {
+				if err := f.failures[id]; err != nil {
+					return workspace.ResolvedWorkspace{}, err
+				}
+				return *f.projects[id], nil
+			},
+		}
+		f.tracker = newHeldSourceTracker(slog.New(f.logs), nil)
+		runtime := hookspkg.NewHooks(hookspkg.WithLogger(discardLogger()))
+		t.Cleanup(runtime.Close)
+		f.publisher, err = new(Daemon).newHookBindingPublisher(&bootState{
+			logger: discardLogger(), resourceKernel: kernel, resourceCodecs: codecs, heldSources: f.tracker,
+		}, runtime, []hookBindingDeclarationProvider{
+			workspaceDeclarationProvider(nil, registry, resolver, nil, discardLogger()),
+		})
+		if err != nil {
+			t.Fatalf("newHookBindingPublisher() error = %v", err)
+		}
+		f.hookNames = func() string {
+			t.Helper()
+			records, err := store.List(t.Context(), hookBindingSyncActor(), resources.ResourceFilter{})
+			if err != nil {
+				t.Fatalf("store.List() error = %v", err)
+			}
+			names := make([]string, 0, len(records))
+			for idx := range records {
+				names = append(names, records[idx].Spec.Name)
+			}
+			slices.Sort(names)
+			return strings.Join(names, ",")
+		}
+		if err := f.publisher.Sync(t.Context()); err != nil {
+			t.Fatalf("publisher.Sync(healthy) error = %v", err)
+		}
+		return f
+	}
+
+	t.Run("Should skip a project with an invalid config and keep its published hooks", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		if got := f.hookNames(); got != "ws-a-guard,ws-b-guard" {
+			t.Fatalf("published hooks = %q, want the hooks of both projects", got)
+		}
+
+		f.failures["ws-a"] = errors.New("config: invalid value")
+		f.projects["ws-b"].Config.Hooks.Declarations = []hookspkg.HookDecl{projectHook("ws-b-changed")}
+		for range 2 {
+			if err := f.publisher.Sync(t.Context()); err != nil {
+				t.Fatalf("publisher.Sync(broken project) error = %v, want the other projects to work", err)
+			}
+		}
+		if got := f.hookNames(); got != "ws-a-guard,ws-b-changed" {
+			t.Fatalf("published hooks = %q, want the kept guard and the changed hook", got)
+		}
+		diagnostics := f.tracker.HeldSourceDiagnostics()
+		if len(diagnostics) != 1 || diagnostics[0].Layer != "project" ||
+			!strings.Contains(diagnostics[0].Message, "ws-a") ||
+			!strings.Contains(diagnostics[0].Message, "config: invalid value") {
+			t.Fatalf("HeldSourceDiagnostics() = %+v, want the broken project with its cause", diagnostics)
+		}
+		if got := f.logs.count(slog.LevelWarn, "daemon: source held back"); got != 1 {
+			t.Fatalf("held warnings after two passes = %d, want 1", got)
+		}
+
+		delete(f.failures, "ws-a")
+		f.projects["ws-a"].Config.Hooks.Declarations = nil
+		if err := f.publisher.Sync(t.Context()); err != nil {
+			t.Fatalf("publisher.Sync(repaired project) error = %v", err)
+		}
+		if got := f.hookNames(); got != "ws-b-changed" {
+			t.Fatalf("published hooks = %q, want the removed hook deleted after the repair", got)
+		}
+		if diagnostics := f.tracker.HeldSourceDiagnostics(); len(diagnostics) != 0 {
+			t.Fatalf("HeldSourceDiagnostics() = %+v, want no held project after the repair", diagnostics)
+		}
+	})
+
+	t.Run("Should hold only the project that declares an invalid hook", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		invalid := projectHook("ws-a-invalid")
+		invalid.Event = "tool.unknown"
+		f.projects["ws-a"].Config.Hooks.Declarations = []hookspkg.HookDecl{projectHook("ws-a-new"), invalid}
+		if err := f.publisher.Sync(t.Context()); err != nil {
+			t.Fatalf("publisher.Sync(invalid hook) error = %v, want the other projects to work", err)
+		}
+		if got := f.hookNames(); got != "ws-a-guard,ws-b-guard" {
+			t.Fatalf("published hooks = %q, want no partial set of the broken project", got)
+		}
+	})
+
+	t.Run("Should keep the hooks of an agent whose definition does not load", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		guard := projectHook("reviewer-guard")
+		guard.Source = hookspkg.HookSourceAgentDefinition
+		guard.Matcher.AgentName = "reviewer"
+		f.projects["ws-a"].Agents = []config.AgentDef{{Name: "reviewer", Hooks: []hookspkg.HookDecl{guard}}}
+		if err := f.publisher.Sync(t.Context()); err != nil {
+			t.Fatalf("publisher.Sync(agent) error = %v", err)
+		}
+		f.projects["ws-a"].Agents = nil
+		f.projects["ws-a"].AgentDiagnostics = []workspace.AgentDiagnostic{{
+			Name: "reviewer", Path: "AGENT.md", Message: "parse agent definition",
+		}}
+		if err := f.publisher.Sync(t.Context()); err != nil {
+			t.Fatalf("publisher.Sync(broken agent) error = %v", err)
+		}
+		if got := f.hookNames(); got != "reviewer-guard,ws-a-guard,ws-b-guard" {
+			t.Fatalf("published hooks = %q, want the guard of the broken agent", got)
+		}
+		f.projects["ws-a"].AgentDiagnostics = nil
+		if err := f.publisher.Sync(t.Context()); err != nil {
+			t.Fatalf("publisher.Sync(removed agent) error = %v", err)
+		}
+		if got := f.hookNames(); got != "ws-a-guard,ws-b-guard" {
+			t.Fatalf("published hooks = %q, want no hook of a removed agent", got)
 		}
 	})
 }

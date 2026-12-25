@@ -407,6 +407,38 @@ func TestToolMCPSourceSyncerReplacesCanonicalSnapshot(t *testing.T) {
 		}
 	})
 
+	// Invariant: an invalid item of one extension never blocks the publication, and only a change of this
+	// extension sees the error.
+	t.Run("Should publish the healthy tools beside an invalid extension tool", func(t *testing.T) {
+		t.Parallel()
+
+		raw, toolStore, toolCodec, mcpStore, mcpCodec := toolMCPSyncStores(t)
+		userScope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+		syncer := newToolMCPSourceSyncer(
+			raw, toolStore, toolCodec, mcpStore, mcpCodec, toolMCPSyncActor(), discardLogger(), nil,
+			func(context.Context) (toolMCPDesiredResources, error) {
+				return toolMCPDesiredResources{tools: []toolPublicationInput{
+					{
+						sourceKey: "extension/broken/tool/invalid", scope: userScope,
+						owner: extensionOwner("broken"), spec: toolspkg.Tool{},
+					},
+					{sourceKey: "test/tool/lookup", scope: userScope, spec: testToolSpec("ext__linear__lookup")},
+				}}, nil
+			},
+		)
+		err := syncer.Sync(t.Context())
+		assertToolMCPStoreCounts(t, toolStore, mcpStore, 1, 0)
+		if projectionErrorFor(err, []string{"broken"}) == nil {
+			t.Fatalf("Sync() error = %v, want the failure for a change of the broken extension", err)
+		}
+		if err := projectionErrorFor(err, []string{"healthy"}); err != nil {
+			t.Fatalf("failure for another extension = %v, want none", err)
+		}
+		if err := ignoreHeldExtensions(err); err != nil {
+			t.Fatalf("failure for the start = %v, want none", err)
+		}
+	})
+
 	t.Run("Should keep a held scope's published servers until its declarations read again", func(t *testing.T) {
 		t.Parallel()
 

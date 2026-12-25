@@ -207,5 +207,6 @@ func (d *Daemon) newToolMCPPublisher(
 		),
 	)
 	syncer.prepareMCP = extensionMCPPublicationPreparer(state)
+	syncer.held = state.heldSources
 	return syncer, nil
 }

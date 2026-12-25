@@ -72,7 +72,7 @@ func (s *daemonExtensionService) linkDevelopmentExtension(
 	if err != nil {
 		return s.rollbackDevLifecycle(ctx, runtime, key, snapshot, allocations, err)
 	}
-	if err := s.syncExtensionConsumers(ctx); err != nil {
+	if err := s.syncExtensionConsumers(ctx, key.Name); err != nil {
 		return s.rollbackDevLifecycle(ctx, runtime, key, snapshot, allocations, err)
 	}
 	*item, err = s.payloadFromExtension(ctx, extension, profile)
@@ -188,7 +188,7 @@ func (s *daemonExtensionService) applyDevReload(
 		})
 		return contract.ExtensionPayload{}, errors.Join(err, eventErr)
 	}
-	if err := s.syncExtensionConsumers(ctx); err != nil {
+	if err := s.syncExtensionConsumers(ctx, key.Name); err != nil {
 		return contract.ExtensionPayload{}, s.rollbackDevLifecycle(ctx, runtime, key, snapshot, allocations, err)
 	}
 	profile, err := s.extensionReadProfile(ctx, actor)

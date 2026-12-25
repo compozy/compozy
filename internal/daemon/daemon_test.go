@@ -1567,6 +1567,49 @@ func TestBootDoesNotRegisterOperatorHomeAsWorkspace(t *testing.T) {
 	})
 }
 
+// Invariant: a project, a personal agent and a Loop that do not load never stop the start.
+func TestBootHoldsBrokenSources(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should serve beside a broken project, personal agent and Loop and name each one", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		cfg := testConfig(t, homePaths)
+		d := newTestDaemon(t, homePaths, &cfg)
+		db, err := openDaemonTestGlobalDBAtPath(t.Context(), homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatalf("openDaemonTestGlobalDBAtPath() error = %v", err)
+		}
+		projectRoot := t.TempDir()
+		now := time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+		insertErr := db.InsertWorkspace(t.Context(), workspacepkg.Workspace{
+			ID: "ws-broken", Name: "broken", RootDir: projectRoot, CreatedAt: now, UpdatedAt: now,
+		})
+		if err := errors.Join(insertErr, db.Close(t.Context())); err != nil {
+			t.Fatalf("register the broken project: %v", err)
+		}
+		agentFile := filepath.Join(homePaths.AgentsDir, "reviewer", "AGENT.md")
+		loopFile := filepath.Join(homePaths.LoopsDir, "nightly", looppkg.DefinitionFileName)
+		writeDaemonFile(t, filepath.Join(projectRoot, compozyconfig.DirName, compozyconfig.ConfigName), "[skills\n")
+		writeDaemonFile(t, agentFile, "no front matter\n")
+		writeDaemonFile(t, loopFile, "meta: [\n")
+
+		deps := bootDaemonWithWindowManager(t, d)
+
+		held := make([]string, 0, 3)
+		for _, item := range deps.HeldSources() {
+			held = append(held, item.Path)
+		}
+		want := []string{projectRoot, agentFile, loopFile}
+		slices.Sort(held)
+		slices.Sort(want)
+		if !slices.Equal(held, want) {
+			t.Fatalf("held sources = %q, want %q", held, want)
+		}
+	})
+}
+
 func TestBootRejectsSessionManagersMissingWorkspaceRemovalPreparation(t *testing.T) {
 	homePaths := testHomePaths(t)
 	cfg := testConfig(t, homePaths)
@@ -5156,9 +5199,9 @@ func TestChainDeclarationProvidersWrapsProviderErrors(t *testing.T) {
 
 	wantErr := errors.New("provider boom")
 	provider := chainDeclarationProviders(
-		func(context.Context) ([]hookspkg.HookDecl, error) {
+		completeHookDeclarations(func(context.Context) ([]hookspkg.HookDecl, error) {
 			return nil, wantErr
-		},
+		}),
 	)
 
 	_, err := provider(testutil.Context(t))
@@ -7145,6 +7188,7 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		})
 	})
 
+	// Invariant: a personal profile root inside a project is refused, and the refusal stays in that project.
 	t.Run("Should reject personal profile roots inside a workspace before watching skills", func(t *testing.T) {
 		t.Parallel()
 		home := testHomePaths(t)
@@ -7159,21 +7203,79 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		if err := os.Symlink(root, profileRoot); err != nil {
 			t.Fatal(err)
 		}
+		healthyRoot := t.TempDir()
 		registry := &recordingRegistry{workspaces: map[string]workspacepkg.Workspace{
 			"ws_containment": {ID: "ws_containment", Name: "repo", RootDir: root},
+			"ws_healthy":     {ID: "ws_healthy", Name: "healthy", RootDir: healthyRoot},
 		}}
 		resolver, err := workspacepkg.NewResolver(registry, workspacepkg.WithHomePaths(home))
 		if err != nil {
 			t.Fatal(err)
 		}
+		tracker := newHeldSourceTracker(discardLogger(), nil)
 		for _, provider := range []func(context.Context) ([]string, error){
-			workspaceSkillWatcherRoots(home, registry, nil, resolver),
+			workspaceSkillWatcherRoots(home, registry, nil, resolver, tracker),
 			workspaceAgentWatcherRoots(home, registry, nil),
 		} {
 			roots, err := provider(t.Context())
-			if err == nil || !strings.Contains(err.Error(), "cannot be inside registered workspace") {
-				t.Fatalf("roots = %v, error = %v; want personal profile containment refusal", roots, err)
+			if err != nil {
+				t.Fatalf("watcher roots error = %v; want the refusal only for its project", err)
 			}
+			watches := func(project string) bool {
+				return slices.ContainsFunc(roots, func(watched string) bool {
+					return strings.HasPrefix(watched, filepath.Join(project, compozyconfig.DirName))
+				})
+			}
+			if watches(root) || !watches(healthyRoot) {
+				t.Fatalf("roots = %v; want only the folders of the healthy project", roots)
+			}
+		}
+		held := tracker.HeldSourceDiagnostics()
+		if len(held) != 1 || held[0].Path != root ||
+			!strings.Contains(held[0].Message, "cannot be inside registered workspace") {
+			t.Fatalf("held projects = %#v; want the containment refusal of %q", held, root)
+		}
+	})
+
+	// Invariant: a project whose config does not load is held alone, and a repair releases it.
+	t.Run("Should watch the healthy projects beside a project with a broken config", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		brokenRoot, healthyRoot := t.TempDir(), t.TempDir()
+		configPath := filepath.Join(brokenRoot, compozyconfig.DirName, compozyconfig.ConfigName)
+		writeDaemonFile(t, configPath, "[skills\n")
+		registry := &recordingRegistry{workspaces: map[string]workspacepkg.Workspace{
+			"ws_broken":  {ID: "ws_broken", Name: "broken", RootDir: brokenRoot},
+			"ws_healthy": {ID: "ws_healthy", Name: "healthy", RootDir: healthyRoot},
+		}}
+		resolver, err := workspacepkg.NewResolver(registry, workspacepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracker := newHeldSourceTracker(discardLogger(), nil)
+		provider := workspaceSkillWatcherRoots(home, registry, nil, resolver, tracker)
+		watches := func(project string) bool {
+			t.Helper()
+			roots, err := provider(t.Context())
+			if err != nil {
+				t.Fatalf("skill watcher roots error = %v", err)
+			}
+			return slices.ContainsFunc(roots, func(watched string) bool {
+				return strings.HasPrefix(watched, filepath.Join(project, compozyconfig.DirName))
+			})
+		}
+		if watches(brokenRoot) || !watches(healthyRoot) {
+			t.Fatal("skill watcher roots do not match the healthy project")
+		}
+		if held := tracker.HeldSourceDiagnostics(); len(held) != 1 || held[0].Path != brokenRoot {
+			t.Fatalf("held projects = %#v; want %q", held, brokenRoot)
+		}
+		writeDaemonFile(t, configPath, "[skills]\n")
+		if !watches(brokenRoot) {
+			t.Fatal("skill watcher roots omit the repaired project")
+		}
+		if held := tracker.HeldSourceDiagnostics(); len(held) != 0 {
+			t.Fatalf("held projects = %#v; want none after the repair", held)
 		}
 	})
 
@@ -7210,7 +7312,7 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		provider := workspaceSkillWatcherRoots(home, registry, nil, resolver)
+		provider := workspaceSkillWatcherRoots(home, registry, nil, resolver, nil)
 		watchesCustomDir := func() bool {
 			t.Helper()
 			roots, err := provider(t.Context())

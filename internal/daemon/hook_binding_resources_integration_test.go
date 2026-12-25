@@ -134,7 +134,9 @@ args = ["-c", 'cat >/dev/null; printf "%%s\n" "$1" >> "$2"; printf "{}"', "hook"
 					}
 					return h.driver.WaitForIdle(ctx, ticket)
 				},
-				extensionDeclarationProvider(func() extensionRuntime { return manager }, profiles),
+				completeHookDeclarations(
+					extensionDeclarationProvider(func() extensionRuntime { return manager }, profiles),
+				),
 			)
 			syncHooks := func(wantRecords int) {
 				t.Helper()

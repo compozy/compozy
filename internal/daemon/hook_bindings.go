@@ -21,8 +21,6 @@ type hookBindingPublisher interface {
 	Sync(context.Context) error
 }
 
-type hookBindingDeclarationProvider = hookspkg.DeclarationProvider
-
 type hookBindingPublisherFunc func(context.Context) error
 
 func (f hookBindingPublisherFunc) Sync(ctx context.Context) error {
@@ -40,6 +38,7 @@ type hookBindingSourceSyncer struct {
 	logger    *slog.Logger
 	trigger   func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
 	providers []hookBindingDeclarationProvider
+	held      *heldSourceTracker
 }
 
 func newHookBindingSourceSyncer(
@@ -89,10 +88,11 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
-	desired, err := s.desiredBindings(ctx)
+	desired, held, err := s.desiredBindings(ctx)
 	if err != nil {
 		return err
 	}
+	s.held.report(ctx, "hook bindings", held)
 
 	source := s.actor.Source
 	current, err := s.store.List(ctx, s.actor, resources.ResourceFilter{
@@ -138,6 +138,9 @@ func (s *hookBindingSourceSyncer) Sync(ctx context.Context) error {
 	}
 
 	for _, stale := range currentByID {
+		if held.keepsHook(&stale) {
+			continue
+		}
 		if err := s.store.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
 			return fmt.Errorf("daemon: delete stale hook binding %q: %w", stale.ID, err)
 		}
@@ -159,26 +162,39 @@ type desiredHookBinding struct {
 	spec  hookspkg.HookDecl
 }
 
-func (s *hookBindingSourceSyncer) desiredBindings(ctx context.Context) (map[string]*desiredHookBinding, error) {
+func (s *hookBindingSourceSyncer) desiredBindings(
+	ctx context.Context,
+) (map[string]*desiredHookBinding, heldSources, error) {
 	bindings := make(map[string]*desiredHookBinding)
+	var held heldSources
 	for _, provider := range s.providers {
 		if provider == nil {
 			continue
 		}
-		decls, err := provider(ctx)
+		items, err := provider(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		for _, decl := range decls {
+		held = append(held, items.held...)
+		for _, decl := range items.decls {
 			scope := hookBindingScope(decl)
+			owner := extensionHookOwner(decl)
 			spec, err := validateHookBindingSpec(ctx, scope, decl)
 			if err != nil {
-				return nil, err
+				if owner == nil {
+					return nil, nil, err
+				}
+				// One extension with an invalid hook must not stop the hooks of the others.
+				held = append(held, heldSource{
+					kind: heldSourceHook,
+					name: owner.ID + "/" + strings.TrimSpace(decl.Name),
+					err:  err,
+				})
+				continue
 			}
-			owner := extensionHookOwner(spec)
 			id, err := s.bindingID(scope, spec, owner)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			bindings[id] = &desiredHookBinding{
 				id:    id,
@@ -188,7 +204,7 @@ func (s *hookBindingSourceSyncer) desiredBindings(ctx context.Context) (map[stri
 			}
 		}
 	}
-	return bindings, nil
+	return bindings, held, nil
 }
 
 func (s *hookBindingSourceSyncer) bindingID(

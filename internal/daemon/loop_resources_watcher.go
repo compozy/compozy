@@ -220,7 +220,7 @@ func (w *loopWatcher) pollOnce(ctx context.Context) error {
 	}
 	w.dirty = true
 	w.fastPathReady = false
-	if err := w.publisher.Sync(ctx); err != nil {
+	if err := ignoreHeldExtensions(w.publisher.Sync(ctx)); err != nil {
 		return err
 	}
 	w.snapshots = current

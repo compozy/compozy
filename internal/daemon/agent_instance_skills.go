@@ -199,7 +199,7 @@ func (p skillCatalogPublisher) SkillPublished(ctx context.Context) error {
 	if p.state.agentSkillResources == nil {
 		return errors.New("skill resource publication unavailable")
 	}
-	return p.state.agentSkillResources.SyncSkills(ctx)
+	return ignoreHeldExtensions(p.state.agentSkillResources.SyncSkills(ctx))
 }
 
 // skillInstallHomeID is the SHA-256 of the canonical home directory, written into install-log

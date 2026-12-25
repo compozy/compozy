@@ -16,6 +16,7 @@ func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootC
 		return errors.New("daemon: hook boot state is required")
 	}
 
+	state.heldSources = newHeldSourceTracker(state.logger, d.now, heldLayerFiles(d.homePaths.HomeDir)...)
 	nativeDecls, nativeExecutors := d.initializeHookObservers(state)
 	providers := d.hookBindingProviders(state, nativeDecls)
 	hooks := hookspkg.NewHooks(d.hookRuntimeOptions(state, nativeExecutors)...)
@@ -82,9 +83,9 @@ func (d *Daemon) hookBindingProviders(
 		profiles = state.profiles
 	}
 	return []hookBindingDeclarationProvider{
-		func(context.Context) ([]hookspkg.HookDecl, error) {
+		completeHookDeclarations(func(context.Context) ([]hookspkg.HookDecl, error) {
 			return hookCloneDeclarations(nativeDecls), nil
-		},
+		}),
 		workspaceDeclarationProvider(
 			state.skillsRegistry,
 			state.registry,
@@ -92,7 +93,7 @@ func (d *Daemon) hookBindingProviders(
 			state.cfg.Skills.AllowedMarketplaceHooks,
 			state.logger,
 		),
-		extensionDeclarationProvider(state.currentExtensionRuntime, profiles),
+		completeHookDeclarations(extensionDeclarationProvider(state.currentExtensionRuntime, profiles)),
 	}
 }
 
@@ -147,7 +148,7 @@ func (d *Daemon) newHookBindingPublisher(
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create hook binding store: %w", err)
 	}
-	return newHookBindingSourceSyncer(
+	publisher := newHookBindingSourceSyncer(
 		hookStore,
 		hookCodec,
 		hookBindingSyncActor(),
@@ -160,5 +161,9 @@ func (d *Daemon) newHookBindingPublisher(
 			return err
 		},
 		providers...,
-	), nil
+	)
+	if syncer, ok := publisher.(*hookBindingSourceSyncer); ok {
+		syncer.held = state.heldSources
+	}
+	return publisher, nil
 }
