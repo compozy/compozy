@@ -273,7 +273,7 @@ func staleSurface(data string, page Viewport) bool {
 	}
 	// Each side of the picture and of the page can differ by one pixel after rounding.
 	difference := cfg.Width*page.Height - cfg.Height*page.Width
-	return max(difference, -difference) > 2*(cfg.Width+cfg.Height+page.Width+page.Height)
+	return max(difference, -difference) > cfg.Width+cfg.Height+page.Width+page.Height
 }
 
 func (c *tabCast) wake() {
