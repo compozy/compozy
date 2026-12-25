@@ -84,14 +84,19 @@ func (e *TriggerEngine) dispatchMatches(
 		if envelope.Source == ActivationSourceHook && e.fireLimitHeld(registration.Trigger.ID) {
 			continue
 		}
-		run, err := e.dispatcher.Dispatch(ctx, DispatchRequest{
+		req := DispatchRequest{
 			Kind:          dispatchKind,
 			Trigger:       new(registration.Trigger),
 			Envelope:      pointerToActivationEnvelope(envelope),
 			ReservedRun:   cloneRun(options.reservedRun),
 			onRunRecorded: options.onRunRecorded,
 			onReserved:    options.onReserved,
-		})
+		}
+		dispatch := e.dispatcher.Dispatch
+		if e.events != nil && req.isInternalEvent() {
+			dispatch = e.events.enqueue
+		}
+		run, err := dispatch(ctx, req)
 		if run != nil {
 			result.Runs = append(result.Runs, *cloneRun(run))
 		}

@@ -23,6 +23,9 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 			return err
 		}
 		for _, run := range runs {
+			if isPendingEvent(run) {
+				continue
+			}
 			if run.Status == RunScheduled && run.JobID != "" && run.FireID != "" && run.SessionID == "" {
 				state, err := m.store.GetSchedulerState(ctx, run.JobID)
 				if err != nil && !errors.Is(err, ErrSchedulerStateNotFound) {

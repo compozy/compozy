@@ -28,6 +28,10 @@ func (m *Manager) Start(ctx context.Context) error {
 		return fmt.Errorf("automation: reconcile unfinished runs: %w", err)
 	}
 
+	pending, err := m.pendingEvents(ctx)
+	if err != nil {
+		return err
+	}
 	syncStats, err := m.syncConfigDefinitions(ctx)
 	if err != nil {
 		return fmt.Errorf("automation: sync config definitions: %w", err)
@@ -79,6 +83,13 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.scheduler = scheduler
 	m.triggers = triggerEngine
 	m.lastSync = syncStats
+	triggerEngine.events = &eventAdmission{
+		ctx: runtimeCtx, workers: m.ownedRuns, engine: triggerEngine, dispatcher: m.dispatcher,
+		queues: make(map[string]*triggerQueue),
+	}
+	for _, run := range pending {
+		triggerEngine.events.start(runtimeCtx, run)
+	}
 
 	m.logger.Info(
 		"automation.manager.started",

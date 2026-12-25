@@ -47,7 +47,7 @@ func (g *AutomationRepo) ReserveRun(
 		}
 
 		if reservation.ExistingRunID != "" {
-			activated, err := activateExistingAutomationRunReservation(ctx, exec, reservation)
+			activated, err := activateExistingAutomationRunReservation(ctx, exec, reservation, params)
 			if err != nil {
 				return err
 			}
@@ -132,16 +132,20 @@ func activateExistingAutomationRunReservation(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	reservation automation.RunReservation,
+	params sqlcgen.InsertAutomationRunParams,
 ) (automation.Run, error) {
 	// dynamic-sql: job and trigger reservations use mutually exclusive identity predicates.
 	query := `UPDATE automation_runs
 		SET status = ?, attempt = ?, session_id = NULL, task_id = NULL,
 			task_run_id = NULL, loop_run_id = NULL, ended_at = NULL, error = NULL,
-			delivery_error = NULL, delivery_error_at = NULL
+			delivery_error = NULL, delivery_error_at = NULL,
+			started_at = COALESCE(started_at, ?),
+			metadata_json = CASE WHEN started_at IS NULL THEN ? ELSE metadata_json END
 		WHERE id = ? AND status = ? AND attempt = ?`
 	args := []any{
 		string(automation.RunRunning),
 		reservation.Run.Attempt,
+		params.StartedAt, params.MetadataJson,
 		reservation.ExistingRunID,
 		string(reservation.ExpectedStatus),
 		reservation.ExpectedAttempt,

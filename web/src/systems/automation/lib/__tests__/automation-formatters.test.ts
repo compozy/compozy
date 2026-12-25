@@ -121,6 +121,18 @@ describe("automation formatter helpers", () => {
     expect(automationSkipReasonLabel("no inputs")).toBe("No inputs");
   });
 
+  it.each([
+    ["concurrency_limit", "Queue full", "Fila cheia"],
+    ["fire_limit", "Run limit", "Limite de execuções"],
+    ["sign_in_required", "Sign-in required", "Login necessário"],
+  ] as const)("shows the reason for a canceled event in both languages (%s)", (reason, en, pt) => {
+    expect(automationRunSkipReason({ status: "canceled", metadata: { reason } } as never)).toBe(
+      reason
+    );
+    expect(automationSkipReasonLabel(reason, "en")).toBe(en);
+    expect(automationSkipReasonLabel(reason, "pt-BR")).toBe(pt);
+  });
+
   it("labels a last run's durable skip before its status", () => {
     expect(automationLastRunLabel({ status: "canceled", skipReason: "self_overlap" })).toBe(
       "Skipped"

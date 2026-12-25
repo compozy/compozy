@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,59 @@ type testStringer string
 
 func (s testStringer) String() string {
 	return string(s)
+}
+
+func TestTriggerEngineEventQueue(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a bounded FIFO for each trigger when execution slots are full", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		runs := newMemoryRunStore()
+		creator := newRecordingSessionCreator()
+		dispatcher := newTestDispatcher(t, creator, runs, WithDispatcherMaxConcurrent(1))
+		engine := newTestTriggerEngine(t, dispatcher)
+		var workers sync.WaitGroup
+		engine.events = &eventAdmission{
+			ctx: ctx, workers: &workers, engine: engine, dispatcher: dispatcher,
+			queues: make(map[string]*triggerQueue),
+		}
+		trigger := testEventTrigger(AutomationScopeGlobal, "review", "", sessionEventCreated)
+		trigger.FireLimit.Max = eventQueueLimit
+		if err := engine.Register(TriggerRegistration{Trigger: trigger}); err != nil {
+			t.Fatal(err)
+		}
+		if !dispatcher.tryAcquire() {
+			t.Fatal("could not occupy the dispatch slot")
+		}
+		for index := range eventQueueLimit + 1 {
+			result, err := engine.Fire(ctx, ActivationEnvelope{
+				Kind: sessionEventCreated, Scope: AutomationScopeGlobal, Source: ActivationSourceObserver,
+				Data: map[string]any{"session_id": fmt.Sprintf("session-%d", index)},
+			})
+			if err != nil || len(result.Runs) != 1 {
+				t.Fatalf("event %d = %+v, error = %v", index, result, err)
+			}
+			run := result.Runs[0]
+			if index < eventQueueLimit {
+				if !isPendingEvent(run) {
+					t.Fatalf("pending run = %+v", run)
+				}
+			} else if run.Status != RunCancelled || run.Metadata[SchedulerSkipReasonMetadataKey] != "concurrency_limit" {
+				t.Fatalf("overflow run = %+v", run)
+			}
+		}
+		dispatcher.release()
+		workers.Wait()
+		calls := creator.promptCalls()
+		if len(calls) != eventQueueLimit {
+			t.Fatalf("prompt calls = %d, want %d", len(calls), eventQueueLimit)
+		}
+		for index, call := range calls {
+			if want := fmt.Sprintf("Handle session-%d", index); call.message != want {
+				t.Fatalf("prompt %d = %q, want %q", index, call.message, want)
+			}
+		}
+	})
 }
 
 func TestTriggerEngineExactFilterMatchesActivationEnvelope(t *testing.T) {

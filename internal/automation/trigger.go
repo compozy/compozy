@@ -174,6 +174,7 @@ type TriggerEngine struct {
 	localExecution func() error
 	workAdmission  admission.Checker
 	dispatcher     TriggerDispatcher
+	events         *eventAdmission
 	logger         *slog.Logger
 	now            func() time.Time
 

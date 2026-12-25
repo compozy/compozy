@@ -157,6 +157,9 @@ app calls a link**; see [Link automations (webhooks)](/docs/automation/webhooks)
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | The preview says **won't start on this sample**           | Read the condition it names; the value must match exactly, including case.                                                    |
 | "Add a value or remove this condition." under a condition | Type a value or remove the empty condition.                                                                                   |
+| Scheduled after a session or hook event | All execution slots are busy or the daemon is starting or draining. The event keeps its place after a restart. |
+| Queue full | The trigger already has 50 events in its queue. CompozyOS records the next event as canceled. |
+| Run limit | The trigger reached its fire limit. Check the limit and its time window before you change the trigger. |
 | No runs after a failed session                            | Check the switch is **On** and the failed session belongs to `checkout-api` — a project automation only sees its own project. |
 | Too many runs                                             | Add another condition, or lower **Run limit** under **Options**.                                                              |
 | The row reads "Last run failed …"                         | Open the automation and select the failed run to read the cause.                                                              |
