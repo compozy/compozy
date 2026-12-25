@@ -17,8 +17,9 @@ const (
 	// A computer signs in as soon as it connects, so these limits leave space for many devices that connect together.
 	maxWaitingTunnels       = 256
 	maxWaitingSourceTunnels = 16
-	// tunnelSignInLimit is longer than the grant request and the mint request of a slow computer together.
-	tunnelSignInLimit       = 20 * time.Second
+	// tunnelSignInLimit covers a slow phone, which connects first and then waits up to 45 seconds for its grant and
+	// 20 seconds for the mint.
+	tunnelSignInLimit       = 70 * time.Second
 	maxTunnelAuthFailures   = 60
 	tunnelAuthFailureWindow = time.Minute
 

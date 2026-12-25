@@ -626,6 +626,77 @@ func TestRouteRefresh(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep the active link when the account removes a better route during its dial", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClock()
+		pin, pair := tunnelCertificates(t, clock.Now())
+		descriptor := remoteproto.Descriptor{
+			ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
+		}
+		var checks, before, probes atomic.Int32
+		active := serveProbeTunnelApp(t, descriptor, pair, clock, false, func() bool { return true }, probeApp{
+			health: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				checks.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}),
+		})
+		cloud := &directoryCloud{}
+		var current atomic.Pointer[registryScope]
+		removed := make(chan struct{})
+		better := serveProbeTunnel(t, descriptor, pair, clock, false, func() bool {
+			switch probes.Add(1) {
+			case 1:
+				return false
+			case 2:
+				// The supervisor waits for this answer, so no health check runs now.
+				cloud.answer(remoteproto.AccountComputer{
+					ID: probeComputer, AccountID: probeAccount, Online: true,
+					Endpoints: []string{active.Listener.Addr().String()},
+				})
+				current.Load().refreshRoutes()
+				before.Store(checks.Load())
+				close(removed)
+			}
+			return true
+		})
+		storage := &directoryStore{routingStore: routingStore{computers: []store.Computer{{
+			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
+			Routes: []store.ComputerRoute{
+				{ID: "better", Kind: remoteproto.RouteDirect, Address: better.Listener.Addr().String()},
+				{ID: "active", Kind: remoteproto.RouteDirect, Address: active.Listener.Addr().String(), Position: 1},
+			},
+		}}}}
+		registry := New(t.Context(), storage, newRoutingAccount(t), cloud, WithClock(clock))
+		t.Cleanup(registry.Close)
+		waitUnitRoute(t, registry, remoteproto.RouteDirect)
+		scope, err := registry.current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		current.Store(scope)
+		link, err := scope.connection(t.Context(), probeComputer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+		defer cancel()
+		if err := clock.BlockUntilContext(ctx, 4); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(betterRouteInterval)
+		select {
+		case <-removed:
+		case <-ctx.Done():
+			t.Fatal("the supervisor did not try the better route")
+		}
+		clock.Advance(healthInterval)
+		testutil.Eventually(t, "a health check after the dial", 5*time.Second, func() bool {
+			return link.IsClosed() || checks.Load() > before.Load()
+		})
+		if now, err := scope.connection(t.Context(), probeComputer); err != nil || now != link || link.IsClosed() {
+			t.Fatalf("active link closed = %t, connection error = %v, want the same link", link.IsClosed(), err)
+		}
+	})
 }
 
 // offlineProbe is a registry whose only computer refuses every descriptor probe.

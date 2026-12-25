@@ -73,7 +73,7 @@ func TestTunnelTransport(t *testing.T) {
 		}
 		t.Cleanup(transport.CloseIdleConnections)
 		link := &connection{
-			tunnel:     &tunnel{transport: transport},
+			tunnel:     &tunnel{health: transport},
 			descriptor: remoteproto.Descriptor{ComputerID: probeComputer},
 		}
 		link.auth.Store(&connectionAuth{
@@ -82,6 +82,42 @@ func TestTunnelTransport(t *testing.T) {
 		drop := link.check(t.Context(), clock.Now())
 		if drop.cause != "health_check_timeout" || !errors.Is(drop.err, ErrOffline) {
 			t.Fatalf("health check drop = (%q, %v), want an offline timeout", drop.cause, drop.err)
+		}
+	})
+	t.Run("Should check the computer while requests hold every stream of the bridge", func(t *testing.T) {
+		t.Parallel()
+		arrived := make(chan struct{})
+		registry, link := connectBridgeProbe(t, probeApp{api: http.HandlerFunc(func(
+			_ http.ResponseWriter, req *http.Request,
+		) {
+			close(arrived)
+			select {
+			case <-req.Context().Done():
+			case <-t.Context().Done():
+			}
+		})})
+		link.transport.MaxConnsPerHost = 1
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ended := make(chan error, 1)
+		go func() {
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/stream", nil)
+			response, err := registry.RoundTrip(ctx, probeComputer, request)
+			if err == nil {
+				err = response.Body.Close()
+			}
+			ended <- err
+		}()
+		select {
+		case <-arrived:
+		case err := <-ended:
+			t.Fatalf("the request ended before it used the stream: %v", err)
+		}
+		drop := link.check(t.Context(), registry.clock.Now())
+		cancel()
+		<-ended
+		if drop.err != nil {
+			t.Fatalf("health check on a full bridge = %v (%s), want no drop", drop.err, drop.cause)
 		}
 	})
 	t.Run("Should accept a missed health check when another stream received bytes after it began", func(t *testing.T) {
