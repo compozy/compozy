@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -602,6 +603,18 @@ func TestDriverEvents(t *testing.T) {
 		}
 		if _, err := d.session("popup"); err != nil {
 			t.Fatal(err)
+		}
+		if !d.route(cdp.Event{
+			SessionID: "r", Method: targetDetachedEvent, Params: json.RawMessage(`{"sessionId":"child"}`),
+		}) {
+			t.Fatal("A frame that went away stopped the page.")
+		}
+		if _, err := d.session("child"); !errors.Is(err, cdp.ErrTargetDetached) {
+			t.Fatalf("Session of the detached frame = %v", err)
+		}
+		d.closed = true
+		if _, err := d.session("child"); !errors.Is(err, os.ErrClosed) || errors.Is(err, cdp.ErrTargetDetached) {
+			t.Fatalf("Session of the closed page = %v", err)
 		}
 	})
 }

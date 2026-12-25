@@ -76,6 +76,7 @@ type Client struct {
 	mu          sync.Mutex
 	pending     map[uint64]*request
 	dialogs     map[string]bool
+	crashed     map[string]bool
 	holders     map[*Session]struct{}
 	fences      map[*pendingFence]struct{}
 	subscribers map[chan Event]eventFilter
@@ -193,7 +194,8 @@ func (c *Client) receive(m message) error {
 		return c.publishLocked(m.Event)
 	}
 	r := c.pending[m.ID]
-	if r == nil || r.session != m.SessionID {
+	// Chromium omits the session ID when it rejects a command for a session that already ended.
+	if r == nil || r.session != m.SessionID && (m.SessionID != "" || m.Error == nil) {
 		return nil
 	}
 	// A successful debugger reply can precede the first request. Keep
@@ -216,11 +218,7 @@ func (c *Client) receive(m message) error {
 	}
 	res := response{result: m.Result}
 	if m.Error != nil {
-		res.err = &CommandError{
-			method: r.method, code: m.Error.Code,
-			interceptionGone: m.Error.Code == invalidParams && m.Error.Message == "Invalid InterceptionId.",
-			inactivePage:     m.Error.Code == -32000 && m.Error.Message == "Not attached to an active page",
-		}
+		res.err = commandFailure(r, m.Error.Code, m.Error.Message)
 	}
 	if r.dialogPaused {
 		res.err = ErrDialogPending
@@ -250,6 +248,9 @@ func (c *Client) observeReleaseLocked(e Event) {
 			return
 		}
 		sid = detached.SessionID
+	case "Inspector.targetReloadedAfterCrash":
+		delete(c.crashed, sid)
+		return
 	case "Inspector.targetCrashed", "Inspector.detached":
 		release = false
 	case pausedEvent:
@@ -257,16 +258,19 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	}
 	if e.Method != pausedEvent {
-		c.retirePageLocked(sid, e.Method != "Inspector.targetCrashed")
+		c.endRendererLocked(sid, e.Method == "Inspector.targetCrashed")
 	}
-	if !release || sid == "" {
-		return
+	if release && sid != "" {
+		c.completeReleasesLocked(e, sid, e.Method == pausedEvent)
 	}
+}
+
+func (c *Client) completeReleasesLocked(e Event, sid string, pausedRequest bool) {
 	for _, r := range c.pending {
 		if r.session != sid || !r.releaseForClose || r.releaseObserved {
 			continue
 		}
-		if e.Method == pausedEvent {
+		if pausedRequest {
 			var paused struct{ RequestID string }
 			if json.Unmarshal(e.Params, &paused) != nil || paused.RequestID == "" {
 				continue
@@ -327,6 +331,9 @@ func (c *Client) admit(r *request) error {
 	if err := r.rejection(); err != nil {
 		return err
 	}
+	if err := c.admitRendererLocked(r); err != nil {
+		return err
+	}
 	if key := r.fenceRelease; key != nil {
 		p, held := r.scope.held[*key]
 		if !held {
@@ -375,7 +382,7 @@ func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
 	r := &request{
 		ctx: ctx, scope: s, session: session, method: "Runtime.runIfWaitingForDebugger", releaseForClose: true,
 	}
-	if err := s.send(r, nil, nil); err != nil {
+	if err := s.send(r, nil, nil); err != nil && !errors.Is(err, ErrTargetDetached) {
 		return err
 	}
 	if r.pausedRequestID == "" {

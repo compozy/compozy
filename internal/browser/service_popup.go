@@ -145,7 +145,7 @@ func (p *popupPage) Close(ctx context.Context) error {
 			err := headless.ClosePausedPage(context.WithoutCancel(ctx), p.targetDriver(), p.sid, p.closeTarget)
 			if err != nil && !errors.Is(err, os.ErrClosed) {
 				slog.WarnContext(ctx, "Cannot close the rejected browser popup.", fieldTabID, p.opener.id)
-				p.opener.failEventWorker(p.opener.media.life)
+				p.opener.failEventWorker(p.opener.media.life, pageFailure(err))
 			}
 		})
 		p.mu.Unlock()
@@ -357,9 +357,7 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 		boot, stop := context.WithTimeout(t.media.life, popupTimeout)
 		defer stop()
 		if err := p.resume(boot, resumed); err != nil && t.media.life.Err() == nil && !p.stopped() {
-			slog.WarnContext(t.media.life, "Cannot start the browser popup.", fieldTabID, p.tab.id,
-				"opener_tab_id", t.id, "error", pageFailure(err))
-			p.tab.retirePopup(CloseCrashed)
+			p.tab.failPopup(t.media.life, t.id, err)
 		}
 	})
 }

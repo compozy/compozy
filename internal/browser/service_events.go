@@ -3,14 +3,9 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 	"time"
-
-	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const targetAttached = "Target.attachedToTarget"
@@ -67,14 +62,14 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				return
 			case e, ok := <-events:
 				if !ok {
+					reason := eventStreamClosed
+					if _, popup := t.driver.(*popupPage); popup {
+						reason = eventQueueFull
+					}
 					if life.Err() == nil {
-						reason := "driver event stream closed"
-						if _, popup := t.driver.(*popupPage); popup {
-							reason = "popup event queue overflow"
-						}
 						slog.WarnContext(life, "The browser event stream stopped.", fieldTabID, t.id, "error", reason)
 					}
-					t.failEventWorker(life)
+					t.failEventWorker(life, reason)
 					return
 				}
 				if t.routePopup(e) {
@@ -83,30 +78,21 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
-					if t.canceledFetch(e.Method, err) {
+					if t.survives(life, e, err) {
 						continue
 					}
+					cause := pageFailure(err)
 					if life.Err() == nil {
 						slog.WarnContext(life, "Cannot process the browser event.", fieldTabID, t.id,
-							"method", e.Method, "error", pageFailure(err))
+							"method", e.Method, "error", cause)
 					}
-					t.failEventWorker(life)
+					t.failEventWorker(life, cause)
 					return
 				}
 			}
 		}
 	})
 	return nil
-}
-
-// A navigation can cancel a paused request. An unpublished page must still pass its first guard.
-func (t *liveTab) canceledFetch(method string, err error) bool {
-	if method != cdpFetchRequestPaused || !cdp.IsCanceledFetchReply(err) || t.manager == nil {
-		return false
-	}
-	t.manager.mu.Lock()
-	defer t.manager.mu.Unlock()
-	return t.ready && t.manager.tabs[t.id] == t
 }
 
 // The daemon reads request metadata only. By default, each renderer also keeps up to 100 MB of
@@ -158,7 +144,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 	case "Page.windowOpen", "Page.frameRequestedNavigation":
 		t.handleWindowRequest(e)
 		return nil
-	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled:
+	case contextCreated, contextDestroyed, contextsCleared, pageBindingCalled, rendererCrashed:
 		t.pageEvent(e)
 		return nil
 	}
@@ -209,7 +195,7 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 }
 
 func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDPEvent, p pageEvent) error {
-	sid := e.SessionID
+	sid, life := e.SessionID, ctx
 	ctx, stop := context.WithTimeout(ctx, 32*time.Second)
 	defer stop()
 	switch e.Method {
@@ -217,28 +203,14 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 		return t.continueRequest(ctx, cfg, sid, p)
 	case cdpNetworkResponseReceived:
 		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
-			t.mu.Lock()
-			t.blocked++
-			delete(t.requests, t.requestKeyLocked(e, p.RequestID))
-			t.mu.Unlock()
-			return t.withActivePage(ctx, 0, retrySameTab, func(work context.Context) error {
-				return t.driver.Call(work, sid, 0, "Page.stopLoading", nil, nil)
-			})
+			return t.denyResponse(ctx, e, p)
 		}
 	case targetAttached:
 		if p.TargetInfo.Type == targetPage && p.SessionID != "" && t.snapshot().Runtime == RuntimeHeadless {
 			return t.attachPopup(ctx, p)
 		}
-		if p.TargetInfo.Type == targetIFrame {
-			t.mu.Lock()
-			t.frames[p.SessionID] = p.TargetInfo.TargetID
-			if t.frameParents == nil {
-				t.frameParents = make(map[string]string)
-			}
-			t.frameParents[p.SessionID] = sid
-			t.mu.Unlock()
-		}
-		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
+		t.attachChild(life, sid, p)
+		return nil
 	}
 	t.observePageEvent(e, p)
 	return t.updatePageEvent(e, p)
@@ -253,10 +225,14 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 	}
 	method := "Fetch.continueRequest"
 	args := map[string]string{fieldRequestID: p.RequestID}
+	denied := false
 	if err := t.checkNavigation(ctx, cfg, req); err != nil {
 		t.mu.Lock()
-		t.blocked++
-		main := req.TopLevel && sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
+		denied = t.mainDocumentLocked(sid, p.ResourceType, p.FrameID)
+		main := denied && p.FrameID != ""
+		if denied {
+			t.blocked++
+		}
 		if main {
 			t.blockDocumentLocked(req.URL)
 		}
@@ -271,7 +247,7 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 	if err == nil && method != cdpFailRequest && req.TopLevel && sid == "" {
 		t.releaseGuardedOpen(p.FrameID)
 	}
-	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
+	if denied && t.snapshot().OpenerTabID != "" {
 		t.retirePopupAt(CloseBlocked, req.URL)
 	}
 	return err
@@ -437,63 +413,4 @@ func (t *liveTab) receiveResponseLocked(sid, key string, p pageEvent) {
 		}
 		t.status = entry.Status
 	}
-}
-
-// Page errors can include URLs and script output. Log only known codes,
-// transport errors and command names, even for wrapped errors.
-func pageFailure(err error) string {
-	if cmd, ok := errors.AsType[*cdp.CommandError](err); ok {
-		return cmd.Error()
-	}
-	for _, known := range []error{
-		cdp.ErrDisconnected, cdp.ErrEventOverflow, cdp.ErrFrameTooLarge,
-		context.Canceled, context.DeadlineExceeded, os.ErrClosed,
-	} {
-		if errors.Is(err, known) {
-			return known.Error()
-		}
-	}
-	if e, ok := errors.AsType[*Error](driverError(err)); ok {
-		return string(e.Code)
-	}
-	return fmt.Sprintf("%T", err)
-}
-
-// The manager owns cleanup because stopping the driver joins this worker.
-func (t *liveTab) failEventWorker(life context.Context) {
-	m := t.manager
-	if life.Err() != nil || m == nil {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	defer t.cancel()
-	if m.closed || m.tabs[t.id] != t || !t.ready || m.stoppingLocked(t) {
-		// Open and runtime switches check driverStopped before publishing the tab.
-		return
-	}
-	m.retireFailedTabLocked(life, t)
-}
-
-// Reserve the failed tab before the worker exits. Cleanup can wait for the profile lease.
-func (m *Manager) retireFailedTabLocked(life context.Context, t *liveTab) {
-	t.ready = false
-	m.cleanup.Go(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(life), 10*time.Second)
-		defer cancel()
-		m.mu.Lock()
-		if m.tabs[t.id] != t {
-			m.mu.Unlock()
-			return
-		}
-		var err error
-		if t.snapshot().Runtime == RuntimeDesktop {
-			err = m.desktopDetachedLocked(ctx, t)
-		} else {
-			err = m.closeTabLocked(ctx, t, CloseCrashed)
-		}
-		if err != nil {
-			slog.WarnContext(ctx, "Cannot retire the failed browser tab.", fieldTabID, t.id, "error", err)
-		}
-	})
 }

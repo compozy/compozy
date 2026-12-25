@@ -196,7 +196,7 @@ var browserSpecs = []struct {
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"expression":{"type":"string"},` +
 			`"await_promise":{"type":"boolean"},"timeout_ms":{"type":"integer"}},"additionalProperties":false,` +
 			`"required":["tab_id","expression"]}`,
-		`{"type":"object","properties":{"tab_id":{},"value":{}}}`,
+		`{"type":"object","properties":{"tab_id":{},"value":{},"load_error":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserRequestLogin,

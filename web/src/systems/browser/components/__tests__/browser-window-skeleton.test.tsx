@@ -1077,6 +1077,12 @@ it.each([
   ["net::ERR_TOO_MANY_REDIRECTS", "globe", notLoaded, /redirected the browser too many times/],
   ["net::ERR_ABORTED", "globe", notLoaded, /stopped loading the page/],
   ["net::ERR_BLOCKED_BY_CLIENT", "ban", "A rule blocked this page", /does not permit this address/],
+  [
+    "renderer_crashed",
+    "triangle-alert",
+    "This page stopped unexpectedly",
+    /Select Retry to load the page again/,
+  ],
   ["load_failed", "globe", notLoaded, /could not open this address/],
 ] as const)("explains the navigation failure %s in the tab", (code, icon, title, message) => {
   const { container } = render(

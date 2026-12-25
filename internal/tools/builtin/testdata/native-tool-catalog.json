@@ -993,7 +993,7 @@
     "destructive": false,
     "open_world": true,
     "input_schema_digest": "6f03d7c6744eab427bf23e2fa832021b848c3cbf19833ae573fdfd7489781121",
-    "output_schema_digest": "b099fc4201781bf66738eca185f4fd7bbde635ae1932a551a0a35e8faae8780c",
+    "output_schema_digest": "98f3b8fe3a23b4db12356cbaaeb857de3fe2e1133a9b4f72de48497aa7eb23cb",
     "result_contract": "single",
     "single_result_reason": "content"
   },

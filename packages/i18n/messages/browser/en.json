@@ -560,6 +560,8 @@
     "browser_the_site_redirected_the_browser_too_many_times": "The site redirected the browser too many times.",
     "browser_the_browser_stopped_loading_the_page_before_it": "The browser stopped loading the page before it finished.",
     "browser_the_browser_could_not_open_this_address_check": "The browser could not open this address. Check the address and try again.",
+    "browser_this_page_stopped_unexpectedly": "This page stopped unexpectedly",
+    "browser_the_page_process_ended_reload_the_page": "The process of the page ended. Select Retry to load the page again.",
     "browser_this_tab_is_asleep": "This tab is asleep",
     "browser_this_tab_closed": "This tab closed",
     "browser_this_page_could_not_load": "This page could not load",

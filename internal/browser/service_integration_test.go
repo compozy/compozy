@@ -1768,6 +1768,68 @@ func TestBrowserInteractions(t *testing.T) {
 		_, err = m.Act(ctx, a, id, ActRequest{Action: actionClick, Ref: formRef(t, snap, `button "remote"`)})
 		requireCode(t, err, ErrorCodeStaleRef)
 	})
+	t.Run("Should keep a page with workers open and guard the requests of its workers", func(t *testing.T) {
+		t.Parallel()
+		const script = `const probe = name => Promise.all(["/allowed", "/denied"].map(path =>
+			fetch(path + "?" + name).then(r => r.ok, () => false))).then(r => r.join())
+		const kind = self.constructor.name
+		if (kind === "SharedWorkerGlobalScope") onconnect = e => probe("shared").then(r => e.ports[0].postMessage(r))
+		else if (kind === "ServiceWorkerGlobalScope")
+			onmessage = e => e.waitUntil(probe("service").then(r => e.ports[0].postMessage(r)))
+		else probe("dedicated").then(r => postMessage(r))`
+		var mu sync.Mutex
+		passed := make(map[string]bool)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/worker.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				fmt.Fprint(w, script)
+			case "/denied":
+				mu.Lock()
+				passed[r.URL.RawQuery] = true
+				mu.Unlock()
+			case "/":
+				fmt.Fprint(w, `<!doctype html><title>Workers</title><body><script>
+				const got = {}
+				const answer = (name, value) => {
+					got[name] = value
+					if (Object.keys(got).length === 3) document.body.append(document.createElement("output"))
+				}
+				new Worker("/worker.js").onmessage = e => answer("dedicated", e.data)
+				new SharedWorker("/worker.js").port.onmessage = e => answer("shared", e.data)
+				navigator.serviceWorker.register("/worker.js").then(async () => {
+					const channel = new MessageChannel()
+					channel.port1.onmessage = e => answer("service", e.data)
+					const { active } = await navigator.serviceWorker.ready
+					active.postMessage("probe", [channel.port2])
+				})</script>`)
+			}
+		}))
+		defer site.Close()
+		m, a, _ := chromiumService(t)
+		m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+			if strings.Contains(req.URL, "/denied") {
+				return navigationBlocked()
+			}
+			return nil
+		}
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "output", TimeoutMS: 30000})
+		requireOK(t, err)
+		result, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `[got.dedicated, got.service]`})
+		requireOK(t, err)
+		if string(result.Value) != `["true,false","true,false"]` {
+			t.Fatalf("Worker answers = %s", result.Value)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		// The page session does not attach a shared worker, so this page cannot hold its requests.
+		if passed["dedicated"] || passed["service"] {
+			t.Fatalf("A denied worker request reached the server: %v", passed)
+		}
+	})
 	t.Run(
 		"Should keep observations separate from persisted artifacts and mutations",
 		func(t *testing.T) { // IT-009, IT-010, IT-011

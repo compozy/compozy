@@ -560,6 +560,8 @@
     "browser_the_site_redirected_the_browser_too_many_times": "O site redirecionou o navegador muitas vezes.",
     "browser_the_browser_stopped_loading_the_page_before_it": "O navegador interrompeu o carregamento da página antes de concluir.",
     "browser_the_browser_could_not_open_this_address_check": "O navegador não conseguiu abrir este endereço. Verifique o endereço e tente novamente.",
+    "browser_this_page_stopped_unexpectedly": "Esta página parou inesperadamente",
+    "browser_the_page_process_ended_reload_the_page": "O processo da página terminou. Selecione Tentar novamente para carregá-la outra vez.",
     "browser_this_tab_is_asleep": "Esta aba está suspensa",
     "browser_this_tab_closed": "Esta aba foi fechada",
     "browser_this_page_could_not_load": "Não foi possível carregar esta página",

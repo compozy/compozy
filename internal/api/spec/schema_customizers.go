@@ -34,7 +34,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[browser.TabLoadError](): func(schema *openapi3.Schema) {
 		code := schema.Properties["code"].Value
 		setStringEnum(code, browser.NavigationErrorCodes())
-		code.Description = "Both browser runtimes report the same network codes. Other failures use load_failed."
+		code.Description = "Both browser runtimes report the same network codes. " +
+			"A headless page whose renderer stopped reports renderer_crashed. Reload it. " +
+			"Other failures use load_failed."
 	},
 	reflect.TypeFor[browser.TabSnapshot](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["runtime_reason"].Value, browserRuntimeReasons)

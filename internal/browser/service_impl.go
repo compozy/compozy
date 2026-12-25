@@ -123,6 +123,7 @@ type liveTab struct {
 	opening, closing        bool
 	slotDeferred            bool        // Manager.mu protects admission to the awake tab limit.
 	loopClose               CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
+	closeCause              string      // Protected by Manager.mu. The failure that closed the tab, without page data.
 	ready                   bool
 	attaching               *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
 	activity                time.Time
