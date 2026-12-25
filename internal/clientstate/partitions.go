@@ -16,7 +16,8 @@ type PartitionKeys struct {
 
 // PartitionKeys lists the live keys of a domain in every retained workspace, for daemon lifecycle
 // reconciliation. It reads no value, so its cost does not grow with the stored documents. The result
-// can contain workspaces that are no longer registered.
+// can contain workspaces that are no longer registered. It also names a damaged entry: the read of that
+// entry reports the damage, and the other workspaces stay available.
 func (e *Engine) PartitionKeys(ctx context.Context, domain string) ([]PartitionKeys, error) {
 	if err := contextError(ctx); err != nil {
 		return nil, err
@@ -39,7 +40,7 @@ func (e *Engine) PartitionKeys(ctx context.Context, domain string) ([]PartitionK
 			}
 			keys, err := liveDomainKeys(workspace.Bucket([]byte(domain)), domain)
 			if err != nil {
-				return fmt.Errorf("workspace %q: %w", id, err)
+				return err
 			}
 			if len(keys) > 0 {
 				partitions = append(partitions, PartitionKeys{WorkspaceID: WorkspaceID(id), Keys: keys})
@@ -63,14 +64,7 @@ func liveDomainKeys(bucket *bolt.Bucket, domain string) ([]string, error) {
 	}
 	var keys []string
 	err := bucket.ForEach(func(key, encoded []byte) error {
-		if encoded == nil {
-			return fmt.Errorf("clientstate: nested bucket in domain %q is invalid", domain)
-		}
-		deleted, err := entryDeleted(domain, string(key), encoded)
-		if err != nil {
-			return err
-		}
-		if !deleted {
+		if deleted, err := entryDeleted(domain, string(key), encoded); err != nil || !deleted {
 			keys = append(keys, string(key))
 		}
 		return nil

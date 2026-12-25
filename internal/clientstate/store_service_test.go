@@ -62,7 +62,7 @@ func TestEngineShouldHonorStoreContract(t *testing.T) {
 		}
 	})
 
-	t.Run("Should name the live keys of a domain in every workspace and report a damaged entry", func(t *testing.T) {
+	t.Run("Should name the live and damaged keys of a domain in every workspace", func(t *testing.T) {
 		t.Parallel()
 		engine, resolver, _ := newTestEngine(t, testLimits())
 		resolver.register("w3", "w3-generation-1")
@@ -92,9 +92,13 @@ func TestEngineShouldHonorStoreContract(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := engine.PartitionKeys(t.Context(), "window-manager"); err == nil ||
+		partitions, err = engine.PartitionKeys(t.Context(), "window-manager")
+		if err != nil || !reflect.DeepEqual(partitions, want) {
+			t.Fatalf("PartitionKeys(damaged entry) = %+v, %v, want %+v", partitions, err, want)
+		}
+		if _, err := engine.Get(t.Context(), "w2", "window-manager", "snapshot:b"); err == nil ||
 			!strings.Contains(err.Error(), "corrupt envelope") {
-			t.Fatalf("PartitionKeys(damaged entry) error = %v, want a corrupt envelope", err)
+			t.Fatalf("Get(damaged entry) error = %v, want a corrupt envelope", err)
 		}
 	})
 
