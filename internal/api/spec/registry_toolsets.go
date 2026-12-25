@@ -20,7 +20,7 @@ func registryToolsetOperations() []OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.ToolsetsResponse{}},
 			profileToolResponse(400, "Invalid profile selection"),
-			profileToolResponse(404, specProfileNotFoundDescription),
+			profileOrToolResponse(404, specAgentOrProfileNotFoundDescription),
 			profileToolResponse(409, "Profile archived or unavailable"),
 			{Status: 500, Description: specInternalDaemonErrorDescription, Body: contract.ToolErrorResponse{}},
 			{Status: 503, Description: "Toolset registry unavailable", Body: contract.ErrorPayload{}},

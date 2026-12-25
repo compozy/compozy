@@ -3042,6 +3042,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addTerminalAppearance(t, baseline)
 		addTerminalOwnershipContext(t, baseline)
 		addMobileAppSchemas(t, baseline)
+		addToolReadAgentNotFoundBody(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3055,6 +3056,19 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			)
 		}
 	})
+}
+
+// A tool read answers 404 with a tool error for an unknown agent. The profile error stays the first body.
+func addToolReadAgentNotFoundBody(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	for _, read := range []struct{ path, method string }{
+		{"/api/tools", "get"}, {"/api/tools/search", "post"}, {"/api/toolsets", "get"},
+	} {
+		responses := nodeAt(t, baseline, "paths", read.path, read.method, "responses")
+		notFound := nodeAt(t, responses, "404", "content", "application/json")
+		toolError := nodeAt(t, responses, "500", "content", "application/json", "schema")
+		notFound["schema"] = map[string]any{"oneOf": []any{notFound["schema"], toolError}}
+	}
 }
 
 // Marketplace catalog metadata and discovery notices are approved additive contracts.
