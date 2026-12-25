@@ -149,6 +149,7 @@ export function createNativeDataSource(): CompozyDataSource {
       computers.reset();
       notifications.reset();
       forgetOutboxes(sessions);
+      sessions.reset();
       reset();
     },
   });

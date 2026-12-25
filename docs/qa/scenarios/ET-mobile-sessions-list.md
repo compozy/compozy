@@ -77,6 +77,10 @@ Walk (E2E-003, US-012):
     2 seconds, without an empty list between.
 19. In airplane mode for one minute, change a session on the desktop. Turn the connection on. The
     change shows within 5 seconds after the computer shows as online.
+20. Rename a project on the desktop and keep **Sessions** open. The header of the project and the rows
+    show the new name within two minutes, without a restart of the app.
+
+QA impact 2026-12-25: step 20 added for the new name of a project. Not walked.
 
 QA impact 2026-12-25: the list reads only the changed sessions and the next page, and it waits while
 no screen shows it. Step 5 changed, and steps 17 to 19 are new. Not walked.
