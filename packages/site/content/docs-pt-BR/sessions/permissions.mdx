@@ -115,6 +115,7 @@ A resolução de caminhos no CompozyOS segue estas regras.
 - Caminhos relativos partem do diretório de trabalho da sessão.
 - Em caminhos existentes, o sistema segue os links simbólicos.
 - Para caminhos ausentes, o sistema usa o primeiro diretório ancestral existente.
+- O sistema recusa um link simbólico cujo destino não existe, porque uma gravação criaria esse destino.
 
 Operações de arquivos do cliente ACP e diretórios de trabalho de terminais exigem um caminho dentro do diretório de trabalho da sessão ou de um diretório adicional registrado.
 
