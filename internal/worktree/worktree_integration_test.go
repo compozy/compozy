@@ -2766,6 +2766,39 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should delete a branch that its remote base contains when the root checkout is older", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		f.trackDefaultBranch("origin", "main", f.emptyCommit("HEAD", "remote work"))
+		for _, testCase := range []struct {
+			name    string
+			commit  bool
+			deleted bool
+			reason  string
+		}{
+			{name: "Unused", deleted: true},
+			{name: "Own Work", commit: true, reason: BranchKeptNotFullyMerged},
+		} {
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: testCase.name, BaseRef: "origin/main",
+			})
+			if err != nil {
+				t.Fatalf("Create(%s) error = %v", testCase.name, err)
+			}
+			if testCase.commit {
+				f.git(item.Path, "commit", "--allow-empty", "-m", "own work")
+			}
+			if _, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, testCase.commit); err != nil {
+				t.Fatalf("Remove(%s) error = %v", testCase.name, err)
+			}
+			outcome, err := f.service.DeleteLocalBranch(t.Context(), f.workspace.ID, item.ID, false)
+			if err != nil || outcome.Deleted != testCase.deleted || outcome.Reason != testCase.reason {
+				t.Fatalf("DeleteLocalBranch(%s) = %#v, %v, want deleted %t and reason %q",
+					testCase.name, outcome, err, testCase.deleted, testCase.reason)
+			}
+		}
+	})
+
 	t.Run("Should restore dismiss and preserve unrelated replacements for missing rows", func(t *testing.T) {
 		reconcile := newRealGitFixture(t)
 		item, err := reconcile.service.Create(

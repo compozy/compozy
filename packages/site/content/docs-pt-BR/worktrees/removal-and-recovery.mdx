@@ -167,7 +167,7 @@ O resultado esperado inclui o campo `branch`.
 }
 ```
 
-A exclusão segue a regra de merge do Git (`git branch -d`). A branch precisa estar incorporada ao upstream ou, se não tiver upstream, ao `HEAD` do checkout principal. Adicione `--force` para excluir também uma branch com commits ainda não incorporados. Algumas branches permanecem sempre protegidas. O resultado indica o motivo.
+A exclusão segue a regra de merge do Git (`git branch -d`). A branch precisa estar incorporada ao upstream. Se não tiver upstream, ela precisa estar no `HEAD` do checkout principal ou na branch remota em que começou. Adicione `--force` para excluir também uma branch com commits ainda não incorporados. Algumas branches permanecem sempre protegidas. O resultado indica o motivo.
 
 | `reason`                | Motivo para manter a branch                                                              |
 | ----------------------- | ---------------------------------------------------------------------------------------- |

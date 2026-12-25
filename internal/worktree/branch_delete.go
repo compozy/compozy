@@ -86,11 +86,11 @@ func (s *Service) DeleteLocalBranch(
 	if err != nil || outcome.Reason != "" {
 		return outcome, err
 	}
-	flag := "-d"
-	if force {
-		flag = "-D"
+	args := []string{"branch", "-D", branch}
+	if !force {
+		args = append(s.remoteBaseConfig(ctx, workspace.Root, *item, branch), "branch", "-d", branch)
 	}
-	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "branch", flag, branch); err != nil {
+	if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
 		outcome.Reason = BranchKeptDeleteFailed
 		outcome.Detail = diagnostics.RedactAndBound(strings.TrimSpace(string(stderr)), 2048)
 		return outcome, nil
@@ -129,7 +129,7 @@ func (s *Service) branchDeletionRefusal(
 	if err != nil || reason != "" {
 		return reason, detail, err
 	}
-	if !force && !s.branchMerged(ctx, root, branch) {
+	if !force && !s.branchMerged(ctx, root, branch) && len(s.remoteBaseConfig(ctx, root, item, branch)) == 0 {
 		return BranchKeptNotFullyMerged, "", nil
 	}
 	return "", "", nil
@@ -253,6 +253,26 @@ func (s *Service) branchMerged(ctx context.Context, root, branch string) bool {
 	}
 	_, _, err = s.runner.Run(ctx, root, "merge-base", "--is-ancestor", "refs/heads/"+branch, target)
 	return err == nil
+}
+
+// remoteBaseConfig returns the options that make `git branch -d` compare branch with the remote branch that it
+// started from. A new branch does not track that base, and the HEAD of the root checkout can be older than it.
+// The result is empty when branch has an upstream, or when the remote base does not contain it.
+func (s *Service) remoteBaseConfig(ctx context.Context, root string, item Worktree, branch string) []string {
+	remote, name, found := strings.Cut(item.BaseRef, "/")
+	if !found {
+		return nil
+	}
+	key := "branch." + branch
+	if _, _, err := s.runner.Run(ctx, root, "config", "--get", key+".merge"); !gitExitedWithCode(err, 1) {
+		return nil
+	}
+	if _, _, err := s.runner.Run(
+		ctx, root, "merge-base", "--is-ancestor", "refs/heads/"+branch, remoteRefsPrefix+item.BaseRef,
+	); err != nil {
+		return nil
+	}
+	return []string{"-c", key + ".remote=" + remote, "-c", key + ".merge=refs/heads/" + name}
 }
 
 // reclaimLandedExtensionBranch runs under the repository lock after guarded

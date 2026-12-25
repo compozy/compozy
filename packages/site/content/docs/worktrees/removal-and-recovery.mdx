@@ -239,8 +239,9 @@ Expected result adds a `branch` outcome:
 ```
 
 The deletion follows Git's merged-only rule (`git branch -d`): the branch must be contained in its
-upstream, or in the main checkout's `HEAD` when it has no upstream. Add `--force` to delete a branch
-with unmerged commits as well. Some branches are always kept, and the outcome names why:
+upstream. Without an upstream, it must be in the main checkout's `HEAD` or in the remote branch that it
+started from. Add `--force` to delete a branch with unmerged commits as well. Some branches are always
+kept, and the outcome names why:
 
 | `reason`                | Kept because                                                             |
 | ----------------------- | ------------------------------------------------------------------------ |
