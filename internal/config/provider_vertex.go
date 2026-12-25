@@ -27,21 +27,23 @@ const (
 // ProviderVertexConfig configures Google Vertex AI as the backend for a native
 // Claude Code (runtime_provider="claude") or Gemini CLI (runtime_provider="gemini") provider.
 type ProviderVertexConfig struct {
-	Enabled            *bool              `toml:"enabled,omitempty"`
-	Project            string             `toml:"project,omitempty"`
-	Location           string             `toml:"location,omitempty"`
-	Auth               ProviderVertexAuth `toml:"auth,omitempty"`
-	CredentialsFileRef string             `toml:"credentials_file_ref,omitempty"`
-	APIKeyRef          string             `toml:"api_key_ref,omitempty"`
+	Enabled                  *bool              `toml:"enabled,omitempty"`
+	Project                  string             `toml:"project,omitempty"`
+	Location                 string             `toml:"location,omitempty"`
+	Auth                     ProviderVertexAuth `toml:"auth,omitempty"`
+	CredentialsFileRef       string             `toml:"credentials_file_ref,omitempty"`
+	APIKeyRef                string             `toml:"api_key_ref,omitempty"`
+	ExpressDiscoveryEndpoint string             `toml:"express_discovery_endpoint,omitempty"`
 }
 
 type providerVertexOverlay struct {
-	Enabled            *bool               `toml:"enabled"`
-	Project            *string             `toml:"project"`
-	Location           *string             `toml:"location"`
-	Auth               *ProviderVertexAuth `toml:"auth"`
-	CredentialsFileRef *string             `toml:"credentials_file_ref"`
-	APIKeyRef          *string             `toml:"api_key_ref"`
+	Enabled                  *bool               `toml:"enabled"`
+	Project                  *string             `toml:"project"`
+	Location                 *string             `toml:"location"`
+	Auth                     *ProviderVertexAuth `toml:"auth"`
+	CredentialsFileRef       *string             `toml:"credentials_file_ref"`
+	APIKeyRef                *string             `toml:"api_key_ref"`
+	ExpressDiscoveryEndpoint *string             `toml:"express_discovery_endpoint"`
 }
 
 // Validate reports whether the Vertex authentication method is supported.
@@ -64,7 +66,7 @@ func (c *ProviderVertexConfig) IsZero() bool {
 		strings.TrimSpace(c.Location) == "" &&
 		c.Auth == "" &&
 		strings.TrimSpace(c.CredentialsFileRef) == "" &&
-		strings.TrimSpace(c.APIKeyRef) == ""
+		strings.TrimSpace(c.APIKeyRef) == "" && strings.TrimSpace(c.ExpressDiscoveryEndpoint) == ""
 }
 
 // EffectiveEnabled reports whether the Vertex AI backend is active for this provider.
@@ -195,6 +197,9 @@ func mergeProviderVertex(base *ProviderVertexConfig, override *ProviderVertexCon
 	if strings.TrimSpace(override.APIKeyRef) != "" {
 		merged.APIKeyRef = strings.TrimSpace(override.APIKeyRef)
 	}
+	if endpoint := strings.TrimSpace(override.ExpressDiscoveryEndpoint); endpoint != "" {
+		merged.ExpressDiscoveryEndpoint = endpoint
+	}
 	return merged
 }
 
@@ -224,6 +229,9 @@ func (o *providerVertexOverlay) Apply(dst **ProviderVertexConfig) {
 	if o.APIKeyRef != nil {
 		target.APIKeyRef = strings.TrimSpace(*o.APIKeyRef)
 	}
+	if o.ExpressDiscoveryEndpoint != nil {
+		target.ExpressDiscoveryEndpoint = strings.TrimSpace(*o.ExpressDiscoveryEndpoint)
+	}
 }
 
 func validateProviderVertex(name string, provider ProviderConfig) error {
@@ -246,6 +254,9 @@ func validateProviderVertex(name string, provider ProviderConfig) error {
 	}
 	if ref := strings.TrimSpace(vertex.APIKeyRef); ref != "" && !validProviderSecretRef(ref) {
 		return fmt.Errorf("%s.api_key_ref must be env:VAR or vault:providers/<provider>/<slot>", basePath)
+	}
+	if err := vertex.ValidateExpressDiscoveryEndpoint(); err != nil {
+		return fmt.Errorf("%s.express_discovery_endpoint: %w", basePath, err)
 	}
 	if !vertex.EffectiveEnabled() {
 		return nil
@@ -370,13 +381,6 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 	if !provider.VertexEnabled() {
 		return nil
 	}
-	if endpoint := strings.TrimSpace(provider.Models.Discovery.Endpoint); endpoint != "" &&
-		provider.Vertex.EffectiveAuth() == ProviderVertexAuthAPIKey {
-		parsed, err := url.Parse(endpoint)
-		if err != nil || parsed.Scheme != urlSchemeHTTPS {
-			return fmt.Errorf("providers.%s.models.discovery.endpoint must use HTTPS with a Vertex API key", name)
-		}
-	}
 	if err := provider.ValidateVertexCommand(name, provider.Command); err != nil {
 		return err
 	}
@@ -407,4 +411,21 @@ func vertexReservedEnvironment(key string) bool {
 		return true
 	}
 	return false
+}
+
+// ValidateExpressDiscoveryEndpoint accepts an explicit credential destination without embedded credentials or parameters.
+func (c *ProviderVertexConfig) ValidateExpressDiscoveryEndpoint() error {
+	raw := strings.TrimSpace(c.ExpressDiscoveryEndpoint)
+	if raw == "" {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != urlSchemeHTTPS || parsed.Hostname() == "" || parsed.User != nil ||
+		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return fmt.Errorf("use an absolute HTTPS URL without user information, query or fragment")
+	}
+	if c.EffectiveAuth() != ProviderVertexAuthAPIKey {
+		return fmt.Errorf("only Gemini Express Mode accepts a custom discovery endpoint")
+	}
+	return nil
 }

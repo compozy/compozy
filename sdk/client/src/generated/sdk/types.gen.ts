@@ -13765,6 +13765,7 @@ export type SettingsProviderVertexPayload = {
   auth?: "adc" | "api_key";
   credentials_file_ref?: string;
   enabled?: boolean | null;
+  express_discovery_endpoint?: string;
   location?: string;
   project?: string;
 };

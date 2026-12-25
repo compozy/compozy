@@ -62,12 +62,14 @@ const (
 
 // SubagentTarget is the requested (or resolved) runtime of a subagent.
 type SubagentTarget struct {
-	Agent           string
-	Provider        string
-	Model           string
-	ReasoningEffort string
-	Speed           string
-	ACPOptions      []acp.SessionConfigOptionSelection
+	// The isolated checkout is allocated after target resolution. Its launch owns the directory-dependent probe.
+	isolatedCheckout bool
+	Agent            string
+	Provider         string
+	Model            string
+	ReasoningEffort  string
+	Speed            string
+	ACPOptions       []acp.SessionConfigOptionSelection
 	// RuntimePolicy selects how the target runtime is resolved.
 	// Empty and "inherit" keep the caller-inheritance behavior; "pinned"
 	// requires the named agent's configured runtime.

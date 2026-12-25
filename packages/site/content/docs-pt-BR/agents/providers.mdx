@@ -577,9 +577,16 @@ O turno atual termina no modelo original. O Claude solicita uma hora de cache po
 
 Quando a verificação local encontra as credenciais, as configurações e a CLI mostram **Configurado, acesso não verificado**.
 A API indica esse estado com `unverified: true`. Envie uma mensagem para confirmar o acesso ao modelo.
-Endpoints personalizados que recebem uma chave de API do Vertex durante a descoberta exigem HTTPS.
+O Express Mode usa a CLI do Gemini para descobrir modelos por padrão. O endereço de acesso direto em `models.discovery.endpoint` não recebe a chave do Express Mode.
+Para autorizar um servidor de confiança, informe a URL HTTPS completa em `vertex.express_discovery_endpoint` ou nas configurações.
+O servidor recebe a chave de API do perfil atual a cada consulta. Omita credenciais, parâmetros de consulta e fragmentos na URL. Limpe o campo para voltar a usar a CLI.
 
 #### Antes de voltar a uma versão anterior
+
+**Antes de iniciar a versão nova pela primeira vez**, siga as instruções de [atualização e reversão](/docs/operations/upgrade-and-rollback) para guardar uma cópia completa do diretório do CompozyOS e o instalador da versão correspondente.
+O daemon atualiza o banco global mesmo com o Vertex desativado. Editar apenas `config.toml` não permite abrir o banco migrado com a versão anterior.
+Para reverter a atualização, salve o trabalho recente, pare o CompozyOS e restaure a cópia completa com a versão correspondente.
+Sem essa cópia, preserve o diretório migrado para uma versão compatível e use um `COMPOZY_HOME` separado e vazio com a versão antiga.
 
 Faça uma cópia de segurança de cada arquivo antes de adicionar a tabela `[providers.<id>.vertex]`.
 Versões anteriores do daemon rejeitam o arquivo inteiro quando encontram essa tabela, mesmo com `enabled = false`.

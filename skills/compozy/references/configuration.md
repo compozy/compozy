@@ -103,6 +103,8 @@ Clearing a custom value under `acp` removes the local override so the built-in d
 For Claude Code or Gemini CLI ACP providers, configure Google Vertex AI in `[providers.<id>.vertex]`.
 Use `project`, `location` and `auth = "adc"` for ADC. Bind a service-account file path with
 `credentials_file_ref`. Gemini also accepts `auth = "api_key"` with `api_key_ref` for Express Mode.
+Discovery uses the Gemini CLI by default. Only set `vertex.express_discovery_endpoint` when the operator
+has authorized that HTTPS server to receive the profile's Express key. A direct Gemini endpoint does not grant that permission.
 Use `env:` or `vault:` references. For individual `compozy__config_set` mutations, set
 `vertex.enabled = false`, write the required fields, then set it to `true`. Provider auth status
 reports local readiness; confirm access to a model by starting a session.

@@ -246,6 +246,11 @@ function VertexSection({ provider }: { provider: SettingsProviderEntry }) {
           <MonoId preserveCase value={credentialsFileRef} />
         </MetadataListRow>
       ) : null}
+      {vertex.express_discovery_endpoint ? (
+        <MetadataListRow label={m.settings_providers_vertex_endpoint({}, { locale })}>
+          <MonoId preserveCase value={vertex.express_discovery_endpoint} />
+        </MetadataListRow>
+      ) : null}
       {apiKeyRef ? (
         <MetadataListRow
           label={m.settings_providers_vertex_key_ref({}, { locale })}

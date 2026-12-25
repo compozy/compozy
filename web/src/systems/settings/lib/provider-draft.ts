@@ -60,6 +60,7 @@ export function emptyProviderDraft(): ProviderDraft {
     vertex_location: "",
     vertex_credentials_file_ref: "",
     vertex_api_key_ref: "",
+    vertex_express_discovery_endpoint: "",
     vertex_dirty: false,
   };
 }
@@ -97,6 +98,7 @@ export function providerDraftFromEntry(entry: SettingsProviderEntry): ProviderDr
     vertex_location: vertex?.location?.trim() ?? "",
     vertex_credentials_file_ref: vertex?.credentials_file_ref?.trim() ?? "",
     vertex_api_key_ref: vertex?.api_key_ref?.trim() ?? "",
+    vertex_express_discovery_endpoint: vertex?.express_discovery_endpoint?.trim() ?? "",
     vertex_dirty: false,
   };
 }
@@ -183,7 +185,8 @@ type ProviderVertexTextField =
   | "vertex_project"
   | "vertex_location"
   | "vertex_credentials_file_ref"
-  | "vertex_api_key_ref";
+  | "vertex_api_key_ref"
+  | "vertex_express_discovery_endpoint";
 
 function activeVertexRef(draft: ProviderDraft): string {
   if (!draft.vertex_enabled) return "";

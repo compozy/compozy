@@ -285,6 +285,29 @@ function VertexExpressModeFields({
           </>
         }
       />
+      <ModalSettingsFieldRow
+        control={
+          <Input
+            className="w-full font-mono"
+            type="url"
+            data-testid="settings-providers-editor-vertex-express-endpoint-input"
+            value={draft.vertex_express_discovery_endpoint}
+            onChange={event =>
+              onChange(current =>
+                updateProviderVertexField(
+                  current,
+                  "vertex_express_discovery_endpoint",
+                  event.target.value
+                )
+              )
+            }
+          />
+        }
+        data-testid="settings-providers-editor-vertex-express-endpoint"
+        label={m.settings_providers_vertex_endpoint({}, { locale })}
+        description={m.settings_providers_vertex_endpoint_hint({}, { locale })}
+        error={errors.express_discovery_endpoint}
+      />
       <VertexProjectLocationFields
         draft={draft}
         errors={errors}

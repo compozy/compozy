@@ -1841,18 +1841,16 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "team.json")
 			t.Setenv("OPTIONAL_TEAM_DIR", "")
 			var seen modelcatalog.CatalogExecutionContext
+			trees := &fakeSessionWorktreeResolver{id: "tree", root: cwd}
 			h := newHarness(
 				t,
-				WithWorktreeResolver(&fakeSessionWorktreeResolver{id: "tree", root: cwd}),
+				WithWorktreeResolver(trees),
 				WithModelCatalog(
 					modelCatalogStub{onList: func(opts modelcatalog.ListOptions) { seen = opts.ExecutionContext }},
 				),
 			)
 			parent := &Info{WorkspaceID: h.workspaceID, ProfileID: "research", WorktreeID: "tree"}
-			scope, err := h.manager.subagentScope(t.Context(), parent, "research", t.TempDir())
-			if err != nil || scope.cwd != cwd {
-				t.Fatalf("child worktree: %s, %v", scope.cwd, err)
-			}
+			scope := subagentScope(parent, "research", t.TempDir(), false)
 			cfg := runtimeMCPTestConfig(t)
 			cfg.Providers["gemini"] = compozyconfig.ProviderConfig{
 				Command: shellquote.Join(os.Args[0]),
@@ -1868,6 +1866,16 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			}
 			if seen != modelCatalogExecutionContext(parent.ProfileID, parent.WorkspaceID) {
 				t.Fatalf("catalog scope = %#v", seen)
+			}
+			trees.setError(errors.New("parent checkout disappeared"))
+			option, err = r.providerOption(t.Context(), &cfg, "gemini", scope)
+			if err != nil || option.CanDelegate || len(option.Constraints) == 0 {
+				t.Fatalf("missing shared checkout: %v, %v", option, err)
+			}
+			independent := subagentScope(parent, "research", scope.cwd, true)
+			option, err = r.providerOption(t.Context(), &cfg, "gemini", independent)
+			if err != nil || !option.CanDelegate {
+				t.Fatalf("independent checkout depended on parent: %v, %v", option, err)
 			}
 			option, err = r.providerOption(
 				t.Context(),

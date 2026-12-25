@@ -98,7 +98,7 @@ Provider overrides and custom providers are configured in `config.toml`.
 | `session_mcp_transport` | string | no                       | How per-session stdio MCP servers, including CompozyOS native tools, reach an ACP provider. `stdio` passes them unchanged. An empty value uses the provider default. `http` serves each one on a loopback HTTP endpoint guarded by a per-session bearer token, for agents that accept only remote MCP servers. Agents on MCP protocol versions before 2026-07-28 do not receive tool-list change notifications through it. Requires `harness = "acp"`. `copilot` defaults to `http`. On Windows, Claude uses `http` for hosted tools unless you select `stdio`. |
 | `enabled`               | bool   | no                       | `false` turns the provider off: it stays listed in inventories but leaves pickers, the model catalog and usage views, and new launches fail with `provider_disabled`. Global and profile config only. See [Turn off a provider](/docs/configuration/config-toml#turn-off-a-provider).                                                                                                                                                                                                                                                                           |
 | `credential_slots`      | array  | no                       | Bound launch-time secrets. Allowed only with `auth_mode = "bound_secret"`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `vertex`                | table  | no                       | Google Vertex AI backend routing for native `claude` and `gemini` ACP providers (`vertex.enabled`, `vertex.project`, `vertex.location`, `vertex.auth`, `vertex.credentials_file_ref`, `vertex.api_key_ref`). See [Google Vertex AI (Claude Code and Gemini CLI)](#google-vertex-ai-claude-code-and-gemini-cli).                                                                                                                                     |
+| `vertex`                | table  | no                       | Google Vertex AI backend routing for native `claude` and `gemini` ACP providers (`vertex.enabled`, `vertex.project`, `vertex.location`, `vertex.auth`, `vertex.credentials_file_ref`, `vertex.api_key_ref`, `vertex.express_discovery_endpoint`). See [Google Vertex AI (Claude Code and Gemini CLI)](#google-vertex-ai-claude-code-and-gemini-cli).                                                                                                                                     |
 | `mcp_servers`           | array  | no                       | Provider-level MCP servers merged before agent-level MCP servers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 `auth_mode = "none"` is an explicit `No auth required` contract, not an authenticated state. Set
@@ -774,9 +774,21 @@ Claude on Vertex requests the one-hour prompt cache by default. Set
 
 Settings and the CLI show **Configured, access unverified** when a local check finds the credentials.
 The API marks that state with `unverified: true`. Send a prompt to confirm access to the selected model.
-Custom HTTP discovery endpoints that receive a Vertex API key must use HTTPS.
+Express Mode uses the Gemini CLI for discovery by default. A server configured under
+`models.discovery.endpoint` for direct Gemini access does not receive the Express key.
+To authorize a custom destination, set `vertex.express_discovery_endpoint` to its absolute HTTPS URL
+or enter it in Settings. The server receives the effective profile's API key on each discovery request.
+Only select a trusted server. Omit user information, query parameters and fragments. Clear this field
+to resume discovery through the CLI.
 
 #### Before downgrading
+
+**Before the first upgraded start**, follow [Update and roll back](/docs/operations/upgrade-and-rollback)
+to save the complete CompozyOS home and keep the matching installer. The global catalog migrations
+run even when Vertex is disabled. Editing `config.toml` alone cannot make the migrated database
+readable by the previous daemon. To roll back, save any new work, stop CompozyOS and restore
+the complete pre-update home with its matching release. Without that backup, preserve the migrated
+home for a compatible release and use a separate, empty `COMPOZY_HOME` with the older binary.
 
 Back up each configuration file before adding a `[providers.<id>.vertex]` table.
 Older daemons reject the entire file when they encounter this table, even with `enabled = false`.

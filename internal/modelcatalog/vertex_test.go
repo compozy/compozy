@@ -685,7 +685,7 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 			t.Fatalf("expected stale workspace fingerprint rejection, got %v", err)
 		}
 		scope.WorkspaceID = "unknown"
-		if _, err := source.ScopedDiscoveryPreflight(t.Context(), scope); !errors.Is(err, unknown) {
+		if err := source.ScopedDiscoveryPreflight(t.Context(), scope); !errors.Is(err, unknown) {
 			t.Fatalf("expected workspace resolution failure, got %v", err)
 		}
 		probe.singleRequest(t)
@@ -858,10 +858,7 @@ func TestVertexHTTPPagination(t *testing.T) {
 					RuntimeProvider: "gemini",
 					Vertex: &compozyconfig.ProviderVertexConfig{
 						Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-						APIKeyRef: "env:KEY",
-					},
-					Models: compozyconfig.ProviderModelsConfig{
-						Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL},
+						APIKeyRef: "env:KEY", ExpressDiscoveryEndpoint: server.URL,
 					},
 				}
 				source := newLiveSourceForTest(
@@ -901,6 +898,19 @@ func (s *failingVertexHistoryStore) ListRows(ctx context.Context, opts ListOptio
 
 func TestModelsDevVertexReload(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain a permanent failure only when the enrichment route matches", func(t *testing.T) {
+		t.Parallel()
+		previous := SourceStatus{
+			RefreshState: RefreshStateFailed,
+			LastRefresh:  testTime(1),
+			LastError:    "invalid endpoint",
+		}
+		current := previous
+		current.EnrichmentRoute = "gemini"
+		if unchangedPermanentFailure(previous, current) || !unchangedPermanentFailure(current, current) {
+			t.Fatal("permanent failure reuse did not respect route identity")
+		}
+	})
 	t.Run("Should invalidate fresh empty enrichment after the backend changes", func(t *testing.T) {
 		t.Parallel()
 		vertex := newModelsDevVertexTestSource(t, "https://example.invalid", map[string]compozyconfig.ProviderConfig{
@@ -1349,13 +1359,42 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 
 func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 	t.Parallel()
+	t.Run("Should never give the direct discovery endpoint an Express key", func(t *testing.T) {
+		t.Parallel()
+		var reached atomic.Bool
+		server := vertexTLSServer(t, func(*http.Request) string { reached.Store(true); return "{}" })
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini", Command: "gemini --acp",
+			Vertex: &compozyconfig.ProviderVertexConfig{APIKeyRef: "env:KEY"},
+			Models: compozyconfig.ProviderModelsConfig{
+				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL},
+			},
+		}
+		probe := &fakeACPModelProbe{options: []acp.SessionConfigOption{{
+			ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+			Values: []acp.SessionConfigOptionValue{{Value: "gemini-2.5-pro"}},
+		}}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{
+			HTTPClient: server.Client(), SecretResolver: mapSecretResolver{"env:KEY": "placeholder"}, ACPProbe: probe,
+		})
+		if _, err := source.ListModels(t.Context(), ListOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		probe.singleRequest(t)
+		if reached.Load() {
+			t.Fatal("direct provider endpoint received an Express request")
+		}
+	})
 	t.Run("Should reject a cleartext Vertex request before sending a credential", func(t *testing.T) {
 		t.Parallel()
 		var reached atomic.Bool
 		server := liveJSONServer(t, func(*http.Request) string { reached.Store(true); return "{}" })
 		provider := compozyconfig.ProviderConfig{
 			RuntimeProvider: "gemini",
-			Vertex:          &compozyconfig.ProviderVertexConfig{APIKeyRef: "env:KEY"},
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				APIKeyRef:                "env:KEY",
+				ExpressDiscoveryEndpoint: server.URL,
+			},
 			Models: compozyconfig.ProviderModelsConfig{
 				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL},
 			},
@@ -1387,10 +1426,7 @@ func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 			RuntimeProvider: "gemini",
 			Vertex: &compozyconfig.ProviderVertexConfig{
 				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-				APIKeyRef: "env:KEY",
-			},
-			Models: compozyconfig.ProviderModelsConfig{
-				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: redirect.URL},
+				APIKeyRef: "env:KEY", ExpressDiscoveryEndpoint: redirect.URL,
 			},
 		}
 		source := newLiveSourceForTest(
@@ -1421,10 +1457,7 @@ func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 			RuntimeProvider: "gemini",
 			Vertex: &compozyconfig.ProviderVertexConfig{
 				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-				APIKeyRef: "env:KEY",
-			},
-			Models: compozyconfig.ProviderModelsConfig{
-				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL},
+				APIKeyRef: "env:KEY", ExpressDiscoveryEndpoint: server.URL,
 			},
 		}
 		source := newLiveSourceForTest(

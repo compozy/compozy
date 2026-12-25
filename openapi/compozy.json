@@ -50383,6 +50383,9 @@
             "nullable": true,
             "type": "boolean"
           },
+          "express_discovery_endpoint": {
+            "type": "string"
+          },
           "location": {
             "type": "string"
           },

@@ -136,12 +136,13 @@ func settingsProviderVertexPayload(
 		return nil
 	}
 	return &contract.SettingsProviderVertexPayload{
-		Enabled:            cloneBoolPtr(value.Enabled),
-		Project:            strings.TrimSpace(value.Project),
-		Location:           strings.TrimSpace(value.Location),
-		Auth:               value.Auth,
-		CredentialsFileRef: strings.TrimSpace(value.CredentialsFileRef),
-		APIKeyRef:          strings.TrimSpace(value.APIKeyRef),
+		Enabled:                  cloneBoolPtr(value.Enabled),
+		Project:                  strings.TrimSpace(value.Project),
+		Location:                 strings.TrimSpace(value.Location),
+		Auth:                     value.Auth,
+		CredentialsFileRef:       strings.TrimSpace(value.CredentialsFileRef),
+		APIKeyRef:                strings.TrimSpace(value.APIKeyRef),
+		ExpressDiscoveryEndpoint: strings.TrimSpace(value.ExpressDiscoveryEndpoint),
 	}
 }
 

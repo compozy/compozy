@@ -323,12 +323,13 @@ func normalizeProviderVertexConfig(vertex *compozyconfig.ProviderVertexConfig) *
 		return nil
 	}
 	normalized := &compozyconfig.ProviderVertexConfig{
-		Enabled:            cloneBoolPtr(vertex.Enabled),
-		Project:            strings.TrimSpace(vertex.Project),
-		Location:           strings.TrimSpace(vertex.Location),
-		Auth:               compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(vertex.Auth))),
-		CredentialsFileRef: strings.TrimSpace(vertex.CredentialsFileRef),
-		APIKeyRef:          strings.TrimSpace(vertex.APIKeyRef),
+		Enabled:                  cloneBoolPtr(vertex.Enabled),
+		Project:                  strings.TrimSpace(vertex.Project),
+		Location:                 strings.TrimSpace(vertex.Location),
+		Auth:                     compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(vertex.Auth))),
+		CredentialsFileRef:       strings.TrimSpace(vertex.CredentialsFileRef),
+		APIKeyRef:                strings.TrimSpace(vertex.APIKeyRef),
+		ExpressDiscoveryEndpoint: strings.TrimSpace(vertex.ExpressDiscoveryEndpoint),
 	}
 	if normalized.IsZero() {
 		return nil

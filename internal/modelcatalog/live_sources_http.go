@@ -21,6 +21,17 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 )
 
+// Express keys may only go to a destination chosen for this credential, never a direct Gemini endpoint.
+func (s *LiveProviderSource) discoveryEndpoint(provider compozyconfig.ProviderConfig) (string, error) {
+	if !s.isGeminiVertexAPIKey(provider) {
+		return strings.TrimSpace(provider.Models.Discovery.Endpoint), nil
+	}
+	if err := provider.Vertex.ValidateExpressDiscoveryEndpoint(); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(provider.Vertex.ExpressDiscoveryEndpoint), nil
+}
+
 func defaultEndpointPath(endpoint string) string {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Path == "" {
@@ -356,6 +367,17 @@ func (s *LiveProviderSource) applyRequestAuth(
 	}
 	if provider.VertexEnabled() && s.adapter.authScheme != liveAuthNone && req.URL.Scheme != "https" {
 		return errors.New("model catalog: Vertex credentials require HTTPS")
+	}
+	if s.isGeminiVertexAPIKey(provider) {
+		approved, err := s.discoveryEndpoint(provider)
+		if err != nil {
+			return err
+		}
+		destination := *req.URL
+		destination.RawQuery = ""
+		if approved == "" || destination.String() != approved {
+			return errors.New("model catalog: unapproved Vertex Express discovery endpoint")
+		}
 	}
 	switch s.adapter.authScheme {
 	case liveAuthBearer:

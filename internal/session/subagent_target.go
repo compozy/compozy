@@ -84,10 +84,7 @@ func (r managerSubagentRuntime) Resolve(
 	if err != nil {
 		return SubagentTarget{}, err
 	}
-	scope, err := r.m.subagentScope(ctx, parent, workspace.ProfileName, workspace.RootDir)
-	if err != nil {
-		return SubagentTarget{}, err
-	}
+	scope := subagentScope(parent, workspace.ProfileName, workspace.RootDir, requested.isolatedCheckout)
 	if requested.RuntimePolicy == RuntimePolicyPinned {
 		return r.resolvePinned(ctx, &workspace, requested, scope)
 	}
@@ -304,10 +301,7 @@ func (r managerSubagentRuntime) Capabilities(
 	if err != nil {
 		return nil, nil, err
 	}
-	scope, err := r.m.subagentScope(ctx, parent, workspace.ProfileName, workspace.RootDir)
-	if err != nil {
-		return nil, nil, err
-	}
+	scope := subagentScope(parent, workspace.ProfileName, workspace.RootDir, false)
 	names := make(map[string]bool)
 	for name := range compozyconfig.BuiltinProviders() {
 		names[name] = true
@@ -391,23 +385,28 @@ func (r managerSubagentRuntime) providerOption(
 		}
 	}
 	option.DisplayName = provider.DisplayName
-	probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
-	defer cancel()
-	provider, env, err := r.m.subagentProbeEnv(probeCtx, name, scope.profileName, scope.cwd, provider)
-	if err != nil {
-		return unavailableSubagentOption(ctx, option, err)
-	}
-	probe := providers.NewPreStarter().PreStart(probeCtx, provider, &env)
-	if probe.Item != nil {
-		option.CanDelegate = false
-		constraint := probe.Item.Message
-		switch probe.Item.Code {
-		case diagnosticcontract.CodeProviderCLIMissing:
-			constraint = "Provider is not installed."
-		case diagnosticcontract.CodeProviderNotAuthenticated, diagnosticcontract.CodeProviderCredentialUnresolved:
-			constraint = "Provider is not authenticated."
+	// Spawn checks the newly provisioned checkout. Its base may be independent of the caller.
+	if !provider.VertexEnabled() || !scope.isolated {
+		probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+		defer cancel()
+		provider, env, err := r.m.subagentProbeEnv(probeCtx, name, scope, provider)
+		if err != nil {
+			return unavailableSubagentOption(ctx, option, err)
 		}
-		option.Constraints = append(option.Constraints, constraint)
+		probe := providers.NewPreStarter().PreStart(probeCtx, provider, &env)
+		if probe.Item != nil {
+			option.CanDelegate = false
+			constraint := probe.Item.Message
+			switch probe.Item.Code {
+			case diagnosticcontract.CodeProviderCLIMissing:
+				constraint = "Provider is not installed."
+			case diagnosticcontract.CodeProviderNotAuthenticated, diagnosticcontract.CodeProviderCredentialUnresolved:
+				constraint = "Provider is not authenticated."
+			}
+			option.Constraints = append(option.Constraints, constraint)
+		}
+	} else if err := ctx.Err(); err != nil {
+		return option, err
 	}
 	if r.m.modelCatalog != nil {
 		models, err := r.m.modelCatalog.ListModels(ctx, modelcatalog.ListOptions{

@@ -125,6 +125,7 @@ export type ProviderDraft = {
   vertex_credentials_file_ref: string;
   /** Secret reference (`env:VAR` or `vault:providers/<provider>/<slot>`); never plaintext. */
   vertex_api_key_ref: string;
+  vertex_express_discovery_endpoint: string;
   /** True once the operator edited any Vertex field; untouched saves omit `vertex`. */
   vertex_dirty: boolean;
 };

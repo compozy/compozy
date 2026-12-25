@@ -5726,5 +5726,6 @@
     "API Key Ref": "Referência à chave de API",
     "Credentials File Ref": "Referência ao arquivo de credenciais",
     "cli: provider %q uses Vertex AI; configure vertex.api_key_ref for Express Mode or run gcloud auth application-default login for ADC": "cli: o provedor %q usa o Vertex AI. Configure vertex.api_key_ref para o Express Mode ou execute gcloud auth application-default login para usar ADC",
-    "Configured, access unverified": "Configurado, acesso não verificado"
+    "Configured, access unverified": "Configurado, acesso não verificado",
+    "Express discovery endpoint": "Endpoint de descoberta do Express Mode"
 }

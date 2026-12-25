@@ -283,6 +283,7 @@ func TestProviderVertexToolConfigPaths(t *testing.T) {
 		{[]string{"providers", "gemini", "vertex", "auth"}, ConfigValueString},
 		{[]string{"providers", "claude", "vertex", "credentials_file_ref"}, ConfigValueString},
 		{[]string{"providers", "gemini", "vertex", "api_key_ref"}, ConfigValueString},
+		{[]string{"providers", "gemini", "vertex", "express_discovery_endpoint"}, ConfigValueString},
 	} {
 		t.Run("Should classify "+strings.Join(tc.path, "."), func(t *testing.T) {
 			t.Parallel()
@@ -340,11 +341,11 @@ func TestVertexCredentialOwnership(t *testing.T) {
 	t.Run("Should require HTTPS for Express model discovery", func(t *testing.T) {
 		t.Parallel()
 		provider := ProviderConfig{Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_TEST_KEY"}}
-		provider.Models.Discovery.Endpoint = "http://models.example.invalid/list"
+		provider.Vertex.ExpressDiscoveryEndpoint = "http://models.example.invalid/list"
 		if err := validateProviderVertex("gemini", provider); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 			t.Fatalf("insecure Vertex endpoint: %v", err)
 		}
-		provider.Models.Discovery.Endpoint = "https://models.example.invalid/list"
+		provider.Vertex.ExpressDiscoveryEndpoint = "https://models.example.invalid/list"
 		if err := validateProviderVertex("gemini", provider); err != nil {
 			t.Fatal(err)
 		}

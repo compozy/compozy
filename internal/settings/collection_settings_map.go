@@ -71,6 +71,9 @@ func providerVertexSettingsMap(vertex *compozyconfig.ProviderVertexConfig) map[s
 	if ref := strings.TrimSpace(vertex.CredentialsFileRef); ref != "" {
 		values["credentials_file_ref"] = ref
 	}
+	if endpoint := strings.TrimSpace(vertex.ExpressDiscoveryEndpoint); endpoint != "" {
+		values["express_discovery_endpoint"] = endpoint
+	}
 	if ref := strings.TrimSpace(vertex.APIKeyRef); ref != "" {
 		values["api_key_ref"] = ref
 	}

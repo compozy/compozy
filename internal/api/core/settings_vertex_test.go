@@ -91,9 +91,10 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 				}},
 				Settings: contract.SettingsProviderWritePayload{
 					Vertex: &contract.SettingsProviderVertexPayload{
-						Enabled:   new(true),
-						Auth:      "api_key",
-						APIKeyRef: "vault:providers/gemini/vertex_api_key",
+						Enabled:                  new(true),
+						Auth:                     "api_key",
+						APIKeyRef:                "vault:providers/gemini/vertex_api_key",
+						ExpressDiscoveryEndpoint: "https://example.invalid/models",
 					},
 				},
 			}),
@@ -105,7 +106,8 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 		if got == nil || !got.VertexSet || got.Vertex == nil ||
 			got.Vertex.Enabled == nil || !*got.Vertex.Enabled ||
 			got.Vertex.Auth != compozyconfig.ProviderVertexAuthAPIKey ||
-			got.Vertex.APIKeyRef != "vault:providers/gemini/vertex_api_key" {
+			got.Vertex.APIKeyRef != "vault:providers/gemini/vertex_api_key" ||
+			got.Vertex.ExpressDiscoveryEndpoint != "https://example.invalid/models" {
 			t.Fatalf("parsed vertex provider = %#v", got)
 		}
 

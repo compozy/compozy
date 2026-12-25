@@ -41,8 +41,7 @@ func providerAuthStatusBundle(record providerAuthStatusRecord) outputBundle {
 			return strings.Join(sections, "\n"), nil
 		},
 		toon: func() (string, error) {
-			return renderToonObject(
-				"provider_auth",
+			return providerAuthToon(
 				[]string{
 					providerProviderKey,
 					providerAuthModeKey,
@@ -51,6 +50,7 @@ func providerAuthStatusBundle(record providerAuthStatusRecord) outputBundle {
 					providerStateKey,
 				},
 				[]string{record.Provider, record.AuthMode, record.EnvPolicy, record.HomePolicy, record.State},
+				record.Unverified,
 			), nil
 		},
 	}
@@ -82,10 +82,10 @@ func providerAuthProbeBundle(record contract.ProviderAuthProbeResponse) outputBu
 			return renderHumanSection("Provider Auth", rows), nil
 		},
 		toon: func() (string, error) {
-			return renderToonObject(
-				"provider_auth",
+			return providerAuthToon(
 				[]string{providerProviderKey, providerAuthModeKey, providerStateKey},
 				[]string{record.Provider, record.AuthStatus.Mode, record.AuthStatus.State},
+				record.AuthStatus.Unverified,
 			), nil
 		},
 	}
@@ -101,7 +101,7 @@ func providerListBundle(record contract.ProviderListResponse) outputBundle {
 					stringOrDash(provider.Name),
 					stringOrDash(provider.DisplayName),
 					humanBool(provider.Enabled),
-					providerAuthValue(provider.AuthStatus.State),
+					providerAuthStateValue(provider.AuthStatus.State, provider.AuthStatus.Unverified),
 					providerAuthValue(provider.AuthStatus.Mode),
 				})
 			}
@@ -175,6 +175,9 @@ func providerVertexStatusRows(vertex *providerVertexStatusRecord) []keyValue {
 	if vertex.CredentialsFileRef != "" {
 		rows = append(rows, keyValue{Label: "Credentials File Ref", Value: vertex.CredentialsFileRef})
 	}
+	if vertex.ExpressDiscoveryEndpoint != "" {
+		rows = append(rows, keyValue{Label: "Express discovery endpoint", Value: vertex.ExpressDiscoveryEndpoint})
+	}
 	if vertex.APIKeyRef != "" {
 		rows = append(rows, keyValue{Label: "API Key Ref", Value: vertex.APIKeyRef})
 	}
@@ -190,12 +193,13 @@ func providerVertexStatusFromConfig(vertex *compozyconfig.ProviderVertexConfig) 
 		auth = string(vertex.EffectiveAuth())
 	}
 	return &providerVertexStatusRecord{
-		Enabled:            vertex.EffectiveEnabled(),
-		Project:            strings.TrimSpace(vertex.Project),
-		Location:           strings.TrimSpace(vertex.Location),
-		Auth:               auth,
-		CredentialsFileRef: strings.TrimSpace(vertex.CredentialsFileRef),
-		APIKeyRef:          strings.TrimSpace(vertex.APIKeyRef),
+		Enabled:                  vertex.EffectiveEnabled(),
+		Project:                  strings.TrimSpace(vertex.Project),
+		Location:                 strings.TrimSpace(vertex.Location),
+		Auth:                     auth,
+		CredentialsFileRef:       strings.TrimSpace(vertex.CredentialsFileRef),
+		APIKeyRef:                strings.TrimSpace(vertex.APIKeyRef),
+		ExpressDiscoveryEndpoint: strings.TrimSpace(vertex.ExpressDiscoveryEndpoint),
 	}
 }
 
@@ -278,4 +282,12 @@ func providerNativeCLIMessage(provider, message string) string {
 		}
 	}
 	return stringOrDash(message)
+}
+
+func providerAuthToon(keys, values []string, unverified bool) string {
+	if unverified {
+		keys = append(keys, "unverified")
+		values = append(values, "true")
+	}
+	return renderToonObject("provider_auth", keys, values)
 }

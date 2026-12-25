@@ -323,5 +323,8 @@
     "settings_providers_vertex_requires_key": "API key ref is required for Express Mode.",
     "settings_providers_vertex_choose_auth": "Choose ADC or Express Mode API key.",
     "settings_providers_vertex_project_example": "my-gcp-project",
-    "settings_providers_access_unverified": "Configured, access unverified"
+    "settings_providers_access_unverified": "Configured, access unverified",
+    "settings_providers_vertex_endpoint": "Express discovery endpoint",
+    "settings_providers_vertex_endpoint_hint": "Leave blank to use the Gemini CLI. Entering an HTTPS URL authorizes that server to receive your Express key when listing models.",
+    "settings_providers_vertex_endpoint_invalid": "Use an HTTPS URL without credentials, a query or a fragment."
 }

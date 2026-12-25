@@ -250,6 +250,14 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     await user.type(apiKeyRefInput, "vault:providers/gemini/api-key");
     expect(screen.getByTestId("provider-detail-save")).toBeEnabled();
 
+    const endpoint = screen.getByTestId("settings-providers-editor-vertex-express-endpoint-input");
+    expect(endpoint).toHaveValue("");
+    await user.type(endpoint, "http://example.invalid/models");
+    expect(screen.getByTestId("provider-detail-save")).toBeDisabled();
+    await user.clear(endpoint);
+    await user.type(endpoint, "https://example.invalid/models");
+    expect(screen.getByTestId("provider-detail-save")).toBeEnabled();
+
     await user.click(screen.getByTestId("provider-detail-save"));
     expect(onSubmitted).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -259,6 +267,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
             enabled: true,
             auth: "api_key",
             api_key_ref: "vault:providers/gemini/api-key",
+            express_discovery_endpoint: "https://example.invalid/models",
           },
         }),
       })

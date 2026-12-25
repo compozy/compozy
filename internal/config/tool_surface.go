@@ -448,7 +448,7 @@ func providerMutableConfigPolicy(clean []string) (PathPolicy, bool) {
 		case "enabled":
 			policy.Kind = ConfigValueBool
 			return policy, true
-		case "project", "location", "auth", "credentials_file_ref", "api_key_ref":
+		case "project", "location", "auth", "credentials_file_ref", "api_key_ref", "express_discovery_endpoint":
 			policy.Kind = ConfigValueString
 			return policy, true
 		}

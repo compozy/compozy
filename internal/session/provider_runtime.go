@@ -276,19 +276,25 @@ func providerLookupEnv(env []string) func(string) (string, bool) {
 }
 
 func (m *Manager) subagentProbeEnv(
-	ctx context.Context, name, profileName, cwd string, provider compozyconfig.ProviderConfig,
+	ctx context.Context, name string, scope subagentProviderScope, provider compozyconfig.ProviderConfig,
 ) (compozyconfig.ProviderConfig, authproviders.ProbeEnv, error) {
 	env := authproviders.ProbeEnv{ProviderName: name, HomePaths: m.homePaths}
 	if provider.VertexEnabled() {
-		var err error
+		_, root, err := m.resolveSessionWorktree(ctx, scope.catalog.WorkspaceID, scope.worktreeID)
+		if err != nil {
+			return provider, env, fmt.Errorf("session: resolve subagent checkout: %w", err)
+		}
+		if root == "" {
+			root = scope.cwd
+		}
 		metadata := providerSecretMetadataResolver{resolver: m.providerSecrets}
-		provider, err = authproviders.ProfileProviderConfig(ctx, name, profileName, provider, metadata)
+		provider, err = authproviders.ProfileProviderConfig(ctx, name, scope.profileName, provider, metadata)
 		if err != nil {
 			return provider, env, fmt.Errorf("session: resolve subagent Vertex profile: %w", err)
 		}
 		env, err = authproviders.DaemonProbeEnv(ctx, &authproviders.DaemonProbeEnvOptions{
 			HomePaths:  m.homePaths,
-			CommandDir: cwd,
+			CommandDir: root,
 			Vault:      metadata,
 		}, name, provider)
 		if err != nil {
@@ -301,23 +307,16 @@ func (m *Manager) subagentProbeEnv(
 type subagentProviderScope struct {
 	profileName string
 	cwd         string
+	worktreeID  string
+	isolated    bool
 	catalog     modelcatalog.CatalogExecutionContext
 }
 
-func (m *Manager) subagentScope(
-	ctx context.Context, parent *Info, profileName, workspaceRoot string,
-) (subagentProviderScope, error) {
-	_, worktreeRoot, err := m.resolveSessionWorktree(ctx, parent.WorkspaceID, parent.WorktreeID)
-	if err != nil {
-		return subagentProviderScope{}, err
-	}
-	if worktreeRoot != "" {
-		workspaceRoot = worktreeRoot
-	}
+func subagentScope(parent *Info, profileName, workspaceRoot string, isolated bool) subagentProviderScope {
 	return subagentProviderScope{
-		profileName: profileName, cwd: workspaceRoot,
+		profileName: profileName, cwd: workspaceRoot, worktreeID: parent.WorktreeID, isolated: isolated,
 		catalog: modelCatalogExecutionContext(parent.ProfileID, parent.WorkspaceID),
-	}, nil
+	}
 }
 
 func unavailableSubagentOption(

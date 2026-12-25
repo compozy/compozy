@@ -219,9 +219,10 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 			Provider: &ProviderSettings{
 				VertexSet: true,
 				Vertex: &compozyconfig.ProviderVertexConfig{
-					Enabled:   new(true),
-					Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-					APIKeyRef: secretRef,
+					Enabled:                  new(true),
+					Auth:                     compozyconfig.ProviderVertexAuthAPIKey,
+					APIKeyRef:                secretRef,
+					ExpressDiscoveryEndpoint: "https://example.invalid/models",
 				},
 			},
 			ProviderSecrets: []ProviderSecretWrite{
@@ -254,6 +255,7 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 		}
 		gemini := mustFindProviderItem(t, envelope.Providers, "gemini")
 		if gemini.Settings.Vertex == nil || gemini.Settings.Vertex.APIKeyRef != secretRef ||
+			gemini.Settings.Vertex.ExpressDiscoveryEndpoint != "https://example.invalid/models" ||
 			gemini.Settings.Vertex.Auth != compozyconfig.ProviderVertexAuthAPIKey {
 			t.Fatalf("gemini.Settings.Vertex = %#v, want api_key ref", gemini.Settings.Vertex)
 		}

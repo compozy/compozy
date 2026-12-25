@@ -164,7 +164,10 @@ func (s *LiveProviderSource) discoveryTarget(
 	if err := applyVertexDiscoveryCommand(&provider, &configuredCommand); err != nil {
 		return liveDiscoveryTarget{}, err
 	}
-	configuredEndpoint := strings.TrimSpace(discovery.Endpoint)
+	configuredEndpoint, err := s.discoveryEndpoint(provider)
+	if err != nil {
+		return liveDiscoveryTarget{}, permanentSourceFailure(err)
+	}
 	hasConfiguredPath := configuredCommand != "" || configuredEndpoint != ""
 	if discovery.Enabled != nil && !*discovery.Enabled {
 		return liveDiscoveryTarget{}, ErrSourceDisabled
@@ -370,6 +373,9 @@ func liveVertexFingerprint(provider compozyconfig.ProviderConfig) string {
 		return ""
 	}
 	parts := provider.Vertex.IdentityParts()
+	if endpoint := strings.TrimSpace(provider.Vertex.ExpressDiscoveryEndpoint); endpoint != "" {
+		parts = append(parts, endpoint)
+	}
 	if selectors := provider.VertexADCDeclarations(); len(selectors) > 0 {
 		parts = append(parts, (compozyconfig.ResolvedAgent{SessionEnv: selectors}).LaunchFingerprint())
 	}
@@ -400,9 +406,13 @@ func (s *LiveProviderSource) discoveryFingerprintTarget(
 	discoveryErr error,
 ) liveDiscoveryTarget {
 	discovery := provider.Models.Discovery
+	endpoint, err := s.discoveryEndpoint(provider)
+	if err != nil {
+		endpoint = "invalid-vertex-endpoint"
+	}
 	target := liveDiscoveryTarget{
 		kind:     s.adapter.defaultKind,
-		endpoint: strings.TrimSpace(discovery.Endpoint),
+		endpoint: endpoint,
 		command:  strings.TrimSpace(discovery.Command),
 	}
 	if target.endpoint != "" {

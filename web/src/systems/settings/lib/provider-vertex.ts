@@ -11,6 +11,7 @@ export interface ProviderVertexValidationErrors {
   location?: string;
   credentials_file_ref?: string;
   api_key_ref?: string;
+  express_discovery_endpoint?: string;
 }
 
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -44,7 +45,8 @@ export function hasProviderVertexConfig(
     Boolean(vertex.location?.trim()) ||
     Boolean(vertex.auth?.trim()) ||
     Boolean(vertex.credentials_file_ref?.trim()) ||
-    Boolean(vertex.api_key_ref?.trim())
+    Boolean(vertex.api_key_ref?.trim()) ||
+    Boolean(vertex.express_discovery_endpoint?.trim())
   );
 }
 
@@ -150,6 +152,13 @@ export function validateProviderVertexDraft(
     if (family === "claude") {
       errors.auth = m.settings_providers_vertex_requires_adc({}, { locale });
     }
+    const endpoint = draft.vertex_express_discovery_endpoint.trim();
+    if (endpoint && !validExpressEndpoint(endpoint)) {
+      errors.express_discovery_endpoint = m.settings_providers_vertex_endpoint_invalid(
+        {},
+        { locale }
+      );
+    }
     const apiKeyRef = draft.vertex_api_key_ref.trim();
     if (!apiKeyRef) {
       errors.api_key_ref = m.settings_providers_vertex_requires_key({}, { locale });
@@ -164,6 +173,16 @@ export function validateProviderVertexDraft(
   }
 
   return errors;
+}
+
+function validExpressEndpoint(value: string): boolean {
+  if (!/^https:\/\//i.test(value) || /[?#@\\\s]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 export function providerVertexDraftIsValid(draft: ProviderDraft): boolean {
@@ -202,8 +221,10 @@ export function providerVertexPayloadFromDraft(
       ? apiKeyRef
       : "";
 
+  const endpoint = draft.vertex_express_discovery_endpoint.trim();
+  const approvedEndpoint = draft.vertex_auth === "api_key" && validExpressEndpoint(endpoint);
   const hasSavedFields = Boolean(
-    validProject || validLocation || validCredentialsRef || validApiKeyRef
+    validProject || validLocation || validCredentialsRef || validApiKeyRef || approvedEndpoint
   );
   if (draft.vertex_enabled || hasSavedFields) {
     payload.auth = draft.vertex_auth;
@@ -212,6 +233,7 @@ export function providerVertexPayloadFromDraft(
   if (validLocation) payload.location = validLocation;
   if (validCredentialsRef) payload.credentials_file_ref = validCredentialsRef;
   if (validApiKeyRef) payload.api_key_ref = validApiKeyRef;
+  if (approvedEndpoint) payload.express_discovery_endpoint = endpoint;
 
   return payload;
 }

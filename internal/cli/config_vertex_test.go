@@ -26,6 +26,7 @@ func TestClassifyProviderVertexConfigPaths(t *testing.T) {
 		{path: "providers.claude.vertex.auth", kind: configSetString},
 		{path: "providers.claude.vertex.credentials_file_ref", kind: configSetString},
 		{path: "providers.gemini.vertex.api_key_ref", kind: configSetString},
+		{path: "providers.gemini.vertex.express_discovery_endpoint", kind: configSetString},
 		{path: "providers.gemini.vertex.unknown", wantErr: true},
 	}
 

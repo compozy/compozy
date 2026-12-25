@@ -83,7 +83,9 @@ func (s *subagentService) resolveDelegationTarget(
 			err,
 		)
 	}
-	target, err := s.runtime.Resolve(ctx, parent, req.Target)
+	requested := req.Target
+	requested.isolatedCheckout = req.Isolation == SubagentIsolationWorktree
+	target, err := s.runtime.Resolve(ctx, parent, requested)
 	if err != nil {
 		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
 			"session: resolve subagent target: %w",

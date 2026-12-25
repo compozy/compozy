@@ -1330,6 +1330,27 @@ func TestProviderAuthLanguage(t *testing.T) {
 			t.Fatalf("auth JSON = %s, %v", data, err)
 		}
 	})
+	t.Run("Should preserve unverified readiness in TOON and provider lists", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		auth := contract.ProviderAuthStatusPayload{State: "authenticated", Unverified: true}
+		for _, bundle := range []outputBundle{
+			providerAuthStatusBundle(providerAuthStatusRecord{State: auth.State, Unverified: true}),
+			providerAuthProbeBundle(contract.ProviderAuthProbeResponse{AuthStatus: auth}),
+		} {
+			got, err := bundle.toon()
+			if err != nil || !strings.Contains(got, "unverified") || !strings.Contains(got, "true") {
+				t.Fatalf("unverified TOON: %q, %v", got, err)
+			}
+		}
+		list := providerListBundle(
+			contract.ProviderListResponse{
+				Providers: []contract.ProviderSummaryPayload{{Name: "test", AuthStatus: auth}},
+			},
+		)
+		if got, err := list.human(); err != nil || !strings.Contains(got, "Configured, access unverified") {
+			t.Fatalf("human list: %q, %v", got, err)
+		}
+	})
 	t.Run("Should only translate the diagnostic prefix on remote probes", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		bundle := providerAuthProbeBundle(contract.ProviderAuthProbeResponse{

@@ -127,12 +127,13 @@ func providerVertexFromPayload(
 		return nil
 	}
 	vertex := &compozyconfig.ProviderVertexConfig{
-		Enabled:            cloneBoolPtr(payload.Enabled),
-		Project:            strings.TrimSpace(payload.Project),
-		Location:           strings.TrimSpace(payload.Location),
-		Auth:               compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(payload.Auth))),
-		CredentialsFileRef: strings.TrimSpace(payload.CredentialsFileRef),
-		APIKeyRef:          strings.TrimSpace(payload.APIKeyRef),
+		Enabled:                  cloneBoolPtr(payload.Enabled),
+		Project:                  strings.TrimSpace(payload.Project),
+		Location:                 strings.TrimSpace(payload.Location),
+		Auth:                     compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(payload.Auth))),
+		CredentialsFileRef:       strings.TrimSpace(payload.CredentialsFileRef),
+		APIKeyRef:                strings.TrimSpace(payload.APIKeyRef),
+		ExpressDiscoveryEndpoint: strings.TrimSpace(payload.ExpressDiscoveryEndpoint),
 	}
 	if vertex.IsZero() {
 		return nil
