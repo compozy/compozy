@@ -18,7 +18,7 @@ import {
 import { PlanUsageMeter } from "@/systems/account/components/plan-usage-meter";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
-import type { AccountStateFixture, ComputerFixture } from "../mocks/remote-computers-types";
+import type { AccountStateFixture, ComputerFixture } from "../lib/remote-computers-types";
 import { ComputerRow } from "./computer-row";
 
 type ComputerFilter = "all" | "connected" | "offline" | "disabled";

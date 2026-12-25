@@ -23,7 +23,7 @@ import type {
   AccountProvider,
   ComputerIconKind,
   ComputerPlatform,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { KeyFingerprint } from "./key-fingerprint";
 

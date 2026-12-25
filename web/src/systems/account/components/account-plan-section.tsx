@@ -5,7 +5,7 @@ import { ExternalLink, Sparkles } from "@compozy/ui/icons";
 
 import { Button, Pill, buttonVariants } from "@compozy/ui";
 
-import type { AccountStateFixture } from "@/systems/computers/mocks/remote-computers-types";
+import type { AccountStateFixture } from "@/systems/computers/lib/remote-computers-types";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import { COMPOZY_SUPPORT_MAILTO, subscriptionStoreName } from "../lib/account-view";

@@ -7,7 +7,7 @@ import {
   type ComputerLoadFixture,
   type LoadBalancingWeight,
   type LocalComputerFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import type { HostResourcesResponse } from "../types";
 
 /** Resource samples older than 15 s count as unsampled (Business Rule 16, US-015.EC-1). */

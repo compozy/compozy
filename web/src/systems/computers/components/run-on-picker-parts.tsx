@@ -5,7 +5,7 @@ import { Scale } from "@compozy/ui/icons";
 
 import { cn, CommandItem, CommandSelectGroup, Spinner, StatusDot } from "@compozy/ui";
 
-import type { ComputerFixture, LocalComputerFixture } from "../mocks/remote-computers-fixtures";
+import type { ComputerFixture, LocalComputerFixture } from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 

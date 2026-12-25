@@ -4,7 +4,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
   ComputerIconKind,
   ComputerPlatform,
-} from "@/systems/computers/mocks/remote-computers-types";
+} from "@/systems/computers/lib/remote-computers-types";
 import type { ProfileOwner, ProfileScopeParams } from "@/systems/profiles";
 import {
   ownerDataScope,

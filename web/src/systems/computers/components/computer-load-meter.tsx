@@ -11,7 +11,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 
-import type { ComputerLoadFixture } from "../mocks/remote-computers-fixtures";
+import type { ComputerLoadFixture } from "../lib/remote-computers-types";
 
 const GB = 1024 * 1024 * 1024;
 

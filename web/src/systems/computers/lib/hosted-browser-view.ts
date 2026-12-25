@@ -8,7 +8,7 @@ import {
   type ComputerFixture,
   type HostedPeerFixture,
   type RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 
 export const DEFAULT_HOSTED_SCOPES: readonly RemoteScope[] = [
   "sessions:operate",

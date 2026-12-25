@@ -4,7 +4,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type {
   ComputerIconKind,
   ComputerPlatform,
-} from "@/systems/computers/mocks/remote-computers-types";
+} from "@/systems/computers/lib/remote-computers-types";
 
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
 

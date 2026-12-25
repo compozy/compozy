@@ -13,7 +13,7 @@ import {
   StatusDot,
 } from "@compozy/ui";
 
-import type { AccountUnaddedComputerFixture } from "../mocks/remote-computers-fixtures";
+import type { AccountUnaddedComputerFixture } from "../lib/remote-computers-types";
 import {
   LINK_WITH_COMMAND_FIXTURE,
   type AddComputerMethod,

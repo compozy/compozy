@@ -8,7 +8,7 @@ import type { SshTargetDraft } from "../components/add-computer-ssh-picker";
 import type {
   AccountUnaddedComputerFixture,
   SshHostSuggestionFixture,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import type {
   AddComputerMethod,
   AddComputerSshStage,

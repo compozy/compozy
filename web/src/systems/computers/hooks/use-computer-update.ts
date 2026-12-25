@@ -9,7 +9,7 @@ import {
   startComputerUpdate,
 } from "../adapters/computers-api";
 import { computerRegistryKeys } from "../lib/query-keys";
-import type { ComputerFixture } from "../mocks/remote-computers-types";
+import type { ComputerFixture } from "../lib/remote-computers-types";
 import type { ComputerSetupStatusPayload } from "../types";
 
 export function useComputerUpdate() {

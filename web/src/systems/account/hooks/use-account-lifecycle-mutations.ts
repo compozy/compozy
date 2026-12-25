@@ -8,7 +8,7 @@ import { toast } from "@compozy/ui";
 
 import { evictAccountScopedState, onAccountScopeEvicted } from "@/lib/computer-scope";
 import type { CreatedAccountTokenFixture } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
-import type { AccountTokenFixture } from "@/systems/computers/mocks/remote-computers-types";
+import type { AccountTokenFixture } from "@/systems/computers/lib/remote-computers-types";
 
 import {
   AccountApiError,

@@ -23,10 +23,7 @@ import { ProviderLogo } from "@/systems/settings/components/provider-logo";
 import { ProviderStatusLabel } from "@/systems/settings/components/provider-status-label";
 
 import { providerLoginCommand } from "../lib/provider-view";
-import type {
-  ComputerFixture,
-  ComputerProviderAuthFixture,
-} from "../mocks/remote-computers-fixtures";
+import type { ComputerFixture, ComputerProviderAuthFixture } from "../lib/remote-computers-types";
 import { buildSshUpdateSteps } from "../lib/computer-setup-steps";
 import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";

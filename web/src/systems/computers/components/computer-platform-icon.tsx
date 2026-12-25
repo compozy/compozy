@@ -3,11 +3,7 @@ import { Cpu, Laptop, Monitor, ServerIcon, Smartphone, Terminal } from "@compozy
 
 import { KindIcon, type KindIconSize, type KindIconTone } from "@compozy/ui";
 
-import type {
-  ComputerIconKind,
-  ComputerPlatform,
-  DeviceKind,
-} from "../mocks/remote-computers-fixtures";
+import type { ComputerIconKind, ComputerPlatform, DeviceKind } from "../lib/remote-computers-types";
 
 export interface ComputerPlatformIconProps extends Omit<ComponentProps<"span">, "children"> {
   platform?: ComputerPlatform;

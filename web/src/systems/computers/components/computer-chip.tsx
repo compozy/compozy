@@ -20,7 +20,7 @@ import {
   type ComputerFixture,
   type ComputerIconKind,
   type ComputerPlatform,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { ComputerStatusChip } from "./computer-status-chip";

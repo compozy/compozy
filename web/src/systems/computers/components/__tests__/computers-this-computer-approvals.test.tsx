@@ -8,7 +8,7 @@ import { PhoneAppRow } from "../phone-app-row";
 import { useLocalRemoteControls } from "../../hooks/use-local-remote-controls";
 import { toLocalComputerView } from "../../lib/computer-view";
 import { phoneAppLinks } from "../../lib/phone-app-links";
-import type { AccountStateFixture } from "../../mocks/remote-computers-types";
+import type { AccountStateFixture } from "../../lib/remote-computers-types";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

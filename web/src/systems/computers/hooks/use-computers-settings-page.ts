@@ -44,7 +44,7 @@ import type {
   ComputerFixture,
   LocalComputerFixture,
   RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { useComputerUpdate } from "./use-computer-update";
 import { useComputerProviders, type UseComputerProvidersOptions } from "./use-computer-providers";
 import { useComputerRename } from "./use-computer-rename";

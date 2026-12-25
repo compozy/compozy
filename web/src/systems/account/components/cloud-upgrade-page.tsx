@@ -18,7 +18,7 @@ import type {
   AccountProvider,
   ComputerIconKind,
   ComputerPlatform,
-} from "@/systems/computers/mocks/remote-computers-fixtures";
+} from "@/systems/computers/lib/remote-computers-types";
 import type { Locale } from "@compozy/i18n";
 import { accountPlanOptions } from "../lib/plan-options";
 

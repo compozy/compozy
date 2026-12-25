@@ -7,7 +7,7 @@ import {
   type AccountDeviceFixture,
   type DeviceKind,
   type PendingApprovalFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import type { RemoteDevicePayload } from "../types";
 
 function formatRelativeLabel(

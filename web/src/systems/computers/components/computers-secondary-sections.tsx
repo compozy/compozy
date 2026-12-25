@@ -12,7 +12,7 @@ import type {
   AccountUnaddedComputerFixture,
   ComputerFixture,
   LocalComputerFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 export interface AccountComputersSectionProps {

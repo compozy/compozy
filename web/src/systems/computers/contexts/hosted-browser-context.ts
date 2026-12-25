@@ -4,7 +4,7 @@ import type {
   ComputerFixture,
   HostedPeerFixture,
   RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 
 export interface HostedBrowserContextValue {
   /** The hosted computer currently serving this browser tab. */

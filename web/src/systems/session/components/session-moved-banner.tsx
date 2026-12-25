@@ -5,7 +5,7 @@ import { ArrowRight, FolderGit2, GitFork } from "@compozy/ui/icons";
 
 import { Alert, Button } from "@compozy/ui";
 
-import type { ComputerStatus } from "@/systems/computers/mocks/remote-computers-types";
+import type { ComputerStatus } from "@/systems/computers/lib/remote-computers-types";
 
 import {
   sessionMovedWorktreeText,

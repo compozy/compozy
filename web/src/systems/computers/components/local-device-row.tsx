@@ -8,7 +8,7 @@ import {
   DISPLAYED_REMOTE_SCOPES,
   type AccountDeviceFixture,
   type RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 
 function LocalDeviceBadges({ admin, thisDevice }: { admin: boolean; thisDevice: boolean }) {

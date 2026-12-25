@@ -11,7 +11,7 @@ import {
   type ComputerFixture,
   type LoadBalancingWeight,
   type LocalComputerFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 

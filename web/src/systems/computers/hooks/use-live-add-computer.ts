@@ -27,7 +27,7 @@ import { toAvailableComputerView, toSSHHostSuggestionView } from "../lib/compute
 import type {
   AccountUnaddedComputerFixture,
   SshHostSuggestionFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import type {
   AddComputerMethod,
   AddComputerSshStage,

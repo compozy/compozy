@@ -9,7 +9,7 @@ import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
 import type {
   ApprovalState,
   PendingApprovalFixture,
-} from "@/systems/computers/mocks/remote-computers-fixtures";
+} from "@/systems/computers/lib/remote-computers-types";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 export interface AccountPendingApprovalsSectionProps {

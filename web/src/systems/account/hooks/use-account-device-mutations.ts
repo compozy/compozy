@@ -9,7 +9,7 @@ import { onAccountScopeEvicted } from "@/lib/computer-scope";
 
 import { patchRemoteStatus } from "@/systems/computers/adapters/remote-host-api";
 import { computerRegistryKeys } from "@/systems/computers/lib/query-keys";
-import type { AccountDeviceFixture } from "@/systems/computers/mocks/remote-computers-types";
+import type { AccountDeviceFixture } from "@/systems/computers/lib/remote-computers-types";
 
 import {
   decideAccountApproval,

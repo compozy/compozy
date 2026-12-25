@@ -7,7 +7,7 @@ import { uncountedComputerNames, useComputers, type ComputerRead } from "@/syste
 import type {
   ComputerFixture,
   LocalComputerFixture,
-} from "@/systems/computers/mocks/remote-computers-types";
+} from "@/systems/computers/lib/remote-computers-types";
 import {
   profilesListOptions,
   useProfilePerProfileScope,

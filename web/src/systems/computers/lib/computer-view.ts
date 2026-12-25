@@ -14,7 +14,7 @@ import {
   type HostedRouteState,
   type LocalComputerFixture,
   type SshHostSuggestionFixture,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import type {
   AvailableComputerPayload,
   ComputerPayload,

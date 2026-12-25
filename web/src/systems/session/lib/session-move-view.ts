@@ -9,7 +9,7 @@ import type {
   ComputerIconKind,
   ComputerPlatform,
   ComputerStatus,
-} from "@/systems/computers/mocks/remote-computers-types";
+} from "@/systems/computers/lib/remote-computers-types";
 
 /** A computer as the move surfaces name it: mark plus name, never a bare id. */
 export interface SessionMoveComputer {

@@ -17,7 +17,7 @@ import type {
   ComputerFixture,
   ComputerProviderAuthFixture,
   RemoteScope,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import type { UpdateRunState } from "../mocks/remote-computers-fixtures-lane-b";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { ComputerStatusChip } from "./computer-status-chip";

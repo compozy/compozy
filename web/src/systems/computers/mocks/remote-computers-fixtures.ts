@@ -11,9 +11,9 @@ import {
   type ComputerFixture,
   type ComputerRouteFixture,
   type LocalComputerFixture,
-} from "./remote-computers-types";
+} from "../lib/remote-computers-types";
 
-export * from "./remote-computers-types";
+export * from "../lib/remote-computers-types";
 export * from "./remote-computers-account-fixtures";
 export {
   HOSTED_PEERS,

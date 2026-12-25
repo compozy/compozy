@@ -7,7 +7,7 @@ import {
   type SshHostSuggestionFixture,
   type UnifiedSessionFixture,
   type UpgradeMigrationNoticeFixture,
-} from "./remote-computers-types";
+} from "../lib/remote-computers-types";
 
 const GB = 1024 * 1024 * 1024;
 const OWNER_EMAIL = "pedro@example.com";

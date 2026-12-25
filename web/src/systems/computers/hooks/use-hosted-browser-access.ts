@@ -35,7 +35,7 @@ import {
   toHostedComputerFixture,
   toHostedPeerViews,
 } from "../lib/hosted-browser-view";
-import type { HostedPeerFixture } from "../mocks/remote-computers-types";
+import type { HostedPeerFixture } from "../lib/remote-computers-types";
 
 export type { HostedBrowserGateState } from "../lib/hosted-browser-bootstrap";
 

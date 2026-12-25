@@ -9,7 +9,7 @@ import { onAccountScopeEvicted } from "@/lib/computer-scope";
 
 import { patchComputer } from "../adapters/computers-api";
 import { computerRegistryKeys } from "../lib/query-keys";
-import type { ComputerFixture } from "../mocks/remote-computers-types";
+import type { ComputerFixture } from "../lib/remote-computers-types";
 
 export interface ComputerRenameState {
   target: ComputerFixture | null;

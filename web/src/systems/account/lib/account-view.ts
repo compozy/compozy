@@ -13,7 +13,7 @@ import type {
   DeviceKind,
   PendingApprovalFixture,
   RemoteScope,
-} from "@/systems/computers/mocks/remote-computers-types";
+} from "@/systems/computers/lib/remote-computers-types";
 
 import { AccountApiError } from "../adapters/account-api-error";
 import type {

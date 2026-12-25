@@ -9,7 +9,7 @@ import {
   DISPLAYED_REMOTE_SCOPES,
   type ComputerRouteFixture,
   type RemoteScope,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 
 const ROUTE_KIND_LABEL = (locale: Locale): Record<ComputerRouteFixture["kind"], string> => ({
   get direct() {

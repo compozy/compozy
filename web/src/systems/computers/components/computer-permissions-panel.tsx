@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { StateGlyph } from "@compozy/ui";
 
-import { DISPLAYED_REMOTE_SCOPES, type ComputerFixture } from "../mocks/remote-computers-fixtures";
+import { DISPLAYED_REMOTE_SCOPES, type ComputerFixture } from "../lib/remote-computers-types";
 
 export function ComputerPermissionsPanel({ computer }: { computer: ComputerFixture }) {
   const locale = useLocale();

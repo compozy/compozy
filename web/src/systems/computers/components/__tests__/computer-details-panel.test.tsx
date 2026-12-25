@@ -19,7 +19,7 @@ import {
   DETAILS_INCOMPATIBLE_MANUAL,
   DETAILS_WORKSTATION,
 } from "../../mocks/remote-computers-fixtures-lane-b";
-import type { ComputerFixture } from "../../mocks/remote-computers-types";
+import type { ComputerFixture } from "../../lib/remote-computers-types";
 
 function connectionCheckText(computer: ComputerFixture, locale: "en" | "pt-BR" = "en"): string {
   const view = render(

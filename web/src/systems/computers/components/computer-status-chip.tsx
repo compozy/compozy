@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 
 import { cn, Pill, Spinner, type PillTone } from "@compozy/ui";
 
-import type { ComputerStatus } from "../mocks/remote-computers-fixtures";
+import type { ComputerStatus } from "../lib/remote-computers-types";
 
 interface StatusPresentation {
   label: string;

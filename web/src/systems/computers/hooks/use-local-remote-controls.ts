@@ -30,7 +30,7 @@ import type {
   AccountDeviceFixture,
   PendingApprovalFixture,
   RemoteScope,
-} from "../mocks/remote-computers-types";
+} from "../lib/remote-computers-types";
 import { useRemoteLink } from "./use-remote-link";
 
 const HOSTED_ROUTE_POLL_INTERVAL_MS = 1_500;

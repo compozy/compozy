@@ -22,7 +22,7 @@ import type { AddComputerLiveController } from "../hooks/use-live-add-computer";
 import type {
   AccountUnaddedComputerFixture,
   SshHostSuggestionFixture,
-} from "../mocks/remote-computers-fixtures";
+} from "../lib/remote-computers-types";
 import type {
   AddComputerMethod,
   AddComputerSshStage,
