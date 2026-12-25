@@ -58,7 +58,7 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 			return contract.DoctorPayload{}, err
 		}
 	}
-	if err := h.registerSessionMetadataDoctorProbe(registry); err != nil {
+	if err := h.registerSessionRecordDoctorProbes(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
 	if h.DeadEntities != nil && h.Workspaces != nil {
@@ -156,9 +156,14 @@ func (h *BaseHandlers) adapterStartupDiagnostics(ctx context.Context,
 	return items, nil
 }
 
-func (h *BaseHandlers) registerSessionMetadataDoctorProbe(registry *doctor.Registry) error {
+func (h *BaseHandlers) registerSessionRecordDoctorProbes(registry *doctor.Registry) error {
 	if source, ok := h.Sessions.(doctor.SessionMetadataHealthSource); ok {
-		return registry.Register(&doctor.SessionMetadataProbe{Source: source})
+		if err := registry.Register(&doctor.SessionMetadataProbe{Source: source}); err != nil {
+			return err
+		}
+	}
+	if source, ok := h.Sessions.(doctor.SessionRecoveryFailureSource); ok {
+		return registry.Register(&doctor.SessionRecoveryProbe{Source: source})
 	}
 	return nil
 }

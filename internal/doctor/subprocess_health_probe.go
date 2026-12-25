@@ -85,7 +85,7 @@ func (p *SubprocessHealthProbe) Run(
 	},
 		diagnostics.WithEvidence(map[string]any{
 			"session_id":           strings.TrimSpace(first.SessionID),
-			"workspace_id":         strings.TrimSpace(first.WorkspaceID),
+			evidenceWorkspaceID:    strings.TrimSpace(first.WorkspaceID),
 			"agent_name":           strings.TrimSpace(first.AgentName),
 			"last_checked_at":      subprocessHealthTimestamp(first.Health.LastCheckedAt),
 			"consecutive_failures": first.Health.ConsecutiveFailures,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -538,6 +539,77 @@ func TestSessionMetadataProbe(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: doctor names each session that the last start held back, with its cause and its next step,
+// and a long list stays bounded and says how many sessions it omits.
+func TestSessionRecoveryProbe(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, failures []session.RecoveryFailure) []contract.DiagnosticItem {
+		t.Helper()
+		registry := NewRegistry()
+		if err := registry.Register(&SessionRecoveryProbe{Source: recoveryFailureSourceStub(failures)}); err != nil {
+			t.Fatal(err)
+		}
+		items, err := NewRunner(registry).Run(t.Context(), RunOptions{Only: []string{SessionRecoveryProbeID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	held := func(id string) session.RecoveryFailure {
+		return session.NewRecoveryFailure(id, "ws-1", fmt.Errorf("open retained history: %w", store.ErrSchemaAhead))
+	}
+
+	t.Run("Should report a start that held no session back", func(t *testing.T) {
+		t.Parallel()
+		items := run(t, nil)
+		if len(items) != 1 || items[0].Severity != contract.SeverityOK {
+			t.Fatalf("items = %#v, want one passing item", items)
+		}
+	})
+
+	t.Run("Should name the held session with its cause and next step", func(t *testing.T) {
+		t.Parallel()
+		items := run(t, []session.RecoveryFailure{held("sess-0123456789abcdef")})
+		if len(items) != 1 {
+			t.Fatalf("items = %#v, want one item for the held session", items)
+		}
+		item := items[0]
+		if item.Severity != contract.SeverityWarn || !strings.Contains(item.Title, "sess-0123456789abcdef") ||
+			!strings.Contains(item.Message, session.RecoveryCauseSchemaAhead.NextStep()) ||
+			!strings.Contains(item.SuggestedCommand, "sess-0123456789abcdef") {
+			t.Fatalf("item = %#v, want the session, its next step and a command", item)
+		}
+		reason, ok := item.Evidence["error"].(string)
+		if item.Evidence["session_id"] != "sess-0123456789abcdef" || item.Evidence["workspace_id"] != "ws-1" ||
+			item.Evidence["cause"] != string(session.RecoveryCauseSchemaAhead) ||
+			!ok || !strings.Contains(reason, store.ErrSchemaAhead.Error()) {
+			t.Fatalf("evidence = %#v, want the session and the typed cause", item.Evidence)
+		}
+	})
+
+	t.Run("Should bound a long list and count the omitted sessions", func(t *testing.T) {
+		t.Parallel()
+		failures := make([]session.RecoveryFailure, 0, maxSessionRecoveryItems+3)
+		for index := range maxSessionRecoveryItems + 3 {
+			failures = append(failures, held(fmt.Sprintf("sess-%02d", index)))
+		}
+		items := run(t, failures)
+		if len(items) != maxSessionRecoveryItems+1 {
+			t.Fatalf("items = %d, want %d sessions and one summary", len(items), maxSessionRecoveryItems)
+		}
+		summary := items[slices.IndexFunc(items, func(item contract.DiagnosticItem) bool {
+			return item.ID == SessionRecoveryProbeID
+		})]
+		if summary.Evidence["omitted_count"] != 3 || summary.Evidence["held_count"] != len(failures) {
+			t.Fatalf("summary evidence = %#v, want 3 omitted sessions", summary.Evidence)
+		}
+	})
+}
+
+type recoveryFailureSourceStub []session.RecoveryFailure
+
+func (s recoveryFailureSourceStub) RecoveryFailures() []session.RecoveryFailure { return s }
 
 type metadataHealthSourceStub struct{ failures loggerpkg.FailureSummary }
 

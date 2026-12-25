@@ -16,6 +16,8 @@ import (
 const (
 	defaultRunTimeout   = 30 * time.Second
 	defaultProbeTimeout = 5 * time.Second
+
+	evidenceWorkspaceID = "workspace_id"
 )
 
 // Probe executes one doctor diagnostic check.
