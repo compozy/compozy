@@ -42,7 +42,8 @@ describe("OsPaletteViewStack profiles integration", () => {
       header: null,
       empty: <span>No profiles</span>,
       note: null,
-      backHint: "Profiles",
+      awaitingRows: false,
+      backHint: "back",
       resetKey: "profiles",
       onEmptyQueryBackspace: () => false,
     });

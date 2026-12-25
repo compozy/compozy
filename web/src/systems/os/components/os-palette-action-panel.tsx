@@ -33,6 +33,7 @@ import {
   paletteInputRailClass,
   paletteRowClass,
 } from "../lib/palette-view-inset";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 import { OsShortcutChords } from "./os-shortcut-chords";
 
 interface PaletteActionPanelItemProps {
@@ -60,18 +61,20 @@ function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) 
       value={action.id}
       onSelect={() => onRun(action)}
     >
-      {emoji ? (
-        <span aria-hidden="true" className="text-badge leading-none">
-          {action.icon}
-        </span>
-      ) : (
-        <KindIcon
-          className={cn("size-3.5 shrink-0", action.destructive && "text-destructive")}
-          fallback={CMD_PALETTE_ICON_FALLBACK}
-          kind={action.icon}
-          registry={cmdPaletteIconRegistry}
-        />
-      )}
+      <OsPaletteRowMark>
+        {emoji ? (
+          <span aria-hidden="true" className="text-badge leading-none">
+            {action.icon}
+          </span>
+        ) : (
+          <KindIcon
+            className={cn("size-3.5", action.destructive && "text-destructive")}
+            fallback={CMD_PALETTE_ICON_FALLBACK}
+            kind={action.icon}
+            registry={cmdPaletteIconRegistry}
+          />
+        )}
+      </OsPaletteRowMark>
       <span className="min-w-0 wrap-anywhere leading-snug">{action.title}</span>
       {action.primary ? (
         <CommandShortcut aria-label={m.shell_runs_on_enter({}, { locale })}>↩</CommandShortcut>

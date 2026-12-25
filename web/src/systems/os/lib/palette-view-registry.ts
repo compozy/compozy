@@ -127,11 +127,18 @@ export interface PaletteViewContent {
   /** Selection-driven detail that stays beside the list without owning focus. */
   readonly aside?: ReactNode;
   onSelectionChange?(value: string): void;
-  /** Filter chrome rendered between the input and the results. */
+  /** Filters, bands and other chrome rendered between the input and the results. */
   readonly header: ReactNode | null;
+  /** The header has filter chips, so ⇥ goes from the field to one. */
+  readonly hasFilters?: boolean;
+  /** A grid draws its tiles in `body`, so it says here that one can be selected. */
+  readonly hasTiles?: boolean;
   /** Shown in place of the results when `rows` is empty — names why. */
   readonly empty: ReactNode;
-  /** `empty` stands for rows on their way, so a wide view keeps its columns. */
+  /**
+   * `empty` stands for rows on their way, so a wide view keeps its columns and the footer keeps the
+   * keys of a result.
+   */
   readonly awaitingRows?: boolean;
   /**
    * The line above the footer, outside the scroll area of a wide view: what its answer lacks.
@@ -165,6 +172,17 @@ export interface PaletteViewContent {
    * keystroke (it had a filter to clear); `false` pops one level.
    */
   onEmptyQueryBackspace(): boolean;
+}
+
+/** The move and open keys act on something: a result that can run, or one that is on its way. */
+export function paletteViewHasTargets(
+  content: Pick<PaletteViewContent, "rows" | "hasTiles" | "awaitingRows">
+): boolean {
+  return (
+    content.awaitingRows === true ||
+    content.hasTiles === true ||
+    content.rows.some(row => row.disabled !== true)
+  );
 }
 
 export interface PaletteViewControllerInput {

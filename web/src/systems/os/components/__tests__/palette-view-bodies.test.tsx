@@ -183,6 +183,7 @@ describe("command palette view bodies", () => {
       <PaletteGridView
         columns={1}
         grid={grid}
+        label="Notes"
         onAction={vi.fn()}
         onSelectionChange={onSelectionChange}
       />
@@ -248,7 +249,7 @@ describe("command palette view bodies", () => {
       filterLocally: true,
     });
     expect(content.empty).toBeNull();
-    withUI(<PaletteGridView loading grid={{ sections: [] }} onAction={vi.fn()} />);
+    withUI(<PaletteGridView loading grid={{ sections: [] }} label="Notes" onAction={vi.fn()} />);
     expect(screen.queryByText("No items yet")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Loading view");
   });

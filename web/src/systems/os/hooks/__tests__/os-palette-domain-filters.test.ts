@@ -1,5 +1,5 @@
 // Suite: palette domain filter projection
-// Invariant: task statuses collapse onto the chip ids, unknown statuses keep their slug, and empty filters stay labeled.
+// Invariant: a chip names the status that its rows show, synonyms collapse onto one chip, unknown statuses keep their slug, and empty filters stay labeled.
 // Boundary IN: domainChips / domainFilter / domainEmptyMessage.
 // Boundary OUT: OsPaletteDomainChips rendering.
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ function row(status?: string): OsPaletteDomainRow {
 
 describe("palette domain filter projection", () => {
   it("Should map domain statuses onto sorted populated chips and keep unknown slugs [RA0301]", () => {
-    expect(domainFilter(row("ready"))).toBe("queued");
+    expect(domainFilter(row("ready"))).toBe("ready");
     expect(domainFilter(row("in_progress"))).toBe("running");
     expect(domainFilter(row("needs_attention"))).toBe("needs-approval");
     expect(domainFilter(row("completed"))).toBe("done");
@@ -27,12 +27,12 @@ describe("palette domain filter projection", () => {
     expect(domainFilter(row())).toBe("all");
 
     const chips = domainChips("Loops", [row("ready"), row("failed"), row()]);
-    expect(chips.map(chip => chip.id)).toEqual(["all", "failed", "queued"]);
+    expect(chips.map(chip => chip.id)).toEqual(["all", "failed", "ready"]);
     const localized = domainChips("Loops", [row("ready"), row("failed"), row()], "pt-BR");
     expect(localized.map(chip => chip.id)).toEqual(chips.map(chip => chip.id));
-    expect(localized.find(chip => chip.id === "queued")?.label).toBe("Na fila");
+    expect(localized.find(chip => chip.id === "ready")?.label).toBe("Pronto");
     expect(chips[0]?.count).toBe(3);
-    expect(chips.find(chip => chip.id === "queued")?.count).toBe(1);
+    expect(chips.find(chip => chip.id === "ready")?.count).toBe(1);
     expect(chips.find(chip => chip.id === "failed")?.count).toBe(1);
   });
 

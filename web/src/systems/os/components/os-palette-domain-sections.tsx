@@ -1,7 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell";
 import { paletteSectionLabel } from "../lib/palette-section-label";
 import { useLocale } from "@compozy/i18n/react";
-import { AlertCircle } from "@compozy/ui/icons";
 
 import { CommandGroup, CommandItem } from "@compozy/ui";
 
@@ -13,6 +12,7 @@ import type {
 } from "../hooks/use-os-palette-domain-search";
 import { getOsAppDescriptor } from "../lib/app-catalog";
 import { paletteRootGroupClass, paletteRowClass } from "../lib/palette-view-inset";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 import { OsPaletteRowsSkeleton } from "./os-palette-skeletons";
 
 export interface OsPaletteDomainSectionsProps {
@@ -38,16 +38,13 @@ export function OsPaletteDomainSections({
         key={section.title}
       >
         {section.error === null ? null : (
-          <CommandItem
-            className={`${paletteRowClass} text-eyebrow text-destructive`}
+          <div
+            className="px-3 py-1 text-small-body wrap-anywhere text-subtle"
             data-testid={`os-palette-domain-error-${section.title.toLowerCase().replaceAll(" ", "-")}`}
-            disabled
-            forceMount
-            value={`${section.title}:error`}
+            role="status"
           >
-            <AlertCircle className="size-3.5 shrink-0" />
             {section.error}
-          </CommandItem>
+          </div>
         )}
         {section.rows.map(row => {
           const Icon = row.icon ?? getOsAppDescriptor(row.app).icon;
@@ -61,8 +58,10 @@ export function OsPaletteDomainSections({
               value={row.key}
               onSelect={() => onOpen(row)}
             >
-              <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 truncate leading-none">{row.label}</span>
+              <OsPaletteRowMark>
+                <Icon aria-hidden="true" className="size-3.5" />
+              </OsPaletteRowMark>
+              <span className="min-w-0 truncate">{row.label}</span>
               {row.detail ? (
                 <span className="ml-auto max-w-48 shrink truncate text-eyebrow text-subtle">
                   {row.detail}

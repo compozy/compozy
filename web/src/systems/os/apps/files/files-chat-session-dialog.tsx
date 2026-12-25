@@ -26,6 +26,7 @@ import {
   type SessionPayload,
 } from "@/systems/session";
 
+import { OsPaletteRowMark } from "../../components/os-palette-row-mark";
 import { OsPaletteSessionRow } from "../../components/os-palette-session-row";
 import { OsPaletteSessionRowsSkeleton } from "../../components/os-palette-skeletons";
 import {
@@ -169,10 +170,10 @@ function FilesChatSessions({
             onSelect={startSession}
             value="new-session"
           >
-            {/* The width of a session's mark, so the label stands on the session titles. */}
-            <span aria-hidden="true" className="flex w-4.5 shrink-0 justify-center">
-              <Plus className="text-subtle" />
-            </span>
+            {/* The mark column of a session row, so the label stands on the session titles. */}
+            <OsPaletteRowMark className="text-subtle">
+              <Plus aria-hidden="true" />
+            </OsPaletteRowMark>
             {m.shell_apps_new_session({}, { locale })}
           </CommandItem>
         </CommandGroup>

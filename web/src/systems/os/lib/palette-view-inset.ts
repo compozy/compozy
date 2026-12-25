@@ -1,10 +1,14 @@
 /**
  * Palette spatial grammar: one 20px left rail, 32px command rows.
  *
- * Command keeps `p-1` (4px). List `px-1` + item `px-3` lands the search
- * glyph, group labels, and row marks on the same edge. Footer keys and
- * breadcrumb marks use `px-4` inside that frame. Do not add a second
- * frame pad — that is what used to split the rail into three edges.
+ * Command keeps `p-1` (4px). List `px-1` + item `px-3` lands the group
+ * labels and the mark column on the same edge. Footer keys and breadcrumb
+ * marks use `px-4` inside that frame. Do not add a second frame pad — that
+ * is what used to split the rail into three edges.
+ *
+ * Each row starts with `OsPaletteRowMark` (20px) and a 12px gap, so every
+ * label of a list starts in one column. The row classes set no line height:
+ * a truncated label needs its own, or its descenders are cut.
  *
  * Zones stay distinct: a `--line` hairline closes the query head, then
  * the results well uses the same 12px inset as its bottom edge. Row
@@ -29,9 +33,12 @@ export const paletteGroupFollowClass = "mt-2 border-t border-line pt-2";
  */
 const paletteCurrentRowClass = "aria-selected:bg-selected";
 
-export const paletteRowClass = `mt-0.5 h-control-compact gap-2 px-3 py-0 leading-none first:mt-0 ${paletteCurrentRowClass}`;
+/** A row that cannot run keeps its ink: the row states the reason, and a fade makes it hard to read. */
+const paletteDisabledRowClass = "data-[disabled=true]:opacity-100";
 
-export const paletteRowTwoLineClass = `mt-0.5 min-h-11 gap-2 px-3 py-1.5 leading-none first:mt-0 ${paletteCurrentRowClass}`;
+export const paletteRowClass = `mt-0.5 h-control-compact gap-3 px-3 py-0 first:mt-0 ${paletteDisabledRowClass} ${paletteCurrentRowClass}`;
+
+export const paletteRowTwoLineClass = `mt-0.5 min-h-11 gap-3 px-3 py-1 first:mt-0 ${paletteDisabledRowClass} ${paletteCurrentRowClass}`;
 
 /** Search results: a space separates the groups, not a line. */
 export const paletteResultGroupClass =
@@ -47,7 +54,7 @@ export function paletteRootGroupClass(searching: boolean, follows = true): strin
  * A result has two lines or more. A row of an earlier answer keeps its ink while the new one comes,
  * so nothing flickers.
  */
-export const paletteResultRowClass = `items-start gap-3 rounded-lg px-3 py-2.5 leading-none data-[disabled=true]:opacity-100 ${paletteCurrentRowClass}`;
+export const paletteResultRowClass = `items-start gap-3 rounded-lg px-3 py-2.5 leading-none ${paletteDisabledRowClass} ${paletteCurrentRowClass}`;
 
 /** One line that acts on the search, in the column of the results. */
 export const paletteActionRowClass = `h-10 gap-3 rounded-lg px-3 py-0 text-item-title leading-none ${paletteCurrentRowClass}`;

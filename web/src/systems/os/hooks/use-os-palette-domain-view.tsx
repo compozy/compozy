@@ -76,7 +76,9 @@ export function useOsPaletteDomainView(
       body: (
         <PaletteGridView
           grid={grid}
+          label={definition.title}
           loading={loading}
+          query={query}
           empty={{
             title: domainEmptyMessage(
               paletteSectionLabel(domainTitle, locale),
@@ -96,6 +98,8 @@ export function useOsPaletteDomainView(
         />
       ),
       header: null,
+      hasTiles: visible.length > 0,
+      awaitingRows: loading,
       empty: null,
       note: null,
       backHint: m.shell_commands_back({}, { locale }),
@@ -119,6 +123,8 @@ export function useOsPaletteDomainView(
       chips.length <= 1 ? null : (
         <OsPaletteDomainChips active={filter} chips={chips} onChange={setFilter} />
       ),
+    hasFilters: chips.length > 1,
+    awaitingRows: loading,
     // Nothing to show yet and the read is out: the rows' shape, never a sentence about them.
     empty: loading ? (
       <OsPaletteRowsSkeleton

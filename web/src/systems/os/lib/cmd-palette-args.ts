@@ -104,6 +104,12 @@ export function validateArgValue(
   return "";
 }
 
+/** What the operator can correct now. The first letters of an option filter the list: no error. */
+function typedArgError(field: PaletteArgField, value: string, locale: Locale): string {
+  if (field.type === "dropdown" && filterArgOptions(field, value).length > 0) return "";
+  return validateArgValue(field, value, locale);
+}
+
 /** Typing or pasting into a field; validation is immediate so paste blocks too. */
 export function setArgValue(
   state: PaletteArgsState,
@@ -115,9 +121,7 @@ export function setArgValue(
     ...state,
     focusField: null,
     fields: state.fields.map(field =>
-      field.name === name
-        ? { ...field, value, error: validateArgValue(field, value, locale) }
-        : field
+      field.name === name ? { ...field, value, error: typedArgError(field, value, locale) } : field
     ),
   };
 }
@@ -146,7 +150,8 @@ export function submitArgs(
   const fields = state.fields.map(field => {
     const typeError = validateArgValue(field, field.value, locale);
     if (typeError !== "") return { ...field, error: typeError };
-    if (field.required && field.value.trim() === "") return { ...field, error: "required" };
+    if (field.required && field.value.trim() === "")
+      return { ...field, error: m.shell_commands_required({}, { locale }) };
     return { ...field, error: "" };
   });
   const blocked = fields.find(field => field.error !== "");
