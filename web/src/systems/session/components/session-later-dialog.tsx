@@ -201,7 +201,7 @@ export function SessionLaterDialog({
       }}
     >
       <DialogContent
-        className="max-w-lg"
+        className="sm:max-w-lg"
         data-testid="session-later-dialog"
         showCloseButton={!isMoving}
       >

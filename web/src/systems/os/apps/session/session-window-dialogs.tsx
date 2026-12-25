@@ -29,7 +29,7 @@ export function SessionClearDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={!isClearing}
-        className="max-w-md"
+        className="sm:max-w-md"
         data-testid="composer-clear-dialog"
       >
         <DialogHeader>
