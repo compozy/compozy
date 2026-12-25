@@ -1,3 +1,5 @@
+import { createThreadStableValue } from "./thread-stable-value";
+
 export interface ThreadMessageLike {
   role?: string;
   createdAt?: Date;
@@ -14,6 +16,25 @@ function messageText(message: ThreadMessageLike) {
     )
     .join("")
     .trim();
+}
+
+const NO_PROMPTS: readonly ThreadMessageLike[] = [];
+
+const stablePrompts = createThreadStableValue<readonly ThreadMessageLike[]>(
+  (held, next) =>
+    held.length === next.length &&
+    held.every(
+      (prompt, index) =>
+        prompt.content === next[index]?.content && prompt.createdAt === next[index]?.createdAt
+    )
+);
+
+/** The prompts of a thread, which record its picks. A token of a reply keeps the same list. */
+export function threadPrompts(
+  messages: readonly ThreadMessageLike[]
+): readonly ThreadMessageLike[] {
+  const prompts = messages.filter(message => message.role === "user");
+  return prompts.length === 0 ? NO_PROMPTS : stablePrompts(messages, prompts);
 }
 
 /** A choice sends its title as an ordinary prompt, so that prompt is the record of the pick. */
