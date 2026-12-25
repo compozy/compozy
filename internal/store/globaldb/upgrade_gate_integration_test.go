@@ -81,6 +81,43 @@ func seedGlobalTelemetryAt(t *testing.T, dbPath string, version int64) {
 func TestCopyThenSwapUpgradeGate(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain manual profile disables without a supervisor attribution", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00274_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO extension_profile_enablement
+			(extension_name,profile_id,enabled) VALUES ('manual',?,0)`, store.DefaultProfileID); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		seedGlobalTelemetryAt(t, path, 273)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(globalMigrationTestContext(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		var enabled bool
+		var cause string
+		if err := upgraded.db.QueryRowContext(t.Context(), `SELECT enabled,supervisor_failure_json
+			FROM extension_profile_enablement WHERE extension_name='manual' AND profile_id=?`, store.DefaultProfileID).Scan(&enabled, &cause); err != nil || enabled || cause != "" {
+			t.Fatalf("manual disable after upgrade = %v, %q, %v", enabled, cause, err)
+		}
+		status, err := store.Status(t.Context(), upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
 	t.Run("Should keep the gate inactive on 00236 databases until migration 00239 exists", func(t *testing.T) {
 		t.Parallel()
 		paths := testUpgradeHomePaths(t)
