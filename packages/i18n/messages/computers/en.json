@@ -250,7 +250,7 @@
     "computers_computer_id": "Computer ID",
     "computers_retrying_connection_to_name": "Retrying connection to {name}…",
     "computers_diagnostics_copied_to_clipboard": "Diagnostics copied to clipboard.",
-    "computers_diagnostics_ready": "Diagnostics ready.",
+    "computers_couldnt_copy_diagnostics": "Couldn't copy the diagnostics.",
     "computers_connection_diagnosis": "Connection diagnosis",
     "computers_retrying_in": "Retrying in ",
     "computers_attempt_attempt": " · attempt {attempt}",

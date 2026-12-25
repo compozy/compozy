@@ -306,6 +306,7 @@
     "loops_couldnt_confirm_this_attempt_for_this_step": "Não foi possível confirmar esta tentativa para a etapa",
     "loops_couldnt_load": "Não foi possível carregar",
     "loops_couldnt_load_attempts": "Não foi possível carregar as tentativas",
+    "loops_couldnt_load_recent_runs": "Não foi possível carregar as execuções recentes",
     "loops_couldnt_load_this_attempt": "Não foi possível carregar esta tentativa",
     "loops_couldnt_read_this_child_run_open_it_to": "Não foi possível ler esta execução filha. Abra a execução para ver o andamento.",
     "loops_couldnt_save_filename_error": "Não foi possível salvar {fileName}: {error}",

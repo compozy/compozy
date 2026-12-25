@@ -56,6 +56,7 @@ import { LoopDetailFrame } from "./loop-detail-frame";
 import { loopDetailTopbarIdentity } from "./loop-detail-topbar";
 import { LoopLimitsPanel } from "./loop-limits-panel";
 import { LoopRecentRuns } from "./loop-recent-runs";
+import { LoopRecentRunsError } from "./loop-recent-runs-error";
 import { LoopRecentRunsSkeleton } from "./loop-recent-runs-skeleton";
 import { LoopStartBindingsPanel, type LoopBindingPagination } from "./loop-start-bindings-panel";
 
@@ -66,6 +67,9 @@ interface LoopDetailProps {
   recentRuns: readonly LoopRun[];
   /** The recent-runs read has not answered; the list shows its skeleton, not "has not run yet". */
   recentRunsLoading?: boolean;
+  /** The recent-runs read failed with nothing cached; the list says so and offers a retry. */
+  recentRunsError?: Error | null;
+  onRetryRecentRuns?: () => void;
   bindings: readonly LoopBindingRow[];
   bindingsLoading: boolean;
   bindingJobs?: LoopBindingPagination;
@@ -89,6 +93,8 @@ export function LoopDetailView({
   graph,
   recentRuns,
   recentRunsLoading = false,
+  recentRunsError = null,
+  onRetryRecentRuns,
   bindings,
   bindingsLoading,
   bindingJobs,
@@ -238,6 +244,8 @@ export function LoopDetailView({
               <SkeletonRegion label={m.loops_loading_recent_runs({}, { locale })}>
                 <LoopRecentRunsSkeleton />
               </SkeletonRegion>
+            ) : recentRunsError ? (
+              <LoopRecentRunsError error={recentRunsError} onRetry={onRetryRecentRuns} />
             ) : (
               <LoopRecentRuns runs={recentRuns} />
             )}

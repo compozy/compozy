@@ -80,6 +80,7 @@
     "account_helps_you_identify_which_environment_uses_this_token": "Ajuda a identificar qual ambiente usa o token caso precise revogá-lo.",
     "account_unlocks_local_use_only_9": "Permite apenas o uso local.",
     "account_account_token_copied": "Token da conta copiado.",
+    "account_couldnt_copy_the_token": "Não foi possível copiar o token. Selecione o texto e copie manualmente.",
     "account_token_name_is_ready_copy_it_now_it": "O token \"{name}\" está pronto. Copie-o agora. Ele não será exibido de novo.",
     "account_account_token_created": "Token da conta criado",
     "account_copied": "Copiado",

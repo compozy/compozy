@@ -306,6 +306,7 @@
     "loops_couldnt_confirm_this_attempt_for_this_step": "Couldn't confirm this attempt for this step",
     "loops_couldnt_load": "Couldn't load",
     "loops_couldnt_load_attempts": "Couldn't load attempts",
+    "loops_couldnt_load_recent_runs": "Couldn't load recent runs",
     "loops_couldnt_load_this_attempt": "Couldn't load this attempt",
     "loops_couldnt_read_this_child_run_open_it_to": "Couldn't read this child run. Open it to see where it is.",
     "loops_couldnt_save_filename_error": "Couldn't save {fileName}: {error}",

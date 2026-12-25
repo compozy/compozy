@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@compozy/ui";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { takePendingTerminalCommand } from "@/systems/terminal/parts";
 
@@ -62,6 +63,28 @@ describe("ComputerDetailsPanel", () => {
     const removeButtons = screen.getAllByRole("button", { name: /^Remove$/i });
     fireEvent.click(removeButtons[0]!);
     expect(onRemoveRoute).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that the diagnostics copy failed when the browser refuses it", async () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const success = vi.spyOn(toast, "success");
+    const failure = vi.spyOn(toast, "error");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+    });
+    try {
+      render(<ComputerDetailsPanel computer={DETAILS_WORKSTATION} open placement="pane" />);
+      fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+
+      await waitFor(() => expect(failure).toHaveBeenCalledWith("Couldn't copy the diagnostics."));
+      expect(success).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      success.mockRestore();
+      failure.mockRestore();
+    }
   });
 
   it("shows Update tab when incompatible and supports SSH live update and manual compozy update", () => {

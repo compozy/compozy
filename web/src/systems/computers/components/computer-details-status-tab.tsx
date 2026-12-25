@@ -18,6 +18,7 @@ import {
   PropertyRow,
   Spinner,
   toast,
+  writeClipboard,
 } from "@compozy/ui";
 
 import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
@@ -242,14 +243,10 @@ function ComputerConnectionDiagnosis({
   };
 
   const handleCopyDiagnostics = async () => {
-    const text = buildDiagnosticsText(computer, locale);
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
+    if (await writeClipboard(buildDiagnosticsText(computer, locale))) {
       toast.success(m.computers_diagnostics_copied_to_clipboard({}, { locale }));
-    } catch {
-      toast.success(m.computers_diagnostics_ready({}, { locale }));
+    } else {
+      toast.error(m.computers_couldnt_copy_diagnostics({}, { locale }));
     }
   };
 

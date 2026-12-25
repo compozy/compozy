@@ -10,6 +10,7 @@ import { AlertTriangleIcon, CheckIcon, CopyIcon } from "../../icons";
 import type { CodeBlockThemeMode } from "../../lib/code-theme";
 import type { HighlightedCodeToken } from "../../lib/shiki-highlighter";
 import { cn } from "../../lib/utils";
+import { writeClipboard } from "../../lib/write-clipboard";
 import { Button } from "../button";
 import { Eyebrow } from "./eyebrow";
 import { useCodeBlock } from "./hooks/use-code-block";
@@ -49,30 +50,14 @@ export interface CopyIconButtonProps extends Omit<React.ComponentProps<typeof Bu
   copyFailedLabel?: string;
   copyFailedToastLabel?: string;
   copyLabel?: string;
-  value: string;
+  /** The text to copy. Pass a function for text that costs time to build: it runs on each copy. */
+  value: string | (() => string);
 }
 
 type CopyState = "idle" | "copied" | "failed";
 
 const COPY_FEEDBACK_MS = 1500;
 const EMPTY_LINE = "\u00A0";
-
-async function writeClipboard(value: string): Promise<boolean> {
-  if (typeof navigator === "undefined") {
-    return false;
-  }
-
-  try {
-    const clipboard = navigator.clipboard;
-    if (!clipboard || typeof clipboard.writeText !== "function") {
-      return false;
-    }
-    await clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function codeBlockPreClassName({
   clamped,
@@ -351,7 +336,7 @@ function CopyIconButton({
       clearTimeout(copyFeedbackTimerRef.current);
       copyFeedbackTimerRef.current = null;
     }
-    const copied = await writeClipboard(value);
+    const copied = await writeClipboard(typeof value === "function" ? value() : value);
     if (requestID !== copyRequestRef.current) return;
     const nextState: CopyState = copied ? "copied" : "failed";
     setCopyState(nextState);

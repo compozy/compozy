@@ -4,9 +4,9 @@
 //            payment issue banner, downgraded needs_pro usage), pending approvals, devices with
 //            admin promotion, rename & Q3 revoke dialogs, sign-out dialog, and signed-out / link-only /
 //            account-token states cleanly.
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   view: {} as Record<string, unknown>,
@@ -34,6 +34,7 @@ import {
   ACCOUNT_PRESETS,
   PENDING_APPROVALS,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import { toast } from "@compozy/ui";
 import { AccountSettingsPage } from "../-account-settings-page";
 
 function makeView(overrides: Record<string, unknown> = {}) {
@@ -341,6 +342,52 @@ describe("AccountSettingsPage", () => {
     expect(
       screen.getByRole("button", { name: "Delete account and cancel Pro" })
     ).toBeInTheDocument();
+  });
+
+  // The secret shows one time only: a refused copy that reads as done loses the token.
+  describe("Copy of a new account token", () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+
+    afterEach(() => {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+      vi.restoreAllMocks();
+    });
+
+    function copyNewToken(writeText: (text: string) => Promise<void>) {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      state.view = makeView({
+        createdToken: { id: "atk_2", name: "deploy", token: "cpzat_secret_once" },
+      });
+      render(<AccountSettingsPage />);
+      const dialog = screen.getByTestId("account-token-created-dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
+      return dialog;
+    }
+
+    it("Should say that the copy failed when the browser refuses it", async () => {
+      const success = vi.spyOn(toast, "success");
+      const failure = vi.spyOn(toast, "error");
+      const dialog = copyNewToken(vi.fn().mockRejectedValue(new Error("denied")));
+
+      await waitFor(() =>
+        expect(failure).toHaveBeenCalledWith(
+          "Couldn't copy the token. Select it and copy it yourself."
+        )
+      );
+      expect(success).not.toHaveBeenCalled();
+      expect(within(dialog).queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    });
+
+    it("Should say that the token is copied after the clipboard has it", async () => {
+      const success = vi.spyOn(toast, "success");
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      const dialog = copyNewToken(writeText);
+
+      expect(await within(dialog).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith("cpzat_secret_once");
+      expect(success).toHaveBeenCalledWith("Account token copied.");
+    });
   });
 
   it("opens the device rename dialog from a device row and confirms the trimmed name", () => {

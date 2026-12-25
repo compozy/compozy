@@ -250,7 +250,7 @@
     "computers_computer_id": "ID do computador",
     "computers_retrying_connection_to_name": "Tentando reconectar a {name}…",
     "computers_diagnostics_copied_to_clipboard": "Diagnóstico copiado para a área de transferência.",
-    "computers_diagnostics_ready": "Diagnóstico disponível.",
+    "computers_couldnt_copy_diagnostics": "Não foi possível copiar o diagnóstico.",
     "computers_connection_diagnosis": "Diagnóstico da conexão",
     "computers_retrying_in": "Nova tentativa em ",
     "computers_attempt_attempt": " · tentativa {attempt}",
