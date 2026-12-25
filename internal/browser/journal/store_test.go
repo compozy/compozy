@@ -167,7 +167,7 @@ func TestJournalStore(t *testing.T) {
 			{ID: "w", ProfileID: "p", TabID: "private", CreatedAt: stamp},
 			{ID: "v", ProfileID: "p", TabID: "tab", CreatedAt: stamp + 1},
 			{ID: "d", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "100X1"},
-			{ID: "c", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "other"},
+			{ID: "c", ProfileID: "p", TabID: "tab", CreatedAt: stamp, Summary: "Página de gestão"},
 			{
 				ID: "b", ProfileID: "p", TabID: "tab", CreatedAt: stamp, TabTitle: "100%_Match",
 				Kind: "act", Summary: "Could not click.", Outcome: "failed", ErrorCode: "stale_ref",
@@ -242,6 +242,14 @@ func TestJournalStore(t *testing.T) {
 		req.Outcome, req.Q = "", "other"
 		if _, err = store.List(ctx, req); err == nil {
 			t.Fatal("cursor crossed searches")
+		}
+		req.Cursor = ""
+		for _, search := range []string{"gestao", "PÁGINA", "pagina de GESTÃO"} {
+			req.Q = search
+			page, err = store.List(ctx, req)
+			if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != "c" {
+				t.Fatal(search, page, err)
+			}
 		}
 		req.Cursor, req.Outcome = "", "error"
 		if _, err = store.List(ctx, req); err == nil {

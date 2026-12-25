@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/listcursor"
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
@@ -159,7 +160,7 @@ func parseAgentCatalogQuery(c *gin.Context) (agentCatalogQuery, error) {
 		Group:     c.Query("group"),
 		Workspace: workspace,
 		Name:      strings.TrimSpace(c.Query("name")),
-		Search:    strings.ToLower(strings.TrimSpace(c.Query("q"))),
+		Search:    searchtext.MatchKey(strings.TrimSpace(c.Query("q"))),
 		Category:  strings.TrimSpace(c.Query("category")),
 		Status:    status,
 		Cursor:    strings.TrimSpace(c.Query("cursor")),
@@ -297,9 +298,9 @@ func agentMatchesCatalogQuery(
 		return false
 	}
 	if query.Search != "" {
-		matched := strings.Contains(strings.ToLower(agent.Name), query.Search) ||
-			strings.Contains(strings.ToLower(agent.Label), query.Search) ||
-			strings.Contains(strings.ToLower(category), query.Search)
+		matched := strings.Contains(searchtext.MatchKey(agent.Name), query.Search) ||
+			strings.Contains(searchtext.MatchKey(agent.Label), query.Search) ||
+			strings.Contains(searchtext.MatchKey(category), query.Search)
 		if !matched {
 			return false
 		}

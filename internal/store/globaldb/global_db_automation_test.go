@@ -808,6 +808,50 @@ func TestGlobalDBAutomationListsSearchPageAndIsolateWorkspaces(t *testing.T) {
 		}
 	})
 
+	t.Run("Should ignore case and accents in the stored search text", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		job := automationJobForTest(
+			automation.AutomationScopeGlobal,
+			"Gestão de notas",
+			"",
+			automation.JobSourceDynamic,
+		)
+		other := automationJobForTest(automation.AutomationScopeGlobal, "Notas", "", automation.JobSourceDynamic)
+		trigger := automationNonWebhookTriggerForTest(
+			automation.AutomationScopeGlobal,
+			"Notas",
+			"",
+			automation.JobSourceDynamic,
+		)
+		trigger.Filter = map[string]string{"data.team": "Gestão"}
+		seeded := seedAutomationCatalogDefinitionsForTest(t, globalDB, []Job{job, other}, []Trigger{trigger})
+		for _, search := range []string{"gestao", "GESTÃO"} {
+			jobs, err := globalDB.ListJobs(
+				ctx,
+				JobListQuery{ReadScope: automationAllProfiles, Search: search, Limit: 10},
+			)
+			if err != nil {
+				t.Fatalf("ListJobs(%q) error = %v", search, err)
+			}
+			if len(jobs.Jobs) != 1 || jobs.Jobs[0].ID != seeded.jobs[0].ID {
+				t.Fatalf("ListJobs(%q) = %#v, want the accented job", search, jobs.Jobs)
+			}
+			triggers, err := globalDB.ListTriggers(
+				ctx,
+				TriggerListQuery{ReadScope: automationAllProfiles, Search: search, Limit: 10},
+			)
+			if err != nil {
+				t.Fatalf("ListTriggers(%q) error = %v", search, err)
+			}
+			if len(triggers.Triggers) != 1 || triggers.Triggers[0].ID != seeded.triggers[0].ID {
+				t.Fatalf("ListTriggers(%q) = %#v, want the accented trigger", search, triggers.Triggers)
+			}
+		}
+	})
+
 	t.Run("Should walk unfiltered job and trigger cursors", func(t *testing.T) {
 		t.Parallel()
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/searchtext"
 )
 
 type Entry struct {
@@ -59,7 +60,7 @@ func journalFilter(req browser.JournalListRequest) (Filter, error) {
 		Kind:      req.Kind,
 		ActorKind: req.ActorKind,
 		Outcome:   req.Outcome,
-		Q:         strings.ToLower(strings.TrimSpace(req.Q)),
+		Q:         searchtext.MatchKey(strings.TrimSpace(req.Q)),
 		Since:     req.Since.UTC(),
 		Until:     req.Until.UTC(),
 	}
@@ -76,7 +77,7 @@ func journalFilter(req browser.JournalListRequest) (Filter, error) {
 	if !f.Until.IsZero() && f.Until.Second() == 0 && f.Until.Nanosecond() == 0 {
 		f.Until = f.Until.Add(time.Minute - time.Millisecond)
 	}
-	if len(f.Q) > 1024 || !f.Until.IsZero() && f.Since.After(f.Until) {
+	if len(strings.TrimSpace(req.Q)) > 1024 || !f.Until.IsZero() && f.Since.After(f.Until) {
 		return Filter{}, invalid()
 	}
 	return f, nil
@@ -86,10 +87,10 @@ func (f Filter) Matches(e Entry) bool {
 	if f.ActorKind != "" && f.ActorKind != e.ActorKind || f.Outcome != "" && f.Outcome != e.Outcome {
 		return false
 	}
-	if f.Q != "" && !strings.Contains(strings.ToLower(e.Summary), f.Q) &&
-		!strings.Contains(strings.ToLower(e.URL), f.Q) &&
-		!strings.Contains(strings.ToLower(e.TabTitle), f.Q) &&
-		!strings.Contains(strings.ToLower(e.ActorLabel), f.Q) {
+	if f.Q != "" && !strings.Contains(searchtext.MatchKey(e.Summary), f.Q) &&
+		!strings.Contains(searchtext.MatchKey(e.URL), f.Q) &&
+		!strings.Contains(searchtext.MatchKey(e.TabTitle), f.Q) &&
+		!strings.Contains(searchtext.MatchKey(e.ActorLabel), f.Q) {
 		return false
 	}
 	return (f.TabID == "" || f.TabID == e.TabID) && (f.SessionID == "" || f.SessionID == e.SessionID) &&
