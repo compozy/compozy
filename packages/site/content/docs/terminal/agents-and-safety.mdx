@@ -103,6 +103,11 @@ correlate their own permission records when present.
 does not depend on who opened the terminal. Existing tool-approval surfaces remain the source of
 truth for remembered native-tool decisions.
 
+Terminal input can run commands, so each `terminal_write` call asks for approval at every permission
+level below `approve-all`. An `allow-always` answer remembers only the exact same input. To let one
+agent type without a prompt, set an agent-wide decision for `compozy__terminal_write` in
+[remembered native-tool decisions](/docs/tools/policy-and-invocation#remembered-native-tool-decisions).
+
 Every authorized operator and agent in the same workspace and profile may write, answer input,
 resize, signal, or close the terminal while others remain attached. Each submitted write is atomic,
 so its bytes stay together; submissions are applied in the order the daemon receives them. A bound
