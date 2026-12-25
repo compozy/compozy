@@ -1985,7 +1985,7 @@ describe("Extension source installation", () => {
       [
         "installed_elsewhere",
         { state: "installed_elsewhere", installed_version: "0.3.0" },
-        "Another profile or workspace uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
+        "Another profile or project uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
       ],
       [
         "source too old",

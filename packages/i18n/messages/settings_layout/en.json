@@ -1,5 +1,5 @@
 {
-    "settings_layout_workspace_id_is_required": "Workspace ID is required.",
+    "settings_layout_workspace_id_is_required": "Project ID is required.",
     "settings_layout_profile_is_required": "Profile is required.",
     "settings_layout_compozyos_returned_invalid_json": "CompozyOS returned invalid JSON.",
     "settings_layout_unable_to_reach_compozyos_check_the_connection_and": "Unable to reach CompozyOS. Check the connection and retry; your changes are kept.",
@@ -255,7 +255,7 @@
     "settings_layout_split_id_needs_one_weight_per_member": "Split {id} needs one weight per member.",
     "settings_layout_split_id_has_weights_that_are_not_positive": "Split {id} has weights that are not positive or do not add up to 1.",
     "settings_layout_split_id_repeats_its_parents_direction": "Split {id} repeats its parent's direction.",
-    "settings_layout_not_in_this_workspace": "Not in this workspace",
+    "settings_layout_not_in_this_workspace": "Not in this project",
     "settings_layout_default_unavailable": "default unavailable",
     "settings_layout_default_unavailable_conflicts_with_conflict_with": "default unavailable — conflicts with {conflict_with}",
     "settings_layout_shadowed_while_value_is_focused_value_1_wins": "Shadowed while {value} is focused — {value_1} wins there.",

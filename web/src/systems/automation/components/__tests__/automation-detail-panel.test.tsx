@@ -737,7 +737,7 @@ describe("AutomationDetailPanel", () => {
 
       await user.click(screen.getByTestId("automation-inspect-btn"));
       const sheet = await screen.findByTestId("automation-inspect-sheet");
-      expect(sheet).toHaveTextContent("This is a job in the daemon's terms.");
+      expect(sheet).toHaveTextContent("CompozyOS stores this as a job.");
       expect(screen.getByTestId("automation-inspect-tile-kind")).toHaveTextContent("job · cron");
       expect(screen.getByTestId("automation-inspect-tile-scheduler")).toHaveTextContent(
         "Registered"
@@ -762,7 +762,7 @@ describe("AutomationDetailPanel", () => {
 
       await user.click(screen.getByTestId("automation-inspect-btn"));
       const sheet = await screen.findByTestId("automation-inspect-sheet");
-      expect(sheet).toHaveTextContent("a trigger in the daemon's terms");
+      expect(sheet).toHaveTextContent("CompozyOS stores this as a trigger.");
       expect(screen.getByTestId("automation-inspect-tile-kind")).toHaveTextContent(
         "trigger · webhook"
       );

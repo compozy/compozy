@@ -4,8 +4,6 @@
     "session_board_archived": "Archived",
     "session_board_view": "View",
     "session_board_retry": "Retry",
-    "session_board_attention_count_need_you": "{attention_count} need you",
-    "session_board_need_you": "need you",
     "session_board_child_count": "{total} child {noun}",
     "session_board_a_child_needs_you": "A child needs you",
     "session_board_unsent_draft": "Unsent draft",

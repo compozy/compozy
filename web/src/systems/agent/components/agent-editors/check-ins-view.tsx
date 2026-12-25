@@ -5,7 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
  * S5 / S8c Heartbeat & Schedules editor:
  * Schedules & watches -> Ambient cadence, ActiveDaysPicker & Hours (TimePicker) ->
  * Paired Daily Budget -> Test & Verify (Preview read) -> Advanced permissions ->
- * Collapsible Workspace health checks (collapsed for User scope, open for projects).
+ * Collapsible Project health checks (collapsed for User scope, open for projects).
  */
 import {
   ChevronDown,

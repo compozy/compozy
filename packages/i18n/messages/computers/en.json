@@ -632,7 +632,7 @@
     "computers_scope_tasks_label": "Tasks",
     "computers_scope_tasks_consequence": "Create, claim, and review tasks",
     "computers_scope_settings_label": "Settings",
-    "computers_scope_settings_consequence": "Change daemon settings and providers",
+    "computers_scope_settings_consequence": "Change CompozyOS settings and providers",
     "computers_priority_prefer": "Prefer",
     "computers_priority_short_prefer": "prefer",
     "computers_priority_normal": "Normal",

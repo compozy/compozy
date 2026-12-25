@@ -308,9 +308,9 @@ describe("file opener", () => {
     expect(escape.dialogs).toHaveLength(1);
     expect(at(escape.dialogs, 0)).toMatchObject({
       type: "warning",
-      message: "Open file outside this workspace?",
+      message: "Open file outside this project?",
       detail:
-        "/Users/d/.ssh/config\n\nAn agent mentioned this file. It is outside the session's workspace.",
+        "/Users/d/.ssh/config\n\nAn agent mentioned this file. It is outside the session's project.",
       buttons: ["Open", "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -450,7 +450,7 @@ describe("file opener", () => {
     expect(await key.open({ path: "/Users/d/.ssh/id_ed25519", roots: ["/Users/d"] })).toEqual({
       status: "cancelled",
     });
-    expect(at(key.dialogs, 0).detail).toContain("It is outside the session's workspace.");
+    expect(at(key.dialogs, 0).detail).toContain("It is outside the session's project.");
   });
 
   it("Should always confirm the credential set even inside a planted root", async () => {

@@ -1564,11 +1564,11 @@ describe("Add with dependencies", () => {
     ],
     [
       "elsewhere_no_command",
-      "Another profile or workspace uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
+      "Another profile or project uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
     ],
     [
       "installed_elsewhere",
-      "Another profile or workspace uses a different copy of acme-core. Run compozy extension update acme-core --scope global --profile other first",
+      "Another profile or project uses a different copy of acme-core. Run compozy extension update acme-core --scope global --profile other first",
     ],
   ] as const)(
     "Should block Add without update or consent prompts when acme-core is %s",

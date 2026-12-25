@@ -91,7 +91,7 @@ describe("fetchWorkspace", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(WorkspaceApiError);
       expect((error as WorkspaceApiError).status).toBe(503);
-      expect((error as WorkspaceApiError).message).toBe("Failed to fetch workspace: 503");
+      expect((error as WorkspaceApiError).message).toBe("Failed to fetch project: 503");
     }
   });
 });

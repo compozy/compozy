@@ -24,10 +24,10 @@
     "site_marketplace_catalog_input_grafana_url": "URL do Grafana",
     "site_marketplace_catalog_input_grafana_service_account_token": "Token da conta de serviço do Grafana",
     "site_marketplace_catalog_spec_cycle": "Criação de specs e entrega por agentes em worktrees isoladas.",
-    "site_marketplace_catalog_open_design": "Crie interfaces, sites, slides e documentos visuais em HTML no workspace ou como protótipos com a biblioteca de componentes do projeto. Use as orientações de design e as regras de lint do OpenDesign.",
-    "site_marketplace_catalog_open_design_review": "Crie ou ajuste um design em HTML no workspace ou um protótipo da biblioteca. Execute o lint e solicite uma revisão independente.",
+    "site_marketplace_catalog_open_design": "Crie interfaces, sites, slides e documentos visuais em HTML no projeto ou como protótipos com a biblioteca de componentes do projeto. Use as orientações de design e as regras de lint do OpenDesign.",
+    "site_marketplace_catalog_open_design_review": "Crie ou ajuste um design em HTML no projeto ou um protótipo da biblioteca. Execute o lint e solicite uma revisão independente.",
     "site_marketplace_catalog_open_design_use": "O usuário solicita de forma explícita a revisão completa de um artefato HTML do OpenDesign ou de um protótipo da biblioteca.",
-    "site_marketplace_catalog_lint_artifact": "Executa o linter heurístico original do OpenDesign nos arquivos HTML em docs/design do workspace confiável. Retorna os resultados P0/P1/P2 originais, correções, hashes e comentários. Requer Node.js e mantém os arquivos intactos.",
+    "site_marketplace_catalog_lint_artifact": "Executa o linter heurístico original do OpenDesign nos arquivos HTML em docs/design do projeto confiável. Retorna os resultados P0/P1/P2 originais, correções, hashes e comentários. Requer Node.js e mantém os arquivos intactos.",
     "site_marketplace_catalog_attach": "Vincula a sessão do spec-cycle que fez a chamada ao diretório da spec.",
     "site_marketplace_catalog_panel_read": "Lê o painel do Spec Cycle de uma sessão de coordenação."
 }

@@ -152,7 +152,7 @@ describe("layoutDocumentProblems", () => {
     try {
       setLocalePreference("pt-BR");
       expect(layoutDocumentProblems(broken)).toContain(
-        "A área de trabalho desktop-main está fora de ordem."
+        "O desktop desktop-main está fora de ordem."
       );
       expect(layoutDocumentProblems(broken)).toContain("Nenhuma aba mostra a janela terminal.");
     } finally {

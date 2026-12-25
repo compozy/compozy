@@ -58,7 +58,7 @@
     "native_admin_devices": "Dispositivos",
     "native_admin_kind": "Tipo",
     "native_admin_revoked": "Revogado",
-    "native_admin_trusted_admin": "Autorizado para administração",
+    "native_admin_trusted_admin": "Permissão de administrador",
     "native_admin_active": "Ativo",
     "native_admin_revoke": "Revogar",
     "native_admin_no_devices": "Nenhum dispositivo.",

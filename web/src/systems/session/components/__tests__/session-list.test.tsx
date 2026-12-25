@@ -1959,6 +1959,10 @@ describe("SessionList subagents", () => {
     ).toEqual(["attention", "running", "failed", "done"]);
     const open = (title: string) =>
       within(branch).getByRole("button", { name: `Open ${title} · claude · Coder` });
+    expect(within(open("Subagent 3")).getByText("Subagent 3")).toHaveAttribute(
+      "title",
+      "Subagent 3"
+    );
     expect(open("Subagent 3")).toHaveAttribute("aria-description", "Working");
     expect(open("Subagent 4")).toHaveAttribute("aria-description", "Done");
     // Only a subagent that needs you says its state in words; the glyph says the rest.
@@ -3745,7 +3749,7 @@ describe("SessionList Pinned location and shelf", () => {
     vi.unstubAllGlobals();
   });
 
-  it("Should give pinned and regular rows one location line and include the available path in each tooltip", async () => {
+  it("Should give pinned and regular rows one location line and lead each tooltip with the full title and the path", async () => {
     const regular = { ...sessions[0]!, workspace_id: PROJECT, folder_id: "sf-releases" };
     renderList({ sessions: [regular], view: allProjects({ pinned: pinnedRead([pinned]) }) });
 
@@ -3758,7 +3762,7 @@ describe("SessionList Pinned location and shelf", () => {
       ])
     );
     const target = screen.getByTestId("session-sidebar-session-pinned");
-    expect(target.getAttribute("title")).toMatch(/^Clients › compozy › Releases\n/);
+    expect(target.getAttribute("title")).toMatch(/^Launch plan\nClients › compozy › Releases\n/);
     expect(target).toHaveAccessibleName(/in Clients › compozy › Releases/);
     expect(within(line).getByTestId("session-row-project-pinned")).toHaveTextContent("compozy");
     const regularLine = screen.getByTestId(`session-row-location-${regular.id}`);
@@ -3766,7 +3770,7 @@ describe("SessionList Pinned location and shelf", () => {
     expect(within(regularLine).getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
     const regularTarget = screen.getByTestId(`session-sidebar-session-${regular.id}`);
     expect(regularTarget).toHaveAccessibleName(/in compozy/);
-    expect(regularTarget.getAttribute("title")).toMatch(/^compozy\n/);
+    expect(regularTarget.getAttribute("title")).toMatch(/^Running work\ncompozy\n/);
   });
 
   it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {
@@ -3807,6 +3811,18 @@ describe("SessionList Pinned location and shelf", () => {
     const offlineTarget = screen.getByTestId("session-sidebar-session-remote");
     expect(offlineTarget).toHaveAccessibleName(/on devbox \(Offline\)/);
     expect(offlineTarget.getAttribute("title")).toContain("devbox (Offline)");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(offlineTarget).toHaveAccessibleName(/devbox \(offline\)/);
+      expect(offlineTarget.getAttribute("title")).toContain("devbox (offline)");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
 
     // A project's own list implies the project: the session folder alone, or no line.
     update([], { ...view, pinned: pinnedRead([pinned]) });
@@ -7657,6 +7673,61 @@ describe("SessionList loading", () => {
     qc.clear();
   });
 
+  it("Should find a label without its accents and pick the spelling that was typed", async () => {
+    const user = userEvent.setup();
+    const label = (id: string, name: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#10B981",
+      group_id: null,
+      position,
+      archived: false,
+    });
+    const catalog = {
+      revision: "c1",
+      groups: [],
+      labels: [label("l-accent", "Revisão", 0), label("l-plain", "Revisao", 1)],
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = input instanceof Request ? input.url : String(input);
+      return new Response(JSON.stringify(url.includes("/api/session-labels") ? catalog : {}), {
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const targets = ["root-1", "root-2"].map(id => ({
+      ...primarySessionFixture,
+      id,
+      profile_name: "default",
+      label_root_id: id,
+      session_labels: [],
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={vi.fn()} targets={targets} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const box = (name: string) =>
+      within(screen.getByText(name).closest("label")!).getByRole("checkbox");
+    const search = await screen.findByRole("searchbox", { name: /Search labels/i });
+    await screen.findByText("Revisão");
+    await user.type(search, "revisao");
+
+    // An input method sends this Enter to accept its word, so it must not pick a label.
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+    expect(box("Revisao")).not.toBeChecked();
+
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(box("Revisao")).toBeChecked();
+    expect(box("Revisão")).not.toBeChecked();
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
   // UT-005: Bulk picker skips non-root descendants, refuses mixed-owner application, and retries only failed root.
   it("Should skip descendants, refuse mixed-owner bulk edits, and retry only failed roots (UT-005)", async () => {
     const user = userEvent.setup();
@@ -8749,7 +8820,7 @@ describe("Always-on drawer (#2471)", () => {
       renderList({ sessions: [], view: drawerView() });
       expect(
         await screen.findByRole("button", {
-          name: "Agentes sempre ativos, 4, recolhida, 1 pendência",
+          name: "Agentes sempre ativos, 4, recolhida, 1 precisa de você",
         })
       ).toBeInTheDocument();
     } finally {

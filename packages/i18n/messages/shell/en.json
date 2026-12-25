@@ -263,7 +263,7 @@
     "shell_no_items_yet": "No items yet",
     "shell_all": "All",
     "shell_view_filters": "View filters",
-    "shell_filter_sessions_and_open_one_in_the_current": "Filter sessions and open one in the current workspace.",
+    "shell_filter_sessions_and_open_one_in_the_current": "Filter sessions and open one in the current project.",
     "shell_close_sessions": "Close sessions",
     "shell_overridden_shortcut": "Overridden shortcut",
     "shell_close_running_terminals": "Close {terminalCount} running terminals?",

@@ -4,8 +4,6 @@
     "session_board_archived": "Arquivado",
     "session_board_view": "Ver",
     "session_board_retry": "Tentar novamente",
-    "session_board_attention_count_need_you": "{attention_count} precisam de você",
-    "session_board_need_you": "precisam de você",
     "session_board_child_count": "{total} {noun}",
     "session_board_a_child_needs_you": "Uma sessão filha precisa de você",
     "session_board_unsent_draft": "Rascunho não enviado",

@@ -474,8 +474,10 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
         />
       </LocaleProvider>
     );
-    expect(screen.getByText(/ou em um dispositivo de administração confiável/)).toHaveTextContent(
-      "Aprove Chrome no Mac em studio, em Configurações → Computadores, ou em um dispositivo de administração confiável, como notebook, em Configurações → Conta."
+    expect(
+      screen.getByText(/ou em um dispositivo com permissão de administrador/)
+    ).toHaveTextContent(
+      "Aprove Chrome no Mac em studio, em Configurações → Computadores, ou em um dispositivo com permissão de administrador, como notebook, em Configurações → Conta."
     );
   });
 

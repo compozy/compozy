@@ -39,7 +39,7 @@ Branches to walk:
 - replace the runtime executable while the previous daemon is still running. Check that
   GET /api/status reports `daemon.runtime_restart`, that GET /api/settings/update reports the same
   value as `runtime_restart`, and that the desktop shows both versions within 10 s;
-- leave an active session before you select **Restart daemon**. Confirm that the notice warns
+- leave an active session before you select **Restart CompozyOS**. Confirm that the notice warns
   about the session and that the tab reconnects to the installed version;
 - repeat with **Update** when the target version is already installed. Confirm that
   the response contains a restart operation ID and that the update journal records no new download;

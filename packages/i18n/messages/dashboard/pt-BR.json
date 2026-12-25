@@ -152,7 +152,7 @@
     "dashboard_couldnt_load_live_work": "Não foi possível carregar o trabalho em andamento",
     "dashboard_sessions": "Sessões",
     "dashboard_loading_live_work": "Carregando trabalho em andamento",
-    "dashboard_working_now": "Em execução",
+    "dashboard_working_now": "Trabalhando agora",
     "dashboard_active": "Ativo",
     "dashboard_runtime": "Tempo de execução",
     "dashboard_finished_today": "Concluídas hoje",
