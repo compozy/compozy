@@ -281,8 +281,7 @@ func (t *liveTab) sendCopy(text string, overflow bool) {
 		return
 	}
 	if overflow {
-		stream := &Stream{window: cause.viewer.window}
-		if err := stream.copyTooLarge(); err != nil {
+		if err := copyTooLarge(cause.viewer.window); err != nil {
 			slog.Debug("Cannot send the clipboard limit.", fieldTabID, t.id)
 		}
 		return

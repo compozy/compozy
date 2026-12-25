@@ -244,15 +244,15 @@ func (s *Stream) copySelection(ctx context.Context) error {
 		return denied()
 	}
 	if len(text) > EvaluateLimit {
-		return s.copyTooLarge()
+		return copyTooLarge(s.window)
 	}
 	return s.sendPassive(
 		map[string]string{fieldType: clipboardEvent, fieldText: text, "client_id": view.id, "gesture_id": rand.Text()},
 	)
 }
 
-func (s *Stream) copyTooLarge() error {
-	return s.sendViewerError(ErrorCodeResultTooLarge, "Select up to 64 KiB of text to copy.")
+func copyTooLarge(window ViewerWindow) error {
+	return viewerError(window, ErrorCodeResultTooLarge, "Select up to 64 KiB of text to copy.")
 }
 
 // One extra code unit detects overflow without sending an unbounded value over CDP.

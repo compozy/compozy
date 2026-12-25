@@ -307,6 +307,10 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 }
 
 func (s *Stream) sendViewerError(code ErrorCode, message string) error {
+	return viewerError(s.window, code, message)
+}
+
+func viewerError(window ViewerWindow, code ErrorCode, message string) error {
 	data, err := json.Marshal(struct {
 		Type    string    `json:"type"`
 		Code    ErrorCode `json:"code"`
@@ -315,7 +319,7 @@ func (s *Stream) sendViewerError(code ErrorCode, message string) error {
 	if err != nil {
 		return err
 	}
-	return s.window.Control(data)
+	return window.Control(data)
 }
 
 // Limit the caller's wait. The worker serializes writers through
