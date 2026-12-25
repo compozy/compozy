@@ -257,13 +257,16 @@ export function saveBrowserDownload(
     };
     if (!keep) {
       // The operator could open a file without its mark, so that file does not stay.
-      void markFile(path).then(
-        () => saved(path),
-        () => {
-          remove(path);
-          notify("failed");
-        }
-      );
+      void markFile(path)
+        .then(
+          () => saved(path),
+          () => {
+            remove(path);
+            notify("failed");
+          }
+        )
+        // The system error contains the name of the file, and the log must not have it.
+        .catch(() => report(new Error("Could not list a completed download.")));
       return;
     }
     if (product.isDestroyed() || privatePage?.isDestroyed()) return remove(path);
