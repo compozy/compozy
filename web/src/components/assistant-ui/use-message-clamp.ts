@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 // A long message clamps with a bottom mask at 176px: text is never truncated,
 // the mask lifts on "Show more". Slack beyond the cap avoids flapping on rounding.
-const MESSAGE_CLAMP_MAX_PX = 44 * 4;
+export const MESSAGE_CLAMP_MAX_PX = 44 * 4;
 const MESSAGE_CLAMP_SLACK_PX = 8;
 
 /** The mask a clamped body wears: `max-h-44` with a 28px bottom fade. */

@@ -1,6 +1,5 @@
-import { useLocale } from "@compozy/i18n/react";
 import { type VirtualItem, type Virtualizer, useVirtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import {
@@ -13,7 +12,7 @@ import {
 } from "../timeline-scroll-anchoring";
 import { isRenderedElement } from "@/lib/scroll-owner";
 
-import { estimateMessageSize, VIRTUAL_MESSAGE_ESTIMATE } from "../timeline-row-estimates";
+import { createThreadRowSizes } from "../thread-row-sizes";
 import { useOptionalThreadScrollStore, type ThreadScrollStore } from "./thread-scroll-context";
 import { firstVisibleRow, landMessageRow, lastVisibleRow } from "./thread-scroll-landing";
 import {
@@ -146,8 +145,6 @@ export function useThreadScrollController(
   includeLoadOlderControl: boolean
 ): ThreadScrollControllerResult {
   "use no memo";
-  const locale = useLocale();
-
   const messageCount = messages.length;
   const leadingItemCount = includeLoadOlderControl ? 1 : 0;
   const ownStore = useStore(threadScrollLogic);
@@ -158,6 +155,7 @@ export function useThreadScrollController(
   useEffect(() => {
     messagesRef.current = messages;
   });
+  const [rowSizes] = useState(createThreadRowSizes);
   const historyAnchor = useSelector(store, snapshot => snapshot.context.historyAnchor);
   // Find and the subagent drawer can prepend pages without a button click.
   // Let the virtualizer preserve the same visible key for that commit only.
@@ -183,10 +181,7 @@ export function useThreadScrollController(
       if (includeLoadOlderControl && virtualIndex === 0) {
         return LOAD_OLDER_CONTROL_ESTIMATE;
       }
-      return (
-        estimateMessageSize(messages[virtualIndex - leadingItemCount], locale) ??
-        VIRTUAL_MESSAGE_ESTIMATE
-      );
+      return rowSizes.estimate(messages[virtualIndex - leadingItemCount], viewportRef.current);
     },
     getItemKey: virtualIndex => {
       if (includeLoadOlderControl && virtualIndex === 0) {
@@ -194,7 +189,12 @@ export function useThreadScrollController(
       }
       return messages[virtualIndex - leadingItemCount]?.id ?? virtualIndex;
     },
-    measureElement: measureRenderedRow,
+    measureElement: (element, entry, instance) => {
+      const height = measureRenderedRow(element, entry, instance);
+      const message = messages[instance.indexFromElement(element) - leadingItemCount];
+      rowSizes.measured(message, viewportRef.current, height);
+      return height;
+    },
     initialRect: INITIAL_VIEWPORT_RECT,
     overscan: VIRTUAL_OVERSCAN,
     // React 19 rejects TanStack Virtual's default flushSync notification while

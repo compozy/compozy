@@ -8,6 +8,7 @@ import {
   trackRenderedOnScroll,
 } from "@/lib/scroll-owner";
 
+import { textLayoutOf } from "../thread-row-sizes";
 import type { ThreadScrollStore } from "./thread-scroll-context";
 import { threadScrollMode } from "./thread-scroll-store";
 import { pinToEnd } from "./use-thread-scroll-gestures";
@@ -16,24 +17,6 @@ import { pinToEnd } from "./use-thread-scroll-gestures";
 const RESUME_MAX_FRAMES = 60;
 /** Consecutive frames the resumed row must rest before the hold ends early. */
 const RESUME_STABLE_FRAMES = 4;
-
-/** The appearance variables the shell writes on the root: text size, font, tracking. */
-const USER_APPEARANCE_PREFIX = "--user-";
-
-/**
- * What lays the transcript's text out: the viewport's width and the text appearance the shell
- * writes on the root element. A change in either reflows rows; a theme change does not.
- */
-function textLayoutOf(viewport: HTMLElement): string {
-  const root = viewport.ownerDocument.documentElement.style;
-  let layout = `${viewport.clientWidth}`;
-  for (let index = 0; index < root.length; index += 1) {
-    const name = root.item(index);
-    if (!name.startsWith(USER_APPEARANCE_PREFIX)) continue;
-    layout += `|${name}:${root.getPropertyValue(name)}`;
-  }
-  return layout;
-}
 
 /** The element under the viewport's top edge and how far into it that edge is. */
 interface TextAnchor {

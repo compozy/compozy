@@ -1,142 +1,211 @@
-// Per-message size estimates for the transcript virtualizer. Replaces the flat
-// `144` that was duplicated across `session-thread.tsx` and the virtualizer hook
-// with one shared fallback plus a per-row-kind estimate derived from the task-26
-// row model: a message's height is approximated by folding its parts into rows
-// (the same collapsed shape the reader sees for a settled turn) and summing each
-// kind's typical rendered height. The virtualizer still measures real DOM heights
-// once a row is on screen — these estimates only seed off-screen rows, so a closer
-// guess reduces scroll drift on long, heterogeneous threads without pixel accuracy.
+// Per-message height estimates for the transcript virtualizer. The virtualizer asks for every
+// loaded message without a measurement, so an estimate reads the message once: it counts what the
+// reader sees of a settled turn (its text, one line for the folded work, its cards) and never
+// derives the rows or diffs an edit. The virtualizer still measures the real height once a row is
+// on screen: a closer guess only keeps the scrollbar and the reading position still until then.
 
-import { type Locale, getLocale } from "@compozy/i18n";
 import {
   isImageMediaType,
   sessionAttachmentMediaType,
   userMessageHasAttachments,
-  userMessageHasText,
 } from "@/systems/session/lib/session-attachment-items";
 import {
   SESSION_ATTACHMENT_FILE_HEIGHT,
   SESSION_ATTACHMENT_GALLERY_GAP,
   SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT,
 } from "@/systems/session/lib/session-attachment-geometry";
-
-import { deriveSessionRows, type SessionRow } from "./session-timeline.logic";
-import { CHANGED_FILES_VISIBLE_CAP } from "./session-timeline-changed-files";
-import { approvalCount } from "./session-timeline-permissions";
-import { componentCount } from "./session-timeline-components";
+import { sessionComponentPart } from "@/systems/session/lib/component-part";
+import type {
+  SessionTimelineDataPart,
+  SessionTimelinePart,
+  SessionTimelineToolPart,
+} from "@/systems/session/lib/session-timeline-parts";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import { resolveRegisteredToolName } from "@/systems/session/lib/tool-labels";
 
-// Single source of truth for the virtualizer's fallback row estimate.
+import { isAutomaticApproval } from "./session-timeline-permissions";
+import { isSessionMessagePart } from "./session-timeline-session-messages";
+import { isSubagentPart } from "./session-timeline-subagents";
+import { MESSAGE_CLAMP_MAX_PX } from "./use-message-clamp";
+
+/** The fallback for a message whose content says nothing about its height. */
 export const VIRTUAL_MESSAGE_ESTIMATE = 144;
 
-// A right-aligned user prompt is typically one or two lines.
-const USER_MESSAGE_ESTIMATE = 64;
-const USER_MESSAGE_ATTACHMENT_ONLY_TEXT_ESTIMATE = 28;
+/** What the height of a message depends on besides its content. */
+export interface TranscriptLayout {
+  /** The width of the transcript viewport in pixels. */
+  width: number;
+  /** The reader's text size (Appearance), 1 by default. */
+  textScale: number;
+}
 
-// Vertical rhythm around an assistant message (`pt-1` + content-aware `pb-2`/`pb-4`).
-const MESSAGE_VERTICAL_PADDING = 28;
+export const DEFAULT_TRANSCRIPT_LAYOUT: TranscriptLayout = { width: 1_024, textScale: 1 };
 
-// Typical rendered height (px) per SessionRow kind under the calm-surface
-// grammar: a `.trow`/summary line ≈ 26px, a `.marker` ≈ 24px, the `.tmore`
-// toggle and `.working` line ≈ 22px, the turn-fold rule ≈ 34px with its border
-// gap. `work` is per visible tool row.
-const ROW_KIND_ESTIMATE: Record<SessionRow["kind"], number> = {
-  text: 88,
-  reasoning: 26,
-  data: 24,
-  working: 22,
-  work: 26,
-  "live-tool": 26,
-  "turn-fold": 34,
-  "changed-files": 26,
-  // A framed subagent card or a collapsed group header (min-h 46px + gap).
-  subagents: 50,
-  // The "Sent to" card: min-h 46px + gap (S3).
-  "session-message": 50,
-  // A component card: header, one or two sections, and the provenance footer.
-  component: 200,
-};
+// The message type: 14px at 1.6, about 7px for an average character. Code is 13px at 1.5.
+const TEXT_LINE = 22.4;
+const TEXT_CHARACTER = 7;
+const CODE_LINE = 19.5;
+// The margins, padding and caption around the lines of a code block.
+const CODE_BLOCK_CHROME = 84;
+const PARAGRAPH_GAP = 14;
+const MIN_LINE_LENGTH = 16;
+/** A longer text is estimated from this much of it: enough for its line length and structure. */
+const TEXT_SAMPLE_LENGTH = 4_096;
 
-const estimateCache = new WeakMap<object, number>();
+const COLUMN_INSET = 64;
+const ROW_GAP = 7;
+// The turn gap, the top inset and the actions line of a message.
+const ASSISTANT_CHROME = 46;
+const USER_CHROME = 49;
+const USER_BUBBLE_SHARE = 0.8;
+const USER_BUBBLE_PADDING = { inline: 28, block: 16 };
+const CLAMP_TOGGLE = 19;
 
-function rowEstimate(row: SessionRow): number {
-  if (row.kind === "work") {
-    // A collapsed run is a single summary line; open runs pay per row.
-    if (row.summary && !row.expanded) {
-      return ROW_KIND_ESTIMATE.work;
+// One line of the calm transcript: a tool, a thought or their summary; a marker or a receipt; the
+// "Worked for" line of a settled turn.
+const WORK_LINE = 26;
+const MARKER_LINE = 24;
+const TURN_FOLD = 34;
+// A subagent or a "Sent to" card, and a component card with its sections.
+const COMPACT_CARD = 50;
+const COMPONENT_CARD = 200;
+
+const MARKDOWN_BLOCK = /^\s*(?:[-*+] |\d+[.)] |#{1,6} |>|\|)/u;
+
+/** The height of markdown in a column. `authored` text keeps its own line breaks. */
+function textHeight(text: string, columnWidth: number, scale: number, authored = false): number {
+  const sample = text.slice(0, TEXT_SAMPLE_LENGTH);
+  const lineLength = Math.max(MIN_LINE_LENGTH, columnWidth / (TEXT_CHARACTER * scale));
+  let height = 0;
+  let paragraph = 0;
+  let inCode = false;
+  const endParagraph = () => {
+    height += Math.ceil(paragraph / lineLength) * TEXT_LINE * scale;
+    paragraph = 0;
+  };
+  for (const line of sample.split("\n")) {
+    const content = line.trim();
+    if (content.startsWith("```")) {
+      endParagraph();
+      if (!inCode) height += CODE_BLOCK_CHROME;
+      inCode = !inCode;
+    } else if (inCode) {
+      height += CODE_LINE * scale;
+    } else if (content === "") {
+      if (paragraph > 0) height += PARAGRAPH_GAP;
+      endParagraph();
+    } else {
+      if (authored || MARKDOWN_BLOCK.test(line)) endParagraph();
+      paragraph += content.length + 1;
     }
-    return (
-      ROW_KIND_ESTIMATE.work * Math.max(1, row.entries.length) +
-      (row.summary ? ROW_KIND_ESTIMATE.work : 0) +
-      ROW_KIND_ESTIMATE.data * approvalCount(row.approvals) +
-      ROW_KIND_ESTIMATE.component * componentCount(row.components)
-    );
   }
-  if (row.kind === "live-tool") {
-    // One live line; a parallel row opened lists its in-flight calls.
-    return ROW_KIND_ESTIMATE["live-tool"] * (row.expanded ? row.entries.length + 1 : 1);
-  }
-  // The collapsed roll-up is one line; each revealed file adds a bare mono line.
-  if (row.kind === "changed-files") {
-    const visibleLineCount =
-      Math.min(row.files.length, CHANGED_FILES_VISIBLE_CAP) +
-      (row.files.length > CHANGED_FILES_VISIBLE_CAP ? 1 : 0);
-    return ROW_KIND_ESTIMATE["changed-files"] + (row.expanded ? visibleLineCount * 22 : 0);
-  }
-  return ROW_KIND_ESTIMATE[row.kind];
+  endParagraph();
+  return sample.length === 0 ? 0 : height * (text.length / sample.length);
 }
 
-function userGalleryEstimate(content: unknown): number {
-  if (!Array.isArray(content)) {
-    return SESSION_ATTACHMENT_FILE_HEIGHT;
-  }
-  const hasImage = content.some(part => {
-    const attachmentMediaType = sessionAttachmentMediaType(part);
-    return attachmentMediaType !== null && isImageMediaType(attachmentMediaType);
-  });
-  return hasImage ? SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT : SESSION_ATTACHMENT_FILE_HEIGHT;
-}
-
-function computeMessageEstimate(
-  message: {
-    role?: unknown;
-    id?: string;
-    content?: unknown;
-  },
-  locale: Locale
-): number {
-  if (message.role === "user") {
-    if (!userMessageHasAttachments(message.content)) {
-      return USER_MESSAGE_ESTIMATE;
-    }
-    const textHeight = userMessageHasText(message.content)
-      ? USER_MESSAGE_ESTIMATE
-      : USER_MESSAGE_ATTACHMENT_ONLY_TEXT_ESTIMATE;
-    return userGalleryEstimate(message.content) + SESSION_ATTACHMENT_GALLERY_GAP + textHeight;
-  }
-  const parts = toTimelineParts(message);
-  if (parts.length === 0) {
-    return VIRTUAL_MESSAGE_ESTIMATE;
-  }
-  // Fold as settled (no active turn) so the estimate matches the collapsed shape a
-  // settled assistant turn renders; the live turn is measured on screen anyway.
-  const rows = deriveSessionRows(parts, { foldSettledTurns: true }, locale);
-  const total = rows.reduce((sum, row) => sum + rowEstimate(row), MESSAGE_VERTICAL_PADDING);
-  return Math.max(USER_MESSAGE_ESTIMATE, total);
-}
-
-export function estimateMessageSize(message: unknown, locale: Locale = getLocale()): number {
-  if (message === null || typeof message !== "object") {
-    return VIRTUAL_MESSAGE_ESTIMATE;
-  }
-  const cached = estimateCache.get(message);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const size = computeMessageEstimate(
-    message as { role?: unknown; id?: string; content?: unknown },
-    locale
+function galleryHeight(content: unknown): number {
+  if (!userMessageHasAttachments(content)) return 0;
+  const hasImage =
+    Array.isArray(content) &&
+    content.some(part => {
+      const mediaType = sessionAttachmentMediaType(part);
+      return mediaType !== null && isImageMediaType(mediaType);
+    });
+  return (
+    (hasImage ? SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT : SESSION_ATTACHMENT_FILE_HEIGHT) +
+    SESSION_ATTACHMENT_GALLERY_GAP
   );
-  estimateCache.set(message, size);
-  return size;
+}
+
+interface EstimatedMessage {
+  role?: unknown;
+  id?: string;
+  content?: unknown;
+}
+
+/** A prompt: its attachments, and a bubble that clamps a long text behind "Show more". */
+function userMessageHeight(message: EstimatedMessage, layout: TranscriptLayout): number {
+  let text = "";
+  for (const part of toTimelineParts(message)) if (part.kind === "text") text += part.text;
+  const height = USER_CHROME + galleryHeight(message.content);
+  if (text.trim() === "") return height;
+  const columnWidth =
+    (layout.width - COLUMN_INSET) * USER_BUBBLE_SHARE - USER_BUBBLE_PADDING.inline;
+  const body = textHeight(text, columnWidth, layout.textScale, true) + USER_BUBBLE_PADDING.block;
+  return height + (body > MESSAGE_CLAMP_MAX_PX ? MESSAGE_CLAMP_MAX_PX + CLAMP_TOGGLE : body);
+}
+
+function changesFile(tool: SessionTimelineToolPart): boolean {
+  if (tool.isError || tool.status !== "settled") return false;
+  const name = resolveRegisteredToolName(tool.toolName);
+  return name === "Edit" || name === "Write";
+}
+
+/** What a card or a marker adds beside the work. Most events are status that draws nothing. */
+function standingPartHeight(part: SessionTimelineDataPart): number {
+  const component = sessionComponentPart(part.name, part.data);
+  if (component !== null) return component.origin === "tool" ? COMPONENT_CARD : 0;
+  if (part.name === "data-compozy-event") return 0;
+  return isSessionMessagePart(part) ? COMPACT_CARD : MARKER_LINE;
+}
+
+/** The one line of a thought, a call, a receipt or a subagent before an answer folds them all. */
+function workPartHeight(part: SessionTimelinePart): number | null {
+  if (part.kind === "tool") return WORK_LINE;
+  if (part.kind === "reasoning") return part.text.trim() === "" ? 0 : WORK_LINE;
+  if (part.kind !== "data") return null;
+  if (part.name === "data-compozy-permission") return isAutomaticApproval(part) ? 0 : MARKER_LINE;
+  return isSubagentPart(part) ? COMPACT_CARD : null;
+}
+
+/**
+ * A settled turn: its prose and cards stay in view. An answer folds the work above it to one line;
+ * without an answer, each kind of work is one line (a run of calls is one summary).
+ */
+function assistantMessageHeight(message: EstimatedMessage, layout: TranscriptLayout): number {
+  const parts = toTimelineParts(message);
+  if (parts.length === 0) return VIRTUAL_MESSAGE_ESTIMATE;
+  const columnWidth = layout.width - COLUMN_INSET;
+  const work = new Set<number>();
+  let height = ASSISTANT_CHROME;
+  let prose = "";
+  let changedFiles = false;
+  const endProse = () => {
+    if (prose.trim() !== "") height += textHeight(prose, columnWidth, layout.textScale) + ROW_GAP;
+    prose = "";
+  };
+  for (const part of parts) {
+    // The work of a provider-native subagent is inside its card.
+    if (part.parentToolCallId) continue;
+    if (part.kind === "text") {
+      // One reply arrives in many parts: they are one text until something is drawn between them.
+      prose += part.text;
+      continue;
+    }
+    const line = workPartHeight(part);
+    const drawn = line ?? (part.kind === "data" ? standingPartHeight(part) : 0);
+    if (drawn === 0) continue;
+    endProse();
+    if (line === null) height += drawn + ROW_GAP;
+    else work.add(line);
+    if (part.kind === "tool" && changesFile(part)) changedFiles = true;
+  }
+  const answered = prose.trim() !== "";
+  endProse();
+  if (answered && work.size > 0) height += TURN_FOLD + ROW_GAP;
+  if (!answered) for (const line of work) height += line + ROW_GAP;
+  return height + (changedFiles ? WORK_LINE + ROW_GAP : 0);
+}
+
+export function estimateMessageSize(
+  message: unknown,
+  layout: TranscriptLayout = DEFAULT_TRANSCRIPT_LAYOUT
+): number {
+  if (message === null || typeof message !== "object") return VIRTUAL_MESSAGE_ESTIMATE;
+  const estimated = message as EstimatedMessage;
+  const height =
+    estimated.role === "user"
+      ? userMessageHeight(estimated, layout)
+      : assistantMessageHeight(estimated, layout);
+  return Math.round(height);
 }
