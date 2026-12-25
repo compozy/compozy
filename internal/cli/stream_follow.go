@@ -52,7 +52,7 @@ func followStream(
 		case stopped || errors.Is(err, errStopSSE):
 			return nil
 		case cmd.Context().Err() != nil:
-			return cmd.Context().Err()
+			return stoppedByUserError(cmd.Context().Err())
 		case handleErr != nil || !resumableStreamError(err) || (err != nil && !connected):
 			return err
 		}
@@ -69,7 +69,7 @@ func followStream(
 		wait := time.Duration(followRetryWaits[attempt]*followRetryFactor) * pollInterval
 		attempt++
 		if err := waitBootstrapBackoff(cmd.Context(), wait); err != nil {
-			return err
+			return stoppedByUserError(err)
 		}
 	}
 }

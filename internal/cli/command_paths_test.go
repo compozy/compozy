@@ -611,6 +611,25 @@ func TestLogsFollowAfterTheStreamCloses(t *testing.T) {
 			t.Fatalf("logs --follow = %v after %d connections, want the refusal after 1", err, connections)
 		}
 	})
+
+	t.Run("Should say that the user stopped the command", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			streamLogsFn: func(streamCtx context.Context, _ LogsListQuery, _ string, _ SSEHandler) error {
+				cancel()
+				return streamCtx.Err()
+			},
+		})
+		args := []string{"logs", "--follow", "--workspace", "workspace-1"}
+		var stderr bytes.Buffer
+		code := executeContextWithDeps(ctx, deps, args, io.Discard, &stderr)
+		if got := stderr.String(); code != 1 || got != "error: stopped by the user\n" {
+			t.Fatalf("logs --follow after Ctrl-C = exit %d, stderr %q", code, got)
+		}
+	})
 }
 
 func TestExecuteContextVersion(t *testing.T) {
