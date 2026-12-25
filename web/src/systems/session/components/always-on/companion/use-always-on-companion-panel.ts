@@ -5,6 +5,8 @@ import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstac
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { useRelativeTick } from "@compozy/ui";
+
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
   agentInstanceBinding,
@@ -324,17 +326,18 @@ export function useAlwaysOnCompanionPanel({
   const memory = countMemoryBreakdown(data.memoryContent);
   const jobs = data.jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
   const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
+  const now = useRelativeTick(data.pendingSkillReviewItems.map(item => item.createdAt).join());
   const skillReviewSummaries: CompanionSkillReviewSummary[] = data.pendingSkillReviewItems.map(
     item => ({
       reviewId: item.reviewId,
       name: item.reviewId,
-      when: formatRelativeClock(item.createdAt, undefined, locale) ?? "",
+      when: formatRelativeClock(item.createdAt, now, locale) ?? "",
     })
   );
 
   return {
     checkIns: data.checkIns,
-    proposals: extractCompanionProposals(data.reports, undefined, locale),
+    proposals: extractCompanionProposals(data.reports, now, locale),
     pendingSkillReviewItems: data.pendingSkillReviewItems,
     skillReviewSummaries,
     unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,

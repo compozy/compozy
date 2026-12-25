@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import type { useNavigate } from "@tanstack/react-router";
-import { Pill, formatRelativeTime, useTopbarSlot } from "@compozy/ui";
+import { Pill, formatRelativeTime, useRelativeTick, useTopbarSlot } from "@compozy/ui";
 import { LoopRunControls, LoopRunOverflowMenu, LoopStatusMark } from "@/systems/loops";
 import { loopRunsTrail } from "../loop-window-crumbs";
 import type { useLoopRunDetail } from "../use-loop-run-detail";
@@ -22,10 +22,11 @@ export function useLoopRunTopbar(
 ) {
   const locale = useLocale();
   const loopName = page.run?.loop_name;
+  const now = useRelativeTick(page.run?.created_at ?? "");
   // The run id stays in About; the crumb names the run by when it started.
   const runLabel = page.run
     ? m.shell_apps_run_from(
-        { relativeTime: formatRelativeTime(page.run.created_at, undefined, locale) },
+        { relativeTime: formatRelativeTime(page.run.created_at, now, locale) },
         { locale }
       )
     : undefined;

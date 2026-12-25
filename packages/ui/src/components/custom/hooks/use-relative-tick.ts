@@ -66,6 +66,9 @@ function subscribeClock(refreshMs: number, listener: () => void) {
   };
 }
 
+/** Often enough for a text that counts minutes. */
+const RELATIVE_REFRESH_MS = 30_000;
+
 function readClock(key: string): ClockReading {
   return { key, now: Date.now() };
 }
@@ -75,8 +78,11 @@ function readClock(key: string): ClockReading {
  * React Compiler sees the changing input; a bare re-render would reuse the memoized output.
  * A new `key` (the formatted timestamp) reads the clock again, so a value that arrives between
  * ticks is not measured against an old reading.
+ *
+ * A visible time on its own is a `<Time>`. Use this hook for a relative time inside a sentence or
+ * an accessible label.
  */
-export function useRelativeTick(refreshMs: number, key: string): number {
+export function useRelativeTick(key: string, refreshMs: number = RELATIVE_REFRESH_MS): number {
   const [reading, setReading] = React.useState(() => readClock(key));
   // Adjusting state during render: React discards this render and re-renders at once.
   if (reading.key !== key) setReading(readClock(key));

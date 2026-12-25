@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useIntentPreload } from "@/hooks/use-intent-preload";
 /** The dense reading of the team, for scanning 100 agents. */
-import { ListingRow, Sparkline } from "@compozy/ui";
+import { ListingRow, Sparkline, useRelativeTick } from "@compozy/ui";
 
 import { agentLastCheckIn } from "../../lib/agent-profile";
 import { agentOverallState, agentUsageLine, type AgentTeamMember } from "../../lib/agent-team";
@@ -46,6 +46,8 @@ export function AgentTeamRow({
   const locale = useLocale();
 
   const alwaysOn = member.kind === "always_on";
+  const checkIns = member.places.map(place => place.instance.last_wake_at);
+  const now = useRelativeTick([member.lastActivityAt, ...checkIns].join());
   const preload = useIntentPreload(() => actions.onPreload?.(member), Boolean(actions.onPreload));
   return (
     <ListingRow className="flex flex-wrap" data-testid={`agent-row-${member.name}`}>
@@ -81,7 +83,7 @@ export function AgentTeamRow({
           <ListingRow.Meta>
             {alwaysOn ? (
               <AgentNowLine
-                lastCheckIn={agentLastCheckIn(member.places, undefined, locale)}
+                lastCheckIn={agentLastCheckIn(member.places, now, locale)}
                 member={member}
               />
             ) : (
@@ -104,7 +106,7 @@ export function AgentTeamRow({
         ) : (
           <>
             <span className="min-w-0 text-end text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
-              {agentUsageLine(member, undefined, locale)}
+              {agentUsageLine(member, now, locale)}
             </span>
             <AgentFleetNewSessionButton
               agentName={member.name}

@@ -207,16 +207,25 @@ export interface AutomationTimeStat {
 }
 
 /** `In 14h` / `next run` for schedules, `2h ago` / `last ran` for events. */
-export function automationTimeStat(view: AutomationView, locale = getLocale()): AutomationTimeStat {
+export function automationTimeStat(
+  view: AutomationView,
+  now: number,
+  locale = getLocale()
+): AutomationTimeStat {
   if (view.kind === "job") {
     return {
-      value: view.enabled && view.nextRunAt ? formatRelativeTime(view.nextRunAt, locale) : null,
+      value:
+        view.enabled && view.nextRunAt ? formatRelativeTime(view.nextRunAt, now, locale) : null,
       label: m.automation_next_run({}, { locale }),
     };
   }
   const at = automationLastRunAt(view.lastRun);
   return at
-    ? { value: formatRelativeTime(at, locale), label: m.automation_last_ran_2({}, { locale }), at }
+    ? {
+        value: formatRelativeTime(at, now, locale),
+        label: m.automation_last_ran_2({}, { locale }),
+        at,
+      }
     : { value: null, label: m.automation_last_ran_2({}, { locale }) };
 }
 

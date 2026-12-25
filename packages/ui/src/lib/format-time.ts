@@ -37,12 +37,11 @@ function parseIso(iso: string): number | null {
  * is within 30 seconds. Past timestamps render as `"5m ago"`; future timestamps
  * render as `"in 5m"`. Invalid ISO strings render the `—` sentinel so callers
  * never see a thrown exception in render.
+ *
+ * `now` has no default: a clock that the React Compiler cannot see freezes the text on screen.
+ * A component passes `useRelativeTick`.
  */
-export function formatRelativeTime(
-  iso: string,
-  now: number = Date.now(),
-  locale = getLocale()
-): string {
+export function formatRelativeTime(iso: string, now: number, locale = getLocale()): string {
   const target = parseIso(iso);
   if (target === null) return FALLBACK;
 
@@ -91,11 +90,7 @@ const COMPACT_THRESHOLDS = [
  * then `"5m"`, `"2h"`, `"3d"`, `"2w"`, `"4mo"`, `"1y"`. No `"ago"` suffix; a
  * future timestamp reads `"in 5m"`. Invalid ISO strings render the `—` sentinel.
  */
-export function formatCompactRelativeTime(
-  iso: string,
-  now: number = Date.now(),
-  locale = getLocale()
-): string {
+export function formatCompactRelativeTime(iso: string, now: number, locale = getLocale()): string {
   const target = parseIso(iso);
   if (target === null) return FALLBACK;
 

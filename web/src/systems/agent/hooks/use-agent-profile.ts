@@ -4,6 +4,8 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
+import { useRelativeTick } from "@compozy/ui";
+
 import { notifyUser } from "@/lib/user-feedback";
 import {
   PROFILE_IDENTITY_SWATCHES,
@@ -69,6 +71,7 @@ const WORK_SHOWN = 5;
 function workItem(
   session: SessionPayload,
   agentLabel: string,
+  now: number,
   locale: Locale = getLocale()
 ): AgentWorkItem {
   const failed = isAgentSessionFailure(session);
@@ -80,7 +83,7 @@ function workItem(
       : session.state === "active"
         ? m.agent_still_going({}, { locale })
         : m.agent_finished({}, { locale }),
-    when: formatRelativeClock(session.updated_at, undefined, locale) ?? "",
+    when: formatRelativeClock(session.updated_at, now, locale) ?? "",
     tone: failed ? "destructive" : session.state === "active" ? "neutral" : "success",
   };
 }
@@ -91,13 +94,11 @@ function useFindings(places: readonly AgentTeamPlace[]) {
   const results = useQueries({
     queries: places.map(place => agentInstanceReportsOptions(place.instance)),
   });
-  return agentFindings(
-    places.flatMap((place, index) =>
-      (results[index]?.data ?? []).map(report => ({ place, report }))
-    ),
-    undefined,
-    locale
+  const reports = places.flatMap((place, index) =>
+    (results[index]?.data ?? []).map(report => ({ place, report }))
   );
+  const now = useRelativeTick(reports.map(({ report }) => report.created_at).join());
+  return agentFindings(reports, now, locale);
 }
 
 function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): AgentAddPlaceActions {
@@ -211,7 +212,9 @@ export function useAgentProfile(input: {
   const activity = activityQuery.isSuccess ? activityQuery.data : undefined;
   const { sessions } = useAgentSessions(workspace, agent.name);
   const findings = useFindings(alwaysOn ? places : []);
-  const work = sessions.slice(0, WORK_SHOWN).map(session => workItem(session, agent.label, locale));
+  const recent = sessions.slice(0, WORK_SHOWN);
+  const now = useRelativeTick(recent.map(session => session.updated_at).join());
+  const work = recent.map(session => workItem(session, agent.label, now, locale));
   const packageOwned = isAgentReadOnly(agent);
   const readOnly = packageOwned || isOrphanAgent(agent);
   const identity: AgentHeroIdentity = {

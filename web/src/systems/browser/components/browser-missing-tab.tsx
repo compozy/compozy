@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "@compozy/i18n/react";
+import { useRelativeTick } from "@compozy/ui";
 
 import { BrowserApiError } from "../adapters/browser-http";
 import { useBrowserRecentlyClosed } from "../hooks/use-browser-home";
@@ -53,6 +54,7 @@ function ClosedTab({ app, id, tab, error, onReturned }: MissingTabProps) {
   const locale = useLocale();
   const [openedAt] = useState(Date.now);
   const listed = useBrowserRecentlyClosed(app, app.home ?? "").find(item => item.tab_id === id);
+  const now = useRelativeTick(listed?.closed_at ?? "");
   const page = listed ?? tab;
   const secret = page?.browser_profile === "incognito";
   const facts = {
@@ -71,7 +73,7 @@ function ClosedTab({ app, id, tab, error, onReturned }: MissingTabProps) {
         onBrowser={app.onOpenStart}
       />
     );
-  const text = closedTabText(facts, locale);
+  const text = closedTabText(facts, now, locale);
   return (
     <BrowserViewportState
       state="closed"

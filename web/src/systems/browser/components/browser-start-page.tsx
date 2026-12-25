@@ -14,6 +14,7 @@ import {
   ListingRow,
   ListingRowSkeleton,
   formatRelativeTime,
+  useRelativeTick,
 } from "@compozy/ui";
 import { AlertCircle, Globe, History, KeyRound, ServerIcon, Upload } from "@compozy/ui/icons";
 import { AddressField } from "./browser-start-address";
@@ -149,6 +150,7 @@ function PagesThatNeedYou(props: StartProps) {
 
   const [expanded, setExpanded] = useState(false);
   const needs = props.tabs.flatMap(tab => (tab.need ? [{ ...tab, need: tab.need }] : []));
+  const now = useRelativeTick(needs.map(tab => tab.deadline ?? "").join());
   return (
     <>
       {needs.length > 0 && (
@@ -181,7 +183,7 @@ function PagesThatNeedYou(props: StartProps) {
                       ? m.browser_host_expires_time(
                           {
                             host: browserLocation(tab.url).host,
-                            time: formatRelativeTime(tab.deadline, undefined, locale),
+                            time: formatRelativeTime(tab.deadline, now, locale),
                           },
                           { locale }
                         )

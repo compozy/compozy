@@ -89,7 +89,7 @@ const AUTO_ACCEPT_NOTES = (locale: Locale): Record<string, string> => ({
 /** Extract action proposals from projected reports, strictly excluding `skill_review_id` reports. */
 export function extractCompanionProposals(
   reports: readonly AgentInstanceReport[],
-  nowMs: number = Date.now(),
+  nowMs: number,
   locale: Locale
 ): CompanionProposalItem[] {
   const items: CompanionProposalItem[] = [];

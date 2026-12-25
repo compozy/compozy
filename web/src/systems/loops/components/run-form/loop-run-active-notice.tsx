@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight } from "@compozy/ui/icons";
 
-import { buttonVariants, cn, formatRelativeTime } from "@compozy/ui";
+import { buttonVariants, cn, formatRelativeTime, useRelativeTick } from "@compozy/ui";
 
 import { loopRunOriginLine } from "../../lib/loop-runs-view";
 import type { LoopRun } from "../../types";
@@ -45,12 +45,13 @@ export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticePro
 
   const bindingSearch = useWindowBindingSearch();
   const note = concurrencyNote(concurrency, locale);
+  const now = useRelativeTick(run.created_at);
   return (
     <LoopRailSection
       data-testid="loop-run-active-notice"
       defaultOpen
       gist={m.loops_started_value(
-        { value: formatRelativeTime(run.created_at, undefined, locale) },
+        { value: formatRelativeTime(run.created_at, now, locale) },
         { locale }
       )}
       icon={<Activity aria-hidden="true" className="size-3.5" />}

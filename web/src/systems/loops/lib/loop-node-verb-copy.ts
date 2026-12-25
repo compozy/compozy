@@ -33,7 +33,7 @@ function attentionClause(node: LoopNodeLifecycle, locale = getLocale()): string 
     node.lastEvidenceAt === null
       ? null
       : m.loops_last_evidence_value(
-          { value: formatRelativeTime(node.lastEvidenceAt, undefined, locale) },
+          { value: formatRelativeTime(node.lastEvidenceAt, Date.now(), locale) },
           { locale }
         );
   return [m.loops_flagged_flag({ flag }, { locale }), evidence].filter(Boolean).join(" · ");
@@ -94,7 +94,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           node.attempt ? m.loops_attempt_attempt({ attempt: node.attempt }, { locale }) : null,
           node.nextAttemptAt
             ? m.loops_next_value(
-                { value: formatRelativeTime(node.nextAttemptAt, undefined, locale) },
+                { value: formatRelativeTime(node.nextAttemptAt, Date.now(), locale) },
                 { locale }
               )
             : null,

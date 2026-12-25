@@ -8,14 +8,16 @@ import { useLocale } from "@compozy/i18n/react";
  */
 import { Brain, CalendarClock, Eye, Plus, TriangleAlert } from "@compozy/ui/icons";
 
-import { Button, Eyebrow, Pill, Switch } from "@compozy/ui";
+import { Button, Eyebrow, Pill, Switch, useRelativeTick } from "@compozy/ui";
 
 import {
   CheckInHistoryToolCalls,
   JobReadStatusPill,
+  agentNextWakeLine,
   checkInReason,
   formatRelativeClock,
   type AgentInstanceCheckIn,
+  type AgentInstancePayload,
 } from "@/systems/agent";
 import type { AutomationJob } from "@/systems/automation";
 
@@ -26,9 +28,9 @@ import {
 } from "./always-on-companion-types";
 
 export function CompanionSchedulesSection({
+  instance,
   jobs,
-  ambientNextWake,
-  checksEnabled,
+  now,
   readOnly,
   canOpenSettings,
   hasMoreJobs = false,
@@ -38,9 +40,9 @@ export function CompanionSchedulesSection({
   onPreviewJob,
   onToggleJob,
 }: {
+  instance: Pick<AgentInstancePayload, "checks_enabled" | "next_wake">;
   jobs: readonly AutomationJob[];
-  ambientNextWake: string | null;
-  checksEnabled: boolean;
+  now?: Date;
   readOnly: boolean;
   canOpenSettings: boolean;
   hasMoreJobs?: boolean;
@@ -51,6 +53,9 @@ export function CompanionSchedulesSection({
   onToggleJob?: (job: AutomationJob, enabled: boolean) => void;
 }) {
   const locale = useLocale();
+  const tick = useRelativeTick(instance.next_wake?.at ?? "");
+  const checksEnabled = instance.checks_enabled;
+  const ambientNextWake = agentNextWakeLine(instance, now?.getTime() ?? tick, locale);
 
   return (
     <section
@@ -196,6 +201,7 @@ export function CompanionActivitySection({
   const locale = useLocale();
 
   const recent = checkIns.slice(0, 5);
+  const now = useRelativeTick(recent.map(item => item.created_at).join());
   return (
     <section
       aria-label={m.session_background_recent_check_ins({}, { locale })}
@@ -217,7 +223,7 @@ export function CompanionActivitySection({
                 <div className="flex items-center gap-1.5">
                   {item.read_status ? <JobReadStatusPill status={item.read_status} /> : null}
                   <span className="text-eyebrow text-subtle tabular-nums">
-                    {formatRelativeClock(item.created_at, undefined, locale)}
+                    {formatRelativeClock(item.created_at, now, locale)}
                   </span>
                 </div>
               </div>

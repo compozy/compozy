@@ -40,6 +40,7 @@ vi.mock("@compozy/ui", () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   Empty: () => null,
   formatRelativeTime: () => "5m ago",
+  useRelativeTick: () => 0,
   PAGE_CONTENT_GUTTER: "",
   Pill: ({ children }: { children: unknown }) => children,
   Skeleton: () => null,

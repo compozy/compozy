@@ -2,9 +2,15 @@ import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formatRelativeTime } from "../../../lib/format-time";
+import { useRelativeTick } from "../hooks/use-relative-tick";
 import { Time } from "../time";
 
 const FIXED_NOW = new Date("2026-05-11T12:00:00Z").getTime();
+
+function StartedSentence({ iso }: { iso: string }) {
+  return <p>Started {formatRelativeTime(iso, useRelativeTick(iso), "en")}</p>;
+}
 
 describe("Time", () => {
   beforeEach(() => {
@@ -121,6 +127,17 @@ describe("Time", () => {
     });
     expect(node?.textContent).not.toBe("just now");
     expect(node?.textContent).toBe("1m ago");
+  });
+
+  it("Should advance a relative time inside a sentence through useRelativeTick", () => {
+    const start = new Date(FIXED_NOW - 5 * 60_000).toISOString();
+    const { container } = render(<StartedSentence iso={start} />);
+    expect(container.textContent).toBe("Started 5m ago");
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(container.textContent).toBe("Started 6m ago");
   });
 
   it("Should render the — fallback for invalid ISO input", () => {

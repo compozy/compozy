@@ -7,7 +7,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Archive, Sparkles, X } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle, Button } from "@compozy/ui";
+import { Alert, AlertDescription, AlertTitle, Button, useRelativeTick } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
@@ -38,6 +38,7 @@ function CompanionSkillReviewRow({
   const locale = useLocale();
 
   const [open, setOpen] = useState(false);
+  const now = useRelativeTick(createdAt);
   const view = useAgentSkillReview({
     id: reviewId,
     profile,
@@ -57,7 +58,7 @@ function CompanionSkillReviewRow({
           <Sparkles aria-hidden="true" className="size-3 text-attn" />
           <span>{m.session_background_skill_review({}, { locale })}</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{formatRelativeClock(createdAt, undefined, locale)}</span>
+          <span className="tabular-nums">{formatRelativeClock(createdAt, now, locale)}</span>
         </div>
         <h4 className="truncate text-small-body font-medium text-fg-strong">{review.name}</h4>
         <div>

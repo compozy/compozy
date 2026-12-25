@@ -13,7 +13,12 @@ import type {
   AutomationScope,
 } from "../types";
 
-export function formatRelativeTime(dateStr?: string | null, locale = getLocale()): string {
+/** `now` has no default: a clock that the React Compiler cannot see freezes the text on screen. */
+export function formatRelativeTime(
+  dateStr: string | null | undefined,
+  now: number,
+  locale = getLocale()
+): string {
   if (!dateStr) {
     return m.automation_not_scheduled({}, { locale });
   }
@@ -23,7 +28,7 @@ export function formatRelativeTime(dateStr?: string | null, locale = getLocale()
     return dateStr;
   }
 
-  const diffMs = date.getTime() - Date.now();
+  const diffMs = date.getTime() - now;
   const diffMinutes = Math.round(diffMs / (1000 * 60));
   const absMinutes = Math.abs(diffMinutes);
 

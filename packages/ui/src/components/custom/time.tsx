@@ -29,18 +29,10 @@ export interface TimeProps extends Omit<React.ComponentProps<"time">, "title" | 
   refreshMs?: number;
 }
 
-const DEFAULT_REFRESH_MS = 30_000;
-
-function Time({
-  iso,
-  mode = "relative",
-  refreshMs = DEFAULT_REFRESH_MS,
-  className,
-  ...props
-}: TimeProps) {
+function Time({ iso, mode = "relative", refreshMs, className, ...props }: TimeProps) {
   // Every mode ticks: absolute mode still shows the relative time as its tooltip.
   const locale = useLocale();
-  const now = useRelativeTick(refreshMs, iso);
+  const now = useRelativeTick(iso, refreshMs);
 
   const relative = formatRelativeTime(iso, now, locale);
   const absolute = formatAbsoluteTime(iso, locale);

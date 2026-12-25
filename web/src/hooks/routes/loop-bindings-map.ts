@@ -11,14 +11,19 @@ export interface LoopBindingIndexEntry {
   rows: LoopBindingRow[];
 }
 
-function scheduleMeta(job: AutomationJob, ctx: SentenceContext, locale: Locale): string {
+function scheduleMeta(
+  job: AutomationJob,
+  now: number,
+  ctx: SentenceContext,
+  locale: Locale
+): string {
   const cadence = describeSchedule(job.schedule, ctx, locale);
   const nextRun = job.next_run ?? job.scheduler?.next_run_at ?? null;
   return nextRun
     ? m.web_core_cadence_next_format_relative_time(
         {
           cadence,
-          format_relative_time: String(formatRelativeTime(nextRun, locale)),
+          format_relative_time: String(formatRelativeTime(nextRun, now, locale)),
         },
         { locale }
       )
@@ -33,6 +38,7 @@ function scheduleMeta(job: AutomationJob, ctx: SentenceContext, locale: Locale):
 export function jobToBindingRow(
   job: AutomationJob,
   workspaceId: string,
+  now: number,
   ctx: SentenceContext = {},
   locale: Locale = getLocale()
 ): LoopBindingRow | null {
@@ -42,7 +48,7 @@ export function jobToBindingRow(
     name: job.name,
     kind: "schedule",
     enabled: job.enabled,
-    meta: scheduleMeta(job, ctx, locale),
+    meta: scheduleMeta(job, now, ctx, locale),
   };
 }
 
@@ -99,6 +105,7 @@ export function buildLoopBindingIndex(
   triggers: readonly AutomationTrigger[],
   jobs: readonly AutomationJob[],
   workspaceId: string,
+  now: number,
   ctx: SentenceContext = {},
   locale: Locale = getLocale()
 ): Map<string, LoopBindingIndexEntry> {
@@ -116,7 +123,7 @@ export function buildLoopBindingIndex(
   }
   for (const job of jobs) {
     const loopName = targetLoopName(job, workspaceId);
-    const row = loopName ? jobToBindingRow(job, workspaceId, ctx, locale) : null;
+    const row = loopName ? jobToBindingRow(job, workspaceId, now, ctx, locale) : null;
     if (loopName && row) add(loopName, row);
   }
   for (const entry of index.values()) entry.kinds.sort((a, b) => a.localeCompare(b));

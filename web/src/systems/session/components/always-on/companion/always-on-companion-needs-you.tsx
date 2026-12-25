@@ -9,7 +9,16 @@ import { useLocale } from "@compozy/i18n/react";
 import { Clock3, Eye, Play, RotateCcw, Sparkles } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
-import { Button, Disclosure, Eyebrow, FieldHeader, HelpTip, Pill, cn } from "@compozy/ui";
+import {
+  Button,
+  Disclosure,
+  Eyebrow,
+  FieldHeader,
+  HelpTip,
+  Pill,
+  cn,
+  useRelativeTick,
+} from "@compozy/ui";
 
 import {
   IncompleteReadAlert,
@@ -47,10 +56,12 @@ function CompactProposalRow({
   const locale = useLocale();
 
   const [expanded, setExpanded] = useState(false);
+  const tick = useRelativeTick(item.createdAt);
+  const at = now ?? new Date(tick);
   const busy = handlers.busyProposalId === item.id;
 
   if (item.state === "snoozed") {
-    const untilLabel = formatSnoozedUntilLabel(item.snoozedUntil, now, locale);
+    const untilLabel = formatSnoozedUntilLabel(item.snoozedUntil, at, locale);
     return (
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2"
@@ -90,7 +101,7 @@ function CompactProposalRow({
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center gap-1.5 text-eyebrow text-subtle">
           <span className="tabular-nums">
-            {formatRelativeClock(item.createdAt, undefined, locale) ||
+            {formatRelativeClock(item.createdAt, at.getTime(), locale) ||
               m.session_background_recent({}, { locale })}
           </span>
           {item.body ? (

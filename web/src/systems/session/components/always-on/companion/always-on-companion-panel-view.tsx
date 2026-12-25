@@ -23,7 +23,6 @@ import {
   AgentMark,
   agentAvatarAppearance,
   agentInstanceResumeBlocked,
-  agentNextWakeLine,
   agentPauseCopy,
   agentScopeLabel,
   type AgentInstanceCheckIn,
@@ -412,7 +411,6 @@ export function AlwaysOnCompanionPanelView({
   const badge = companionStateBadge(instance, pendingCount, archived, locale);
   const nonManualPause =
     !archived && instance.state === "paused" && instance.pause_reason !== "manual";
-  const ambientNextWake = agentNextWakeLine(instance, now?.getTime(), locale);
 
   return (
     <aside
@@ -458,12 +456,12 @@ export function AlwaysOnCompanionPanelView({
         />
 
         <CompanionSchedulesSection
-          ambientNextWake={ambientNextWake}
           canOpenSettings={canOpenSettings}
-          checksEnabled={instance.checks_enabled}
           hasMoreJobs={hasMoreJobs}
+          instance={instance}
           jobs={jobs}
           loadingMoreJobs={loadingMoreJobs}
+          now={now}
           onAddWatch={onOpenSettings}
           onLoadMoreJobs={onLoadMoreJobs}
           onPreviewJob={onPreviewJob}

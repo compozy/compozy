@@ -10,9 +10,9 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  formatRelativeTime,
   Pill,
   StateGlyph,
+  Time,
 } from "@compozy/ui";
 
 import type { LoopNodeLifecycle } from "../../../lib/loop-node-lifecycle";
@@ -204,9 +204,10 @@ export function LoopQuarantineRows({
             </div>
             <span className="flex shrink-0 items-center gap-2 pt-0.5">
               {node.quarantinedAt ? (
-                <span className="font-mono text-mono-id whitespace-nowrap text-subtle">
-                  {formatRelativeTime(node.quarantinedAt, undefined, locale)}
-                </span>
+                <Time
+                  className="font-mono text-mono-id whitespace-nowrap text-subtle"
+                  iso={node.quarantinedAt}
+                />
               ) : null}
               {onOpenQuarantine ? (
                 <Button
