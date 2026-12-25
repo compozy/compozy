@@ -226,6 +226,7 @@
     "session_status_message_ordinal_source": "Message {ordinal}, {source}",
     "session_status_message_ordinal": "Message {ordinal}",
     "session_status_showing_the_first_value_of_detail1_lines": "Showing the first {value} of {detail1} lines",
+    "session_status_showing_the_first_shown_of_total_size": "Showing the first {shown} of {total}",
     "session_status_moved_to_moved_to": "Moved to {moved_to}",
     "session_status_not_archived": "Not archived",
     "session_status_label_next_message_label1": "{label}, next message: {label1}",

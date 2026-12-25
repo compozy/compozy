@@ -8,9 +8,11 @@ import { Button } from "@compozy/ui";
 import { cn } from "@/lib/utils";
 import {
   formatPayloadSize,
+  PAYLOAD_EXPANDED_MAX_CHARS,
   PAYLOAD_PREVIEW_MAX_LINES,
   payloadTruncationNote,
   truncatePayload,
+  type PayloadTruncation,
 } from "../../lib/session-payload-truncation";
 import { DetailPre } from "./detail-pre";
 
@@ -34,12 +36,43 @@ function downloadText(text: string, name: string): void {
   URL.revokeObjectURL(url);
 }
 
+/** How much of the payload is on screen, in the unit that cut the preview. */
+function PayloadNote({
+  model,
+  previewedBy,
+}: {
+  model: PayloadTruncation;
+  previewedBy: PayloadTruncation["truncatedBy"];
+}) {
+  const locale = useLocale();
+  // A size already names both sizes: nothing follows it.
+  if (model.truncatedBy === "size") return payloadTruncationNote(model, locale);
+  const size = formatPayloadSize(model.bytes, locale);
+  if (previewedBy === "size") return m.transcript_cards_all_size({ size }, { locale });
+  return (
+    <>
+      {model.truncated
+        ? payloadTruncationNote(model, locale)
+        : m.transcript_cards_all_value_lines(
+            { value: model.totalLines.toLocaleString(locale) },
+            { locale }
+          )}
+      <span aria-hidden="true" className="px-1.5 text-faint">
+        ·
+      </span>
+      {size}
+    </>
+  );
+}
+
 /**
  * A tool payload inside the detail rail, bounded (US-019.EC-2). Past the
  * preview the strip says how much is shown of how much — "Showing the first
- * 200 of 12,480 lines · 1.8 MB" — and offers Show all (the rest renders in the
- * same scrolling body) and Download (the payload as a file). Within the bound
- * the strip never appears.
+ * 200 of 12,480 lines · 1.8 MB", or "Showing the first 64 KB of 5.0 MB" for long
+ * lines — and offers Show all (the rest renders in the same scrolling body) and
+ * Download (the payload as a file). A payload that would freeze the window stops
+ * at the expanded limit, and Download has the rest. Within the bound the strip
+ * never appears.
  */
 export function DetailPayload({
   text,
@@ -52,8 +85,8 @@ export function DetailPayload({
   const locale = useLocale();
 
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const model = truncatePayload(text, { maxLines, expanded });
-  const overflowed = model.totalLines > maxLines;
+  const preview = truncatePayload(text, { maxLines });
+  const model = expanded ? truncatePayload(text, { maxLines, expanded }) : preview;
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-1" data-testid="detail-payload">
       {/* The row body bounds the whole payload at 256px (`tool-call-row-body`, a
@@ -64,7 +97,7 @@ export function DetailPayload({
       <DetailPre {...props} className={cn("min-h-0 shrink", className)}>
         {model.text}
       </DetailPre>
-      {overflowed ? (
+      {preview.truncated ? (
         <div
           className="flex min-w-0 shrink-0 flex-wrap items-center gap-1.5 px-0.5 text-transcript-caption text-subtle"
           data-testid="detail-payload-truncation"
@@ -75,16 +108,7 @@ export function DetailPayload({
             className="min-w-0 flex-[1_1_12rem] wrap-anywhere tabular-nums"
             data-testid="detail-payload-note"
           >
-            {expanded
-              ? m.transcript_cards_all_value_lines(
-                  { value: model.totalLines.toLocaleString(locale) },
-                  { locale }
-                )
-              : payloadTruncationNote(model, locale)}
-            <span aria-hidden="true" className="px-1.5 text-faint">
-              ·
-            </span>
-            {formatPayloadSize(model.bytes, locale)}
+            <PayloadNote model={model} previewedBy={preview.truncatedBy} />
           </span>
 
           <Button
@@ -98,7 +122,9 @@ export function DetailPayload({
             <Maximize2 aria-hidden="true" className="size-3" />
             {expanded
               ? m.transcript_cards_show_less({}, { locale })
-              : m.transcript_cards_show_all({}, { locale })}
+              : text.length > PAYLOAD_EXPANDED_MAX_CHARS
+                ? m.transcript_cards_show_more({}, { locale })
+                : m.transcript_cards_show_all({}, { locale })}
           </Button>
           <Button
             data-testid="detail-payload-download"

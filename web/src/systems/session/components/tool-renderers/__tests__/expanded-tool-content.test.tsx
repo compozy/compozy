@@ -65,6 +65,38 @@ describe("ExpandedToolContent", () => {
     expect(screen.queryByTestId("terminal-content")).not.toBeInTheDocument();
   });
 
+  // Invariant: no tool body lays out a whole payload, also when the payload is one very long line.
+  const longLine = "z".repeat(300_000);
+  it.each<[string, Partial<UIMessage>]>([
+    [
+      "a terminal result",
+      {
+        toolName: "compozy__terminal_exec",
+        toolInput: { command: "cat bundle.js" },
+        toolResult: { rawOutput: { output: longLine, exit_code: 0 } },
+      },
+    ],
+    [
+      "the stderr of a command that also printed",
+      {
+        toolName: "Bash",
+        toolInput: { command: "cat bundle.js" },
+        toolResult: { stdout: "done", stderr: longLine },
+      },
+    ],
+    ["the input of an unknown tool", { toolName: "upload", toolInput: { body: longLine } }],
+    [
+      "a structured parameter",
+      { toolName: "compozy__session_prompt", toolInput: { message: longLine } },
+    ],
+  ])("Should show only the head of %s", async (_name, overrides) => {
+    const { container } = render(<ExpandedToolContent message={makeMessage(overrides)} />);
+    expect(await screen.findByTestId("detail-payload-note")).toHaveTextContent(
+      "Showing the first 64 KB of 293 KB"
+    );
+    expect(container.textContent?.length).toBeLessThan(longLine.length / 2);
+  });
+
   it("Should never paint the tool envelope as terminal output when the output is empty", () => {
     // Invariant: an empty `output` stays empty. MCP results also serialize the
     // envelope into `content`; reading it would show raw JSON as if printed.
