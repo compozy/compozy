@@ -1,9 +1,9 @@
 {
     "web_routes_keep_awake": "Keep computer awake",
-    "web_routes_keep_awake_detail": "Applies after a daemon restart. The display can turn off. Closing a laptop lid can still put the computer to sleep.",
+    "web_routes_keep_awake_detail": "Restart CompozyOS to apply this change. The display can turn off. Closing a laptop lid can still put the computer to sleep.",
     "web_routes_allow_sleep": "Allow sleep",
     "web_routes_while_working": "While agents work",
-    "web_routes_while_running": "While the daemon runs",
+    "web_routes_while_running": "While CompozyOS runs",
     "web_routes_window_close": "When the desktop window closes",
     "web_routes_window_close_detail": "The app quits if the tray is unavailable. Quit always exits the app.",
     "web_routes_close_quit": "Quit",

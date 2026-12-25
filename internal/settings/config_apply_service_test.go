@@ -316,7 +316,10 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		general.Daemon.KeepAwake = "working"
 		save := func() {
 			t.Helper()
-			if _, err := service.UpdateSection(ctx, SectionUpdateRequest{Section: SectionGeneral, General: &general}); err != nil {
+			if _, err := service.UpdateSection(
+				ctx,
+				SectionUpdateRequest{Section: SectionGeneral, General: &general},
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
