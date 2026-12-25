@@ -51,7 +51,8 @@ function OsWindowBody({
   return (
     <div
       data-slot="os-window-body"
-      className="flex min-h-0 flex-1 flex-col overflow-auto bg-canvas"
+      // `window` is the width that a page answers to, for example its gutter (PAGE_CONTENT_GUTTER).
+      className="@container/window flex min-h-0 flex-1 flex-col overflow-auto bg-canvas"
       // Named only while a window-manager drill runs (tokens-runtime.css): a permanent name made
       // every in-window <ViewTransition> also capture and cross-fade the whole body.
       data-view-transition-body={transitionName}

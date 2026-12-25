@@ -4,8 +4,12 @@ import * as React from "react";
 
 import { cn } from "../../lib/utils";
 
-/** Shared main-pane gutter — identical horizontal inset for every route family. */
-const PAGE_CONTENT_GUTTER = "mx-auto w-full max-w-content-max px-9";
+/**
+ * Shared main-pane gutter — identical horizontal inset for every route family. The inset follows the
+ * width of the window that holds the page: 36px, then 24px, then 16px at phone width.
+ */
+const PAGE_CONTENT_GUTTER =
+  "mx-auto w-full max-w-content-max px-9 @max-2xl/window:px-6 @max-md/window:px-4";
 
 type PageContentDensity = "listing" | "comfortable" | "compact" | "route";
 
@@ -28,7 +32,7 @@ function pageContentVertical(density: PageContentDensity): string {
 
 /**
  * Canonical page content container. ListingPage composes this so
- * main-pane routes share one horizontal gutter (`px-9` + `max-w-content-max`).
+ * main-pane routes share one horizontal gutter (`PAGE_CONTENT_GUTTER`).
  */
 function PageContent({ density = "listing", className, children, ...props }: PageContentProps) {
   return (
