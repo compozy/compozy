@@ -32,6 +32,7 @@ func runtimeStatusOperations() []OperationSpec {
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.DoctorPayload{}},
+				{Status: 400, Description: "Unknown probe id or category", Body: contract.ErrorPayload{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},

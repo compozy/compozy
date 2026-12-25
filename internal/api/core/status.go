@@ -8,12 +8,12 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/doctor"
+	observepkg "github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
@@ -50,7 +50,11 @@ func (h *BaseHandlers) GetDoctor(c *gin.Context) {
 	}
 	payload, err := h.doctorPayload(c.Request.Context(), opts)
 	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
+		status := http.StatusInternalServerError
+		if _, ok := errors.AsType[*doctor.UnknownSelectorError](err); ok {
+			status = http.StatusBadRequest
+		}
+		h.respondError(c, status, err)
 		return
 	}
 	c.JSON(http.StatusOK, payload)
@@ -60,14 +64,16 @@ func (h *BaseHandlers) statusPayload(
 	ctx context.Context,
 	workspaceID string,
 ) (contract.StatusPayload, error) {
-	return h.statusPayloadWithAggregate(ctx, workspaceID, h.sessionAggregate, false)
+	return h.statusPayloadWith(ctx, workspaceID, h.sessionAggregate, h.providerStatusPayloads, false)
 }
 
-// Doctor can share its session snapshot without sharing probe error handling.
-func (h *BaseHandlers) statusPayloadWithAggregate(
+// Doctor can share its session snapshot, and leave the providers to their own probe, without sharing
+// probe error handling.
+func (h *BaseHandlers) statusPayloadWith(
 	ctx context.Context,
 	workspaceID string,
 	aggregate func(context.Context) (contract.SessionAggregatePayload, error),
+	readProviders func(context.Context, *observepkg.Health) ([]contract.ProviderStatusPayload, error),
 	probeMCP bool,
 ) (contract.StatusPayload, error) {
 	if err := h.validateStatusDependencies(ctx); err != nil {
@@ -90,7 +96,7 @@ func (h *BaseHandlers) statusPayloadWithAggregate(
 	if err != nil {
 		return contract.StatusPayload{}, fmt.Errorf("api: collect schema stream status: %w", err)
 	}
-	providers, err := h.providerStatusPayloads(ctx)
+	providers, err := readProviders(ctx, &health)
 	if err != nil {
 		return contract.StatusPayload{}, fmt.Errorf("api: collect provider status: %w", err)
 	}
@@ -197,37 +203,6 @@ func aggregateSessionInfos(infos []*session.Info) contract.SessionAggregatePaylo
 	}
 }
 
-func (h *BaseHandlers) providerStatusPayloads(ctx context.Context) ([]contract.ProviderStatusPayload, error) {
-	response, err := h.providerListResponse(ctx, defaultProfileReadScope)
-	if err != nil {
-		return nil, err
-	}
-	payloads := make([]contract.ProviderStatusPayload, 0, len(response.Providers))
-	for _, provider := range response.Providers {
-		status := provider.AuthStatus
-		var lastProbeAt *time.Time
-		if status.LastProbeAt != nil && !status.LastProbeAt.IsZero() {
-			timestamp := status.LastProbeAt.UTC()
-			lastProbeAt = &timestamp
-		}
-		payloads = append(payloads, contract.ProviderStatusPayload{
-			Name:          strings.TrimSpace(provider.Name),
-			DisplayName:   strings.TrimSpace(provider.DisplayName),
-			Default:       provider.Default,
-			Mode:          strings.TrimSpace(status.Mode),
-			EnvPolicy:     strings.TrimSpace(status.EnvPolicy),
-			HomePolicy:    strings.TrimSpace(status.HomePolicy),
-			State:         strings.TrimSpace(status.State),
-			Code:          strings.TrimSpace(status.Code),
-			Message:       diagnostics.RedactAndBound(status.Message, maxDiagnosticPayloadBytes),
-			StatusCommand: diagnostics.RedactAndBound(status.StatusCmd, maxDiagnosticPayloadBytes),
-			Login:         status.Login,
-			LastProbeAt:   lastProbeAt,
-		})
-	}
-	return payloads, nil
-}
-
 func (h *BaseHandlers) configRuntimeStatusPayload(
 	ctx context.Context,
 	workspaceID string,
@@ -258,8 +233,11 @@ func (h *BaseHandlers) configRuntimeStatusPayload(
 	}
 	pendingRestart, err := reader.HasPendingConfigRestart(ctx)
 	if err != nil {
+		// The daemon runs on the configuration in memory, but the files that the next start reads do not load.
 		payload.Status = statusStateError
 		payload.ApplyState = statusApplyStateUnavailable
+		payload.Validated = false
+		payload.ValidationError = diagnostics.RedactAndBound(err.Error(), maxDiagnosticPayloadBytes)
 		return payload, nil
 	}
 	if pendingRestart {
