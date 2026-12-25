@@ -68,7 +68,7 @@ import {
   SessionReportPart,
   ThinkingBlock,
 } from "@/systems/session";
-import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { FilePathLinksContext } from "@/systems/session/lib/file-path-links-context";
 
 // Rows inside a failed turn's open fold know their turn failed, so the failed

@@ -3,7 +3,7 @@ import { Marker, MarkerMeta } from "@compozy/ui";
 
 import { SessionSteerReceipt } from "@/components/assistant-ui/session-steer-receipt";
 
-import { DisclosureOwner } from "../contexts/transcript-disclosures-provider";
+import { DisclosureOwner } from "../contexts/disclosure-owner";
 import type { SteerMarkerView } from "../lib/steer-marker";
 import { useSteerProvenance } from "../hooks/use-steer-provenance";
 

@@ -1000,27 +1000,30 @@ test.describe("Browser of a session", () => {
           "/checkout"
         );
         await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
-        const area = (await browserPageOnScreen(browser, blue)).locator("..");
-        const free = await area.boundingBox();
+        // The pane, not the canvas: a new picture can differ by one pixel, and the canvas keeps the
+        // size of its picture so that the text stays sharp.
+        const pane = (await browserPageOnScreen(browser, blue)).locator("../..");
+        const free = await pane.boundingBox();
         expect(free).not.toBeNull();
         const take = browser.getByRole("button", { name: "Take control", exact: true });
         const giveBack = browser.getByRole("button", { name: "Return to agent", exact: true });
 
         toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
         await expect(take).toBeVisible();
-        expect(await area.boundingBox()).toEqual(free);
+        expect(await pane.boundingBox()).toEqual(free);
         await browser.screenshot({ path: testInfo.outputPath("browser-ui-agent-has-control.png") });
         await take.click();
         await expect(giveBack).toBeVisible();
-        expect(await area.boundingBox()).toEqual(free);
+        expect(await pane.boundingBox()).toEqual(free);
         await giveBack.click();
         await expect(giveBack).toHaveCount(0);
-        expect(await area.boundingBox()).toEqual(free);
+        expect(await pane.boundingBox()).toEqual(free);
         toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
         await expect(take).toBeVisible();
         toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
         await expect(take).toHaveCount(0);
-        expect(await area.boundingBox()).toEqual(free);
+        expect(await pane.boundingBox()).toEqual(free);
+        await browserPageOnScreen(browser, blue);
       });
 
       // E2E-006

@@ -377,6 +377,32 @@ with tempfile.TemporaryDirectory() as directory:
                 assert not any('test' in command and '--filter=compozy-web' in command for command in commands)
                 assert any('typecheck' in command and '--filter=compozy-web' in command for command in commands)
                 assert len(json.loads((root / '.turbo/ci-receipts.json').read_text())) == 3
+            # A pull request reports the prototype problems of its own files, a compilation that names no
+            # prototype, and every problem when the check itself changes.
+            (root / 'event.json').write_text('{"pull_request": {"base": {"sha": "base"}}}')
+            other = {'code': 'markup', 'file': 'src/drafts/other/index.proto.tsx', 'slug': 'other'}
+            for changed, problem, refused in [
+                ('web/src/drafts/mine/index.proto.tsx', other, False),
+                ('web/src/drafts/mine/index.proto.tsx', {'code': 'network_import', 'file': ''}, True),
+                ('web/proto.config.ts', other, True),
+                ('scripts/ci-frontend.py', other, True),
+            ]:
+                def answer(args, **kwargs):
+                    if args[:2] == ['git', 'diff']:
+                        return subprocess.CompletedProcess(args, 0, stdout=changed + '\n')
+                    if args[:4] == ['bun', 'run', 'proto', 'check']:
+                        return subprocess.CompletedProcess(args, 1, stdout=json.dumps({'problems': [problem]}))
+                    if args[:4] == ['bun', 'run', 'proto', 'flow']:
+                        return subprocess.CompletedProcess(args, 0, stdout='{}')
+                    write_fresh_receipt()
+                with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', GITHUB_EVENT_PATH=str(root / 'event.json')), \
+                        patch('sys.argv', [frontend, 'web']), patch('sys.stderr'), patch('subprocess.run', side_effect=answer):
+                    try:
+                        runpy.run_path(frontend)
+                        stopped = False
+                    except SystemExit:
+                        stopped = True
+                assert stopped == refused, (changed, problem)
             audited_shards = []
             for shard in ['1/4', '2/4', '3/4', '4/4']:
                 with patch.dict(os.environ, CI_WEB_SHARD=shard, GITHUB_SHA='abc123', GITHUB_EVENT_NAME='push'), patch('sys.argv', [frontend, 'web-tests']):

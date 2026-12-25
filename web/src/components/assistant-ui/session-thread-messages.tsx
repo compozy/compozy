@@ -23,7 +23,7 @@ import {
 } from "@/systems/session/lib/session-message-payload";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import { SubagentOriginContext } from "@/systems/session/contexts/session-subagents-context-value";
-import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
 import { AssistantMessage } from "./session-assistant-message";

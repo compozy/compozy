@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { use, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { transcriptDisclosures } from "../lib/transcript-disclosures";
 import {
@@ -20,15 +20,5 @@ export function TranscriptDisclosuresProvider({
     <TranscriptDisclosuresContext value={transcriptDisclosures(queryClient, sessionId)}>
       <DisclosureOwnerContext value="transcript">{children}</DisclosureOwnerContext>
     </TranscriptDisclosuresContext>
-  );
-}
-
-/** One message, call or card of the transcript: the disclosures inside it are its own. */
-export function DisclosureOwner({ id, children }: { id: string; children: ReactNode }) {
-  const parent = use(DisclosureOwnerContext);
-  return (
-    <DisclosureOwnerContext value={parent === null ? null : `${parent}/${id}`}>
-      {children}
-    </DisclosureOwnerContext>
   );
 }
