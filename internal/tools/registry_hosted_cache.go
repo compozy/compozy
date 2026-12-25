@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"weak"
 )
 
@@ -35,6 +36,7 @@ type hostedAvailVariant struct {
 }
 
 type hostedPolicyPlan struct {
+	cacheUse
 	candidates       []sessionProjectionEntry
 	usedMCPSources   []hostedMCPGroup
 	usedNativeGroups []hostedNativeGroup
@@ -102,7 +104,7 @@ func (p *hostedPolicyPlan) storeVariant(availHash [sha256.Size]byte, entry *host
 		}
 	}
 	if len(p.variants) >= hostedCacheVariantsPerPlan {
-		p.variants = p.variants[:0]
+		p.variants = slices.Delete(p.variants, 0, 1)
 	}
 	p.variants = append(p.variants, hostedAvailVariant{availHash: availHash, entry: entry})
 }
@@ -287,12 +289,16 @@ func (p *hostedPolicyPlan) buildViews(
 
 type registryHostedCache struct {
 	mu    sync.RWMutex
+	clock atomic.Uint64
 	plans map[hostedPolicyKey]*hostedPolicyPlan
 }
 
 func (c *registryHostedCache) lookupPlan(key hostedPolicyKey) *hostedPolicyPlan {
 	c.mu.RLock()
 	plan := c.plans[key]
+	if plan != nil {
+		plan.touch(&c.clock)
+	}
 	c.mu.RUnlock()
 	return plan
 }
@@ -300,12 +306,16 @@ func (c *registryHostedCache) lookupPlan(key hostedPolicyKey) *hostedPolicyPlan 
 func (c *registryHostedCache) storePlan(key hostedPolicyKey, plan *hostedPolicyPlan) *hostedPolicyPlan {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.plans == nil || len(c.plans) >= hostedCachePlanCapacity {
-		c.plans = make(map[hostedPolicyKey]*hostedPolicyPlan, hostedCachePlanCapacity)
-	}
 	if existing, ok := c.plans[key]; ok {
 		return existing
 	}
+	if c.plans == nil {
+		c.plans = make(map[hostedPolicyKey]*hostedPolicyPlan, hostedCachePlanCapacity)
+	}
+	if len(c.plans) >= hostedCachePlanCapacity {
+		evictOldest(c.plans)
+	}
+	plan.touch(&c.clock)
 	c.plans[key] = plan
 	return plan
 }
