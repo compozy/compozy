@@ -98,5 +98,5 @@ QA impact 2026-12-24 (shorter boot with a long history): the boot proofs survive
 restart and a schema upgrade. The passes after the database upgrade read only the sessions that need
 recovery. The daemon log has one line with `duration_ms` for each of them: `daemon: boot restart capture
 complete`, `daemon: boot interaction recovery complete`, `daemon: derived session event reconciliation
-complete` and `daemon: boot session history repair complete`. Walk steps 2 and 8 again. Validation for this
-change is CI-only.
+complete`, `daemon: boot session history repair complete` and `daemon: session health recovery complete`.
+Walk steps 2 and 8 again. Validation for this change is CI-only.

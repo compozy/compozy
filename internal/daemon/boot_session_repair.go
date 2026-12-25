@@ -207,6 +207,7 @@ func recoverBootSessionHealth(ctx context.Context, state *bootState) error {
 	if !ok {
 		return nil
 	}
+	startedAt := time.Now()
 	result, err := recoverer.RecoverSessionHealth(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -215,14 +216,12 @@ func recoverBootSessionHealth(ctx context.Context, state *bootState) error {
 		state.logger.Warn("daemon: session health recovery failed", "error", err)
 		return nil
 	}
-	if result.RefreshedActive > 0 || result.Recomputed > 0 || result.MarkedStale > 0 {
-		state.logger.Info(
-			"daemon: session health recovery complete",
-			"refreshed_active", result.RefreshedActive,
-			"recomputed", result.Recomputed,
-			"marked_stale", result.MarkedStale,
-		)
-	}
+	state.logger.InfoContext(ctx, "daemon: session health recovery complete",
+		"refreshed_active", result.RefreshedActive,
+		"recomputed", result.Recomputed,
+		"marked_stale", result.MarkedStale,
+		"duration_ms", time.Since(startedAt).Milliseconds(),
+	)
 	return nil
 }
 
