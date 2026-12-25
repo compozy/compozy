@@ -772,12 +772,11 @@ describe("useOsAttention", () => {
     let locale: "en" | "pt-BR" = "en";
     const client = new QueryClient();
     const { result, rerender } = renderReactHook(() => useOsAttention(workspace, "live", false), {
-      wrapper: ({ children }: { children: ReactNode }) =>
-        createElement(
-          QueryClientProvider,
-          { client },
-          createElement(LocaleProvider, { locale, children })
-        ),
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        </QueryClientProvider>
+      ),
     });
     expect(result.current.sections.needsYou[0]).toMatchObject({ reason: "Needs attention" });
     expect(result.current.sections.finished[0]).toMatchObject({ reason: "Done" });

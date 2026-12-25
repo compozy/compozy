@@ -10,7 +10,7 @@ import {
 import { DRAFT_KEY_PREFIX, SESSION_DRAFTS_STORAGE_KEY } from "../session-draft-storage";
 import { sessionStore } from "../session-store";
 
-function storedDrafts(): Record<string, string> {
+function storedDrafts(): Record<string, string | null> {
   return Object.fromEntries(
     Object.keys(window.localStorage)
       .filter(key => key.startsWith(DRAFT_KEY_PREFIX))

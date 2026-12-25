@@ -150,3 +150,10 @@ Portuguese, the complete On or Off word shows beside the switch, and the row doe
 switch changes. Remove uses the name of the row in its title and asks for the technical name.
 
 QA impact 2026-12-25: the paragraph above is new and is not walked.
+
+### Extension update with a distinct catalog name
+
+1. Open an installed extension whose catalog title differs from the installation ID.
+2. Start an update that requires an input. Check the title in the confirmation and input dialogs.
+3. Submit the input. Check that the success message uses the same title.
+4. Confirm that the original installation received the update.

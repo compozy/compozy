@@ -1,6 +1,7 @@
 import { type InstalledExtensionView } from "@/systems/extensions";
 import { MCPSignInPopover, type useMCPDefinitionAuthorization } from "@/systems/settings";
 
+import { installedDisplayName } from "../lib/marketplace-installed-view";
 import type { MarketplaceCatalogListing } from "../types";
 import { ExtensionDependencyGateDialog } from "./extension-dependency-gate-dialog";
 import { ExtensionInstallSummaryDialog } from "./extension-install-summary-dialog";
@@ -60,7 +61,7 @@ function MarketplaceActionDialogs({
       {installedTrust ? (
         <ExtensionTrustDialog
           action="update"
-          name={installedTrust.item.extension.name}
+          name={installedDisplayName(installedTrust.item)}
           onConfirm={installedTrust.onConfirm}
           onOpenChange={open => {
             if (!open) installedTrust.onDismiss();

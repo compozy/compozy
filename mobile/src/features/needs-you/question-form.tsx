@@ -61,7 +61,7 @@ export function QuestionForm({
           <Text variant="meta" tone="muted" className="flex-1" accessibilityLiveRegion="polite">
             {position}
           </Text>
-          {count && <AskCount label={count} />}
+          {count ? <AskCount label={count} /> : null}
         </View>
         <Text variant="body" accessibilityRole="header">
           {question.question}
