@@ -7,6 +7,8 @@ import { cn, Collapsible, CollapsibleContent, CollapsibleTrigger, Eyebrow } from
 // stay the same height and the title lands on the same line.
 const SECTION_HEADER_CLASS = "flex min-h-6 flex-wrap items-center gap-2 pb-2";
 const SECTION_TITLE_CLASS = "flex min-h-7 min-w-0 flex-1 basis-28 items-center gap-2 text-start";
+// A gist needs more room before the action shares its line, or it breaks into a narrow column.
+const SECTION_TITLE_WITH_GIST_CLASS = "basis-44";
 const SECTION_ICON_CLASS = "shrink-0 text-subtle [&_svg]:size-3.5";
 // The action and the chevron wrap as one, so a narrow header never leaves the chevron alone.
 const SECTION_TRAIL_CLASS = "ms-auto flex shrink-0 items-center gap-2";
@@ -40,6 +42,7 @@ export function LoopSection({
         <CollapsibleTrigger
           className={cn(
             SECTION_TITLE_CLASS,
+            gist ? SECTION_TITLE_WITH_GIST_CLASS : null,
             "rounded-xs focus-visible:shadow-focus-ring focus-visible:outline-none"
           )}
         >

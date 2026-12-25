@@ -72,7 +72,6 @@ export const NarrowWithAction: Story = {
     <CenteredSurface>
       <div className="w-72">
         <LoopSection
-          gist="12 events in 3 rounds"
           icon={<History aria-hidden="true" />}
           right={
             <Button size="sm" type="button" variant="ghost">

@@ -71,7 +71,7 @@ export function LoopCatalogRow({
       <ListingRow.Trail className="flex-wrap justify-end @max-2xl/catalog:col-span-full">
         {entry.last_run ? (
           <LoopStatusMark
-            className="min-w-28 @max-2xl/catalog:me-auto @max-2xl/catalog:min-w-0"
+            className="min-w-28 @4xl/catalog:min-w-36 @max-2xl/catalog:me-auto @max-2xl/catalog:min-w-0"
             status={entry.last_run.status}
           />
         ) : null}

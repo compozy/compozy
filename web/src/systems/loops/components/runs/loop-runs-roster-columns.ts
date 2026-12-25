@@ -20,7 +20,7 @@ export interface LoopRunColumn {
 const COLUMN_WIDTH: Partial<Record<LoopRunColumnKey, string>> = {
   loop: "w-full",
   status: "min-w-36",
-  progress: "min-w-48",
+  progress: "min-w-52",
   started: "min-w-52",
   duration: "min-w-29",
 };
@@ -30,7 +30,7 @@ const COLUMN_WIDTH_WITH_PROJECT: Partial<Record<LoopRunColumnKey, string>> = {
   loop: "w-full",
   project: "@5xl/roster:min-w-32",
   status: "@5xl/roster:min-w-36",
-  progress: "@5xl/roster:min-w-48",
+  progress: "@5xl/roster:min-w-52",
   started: "@5xl/roster:min-w-52",
   duration: "@5xl/roster:min-w-29",
 };
