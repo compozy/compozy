@@ -59,6 +59,7 @@ full integration validation remains owned by current-head PR CI.
 2026-10-20 #861 impact: reproduce a mixed batch containing clean, dirty, unpushed and
 active-session targets. The first attempt is non-force. Quantified dirty/unpushed refusals offer
 **Force remove…**; the second confirmation repeats only eligible targets and their risks.
+The second confirmation opens with the focus on Cancel, and Cancel returns the focus to the batch dialog.
 Cancel must send no mutation. Confirm must retry only those targets with `force=true`, preserve
 successful receipts, and retain other refusals. With branch deletion selected, verify the force
 warning explicitly includes unmerged branch deletion. A plain **Retry failed** stays non-force.
