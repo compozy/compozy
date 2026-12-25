@@ -41,24 +41,29 @@ function targets(raw: string) {
   ).sort();
 }
 
-function fragmentIds(source: string): Set<unknown> {
+/** The anchors of one page and its links, after the compiler rewrites the Markdown links. */
+function compiledPage(page: string) {
   const processor = remark().use(remarkMdx).use(remarkHeading, { generateToc: false });
-  const tree = processor.runSync(
-    processor.parse(source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""))
-  );
+  const source = readFileSync(resolve(docsRoot, page), "utf8");
+  const parsed = processor.parse(source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""));
+  remarkTranslatedHeadings()(parsed, { path: `/content/docs/${page}` });
+  const tree = processor.runSync(parsed);
   const ids = new Set<unknown>();
+  const links: string[] = [];
   const nodes: (typeof tree | (typeof tree.children)[number])[] = [tree];
   for (const node of nodes) {
     if (node.type === "heading") ids.add(node.data?.hProperties?.id);
+    if (node.type === "link") links.push(node.url);
     if (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") {
       for (const attribute of node.attributes) {
-        if (attribute.type === "mdxJsxAttribute" && attribute.name === "id")
-          ids.add(attribute.value);
+        if (attribute.type !== "mdxJsxAttribute" || typeof attribute.value !== "string") continue;
+        if (attribute.name === "id") ids.add(attribute.value);
+        if (attribute.name === "href") links.push(attribute.value);
       }
     }
     if ("children" in node) nodes.push(...node.children);
   }
-  return ids;
+  return { ids, links };
 }
 
 describe("docs discovery", () => {
@@ -79,34 +84,27 @@ describe("docs discovery", () => {
   });
 
   it("links every fragment to an anchor of its target page", () => {
-    const pages = inventory(docsRoot).filter(page => page.endsWith(".mdx"));
-    const pageByRoute = new Map(
-      pages.map(page => [`/docs/${page}`.replace(/(?:\/index)?\.mdx$/, ""), page])
+    // The generated API pages get their anchors from the OpenAPI component, not from MDX.
+    const pages = new Map(
+      inventory(docsRoot)
+        .filter(page => page.endsWith(".mdx") && !/^api\/(?!index\.mdx$)/.test(page))
+        .map(page => [`/docs/${page}`.replace(/(?:\/index)?\.mdx$/, ""), compiledPage(page)])
     );
-    const idsByPage = new Map<string, Set<unknown>>();
     const broken: string[] = [];
-    for (const page of pages.filter(name => !/^(?:cli|api)\//.test(name))) {
-      for (const target of targets(readFileSync(resolve(docsRoot, page), "utf8"))) {
-        const { hash, pathname } = new URL(target, `https://compozy.com/docs/${page}`);
-        if (!hash || !/^\/docs(?:\/|$)/.test(pathname)) continue;
-        // The compiler removes `.mdx` from a relative link, see `remarkTranslatedHeadings`.
-        const route = target.startsWith(".")
-          ? pathname.replace(/(?:\/index)?\.mdx$/, "")
-          : pathname;
-        const targetPage = target.startsWith("#")
-          ? page
-          : pageByRoute.get(route.replace(/\/$/, ""));
-        if (targetPage && !idsByPage.has(targetPage)) {
-          idsByPage.set(
-            targetPage,
-            fragmentIds(readFileSync(resolve(docsRoot, targetPage), "utf8"))
-          );
+    let checked = 0;
+    for (const [url, { links }] of pages) {
+      for (const link of links) {
+        const { hash, origin, pathname } = new URL(link, `https://compozy.com${url}/`);
+        const target = pathname.replace(/\/$/, "");
+        if (!hash || origin !== "https://compozy.com") continue;
+        if (!/^\/docs(?:\/(?!api\/)|$)/.test(target)) continue;
+        checked += 1;
+        if (!pages.get(target)?.ids.has(decodeURIComponent(hash.slice(1)))) {
+          broken.push(`${url} -> ${link}`);
         }
-        const ids = targetPage ? idsByPage.get(targetPage) : undefined;
-        if (!ids?.has(decodeURIComponent(hash.slice(1)))) broken.push(`${page} -> ${target}`);
       }
     }
-    expect(idsByPage.size).toBeGreaterThan(0);
+    expect(checked).toBeGreaterThan(0);
     expect(broken).toEqual([]);
   });
 
