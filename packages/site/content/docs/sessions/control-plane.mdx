@@ -218,6 +218,11 @@ The answer has one row for each top-level session, in three groups. `sessions` m
 the search has `file:` or `cmd:` and no word. `match.session_id` names the session that has the message,
 which can be a subagent of the row. A row of `sessions` has a `match` when `match_count` is more than 0. `truncated` tells which groups have more results.
 
+Each row repeats the slash commands, the provider capabilities, and the permission policy of its session.
+Send `include_capabilities=false` to get small rows from this search or from `GET /api/sessions`. Then
+`available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is
+absent. The read of one session always has them.
+
 Each entry of `query.filters` has a `status`. When one of them is not `applied`, every group is empty.
 
 | Error                                  | Cause                                                            |

@@ -154,6 +154,12 @@ you, under the same scope and filters; both are omitted with `skip_total=true` a
 which counts pins. Attention/badge filtering happens
 before the SQL page cut. Paged reads do not sweep expired attach leases or acquire the writer.
 
+Each row repeats the slash commands, the provider capabilities, and the permission policy of its
+session, and they are most of the bytes of a page. Send `include_capabilities=false` to
+`GET /api/sessions` or `GET /api/sessions/search` when you do not need them. Then `available_commands`
+and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is absent in rows and
+ancestors. The default is `true`. The read of one session always has these fields.
+
 For one workspace and profile, pass `folder=<folder-id>` for a session folder or `folder=@root`
 for the unfoldered root. A folder carries its thread descendants within the same scope. Each
 partition has its own exact total and cursor chain. Keep the same folder and filters while

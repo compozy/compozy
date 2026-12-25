@@ -30,6 +30,7 @@ import {
   reorderSessions,
 } from "../session-folders-api";
 import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api";
+import { searchSessions } from "../session-search-api";
 import { deleteSessionSide, SessionSideDeletePartialError } from "../session-side-api";
 import { markSessionSeen } from "../session-mark-seen-api";
 import { setSessionPinned } from "../session-pin-api";
@@ -194,7 +195,9 @@ describe("fetchSessions", () => {
 
     expect(result).toEqual(response);
     expect(result.page.total).toBe(205);
-    await expectFetchRequest({ path: "/api/sessions?all_workspaces=true" });
+    await expectFetchRequest({
+      path: "/api/sessions?all_workspaces=true&include_capabilities=false",
+    });
   });
 
   it("passes abort signal to fetch", async () => {
@@ -204,7 +207,7 @@ describe("fetchSessions", () => {
     await fetchSessions({}, controller.signal);
 
     await expectFetchRequest({
-      path: "/api/sessions?all_workspaces=true",
+      path: "/api/sessions?all_workspaces=true&include_capabilities=false",
       signal: controller.signal,
     });
   });
@@ -231,6 +234,7 @@ describe("fetchSessions", () => {
       archive: "only",
       cursor: "cursor-1",
       exclude_root: "sess-moving",
+      include_capabilities: "false",
       limit: "25",
       resumable: "true",
       sort: "last_activity",
@@ -244,7 +248,9 @@ describe("fetchSessions", () => {
 
     await fetchSessions({ workspace_id: "   ", q: undefined });
 
-    await expectFetchRequest({ path: "/api/sessions?all_workspaces=true" });
+    await expectFetchRequest({
+      path: "/api/sessions?all_workspaces=true&include_capabilities=false",
+    });
   });
 
   it("throws on non-ok response", async () => {
@@ -3365,6 +3371,33 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
         callIndex: index * 2 + 1,
       });
     }
+  });
+});
+
+describe("searchSessions", () => {
+  it("declines the capabilities only on this computer, because an older version refuses the parameter", async () => {
+    const answer = {
+      index: { state: "ready", indexed_sessions: 0, total_sessions: 0 },
+      query: { terms: [{ text: "needle" }], filters: [] },
+      sessions: [],
+      messages: [],
+      targets: [],
+      truncated: { sessions: false, messages: false, targets: false },
+    };
+    const query = { q: "needle", all_workspaces: true };
+
+    mockJsonResponse(answer);
+    await expect(searchSessions(query)).resolves.toEqual(answer);
+    await expectFetchRequest({
+      path: "/api/sessions/search?q=needle&all_workspaces=true&include_capabilities=false",
+    });
+
+    mockJsonResponse(answer);
+    await expect(searchSessions(query, undefined, "cmp_devbox")).resolves.toEqual(answer);
+    await expectFetchRequest({
+      path: "/c/cmp_devbox/api/sessions/search?q=needle&all_workspaces=true",
+      callIndex: 1,
+    });
   });
 });
 
