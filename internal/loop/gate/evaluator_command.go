@@ -79,6 +79,14 @@ func (e *Evaluator) evaluateCommand(
 		return criterionResult
 	}
 	if criterion.Metric != nil {
+		if result.StdoutTruncated {
+			// The kept end can look like one JSON object although the complete output is not.
+			return invalidMetricScoreResult(
+				criterion.ID,
+				criterion.Type,
+				"command metric stdout is over the output limit; print exactly one JSON object",
+			)
+		}
 		score, scoreErr := ParseCommandMetricScore(result.Stdout)
 		if scoreErr != nil {
 			return invalidMetricScoreResult(criterion.ID, criterion.Type, scoreErr.Error())

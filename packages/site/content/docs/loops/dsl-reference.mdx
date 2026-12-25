@@ -585,6 +585,8 @@ one minute. Give each gate that can be slow a `timeout`.
 
 A `command` result keeps the last 1 MiB of stdout and of stderr. A longer output adds the warning
 `command_output_truncated` to the verdict. A `stdout_contains` check still reads the complete output.
+A criterion with a `metric` refuses a longer stdout with `metric_score_invalid`, because the stdout must
+be exactly one JSON object.
 
 ### Terminal status overrides
 
