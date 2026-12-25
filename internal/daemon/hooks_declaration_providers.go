@@ -78,6 +78,7 @@ func workspaceDeclarationProvider(
 	skillsRegistry *skills.Registry,
 	registry workspaceRegistryReader,
 	workspaceResolver workspacepkg.RuntimeResolver,
+	profiles extensionProfileCatalog,
 	allowedMarketplaceHooks []string,
 	logger *slog.Logger,
 ) hookspkg.DeclarationProvider {
@@ -87,70 +88,115 @@ func workspaceDeclarationProvider(
 	allowed := marketplaceHookAllowlist(allowedMarketplaceHooks)
 
 	return func(ctx context.Context) ([]hookspkg.HookDecl, error) {
+		load := func(resolved *workspacepkg.ResolvedWorkspace) (projectHookDeclarations, error) {
+			return declareProjectHooks(ctx, skillsRegistry, resolved, allowed, logger)
+		}
+		lenses, err := newHookProfileLenses(ctx, registry, workspaceResolver, profiles, load, logger)
+		if err != nil {
+			return nil, err
+		}
 		// One registry snapshot per rebuild keeps config, agent and skill hooks
 		// scoped to the same roots. The next rebuild rechecks missing roots.
 		workspaces, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
 		if err != nil {
 			return nil, err
 		}
-
-		configured, err := workspaceHookDeclarations(workspaces)
+		projects := make([]projectHookDeclarations, 0, len(workspaces)+1)
+		withoutProject, err := lenses.withoutProject(ctx)
 		if err != nil {
 			return nil, err
 		}
-		decls := filterHookDeclsBySource(configured, hookspkg.HookSourceConfig)
-		decls = append(decls, filterHookDeclsBySource(configured, hookspkg.HookSourceAgentDefinition)...)
-		if skillsRegistry == nil {
-			return decls, nil
+		projects = append(projects, withoutProject)
+		for idx := range workspaces {
+			project, err := lenses.inProject(ctx, &workspaces[idx])
+			if err != nil {
+				return nil, err
+			}
+			projects = append(projects, project)
 		}
-		return appendSkillHookDeclarations(ctx, decls, skillsRegistry, workspaces, allowed, logger)
+		return orderProjectHooks(projects), nil
 	}
 }
 
-func appendSkillHookDeclarations(
+type projectHookDeclarations struct {
+	configured []hookspkg.HookDecl
+	skills     []hookspkg.HookDecl
+}
+
+// orderProjectHooks lists the config hooks, then the agent hooks, then the skill hooks of all projects.
+func orderProjectHooks(projects []projectHookDeclarations) []hookspkg.HookDecl {
+	decls := make([]hookspkg.HookDecl, 0, len(projects))
+	for _, source := range []hookspkg.HookSource{hookspkg.HookSourceConfig, hookspkg.HookSourceAgentDefinition} {
+		for idx := range projects {
+			decls = append(decls, filterHookDeclsBySource(projects[idx].configured, source)...)
+		}
+	}
+	for idx := range projects {
+		decls = append(decls, projects[idx].skills...)
+	}
+	return decls
+}
+
+func declareProjectHooks(
 	ctx context.Context,
-	decls []hookspkg.HookDecl,
 	skillsRegistry *skills.Registry,
-	workspaces []workspacepkg.ResolvedWorkspace,
+	resolved *workspacepkg.ResolvedWorkspace,
+	allowed map[string]struct{},
+	logger *slog.Logger,
+) (projectHookDeclarations, error) {
+	configured, err := workspaceHookDeclarations(resolved)
+	if err != nil {
+		return projectHookDeclarations{}, err
+	}
+	project := projectHookDeclarations{configured: configured}
+	if skillsRegistry == nil {
+		return project, nil
+	}
+	project.skills, err = projectSkillHookDeclarations(ctx, skillsRegistry, resolved, allowed, logger)
+	if err != nil {
+		return projectHookDeclarations{}, err
+	}
+	return project, nil
+}
+
+func projectSkillHookDeclarations(
+	ctx context.Context,
+	skillsRegistry *skills.Registry,
+	resolved *workspacepkg.ResolvedWorkspace,
 	allowed map[string]struct{},
 	logger *slog.Logger,
 ) ([]hookspkg.HookDecl, error) {
-	for idx := range workspaces {
-		resolved := &workspaces[idx]
-		if len(resolved.Agents) == 0 {
-			activeSkills, err := skillsRegistry.ForWorkspace(ctx, resolved)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"daemon: resolve active skills for workspace %q: %w",
-					resolved.WorkspaceID,
-					err,
-				)
-			}
-			decls = appendWorkspaceSkillHookDecls(decls, activeSkills, allowed, resolved, logger)
-			continue
-		}
-
-		for _, agent := range resolved.Agents {
-			activeSkills, err := activeSkillsForHookDeclarations(
-				ctx,
-				skillsRegistry,
-				resolved,
-				agent.Name,
-				logger,
+	if len(resolved.Agents) == 0 {
+		activeSkills, err := skillsRegistry.ForWorkspace(ctx, resolved)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"daemon: resolve active skills for workspace %q: %w",
+				resolved.WorkspaceID,
+				err,
 			)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"daemon: resolve active skills for workspace %q agent %q: %w",
-					resolved.WorkspaceID,
-					agent.Name,
-					err,
-				)
-			}
-
-			decls = appendAgentSkillHookDecls(decls, activeSkills, allowed, resolved, agent.Name, logger)
 		}
+		return appendWorkspaceSkillHookDecls(nil, activeSkills, allowed, resolved, logger), nil
 	}
 
+	var decls []hookspkg.HookDecl
+	for _, agent := range resolved.Agents {
+		activeSkills, err := activeSkillsForHookDeclarations(
+			ctx,
+			skillsRegistry,
+			resolved,
+			agent.Name,
+			logger,
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"daemon: resolve active skills for workspace %q agent %q: %w",
+				resolved.WorkspaceID,
+				agent.Name,
+				err,
+			)
+		}
+		decls = appendAgentSkillHookDecls(decls, activeSkills, allowed, resolved, agent.Name, logger)
+	}
 	return decls, nil
 }
 

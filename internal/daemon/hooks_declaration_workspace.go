@@ -21,18 +21,12 @@ type workspaceRegistryReader interface {
 	ListWorkspaces(context.Context) ([]workspacepkg.Workspace, error)
 }
 
-func workspaceHookDeclarations(workspaces []workspacepkg.ResolvedWorkspace) ([]hookspkg.HookDecl, error) {
-	decls := make([]hookspkg.HookDecl, 0, len(workspaces))
-	for idx := range workspaces {
-		resolved := &workspaces[idx]
-		workspaceDecls, err := compozyconfig.HookDeclarations(resolved.Config.Hooks, resolved.Agents)
-		if err != nil {
-			return nil, fmt.Errorf("daemon: load hook declarations for workspace %q: %w", resolved.WorkspaceID, err)
-		}
-		decls = append(decls, scopeWorkspaceHookDecls(workspaceDecls, resolved)...)
+func workspaceHookDeclarations(resolved *workspacepkg.ResolvedWorkspace) ([]hookspkg.HookDecl, error) {
+	decls, err := compozyconfig.HookDeclarations(resolved.Config.Hooks, resolved.Agents)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: load hook declarations for workspace %q: %w", resolved.WorkspaceID, err)
 	}
-
-	return decls, nil
+	return scopeWorkspaceHookDecls(decls, resolved), nil
 }
 
 type missingRootSkipWarningConsumer interface {
@@ -105,28 +99,52 @@ func filterHookDeclsBySource(decls []hookspkg.HookDecl, source hookspkg.HookSour
 	return filtered
 }
 
-// scopeWorkspaceHookDecls binds workspace hook declarations to the registered runtime identity.
+// scopeWorkspaceHookDecls binds workspace hook declarations to the registered runtime identity. A declaration
+// that names another project does not run here.
 func scopeWorkspaceHookDecls(
 	decls []hookspkg.HookDecl,
 	resolved *workspacepkg.ResolvedWorkspace,
 ) []hookspkg.HookDecl {
 	scoped := make([]hookspkg.HookDecl, 0, len(decls))
 	for _, decl := range decls {
+		if resolved != nil && !hookMatchesProject(decl, resolved) {
+			continue
+		}
 		cloned := cloneDaemonHookDecl(decl)
 		if resolved != nil {
 			if strings.TrimSpace(cloned.WorkingDir) == "" {
 				cloned.WorkingDir = strings.TrimSpace(resolved.RootDir)
 			}
-			if hookspkg.MatcherFieldAllowedForEvent(cloned.Event, hooksBridgeWorkspaceIDKey) {
+			if hookEventNamesProject(cloned.Event) {
 				cloned.Matcher.WorkspaceID = strings.TrimSpace(resolved.ID)
 			}
-			if hookspkg.MatcherFieldAllowedForEvent(cloned.Event, "workspace_root") {
+			// Work without a project has no project folder to compare.
+			if resolved.Scope != workspacepkg.ScopeUser &&
+				hookspkg.MatcherFieldAllowedForEvent(cloned.Event, "workspace_root") {
 				cloned.Matcher.WorkspaceRoot = strings.TrimSpace(resolved.RootDir)
 			}
 		}
 		scoped = append(scoped, cloned)
 	}
 	return scoped
+}
+
+func hookEventNamesProject(event hookspkg.HookEvent) bool {
+	return hookspkg.MatcherFieldAllowedForEvent(event, hooksBridgeWorkspaceIDKey)
+}
+
+// hookMatchesProject accepts the registered ID and the durable ID, because both identify the project to an operator.
+func hookMatchesProject(decl hookspkg.HookDecl, resolved *workspacepkg.ResolvedWorkspace) bool {
+	if !hookEventNamesProject(decl.Event) {
+		return true
+	}
+	named := hookspkg.HookMatcher{WorkspaceID: decl.Matcher.WorkspaceID, WorkspaceRoot: decl.Matcher.WorkspaceRoot}
+	return slices.ContainsFunc([]string{resolved.ID, resolved.WorkspaceID}, func(projectID string) bool {
+		return named.MatchesWorktree(hookspkg.WorktreeContext{
+			WorkspaceID:   projectID,
+			WorkspaceRoot: resolved.RootDir,
+		})
+	})
 }
 
 func scopeWorkspaceAgentHookDecls(
@@ -188,31 +206,35 @@ func marketplaceHookAllowed(skill *skills.Skill, allowedMarketplaceHooks map[str
 	switch skill.Source {
 	case skills.SourceBundled, skills.SourceUser, skills.SourceAdditional, skills.SourceWorkspace:
 		return true
+	case skills.SourceProfile, skills.SourceWorkspaceProfile:
+		return profileSkillHookAllowed(skill, allowedMarketplaceHooks)
 	case skills.SourceMarketplace:
-		for _, key := range marketplaceHookConsentKeys(skill) {
-			if _, ok := allowedMarketplaceHooks[key]; ok {
-				return true
-			}
-		}
-		return false
+		return marketplaceHookConsented(skill.Provenance, allowedMarketplaceHooks)
 	default:
 		return false
 	}
 }
 
-func marketplaceHookConsentKeys(skill *skills.Skill) []string {
-	if skill == nil || skill.Provenance == nil {
+func marketplaceHookConsented(provenance *skills.Provenance, allowedMarketplaceHooks map[string]struct{}) bool {
+	return slices.ContainsFunc(marketplaceHookConsentKeys(provenance), func(key string) bool {
+		_, ok := allowedMarketplaceHooks[key]
+		return ok
+	})
+}
+
+func marketplaceHookConsentKeys(provenance *skills.Provenance) []string {
+	if provenance == nil {
 		return nil
 	}
 
 	keys := make([]string, 0, 3)
-	if slug := strings.TrimSpace(skill.Provenance.Slug); slug != "" {
+	if slug := strings.TrimSpace(provenance.Slug); slug != "" {
 		keys = append(keys, slug)
-		if registry := strings.TrimSpace(skill.Provenance.Registry); registry != "" {
+		if registry := strings.TrimSpace(provenance.Registry); registry != "" {
 			keys = append(keys, registry+":"+slug)
 		}
 	}
-	if hash := strings.TrimSpace(skill.Provenance.Hash); hash != "" {
+	if hash := strings.TrimSpace(provenance.Hash); hash != "" {
 		keys = append(keys, hash)
 	}
 
