@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 
 import {
   app,
+  dialog,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -44,9 +45,11 @@ import { exportDiagnostics } from "./diagnostics/export-diagnostics";
 import { MINIMUM_RUNTIME } from "./generated/build-config";
 import { resolveDesktopPaths } from "./home";
 import { DesktopLogger } from "./logging/desktop-logger";
+import { logProcessErrors } from "./logging/process-errors";
+import { ShutdownSteps } from "./logging/shutdown-steps";
 import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher } from "./state/app-state";
-import { desktopFailure } from "./boot/desktop-failure";
+import { bootstrapFailure, startFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
@@ -76,6 +79,7 @@ const bootId = randomUUID();
 const processStartedAt = new Date(performance.timeOrigin);
 const links = new DeepLinkQueue();
 const logger = new DesktopLogger(paths.desktopLog, bootId);
+logProcessErrors(app, logger);
 const windowPresentation: WindowPresentation =
   process.env.COMPOZY_DESKTOP_E2E === "1" && process.env.COMPOZY_DESKTOP_E2E_FOREGROUND !== "1"
     ? "inactive"
@@ -130,42 +134,27 @@ async function cleanup(): Promise<void> {
   if (cleanupPromise) return await cleanupPromise;
   cleanupPromise = (async () => {
     bootstrapAbort.abort();
-    const errors: Error[] = [];
-    const attempt = async (name: string, step: () => void | Promise<void>): Promise<boolean> => {
-      logger.info("desktop shutdown step started", { step: name });
-      try {
-        await step();
-        logger.info("desktop shutdown step completed", { step: name });
-        return true;
-      } catch (error) {
-        logger.error("desktop shutdown step failed", error, { step: name });
-        errors.push(error instanceof Error ? error : new Error(String(error)));
-        return false;
-      }
-    };
+    const steps = new ShutdownSteps(logger);
     try {
-      await attempt("bootstrap", async () => {
+      await steps.run("bootstrap", async () => {
         await bootstrapFlow;
       });
-      await attempt("window state", async () => await product?.flushState());
-      await attempt("product bridge", () => productBridge?.unregister());
-      await attempt("operation watcher", () => operationWatcher?.stop());
-      await attempt("update consumer", () => updateConsumer?.stop());
-      await attempt("runtime monitor", () => runtimeMonitor?.stop());
-      await attempt("control server", async () => {
+      await steps.run("window state", async () => await product?.flushState());
+      await steps.run("product bridge", () => productBridge?.unregister());
+      await steps.run("operation watcher", () => operationWatcher?.stop());
+      await steps.run("update consumer", () => updateConsumer?.stop());
+      await steps.run("runtime monitor", () => runtimeMonitor?.stop());
+      await steps.run("control server", async () => {
         if (controlServer) await controlServer.close();
       });
-      await attempt("control token", async () => await deleteControlToken(paths.appToken));
-      await attempt("legacy control", async () => await removeLegacyControl(paths));
+      await steps.run("control token", async () => await deleteControlToken(paths.appToken));
+      await steps.run("legacy control", async () => await removeLegacyControl(paths));
       // Shell resources are drained; a stuck renderer must not hold the final quit handshake.
-      const productClosed = await attempt("product window", async () => await product?.close());
+      const productClosed = await steps.run("product window", async () => await product?.close());
       if (productClosed) {
-        await attempt("clean marker", async () => await publisher?.markCleanShutdown());
+        await steps.run("clean marker", async () => await publisher?.markCleanShutdown());
       }
-      await attempt("logs", async () => await logger.flush());
-      await logger.flush();
-      if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) throw new AggregateError(errors, "Desktop cleanup failed.");
+      await steps.finish();
     } finally {
       cleanupComplete = true;
     }
@@ -293,14 +282,20 @@ async function start(): Promise<void> {
         report: statePublisher.diagnosticReport(),
       }),
   });
-  const token = await rotateControlToken(paths.appToken);
-  controlServer = await ControlServer.start(paths.appSocket, token, controlHandler, error => {
-    logger.error("serve app control request", error);
-  });
-  await publishLegacyControl(paths, error => logger.error("publish legacy control", error));
+  // Only the CLI uses this channel, so the app opens its product without it.
+  try {
+    const token = await rotateControlToken(paths.appToken);
+    controlServer = await ControlServer.start(paths.appSocket, token, controlHandler, error => {
+      logger.error("serve app control request", error);
+    });
+    await publishLegacyControl(paths, error => logger.error("publish legacy control", error));
+  } catch (error) {
+    logger.error("start app control channel", error);
+  }
+  const openLogs = async () => await shell.openPath(paths.logs);
   const bootControl = createBootControl({
     bootPage: () => boot?.page() ?? null,
-    openLogs: async () => await shell.openPath(paths.logs),
+    openLogs,
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
     targetVersion: () => statePublisher.snapshot().to_version,
@@ -348,6 +343,32 @@ async function start(): Promise<void> {
       await statePublisher.setRuntime(runtime.version, runtime.owned);
       if (bootstrapAbort.signal.aborted) return;
       runtimeMonitor?.stop();
+      // One monitor follows one resolved runtime, however many windows a page crash replaces.
+      const monitor = monitorProductRuntime(runtime, {
+        stopped: () => bootstrapAbort.signal.aborted,
+        publish: async snapshot => await statePublisher.publish(snapshot),
+        reloadProduct: async () => (await product?.reload()) ?? false,
+        productLoaded: () => product?.isLoaded() ?? false,
+        productFailed: () => product?.isFailed() ?? false,
+        followVersion: async version => await statePublisher.setRuntime(version, runtime.owned),
+        home: paths.home,
+        showBoot: showBootWindow,
+        renderBoot: snapshot => boot?.render(snapshot),
+        closeProduct: async () => {
+          const current = product;
+          product = null;
+          const route = current?.route();
+          try {
+            await current?.discard();
+          } finally {
+            if (route) links.push(productDeepLink(route));
+          }
+        },
+        resolveRuntime: runBootstrap,
+        logger,
+        logPath: paths.desktopLog,
+      });
+      runtimeMonitor = monitor;
       product = new ProductWindow({
         origin: runtime.origin,
         windowStatePath: paths.windowState,
@@ -364,38 +385,11 @@ async function start(): Promise<void> {
             owned: runtime.owned,
           });
           if (bootstrapAbort.signal.aborted) return;
-          runtimeMonitor = monitorProductRuntime(runtime, {
-            stopped: () => bootstrapAbort.signal.aborted,
-            publish: async snapshot => await statePublisher.publish(snapshot),
-            reloadProduct: async () => await product?.reload(),
-            productLoaded: () => product?.isLoaded() ?? false,
-            home: paths.home,
-            showBoot: showBootWindow,
-            renderBoot: snapshot => boot?.render(snapshot),
-            closeProduct: async () => {
-              const current = product;
-              product = null;
-              const route = current?.route();
-              try {
-                await current?.discard();
-              } finally {
-                if (route) links.push(productDeepLink(route));
-              }
-            },
-            resolveRuntime: runBootstrap,
-            logger,
-            logPath: paths.desktopLog,
-          });
-          runtimeMonitor.start();
+          monitor.start();
           boot?.close();
         },
-        onLoadFailure: async error => {
-          if (bootstrapAbort.signal.aborted) return;
-          await statePublisher.publish(
-            desktopFailure("load_deadline_exceeded", paths.desktopLog, error)
-          );
-          showBootWindow();
-        },
+        openLogs,
+        onQuit: () => void requestQuit(),
         onError: error => logger.error("product window", error),
       });
       await waitForE2EProductReady(bootstrapAbort.signal);
@@ -407,9 +401,14 @@ async function start(): Promise<void> {
       logger.error("bootstrap runtime", error);
       const terminal = statePublisher.snapshot();
       if (terminal.state !== "error" && terminal.state !== "skew") {
-        await statePublisher.publish(
-          desktopFailure("boot_window_failed", paths.bootstrapLog, error)
-        );
+        const failure = bootstrapFailure(error, paths);
+        // The boot window shows Try again even when the app record cannot be written.
+        boot?.render(failure);
+        try {
+          await statePublisher.publish(failure);
+        } catch (publishError) {
+          logger.error("publish bootstrap failure", publishError);
+        }
       }
       showBootWindow();
     }
@@ -480,6 +479,12 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch(error => {
       logger.error("start desktop shell", error);
+      // A quit during the start can end here too, and it needs no message. An E2E run has no
+      // operator to close one.
+      if (!cleanupPromise && process.env.COMPOZY_DESKTOP_E2E !== "1") {
+        const { title, content } = startFailure(error, paths.desktopLog);
+        dialog.showErrorBox(title, content);
+      }
       app.quit();
     });
   app.on("window-all-closed", () => {

@@ -17,6 +17,21 @@ type SpellcheckSession = Pick<
   | "addWordToSpellCheckerDictionary"
 >;
 
+export function applySpellcheck(
+  session: SpellcheckSession,
+  settings: SpellcheckSettings,
+  platform: NodeJS.Platform
+): void {
+  if (platform !== "darwin") {
+    const languages = settings.languages.filter(language =>
+      session.availableSpellCheckerLanguages.includes(language)
+    );
+    if (languages.length) session.setSpellCheckerLanguages(languages);
+  }
+  // Setting languages enables spellchecking on Windows and Linux.
+  session.setSpellCheckerEnabled(settings.enabled);
+}
+
 type Context = Pick<
   ContextMenuParams,
   | "isEditable"

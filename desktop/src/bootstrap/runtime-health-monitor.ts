@@ -82,6 +82,7 @@ export class RuntimeHealthMonitor {
   readonly #reconnectTimeoutMs: number;
   readonly #maximumWaitMs: number;
   readonly #runtimeAlive: () => Promise<boolean>;
+  readonly #pageFailed: () => boolean;
   readonly #now: () => number;
   readonly #onDisconnected: () => Promise<void>;
   readonly #onReconnected: (identity: RuntimeIdentity | null) => Promise<void>;
@@ -104,6 +105,11 @@ export class RuntimeHealthMonitor {
     maximumWaitMs?: number;
     /** Whether a runtime process is still booting or restarting; defaults to "no". */
     runtimeAlive?: () => Promise<boolean>;
+    /**
+     * Whether the window shows a page that did not load. An outage shorter than the failure
+     * threshold can break a reload, and then a healthy probe must reconnect too.
+     */
+    pageFailed?: () => boolean;
     now?: () => number;
     onDisconnected: () => Promise<void>;
     onReconnected: (identity: RuntimeIdentity | null) => Promise<void>;
@@ -120,6 +126,7 @@ export class RuntimeHealthMonitor {
     this.#reconnectTimeoutMs = options.reconnectTimeoutMs ?? DEFAULT_RECONNECT_TIMEOUT_MS;
     this.#maximumWaitMs = options.maximumWaitMs ?? DEFAULT_MAXIMUM_WAIT_MS;
     this.#runtimeAlive = options.runtimeAlive ?? (() => Promise.resolve(false));
+    this.#pageFailed = options.pageFailed ?? (() => false);
     this.#now = options.now ?? Date.now;
     this.#onDisconnected = options.onDisconnected;
     this.#onReconnected = options.onReconnected;
@@ -179,7 +186,7 @@ export class RuntimeHealthMonitor {
         await drainResponseBody(response);
         return null;
       }
-      if (this.#disconnectedAt === null) {
+      if (!this.#reconnects()) {
         await drainResponseBody(response);
         return { identity: null };
       }
@@ -189,9 +196,14 @@ export class RuntimeHealthMonitor {
     }
   }
 
+  /** True when the next answer of the runtime must bring the page back. */
+  #reconnects(): boolean {
+    return this.#disconnectedAt !== null || this.#pageFailed();
+  }
+
   async #recordSuccess(identity: RuntimeIdentity | null): Promise<void> {
     this.#failures = 0;
-    if (this.#disconnectedAt === null) return;
+    if (!this.#reconnects()) return;
     // A failed reconnection (such as a reload that raced another drop) stays pending, so the next
     // healthy probe retries it instead of leaving the window on a failed page.
     await this.#onReconnected(identity);
