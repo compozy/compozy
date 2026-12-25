@@ -41,7 +41,7 @@ export function createWorkRenderer(byId: (id: string) => HTMLElement) {
         : counted?.total === 1
           ? m.desktop_boot_record({}, { locale })
           : m.desktop_boot_records({}, { locale });
-    workName.textContent = workNameFor(view.current, snapshot.work);
+    workName.textContent = workNameFor(view.current, snapshot);
     workCount.hidden = !counted || counted.total <= 0;
     if (counted && counted.total > 0) {
       const done = document.createElement("b");

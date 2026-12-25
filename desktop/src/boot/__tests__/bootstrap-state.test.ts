@@ -211,6 +211,59 @@ describe("bootstrapSnapshot", () => {
     });
   });
 
+  it("Should report the session check after an upgrade as a runtime step with counts", () => {
+    expect(
+      bootstrapSnapshot({
+        type: "bootstrap",
+        phase: "provision",
+        status: "started",
+        message: "Checking CompozyOS sessions (25%).",
+        stage: "migrate",
+        pct: 25,
+        completed: 1,
+        total: 4,
+        migration: "session_recovery",
+      })
+    ).toEqual({
+      state: "provisioning",
+      stage: "migrate",
+      pct: 25,
+      completed: 1,
+      total: 4,
+      work: "sessions",
+      boot: { readiness: "starting", step: "bootSessionRepair" },
+    });
+  });
+
+  // Invariant: while a replacement stops one runtime and starts the next, the window says which one it
+  // waits for, and an upgrade that was already announced does not go back to the installation.
+  it("Should keep the current step while the new runtime replaces the previous one", () => {
+    const waiting = (phase: string) =>
+      ({
+        type: "bootstrap",
+        phase: "provision",
+        status: "started",
+        message: "Waiting",
+        readiness: { phase },
+      }) as const;
+    expect(bootstrapSnapshot(waiting("stopping"))).toEqual({
+      state: "provisioning",
+      stage: "install",
+      boot: { readiness: "stopping" },
+    });
+    const announced = bootstrapSnapshot({
+      type: "bootstrap",
+      phase: "upgrade",
+      status: "started",
+      message: "Upgrading CompozyOS data.",
+    });
+    expect(bootstrapSnapshot(waiting("starting"), "log", announced)).toEqual({
+      state: "provisioning",
+      stage: "migrate",
+      boot: { readiness: "starting" },
+    });
+  });
+
   it("Should keep the provisioned version transition until the boot ends", () => {
     const provisioning = bootstrapSnapshot({
       type: "bootstrap",
