@@ -15,6 +15,43 @@ const SENSITIVE_HOME_ENTRIES = [
   ".netrc",
 ] as const;
 
+/**
+ * Credential files by name, or by folder and name, in lowercase. Keep both lists equal to
+ * `sensitivePatterns` in internal/projectfiles/paths.go, which the viewer uses.
+ */
+const SENSITIVE_FILES: ReadonlySet<string> = new Set([
+  ".envrc",
+  ".dev.vars",
+  ".npmrc",
+  ".pypirc",
+  ".netrc",
+  ".git-credentials",
+  ".pgpass",
+  ".my.cnf",
+  ".htpasswd",
+  ".vault-token",
+  ".terraformrc",
+  "credentials.json",
+  "application_default_credentials.json",
+  "serviceaccountkey.json",
+  "kubeconfig",
+  ".kube/config",
+  ".aws/credentials",
+  ".docker/config.json",
+  ".cargo/credentials",
+  ".cargo/credentials.toml",
+  ".gem/credentials",
+]);
+
+const SENSITIVE_FILE_PATTERNS: readonly RegExp[] = [
+  /^\.env\./,
+  /\.(env|pem|key|p12|pfx|ppk|jks|keystore|kdbx|tfvars|tfstate)$/,
+  /\.tfvars\.json$/,
+  /\.tfstate\..*backup$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)/,
+  /^(service-account.*|client_secret_.*|.*firebase-adminsdk.*)\.json$/,
+];
+
 /** Lexical, filesystem-free path rules for one platform. */
 export class FileOpenPolicy {
   readonly #path: typeof posix;
@@ -60,22 +97,13 @@ export class FileOpenPolicy {
   /** Recognizes credential file names and fixed credential locations under any home. */
   isSensitive(target: string, homes: readonly string[]): boolean {
     const basename = this.#path.basename(target).toLowerCase();
+    const folder = this.#path.basename(this.#path.dirname(target)).toLowerCase();
     const sample = [".env.example", ".env.sample", ".env.template"].includes(basename);
-    const credential = [
-      ".npmrc",
-      ".pypirc",
-      ".netrc",
-      "credentials.json",
-      ".git-credentials",
-    ].includes(basename);
     if (
       !sample &&
-      (credential ||
-        basename === ".env" ||
-        basename.startsWith(".env.") ||
-        /\.(pem|key|p12|pfx|keystore)$/.test(basename) ||
-        /^id_(rsa|ed25519|ecdsa)/.test(basename) ||
-        /^service-account.*\.json$/.test(basename))
+      (SENSITIVE_FILES.has(basename) ||
+        SENSITIVE_FILES.has(`${folder}/${basename}`) ||
+        SENSITIVE_FILE_PATTERNS.some(pattern => pattern.test(basename)))
     )
       return true;
     return homes.some(home =>

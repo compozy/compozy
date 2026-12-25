@@ -273,13 +273,7 @@ func (s *searchState) grepArgs() []string {
 	for _, glob := range s.pattern.query.Exclude {
 		args = append(args, ":(exclude,glob)"+glob)
 	}
-	sensitiveGlobs := []string{
-		".env", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
-		".npmrc", ".pypirc", ".netrc", "credentials.json", "service-account*.json", "*.keystore", ".git-credentials",
-	}
-	for _, glob := range sensitiveGlobs {
-		args = append(args, ":(exclude,glob)**/"+glob)
-	}
+	// Git does not have to read these files. The reader refuses each sensitive file that the index does not list.
 	for _, path := range s.sensitivePaths {
 		args = append(args, ":(exclude,literal)"+path)
 	}

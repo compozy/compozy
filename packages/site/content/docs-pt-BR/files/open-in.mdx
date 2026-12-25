@@ -47,7 +47,7 @@ Em uma aba do navegador, clicar com uma tecla modificadora abre o app Arquivos c
 O app desktop toma todas as decisões de abertura. A página fornece apenas o caminho e a linha.
 
 - Para um arquivo fora do projeto ou da worktree da sessão, o app pergunta **Abrir arquivo fora deste workspace?** Ele mostra o caminho completo e a mensagem “O arquivo está fora do workspace da sessão.”
-- Para um arquivo de credenciais dentro do projeto, como `.env` ou uma chave privada, o app pergunta **Abrir um arquivo que pode conter credenciais?** A mensagem informa “Ele pode conter credenciais, como chaves ou tokens.” Os arquivos `.env.example`, `.env.sample` e `.env.template` abrem sem confirmação.
+- Para um [arquivo de credenciais](/docs/files#sensitive-file-names) dentro do projeto, como `.env` ou uma chave privada, o app pergunta **Abrir um arquivo que pode conter credenciais?** A mensagem informa “Ele pode conter credenciais, como chaves ou tokens.” Os arquivos `.env.example`, `.env.sample` e `.env.template` abrem sem confirmação.
 - **Aplicativo padrão** nunca abre um programa, script, instalador ou atalho, pois o app poderia executar o arquivo. A mensagem é “O aplicativo padrão pode executar este arquivo. Abra o arquivo em um editor.” Para um tipo de arquivo que o CompozyOS não conhece, o app pergunta **Abrir este arquivo com o aplicativo padrão?** O sistema escolhe o aplicativo, que pode estar fora das pastas de aplicativos em que o CompozyOS procura.
 - **Cancelar** não abre nada.
 - O app inicia os programas diretamente com argumentos fixos, sem passar por um shell. Assim, o nome de um arquivo não pode injetar um comando.
