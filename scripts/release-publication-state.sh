@@ -96,10 +96,10 @@ verify_release_assets() {
   ((checksum_count > 0)) || fail "Release checksums.txt contains no artifacts"
 }
 
-for command in gh jq npm; do
+for command in gh jq npm curl; do
   command -v "$command" >/dev/null 2>&1 || fail "${command} is required"
 done
-for name in GITHUB_OUTPUT GITHUB_REPOSITORY RELEASE_COMMIT RELEASE_TAG RELEASE_VERSION RUNNER_TEMP; do
+for name in GITHUB_OUTPUT GITHUB_REPOSITORY RELEASE_CHANNEL RELEASE_COMMIT RELEASE_TAG RELEASE_VERSION RUNNER_TEMP; do
   require_env "$name"
 done
 
@@ -145,8 +145,36 @@ desktop_required=false
 if [[ "$release_state" == "missing" ]]; then
   stage_release=true
 fi
-if [[ "$cli_state" == "missing" && "$release_state" != "published" ]]; then
-  desktop_required=true
+if [[ "$cli_state" == "missing" || "$release_state" == "published" ]]; then
+  case "$RELEASE_CHANNEL" in
+    beta|stable) ;;
+    *) fail "Invalid desktop release channel" ;;
+  esac
+  generation="${work_dir}/generation.json"
+  url="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/desktop/generation.json?ref=channel-${RELEASE_CHANNEL}"
+  status="$(curl --silent --show-error --output "$generation" --write-out '%{http_code}' \
+    -H "Authorization: Bearer ${GH_TOKEN:?}" -H "Accept: application/vnd.github.raw+json" "$url")" ||
+    fail "Could not read the desktop release channel"
+  case "$status" in
+    404) desktop_required=true ;;
+    200)
+      # Numeric identifiers precede text. A final release follows every prerelease.
+      desktop_required="$(jq -r --arg candidate "$RELEASE_VERSION" '
+        def numeric:
+          if test("^(0|[1-9][0-9]*)$") then [length, .] else error("invalid number") end;
+        def order:
+          (capture("^(?<core>[0-9]+[.][0-9]+[.][0-9]+)(?:-(?<pre>[0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*))?(?:[+][0-9A-Za-z-]+(?:[.][0-9A-Za-z-]+)*)?$")
+           // error("invalid version")) |
+          [(.core | split(".") | map(numeric)),
+           (if .pre == null then [1] else
+              [0, (.pre | split(".") | map(if test("^[0-9]+$") then [0,numeric] else [1,.] end))]
+            end)];
+        (.version | order) < ($candidate | order)
+      ' "$generation")" || fail "Invalid desktop generation"
+      [[ "$desktop_required" == true || "$desktop_required" == false ]] || fail "Invalid desktop generation"
+      ;;
+    *) fail "Could not read the desktop release channel (HTTP ${status})" ;;
+  esac
 fi
 
 state="${release_state}_${cli_state}_${extension_sdk_state}_${client_sdk_state}"

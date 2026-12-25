@@ -483,6 +483,7 @@ func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 		"release_git_range:",
 		"release_initial:",
 		"github.com/compozy/releasepr@v0.0.35",
+		"Dispatch this workflow from main. Use release_ref for the source branch.",
 		"name: Synchronize explicit release web assets",
 		`go run "${mage_module}" webAssetsCheck`,
 		`go run "${mage_module}" releaseWebAssetsSync`,
@@ -505,7 +506,7 @@ func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 		"if [[ \"$(git rev-parse HEAD)\" != \"${RELEASE_COMMIT}\" ]]",
 		"ensure_annotated_tag \"${RELEASE_TAG}\"",
 		"sdk_go_tag=\"sdk/go/${RELEASE_TAG}\"",
-		"git push origin \"refs/tags/${RELEASE_TAG}\" \"refs/tags/${sdk_go_tag}\"",
+		"git push --atomic origin \"refs/tags/${RELEASE_TAG}\" \"refs/tags/${sdk_go_tag}\"",
 		"scripts/publish-sdk-package.sh sdk/typescript \"${RELEASE_VERSION}\" \"${NPM_TAG}\"",
 		"scripts/publish-sdk-package.sh sdk/client \"${RELEASE_VERSION}\" \"${NPM_TAG}\"",
 		"scripts/publish-sdk-package.sh --dry-run sdk/client 0.0.0-beta.0 beta",
@@ -896,16 +897,17 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"startsWith(" + subject + ", 'ci(release):') || " +
 			"startsWith(" + subject + ", 'build: release ') || " +
 			"startsWith(" + subject + ", 'build: prepare release ')))"
+		const publishing = "(" + publishingPush + " || (github.event_name == 'workflow_dispatch' && " +
+			"!inputs.windows_signing_check && !inputs.macos_signing_check))"
 		assertEqualString(t, "publication concurrency group", stringAt(t, concurrency, "group"),
-			"release-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}"+
-				"${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}"+
-				"${{ inputs.macos_signing_check && "+
-				"format('-macos-signing-check-{0}', inputs.release_version) || '' }}${{ "+
-				publishingPush+" && '-publish' || '' }}${{ github.event_name == 'pull_request' && "+
-				"github.event.action == 'labeled' && github.event.label.name != 'ci:full' && "+
-				"format('-ignored-label-{0}', github.run_id) || '' }}")
+			"${{ "+publishing+" && 'release-publish' || "+
+				"inputs.windows_signing_check && 'release-windows-signing-check' || "+
+				"inputs.macos_signing_check && format('release-macos-signing-check-{0}', inputs.release_version) || "+
+				"github.event_name == 'pull_request' && github.event.action == 'labeled' && "+
+				"github.event.label.name != 'ci:full' && format('release-ignored-label-{0}', github.run_id) || "+
+				"format('release-{0}-{1}', github.ref, github.event_name) }}")
 		assertEqualString(t, "publication cancellation", stringAt(t, concurrency, "cancel-in-progress"),
-			"${{ !"+publishingPush+" }}")
+			"${{ !"+publishing+" }}")
 		const mainPush = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 		const routinePush = mainPush + " && !startsWith(" + subject + ", 'release:') && " +
 			"!startsWith(" + subject + ", 'ci(release):') && !" + current
@@ -940,6 +942,43 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			}
 			condition := strings.Join(parts, "'")
 			assertEqualString(t, job+" routing condition", condition, want)
+		}
+	})
+
+	t.Run("Should restrict write access to publication jobs", func(t *testing.T) {
+		t.Parallel()
+		cfg := parseYAMLMap(t, []byte(workflow), "release.yml")
+		for scope, level := range mapAt(t, cfg, "permissions") {
+			if level != "read" {
+				t.Errorf("workflow grants %s: %v", scope, level)
+			}
+		}
+		writes := map[string][]string{
+			"release-pr":       {"contents", "pull-requests", "issues"},
+			"release":          {"contents", "id-token"},
+			"desktop-publish":  {"contents"},
+			"desktop-finalize": {"contents"},
+			"npm-publish":      {"id-token"},
+		}
+		for name, raw := range mapAt(t, cfg, "jobs") {
+			job := asMap(t, raw, name)
+			scopes, _ := job["permissions"].(map[string]any)
+			for scope, level := range scopes {
+				if level == "write" && !slices.Contains(writes[name], scope) {
+					t.Errorf("%s grants %s: write", name, scope)
+				}
+			}
+			for _, scope := range writes[name] {
+				if scopes[scope] != "write" {
+					t.Errorf("%s needs %s: write", name, scope)
+				}
+			}
+		}
+		for _, section := range [][2]string{
+			{"dry-run", "desktop-dry-run"}, {"release-preflight", "release"}, {"cli-public-install-smoke", "npm-publish"},
+		} {
+			job := workflowJobSection(t, workflow, section[0], section[1])
+			assertNotContainsText(t, section[0], job, "secrets.RELEASE_TOKEN")
 		}
 	})
 
@@ -1006,6 +1045,13 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		assertContainsText(t, "public CLI smoke", cliSmokeJob, "smoke-public-cli-package.sh")
 		npmPublishJob := workflowJobSection(t, workflow, "npm-publish", "")
 		assertContainsText(t, "npm publisher", npmPublishJob, "name: Publish verified CLI package")
+		assertContainsText(t, "npm publisher", npmPublishJob, "needs.installer-smoke.result == 'success'")
+		assertContainsText(t, "Homebrew tap", npmPublishJob, ".release-homebrew/Casks/compozy.rb")
+		installer := workflowJobSection(t, workflow, "installer-smoke", "npm-publish")
+		assertContainsText(t, "installer smoke", installer, "/releases/download/${RELEASE_TAG}/install.sh")
+		assertContainsText(t, "installer smoke", installer, "--skip-bootstrap")
+		assertContainsText(t, "installer smoke", installer, "needs.desktop-publish.result == 'success'")
+		assertContainsText(t, "formula smoke", workflow, `brew install --formula "${tap}/compozy"`)
 		dryRunJob := workflowJobSection(t, workflow, "dry-run", "desktop-dry-run")
 		assertContainsText(t, "shared desktop staging", dryRunJob, "run: &validate-desktop-release-inventory |")
 		assertContainsText(t, "shared desktop custody", dryRunJob,
@@ -1733,6 +1779,7 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 		wantState      string
 		wantStage      string
 		wantDesktop    string
+		generation     string
 		wantError      string
 	}{
 		{
@@ -1775,7 +1822,8 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 			wantDesktop: "false",
 		},
 		{
-			name:           "Should resume npm publication from an already public GitHub release",
+			name:           "Should repair a stale channel before npm publication",
+			generation:     "0.3.0-beta.9",
 			cliState:       "missing",
 			extensionState: "missing",
 			clientSDKState: "missing",
@@ -1786,7 +1834,24 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 				`{"id":4,"name":"compozy_darwin_arm64.tar.gz","state":"uploaded","size":1}]}]`,
 			wantState:   "published_missing_missing_missing",
 			wantStage:   "false",
-			wantDesktop: "false",
+			wantDesktop: "true",
+		},
+		{
+			name:     "Should keep an identical channel",
+			cliState: "missing", extensionState: "missing", clientSDKState: "missing", releases: `[]`,
+			generation: "0.3.0-beta.15",
+			wantState:  "missing_missing_missing_missing", wantStage: "true", wantDesktop: "false",
+		},
+		{
+			name:     "Should not move a newer stable channel backwards",
+			cliState: "missing", extensionState: "missing", clientSDKState: "missing", releases: `[]`,
+			generation: "0.3.0",
+			wantState:  "missing_missing_missing_missing", wantStage: "true", wantDesktop: "false",
+		},
+		{
+			name:     "Should reject an unreadable channel",
+			cliState: "missing", extensionState: "missing", clientSDKState: "missing", releases: `[]`,
+			generation: "not-a-version", wantError: "Invalid desktop generation",
 		},
 		{
 			name:           "Should recover app SDK publication after the other packages succeeded",
@@ -1827,7 +1892,15 @@ if [[ "$*" == *"releases/assets/"* ]]; then
 fi
 printf '[%s]\n' "${GH_RELEASES}"
 `
-			for name, contents := range map[string]string{"npm": npmStub, "gh": ghStub} {
+			curlStub := `#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == *"generation.json?ref=channel-beta"* ]]
+if [[ -z "$GENERATION" ]]; then printf 404; exit 0; fi
+while [[ "$1" != --output ]]; do shift; done
+printf '{"version":"%s"}\n' "$GENERATION" >"$2"
+printf 200
+`
+			for name, contents := range map[string]string{"npm": npmStub, "gh": ghStub, "curl": curlStub} {
 				if err := os.WriteFile(filepath.Join(binDir, name), []byte(contents), 0o755); err != nil {
 					t.Fatalf("os.WriteFile(%s stub) error = %v", name, err)
 				}
@@ -1849,6 +1922,9 @@ printf '[%s]\n' "${GH_RELEASES}"
 				"EXTENSION_STATE="+tt.extensionState,
 				"CLIENT_SDK_STATE="+tt.clientSDKState,
 				"GH_RELEASES="+tt.releases,
+				"GH_TOKEN=fixture",
+				"RELEASE_CHANNEL=beta",
+				"GENERATION="+tt.generation,
 				"GITHUB_OUTPUT="+outputPath,
 				"GITHUB_REPOSITORY=compozy/compozy",
 				"RELEASE_COMMIT=release-commit",
@@ -1892,7 +1968,7 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 		for _, snippet := range []string{
 			"&load-release-workflow-tools",
 			"*load-release-workflow-tools",
-			"WORKFLOW_COMMIT: ${{ github.sha }}",
+			"GH_TOKEN: ${{ github.token }}\n          WORKFLOW_COMMIT: ${{ github.sha }}",
 			"release-publication-state.sh",
 			"release-preflight.sh",
 			"verify-process-start.py",
@@ -1947,9 +2023,14 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 		if preflightAlias == -1 {
 			t.Fatal("release workflow missing production preflight alias")
 		}
-		tagPush := strings.Index(workflow, `git push origin "refs/tags/${RELEASE_TAG}"`)
+		tagPush := strings.Index(workflow, `git push --atomic origin "refs/tags/${RELEASE_TAG}"`)
 		if tagPush == -1 {
 			t.Fatal("release workflow missing release tag push")
+		}
+		prepare := strings.Index(workflow, "name: Prepare release artifacts without publication")
+		publish := strings.Index(workflow, "name: Stage GitHub draft without publishing npm")
+		if prepare < 0 || prepare >= tagPush || publish <= tagPush {
+			t.Fatal("publish both tags after artifact preparation and before the GitHub draft")
 		}
 		if preflightAlias > tagPush {
 			t.Fatal("release workflow must run the preflight before pushing the release tag")
