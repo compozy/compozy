@@ -34,6 +34,7 @@ type daemonRuntimeWorkers struct {
 	autoTitle             *autoTitleRuntime
 	runtimeMemory         *runtimeMemoryMonitor
 	hostLoad              *admission.LoadMonitor
+	terminalFiles         *retention.PeriodicWorker
 	toolArtifacts         *toolspkg.ToolArtifactSweeper
 	sessionAttachments    *attachmentspkg.Sweeper
 	crashBundles          *retention.PeriodicWorker
@@ -127,6 +128,9 @@ func (w daemonRuntimeWorkers) shutdownObservability(ctx context.Context, errs *[
 	}
 	if w.hostLoad != nil {
 		appendWrappedError(errs, "daemon: shutdown host load monitor", w.hostLoad.Shutdown(ctx))
+	}
+	if w.terminalFiles != nil {
+		appendWrappedError(errs, "daemon: shutdown terminal file retention", w.terminalFiles.Shutdown(ctx))
 	}
 	if w.toolArtifacts != nil {
 		appendWrappedError(

@@ -62,6 +62,7 @@ func TestService(t *testing.T) {
 		ctx := t.Context()
 		service, _ := newJournalTestService(ctx, t)
 		now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+		service.now = func() time.Time { return now }
 		for _, profileID := range []string{"profile-a", "profile-b"} {
 			row := terminalpkg.CommandRow{ID: "cmd-shared", ProfileID: profileID,
 				Actor:   terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: profileID},
@@ -533,6 +534,7 @@ func TestService(t *testing.T) {
 
 		ctx := testutil.Context(t)
 		service, workspaceID := newJournalTestService(ctx, t)
+		service.now = func() time.Time { return time.UnixMilli(1) }
 		row := terminalpkg.CommandRow{
 			ID: "cmd-artifact", ProfileID: "profile-a",
 			Actor:   terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: "profile-a"},
@@ -581,11 +583,60 @@ func TestService(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse expired files before removing their rows", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		service, id := newJournalTestService(ctx, t)
+		at := time.UnixMilli(3000)
+		service.now = func() time.Time { return at }
+		scope := store.ReadScope{ProfileID: "profile-a"}
+		terminalID := terminalpkg.ID("term-expired")
+		row := terminalpkg.CommandRow{
+			ID: "cmd-expired", TerminalID: &terminalID, ProfileID: scope.ProfileID,
+			Actor:   terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: scope.ProfileID},
+			Command: "pwd", Cwd: "/workspace", StartedAt: time.UnixMilli(1000),
+			ExitCause: "exited", DetectedBy: "exact", Approval: "human",
+		}
+		if err := service.Record(ctx, id, row); err != nil {
+			t.Fatal(err)
+		}
+		output, err := service.WriteArtifact(ctx, id, scope.ProfileID, row.ID, &terminalID, []byte("old"), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopped := time.UnixMilli(2000)
+		recording, err := service.PersistRecording(ctx, id, terminalID, terminalpkg.RecordingRef{
+			ID: "rec-expired", TerminalID: terminalID, ProfileID: scope.ProfileID,
+			StartedAt: time.UnixMilli(900), StoppedAt: &stopped, ExpiresAt: at,
+		}, []byte("old recording"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Artifact(ctx, id, scope, output.ArtifactID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expired output = %v", err)
+		}
+		if _, _, err := service.Recording(ctx, id, scope, recording.ID); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expired recording = %v", err)
+		}
+		if _, err := service.removeExpiredFile("other", output.Path); err == nil {
+			t.Fatal("another journal could remove the file")
+		}
+		if err := service.SweepExpired(ctx, id, at); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{recording.Path, output.Path} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expired file %q = %v", path, err)
+			}
+		}
+	})
+
 	t.Run("Should sweep shared content only after its last retained row expires", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
 		service, workspaceID := newJournalTestService(ctx, t)
+		service.now = func() time.Time { return time.UnixMilli(2000) }
 		entropy := bytes.Repeat([]byte{0x01}, 32)
 		entropy = append(entropy, bytes.Repeat([]byte{0x02}, 16)...)
 		service.entropy = bytes.NewReader(entropy)

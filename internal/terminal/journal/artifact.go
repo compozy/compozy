@@ -105,7 +105,7 @@ func (s *Service) Artifact(
 	if err != nil {
 		return nil, fmt.Errorf("terminal journal: get artifact %q: %w", id, err)
 	}
-	if !scope.Matches(artifact.ProfileID) {
+	if !scope.Matches(artifact.ProfileID) || artifact.ExpiresAt <= s.now().UnixMilli() {
 		return nil, os.ErrNotExist
 	}
 	return s.openContained(workspaceID, artifactRetentionKind, artifact.Path)
@@ -133,7 +133,7 @@ func (s *Service) Recording(
 	if err != nil {
 		return nil, nil, fmt.Errorf("terminal journal: get recording %q: %w", id, err)
 	}
-	if !scope.Matches(recording.ProfileID) {
+	if !scope.Matches(recording.ProfileID) || recording.ExpiresAt <= s.now().UnixMilli() {
 		return nil, nil, os.ErrNotExist
 	}
 	reader, err := s.openContained(workspaceID, recordingRetentionKind, recording.Path)
@@ -188,10 +188,66 @@ func (s *Service) SweepExpired(ctx context.Context, workspaceID string, at time.
 	if err != nil {
 		return fmt.Errorf("terminal journal: open workspace store: %w", err)
 	}
-	if err := db.SweepExpiredTerminalFiles(ctx, at.UnixMilli(), removeRetainedFile); err != nil {
+	var files, bytes int64
+	remove := func(path string) error {
+		n, err := s.removeExpiredFile(workspaceID, path)
+		if err == nil && n >= 0 {
+			files++
+			bytes += n
+		}
+		return err
+	}
+	if err := db.SweepExpiredTerminalFiles(ctx, at.UnixMilli(), remove); err != nil {
 		return fmt.Errorf("terminal journal: sweep expired files: %w", err)
 	}
+	if files > 0 {
+		s.logger.InfoContext(ctx, "Expired terminal files removed", "workspace_id", workspaceID, "files", files, "bytes", bytes)
+	}
 	return nil
+}
+
+// removeExpiredFile accepts only the content-addressed files this journal wrote.
+// A stale reference to an absent file can be removed from the database.
+func (s *Service) removeExpiredFile(workspaceID, path string) (int64, error) {
+	kind, extension := artifactRetentionKind, filepath.Ext(path)
+	if extension == ".cast" {
+		kind = recordingRetentionKind
+	} else if extension != ".bin" {
+		return -1, errors.New("terminal journal: invalid retained file type")
+	}
+	name := filepath.Base(path)
+	digest, err := hex.DecodeString(strings.TrimSuffix(name, extension))
+	if err != nil || len(digest) != sha256.Size {
+		return -1, errors.New("terminal journal: invalid retained file name")
+	}
+	home, err := filepath.EvalSymlinks(s.homeDir)
+	if err != nil {
+		return -1, err
+	}
+	root := filepath.Join(home, "workspaces", workspaceID, kind)
+	if path != filepath.Join(root, name) {
+		return -1, errors.New("terminal journal: retained file is outside its owner directory")
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return -1, nil
+	}
+	if err != nil || resolved != root {
+		return -1, errors.New("terminal journal: invalid retained file directory")
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return -1, err
+	}
+	defer dir.Close()
+	info, err := dir.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return -1, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return -1, errors.New("terminal journal: invalid retained file")
+	}
+	return info.Size(), dir.Remove(name)
 }
 
 func (s *Service) writeContained(

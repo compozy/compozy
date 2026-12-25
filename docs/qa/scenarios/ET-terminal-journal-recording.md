@@ -79,3 +79,7 @@ as quoted block. Source and rendered failure evidence are retained in PR #1582;
 current-head CI owns the re-walk, with no local execution claimed.
 
 In a narrow terminal tile, open the journal in all-profiles mode. Check the loading rows and the loaded command, actor, profile, result and replay action. Use the arrow keys to move the visible focus, open a row, scroll its details and play a recording. Widen the tile and confirm the same selection and filters survive the return to columns.
+
+Test a recording and saved command output before and at expiry in a project and a User journal.
+Verify reads fail at expiry and an hourly pass removes only expired files. Command facts remain.
+Check a shared file until the last reference expires. Confirm an unused project gains no journal database.

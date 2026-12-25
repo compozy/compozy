@@ -15,6 +15,7 @@ UPDATE terminal_commands
 SET recording_id = NULL
 WHERE recording_id IN (
   SELECT id FROM terminal_recordings WHERE expires_at <= ?1
+  ORDER BY expires_at, id LIMIT 250
 )
 `
 
@@ -282,7 +283,7 @@ func (q *Queries) InsertTerminalRecording(ctx context.Context, arg InsertTermina
 const listExpiredTerminalArtifacts = `-- name: ListExpiredTerminalArtifacts :many
 SELECT id, path FROM terminal_artifacts
 WHERE expires_at <= ?1
-ORDER BY id
+ORDER BY expires_at, id LIMIT 250
 `
 
 type ListExpiredTerminalArtifactsRow struct {
@@ -316,7 +317,7 @@ func (q *Queries) ListExpiredTerminalArtifacts(ctx context.Context, expiresAt in
 const listExpiredTerminalRecordings = `-- name: ListExpiredTerminalRecordings :many
 SELECT id, path FROM terminal_recordings
 WHERE expires_at <= ?1
-ORDER BY id
+ORDER BY expires_at, id LIMIT 250
 `
 
 type ListExpiredTerminalRecordingsRow struct {

@@ -75,7 +75,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListExpiredTerminalArtifacts :many
 SELECT id, path FROM terminal_artifacts
 WHERE expires_at <= sqlc.arg(expires_at)
-ORDER BY id;
+ORDER BY expires_at, id LIMIT 250;
 
 -- name: CountOtherTerminalArtifactPathRefs :one
 SELECT COUNT(*) FROM terminal_artifacts
@@ -87,7 +87,7 @@ DELETE FROM terminal_artifacts WHERE id = sqlc.arg(id);
 -- name: ListExpiredTerminalRecordings :many
 SELECT id, path FROM terminal_recordings
 WHERE expires_at <= sqlc.arg(expires_at)
-ORDER BY id;
+ORDER BY expires_at, id LIMIT 250;
 
 -- name: CountOtherTerminalRecordingPathRefs :one
 SELECT COUNT(*) FROM terminal_recordings
@@ -101,4 +101,5 @@ UPDATE terminal_commands
 SET recording_id = NULL
 WHERE recording_id IN (
   SELECT id FROM terminal_recordings WHERE expires_at <= sqlc.arg(expires_at)
+  ORDER BY expires_at, id LIMIT 250
 );

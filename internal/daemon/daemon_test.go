@@ -68,8 +68,10 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 	"github.com/compozy/compozy/internal/subprocess"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
@@ -864,6 +866,60 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		}
 		if detail.LoopRunID != string(run.ID) || detail.Kind != execution.KindCoordinator {
 			t.Fatalf("first boot coordinator detail = %#v, want coordinator for %q", detail, run.ID)
+		}
+	})
+}
+
+func TestBootTerminalJournalRetention(t *testing.T) {
+	t.Parallel()
+	t.Run("Should sweep existing User journals without creating a project database", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := t.TempDir()
+		db, err := workspacedb.NewPool(home, func(context.Context, string) (workspacedb.ResolvedRoot, error) {
+			return workspacedb.ResolvedRoot{}, errors.New("unexpected project creation")
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+		journal, err := terminaljournal.New(ctx, terminaljournal.Options{
+			HomeDir: home, Databases: db, Now: func() time.Time { return now },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := journal.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		var paths []string
+		for _, command := range []string{"expired", "live"} {
+			row := terminalpkg.CommandRow{ID: command, ProfileID: "owner",
+				Actor:   terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: "owner"},
+				Command: command, Cwd: home, StartedAt: now.Add(-time.Hour)}
+			if err := journal.Record(ctx, "", row); err != nil {
+				t.Fatal(err)
+			}
+			expires := now.Add(time.Duration(len(paths)) * time.Hour)
+			spill, err := journal.WriteArtifact(ctx, "", "owner", command, nil, []byte(command), expires)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths = append(paths, spill.Path)
+		}
+		if err := sweepTerminalJournals(ctx, db, journal, []string{"ws-unused", "user-owner"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(paths[0]); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expired output remains: %v", err)
+		}
+		if _, err := os.Stat(paths[1]); err != nil {
+			t.Fatal(err)
+		}
+		if exists, err := db.Exists("ws-unused"); err != nil || exists {
+			t.Fatalf("unexpected project journal: %t, %v", exists, err)
 		}
 	})
 }
