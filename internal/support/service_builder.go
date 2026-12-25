@@ -93,7 +93,7 @@ func (b *Builder) openBundleFile(now time.Time) (bundleFile, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return bundleFile{}, fmt.Errorf("support: create bundle directory: %w", err)
 	}
-	prefix := fmt.Sprintf(".%s%s-", archiveNamePrefix, now.Format("20060102T150405Z"))
+	prefix := fmt.Sprintf(".compozy-support-bundle-%s-", now.Format("20060102T150405Z"))
 	file, err := os.CreateTemp(dir, prefix)
 	if err != nil {
 		return bundleFile{}, fmt.Errorf("support: create bundle file: %w", err)

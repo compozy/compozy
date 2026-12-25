@@ -116,9 +116,8 @@ downloaded file.
 The daemon keeps operations in memory for its current lifetime. When you create a bundle, the daemon
 removes each operation that completed more than 24 hours ago, together with its archive.
 
-At start and then each hour, the daemon also removes the archives under
-`$COMPOZY_HOME/support-bundles/` that are older than 30 days. This includes the archives of an earlier
-daemon process. Use `--output` to keep an archive for a longer time.
+The archives of an earlier daemon process stay under `$COMPOZY_HOME/support-bundles/` until you remove
+them. Use `--output` to keep a copy in another directory.
 
 ## Log Rotation
 

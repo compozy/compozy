@@ -88,7 +88,7 @@ A camada de diagnóstico oculta dados sensíveis em todos os artefatos JSON e em
 
 O daemon mantém as operações na memória durante a execução atual. Quando você cria um pacote, o daemon remove cada operação concluída há mais de 24 horas, junto com o arquivo dela.
 
-Ao iniciar e depois a cada hora, o daemon também remove os arquivos em `$COMPOZY_HOME/support-bundles/` com mais de 30 dias. Isso inclui os arquivos de uma execução anterior do daemon. Use `--output` para guardar um pacote por mais tempo.
+Os arquivos de uma execução anterior do daemon permanecem em `$COMPOZY_HOME/support-bundles/` até que você os remova. Use `--output` para guardar uma cópia em outro diretório.
 
 ## Rotação de logs
 

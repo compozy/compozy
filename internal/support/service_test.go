@@ -880,48 +880,6 @@ func TestCollectHomeTree(t *testing.T) {
 	}
 }
 
-func TestServiceSweepArchives(t *testing.T) {
-	t.Parallel()
-
-	homePaths := newSupportTestHome(t)
-	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
-	svc := NewService(&Builder{HomePaths: homePaths, Now: func() time.Time { return now }})
-	shutdownSupportService(t, svc)
-	if err := svc.SweepArchives(t.Context()); err != nil {
-		t.Fatalf("SweepArchives(no directory) error = %v", err)
-	}
-	for name, age := range map[string]time.Duration{
-		"compozy-support-bundle-20261101T120000Z-1.tar.gz":  archiveRetention + time.Hour,
-		".compozy-support-bundle-20261101T120000Z-2":        archiveRetention + time.Hour,
-		"compozy-support-bundle-20261224T110000Z-3.tar.gz":  time.Hour,
-		"compozyos-desktop-diagnostics-20261101T120000Z.gz": archiveRetention + time.Hour,
-	} {
-		path := filepath.Join(BundlesDir(homePaths), name)
-		writeSupportTestFile(t, path, "archive")
-		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
-			t.Fatalf("Chtimes(%q) error = %v", path, err)
-		}
-	}
-	if err := svc.SweepArchives(t.Context()); err != nil {
-		t.Fatalf("SweepArchives() error = %v", err)
-	}
-	entries, err := os.ReadDir(BundlesDir(homePaths))
-	if err != nil {
-		t.Fatalf("ReadDir() error = %v", err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		names = append(names, entry.Name())
-	}
-	want := []string{
-		"compozy-support-bundle-20261224T110000Z-3.tar.gz",
-		"compozyos-desktop-diagnostics-20261101T120000Z.gz",
-	}
-	if !slices.Equal(names, want) {
-		t.Fatalf("stored archives = %v, want %v", names, want)
-	}
-}
-
 func buildSupportTestBundle(t *testing.T, builder *Builder) (map[string][]byte, Manifest) {
 	t.Helper()
 

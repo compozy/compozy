@@ -36,7 +36,7 @@ type daemonRuntimeWorkers struct {
 	hostLoad              *admission.LoadMonitor
 	toolArtifacts         *toolspkg.ToolArtifactSweeper
 	sessionAttachments    *attachmentspkg.Sweeper
-	diagnosticFiles       *retention.PeriodicWorker
+	crashBundles          *retention.PeriodicWorker
 	authoredHeartbeatWake *apiHeartbeatWakePrompter
 	loopReconciler        *loopReconcilerRuntime
 	monitorWaits          *monitorWaitRunner
@@ -142,8 +142,8 @@ func (w daemonRuntimeWorkers) shutdownObservability(ctx context.Context, errs *[
 			w.sessionAttachments.Shutdown(ctx),
 		)
 	}
-	if w.diagnosticFiles != nil {
-		appendWrappedError(errs, "daemon: shutdown diagnostic file retention", w.diagnosticFiles.Shutdown(ctx))
+	if w.crashBundles != nil {
+		appendWrappedError(errs, "daemon: shutdown crash bundle retention", w.crashBundles.Shutdown(ctx))
 	}
 	if w.authoredHeartbeatWake != nil {
 		appendWrappedError(

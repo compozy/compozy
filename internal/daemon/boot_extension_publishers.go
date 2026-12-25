@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	supportCrashBundleLimit     = 20
-	diagnosticFileSweepInterval = time.Hour
+	supportCrashBundleLimit  = 20
+	crashBundleSweepInterval = time.Hour
 )
 
 func extensionRuntimeHasRegisteredEntries(
@@ -154,29 +154,21 @@ func (d *Daemon) bootSupportBundles(ctx context.Context, state *bootState, clean
 	state.supportBundles = service
 	state.deps.SupportBundles = service
 	cleanup.add(service.Shutdown)
-	return d.bootDiagnosticFileRetention(ctx, state, service, cleanup)
+	return d.bootCrashBundleRetention(ctx, state, cleanup)
 }
 
-func (d *Daemon) bootDiagnosticFileRetention(
-	ctx context.Context,
-	state *bootState,
-	archives *support.Service,
-	cleanup *bootCleanup,
-) error {
-	worker := retention.NewPeriodicWorker("diagnostic file retention", func(ctx context.Context) error {
-		return errors.Join(
-			session.SweepCrashBundles(ctx, d.homePaths.LogsDir, d.currentTime()),
-			archives.SweepArchives(ctx),
-		)
-	}, diagnosticFileSweepInterval, func(err error) {
+func (d *Daemon) bootCrashBundleRetention(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
+	worker := retention.NewPeriodicWorker("crash bundle retention", func(ctx context.Context) error {
+		return session.SweepCrashBundles(ctx, d.homePaths.LogsDir, d.currentTime())
+	}, crashBundleSweepInterval, func(err error) {
 		if !errors.Is(err, context.Canceled) {
-			state.logger.Warn("daemon: diagnostic file retention failed", "error", err)
+			state.logger.Warn("daemon: crash bundle retention failed", "error", err)
 		}
 	})
 	if err := worker.Start(ctx); err != nil {
-		return fmt.Errorf("daemon: start diagnostic file retention: %w", err)
+		return fmt.Errorf("daemon: start crash bundle retention: %w", err)
 	}
 	cleanup.add(worker.Shutdown)
-	state.runtimeWorkers.diagnosticFiles = worker
+	state.runtimeWorkers.crashBundles = worker
 	return nil
 }
