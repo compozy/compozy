@@ -39,6 +39,7 @@ walked over HTTP, the CLI and the Add source dialog in `en` and `pt-BR`:
 1. Add `git+https://` sources for a missing repository, a private repository and a host that refuses the connection.
    Each returns `source_unreachable` with `repository_not_found`, `authentication_required` or `host_unreachable`, and
    a sentence in the selected language. The response has no text of the server and no credential.
-2. Add a repository that needs more than 10 seconds for its transfer. The source is added.
+2. Add a repository that needs more than 30 seconds for its transfer, also with `compozy marketplace sources add` and
+   the default `client.request_timeout`. The source is added.
 3. Use a host that accepts the connection and then sends nothing. The request ends after about 30 seconds, and no
    `git` or `git-remote-https` process stays.
