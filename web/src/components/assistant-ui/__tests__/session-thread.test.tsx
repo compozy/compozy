@@ -6402,17 +6402,18 @@ describe("SessionThread transcript states", () => {
     expect(await screen.findByText("Message 0")).toBeInTheDocument();
     const viewport = screen.getByTestId("chat-view");
     const pill = screen.getByTestId("scroll-to-bottom-pill");
-    const control = within(viewport).getAllByRole("button")[0]!;
+    // The list keeps only the rows near the viewport, so each focus takes a mounted control.
+    const focusControl = () => fireEvent.focusIn(within(viewport).getAllByRole("button")[0]!);
     primeViewportAtEnd(viewport);
     fireEvent.scroll(viewport);
 
-    fireEvent.focusIn(control);
+    focusControl();
     scrollViewportTo(viewport, 300);
     expect(viewport.scrollTop).toBe(1_500);
     expect(pill).toHaveAttribute("data-visible", "false");
 
     fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
-    fireEvent.focusIn(control);
+    focusControl();
     scrollViewportTo(viewport, 300);
     expect(viewport.scrollTop).toBe(300);
     expect(pill).toHaveAttribute("data-visible", "true");
@@ -6422,7 +6423,7 @@ describe("SessionThread transcript states", () => {
   // the reader's until the next press; a middle press on a link opens the link instead.
   it("Should let middle-button autoscroll leave the end and return to it", async () => {
     renderThreadState({ status: "success", messages: settlingTranscript("autoscroll") });
-    const row = await screen.findByText("Message 0");
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
     const viewport = screen.getByTestId("chat-view");
     const pill = screen.getByTestId("scroll-to-bottom-pill");
     const link = document.createElement("a");
@@ -6439,7 +6440,8 @@ describe("SessionThread transcript states", () => {
     scrollViewportTo(viewport, 1_200);
     expect(viewport.scrollTop).toBe(1_500);
 
-    middlePress(row);
+    // The list keeps only the rows near the viewport, so the press takes a mounted one.
+    middlePress(within(viewport).getAllByText(/^Message \d+$/)[0]!);
     scrollViewportTo(viewport, 1_200);
     expect(viewport.scrollTop).toBe(1_200);
     expect(pill).toHaveAttribute("data-visible", "true");
@@ -13312,7 +13314,7 @@ describe("SessionThread composer mentions", () => {
       });
       const editable = await findComposerEditable();
       await setComposerText(text);
-      expect(await screen.findByTestId(menuTestId)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId(menuTestId)).toBeInTheDocument());
 
       await act(async () => {
         fireEvent.keyDown(editable, { key: "Escape" });
