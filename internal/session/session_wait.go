@@ -172,10 +172,16 @@ func (m *Manager) initializeWaitRegistration(
 		if errors.Is(err, ErrSessionNotFound) {
 			return m.waitRegistry.complete(registration, waitEdge{gone: true}), true, nil
 		}
+		if ctx.Err() != nil {
+			return m.waitRegistry.cancel(registration), true, nil
+		}
 		m.waitRegistry.remove(registration)
 		return WaitOutcome{}, true, err
 	}
 	if info == nil {
+		if ctx.Err() != nil {
+			return m.waitRegistry.cancel(registration), true, nil
+		}
 		m.waitRegistry.remove(registration)
 		return WaitOutcome{}, true, errors.New("session: wait snapshot is nil")
 	}

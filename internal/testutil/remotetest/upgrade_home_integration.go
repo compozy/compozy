@@ -93,7 +93,15 @@ func legacyGlobalTemplateBytes(ctx context.Context) (_ []byte, retErr error) {
 	if err != nil {
 		return nil, err
 	}
-	cachePath := filepath.Join(os.TempDir(), "compozy-legacy-global-"+key+".db")
+	root, err := os.UserCacheDir()
+	if err != nil {
+		return nil, fmt.Errorf("locate legacy global cache: %w", err)
+	}
+	cacheDir := filepath.Join(root, "compozy", "test", "legacy-global")
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create legacy global cache: %w", err)
+	}
+	cachePath := filepath.Join(cacheDir, key+".db")
 	if cached, err := os.ReadFile(cachePath); err == nil && bytes.HasPrefix(cached, sqliteHeaderPrefix) {
 		legacyGlobalTemplateCache = cached
 		return legacyGlobalTemplateCache, nil
