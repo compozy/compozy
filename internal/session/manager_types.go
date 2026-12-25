@@ -195,6 +195,7 @@ type Manager struct {
 	laterProcesses                LaterProcessReleaser
 	subagents                     SubagentService
 	metadataWarnings              loggerpkg.FailureWarnings
+	heldRecoveries                recoveryFailureRecord
 	missingAncestorWarned         sync.Map
 	supervisionMu                 sync.Mutex
 	replacementStopSweepMu        sync.Mutex
