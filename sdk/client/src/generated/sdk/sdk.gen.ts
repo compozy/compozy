@@ -247,48 +247,30 @@ import type {
   BrowserPickData,
   BrowserPickErrors,
   BrowserPickResponses,
-  BrowserProfileClearData,
-  BrowserProfileClearErrors,
   BrowserProfileClearForProfileData,
   BrowserProfileClearForProfileErrors,
   BrowserProfileClearForProfileResponses,
-  BrowserProfileClearPreviewData,
-  BrowserProfileClearPreviewErrors,
   BrowserProfileClearPreviewForProfileData,
   BrowserProfileClearPreviewForProfileErrors,
   BrowserProfileClearPreviewForProfileResponses,
-  BrowserProfileClearPreviewResponses,
-  BrowserProfileClearResponses,
-  BrowserProfileCreateData,
-  BrowserProfileCreateErrors,
   BrowserProfileCreateForProfileData,
   BrowserProfileCreateForProfileErrors,
   BrowserProfileCreateForProfileResponses,
-  BrowserProfileCreateResponses,
-  BrowserProfileDeleteData,
-  BrowserProfileDeleteErrors,
   BrowserProfileDeleteForProfileData,
   BrowserProfileDeleteForProfileErrors,
   BrowserProfileDeleteForProfileResponses,
-  BrowserProfileDeleteResponses,
   BrowserProfileImportData,
   BrowserProfileImportErrors,
   BrowserProfileImportForProfileData,
   BrowserProfileImportForProfileErrors,
   BrowserProfileImportForProfileResponses,
   BrowserProfileImportResponses,
-  BrowserProfilesData,
-  BrowserProfilesErrors,
   BrowserProfilesForProfileData,
   BrowserProfilesForProfileErrors,
   BrowserProfilesForProfileResponses,
-  BrowserProfilesResponses,
-  BrowserRecentVisitsData,
-  BrowserRecentVisitsErrors,
   BrowserRecentVisitsForProfileData,
   BrowserRecentVisitsForProfileErrors,
   BrowserRecentVisitsForProfileResponses,
-  BrowserRecentVisitsResponses,
   BrowserRelayTicketData,
   BrowserRelayTicketErrors,
   BrowserRelayTicketResponses,
@@ -331,24 +313,15 @@ import type {
   BrowserUploadsData,
   BrowserUploadsErrors,
   BrowserUploadsResponses,
-  BrowserVaultDeleteData,
-  BrowserVaultDeleteErrors,
   BrowserVaultDeleteForProfileData,
   BrowserVaultDeleteForProfileErrors,
   BrowserVaultDeleteForProfileResponses,
-  BrowserVaultDeleteResponses,
-  BrowserVaultPoliciesData,
-  BrowserVaultPoliciesErrors,
   BrowserVaultPoliciesForProfileData,
   BrowserVaultPoliciesForProfileErrors,
   BrowserVaultPoliciesForProfileResponses,
-  BrowserVaultPoliciesResponses,
-  BrowserVaultPutData,
-  BrowserVaultPutErrors,
   BrowserVaultPutForProfileData,
   BrowserVaultPutForProfileErrors,
   BrowserVaultPutForProfileResponses,
-  BrowserVaultPutResponses,
   BrowserWaitData,
   BrowserWaitErrors,
   BrowserWaitResponses,
@@ -6005,24 +5978,6 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * List up to 32 recent visits (deprecated, remove in v0.8.15)
-   */
-  public browserRecentVisits<ThrowOnError extends boolean = true>(
-    options: Options<BrowserRecentVisitsData, ThrowOnError>
-  ): RequestResult<BrowserRecentVisitsResponses, BrowserRecentVisitsErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      BrowserRecentVisitsResponses,
-      BrowserRecentVisitsErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-journal/recent-visits",
-      ...options,
-    });
-  }
-
-  /**
    * List pending sign-in requests
    */
   public browserLoginList<ThrowOnError extends boolean = true>(
@@ -6036,115 +5991,6 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browser-login-requests",
-      ...options,
-    });
-  }
-
-  /**
-   * Browser profiles (deprecated, remove in v0.8.15)
-   */
-  public browserProfiles<ThrowOnError extends boolean = true>(
-    options: Options<BrowserProfilesData, ThrowOnError>
-  ): RequestResult<BrowserProfilesResponses, BrowserProfilesErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).get<
-      BrowserProfilesResponses,
-      BrowserProfilesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-profiles",
-      ...options,
-    });
-  }
-
-  /**
-   * Browser profile create (deprecated, remove in v0.8.15)
-   */
-  public browserProfileCreate<ThrowOnError extends boolean = true>(
-    options: Options<BrowserProfileCreateData, ThrowOnError>
-  ): RequestResult<
-    BrowserProfileCreateResponses,
-    BrowserProfileCreateErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).post<
-      BrowserProfileCreateResponses,
-      BrowserProfileCreateErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-profiles",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  }
-
-  /**
-   * Browser profile delete (deprecated, remove in v0.8.15)
-   */
-  public browserProfileDelete<ThrowOnError extends boolean = true>(
-    options: Options<BrowserProfileDeleteData, ThrowOnError>
-  ): RequestResult<
-    BrowserProfileDeleteResponses,
-    BrowserProfileDeleteErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).delete<
-      BrowserProfileDeleteResponses,
-      BrowserProfileDeleteErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Browser profile clear (deprecated, remove in v0.8.15)
-   */
-  public browserProfileClear<ThrowOnError extends boolean = true>(
-    options: Options<BrowserProfileClearData, ThrowOnError>
-  ): RequestResult<BrowserProfileClearResponses, BrowserProfileClearErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).post<
-      BrowserProfileClearResponses,
-      BrowserProfileClearErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear",
-      ...options,
-    });
-  }
-
-  /**
-   * Preview a browser profile clear (deprecated, remove in v0.8.15)
-   */
-  public browserProfileClearPreview<ThrowOnError extends boolean = true>(
-    options: Options<BrowserProfileClearPreviewData, ThrowOnError>
-  ): RequestResult<
-    BrowserProfileClearPreviewResponses,
-    BrowserProfileClearPreviewErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      BrowserProfileClearPreviewResponses,
-      BrowserProfileClearPreviewErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-profiles/{id}/clear-preview",
       ...options,
     });
   }
@@ -6235,69 +6081,6 @@ export class workspaces extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browser-servers",
       ...options,
-    });
-  }
-
-  /**
-   * Browser vault delete (deprecated, remove in v0.8.15)
-   */
-  public browserVaultDelete<ThrowOnError extends boolean = true>(
-    options: Options<BrowserVaultDeleteData, ThrowOnError>
-  ): RequestResult<BrowserVaultDeleteResponses, BrowserVaultDeleteErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).delete<
-      BrowserVaultDeleteResponses,
-      BrowserVaultDeleteErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-vault-policies",
-      ...options,
-    });
-  }
-
-  /**
-   * Browser vault policies (deprecated, remove in v0.8.15)
-   */
-  public browserVaultPolicies<ThrowOnError extends boolean = true>(
-    options: Options<BrowserVaultPoliciesData, ThrowOnError>
-  ): RequestResult<
-    BrowserVaultPoliciesResponses,
-    BrowserVaultPoliciesErrors,
-    ThrowOnError,
-    "data"
-  > {
-    return (options.client ?? this.client).get<
-      BrowserVaultPoliciesResponses,
-      BrowserVaultPoliciesErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-vault-policies",
-      ...options,
-    });
-  }
-
-  /**
-   * Browser vault put (deprecated, remove in v0.8.15)
-   */
-  public browserVaultPut<ThrowOnError extends boolean = true>(
-    options: Options<BrowserVaultPutData, ThrowOnError>
-  ): RequestResult<BrowserVaultPutResponses, BrowserVaultPutErrors, ThrowOnError, "data"> {
-    return (options.client ?? this.client).put<
-      BrowserVaultPutResponses,
-      BrowserVaultPutErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/workspaces/{workspace_id}/browser-vault-policies",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
     });
   }
 

@@ -211,9 +211,7 @@ type BrowserProfileSummary struct {
 	CookieCount int    `json:"cookie_count"`
 }
 
-type BrowserProfilesListParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-}
+type BrowserProfilesListParams struct{}
 
 type BrowserProfilesResult struct {
 	Profiles []BrowserProfileSummary `json:"profiles"`

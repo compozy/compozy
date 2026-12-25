@@ -143,7 +143,7 @@ func (t *liveTab) notifyNavigation() {
 			return
 		}
 		for _, v := range t.hub.Viewers() {
-			if err := v.window.PageNotice(t.id, slog.Default()); err != nil {
+			if err := v.window.Control([]byte(`{"type":"page_info"}`)); err != nil {
 				slog.Debug("Cannot send the browser page notice.", fieldTabID, t.id)
 			}
 		}

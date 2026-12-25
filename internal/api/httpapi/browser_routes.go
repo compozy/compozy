@@ -41,14 +41,6 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/logs", handlers.BrowserOperation("logs"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/evaluate", handlers.BrowserOperation("evaluate"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/runtime", handlers.BrowserOperation("runtime"))
-	r.GET("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profiles"))
-	admin.POST("/workspaces/:workspace_id/browser-profiles", handlers.BrowserOperation("profile-create"))
-	admin.GET(
-		"/workspaces/:workspace_id/browser-profiles/:id/clear-preview",
-		handlers.BrowserOperation("profile-clear"),
-	)
-	admin.POST("/workspaces/:workspace_id/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
-	admin.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
 	registerBrowserAnnotationRoutes(w, handlers)
 	r.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
@@ -64,13 +56,9 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 		"/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
 		handlers.BrowserOperation("login-ack"),
 	)
-	admin.GET("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
-	admin.PUT("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-put"))
-	admin.DELETE("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-delete"))
 	r.GET("/workspaces/:workspace_id/browser-journal", handlers.BrowserOperation("journal-list"))
 	r.GET("/workspaces/:workspace_id/browser-journal/export", handlers.BrowserOperation("journal-export"))
 	r.GET("/workspaces/:workspace_id/browser-journal/facets", handlers.BrowserOperation("journal-facets"))
-	r.GET("/workspaces/:workspace_id/browser-journal/recent-visits", handlers.BrowserOperation("recent-visits"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads", handlers.BrowserOperation("downloads"))
 	w.POST(
 		"/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id/dismiss",

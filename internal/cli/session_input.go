@@ -93,9 +93,6 @@ func newSessionInputSteerCommand(deps commandDeps) *cobra.Command {
 		Example: "  compozy session input steer sess_1234 queue_entry_1234 " +
 			"\"Prefer the smaller patch.\" --expected-turn turn_1234",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := warnExpectedTurnAlias(cmd); err != nil {
-				return err
-			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
 				return err
@@ -105,7 +102,7 @@ func newSessionInputSteerCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			expectedTurnID := strings.TrimSpace(flags.expectedTurnID)
-			if (cmd.Flags().Changed("expected-turn") || cmd.Flags().Changed("expected-turn-id")) &&
+			if cmd.Flags().Changed("expected-turn") &&
 				expectedTurnID == "" {
 				return cliErrorf("cli: --expected-turn cannot be empty")
 			}
@@ -119,10 +116,7 @@ func newSessionInputSteerCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	bindSessionInputIdentityFlags(cmd, &flags.sessionInputIdentityFlags)
-	cmd.Flags().
-		StringVar(&flags.expectedTurnID, "expected-turn-id", "", "Active turn id that this steer request must match")
 	cmd.Flags().StringVar(&flags.expectedTurnID, "expected-turn", "", "Optional strict active turn fence")
-	mustMarkFlagHidden(cmd, "expected-turn-id")
 	return cmd
 }
 

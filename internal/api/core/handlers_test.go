@@ -1121,20 +1121,9 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("Should stop sessions", func(t *testing.T) {
-		stopResp := performRequest(
-			t,
-			fixture.Engine,
-			http.MethodPost,
-			"/workspaces/ws-workspace/sessions/sess-a/stop",
-			nil,
-		)
-		if stopResp.Code != http.StatusNoContent {
-			t.Fatalf("stop status = %d, want %d", stopResp.Code, http.StatusNoContent)
-		}
-		if got := stopResp.Body.String(); got != "" {
-			t.Fatalf("stop body = %q, want empty", got)
-		}
+	t.Run("Should reject a stop without a wait choice", func(t *testing.T) {
+		response := performRequest(t, fixture.Engine, http.MethodPost, "/workspaces/ws-workspace/sessions/sess-a/stop", nil)
+		assertAPIErrorResponse(t, response, http.StatusBadRequest, "set wait to true or false")
 	})
 
 	t.Run("Should distinguish stop acceptance from verified and unverified outcomes", func(t *testing.T) {
@@ -1729,9 +1718,12 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 			t.Fatalf("retained history = %#v", payload.History)
 		}
 		// Recovery permits stopping existing work, but never starting new work.
+		missing.Handlers.Sessions = &sessionStopManagerStub{StubSessionManager: *manager,
+			request: func(context.Context, string, session.StopCause) error { return nil },
+		}
 		stop := performRequest(t, missing.Engine, http.MethodPost,
-			"/workspaces/ws-workspace/sessions/sess-a/stop", nil)
-		if stop.Code != http.StatusNoContent {
+			"/workspaces/ws-workspace/sessions/sess-a/stop", []byte(`{"wait":false}`))
+		if stop.Code != http.StatusAccepted {
 			t.Fatalf("missing-root stop = %d: %s", stop.Code, stop.Body)
 		}
 		attach := performRequest(t, missing.Engine, http.MethodPost,

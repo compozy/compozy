@@ -1622,9 +1622,7 @@ export interface BrowserPayload {
   vault_tainted?: boolean;
 }
 
-export interface BrowserProfilesListParams {
-  workspace_id?: string;
-}
+export type BrowserProfilesListParams = Record<string, never>;
 
 export interface BrowserProfileSummary {
   id: string;

@@ -384,24 +384,24 @@ func TestLoadManifestResourcePathCompatibility(t *testing.T) {
 		content  string
 	}{
 		{
-			name:     "Should normalize TOML string paths while preserving explicit placements",
+			name:     "Should normalize TOML resource paths while preserving explicit placements",
 			fileName: manifestTOMLFileName,
 			content: `[extension]
 name = "passive-kit"
 version = "0.1.0"
 min_compozy_version = "0.3.0-beta.13"
 [resources]
-skills = [" skills/shared ", {path = "skills/studio", profile = "studio"}]
-agents = ["agents"]
-loops = ["loops"]
-automation = ["automation"]
-layouts = ["layouts"]
+skills = [{path = " skills/shared "}, {path = "skills/studio", profile = "studio"}]
+agents = [{path = "agents"}]
+loops = [{path = "loops"}]
+automation = [{path = "automation"}]
+layouts = [{path = "layouts"}]
 `,
 		},
 		{
-			name:     "Should normalize JSON string paths while preserving explicit placements",
+			name:     "Should normalize JSON resource paths while preserving explicit placements",
 			fileName: manifestJSONFileName,
-			content:  `{"extension":{"name":"passive-kit","version":"0.1.0","min_compozy_version":"0.3.0-beta.13"},"resources":{"skills":[" skills/shared ",{"path":"skills/studio","profile":"studio"}],"agents":["agents"],"loops":["loops"],"automation":["automation"],"layouts":["layouts"]}}`,
+			content:  `{"extension":{"name":"passive-kit","version":"0.1.0","min_compozy_version":"0.3.0-beta.13"},"resources":{"skills":[{"path":" skills/shared "},{"path":"skills/studio","profile":"studio"}],"agents":[{"path":"agents"}],"loops":[{"path":"loops"}],"automation":[{"path":"automation"}],"layouts":[{"path":"layouts"}]}}`,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

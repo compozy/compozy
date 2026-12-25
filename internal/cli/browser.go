@@ -370,10 +370,6 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	return root
 }
 
-func (spec browserCommandSpec) profileScoped() bool {
-	return strings.HasPrefix(spec.path, browserProfilesPath) || spec.path == browserVaultPolicyPath
-}
-
 func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Command {
 	args := cobra.ExactArgs(strings.Count(spec.use, "<"))
 	switch spec.op {
@@ -390,9 +386,6 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 	var workspace, out string
 	if strings.Contains(spec.path, ":workspace_id") || spec.op == statusCommandKey {
 		cmd.Flags().StringVar(&workspace, workspaceFlagName, "", "Workspace ID, name or path")
-	}
-	if spec.profileScoped() {
-		cmd.Flags().String(workspaceFlagName, "", "Deprecated. Select the CompozyOS profile instead.")
 	}
 	if spec.op == browserArtifactOp || spec.op == browserJournalExportOp || spec.op == browserDownloadOp {
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")

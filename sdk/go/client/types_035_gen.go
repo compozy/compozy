@@ -441,5 +441,5 @@ type StopReason string
 // StopSessionRequest is a daemon API value.
 type StopSessionRequest struct {
 	Processes SessionProcessPolicy `json:"processes,omitempty"`
-	Wait      *bool                `json:"wait,omitzero"`
+	Wait      *bool                `json:"wait"`
 }

@@ -25,13 +25,9 @@ const (
 	retiredProviderGroq      = "groq"
 )
 
-// retiredBuiltinProviderRemovalRelease names the release that deletes this boundary shim.
-const retiredBuiltinProviderRemovalRelease = "v0.5.0"
-
 // retiredBuiltinProviders holds the former builtin definitions of providers removed from the
-// registry. A reference that names one keeps resolving for one release with a deprecation
-// warning carrying the equivalent [providers.<id>] entry. Remove this boundary shim in v0.5.0;
-// references then resolve like any other unknown provider.
+// registry. Keep the definitions permanently so saved references still resolve. The warning
+// carries the equivalent [providers.<id>] entry.
 var retiredBuiltinProviders = map[string]ProviderConfig{
 	retiredProviderBlackbox: {
 		Command:     "blackbox --experimental-acp",
@@ -74,7 +70,7 @@ var retiredBuiltinProviders = map[string]ProviderConfig{
 	),
 }
 
-// retiredBuiltinProviderAliases keeps the aliases of retired providers canonical until v0.5.0.
+// retiredBuiltinProviderAliases keeps the aliases of retired providers canonical in saved configurations.
 var retiredBuiltinProviderAliases = map[string]string{
 	"blackbox-ai":   retiredProviderBlackbox,
 	"blackboxai":    retiredProviderBlackbox,
@@ -208,7 +204,6 @@ func warnRetiredBuiltinProvider(name string, override ProviderConfig, overridden
 	logger.Warn(
 		"provider.retired_builtin",
 		"provider", name,
-		"removed_in", retiredBuiltinProviderRemovalRelease,
 		"action", action,
 		"replacement", withoutSecretRefLines(retiredBuiltinProviderReplacement(name, retired)),
 	)

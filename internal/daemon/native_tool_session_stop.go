@@ -43,19 +43,7 @@ func (n *daemonNativeTools) sessionStop(
 	ctx = session.WithActingSession(ctx, scope.SessionID)
 	detail := "native session_stop requested by " + strings.TrimSpace(scope.SessionID)
 	if input.Wait == nil {
-		if input.Processes == contract.SessionProcessesTerminate {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-			defer cancel()
-		}
-		result, err := n.legacySessionStop(ctx, req.ToolID, target, info, detail)
-		if err != nil {
-			n.continueSessionProcessCleanup(target, input.Processes, err)
-		}
-		if err == nil {
-			err = n.finishSessionProcessPolicy(ctx, input.Processes, info)
-		}
-		return result, err
+		return toolspkg.ToolResult{}, nativeCommandInvalidInputError(req.ToolID, "set wait to true or false")
 	}
 	if info.State == session.StateStopped {
 		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
@@ -101,23 +89,6 @@ func (n *daemonNativeTools) sessionStop(
 	}
 	payload := core.SessionStopOutcomePayload(target, outcome)
 	return structuredResult(payload, payload.Status)
-}
-
-func (n *daemonNativeTools) legacySessionStop(
-	ctx context.Context, toolID toolspkg.ToolID, target string, info *session.Info, detail string,
-) (toolspkg.ToolResult, error) {
-	payload := map[string]any{
-		watchEventsPayloadSessionIDKey: target, nativePayloadStateKey: session.StateStopped,
-		"deprecation": "Specify wait:false or wait:true; implicit synchronous stop is removed in v0.5.0",
-	}
-	if info.State == session.StateStopped {
-		payload[nativePayloadOutcomeKey] = "already-stopped"
-		return structuredResult(payload, "already-stopped")
-	}
-	if err := n.deps.Sessions.StopWithCause(ctx, target, session.CauseUserRequested, detail); err != nil {
-		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(toolID, err)
-	}
-	return structuredResult(payload, "stopped")
 }
 
 func (n *daemonNativeTools) continueSessionProcessCleanup(id string, policy contract.SessionProcessPolicy, err error) {

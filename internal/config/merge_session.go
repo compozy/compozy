@@ -62,9 +62,9 @@ func (o sessionBusyInputOverlay) Apply(dst *SessionBusyInputConfig) {
 	}
 	if o.DefaultMode != nil {
 		dst.DefaultMode = *o.DefaultMode
-		// Retain the released config value through v0.4; remove it in v0.5.0.
+		// Keep the released value for saved configurations.
 		if strings.TrimSpace(dst.DefaultMode) == "interrupt" {
-			slog.Warn("session.busy_input.default_mode=interrupt is deprecated; use steer or queue before v0.5.0")
+			slog.Warn("session.busy_input.default_mode=interrupt is deprecated; use steer or queue")
 		}
 	}
 	if o.QueueCap != nil {

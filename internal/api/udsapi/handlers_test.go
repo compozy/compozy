@@ -112,8 +112,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/browser/logins/operations/:operation_id",
 			"POST /api/browser/desktop-relay/ticket",
 			"POST /api/browser/engine/install",
-			"DELETE /api/workspaces/:workspace_id/browser-profiles/:id",
-			"DELETE /api/workspaces/:workspace_id/browser-vault-policies",
 			"DELETE /api/workspaces/:workspace_id/browsers/:tab_id",
 			"GET /api/browsers/catalog-stream",
 			"GET /api/workspaces/:workspace_id/browser-login-requests",
@@ -126,11 +124,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/browser-journal",
 			"GET /api/workspaces/:workspace_id/browser-journal/export",
 			"GET /api/workspaces/:workspace_id/browser-journal/facets",
-			"GET /api/workspaces/:workspace_id/browser-journal/recent-visits",
-			"GET /api/workspaces/:workspace_id/browser-profiles",
-			"GET /api/workspaces/:workspace_id/browser-profiles/:id/clear-preview",
 			"GET /api/workspaces/:workspace_id/browser-servers",
-			"GET /api/workspaces/:workspace_id/browser-vault-policies",
 			"GET /api/workspaces/:workspace_id/browsers",
 			"GET /api/workspaces/:workspace_id/browsers/:tab_id",
 			"GET /api/workspaces/:workspace_id/browsers/:tab_id/downloads",
@@ -139,8 +133,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/browsers/:tab_id/logs",
 			"GET /api/workspaces/:workspace_id/browsers/:tab_id/pdf",
 			"GET /api/workspaces/:workspace_id/browsers/:tab_id/stream",
-			"POST /api/workspaces/:workspace_id/browser-profiles",
-			"POST /api/workspaces/:workspace_id/browser-profiles/:id/clear",
 			"POST /api/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
 			"POST /api/workspaces/:workspace_id/browser-profiles/:id/import",
 			"POST /api/workspaces/:workspace_id/browsers",
@@ -164,7 +156,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/uploads",
 			"POST /api/workspaces/:workspace_id/browsers/:tab_id/wait",
-			"PUT /api/workspaces/:workspace_id/browser-vault-policies",
 			"DELETE /api/computers/:id",
 			"DELETE /api/computers/:id/routes/:route_id",
 			"DELETE /api/computers/setups/:setup_id",
@@ -2098,7 +2089,7 @@ func TestDeleteSessionHandlerReturnsNoContent(t *testing.T) {
 	})
 }
 
-func TestStopSessionHandlerReturnsStopped(t *testing.T) {
+func TestStopSessionHandlerRequiresWait(t *testing.T) {
 	homePaths := newTestHomePaths(t)
 	manager := &stubSessionManager{
 		StopFn: func(_ context.Context, id string) error {
@@ -2112,11 +2103,8 @@ func TestStopSessionHandlerReturnsStopped(t *testing.T) {
 	engine := newTestRouter(t, handlers)
 
 	recorder := performRequest(t, engine, http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/stop", nil)
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNoContent)
-	}
-	if got := recorder.Body.String(); got != "" {
-		t.Fatalf("body = %q, want empty", got)
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "set wait to true or false") {
+		t.Fatalf("bodyless stop: %d, %s", recorder.Code, recorder.Body)
 	}
 }
 

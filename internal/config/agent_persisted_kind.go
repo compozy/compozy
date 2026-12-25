@@ -15,8 +15,7 @@ import (
 
 // Persisted-file migration only; public inputs remain strict.
 // Restored by #1618: v0.6.1 removed this shim while v0.6.0 homes still carried the values it
-// handles, which stopped the daemon from starting. One shim generation; remove it, its call
-// sites and their tests in v0.7.0.
+// handles, which stopped the daemon from starting. Keep this loader permanently.
 const retiredAgentKind = "stays_on"
 const agentKindRewriteDelimiter = "---"
 
@@ -41,11 +40,11 @@ func migratePersistedAgentKind(
 	}
 	updated, supported := rewriteAgentKindValue(contents)
 	if !publish || !supported || updated == nil || info.Mode().Perm()&0200 == 0 {
-		slog.Warn("agent persisted kind migration deferred; use always_on before v0.7.0", "path", path)
+		slog.Warn("agent persisted kind migration deferred; use always_on", "path", path)
 		return
 	}
 	if err := publishMigratedAgentKind(directory, path, info, contents, updated, nil); err != nil {
-		slog.Warn("agent persisted kind migration deferred; use always_on before v0.7.0", "path", path, "error", err)
+		slog.Warn("agent persisted kind migration deferred; use always_on", "path", path, "error", err)
 	}
 }
 

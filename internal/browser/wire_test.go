@@ -8,7 +8,6 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
-	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -33,9 +32,6 @@ func (w *viewerBuffer) Control(data []byte) error {
 	return nil
 }
 
-func (w *viewerBuffer) PageNotice(string, *slog.Logger) error {
-	return w.Control([]byte(`{"type":"navigation"}`))
-}
 func (w *viewerBuffer) message() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -71,10 +71,8 @@ under a different profile is cross-profile and always reaches the policy. User h
 worktree parameters with `@user` fail with `user_scope_worktree_unsupported`, and other project-only
 operations fail with `user_scope_unsupported`.
 
-Renamed workspaces (reserved names `user`, `global`, and names starting with `@`) keep their former
-name as a selector with a deprecation warning through v0.4.0; the aliases are removed in v0.5.0. Use
-the workspace ID or the new name. On data tools `global` is not a workspace selector
-(`workspace_reserved`) unless it is such a migration alias.
+Use the workspace ID or its current name after a reserved name migration. The old name no longer selects
+the workspace. Data tools reject `global` with `workspace_reserved`.
 
 A call that names a workspace other than the bound session's, another profile (`profile`, `all_profiles`), or an All projects aggregate is a cross-scope request. An effective `workspace_access: unrestricted` grant allows it with audit source `agent_grant`; otherwise the session's effective permission mode decides:
 

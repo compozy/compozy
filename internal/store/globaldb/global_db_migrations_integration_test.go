@@ -2659,7 +2659,7 @@ func TestUserScopeMigration(t *testing.T) {
 func TestUserScopeMigrationNamesAndKeepProject(t *testing.T) {
 	t.Parallel()
 	t.Run(
-		"Should rename reserved names deterministically and resolve aliases through the boundary",
+		"Should preserve renamed projects and refuse expired name aliases",
 		func(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
@@ -2707,9 +2707,12 @@ func TestUserScopeMigrationNamesAndKeepProject(t *testing.T) {
 			}
 			repo := &WorkspaceRepo{repoBase: newRepoBase(db, db, nil, new(atomic.Int32))}
 			for old, want := range map[string]string{"user": "user-project-2", "global": "global-project", "@x": "x"} {
-				got, err := repo.GetWorkspaceByName(t.Context(), old)
+				got, err := repo.GetWorkspaceByName(t.Context(), want)
 				if err != nil || got.Name != want {
-					t.Fatalf("alias %s=%#v err=%v", old, got, err)
+					t.Fatalf("renamed project %s=%#v err=%v", want, got, err)
+				}
+				if _, err := repo.GetWorkspaceByName(t.Context(), old); err == nil {
+					t.Fatalf("expired name %s resolved", old)
 				}
 			}
 			got, err := repo.GetWorkspace(t.Context(), "4")

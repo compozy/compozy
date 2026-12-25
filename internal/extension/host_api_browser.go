@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 
 	"github.com/compozy/compozy/internal/browser"
 )
@@ -34,9 +33,8 @@ func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethod
 			}
 			if op == browserProfilesList {
 				if ws != "" {
-					slog.WarnContext(ctx, "Omit workspace_id from browser/profiles/list before v0.8.15.")
+					return nil, invalidParamsRPCError(errors.New("omit workspace_id from browser/profiles/list"))
 				}
-				ws = ""
 			} else if ws != "@user" {
 				ws, err = h.resolveRequiredWorkspaceID(ctx, ws)
 				if err != nil {

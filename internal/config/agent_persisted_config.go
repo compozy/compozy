@@ -12,8 +12,7 @@ import (
 
 // Persisted-file migration adapted from #1297 by @rodrigo123antunes.
 // Restored by #1618: v0.6.1 removed this shim while v0.6.0 homes still carried the values it
-// handles, which stopped the daemon from starting. One shim generation; remove it, its call
-// sites and their tests in v0.7.0.
+// handles, which stopped the daemon from starting. Keep this loader permanently.
 const retiredAlwaysOnArchiveHeader = "\n# Archived [agents.stays_on]; values moved to [agents.always_on] " +
 	"unless already set; these values are inactive.\n"
 

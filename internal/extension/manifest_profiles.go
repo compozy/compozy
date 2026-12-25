@@ -42,16 +42,8 @@ var (
 	_ toml.Unmarshaler = (*ManifestResourcePath)(nil)
 )
 
-// UnmarshalJSON translates string paths until their removal in v0.3.0-beta.31.
+// UnmarshalJSON accepts only typed resource declarations.
 func (r *ManifestResourcePath) UnmarshalJSON(data []byte) error {
-	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 && trimmed[0] == '"' {
-		var path string
-		if err := json.Unmarshal(data, &path); err != nil {
-			return err
-		}
-		*r = ManifestResourcePath{Path: path}
-		return nil
-	}
 	type resourcePath ManifestResourcePath
 	var decoded resourcePath
 	decoder := json.NewDecoder(bytes.NewReader(data))

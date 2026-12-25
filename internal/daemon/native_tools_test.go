@@ -2112,7 +2112,6 @@ func TestDaemonNativeTools(t *testing.T) {
 				`{"agent_name":"researcher","provider":"codex","model":"gpt-test","reasoning_effort":"high","speed":"fast","acp_options":[{"id":"context","value_id":"1m"},{"id":"thinking","bool_value":true}],"ttl_seconds":3600,"notify_creator":false}`,
 				`"session_id":"sess-child"`,
 			},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target"}`, `"state":"stopped"`},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":false}`, `"status":"stopping"`},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-target","wait":true}`, `"verified":true`},
 			{
@@ -2283,7 +2282,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			{"Should protect stop-first archive", toolspkg.ToolIDSessionArchive,
 				json.RawMessage(`{"session_id":"sess-child","stop":true}`)},
 			{"Should protect unarchive", toolspkg.ToolIDSessionUnarchive, json.RawMessage(`{"session_id":"sess-child"}`)},
-			{"Should protect stop", toolspkg.ToolIDSessionStop, json.RawMessage(`{"session_id":"sess-child"}`)},
+			{"Should protect stop", toolspkg.ToolIDSessionStop, json.RawMessage(`{"session_id":"sess-child","wait":true}`)},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -2628,7 +2627,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			reason toolspkg.ReasonCode
 		}{
 			{toolspkg.ToolIDSessionWait, `{"session_id":"sess-self"}`, toolspkg.ReasonSelfTargetDenied},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-self"}`, toolspkg.ReasonSelfTargetDenied},
+			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-self","wait":true}`, toolspkg.ReasonSelfTargetDenied},
 			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-self","wait":false}`, toolspkg.ReasonSelfTargetDenied},
 			{toolspkg.ToolIDSessionPromptCancel, `{"session_id":"sess-self"}`, toolspkg.ReasonSelfTargetDenied},
 			{
@@ -2688,7 +2687,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			input string
 		}{
 			{toolspkg.ToolIDSessionWait, `{"session_id":"sess-foreign"}`},
-			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-foreign"}`},
+			{toolspkg.ToolIDSessionStop, `{"session_id":"sess-foreign","wait":true}`},
 			{
 				toolspkg.ToolIDSessionApprove,
 				`{"session_id":"sess-foreign","request_id":"perm-1","decision":"allow-once"}`,
@@ -16923,7 +16922,7 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 				{name: "Should finish cleanup after lifecycle cancels the caller", policy: "terminate", cancel: true},
 				{name: "Should finish waited stop cleanup after admission cancels the caller", policy: "terminate", cancel: true, wait: true},
 				{name: "Should schedule cleanup after an asynchronous stop", policy: "terminate", async: true},
-				{name: "Should retain cleanup after a legacy stop deadline", policy: "terminate", timeout: true},
+				{name: "Should retain cleanup after a lifecycle deadline", policy: "terminate", timeout: true},
 				{name: "Should retain cleanup after a wrapped archive deadline", policy: "terminate", timeout: true, wrapped: true},
 				{name: "Should retain cleanup after a waited stop deadline", policy: "terminate", timeout: true, wait: true},
 				{name: "Should reject invalid policy before mutation", policy: "invalid", wantCode: toolspkg.ErrorCodeInvalidInput},
@@ -16983,7 +16982,7 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 								return session.StopOutcome{}, context.DeadlineExceeded
 							}
 							awaited = id == info.ID
-							if _, bounded := waitCtx.Deadline(); !bounded {
+							if _, bounded := waitCtx.Deadline(); tc.policy == "terminate" && !bounded {
 								t.Error("committed terminate wait has no deadline")
 							}
 							return session.StopOutcome{Verified: true, FinalState: session.StateStopped}, waitCtx.Err()
@@ -16999,8 +16998,8 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 					}
 					if toolID == toolspkg.ToolIDSessionArchive {
 						input["stop"] = true
-					} else if tc.wait || tc.async {
-						input["wait"] = tc.wait
+					} else if toolID == toolspkg.ToolIDSessionStop {
+						input["wait"] = !tc.async
 					}
 					encoded, err := json.Marshal(input)
 					if err != nil {

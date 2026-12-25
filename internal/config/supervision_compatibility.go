@@ -28,7 +28,7 @@ func (c SessionSupervisionConfig) QuietPolicy() QuietPolicy {
 
 // Translate the released absolute inactivity thresholds at the loader boundary.
 // Any current timing key opts into current zero semantics; its value wins over
-// its translated alias. Remove this one-generation decoder in v0.5.0.
+// its translated alias. Keep this decoder for saved configurations.
 func applySupervisionCompatibility(overlay sessionSupervisionOverlay, dst *SessionSupervisionConfig) {
 	if overlay.InactivityWarningAfter != nil || overlay.InactivityTimeout != nil {
 		quiet, cutoff := 15*time.Minute, 30*time.Minute
@@ -46,7 +46,7 @@ func applySupervisionCompatibility(overlay sessionSupervisionOverlay, dst *Sessi
 		dst.compatibilityQuietPolicy = &QuietPolicy{WarningAfter: quiet, StopAfterQuiet: cutoff}
 		slog.Warn(
 			"session.supervision.inactivity_warning_after and inactivity_timeout are deprecated; "+
-				"use quiet_after and stop_grace before v0.5.0",
+				"use quiet_after and stop_grace",
 			"quiet_after",
 			dst.QuietAfter,
 			"stop_grace",

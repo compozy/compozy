@@ -5056,7 +5056,7 @@ func TestSessionPromptBusyInputActions(t *testing.T) {
 			"sess-1",
 			"prefer small patch",
 			"--steer", "--attachment", " screen.png ",
-			"--expected-turn-id",
+			"--expected-turn",
 			"turn-1",
 		)
 		if err != nil {
@@ -5105,7 +5105,7 @@ func TestSessionPromptBusyInputActions(t *testing.T) {
 		{
 			name: "Should reject runtime selection with steer",
 			args: []string{
-				"session", "prompt", "sess-1", "hello", "--steer", "--expected-turn-id", "turn-1", "--provider", "codex",
+				"session", "prompt", "sess-1", "hello", "--steer", "--expected-turn", "turn-1", "--provider", "codex",
 			},
 		},
 	} {
@@ -5354,7 +5354,7 @@ func TestSessionInputCommands(t *testing.T) {
 			"sess-1",
 			"queue-1",
 			"Prefer the smaller patch.",
-			"--expected-turn-id",
+			"--expected-turn",
 			"turn-1",
 			"-o",
 			"json",

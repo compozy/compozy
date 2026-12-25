@@ -336,7 +336,7 @@ func assertConfigSentinelUnchanged(t *testing.T, path string, want string) {
 }
 
 // Invariant: editing a persisted AGENT.md that still says kind: stays_on saves it as always_on
-// (#1618; shim removal: v0.7.0). Owner: AGENT.md edit boundary.
+// (#1618; permanent migration). Owner: AGENT.md edit boundary.
 func TestAgentKindAliasEdit(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"stays_on", "\"stays_on\"", "'stays_on'", "stays_on # note"} {

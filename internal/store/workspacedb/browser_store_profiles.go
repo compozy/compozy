@@ -8,7 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
-// LegacyBrowserProfile is the metadata needed for the v0.8.14 reset. Remove in v0.8.15.
+// LegacyBrowserProfile is the metadata needed for the v0.8.14 reset. Keep this migration for upgrades from older homes.
 type LegacyBrowserProfile struct {
 	ID, Name, PartitionHash string
 	UpdatedAt, ProfileGen   int64

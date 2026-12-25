@@ -51,14 +51,7 @@ func newSessionPromptCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.queue, "queue", false, "Queue the prompt if the session is busy")
 	cmd.Flags().BoolVar(&flags.interrupt, "interrupt", false, "Interrupt the active turn before sending this prompt")
 	cmd.Flags().BoolVar(&flags.steer, "steer", false, "Deliver guidance into the active turn, with automatic fallback")
-	cmd.Flags().StringVar(
-		&flags.expectedTurnID,
-		"expected-turn-id",
-		"",
-		"Active turn id that this steer or interrupt request must match",
-	)
 	cmd.Flags().StringVar(&flags.expectedTurnID, "expected-turn", "", "Optional strict active turn fence")
-	mustMarkFlagHidden(cmd, "expected-turn-id")
 	cmd.Flags().StringVar(&flags.messageID, "message-id", "", "Stable authored message id for an explicit retry")
 	cmd.Flags().StringVar(
 		&flags.idempotencyKey,
@@ -125,10 +118,7 @@ func (flags *sessionPromptCommandFlags) validateArgs(cmd *cobra.Command, args []
 	if modeCount > 1 {
 		return cliErrorf("cli: choose only one of --queue, --interrupt, or --steer")
 	}
-	if err := warnExpectedTurnAlias(cmd); err != nil {
-		return err
-	}
-	if (cmd.Flags().Changed("expected-turn") || cmd.Flags().Changed("expected-turn-id")) &&
+	if cmd.Flags().Changed("expected-turn") &&
 		strings.TrimSpace(flags.expectedTurnID) == "" {
 		return cliErrorf("cli: --expected-turn must not be blank")
 	}

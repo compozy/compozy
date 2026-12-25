@@ -2034,7 +2034,6 @@ func TestStreamDocumentPaint(t *testing.T) {
 			})
 			tab := s.tab
 			tab.hub.viewers[s.viewer] = struct{}{}
-			s.window.SetPageInfo(true)
 			tab.info.Runtime = RuntimeHeadless
 			tab.info.NavigationID = 1
 			tab.nav.document, tab.nav.committedID, tab.nav.published.document = 1, 1, 1
@@ -2240,7 +2239,6 @@ func TestStreamDocumentPaint(t *testing.T) {
 						s := testInputStream(t, AttachOperate, calls)
 						tab := s.tab
 						tab.hub.viewers[s.viewer] = struct{}{}
-						s.window.SetPageInfo(true)
 						tab.info.Runtime = RuntimeHeadless
 						tab.info.Loading = true
 						tab.info.VaultTainted = masked

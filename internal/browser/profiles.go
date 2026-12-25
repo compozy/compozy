@@ -335,7 +335,7 @@ func (m *ProfileManager) clear(ctx context.Context, a Actor, id string, remove b
 	return failure(ErrorCodeInvalidRequest, "The browser profile does not exist.")
 }
 
-// RecoverPurges handles workspace purges staged before v0.8.14. Remove in v0.8.15.
+// RecoverPurges handles workspace purges staged before v0.8.14. Keep this migration for upgrades from older homes.
 func (m *ProfileManager) RecoverPurges(ctx context.Context, exists func(context.Context, string) (bool, error)) error {
 	ids, err := m.Purges.StagedWorkspaces(ctx)
 	if err != nil {

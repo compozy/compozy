@@ -5,7 +5,7 @@ import "github.com/compozy/compozy/internal/session"
 // StopSessionRequest selects asynchronous acceptance or a verified stop result.
 type StopSessionRequest struct {
 	Processes SessionProcessPolicy `json:"processes,omitempty"`
-	Wait      *bool                `json:"wait,omitzero"`
+	Wait      *bool                `json:"wait"`
 }
 
 // SessionStopPayload reports acceptance or the settled termination outcome.
