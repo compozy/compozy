@@ -250,12 +250,12 @@ export const extensionInventoryFixtures: Record<string, ExtensionKitItem[]> = {
   "dep-kit-ops": [
     { id: "dep-reviewer", kind: "agent", live: false, name: "dep-reviewer" },
     { id: "release-notes", kind: "agent", live: false, name: "release-notes" },
-    { id: "weekly-audit", kind: "automation", live: false, name: "weekly-audit" },
-    { id: "dep-board", kind: "layout", live: false, name: "dep-board" },
+    { id: "weekly-audit", kind: "automation.job", live: false, name: "weekly-audit" },
+    { id: "dep-board", kind: "window_layout", live: false, name: "dep-board" },
   ],
   "legacy-notes": [],
   "otel-bridge": [
-    { id: "span-export", kind: "automation", live: true, name: "span-export" },
+    { id: "span-export", kind: "automation.trigger", live: true, name: "span-export" },
     { id: "collector-health", kind: "agent", live: true, name: "collector-health" },
   ],
   "slack-notify": [],
