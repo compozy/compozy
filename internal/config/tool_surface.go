@@ -196,6 +196,7 @@ func RedactedConfigMap(cfg *Config) map[string]any {
 	}
 	addQuietCompatibilityView(cfg, values)
 	addAutomationTimezoneView(cfg, values)
+	maskLoopInputSecrets(values)
 	return values
 }
 
