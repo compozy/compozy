@@ -129,6 +129,7 @@ func (m *Manager) startSession(ctx context.Context, spec *sessionStartSpec) (_ *
 	if err != nil {
 		return nil, err
 	}
+	releaseSpawnResumeAdmission(ctx)
 	if err := m.runAcceptedSessionStartAndDispatch(accepted); err != nil {
 		return nil, err
 	}

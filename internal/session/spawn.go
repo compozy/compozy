@@ -109,39 +109,24 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		ctx = moveCtx
 	}
 
-	unlock, err := m.lockSpawnAdmission(ctx)
+	// The admission of new work covers the complete start, like Create.
+	defer m.trackSessionStartAdmission()()
+	admitted, err := m.admitSpawn(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
-
-	if opts != nil && (opts.SpawnRole == store.SubagentSpawnRole || opts.SpawnRole == SpawnRoleAutoTitle) {
-		locked, release, err := m.lockConversationOperations(ctx, []string{opts.ParentSessionID})
-		if err != nil {
+	if admitted.existing != nil {
+		if err := waitForSessionStartRun(ctx, admitted.existingStart); err != nil {
 			return nil, err
 		}
-		defer release()
-		ctx = locked
+		return admitted.existing, nil
 	}
-
-	normalized, parent, lineage, parentPolicy, childPolicy, err := m.prepareSpawnWithPolicies(ctx, opts)
-	if err != nil {
+	if err := m.runAcceptedSessionStartAndDispatch(admitted.start); err != nil {
 		return nil, err
 	}
-	desiredID := ""
-	if normalized.SpawnRole == store.SubagentSpawnRole && normalized.IdempotencyKey != "" {
-		desiredID = subagentChildSessionID(parent.ID, normalized.IdempotencyKey)
-		if existing, ok := m.Get(desiredID); ok {
-			return existing, nil
-		}
-	}
-
-	child, err := m.Create(ctx, spawnCreateOptions(parent, &normalized, lineage, desiredID))
-	if err != nil {
-		return nil, err
-	}
+	child := admitted.start.session
 	if hookErr := m.dispatchSpawnCreatedWithPolicies(
-		ctx, parent, child.Info(), parentPolicy, childPolicy,
+		ctx, admitted.parent, child.Info(), admitted.parentPolicy, admitted.childPolicy,
 	); hookErr != nil {
 		return child, fmt.Errorf("session: dispatch spawn created hooks for %q: %w", child.ID, hookErr)
 	}
