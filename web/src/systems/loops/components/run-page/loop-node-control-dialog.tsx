@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Ban, Hourglass, Info } from "@compozy/ui/icons";
 
-import { ConfirmDialog, Label, RadioCard, Textarea } from "@compozy/ui";
+import { ConfirmDialog, Label, RadioCard, Textarea, useRelativeTick } from "@compozy/ui";
 
 import {
   loopNodeVerbCommitMode,
@@ -93,6 +93,7 @@ function LoopNodeControlDialogForm({
   onConfirm,
 }: OpenLoopNodeControlDialogProps) {
   const locale = useLocale();
+  const now = useRelativeTick(`${request.node.lastEvidenceAt}|${request.node.nextAttemptAt}`);
 
   const [pauseMode, setPauseMode] = useState<LoopNodePauseMode>("drain");
   const [payload, setPayload] = useState("");
@@ -128,7 +129,7 @@ function LoopNodeControlDialogForm({
       icon={LOOP_NODE_VERB_ICONS[request.verb]}
       iconTone={LOOP_NODE_VERB_ICON_TONE[request.verb]}
       isPending={isPending}
-      note={loopNodeStateStrip(request.node, locale)}
+      note={loopNodeStateStrip(request.node, now, locale)}
       noteTone="info"
       onConfirm={() =>
         onConfirm({

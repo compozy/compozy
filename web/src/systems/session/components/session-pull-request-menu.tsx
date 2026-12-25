@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   MenuTreeItems,
+  useRelativeTick,
 } from "@compozy/ui";
 
 import { copySessionText } from "../lib/session-copy";
@@ -16,7 +17,7 @@ import { pullRequestMenuTree, type PullRequestMenuTreeInput } from "../lib/pull-
 
 export type SessionPullRequestMenuProps = Omit<
   PullRequestMenuTreeInput,
-  "onCopy" | "testId" | "key"
+  "onCopy" | "testId" | "key" | "now"
 > & {
   /** Summary above the actions (the head chip); rows keep the bare action list. */
   header?: ReactNode;
@@ -38,11 +39,14 @@ export function SessionPullRequestMenu({
   ...props
 }: SessionPullRequestMenuProps) {
   const locale = useLocale();
+  // The menu stays mounted beside its trigger, so its Refresh hint needs a clock that moves.
+  const now = useRelativeTick(props.observedAt ?? "");
   const label = providedLabel ?? m.session_work_pull_request_actions({}, { locale });
 
   const nodes = pullRequestMenuTree(
     {
       ...props,
+      now,
       onCopy: (text, kind) => void copySessionText(text, kind),
       testId: id => `session-pull-request-action-${id}`,
     },
