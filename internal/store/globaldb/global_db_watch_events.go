@@ -103,15 +103,19 @@ func (g *WatchEventsRepo) ReadMatches(
 }
 
 func normalizeWatchEventsQuery(query looppkg.WatchEventsQuery) (normalizedWatchEventsQuery, error) {
-	workspaceID := strings.TrimSpace(query.WorkspaceID)
-	if workspaceID == "" {
-		return normalizedWatchEventsQuery{}, fmt.Errorf("%w: workspace_id is required", looppkg.ErrValidation)
-	}
 	if err := query.ReadScope.Validate(); err != nil {
 		return normalizedWatchEventsQuery{}, fmt.Errorf(
 			"%w: watch-events read scope: %w",
 			looppkg.ErrValidation,
 			err,
+		)
+	}
+	// An empty workspace is the User scope, which exists only inside one profile.
+	workspaceID := strings.TrimSpace(query.WorkspaceID)
+	if workspaceID == "" && query.ReadScope.AllProfiles {
+		return normalizedWatchEventsQuery{}, fmt.Errorf(
+			"%w: workspace_id is required to read watch events of all profiles",
+			looppkg.ErrValidation,
 		)
 	}
 	streams := make(map[string]int64, len(query.Streams))

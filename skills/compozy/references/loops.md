@@ -268,6 +268,8 @@ Agents can control a Goal without composing prompt text. `compozy__goal_control`
 `operation` (`set`, `replace`, `status`, `pause`, `resume`, `stop`, or `clear`), a required target
 `session_id`, and an optional `runtime` selection for `set` or `replace`. Its caller is the
 authenticated agent session: the target must be that session or a descendant in the same workspace.
+In a session without a project, the Loop and Goal tools use the User scope of the session profile.
+Omit `workspace` there, or use `@user`.
 The daemon preserves the Goal's immutable creation identity while
 applying the per-run worker runtime. `session goal set|replace|status|pause|resume|stop|clear` and
 `POST /api/workspaces/{workspace_id}/sessions/{session_id}/goal` expose the same typed contract over

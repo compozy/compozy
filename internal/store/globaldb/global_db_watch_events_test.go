@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const watchEventsGenerationOutputEnqueuedForTest = "enqueued"
@@ -603,6 +604,78 @@ func TestGlobalDBWatchEventsReadMatches(t *testing.T) {
 		}
 		if len(events) != 0 {
 			t.Fatalf("orphan matches = %#v, want none", events)
+		}
+	})
+
+	t.Run("Should read the User scope of one profile for an empty workspace", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		at := time.Date(2026, 7, 8, 18, 0, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		registerUserWatchSessionForTest(ctx, t, globalDB, "sess-watch-user")
+		registerWatchSessionForTest(ctx, t, globalDB, "sess-watch-project", "ws-a", "coder")
+		streams := map[string]int64{looppkg.WatchEventsLoopStream: 0}
+		for _, sessionID := range []string{"sess-watch-user", "sess-watch-project"} {
+			appendSessionWatchEventForTest(ctx, t, globalDB, sessionID, store.SessionEvent{
+				TurnID: "turn-scope", Type: "agent_message", AgentName: "coder",
+				Content: `{"text":"update"}`, Timestamp: at,
+			})
+			streams[looppkg.WatchEventsSessionStreamForSession(sessionID)] = 0
+		}
+		for _, seed := range []struct {
+			id        string
+			workspace looppkg.WorkspaceID
+		}{{"watch-loop-user", ""}, {"watch-loop-project", "ws-a"}} {
+			run := testLoopRun(seed.id, at, looppkg.StatusRunning)
+			run.WorkspaceID = seed.workspace
+			if _, err := globalDB.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+				t.Fatalf("CreateLoopRunForStart(%s) error = %v", seed.id, err)
+			}
+			if err := globalDB.CompareAndSwapLoopRunStatus(
+				ctx, run.ID, looppkg.StatusRunning, looppkg.StatusDone,
+				looppkg.TransitionCauseContract, at.Add(time.Minute),
+			); err != nil {
+				t.Fatalf("CompareAndSwapLoopRunStatus(%s) error = %v", seed.id, err)
+			}
+		}
+		query := looppkg.WatchEventsQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			Streams:   streams,
+			Kinds:     []string{loopRunEventStatusChanged, string(hookspkg.HookEventPostRecord)},
+			Limit:     10,
+		}
+
+		events, err := globalDB.ReadMatches(ctx, query)
+		if err != nil {
+			t.Fatalf("ReadMatches(User scope) error = %v", err)
+		}
+		if len(events) != 2 {
+			t.Fatalf("User scope events = %#v, want one run and one session event", events)
+		}
+		for _, event := range events {
+			if event.WorkspaceID != "" ||
+				(event.LoopRunID != "watch-loop-user" && event.SessionID != "sess-watch-user") {
+				t.Fatalf("User scope event = %#v, want only User owners", event)
+			}
+		}
+		cursors, err := globalDB.ReadCursors(ctx, query)
+		if err != nil {
+			t.Fatalf("ReadCursors(User scope) error = %v", err)
+		}
+		if cursors[looppkg.WatchEventsSessionStreamForSession("sess-watch-user")] != 1 ||
+			cursors[looppkg.WatchEventsSessionStreamForSession("sess-watch-project")] != 0 {
+			t.Fatalf("User scope cursors = %#v, want only the User session position", cursors)
+		}
+
+		query.ReadScope = store.ReadScope{ProfileID: "another-profile"}
+		events, err = globalDB.ReadMatches(ctx, query)
+		if err != nil || len(events) != 0 {
+			t.Fatalf("ReadMatches(another profile) = %#v, %v, want no events", events, err)
+		}
+		query.ReadScope = store.ReadScope{AllProfiles: true}
+		if _, err := globalDB.ReadMatches(ctx, query); !errors.Is(err, looppkg.ErrValidation) {
+			t.Fatalf("ReadMatches(all profiles, no workspace) error = %v, want ErrValidation", err)
 		}
 	})
 
@@ -3000,6 +3073,36 @@ func registerWatchSessionForTest(
 	}
 }
 
+// registerUserWatchSessionForTest registers one User session with the creation record that owns its event database.
+func registerUserWatchSessionForTest(ctx context.Context, t *testing.T, globalDB *GlobalDB, sessionID string) {
+	t.Helper()
+	profile := store.SessionCreationProfile{
+		Version: store.UserSessionCreationProfileVersion, AgentName: "coder", Provider: "claude",
+		ProfileID: store.DefaultProfileID, WorkspaceID: workspaceaccess.UserSelector,
+		CWD: t.TempDir(), Permissions: "approve-all",
+	}
+	ref, err := globalDB.PutSessionCreationProfile(ctx, profile)
+	if err != nil {
+		t.Fatalf("PutSessionCreationProfile(%s) error = %v", sessionID, err)
+	}
+	policy, err := profile.PolicySpecDigest()
+	if err != nil {
+		t.Fatalf("PolicySpecDigest(%s) error = %v", sessionID, err)
+	}
+	digest, err := profile.CreationDigest(store.SessionCreationOptions{SessionID: sessionID, SessionType: "user"})
+	if err != nil {
+		t.Fatalf("CreationDigest(%s) error = %v", sessionID, err)
+	}
+	info := sessionInfoForWorkspaceStateIndexTest(
+		sessionID, "", globalDBSessionStateStopped, time.Date(2026, 7, 9, 9, 30, 0, 0, time.UTC),
+	)
+	if _, err := globalDB.RegisterSessionWithCreationIdentity(ctx, &info, store.SessionCreationIdentity{
+		CreationProfileRef: ref, PolicySpecDigest: policy, CreationDigest: digest,
+	}); err != nil {
+		t.Fatalf("RegisterSessionWithCreationIdentity(%s) error = %v", sessionID, err)
+	}
+}
+
 func appendSessionWatchEventForTest(
 	ctx context.Context,
 	t *testing.T,
@@ -3012,20 +3115,11 @@ func appendSessionWatchEventForTest(
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) error = %v", sessionDir, err)
 	}
-	sessions, err := globalDB.ListSessions(ctx, store.SessionListQuery{
-		ReadScope: store.ReadScope{AllProfiles: true},
-		ID:        sessionID,
-		Limit:     1,
-	})
+	owner, err := store.LookupSessionOwner(ctx, globalDB, globalDB, sessionID)
 	if err != nil {
-		t.Fatalf("ListSessions(%s) error = %v", sessionID, err)
+		t.Fatalf("LookupSessionOwner(%s) error = %v", sessionID, err)
 	}
-	if len(sessions) != 1 {
-		t.Fatalf("ListSessions(%s) = %#v, want one session", sessionID, sessions)
-	}
-	writer, err := sessiondb.OpenSessionDB(ctx, store.SessionDBOwner{
-		SessionID: sessionID, WorkspaceID: sessions[0].WorkspaceID,
-	}, store.SessionDBFile(sessionDir))
+	writer, err := sessiondb.OpenSessionDB(ctx, owner.DatabaseOwner, store.SessionDBFile(sessionDir))
 	if err != nil {
 		t.Fatalf("OpenSessionDB(%s) error = %v", sessionID, err)
 	}

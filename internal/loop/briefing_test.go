@@ -82,6 +82,18 @@ func TestBriefingContract(t *testing.T) {
 			"--gate", "release",
 		})
 	})
+	t.Run("Should name the User scope in the unblocker of a User run", func(t *testing.T) {
+		t.Parallel()
+		source := healthyBriefing(now)
+		source.Run.WorkspaceID = ""
+		source.Run.Status = StatusNeedsApproval
+		source.Run.ActiveGateID = "release"
+		assertBlockerCommand(t, ProjectBriefing(&source).Blockers, 0, []string{
+			"compozy", "loop", "approve", "run-a",
+			"--workspace", "@user",
+			"--gate", "release",
+		})
+	})
 	t.Run("Should satisfy UT-003 with approval quarantine request ordering", func(t *testing.T) {
 		t.Parallel()
 		source := healthyBriefing(now)

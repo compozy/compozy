@@ -381,6 +381,32 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		if run.WorkspaceID != "" || run.ProfileID != fixture.profileID {
 			t.Fatalf("wrong Goal owner: %+v", run)
 		}
+		for _, control := range []struct {
+			verb    string
+			outcome session.GoalCommandOutcome
+			status  looppkg.Status
+		}{
+			{"pause", session.GoalOutcomePaused, looppkg.StatusPaused},
+			{"resume", session.GoalOutcomeResumed, looppkg.StatusRunning},
+			{"stop", session.GoalOutcomeStopped, looppkg.StatusCanceled},
+			{"clear", session.GoalOutcomeCleared, looppkg.StatusCanceled},
+		} {
+			controlled, err := fixture.service.Handle(
+				t.Context(),
+				"",
+				fixture.sessionID,
+				session.PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+				session.GoalCommand{Verb: control.verb},
+			)
+			if err != nil {
+				t.Fatalf("%s a User Goal: %v", control.verb, err)
+			}
+			assertGoalCommandOutcome(t, controlled, control.outcome, "")
+			current := fixture.mustRun(t, result.Result.Snapshot.RunID)
+			if current.Status != control.status {
+				t.Fatalf("%s left the User Goal %s, want %s", control.verb, current.Status, control.status)
+			}
+		}
 	})
 
 	// Invariant: terminal Run truth and live quarantine outrank stale active checkpoints.

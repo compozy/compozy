@@ -66,6 +66,23 @@ func TestEffectDispatchRendering(t *testing.T) {
 		}
 	})
 
+	t.Run("Should link a User scope run through its scope selector", func(t *testing.T) {
+		t.Parallel()
+
+		run := effectTestRun()
+		run.WorkspaceID = ""
+		effect, err := BuildEffectContext(EffectContextRequest{
+			Run: &run, Trigger: EffectTriggerOnCanceled, Generation: 1,
+		})
+		if err != nil {
+			t.Fatalf("BuildEffectContext(User run) error = %v", err)
+		}
+		links, ok := effect["links"].(map[string]any)
+		if !ok || links["run"] != "/api/workspaces/@user/loop-runs/run-effect" {
+			t.Fatalf("effect links = %#v, want the @user run link", effect["links"])
+		}
+	})
+
 	t.Run("Should redact planted secrets from the persisted rendered input", func(t *testing.T) {
 		t.Parallel()
 

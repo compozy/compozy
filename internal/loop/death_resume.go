@@ -30,9 +30,9 @@ type DeadNodeResumeRequest struct {
 	ConfirmedAt      time.Time
 }
 
-// Validate rejects ambiguous or unscoped death observations.
+// Validate rejects ambiguous death observations.
 func (r DeadNodeResumeRequest) Validate() error {
-	if strings.TrimSpace(string(r.WorkspaceID)) == "" || strings.TrimSpace(string(r.RunID)) == "" ||
+	if strings.TrimSpace(string(r.RunID)) == "" ||
 		r.Generation < 1 || strings.TrimSpace(string(r.NodeID)) == "" || r.ItemIndex < 0 ||
 		strings.TrimSpace(r.ExecutionID) == "" || strings.TrimSpace(r.SourceSessionID) == "" ||
 		r.ExpectedEpoch < 0 || r.DeathStreakLimit <= 0 ||

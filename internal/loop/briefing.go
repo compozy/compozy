@@ -183,7 +183,7 @@ func briefingBlockers(source *BriefingSource, now time.Time) []Blocker {
 			WaitingSince: source.ApprovalWaitingSince.UTC(),
 			Unblocker: shellquote.Join(
 				"compozy", "loop", "approve", string(source.Run.ID),
-				"--workspace", string(source.Run.WorkspaceID),
+				"--workspace", source.Run.WorkspaceID.Selector(),
 				"--gate", string(source.Run.ActiveGateID),
 			),
 		})
@@ -205,7 +205,7 @@ func briefingBlockers(source *BriefingSource, now time.Time) []Blocker {
 			WaitingSince: request.OpenedAt.UTC(), ExpiresAt: request.ExpiresAt,
 			Unblocker: shellquote.Join(
 				"compozy", "loop", "respond",
-				"--workspace", string(source.Run.WorkspaceID),
+				"--workspace", source.Run.WorkspaceID.Selector(),
 				"--run-id", string(source.Run.ID),
 				"--generation", strconv.Itoa(request.Generation),
 				"--node", string(request.NodeID),
@@ -263,7 +263,7 @@ func nodeBlocker(kind string, source *BriefingSource, node RosterNode) Blocker {
 	} else if !run.Status.Terminal() {
 		blocker.Unblocker = shellquote.Join(
 			"compozy", "loop", "node", "requeue",
-			"--workspace", string(run.WorkspaceID),
+			"--workspace", run.WorkspaceID.Selector(),
 			"--run-id", string(run.ID),
 			"--node", string(node.NodeID),
 		)
@@ -290,7 +290,7 @@ func failureRerunCommand(source *BriefingSource, node RosterNode) string {
 	}
 	return shellquote.Join(
 		"compozy", "loop", "rerun",
-		"--workspace", string(run.WorkspaceID),
+		"--workspace", run.WorkspaceID.Selector(),
 		"--run-id", string(run.ID),
 		"--from-node", string(node.NodeID),
 		"--item", strconv.Itoa(node.ItemIndex),

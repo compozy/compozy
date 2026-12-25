@@ -1,8 +1,11 @@
 package loop_test
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop"
@@ -136,4 +139,80 @@ func TestProfileIsolation(t *testing.T) {
 				len(store.cancellationRequests))
 		}
 	})
+}
+
+// Invariant: an empty workspace is the User scope in every durable Loop command, and the run
+// identity stays required. The API boundary, not these commands, refuses a missing selector.
+// Owner: Loop command validation; canonical scope isolation suite.
+func TestLoopCommandsUserScope(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	actor := humanActor(t)
+	for _, command := range []struct {
+		name     string
+		validate func(loop.RunID) error
+	}{
+		{"run cancellation", func(runID loop.RunID) error {
+			return loop.CancellationMutation{RunID: runID, Actor: actor, RequestedAt: at}.Validate(false)
+		}},
+		{"node cancellation", func(runID loop.RunID) error {
+			return loop.CancellationMutation{
+				RunID: runID, NodeID: "work", Actor: actor, RequestedAt: at,
+			}.Validate(true)
+		}},
+		{"node pause", func(runID loop.RunID) error {
+			return loop.NodePauseMutation{
+				RunID: runID, NodeID: "work", Mode: loop.NodePauseDrain, Actor: actor, RequestedAt: at,
+			}.Validate()
+		}},
+		{"node resume", func(runID loop.RunID) error {
+			return loop.NodeResumeMutation{
+				RunID: runID, NodeID: "work", Mode: loop.NodeResumePlain, Actor: actor, RequestedAt: at,
+			}.Validate()
+		}},
+		{"wait resume", func(runID loop.RunID) error {
+			return loop.WaitResumeMutation{
+				RunID: runID, Generation: 1, NodeID: "work", Payload: json.RawMessage(`{}`),
+				ClaimedByKind: "human", ClaimedByID: "operator", AdmissionAttempts: 1, RequestedAt: at,
+			}.Validate()
+		}},
+		{"amendment", func(runID loop.RunID) error {
+			return loop.AmendInput{
+				RunID: runID, Generation: 1, NodeID: "work", Payload: json.RawMessage(`{}`),
+				Schema: json.RawMessage(`{"type":"object"}`), Actor: actor, RequestedAt: at,
+			}.Validate()
+		}},
+		{"death resume", func(runID loop.RunID) error {
+			return loop.DeadNodeResumeRequest{
+				RunID: runID, Generation: 1, NodeID: "work", ExecutionID: "exec-1", SourceSessionID: "session-1",
+				DeathStreakLimit: 1, Cause: "provider_exit", Actor: actor, ConfirmedAt: at,
+			}.Validate()
+		}},
+		{"liveness", func(runID loop.RunID) error {
+			return loop.NodeLivenessObservation{LoopRunID: runID, ExecutionID: "exec-1", ObservedAt: at}.Validate()
+		}},
+		{"session cleanup", func(runID loop.RunID) error {
+			return loop.SessionCleanupObligation{
+				CleanupID: "cleanup-1", LoopRunID: runID, SourceKind: loop.SessionCleanupSourceTaskRun,
+				SourceID: "exec-1", SessionID: "session-1", Cause: loop.SessionCleanupCauseOperatorCancel, CreatedAt: at,
+			}.Validate()
+		}},
+		{"effect acknowledgement", func(runID loop.RunID) error {
+			return loop.EffectAcknowledgement{
+				Entry:   loop.EffectOutboxEntry{LoopRunID: runID, DeliveryID: strings.Repeat("a", 64)},
+				Outcome: loop.EffectResultOK, At: at,
+			}.Validate()
+		}},
+	} {
+		t.Run("Should accept the User scope in a "+command.name, func(t *testing.T) {
+			t.Parallel()
+			if err := command.validate("run-user"); err != nil {
+				t.Fatalf("Validate(User scope) error = %v", err)
+			}
+			if err := command.validate(""); !errors.Is(err, loop.ErrValidation) {
+				t.Fatalf("Validate(missing run) error = %v, want ErrValidation", err)
+			}
+		})
+	}
 }

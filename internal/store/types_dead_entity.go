@@ -39,12 +39,13 @@ func (k DeadEntityKey) Normalize() DeadEntityKey {
 }
 
 // Validate ensures the key is profile- and workspace-scoped and uses a closed kind.
+// Only a Loop target can have an empty workspace: it belongs to the User scope of its profile.
 func (k DeadEntityKey) Validate() error {
 	normalized := k.Normalize()
 	if normalized.ProfileID == "" {
 		return fmt.Errorf("%w: profile_id is required", ErrInvalidDeadEntity)
 	}
-	if normalized.WorkspaceID == "" {
+	if normalized.WorkspaceID == "" && normalized.Kind != DeadEntityKindLoopTarget {
 		return fmt.Errorf("%w: workspace_id is required", ErrInvalidDeadEntity)
 	}
 	if normalized.EntityID == "" {

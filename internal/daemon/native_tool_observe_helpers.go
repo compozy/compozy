@@ -171,10 +171,20 @@ func (n *daemonNativeTools) sessionHistoryPayload(
 func actorContextFromScope(scope toolspkg.Scope) (actorpkg.Context, error) {
 	var actor actorpkg.Context
 	var err error
-	if sessionID := strings.TrimSpace(scope.SessionID); sessionID != "" {
-		actor, err = actorpkg.DeriveAgentSessionContext(sessionID, scope.WorkspaceID)
-	} else {
+	sessionID := strings.TrimSpace(scope.SessionID)
+	switch {
+	case sessionID == "":
 		actor, err = actorpkg.DeriveDaemonContext("native-tools", "tool.registry")
+	case strings.TrimSpace(scope.WorkspaceID) == "" && strings.TrimSpace(scope.ProfileID) != "":
+		// A session without a workspace belongs to the User scope of its profile.
+		actor, err = actorpkg.DeriveUserSessionContextForOrigin(
+			sessionID,
+			scope.ProfileID,
+			actorpkg.OriginKindAgentSession,
+			sessionID,
+		)
+	default:
+		actor, err = actorpkg.DeriveAgentSessionContext(sessionID, scope.WorkspaceID)
 	}
 	if err != nil {
 		return actorpkg.Context{}, err

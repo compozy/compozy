@@ -26,7 +26,7 @@ type CancellationMutation struct {
 
 // Validate rejects cancellation commands that cannot preserve ownership and provenance.
 func (m CancellationMutation) Validate(nodeRequired bool) error {
-	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
+	if strings.TrimSpace(string(m.RunID)) == "" ||
 		(nodeRequired && strings.TrimSpace(string(m.NodeID)) == "") ||
 		(m.ItemIndex != nil && *m.ItemIndex < 0) ||
 		(m.ExpectedRevision != nil && *m.ExpectedRevision < 0) ||

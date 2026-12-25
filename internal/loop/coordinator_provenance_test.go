@@ -35,22 +35,32 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		}
 	})
 
-	for _, tt := range []struct {
-		name string
-		run  Run
-	}{
-		{name: "Should reject an empty run ID", run: Run{WorkspaceID: workspaceID}},
-		{name: "Should reject an empty workspace ID", run: Run{ID: "looprun-missing-workspace"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	t.Run("Should reject an empty run ID", func(t *testing.T) {
+		t.Parallel()
 
-			_, err := newRunner(nil).provenanceParentSessionID(t.Context(), tt.run)
-			if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "identity is incomplete") {
-				t.Fatalf("provenanceParentSessionID(incomplete identity) error = %v, want validation", err)
-			}
-		})
-	}
+		_, err := newRunner(nil).provenanceParentSessionID(t.Context(), Run{WorkspaceID: workspaceID})
+		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "identity is incomplete") {
+			t.Fatalf("provenanceParentSessionID(incomplete identity) error = %v, want validation", err)
+		}
+	})
+
+	t.Run("Should resolve the starter session of a User scope run", func(t *testing.T) {
+		t.Parallel()
+		parent := Run{
+			ID: "looprun-user-parent", ProfileID: "profile-a",
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "sess-user"},
+			Origin:    &RunOrigin{Kind: RunOriginCatalog},
+		}
+		child := Run{
+			ID: "looprun-user-child", ProfileID: "profile-a", ParentLoopRunID: parent.ID,
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
+			Origin:    &RunOrigin{Kind: RunOriginCatalog},
+		}
+		got, err := newRunner(map[RunID]Run{parent.ID: parent}).provenanceParentSessionID(t.Context(), child)
+		if err != nil || got != "sess-user" {
+			t.Fatalf("provenanceParentSessionID(User run) = %q, %v, want sess-user", got, err)
+		}
+	})
 
 	t.Run("Should use the current agent-session starter for a catalog run", func(t *testing.T) {
 		t.Parallel()
