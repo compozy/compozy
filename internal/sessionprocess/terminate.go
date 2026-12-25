@@ -131,6 +131,13 @@ func unavailableTarget(id Identity) Result {
 	return Result{Identity: id, Outcome: "unproven", Error: "process ownership could not be verified"}
 }
 
+// exited reports that the exact process of id no longer runs. Its PID is free, a zombie, or reused.
+func exited(id Identity) bool {
+	current, err := procutil.InspectProcess(id.PID)
+	return errors.Is(err, procutil.ErrProcessIdentityGone) ||
+		(err == nil && (current.Zombie || !current.StartedAt.Equal(id.StartedAt)))
+}
+
 func (s *Service) terminateProcess(ctx context.Context, p Process) Result {
 	result := Result{Identity: identity(p.ScannedProcess)}
 	if p.TerminalID != "" {
@@ -138,9 +145,7 @@ func (s *Service) terminateProcess(ctx context.Context, p Process) Result {
 			result.Outcome, result.Error = "failed", err.Error()
 			return result
 		}
-		current, err := procutil.InspectProcess(p.PID)
-		gone := errors.Is(err, procutil.ErrProcessIdentityGone)
-		if gone || (err == nil && (current.Zombie || !current.StartedAt.Equal(p.StartedAt))) {
+		if exited(result.Identity) {
 			result.Outcome = "terminated"
 		} else {
 			result.Outcome = "unproven"
@@ -196,17 +201,12 @@ func (s *Service) AfterStop(sessionID string, await func(context.Context) error)
 			return
 		}
 		for _, result := range results {
-			if result.Outcome != "terminated" && result.Outcome != "already_exited" {
-				s.logger.Warn(
-					"Session process termination unverified",
-					"session_id",
-					sessionID,
-					"pid",
-					result.PID,
-					"outcome",
-					result.Outcome,
-				)
+			// Most captured processes exit with their session, so the new snapshot no longer has them.
+			if result.Outcome == "terminated" || result.Outcome == "already_exited" || exited(result.Identity) {
+				continue
 			}
+			s.logger.Warn("Session process termination unverified", "session_id", sessionID,
+				"pid", result.PID, "outcome", result.Outcome, "error", result.Error)
 		}
 	})
 }
