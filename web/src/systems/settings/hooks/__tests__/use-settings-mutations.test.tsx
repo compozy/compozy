@@ -6,6 +6,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DAEMON_NETWORK_POLICY } from "@/integrations/tanstack-query/daemon-network-policy";
+
 vi.mock("../../adapters/settings-api", () => ({
   deleteSettingsHook: vi.fn(),
   deleteSettingsMCPServer: vi.fn(),
@@ -89,7 +91,10 @@ import { useExchangeMCPAuth, useLogoutMCPAuth } from "../use-mcp-auth-mutations"
 
 function createWrapper() {
   const queryClient = new QueryClient({
-    defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
+    defaultOptions: {
+      mutations: { ...DAEMON_NETWORK_POLICY.mutations, retry: false },
+      queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false },
+    },
   });
 
   const wrapper = ({ children }: { children: ReactNode }) =>

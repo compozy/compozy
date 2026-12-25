@@ -71,7 +71,7 @@ export function useMCPServerManagement({
   const enablement = useSetMCPServerEnabled();
   const servers = collection.data?.mcp_servers ?? [];
   // A create checks names against a list refetched when the editor opens, never a stale cache.
-  // `fetchStatus` stays `paused` (not fetching) while offline, so only `idle` proves it settled.
+  // A retry that waits for the window to come back is `paused`, so only `idle` proves it settled.
   const serversReady =
     collection.data !== undefined && collection.fetchStatus === "idle" && !collection.isError;
   const editor = useMCPEditor({

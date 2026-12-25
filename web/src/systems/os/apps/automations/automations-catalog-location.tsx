@@ -80,7 +80,6 @@ export function AutomationsCatalogLocation({ search }: { search: AutomationsRout
           pagination={{
             hasNextPage: page.canLoadMore,
             isFetchingNextPage: page.isFetchingMore,
-            isPaused: page.isPaused,
             onLoadMore: page.loadMore,
           }}
           profileScope={page.profileScope}

@@ -619,7 +619,6 @@
     "automation_value_value2_value3": "{value}, {value3} de {value2}, ",
     "automation_verified_clean": "Verificação sem pendências",
     "automation_wait_up_to": "esperar até",
-    "automation_waiting_for_connection": "Aguardando conexão…",
     "automation_webhook": "Webhook",
     "automation_webhook_endpoint": "Endpoint do webhook",
     "automation_webhook_id": "ID do webhook",

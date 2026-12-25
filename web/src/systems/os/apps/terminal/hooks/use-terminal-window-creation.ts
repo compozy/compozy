@@ -103,7 +103,6 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
     },
   });
   const mutation = useMutation({
-    networkMode: "always",
     mutationKey: terminalWindowCreateKey(scope.windowId),
     mutationFn: requestTerminal,
     onSuccess: async (terminal, input) => {
