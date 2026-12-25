@@ -1323,6 +1323,16 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent('"tool": "Bash"');
   });
 
+  it("Should start a long raw payload with its head", () => {
+    const toolInput = { command: "ls", note: "z".repeat(300_000) };
+    render(<SessionToolCallRow message={makeToolMessage({ toolName: "Bash", toolInput })} />);
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(screen.getByTestId("detail-payload-note")).toHaveTextContent(
+      "Showing the first 64 KB of 293 KB"
+    );
+  });
+
   it("Should append each artifact byte page once and decode UTF-8 only after concatenation", async () => {
     const user = userEvent.setup();
     const fullResult = JSON.stringify({ content: [{ type: "text", text: "ação D6 complete" }] });

@@ -79,7 +79,7 @@ export function InspectorFrame({
         />
         {raw ? (
           <div id={rawPanelId} className="mt-1.5">
-            <DetailPayload text={readPayload()} downloadName="tool-call.json" defaultExpanded />
+            <DetailPayload text={readPayload()} downloadName="tool-call.json" />
           </div>
         ) : null}
       </div>
