@@ -512,6 +512,10 @@ or after you change that provider's configuration. If you sign in outside Compoz
 `Needs sign-in`, the next successful usage collection for that provider drops the stale result and checks
 the sign-in again once, so the provider turns `Ready` without a manual check or a daemon restart.
 
+A status command can renew the provider login while it runs. If you leave the page or stop the CLI during
+a check, the daemon stops waiting for the result and lets the command finish. The command has a limit of
+30 seconds.
+
 ### Recover from a provider refusal before acceptance
 
 When an agent declares a `fallback_chain` (see [agent definitions](/docs/agents/definitions)), a work
