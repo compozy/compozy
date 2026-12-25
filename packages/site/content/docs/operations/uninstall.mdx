@@ -71,7 +71,7 @@ These files are not in the home. Delete them if you do not need them:
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | Agents, skills and configuration of a project     | The `.compozy/` directory in the project folder. It can be part of the Git repository, so ask your team first. |
 | Managed worktrees in a different location         | The `[worktrees]` [root of your configuration](/docs/worktrees/configuration)                                  |
-| Chromium that a daemon without the app downloaded | macOS: `~/Library/Caches/compozy/`. Linux: `~/.cache/compozy/`. Windows: `%LocalAppData%\compozy\`             |
+| Chromium that a daemon without the app downloaded | macOS: `~/Library/Caches/compozy/`. Linux: `~/.cache/compozy/`. Windows: `%LocalAppData%\compozy`              |
 
 After you delete worktrees, run `git worktree prune` in each project folder. Git then removes the records of the
 worktrees that do not exist. The branches stay.

@@ -59,25 +59,68 @@ matches the active profile; unmatched directories stay dormant.
 
 ## Global Home
 
-| Path                              | Created by home layout | Description                                                                   |
-| --------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
-| `$COMPOZY_HOME`                   | yes                    | Home root. Defaults to `~/.compozy`; `COMPOZY_HOME` overrides it.             |
-| `$COMPOZY_HOME/config.toml`       | no                     | Global TOML config file.                                                      |
-| `$COMPOZY_HOME/mcp.json`          | no                     | Global MCP sidecar loaded after global TOML by the general config loader.     |
-| `$COMPOZY_HOME/agents/`           | yes                    | Global agent definitions.                                                     |
-| `$COMPOZY_HOME/skills/`           | yes                    | Global user and marketplace skills.                                           |
-| `$COMPOZY_HOME/profiles/`         | yes                    | Parent for per-profile config, MCP, agent, and skill files.                   |
-| `$COMPOZY_HOME/profiles/default/` | yes                    | The permanent `default` profile's directory.                                  |
-| `$COMPOZY_HOME/providers/`        | no                     | Parent for opt-in isolated provider homes. Created by provider launch/auth.   |
-| `$COMPOZY_HOME/sessions/`         | yes                    | Parent directory for per-session state.                                       |
-| `$COMPOZY_HOME/logs/`             | yes                    | Parent directory for daemon logs.                                             |
-| `$COMPOZY_HOME/extensions/`       | no                     | Managed installed extension root. Created when installing managed extensions. |
-| `$COMPOZY_HOME/support-bundles/`  | no                     | Created when the daemon builds or the CLI downloads a support bundle.         |
-| `$COMPOZY_HOME/tools/acp/`        | no                     | Managed ACP adapters. Created when the daemon starts.                         |
+The default home is `~/.compozy`. On Windows, it is `%USERPROFILE%\.compozy`. `COMPOZY_HOME` selects a different
+directory. Treat the complete home as private data.
 
-`EnsureHomeLayout` creates the root, `agents`, `skills`, `loops`, `profiles`, the `default` profile
-directory, `sessions`, and `logs` directories. Individual files
-are created by the features that own them.
+To save disk space, delete only the paths with "Yes" in the last column. Quit the desktop app and stop the daemon
+first. To make a backup, [copy the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home). The
+"Back up" column shows what you can leave out.
+
+| Path                                                                                                      | Purpose                                                                                                                                               | Back up | Delete while CompozyOS is stopped                          |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------- |
+| `$COMPOZY_HOME/config.toml`                                                                               | Global configuration.                                                                                                                                 | Yes     | No                                                         |
+| `$COMPOZY_HOME/mcp.json`                                                                                  | Global MCP sidecar. The general config loader reads it after the global TOML.                                                                         | Yes     | No                                                         |
+| `$COMPOZY_HOME/vault.key`                                                                                 | Key that opens the secrets of the [Vault](/docs/configuration/vault). The file is absent if the key is in `COMPOZY_VAULT_KEY` or the system keychain. | Yes     | **Never.** No stored secret opens without it.              |
+| `$COMPOZY_HOME/vault.keyring-ready`                                                                       | Record that the Vault key is in the system keychain. It contains no secret.                                                                           | Yes     | No                                                         |
+| `$COMPOZY_HOME/mcp-digest.key`                                                                            | Key for the digests of approved MCP servers. Without it, CompozyOS can ask for approvals again.                                                       | Yes     | No                                                         |
+| `$COMPOZY_HOME/agents/`, `$COMPOZY_HOME/skills/`, `$COMPOZY_HOME/loops/`                                  | Global agents, skills and Loops.                                                                                                                      | Yes     | No                                                         |
+| `$COMPOZY_HOME/profiles/`, `$COMPOZY_HOME/profiles/default/`                                              | Configuration, MCP, agents and skills of each profile. The `default` profile is permanent.                                                            | Yes     | No                                                         |
+| `$COMPOZY_HOME/agent-memory/`, `$COMPOZY_HOME/skill-reviews/`                                             | Notes of agents, and skill drafts that wait for your review.                                                                                          | Yes     | No                                                         |
+| `$COMPOZY_HOME/compozy.db`, `$COMPOZY_HOME/compozy.db.telemetry.db`                                       | Global catalog and event summaries, with their `-wal` and `-shm` files.                                                                               | Yes     | No                                                         |
+| `$COMPOZY_HOME/compozy.db.search.db`                                                                      | Text index of the session search.                                                                                                                     | No      | Yes. CompozyOS builds it again.                            |
+| `$COMPOZY_HOME/sessions/`                                                                                 | Messages, events and metadata of each session.                                                                                                        | Yes     | No                                                         |
+| `$COMPOZY_HOME/session-attachments/`                                                                      | Files and images that you attached to messages.                                                                                                       | Yes     | No                                                         |
+| `$COMPOZY_HOME/tool-artifacts/`                                                                           | Complete text of long tool results.                                                                                                                   | Yes     | No                                                         |
+| `$COMPOZY_HOME/checkpoints/`                                                                              | File versions for [session checkpoints](/docs/sessions/checkpoints).                                                                                  | Yes     | No                                                         |
+| `$COMPOZY_HOME/workspaces/<id>/`                                                                          | Data that CompozyOS keeps for one project: `compozy.db` and terminal recordings.                                                                      | Yes     | No                                                         |
+| `$COMPOZY_HOME/worktrees/`                                                                                | [Managed worktrees](/docs/worktrees/configuration). They can contain changes without a commit.                                                        | Yes     | No                                                         |
+| `$COMPOZY_HOME/extensions/`, `$COMPOZY_HOME/extension-data/`                                              | Installed extensions, and the data that they store.                                                                                                   | Yes     | No                                                         |
+| `$COMPOZY_HOME/marketplace/`                                                                              | Plugin packages and the sources that you turned on or off.                                                                                            | Yes     | No                                                         |
+| `$COMPOZY_HOME/providers/`, `$COMPOZY_HOME/mcp/homes/`                                                    | Isolated home of a provider or of a local MCP server, with its sign-in.                                                                               | Yes     | No                                                         |
+| `$COMPOZY_HOME/browser/`                                                                                  | Profiles of the browser that the daemon runs.                                                                                                         | Yes     | No                                                         |
+| `$COMPOZY_HOME/state/`, `$COMPOZY_HOME/electron/`                                                         | Window layouts, and the browser and sign-in data of the desktop app.                                                                                  | Yes     | No                                                         |
+| `$COMPOZY_HOME/app.json`, `$COMPOZY_HOME/desktop-*.json`                                                  | State and preferences of the desktop app.                                                                                                             | Yes     | No                                                         |
+| `$COMPOZY_HOME/account/`                                                                                  | Account keys of this computer, only on Linux without a system keychain.                                                                               | Yes     | No                                                         |
+| `$COMPOZY_HOME/ssh/known_hosts`                                                                           | Host keys of the computers that you added over SSH.                                                                                                   | Yes     | No                                                         |
+| `$COMPOZY_HOME/bin/`                                                                                      | `compozy` runtime that the desktop app owns, and its `.desktop-provenance.json`.                                                                      | Yes     | No                                                         |
+| `$COMPOZY_HOME/tools/`                                                                                    | Programs that the daemon downloads: ACP adapters in `tools/acp/`, and `tools/cloudflared/`.                                                           | No      | Yes. CompozyOS downloads them again.                       |
+| `$COMPOZY_HOME/voice-models/`                                                                             | Dictation model on this device.                                                                                                                       | No      | Yes. Dictation needs a new download.                       |
+| `$COMPOZY_HOME/cache/`                                                                                    | Release checks, signature data and downloaded MCP files.                                                                                              | No      | Yes. CompozyOS builds it again.                            |
+| `$COMPOZY_HOME/logs/`                                                                                     | `compozy.log`, `daemon-stdio.log`, `desktop.log`, `desktop-bootstrap.jsonl`, `app-launch.log`, `update-history.jsonl` and `crash-bundles/`.           | No      | Yes. You lose old diagnostics and the update history.      |
+| `$COMPOZY_HOME/support-bundles/`                                                                          | Support bundles that you created.                                                                                                                     | No      | Yes                                                        |
+| `$COMPOZY_HOME/backups/`                                                                                  | Database copies from the first start after v0.8.4 or earlier.                                                                                         | Yes     | Yes, if you do not need the state from before that update. |
+| `$COMPOZY_HOME/upgrade/`, `$COMPOZY_HOME/restarts/`                                                       | Work files of a database upgrade, with `status.json`, and records of daemon restarts.                                                                 | No      | No                                                         |
+| `$COMPOZY_HOME/update.lock`, `$COMPOZY_HOME/update-operation.json`, `$COMPOZY_HOME/update-operation.lock` | Locks and journal of an update.                                                                                                                       | No      | No                                                         |
+| `$COMPOZY_HOME/daemon.sock`, `$COMPOZY_HOME/daemon.lock`, `$COMPOZY_HOME/daemon.json`                     | Socket, lock and address of the running daemon.                                                                                                       | No      | Yes. `compozy uninstall` removes them.                     |
+
+To find the large directories, run `du -sh "${COMPOZY_HOME:-$HOME/.compozy}"/*`.
+
+At each start, the daemon makes sure that these directories exist with the mode `0700`: the home, `agents/`, `skills/`,
+`loops/`, `profiles/`, `profiles/default/`, `sessions/`, `tool-artifacts/`, `session-attachments/`, `restarts/`,
+`logs/`, `extension-data/` and `bin/`. The feature that owns another path creates it.
+
+### Files outside the home
+
+| Item                                              | Location                                                                                                                          |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| User service of the daemon                        | macOS: `~/Library/LaunchAgents/com.compozy.daemon.plist`. Linux: `~/.config/systemd/user/compozy.service`                         |
+| `compozy` command                                 | `/usr/local/bin/compozy` or `~/.local/bin/compozy` from the installer or the macOS app. A package manager uses its own directory. |
+| Account keys, and the Vault key if you moved it   | The keychain of the operating system: `compozy.account` and `compozy-vault`                                                       |
+| Chromium that a daemon without the app downloaded | macOS: `~/Library/Caches/compozy/`. Linux: `~/.cache/compozy/`. Windows: `%LocalAppData%\compozy`                                 |
+| Sign-ins and history of agent CLIs                | Directories of each CLI, for example `~/.claude` and `~/.codex`                                                                   |
+| Files of a project                                | [`<workspace>/.compozy/`](#workspace-files)                                                                                       |
+
+[Uninstall CompozyOS](/docs/operations/uninstall) tells how to remove them.
 
 ## Profile Files
 

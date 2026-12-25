@@ -283,7 +283,7 @@ Tail the daemon log:
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-tail -f "$COMPOZY_HOME/logs/compozy.log"
+tail -F "$COMPOZY_HOME/logs/compozy.log"
 ```
 
 The default log level is `info`. Supported levels are `debug`, `info`, `warn`, and `error`; configure
