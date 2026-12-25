@@ -25,6 +25,9 @@ const DEFAULT_FIRE_LIMIT = {
   window: "1h",
 };
 
+/** Failed runs in a row that pause a new schedule; the daemon applies the same default. */
+const DEFAULT_FAILURE_LIMIT = 5;
+
 export function retryDraftForStrategy(
   strategy: AutomationRetry["strategy"],
   retry?: AutomationRetry
@@ -69,6 +72,7 @@ export function createAutomationJobDraft(
     enabled: true,
     retry: normalizeAutomationRetry(),
     fire_limit: { ...DEFAULT_FIRE_LIMIT },
+    failure_limit: DEFAULT_FAILURE_LIMIT,
   };
 }
 
@@ -91,6 +95,7 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
       max: job.fire_limit.max,
       window: job.fire_limit.window,
     },
+    failure_limit: job.failure_limit ?? 0,
     ...(job.expires_at ? { expires_at: job.expires_at } : {}),
     ...(job.target_kind === AGENT_INSTANCE_TARGET_KIND
       ? {

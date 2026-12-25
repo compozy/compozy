@@ -67,6 +67,21 @@ export function describeFireLimit(limit: AutomationFireLimit, locale = getLocale
   );
 }
 
+/** `Paused after 5 failed runs`: why the daemon turned a schedule off. */
+export function describeFailurePause(failedRuns: number, locale = getLocale()): string {
+  return new Intl.PluralRules(locale).select(failedRuns) === "one"
+    ? m.automation_paused_after_one_failed_run({ count: failedRuns }, { locale })
+    : m.automation_paused_after_failed_runs({ count: failedRuns }, { locale });
+}
+
+/** `After 5 failed runs in a row` or `Never`. */
+export function describeFailureLimit(limit: number | undefined, locale = getLocale()): string {
+  if (!limit) return m.automation_failure_limit_never({}, { locale });
+  return new Intl.PluralRules(locale).select(limit) === "one"
+    ? m.automation_failure_limit_after_one_failed_run({ count: limit }, { locale })
+    : m.automation_failure_limit_after_failed_runs({ count: limit }, { locale });
+}
+
 /** `1h` → `hour`, `30m` → `30 minutes`; unknown formats stay verbatim. */
 export function humanizeFireWindow(window: string, locale = getLocale()): string {
   const match = /^(\d+)([smhd])$/.exec(window.trim());

@@ -692,5 +692,15 @@
     "automation_view_rows": "linhas",
     "automation_event_placeholder": "<evento>",
     "automation_name_placeholder": "<nome>",
-    "automation_in_project_name": "No projeto {name}"
+    "automation_in_project_name": "No projeto {name}",
+    "automation_failure_limit": "Pausar após falhas",
+    "automation_failure_limit_description": "Desativa após esta quantidade de falhas seguidas. 0 mantém ativada.",
+    "automation_failed_runs_in_a_row": "Falhas seguidas",
+    "automation_failure_limit_pauses": "Pausa",
+    "automation_failure_limit_never": "Nunca",
+    "automation_failure_limit_after_one_failed_run": "Após {count} falha",
+    "automation_failure_limit_after_failed_runs": "Após {count} falhas seguidas",
+    "automation_paused_after_one_failed_run": "Pausada após {count} falha",
+    "automation_paused_after_failed_runs": "Pausada após {count} falhas seguidas",
+    "automation_paused_check_the_last_run": "{reason}. Corrija a causa e ative novamente."
 }

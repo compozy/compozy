@@ -50,6 +50,14 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 	if item.ExpiresAt != nil {
 		values = append(values, keyValue{Label: "Expires", Value: humanTimePtr(item.ExpiresAt)})
 	}
+	if item.FailureLimit > 0 {
+		values = append(values, keyValue{Label: "Failure limit", Value: OutputHuman.count(item.FailureLimit)})
+	}
+	if !item.Enabled && item.LastRun != nil && item.LastRun.PausedJob {
+		values = append(
+			values, keyValue{Label: "Paused after failed runs", Value: OutputHuman.count(item.LastRun.FailureStreak)},
+		)
+	}
 	for _, rule := range item.RequiredReads {
 		values = append(values, keyValue{Label: "Required read", Value: rule.ID + " " + rule.Tool})
 	}

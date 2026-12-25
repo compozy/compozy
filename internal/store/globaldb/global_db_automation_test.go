@@ -87,6 +87,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"delivery_mode",
 		"respect_quiet_window",
 		"required_reads",
+		"failure_limit",
 	})
 	// Migration 00181 rebuilds the table with grant_ceiling first and
 	// target_instance_scope after target_kind, on fresh and upgraded databases alike. The fresh
@@ -1961,6 +1962,7 @@ func TestGlobalDBAutomationLoopTargetsPersistFilterAndCorrelateRuns(t *testing.T
 			},
 			InputCommand: "scripts/next-spec.sh",
 		}
+		loopJob.FailureLimit = 5
 		createdLoopJob, err := globalDB.CreateJob(ctx, loopJob)
 		if err != nil {
 			t.Fatalf("CreateJob(loop target) error = %v", err)
@@ -1981,7 +1983,11 @@ func TestGlobalDBAutomationLoopTargetsPersistFilterAndCorrelateRuns(t *testing.T
 		if got, want := storedLoopJob.LoopTarget.InputCommand, "scripts/next-spec.sh"; got != want {
 			t.Fatalf("GetJob(loop target).LoopTarget.InputCommand = %q, want %q", got, want)
 		}
+		if got, want := storedLoopJob.FailureLimit, 5; got != want {
+			t.Fatalf("GetJob(loop target).FailureLimit = %d, want %d", got, want)
+		}
 		storedLoopJob.LoopTarget.InputCommand = ""
+		storedLoopJob.FailureLimit = 3
 		if _, err := globalDB.UpdateJob(ctx, storedLoopJob); err != nil {
 			t.Fatalf("UpdateJob(clear loop input command) error = %v", err)
 		}
@@ -1991,6 +1997,9 @@ func TestGlobalDBAutomationLoopTargetsPersistFilterAndCorrelateRuns(t *testing.T
 		}
 		if got := clearedLoopJob.LoopTarget.InputCommand; got != "" {
 			t.Fatalf("GetJob(cleared loop input command).LoopTarget.InputCommand = %q, want empty", got)
+		}
+		if got, want := clearedLoopJob.FailureLimit, 3; got != want {
+			t.Fatalf("GetJob(updated).FailureLimit = %d, want %d", got, want)
 		}
 		agentJob := automationJobForTest(
 			automation.AutomationScopeWorkspace,

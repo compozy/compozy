@@ -337,6 +337,7 @@ export function useAutomationForm({
 
     onRetryChange: (next: AutomationRetry) => patch({ retry: next }),
     onFireLimitChange: (next: AutomationFireLimit) => patch({ fire_limit: next }),
+    onFailureLimitChange: (failedRuns: number) => patch({ failure_limit: failedRuns }),
     onEnabledChange: (enabled: boolean) => patch({ enabled }),
     onCatchUpPolicyChange: (policy: AutomationCatchUpPolicy | undefined) =>
       patchSchedule({ catch_up_policy: policy }),

@@ -271,5 +271,8 @@
     "shell_commands_tiling": "Tiling",
     "shell_commands_window": "Window",
     "shell_commands_workspaces": "Workspaces",
-    "shell_commands_worktrees": "Worktrees"
+    "shell_commands_worktrees": "Worktrees",
+    "shell_commands_paused_after_one_failed_run": "Paused after {count} failed run",
+    "shell_commands_paused_after_failed_runs": "Paused after {count} failed runs",
+    "shell_commands_failed_runs_in_a_row": "{count} runs failed in a row"
 }

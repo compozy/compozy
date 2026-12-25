@@ -181,7 +181,8 @@ func hostAPIJobUpdateTouchesImmutableConfigFields(req apicontract.UpdateJobReque
 		req.LoopTarget != nil ||
 		req.LoopInputCommand != nil ||
 		req.Retry != nil ||
-		req.FireLimit != nil
+		req.FireLimit != nil ||
+		req.FailureLimit != nil
 }
 
 func hostAPITriggerUpdateTouchesImmutableConfigFields(req apicontract.UpdateTriggerRequest) bool {

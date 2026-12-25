@@ -58,23 +58,29 @@ func jobFromCreateRequest(req contract.CreateJobRequest) automationpkg.Job {
 		fireLimit = *req.FireLimit
 	}
 
+	failureLimit := automationpkg.DefaultFailureLimit()
+	if req.FailureLimit != nil {
+		failureLimit = *req.FailureLimit
+	}
+
 	schedule := req.Schedule
 	return automationpkg.Job{
 		TargetInstanceScope: req.TargetInstanceScope, ExpiresAt: req.ExpiresAt,
 		DeliveryMode: req.DeliveryMode, RequiredReads: req.RequiredReads, RespectQuietWindow: req.RespectQuietWindow,
-		Scope:       req.Scope.Normalize(),
-		Name:        strings.TrimSpace(req.Name),
-		TargetKind:  req.TargetKind,
-		AgentName:   strings.TrimSpace(req.AgentName),
-		WorkspaceID: strings.TrimSpace(req.WorkspaceID),
-		Prompt:      strings.TrimSpace(req.Prompt),
-		Schedule:    &schedule,
-		Task:        cloneAutomationJobTaskConfig(req.Task),
-		LoopTarget:  cloneAutomationLoopTarget(req.LoopTarget),
-		Enabled:     enabled,
-		Retry:       retry,
-		FireLimit:   fireLimit,
-		Source:      automationpkg.JobSourceDynamic,
+		Scope:        req.Scope.Normalize(),
+		Name:         strings.TrimSpace(req.Name),
+		TargetKind:   req.TargetKind,
+		AgentName:    strings.TrimSpace(req.AgentName),
+		WorkspaceID:  strings.TrimSpace(req.WorkspaceID),
+		Prompt:       strings.TrimSpace(req.Prompt),
+		Schedule:     &schedule,
+		Task:         cloneAutomationJobTaskConfig(req.Task),
+		LoopTarget:   cloneAutomationLoopTarget(req.LoopTarget),
+		Enabled:      enabled,
+		Retry:        retry,
+		FireLimit:    fireLimit,
+		FailureLimit: failureLimit,
+		Source:       automationpkg.JobSourceDynamic,
 	}
 }
 
@@ -133,16 +139,23 @@ func applyJobPatch(current automationpkg.Job, req contract.UpdateJobRequest) (au
 	if req.Enabled != nil {
 		next.Enabled = *req.Enabled
 	}
+	applyJobLimitPatch(&next, req)
+	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
+		return automationpkg.Job{}, err
+	}
+	return next, nil
+}
+
+func applyJobLimitPatch(next *automationpkg.Job, req contract.UpdateJobRequest) {
 	if req.Retry != nil {
 		next.Retry = *req.Retry
 	}
 	if req.FireLimit != nil {
 		next.FireLimit = *req.FireLimit
 	}
-	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
-		return automationpkg.Job{}, err
+	if req.FailureLimit != nil {
+		next.FailureLimit = *req.FailureLimit
 	}
-	return next, nil
 }
 
 // ValidateAutomationManagedJobUpdate enforces the managed job mutation policy.

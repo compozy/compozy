@@ -854,6 +854,7 @@
     "Instance delivery mode (check or report_always)": "Modo de entrega da instância (check ou report_always)",
     "Create the job enabled or disabled": "Criar a tarefa ativada ou desativada",
     "Expiration time in RFC3339 format": "Horário de expiração em RFC3339",
+    "Pause the job after this many failed runs in a row (0 keeps the job on)": "Pausar a tarefa após esta quantidade de falhas seguidas (0 mantém a tarefa ativada)",
     "Run this job outside active days and hours": "Executar esta tarefa fora dos dias e horários ativos",
     "Loop name; choose either --loop or --agent": "Nome do Loop. Escolha --loop ou --agent",
     "Static Loop input as key=value; repeat for multiple inputs": "Entrada estática do Loop como key=value. Repita para várias entradas",

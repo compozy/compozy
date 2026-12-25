@@ -29,3 +29,10 @@ const automationJobTriggerInputSchema = `{
  },
  "additionalProperties":false
 }`
+
+const failureLimitInputSchema = `{
+	"type":"integer",
+	"minimum":0,
+	"maximum":1000,
+	"description":"Pause the job after this many failed scheduled runs in a row. 0 never pauses it. A new job gets 5."
+}`

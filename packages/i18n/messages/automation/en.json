@@ -692,5 +692,15 @@
     "automation_view_rows": "rows",
     "automation_event_placeholder": "<event>",
     "automation_name_placeholder": "<name>",
-    "automation_in_project_name": "In project {name}"
+    "automation_in_project_name": "In project {name}",
+    "automation_failure_limit": "Pause after failed runs",
+    "automation_failure_limit_description": "Turns it off after this many failures in a row. 0 keeps it on.",
+    "automation_failed_runs_in_a_row": "Failed runs in a row",
+    "automation_failure_limit_pauses": "Pauses",
+    "automation_failure_limit_never": "Never",
+    "automation_failure_limit_after_one_failed_run": "After {count} failed run",
+    "automation_failure_limit_after_failed_runs": "After {count} failed runs in a row",
+    "automation_paused_after_one_failed_run": "Paused after {count} failed run",
+    "automation_paused_after_failed_runs": "Paused after {count} failed runs",
+    "automation_paused_check_the_last_run": "{reason}. Fix the cause, then turn it on."
 }

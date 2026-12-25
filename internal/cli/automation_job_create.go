@@ -83,6 +83,9 @@ func runAutomationJobsCreate(
 	if cmd.Flags().Changed("ignore-quiet-window") {
 		request.RespectQuietWindow = new(!input.IgnoreQuietWindow)
 	}
+	if cmd.Flags().Changed(failureLimitFlag) {
+		request.FailureLimit = new(input.FailureLimit)
+	}
 	if cmd.Flags().Changed(automationEnabledKey) {
 		request.Enabled = new(input.Enabled)
 	}

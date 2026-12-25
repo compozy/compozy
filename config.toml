@@ -217,6 +217,7 @@ max_interval = "24h"
 # agent = "assistant"
 # delivery_mode = "report_always"
 # respect_quiet_window = true
+# failure_limit = 5
 # expires_at = "2031-01-01T00:00:00Z"
 # [automation.jobs.schedule]
 # mode = "cron"

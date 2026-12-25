@@ -17,7 +17,7 @@ import { isAutomationTrigger, type AutomationEntity } from "./automation-entity"
 import type { AutomationDoes, AutomationStart, SentenceContext } from "./automation-sentence";
 import { projectAutomationTarget } from "./automation-target";
 import { cronNext, formatAbsoluteUtc, formatRelative, humanCron } from "./cron-engine";
-import { humanizeFireWindow } from "./automation-formatters";
+import { describeFailurePause, humanizeFireWindow } from "./automation-formatters";
 import type { AutomationJob, AutomationRun } from "../types";
 
 export interface AutomationNextRun {
@@ -165,7 +165,17 @@ export function automationDoesWord(does: AutomationDoes, locale = getLocale()): 
 }
 
 /** Shown under the sentence while the automation is Off. */
-export function automationPauseLine(start: AutomationStart, locale = getLocale()): string {
+export function automationPauseLine(
+  start: AutomationStart,
+  pausedAfterFailures: number | undefined,
+  locale = getLocale()
+): string {
+  if (pausedAfterFailures) {
+    return m.automation_paused_check_the_last_run(
+      { reason: describeFailurePause(pausedAfterFailures, locale) },
+      { locale }
+    );
+  }
   return start === "schedule"
     ? m.automation_off_it_wont_run_on_its_schedule_until({}, { locale })
     : m.automation_off_matching_events_wont_start_it_until_you({}, { locale });

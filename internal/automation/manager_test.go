@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/jonboulle/clockwork"
 )
 
 var automationTestStoreSeed *globalseed.Seed
@@ -1400,6 +1402,123 @@ func TestManagerOneTimeScheduleInThePast(t *testing.T) {
 	}
 }
 
+// Invariant: failed scheduled runs in sequence pause a job at its limit. The run that reached the limit holds
+// the count that the operator sees.
+func TestManagerFailureLimit(t *testing.T) {
+	t.Parallel()
+
+	failed := sessionAttemptPlan{createErr: errors.New("provider is down")}
+	type fixture struct {
+		*managerResourceHarness
+		manager *Manager
+		clock   *clockwork.FakeClock
+		job     Job
+	}
+	newFixture := func(t *testing.T, limit int, plans ...sessionAttemptPlan) fixture {
+		t.Helper()
+		h := newManagerResourceHarness(t)
+		h.sessions = newManagerSessionStub(plans...)
+		clock := clockwork.NewFakeClockAt(time.Date(2026, 7, 20, 8, 0, 0, 0, time.UTC))
+		manager := h.startFakeClockManager(t, clock)
+		job := testJob(AutomationScopeWorkspace, "failing", h.workspace.ID)
+		job.Schedule.Interval = "1h"
+		job.FailureLimit = limit
+		created, err := manager.CreateJob(h.ctx, job)
+		if err != nil {
+			t.Fatalf("manager.CreateJob() error = %v", err)
+		}
+		return fixture{managerResourceHarness: h, manager: manager, clock: clock, job: created}
+	}
+	fire := func(t *testing.T, f fixture) {
+		t.Helper()
+		waitForTimers(t, f.clock, 1)
+		f.clock.Advance(time.Hour)
+	}
+	assertEnabled := func(t *testing.T, f fixture, want bool) {
+		t.Helper()
+		job, err := f.manager.GetJob(f.ctx, f.job.ID)
+		if err != nil || job.Enabled != want {
+			t.Fatalf("GetJob() = enabled %t, %v, want enabled %t", job.Enabled, err, want)
+		}
+	}
+
+	t.Run("Should pause a job at its limit and count again when it is on", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t, 2, failed, failed, failed)
+		fire(t, f)
+		fire(t, f)
+		joinScheduledJobs(t, f.manager)
+		assertEnabled(t, f, false)
+		runs := listManagerRuns(t, f.managerHarness, f.manager)
+		if len(runs) != 2 || runs[0].Metadata[RunFailureStreakMetadataKey] != float64(2) ||
+			runs[0].Metadata[RunPausedJobMetadataKey] != true || len(runs[1].Metadata) != 0 {
+			t.Fatalf("runs = %#v, want the count and the pause on the second run only", runs)
+		}
+
+		if _, err := f.manager.SetJobEnabled(f.ctx, f.job.ID, true); err != nil {
+			t.Fatalf("SetJobEnabled(true) error = %v", err)
+		}
+		fire(t, f)
+		waitForTimers(t, f.clock, 1)
+		assertEnabled(t, f, true)
+	})
+
+	t.Run("Should keep a job without a limit on and mark one run of its series", func(t *testing.T) {
+		t.Parallel()
+
+		count := DefaultFailureLimit() + 2
+		f := newFixture(t, 0, slices.Repeat([]sessionAttemptPlan{failed}, count)...)
+		for range count {
+			fire(t, f)
+		}
+		waitForTimers(t, f.clock, 1)
+		assertEnabled(t, f, true)
+		runs := listManagerRuns(t, f.managerHarness, f.manager)
+		marked := slices.DeleteFunc(slices.Clone(runs), func(run Run) bool { return len(run.Metadata) == 0 })
+		if len(runs) != count || len(marked) != 1 ||
+			marked[0].Metadata[RunFailureStreakMetadataKey] != float64(DefaultFailureLimit()) ||
+			marked[0].Metadata[RunPausedJobMetadataKey] != nil {
+			t.Fatalf("marked runs = %#v of %d runs, want one run with the default count", marked, len(runs))
+		}
+	})
+
+	t.Run("Should count only scheduled failures since the last success", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t, 3, failed, sessionAttemptPlan{}, failed, failed, failed, failed)
+		for range 3 {
+			fire(t, f)
+		}
+		waitForTimers(t, f.clock, 1)
+		if _, err := f.manager.TriggerJob(f.ctx, f.job.ID); err == nil {
+			t.Fatal("TriggerJob() error = nil, want the provider error")
+		}
+		fire(t, f)
+		waitForTimers(t, f.clock, 1)
+		assertEnabled(t, f, true)
+		fire(t, f)
+		joinScheduledJobs(t, f.manager)
+		assertEnabled(t, f, false)
+	})
+
+	t.Run("Should not count a run that a daemon restart interrupted", func(t *testing.T) {
+		t.Parallel()
+
+		f := newFixture(t, 2, failed, failed)
+		fire(t, f)
+		waitForTimers(t, f.clock, 1)
+		interrupted := listManagerRuns(t, f.managerHarness, f.manager)[0]
+		interrupted.Error = runOrphanedAfterRestart
+		if _, err := f.db.UpdateRun(f.ctx, interrupted); err != nil {
+			t.Fatalf("UpdateRun() error = %v", err)
+		}
+		fire(t, f)
+		waitForTimers(t, f.clock, 1)
+		assertEnabled(t, f, true)
+	})
+}
+
 func TestManagerDynamicLoopTargetCRUDValidatesLoopStarter(t *testing.T) {
 	t.Parallel()
 
@@ -1484,6 +1603,17 @@ func TestManagerDynamicLoopTargetCRUDValidatesLoopStarter(t *testing.T) {
 	}
 	if got, want := validateCalls[2].InputMapping["title"], "{{ .trigger.payload.title }}"; got != want {
 		t.Fatalf("ValidateLoopTarget(trigger create).InputMapping[title] = %q, want %q", got, want)
+	}
+
+	// A job whose Loop is gone fails on each fire, so it must accept only the off state.
+	starter.validateErr = ErrLoopTargetNotFound
+	stopped := updatedJob
+	stopped.Enabled = false
+	if _, err := manager.UpdateJob(h.ctx, stopped); err != nil {
+		t.Fatalf("manager.UpdateJob(off, missing Loop) error = %v", err)
+	}
+	if _, err := manager.UpdateJob(h.ctx, updatedJob); !errors.Is(err, ErrLoopTargetNotFound) {
+		t.Fatalf("manager.UpdateJob(on, missing Loop) error = %v, want ErrLoopTargetNotFound", err)
 	}
 
 	starter.validateErr = errors.New("start_kind_not_allowed: schedule not declared")
@@ -2622,6 +2752,22 @@ func (h *managerHarness) newManager(t *testing.T, cfg compozyconfig.AutomationCo
 		t.Fatalf("automation.New() error = %v", err)
 	}
 	return manager
+}
+
+// joinScheduledJobs joins the schedule loops of the manager. Each loop ends when its job has no next run.
+func joinScheduledJobs(t *testing.T, manager *Manager) {
+	t.Helper()
+
+	scheduler := manager.schedulerSnapshot()
+	scheduler.mu.RLock()
+	runtime := scheduler.runtime
+	scheduler.mu.RUnlock()
+	done := make(chan struct{})
+	go func() {
+		runtime.workers.Wait()
+		close(done)
+	}()
+	waitForAutomationSignal(t, done, "the scheduled jobs of the manager")
 }
 
 // joinOwnedRuns joins the event, webhook and manual runs that the manager started.

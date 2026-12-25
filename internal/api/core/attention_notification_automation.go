@@ -40,10 +40,24 @@ func (h *BaseHandlers) automationFailureNotificationItems(
 		}
 		items = append(items, contract.AttentionNotificationPayload{
 			ID: run.OccurrenceID, Kind: kind, SourceID: owner, RunID: run.RunID,
-			WorkspaceID: run.WorkspaceID, Title: owner, Detail: "Run failed", OccurredAt: run.OccurredAt,
+			WorkspaceID: run.WorkspaceID, Title: owner, Detail: automationFailureDetail(run),
+			FailureStreak: run.FailureStreak, PausedJob: run.PausedJob, OccurredAt: run.OccurredAt,
 		})
 	}
 	return items, nil
+}
+
+func automationFailureDetail(run attention.AutomationFailure) string {
+	switch {
+	case run.FailureStreak == 0:
+		return "Run failed"
+	case run.PausedJob && run.FailureStreak == 1:
+		return "Paused after 1 failed run"
+	case run.PausedJob:
+		return fmt.Sprintf("Paused after %d failed runs", run.FailureStreak)
+	default:
+		return fmt.Sprintf("%d runs failed in a row", run.FailureStreak)
+	}
 }
 
 func (h *BaseHandlers) applyAutomationFailureTitles(

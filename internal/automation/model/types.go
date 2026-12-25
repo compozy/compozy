@@ -192,9 +192,11 @@ type Job struct {
 	Enabled             bool               `json:"enabled"`
 	Retry               RetryConfig        `json:"retry"`
 	FireLimit           FireLimitConfig    `json:"fire_limit"`
-	Source              JobSource          `json:"source"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
+	// FailureLimit pauses the job after this many failed scheduled runs in sequence. Zero never pauses it.
+	FailureLimit int       `json:"failure_limit,omitempty"`
+	Source       JobSource `json:"source"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // ScheduleSpec describes how a job should be scheduled.

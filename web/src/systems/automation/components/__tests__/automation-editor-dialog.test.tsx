@@ -552,6 +552,10 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-options-toggle"));
     expect(screen.getByTestId("automation-missed-runs")).toBeInTheDocument();
+    const failureLimit = screen.getByLabelText("Failed runs in a row");
+    expect(failureLimit).toHaveValue(5);
+    fireEvent.change(failureLimit, { target: { value: "" } });
+    expect(failureLimit).toHaveValue(0);
     fireEvent.click(screen.getByTestId("automation-retry-backoff"));
     expect(screen.getByTestId("automation-options-summary")).toHaveTextContent(
       "Up to 3 retries · up to 12/hour · skip missed · on"
@@ -559,6 +563,7 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
     expect(screen.queryByTestId("automation-missed-runs")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Failed runs in a row")).not.toBeInTheDocument();
     unmount();
 
     const { unmount: unmountOff } = render(

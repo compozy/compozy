@@ -102,21 +102,27 @@ func (h *HostAPIHandler) jobFromCreateParams(
 		fireLimit = *req.FireLimit
 	}
 
+	failureLimit := automationpkg.DefaultFailureLimit()
+	if req.FailureLimit != nil {
+		failureLimit = *req.FailureLimit
+	}
+
 	return automationpkg.Job{
-		ProfileID:   profileID,
-		Scope:       req.Scope,
-		Name:        strings.TrimSpace(req.Name),
-		TargetKind:  req.TargetKind,
-		AgentName:   strings.TrimSpace(req.AgentName),
-		WorkspaceID: workspaceID,
-		Prompt:      strings.TrimSpace(req.Prompt),
-		Schedule:    new(req.Schedule),
-		Task:        cloneAutomationTaskConfig(req.Task),
-		LoopTarget:  cloneHostAPIAutomationLoopTarget(req.LoopTarget),
-		Enabled:     enabled,
-		Retry:       retry,
-		FireLimit:   fireLimit,
-		Source:      automationpkg.JobSourceDynamic,
+		ProfileID:    profileID,
+		Scope:        req.Scope,
+		Name:         strings.TrimSpace(req.Name),
+		TargetKind:   req.TargetKind,
+		AgentName:    strings.TrimSpace(req.AgentName),
+		WorkspaceID:  workspaceID,
+		Prompt:       strings.TrimSpace(req.Prompt),
+		Schedule:     new(req.Schedule),
+		Task:         cloneAutomationTaskConfig(req.Task),
+		LoopTarget:   cloneHostAPIAutomationLoopTarget(req.LoopTarget),
+		Enabled:      enabled,
+		Retry:        retry,
+		FireLimit:    fireLimit,
+		FailureLimit: failureLimit,
+		Source:       automationpkg.JobSourceDynamic,
 	}, nil
 }
 
@@ -159,6 +165,9 @@ func (h *HostAPIHandler) applyJobUpdateParams(
 	}
 	if req.FireLimit != nil {
 		next.FireLimit = *req.FireLimit
+	}
+	if req.FailureLimit != nil {
+		next.FailureLimit = *req.FailureLimit
 	}
 	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
 		return automationpkg.Job{}, err

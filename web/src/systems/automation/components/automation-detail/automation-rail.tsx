@@ -14,6 +14,7 @@ import {
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
 import {
   catchUpPolicyLabel,
+  describeFailureLimit,
   describeFireLimit,
   describeRetryPlain,
 } from "../../lib/automation-formatters";
@@ -243,6 +244,11 @@ export function AutomationRail({
           <PropertyRow label={m.automation_run_limit({}, { locale })}>
             {describeFireLimit(entity.fire_limit, locale)}
           </PropertyRow>
+          {isAutomationTrigger(entity) ? null : (
+            <PropertyRow label={m.automation_failure_limit_pauses({}, { locale })}>
+              {describeFailureLimit(entity.failure_limit, locale)}
+            </PropertyRow>
+          )}
         </RailSection>
         <RailSection
           data-testid="automation-rail-identity"

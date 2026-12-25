@@ -39,6 +39,7 @@ type AutomationJob struct {
 	Enabled             bool                             `toml:"enabled"`
 	Retry               automationpkg.RetryConfig        `toml:"retry,omitempty"`
 	FireLimit           automationpkg.FireLimitConfig    `toml:"fire_limit,omitempty"`
+	FailureLimit        int                              `toml:"failure_limit,omitempty"`
 	Source              automationpkg.JobSource          `toml:"-"`
 }
 
@@ -90,6 +91,7 @@ type parsedAutomationJob struct {
 	Enabled             *bool                            `toml:"enabled"`
 	Retry               *automationpkg.RetryConfig       `toml:"retry"`
 	FireLimit           *automationpkg.FireLimitConfig   `toml:"fire_limit"`
+	FailureLimit        int                              `toml:"failure_limit"`
 }
 
 type parsedAutomationTrigger struct {
@@ -197,6 +199,7 @@ func (j AutomationJob) validateTarget(path string) error {
 		DeliveryMode:        j.DeliveryMode,
 		RequiredReads:       j.RequiredReads,
 		RespectQuietWindow:  j.RespectQuietWindow,
+		FailureLimit:        j.FailureLimit,
 	}
 	if j.ExpiresAt != "" {
 		expiry, err := automationpkg.ParseJobExpiry(j.ExpiresAt)
@@ -373,6 +376,7 @@ func (j parsedAutomationJob) toAutomationJob(defaultFireLimit automationpkg.Fire
 		Enabled:             true,
 		Retry:               automationpkg.DefaultRetryConfig(),
 		FireLimit:           defaultFireLimit,
+		FailureLimit:        j.FailureLimit,
 		Source:              automationpkg.JobSourceConfig,
 	}
 	if j.Schedule != nil {

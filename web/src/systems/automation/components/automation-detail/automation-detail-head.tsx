@@ -74,7 +74,8 @@ export function AutomationDetailHead({
               data-testid="automation-pause-line"
             >
               <Pause aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-              {view.retiredNote ?? automationPauseLine(view.start, locale)}
+              {view.retiredNote ??
+                automationPauseLine(view.start, view.pausedAfterFailures, locale)}
             </p>
           )}
         </div>

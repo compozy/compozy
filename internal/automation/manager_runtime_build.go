@@ -122,6 +122,7 @@ func (m *Manager) buildSchedulerRuntime(_ context.Context) (*Scheduler, error) {
 	}
 	scheduler.localExecution = m.dispatcher.checkLocalExecution
 	scheduler.waitForSignIn = m.dispatcher.waitForSignIn
+	scheduler.afterFailedRun = m.reviewFailedRun
 	return scheduler, nil
 }
 

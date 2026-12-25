@@ -156,6 +156,12 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AttentionNotificationPayload", []string{"mcp_auth"}},
 	// The attention bell can name and open the subject of a notice that has no session.
 	{"#/components/schemas/AttentionNotificationPayload", []string{"action", "resource"}},
+	// The failure limit of a scheduled job, and the run and the bell item that report it.
+	{"#/components/schemas/CreateJobRequest", []string{"failure_limit"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"failure_limit"}},
+	{"#/components/schemas/JobPayload", []string{"failure_limit"}},
+	{"#/components/schemas/AutomationLastRunPayload", []string{"failure_streak", "paused_job"}},
+	{"#/components/schemas/AttentionNotificationPayload", []string{"failure_streak", "paused_job"}},
 }
 
 // addAlwaysOnHardeningSchemas copies exactly the approved fields from the current document into

@@ -76,6 +76,8 @@ export interface AutomationView {
   /** Jobs: `scheduler.next_run_at ?? next_run`. */
   nextRunAt?: string;
   lastRun?: AutomationLastRun;
+  /** Failed runs in a row that paused this job; absent once it is on again. */
+  pausedAfterFailures?: number;
   /** Durable per-job verification status for scheduled `agent_instance` jobs. */
   lastReadStatus?: AutomationJob["last_read_status"];
   /** Webhooks only: the public link is published and reachable. */
@@ -121,6 +123,11 @@ function toLastRun(entity: AutomationEntity): AutomationLastRun | undefined {
   };
 }
 
+function pausedAfterFailures(entity: AutomationEntity): number | undefined {
+  const run = entity.last_run;
+  return !entity.enabled && run?.paused_job ? run.failure_streak : undefined;
+}
+
 function detailPathOf(kind: AutomationEntityKind, id: string): AutomationDetailPath {
   const segment = encodeURIComponent(id);
   return kind === "job" ? `/automations/jobs/${segment}` : `/automations/triggers/${segment}`;
@@ -151,6 +158,7 @@ export function toAutomationView(
     ? (ctx.workspaceName?.(entity.workspace_id) ?? undefined)
     : undefined;
   const lastRun = toLastRun(entity);
+  const failedRuns = pausedAfterFailures(entity);
   const nextRunAt =
     retired || isAutomationTrigger(entity)
       ? undefined
@@ -176,6 +184,7 @@ export function toAutomationView(
     profileName: entity.profile_name,
     ...(nextRunAt ? { nextRunAt } : {}),
     ...(lastRun ? { lastRun } : {}),
+    ...(failedRuns ? { pausedAfterFailures: failedRuns } : {}),
     ...(!isAutomationTrigger(entity) && entity.last_read_status
       ? { lastReadStatus: entity.last_read_status }
       : {}),
