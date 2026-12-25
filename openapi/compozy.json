@@ -39222,6 +39222,117 @@
         ],
         "type": "object"
       },
+      "SessionAgentChoice": {
+        "properties": {
+          "appearance": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "fallback_chain": {
+            "items": {
+              "$ref": "#/components/schemas/SessionAgentRoute"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "appearance",
+          "label",
+          "name",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "SessionAgentChoicesResponse": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/SessionAgentChoice"
+            },
+            "type": "array"
+          },
+          "instances": {
+            "items": {
+              "$ref": "#/components/schemas/SessionAgentInstanceChoice"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents",
+          "instances"
+        ],
+        "type": "object"
+      },
+      "SessionAgentInstanceChoice": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "main_session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "id",
+          "main_session_id"
+        ],
+        "type": "object"
+      },
+      "SessionAgentRoute": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
+        ],
+        "type": "object"
+      },
       "SessionAggregatePayload": {
         "properties": {
           "active": {
@@ -57231,6 +57342,7 @@
             "enum": [
               "agent_instance_not_found",
               "agent_instance_starting",
+              "agent_not_found",
               "approval_rejected",
               "attention_requires_action",
               "compaction_unsupported",
@@ -57637,6 +57749,7 @@
             "enum": [
               "agent_instance_not_found",
               "agent_instance_starting",
+              "agent_not_found",
               "approval_rejected",
               "attention_requires_action",
               "compaction_unsupported",
@@ -94374,7 +94487,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -94471,7 +94584,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -103205,6 +103318,100 @@
           "sessions"
         ],
         "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/agent-choices": {
+      "get": {
+        "operationId": "listSessionAgentChoices",
+        "parameters": [
+          {
+            "description": "Workspace id, name, or path used to resolve workspace-local agents",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAgentChoicesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent identity is denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent instances are unavailable"
+          }
+        },
+        "summary": "List the agents a session can continue with and the main sessions of always-on agents",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"
@@ -114488,11 +114695,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Profile not found"
+            "description": "Agent or profile not found"
           },
           "409": {
             "content": {
@@ -114838,11 +115052,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Profile not found"
+            "description": "Agent or profile not found"
           },
           "409": {
             "content": {
@@ -115414,11 +115635,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Profile not found"
+            "description": "Agent or profile not found"
           },
           "409": {
             "content": {
@@ -142330,7 +142558,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -142445,7 +142673,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -145564,6 +145792,23 @@
             },
             "description": "OK"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Session or agent not found"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -145659,6 +145904,23 @@
               }
             },
             "description": "Malformed search request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Session or agent not found"
           },
           "500": {
             "content": {

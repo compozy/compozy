@@ -733,6 +733,20 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		}, coordinatorActorContextForTest()); !errors.Is(err, execution.ErrNoClaimableExecution) {
 			t.Fatalf("Claim(archived profile) error = %v, want ErrNoClaimableExecution", err)
 		}
+		// The database refuses new executions for an archived profile, and an error here stops the daemon start.
+		reconcile := func() []execution.Execution {
+			t.Helper()
+			enqueued, err := globalDB.ReconcileLoopCoordinatorsOnBoot(
+				ctx, coordinatorActorContextForTest().Origin, now,
+			)
+			if err != nil {
+				t.Fatalf("ReconcileLoopCoordinatorsOnBoot() error = %v", err)
+			}
+			return enqueued
+		}
+		if enqueued := reconcile(); len(enqueued) != 0 {
+			t.Fatalf("boot reconcile of an archived profile = %#v, want its run to stay frozen", enqueued)
+		}
 		if _, err := globalDB.DB().ExecContext(
 			ctx, `UPDATE profiles SET state = 'active', archived_at = NULL WHERE id = ?`, profileID,
 		); err != nil {
@@ -742,6 +756,9 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 			Key: worker.Key(), CellEpoch: worker.CellEpoch, LeaseDuration: time.Minute, At: now,
 		}, coordinatorActorContextForTest()); err != nil {
 			t.Fatalf("Claim(reactivated profile) error = %v", err)
+		}
+		if enqueued := reconcile(); len(enqueued) != 1 || enqueued[0].LoopRunID != worker.LoopRunID {
+			t.Fatalf("boot reconcile of the reactivated profile = %#v, want one coordinator", enqueued)
 		}
 	})
 

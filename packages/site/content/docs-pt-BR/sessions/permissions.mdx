@@ -99,7 +99,7 @@ O sistema decide uma única vez sobre as ferramentas do CompozyOS, com base no r
 - Ferramentas destrutivas, como as que removem um worktree, param ou arquivam uma sessão ou excluem qualquer item.
 - Ferramentas de alcance aberto, comandos ou entradas de terminal e ferramentas de Loop cujos critérios de comando executam comandos de shell.
 - Automações que salvam agendamentos para executar outros agentes e alterações do agente que executa uma tarefa.
-- Ferramentas que alteram o que o agente pode fazer. Isso inclui configurações, aprovações de ferramentas, hooks, extensões, definições de agentes e agentes persistentes, troca de sessão mãe e respostas a solicitações de outra sessão. A hierarquia de um agente sempre ativo ainda responde aos próprios descendentes.
+- Ferramentas que alteram o que o agente pode fazer. Isso inclui configurações, aprovações de ferramentas, hooks, extensões, definições de agentes e agentes persistentes, troca de sessão pai e respostas a solicitações de outra sessão. A hierarquia de um agente sempre ativo ainda responde aos próprios descendentes.
 
 Ferramentas de extensões e MCP pedem confirmação, exceto as de somente leitura. Um pedido de permissão do próprio provider para uma ferramenta do CompozyOS não gera uma segunda pergunta. O daemon reconhece o servidor de ferramentas hospedado pela identidade de servidor informada pelo provider, sem depender do título da ferramenta. Uma aprovação em uma etapa cobre a mesma chamada na outra.
 
@@ -137,7 +137,7 @@ Se você informar apenas `session_id` a uma ferramenta de sessão, como `compozy
 
 A mesma verificação pelo destino vale para `session_wait`, `session_stop`, `session_approve`, `session_clarify_answer`, `session_prompt_cancel` e `session_compact`. Um monitor de sessão verifica cada destino como leitura no registro e repete a verificação antes de devolver resultados armazenados ou entregar uma reativação. Se o acesso for revogado, o sistema oculta o nome do destino e o estado observado e retorna `access_denied`.
 
-Diagnósticos de processo (`session_processes_*`), terminais e monitores de pull request permanecem no workspace e no perfil do solicitante. A troca de sessão mãe usa o workspace selecionado e o perfil do solicitante. Ambas as sessões precisam pertencer a esse escopo. Mover uma sessão para outro perfil ainda exige a concessão irrestrita. Gravações de definições globais, mudanças em pastas de workspace e limpeza em todos os workspaces ainda exigem acesso irrestrito ou autoridade de operador. A memória do agente exige a sessão principal do agente sempre ativo responsável. Um modo de permissão não pode conceder essa identidade.
+Diagnósticos de processo (`session_processes_*`), terminais e monitores de pull request permanecem no workspace e no perfil do solicitante. A troca de sessão pai usa o workspace selecionado e o perfil do solicitante. Ambas as sessões precisam pertencer a esse escopo. Mover uma sessão para outro perfil ainda exige a concessão irrestrita. Gravações de definições globais, mudanças em pastas de workspace e limpeza em todos os workspaces ainda exigem acesso irrestrito ou autoridade de operador. A memória do agente exige a sessão principal do agente sempre ativo responsável. Um modo de permissão não pode conceder essa identidade.
 
 ### Ocultação de dados sensíveis fora do escopo do agente
 

@@ -10726,6 +10726,38 @@ export type SessionActivityHealthPayload = {
   turn_started_at?: string | null;
 };
 
+export type SessionAgentChoice = {
+  appearance: {
+    [key: string]: unknown;
+  };
+  fallback_chain?: Array<SessionAgentRoute>;
+  kind?: string;
+  label: string;
+  model?: string;
+  name: string;
+  provider: string;
+  reasoning_effort?: string;
+  speed?: "normal" | "fast";
+};
+
+export type SessionAgentChoicesResponse = {
+  agents: Array<SessionAgentChoice>;
+  instances: Array<SessionAgentInstanceChoice>;
+};
+
+export type SessionAgentInstanceChoice = {
+  agent_name: string;
+  id: string;
+  main_session_id: string;
+};
+
+export type SessionAgentRoute = {
+  model: string;
+  provider: string;
+  reasoning_effort?: string;
+  speed?: "normal" | "fast";
+};
+
 export type SessionAggregatePayload = {
   active: number;
   by_badge?: {
@@ -15768,6 +15800,7 @@ export type ToolCallEventPayload = {
   error_code?:
     | "agent_instance_not_found"
     | "agent_instance_starting"
+    | "agent_not_found"
     | "approval_rejected"
     | "attention_requires_action"
     | "compaction_unsupported"
@@ -15990,6 +16023,7 @@ export type ToolErrorPayload = {
   code:
     | "agent_instance_not_found"
     | "agent_instance_starting"
+    | "agent_not_found"
     | "approval_rejected"
     | "attention_requires_action"
     | "compaction_unsupported"
@@ -32315,7 +32349,7 @@ export type ListProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -32364,7 +32398,7 @@ export type TerminateProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -36661,6 +36695,58 @@ export type CreateSessionResponses = {
 };
 
 export type CreateSessionResponse = CreateSessionResponses[keyof CreateSessionResponses];
+
+export type ListSessionAgentChoicesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace id, name, or path used to resolve workspace-local agents
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/agent-choices";
+};
+
+export type ListSessionAgentChoicesErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Agent instances are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionAgentChoicesError =
+  ListSessionAgentChoicesErrors[keyof ListSessionAgentChoicesErrors];
+
+export type ListSessionAgentChoicesResponses = {
+  /**
+   * OK
+   */
+  200: SessionAgentChoicesResponse;
+};
+
+export type ListSessionAgentChoicesResponse =
+  ListSessionAgentChoicesResponses[keyof ListSessionAgentChoicesResponses];
 
 export type ArchiveStoppedSessionsData = {
   /**
@@ -42285,9 +42371,9 @@ export type ListToolsErrors = {
    */
   400: ProfileErrorPayload;
   /**
-   * Profile not found
+   * Agent or profile not found
    */
-  404: ProfileErrorPayload;
+  404: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Profile archived or unavailable
    */
@@ -42476,9 +42562,9 @@ export type SearchToolsErrors = {
    */
   400: ProfileErrorPayload | ToolErrorResponse;
   /**
-   * Profile not found
+   * Agent or profile not found
    */
-  404: ProfileErrorPayload;
+  404: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Profile archived or unavailable
    */
@@ -42738,9 +42824,9 @@ export type ListToolsetsErrors = {
    */
   400: ProfileErrorPayload;
   /**
-   * Profile not found
+   * Agent or profile not found
    */
-  404: ProfileErrorPayload;
+  404: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Profile archived or unavailable
    */
@@ -56360,7 +56446,7 @@ export type ListSessionProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -56420,7 +56506,7 @@ export type TerminateSessionProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -57864,6 +57950,10 @@ export type ListSessionToolsData = {
 
 export type ListSessionToolsErrors = {
   /**
+   * Session or agent not found
+   */
+  404: ErrorPayload | ToolErrorResponse;
+  /**
    * Internal daemon error
    */
   500: ToolErrorResponse;
@@ -57913,6 +58003,10 @@ export type SearchSessionToolsErrors = {
    * Malformed search request
    */
   400: ToolErrorResponse;
+  /**
+   * Session or agent not found
+   */
+  404: ErrorPayload | ToolErrorResponse;
   /**
    * Internal daemon error
    */

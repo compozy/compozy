@@ -102,7 +102,7 @@ Na seção **Subagentes** do inspetor de sessão, a mesma branch aparece abaixo 
 
 ## Etapa 3. Permita que o agente consulte as branches e os PRs
 
-Quando os subagentes terminam, o CompozyOS reativa a sessão mãe como em qualquer delegação. Para subagentes isolados, cada linha do aviso também informa a branch e o PR.
+Quando os subagentes terminam, o CompozyOS reativa a sessão pai como em qualquer delegação. Para subagentes isolados, cada linha do aviso também informa a branch e o PR.
 
 ```text
 Subagent "Extract billing client" (sub-91c0e2d47a6b3f15) finished: completed. Branch run/extract-billing-client-3f9a0c12; PR https://github.com/compozy/billing/pull/731.
@@ -206,7 +206,7 @@ Você não pode editar na fila do revisor uma mensagem escrita por outro agente.
 
 ## Etapa 6. Remova os worktrees
 
-Os worktrees permanecem disponíveis após o fim dos subagentes. O worktree e a branch persistem em caso de conclusão, falha ou cancelamento, mesmo quando você para a sessão mãe. Assim, você preserva o trabalho e escolhe quando removê-los. O comando `compozy worktree list` e a interface de Worktrees mostram esses worktrees com a origem `per_run`.
+Os worktrees permanecem disponíveis após o fim dos subagentes. O worktree e a branch persistem em caso de conclusão, falha ou cancelamento, mesmo quando você para a sessão pai. Assim, você preserva o trabalho e escolhe quando removê-los. O comando `compozy worktree list` e a interface de Worktrees mostram esses worktrees com a origem `per_run`.
 
 Quando o PR for integrado ou você não precisar mais do worktree, remova-o com os comandos habituais de worktree.
 
@@ -223,7 +223,7 @@ As verificações de segurança habituais se aplicam. O CompozyOS recusa a remo�
 - **Cada par de remetente e destino tem um limite de frequência.** Se você enviar mensagens demais a uma sessão durante `session.messaging.rate_limit_window`, os próximos envios falharão com `message_rate_limited` (HTTP 429) até que o intervalo permita novos envios. Concentre as atualizações nos marcos do trabalho. Consulte [Mensagens entre sessões](/docs/sessions/orchestration#messages-between-sessions).
 - **Uma sessão não pode enviar mensagens a si mesma.** Chamar `compozy__session_prompt` com o ID da própria sessão falha com `invalid_request` e a mensagem “session_prompt cannot target the calling session.” Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão.
 - **O campo `base_ref` exige isolamento.** Informar `base_ref` sem `"isolation": "worktree"` gera o erro “base_ref requires isolation \"worktree\".”
-- **Subagentes aninhados.** Um subagente com checkout compartilhado criado por um subagente isolado trabalha no worktree da sessão mãe. Um subagente isolado cria uma branch a partir do commit atual da sessão mãe.
+- **Subagentes aninhados.** Um subagente com checkout compartilhado criado por um subagente isolado trabalha no worktree da sessão pai. Um subagente isolado cria uma branch a partir do commit atual da sessão pai.
 - **Hooks podem consultar o isolamento, mas não podem alterá-lo.** O hook `spawn.pre_create` recebe `subagent.isolation` e `subagent.worktree_id`. Ele pode negar a delegação, mas não pode transferir a sessão filha para outro worktree.
 
 ## Como resolver problemas
@@ -246,7 +246,7 @@ As verificações de segurança habituais se aplicam. O CompozyOS recusa a remo�
     href="/docs/sessions/subagents"
     label="Tutorial"
     title="Delegar a subagentes"
-    description="Aprenda a delegar, acompanhar o cartão, receber a resposta na sessão mãe e cancelar a delegação."
+    description="Aprenda a delegar, acompanhar o cartão, receber a resposta na sessão pai e cancelar a delegação."
     meta="Subagentes"
   />
   <GuideCard

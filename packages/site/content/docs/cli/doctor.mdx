@@ -7,6 +7,13 @@ description: "Run runtime diagnostics"
 
 Run runtime diagnostics
 
+### Synopsis
+
+Run runtime diagnostics.
+
+The local checks also work when no daemon answers: configuration, daemon process, user service, and disk space.
+The daemon runs all other checks.
+
 ```
 compozy doctor [flags]
 ```
@@ -22,12 +29,16 @@ compozy doctor [flags]
 
   # Run only provider and MCP diagnostics
   compozy doctor --only provider --only mcp
+
+  # Fail a script when a check finds a problem
+  compozy doctor --quiet --exit-code
 ```
 
 ### Options
 
 ```
       --exclude strings   Exclude the named probe ids or categories
+      --exit-code         Exit with 70 for warnings and with 71 for errors
   -h, --help              help for doctor
       --only strings      Run only the named probe ids or categories
       --quiet             Omit OK diagnostics

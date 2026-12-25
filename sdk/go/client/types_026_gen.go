@@ -321,6 +321,40 @@ type SessionActivityHealthPayload struct {
 	StallReason        string     `json:"stall_reason,omitempty"`
 }
 
+// SessionAgentChoice is a daemon API value.
+type SessionAgentChoice struct {
+	Name            string              `json:"name"`
+	Label           string              `json:"label"`
+	Kind            string              `json:"kind,omitempty"`
+	Appearance      map[string]any      `json:"appearance"`
+	Provider        string              `json:"provider"`
+	Model           string              `json:"model,omitempty"`
+	ReasoningEffort Effort              `json:"reasoning_effort,omitempty"`
+	Speed           Speed               `json:"speed,omitempty"`
+	FallbackChain   []SessionAgentRoute `json:"fallback_chain,omitempty"`
+}
+
+// SessionAgentChoicesResponse is a daemon API value.
+type SessionAgentChoicesResponse struct {
+	Agents    []SessionAgentChoice         `json:"agents"`
+	Instances []SessionAgentInstanceChoice `json:"instances"`
+}
+
+// SessionAgentInstanceChoice is a daemon API value.
+type SessionAgentInstanceChoice struct {
+	ID            string `json:"id"`
+	AgentName     string `json:"agent_name"`
+	MainSessionID string `json:"main_session_id"`
+}
+
+// SessionAgentRoute is a daemon API value.
+type SessionAgentRoute struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	Speed           Speed  `json:"speed,omitempty"`
+}
+
 // SessionAggregatePayload is a daemon API value.
 type SessionAggregatePayload struct {
 	Active   int            `json:"active"`
@@ -412,28 +446,4 @@ type SessionAttachPayload struct {
 	AttachedTo      string    `json:"attached_to"`
 	AttachExpiresAt time.Time `json:"attach_expires_at"`
 	AttachedAt      time.Time `json:"attached_at"`
-}
-
-// SessionAttachResponse is a daemon API value.
-type SessionAttachResponse struct {
-	Session SessionPayload       `json:"session"`
-	Attach  SessionAttachPayload `json:"attach"`
-}
-
-// SessionAttachmentPayload is a daemon API value.
-type SessionAttachmentPayload struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	MIMEType  string    `json:"mime_type"`
-	Bytes     int64     `json:"bytes"`
-	SHA256    string    `json:"sha256"`
-	Kind      string    `json:"kind"`
-	Width     int       `json:"width"`
-	Height    int       `json:"height"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
-// SessionAttachmentUploadResponse is a daemon API value.
-type SessionAttachmentUploadResponse struct {
-	Attachment SessionAttachmentPayload `json:"attachment"`
 }

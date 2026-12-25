@@ -7,6 +7,38 @@ import (
 	"time"
 )
 
+// SessionContextRowPayload is a daemon API value.
+type SessionContextRowPayload struct {
+	Key              string    `json:"key"`
+	Label            string    `json:"label"`
+	Kind             string    `json:"kind"`
+	OwnerKind        string    `json:"owner_kind"`
+	Bytes            int64     `json:"bytes"`
+	Tokens           *int64    `json:"tokens,omitzero"`
+	DeliveredTurnID  string    `json:"delivered_turn_id"`
+	DeliverySequence int64     `json:"delivery_sequence"`
+	SentAt           time.Time `json:"sent_at"`
+	LastSeenTurnID   string    `json:"last_seen_turn_id,omitempty"`
+	Unchanged        bool      `json:"unchanged"`
+	Stale            bool      `json:"stale"`
+	Delivery         string    `json:"delivery,omitempty"`
+	HookModified     bool      `json:"hook_modified,omitzero"`
+	Name             string    `json:"name,omitempty"`
+}
+
+// SessionContextSpanPayload is a daemon API value.
+type SessionContextSpanPayload struct {
+	Key          string `json:"key"`
+	Kind         string `json:"kind"`
+	Bytes        int64  `json:"bytes"`
+	Tokens       *int64 `json:"tokens,omitzero"`
+	Unchanged    bool   `json:"unchanged"`
+	StartupDedup bool   `json:"startup_dedup,omitzero"`
+	Delivery     string `json:"delivery,omitempty"`
+	HookModified bool   `json:"hook_modified,omitzero"`
+	Name         string `json:"name,omitempty"`
+}
+
 // SessionContextState is a daemon API value.
 type SessionContextState string
 
@@ -404,41 +436,3 @@ type SessionInputMentionPayload struct {
 	Start  int                `json:"start"`
 	End    int                `json:"end"`
 }
-
-// SessionInputPayload is a daemon API value.
-type SessionInputPayload struct {
-	BrowserAnnotations []PromptBrowserAnnotation       `json:"browser_annotations,omitempty"`
-	HeldReason         string                          `json:"held_reason,omitempty"`
-	HeldInstanceID     string                          `json:"held_instance_id,omitempty"`
-	Held               bool                            `json:"held"`
-	Origin             *PromptOriginMeta               `json:"origin,omitzero"`
-	SyntheticKind      string                          `json:"synthetic_kind,omitempty"`
-	ID                 string                          `json:"id"`
-	SessionID          string                          `json:"session_id"`
-	OwnerKind          string                          `json:"owner_kind,omitempty"`
-	OwnerID            string                          `json:"owner_id,omitempty"`
-	MessageID          string                          `json:"message_id,omitempty"`
-	IdempotencyKey     string                          `json:"idempotency_key,omitempty"`
-	TargetTurnID       string                          `json:"target_turn_id,omitempty"`
-	Status             SessionInputStatus              `json:"status"`
-	Mode               PromptMode                      `json:"mode"`
-	Delivery           PromptDelivery                  `json:"delivery"`
-	SteerDelivery      SteerDeliveryMode               `json:"steer_delivery,omitempty"`
-	Text               string                          `json:"text"`
-	QueueGeneration    int64                           `json:"queue_generation"`
-	EnqueuedAt         time.Time                       `json:"enqueued_at"`
-	Runtime            *PromptRuntimeSelectionPayload  `json:"runtime,omitzero"`
-	SkillInvocations   []SessionSkillInvocationPayload `json:"skill_invocations,omitempty"`
-	Mentions           []SessionInputMentionPayload    `json:"mentions,omitempty"`
-	Attachments        []PromptAttachmentRef           `json:"attachments,omitempty"`
-	CoalescedWakes     int                             `json:"coalesced_wakes,omitempty"`
-	HeldUntil          *time.Time                      `json:"held_until,omitempty"`
-}
-
-// SessionInputResponse is a daemon API value.
-type SessionInputResponse struct {
-	Input SessionInputPayload `json:"input"`
-}
-
-// SessionInputStatus is a daemon API value.
-type SessionInputStatus string

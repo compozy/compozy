@@ -4,6 +4,45 @@ package client
 
 import "time"
 
+// SessionProcessGroupPayload is a daemon API value.
+type SessionProcessGroupPayload struct {
+	SessionID   string                      `json:"session_id"`
+	WorkspaceID string                      `json:"workspace_id"`
+	Profile     string                      `json:"profile"`
+	SessionName string                      `json:"session_name"`
+	Orphaned    bool                        `json:"orphaned"`
+	Items       []SessionProcessPayload     `json:"items"`
+	Trees       []SessionProcessTreePayload `json:"trees,omitempty"`
+}
+
+// SessionProcessKind is a daemon API value.
+type SessionProcessKind string
+
+// SessionProcessOutcome is a daemon API value.
+type SessionProcessOutcome string
+
+// SessionProcessPayload is a daemon API value.
+type SessionProcessPayload struct {
+	Attribution SessionProcessAttribution `json:"attribution"`
+	PID         int                       `json:"pid"`
+	PGID        int                       `json:"pgid"`
+	StartedAt   time.Time                 `json:"started_at"`
+	Kind        SessionProcessKind        `json:"kind"`
+	Command     string                    `json:"command"`
+	Argv0       string                    `json:"argv0"`
+	CWD         string                    `json:"cwd"`
+	Ports       []int                     `json:"ports"`
+	AgeSeconds  float64                   `json:"age_seconds"`
+	CPUPercent  *float64                  `json:"cpu_percent,omitempty"`
+	RSSKB       *int64                    `json:"rss_kb,omitempty"`
+	ParentAlive bool                      `json:"parent_alive"`
+	TerminalID  string                    `json:"terminal_id,omitempty"`
+	TreeID      string                    `json:"tree_id,omitempty"`
+}
+
+// SessionProcessPolicy is a daemon API value.
+type SessionProcessPolicy string
+
 // SessionProcessResult is a daemon API value.
 type SessionProcessResult struct {
 	PID       int                   `json:"pid"`
@@ -403,43 +442,4 @@ type SessionSearchTargetResult struct {
 // SessionSearchTerm is a daemon API value.
 type SessionSearchTerm struct {
 	Text string `json:"text"`
-}
-
-// SessionSearchTruncated is a daemon API value.
-type SessionSearchTruncated struct {
-	Sessions bool `json:"sessions"`
-	Messages bool `json:"messages"`
-	Targets  bool `json:"targets"`
-}
-
-// SessionSideCommandResult is a daemon API value.
-type SessionSideCommandResult struct {
-	SessionID            string `json:"session_id"`
-	Seed                 string `json:"seed"`
-	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
-}
-
-// SessionSideItemPayload is a daemon API value.
-type SessionSideItemPayload struct {
-	OwnedSubagentCount     int                     `json:"owned_subagent_count"`
-	DeleteFamilyRevision   string                  `json:"delete_family_revision"`
-	SubagentSummary        *SubagentSummaryPayload `json:"subagent_summary,omitempty"`
-	AgentName              string                  `json:"agent_name"`
-	Badge                  string                  `json:"badge"`
-	HasFailure             bool                    `json:"has_failure"`
-	LastReplyRevision      int64                   `json:"last_reply_revision"`
-	ID                     string                  `json:"id"`
-	Name                   string                  `json:"name"`
-	State                  string                  `json:"state"`
-	Prompting              bool                    `json:"prompting"`
-	PendingPermissionCount int                     `json:"pending_permission_count"`
-	PendingClarifyCount    int                     `json:"pending_clarify_count"`
-	ArchivedAt             *time.Time              `json:"archived_at"`
-	CreatedAt              time.Time               `json:"created_at"`
-	UpdatedAt              time.Time               `json:"updated_at"`
-}
-
-// SessionSidesResponse is a daemon API value.
-type SessionSidesResponse struct {
-	Sides []SessionSideItemPayload `json:"sides"`
 }

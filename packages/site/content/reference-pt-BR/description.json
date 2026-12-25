@@ -639,7 +639,6 @@
     "Remote profile management is forbidden": "O gerenciamento remoto de perfis é proibido",
     "Lifecycle operation id": "ID da operação de ciclo de vida",
     "Selection scope": "Escopo da seleção",
-    "Workspace selection lens": "Critério de seleção do workspace",
     "Profile name": "Nome do perfil",
     "Revision returned by the delete plan": "Revisão retornada pelo plano de exclusão",
     "New profile name": "Novo nome do perfil",
@@ -1085,7 +1084,6 @@
     "Current document identifier": "Identificador do documento atual",
     "Document generation for this file chooser": "Geração do documento para este seletor de arquivos",
     "Send chooser_id first. Upload up to 20 files or omit files to cancel and keep the current selection.": "Envie chooser_id primeiro. Envie até 20 arquivos ou omita o campo files para cancelar e manter a seleção atual.",
-    "Upload up to 20 files for the active file chooser": "Enviar até 20 arquivos para o seletor de arquivos ativo",
     "Invalid checkout, recovery token or acknowledgment": "Checkout, token de recuperação ou confirmação inválido",
     "Only an operator with files:write can acknowledge recovery": "Somente um operador com files:write pode confirmar a recuperação",
     "Workspace or recovery record not found": "Workspace ou registro de recuperação não encontrado",
@@ -1529,5 +1527,8 @@
     "Opaque next_after cursor; returns calls that changed": "Cursor opaco next_after. Retorna as chamadas que mudaram",
     "Opaque next_before cursor; returns older calls": "Cursor opaco next_before. Retorna as chamadas mais antigas",
     "Return calls that started at or after this RFC 3339 time": "Retornar chamadas que começaram neste horário RFC 3339 ou depois",
-    "Return calls that started before this RFC 3339 time": "Retornar chamadas que começaram antes deste horário RFC 3339"
+    "Return calls that started before this RFC 3339 time": "Retornar chamadas que começaram antes deste horário RFC 3339",
+    "Session or workspace not found": "Sessão ou workspace não encontrado",
+    "Agent instances are unavailable": "As instâncias de agente estão indisponíveis",
+    "Agent or profile not found": "Agente ou perfil não encontrado"
 }

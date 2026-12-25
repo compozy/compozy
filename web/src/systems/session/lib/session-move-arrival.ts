@@ -16,7 +16,7 @@ const SETUP = /^Setup failed on .+?: (.+)\.$/;
 const FALLBACK = /^Model (.+) is not available on .+\. Using (.+)\.$/;
 const WATCHED = /^Watching PR #(\d+) \(.*\) again\.$/;
 const UNWATCHED = /^Couldn't watch PR #(\d+) on .+\.$/;
-const CANCELLED = "Cancelled monitor: ";
+const CANCELED = "Canceled monitor: ";
 
 export interface SessionMoveArrival {
   source: string;
@@ -74,8 +74,8 @@ export function parseSessionMoveArrival(text: string): SessionMoveArrival | null
         changedFiles: Number(branch[3]) + Number(branch[4]),
         sizeLabel: "",
       };
-    } else if (line.startsWith(CANCELLED)) {
-      cancelled.push(line.slice(CANCELLED.length));
+    } else if (line.startsWith(CANCELED)) {
+      cancelled.push(line.slice(CANCELED.length));
     } else {
       const fact = factLine(line);
       // One line per kind: the notice keys its lines by kind.

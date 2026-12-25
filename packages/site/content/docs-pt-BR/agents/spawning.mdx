@@ -59,7 +59,7 @@ Antes de iniciar o processo, o driver ACP verifica os seguintes requisitos.
 
 Para sessões filhas com limites criadas por `compozy spawn` ou `compozy__session_spawn`, prevalece o comando explícito do agente da sessão filha. Ao selecionar outro provider no runtime, o sistema usa o comando desse provider e descarta o comando do provider original.
 
-Uma sessão filha sem comando próprio herda o comando efetivo da sessão que a criou quando ambas usam o mesmo provider de CLI nativa, a mesma política de diretório do operador, o mesmo workspace e o mesmo perfil. As políticas de runtime e ambiente também precisam ser compatíveis. Por exemplo, uma sessão mãe vinculada à conta B delega para B mesmo quando o comando global aponta para a conta A. Uma sessão filha vinculada explicitamente à conta C continua usando C. Providers com segredo vinculado ou diretório isolado mantêm os próprios limites de autenticação.
+Uma sessão filha sem comando próprio herda o comando efetivo da sessão que a criou quando ambas usam o mesmo provider de CLI nativa, a mesma política de diretório do operador, o mesmo workspace e o mesmo perfil. As políticas de runtime e ambiente também precisam ser compatíveis. Por exemplo, uma sessão pai vinculada à conta B delega para B mesmo quando o comando global aponta para a conta A. Uma sessão filha vinculada explicitamente à conta C continua usando C. Providers com segredo vinculado ou diretório isolado mantêm os próprios limites de autenticação.
 
 O runtime em execução preserva uma cópia do comando resolvido. Após uma parada ou reinicialização do daemon, a retomada reavalia a linhagem de criação com a configuração atual do agente e do provider. Se a sessão criadora tiver sido excluída, a filha usa a própria configuração e registra `session.provider_route.creator_unavailable`. O sistema não persiste comandos brutos nem credenciais para preservar os dados da sessão excluída.
 
@@ -206,13 +206,13 @@ Falhas de inicialização seguem o mesmo fluxo de limpeza. Se a inicialização 
 
 ## Criação segura de sessões filhas por agentes
 
-Um agente ativo pode solicitar uma sessão filha por `compozy spawn`. Nessa modalidade, o CompozyOS valida a identidade de quem fez a chamada, exige TTL positivo e impede que a filha tenha a função de coordenador. As permissões da filha devem estar contidas nas da sessão mãe. A filha herda o workspace da mãe, a menos que `--workspace` indique outro com autorização da política de acesso a workspaces.
+Um agente ativo pode solicitar uma sessão filha por `compozy spawn`. Nessa modalidade, o CompozyOS valida a identidade de quem fez a chamada, exige TTL positivo e impede que a filha tenha a função de coordenador. As permissões da filha devem estar contidas nas da sessão pai. A filha herda o workspace da sessão pai, a menos que `--workspace` indique outro com autorização da política de acesso a workspaces.
 
 A solicitação pode substituir o provider, o modelo, o esforço de raciocínio e a velocidade do runtime da sessão filha. Os campos omitidos seguem os padrões do agente indicado e do workspace.
 
-A mesma solicitação pode herdar as permissões concedidas à sessão mãe, vincular a filha ao próprio worktree e enviar o primeiro prompt com acompanhamento de resposta.
+A mesma solicitação pode herdar as permissões concedidas à sessão pai, vincular a filha ao próprio worktree e enviar o primeiro prompt com acompanhamento de resposta.
 
-O CompozyOS registra essas sessões como `spawned`, com a linhagem da sessão mãe e da raiz, profundidade, função, TTL e metadados de permissão. A profundidade máxima é `1` e o limite padrão por sessão mãe é de `5` filhas. Quando a sessão mãe para ou o TTL expira, a limpeza libera qualquer concessão ativa de execução de Loop antes de parar a filha.
+O CompozyOS registra essas sessões como `spawned`, com a linhagem da sessão pai e da raiz, profundidade, função, TTL e metadados de permissão. A profundidade máxima é `1` e o limite padrão por sessão pai é de `5` filhas. Quando a sessão pai para ou o TTL expira, a limpeza libera qualquer concessão ativa de execução de Loop antes de parar a filha.
 
 Consulte [Criação segura de sessões](/docs/sessions/safe-spawn) para ver as flags do comando, as restrições e os hooks de ciclo de vida.
 

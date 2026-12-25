@@ -11,14 +11,14 @@ Nas sessões de sistema que o daemon gerencia, inclusive as de metas de Loops, a
 
 | Restrição                       | Comportamento                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Identidade válida da sessão mãe | O CompozyOS deve gerenciar a sessão solicitante. O daemon identifica essa sessão com a credencial que ele mesmo emitiu.   |
+| Identidade válida da sessão pai | O CompozyOS deve gerenciar a sessão solicitante. O daemon identifica essa sessão com a credencial que ele mesmo emitiu.   |
 | TTL                             | `--ttl-seconds` é obrigatório e deve ter um valor positivo. Toda sessão criada com `spawn` precisa de um prazo.           |
 | Profundidade máxima             | O limite é `1`. Uma sessão filha criada com `spawn` não pode usar `spawn` para criar outras sessões filhas.               |
-| Número máximo de sessões filhas | O limite padrão por sessão mãe é `session.spawn.max_children` (`5`). Só contam as sessões filhas ativas.                  |
-| Workspace de destino            | A sessão filha herda o workspace da sessão mãe. Se a política permitir, use `--workspace` para escolher outro workspace.  |
-| Permissões                      | A sessão filha só pode receber ferramentas, skills, servidores MCP e caminhos do workspace que a sessão mãe pode usar.    |
+| Número máximo de sessões filhas | O limite padrão por sessão pai é `session.spawn.max_children` (`5`). Só contam as sessões filhas ativas.                  |
+| Workspace de destino            | A sessão filha herda o workspace da sessão pai. Se a política permitir, use `--workspace` para escolher outro workspace.  |
+| Permissões                      | A sessão filha só pode receber ferramentas, skills, servidores MCP e caminhos do workspace que a sessão pai pode usar.    |
 | Permissões desconhecidas        | O daemon considera qualquer permissão desconhecida uma ampliação de acesso e recusa a criação da sessão filha.            |
-| Parada da sessão mãe            | Por padrão, as sessões filhas param quando a sessão mãe para. Você pode mudar essa regra dentro dos limites obrigatórios. |
+| Parada da sessão pai            | Por padrão, as sessões filhas param quando a sessão pai para. Você pode mudar essa regra dentro dos limites obrigatórios. |
 
 O daemon rejeita solicitações inválidas. Ele não reduz as permissões em silêncio para aceitar uma solicitação.
 
@@ -39,7 +39,7 @@ Só os ancestrais do tipo `spawned` contam para o limite de profundidade. Uma se
 
 O valor padrão de `max_children` vem de `session.spawn.max_children` no `config.toml` global
 (padrão `5`, mínimo `1`). Ele vale para toda sessão sem um limite salvo, como sessões de usuário e
-sessões criadas com `--parent`. Uma sessão filha criada com `spawn` salva o limite da sessão mãe no
+sessões criadas com `--parent`. Uma sessão filha criada com `spawn` salva o limite da sessão pai no
 momento da criação. Por isso, mudar o valor não altera as sessões filhas que já existem. Reinicie o
 daemon para aplicar uma mudança:
 
@@ -55,7 +55,7 @@ Quando um limite impede a criação, o daemon retorna `spawn_budget_exhausted`. 
 - `max_depth 1 reached` — A sessão solicitante já é uma sessão filha criada com `spawn`. Delegue a um subagente, que não tem limite de profundidade, ou peça à sessão raiz que crie a sessão filha.
 - `agent_limit_reached` — Nenhum agente terminou o turno em 20 segundos. Aguarde e tente novamente ou altere [`limits.max_concurrent_agents`](/docs/configuration/config-toml#limits).
 
-As sessões filhas de uma mesma sessão mãe podem iniciar ao mesmo tempo. O CompozyOS verifica os limites antes de cada início, e a sessão filha conta para eles a partir desse momento. Um provider que demora a iniciar não atrasa a próxima sessão filha.
+As sessões filhas de uma mesma sessão pai podem iniciar ao mesmo tempo. O CompozyOS verifica os limites antes de cada início, e a sessão filha conta para eles a partir desse momento. Um provider que demora a iniciar não atrasa a próxima sessão filha.
 
 Se você definir `model` ou `reasoning_effort`, informe também `provider`. A mensagem de recusa identifica o campo com `provider is required when model is set` ou `provider is required when reasoning_effort is set`.
 
@@ -67,7 +67,7 @@ Os [subagentes](/docs/sessions/subagents) seguem as mesmas regras de restrição
 compozy spawn --agent reviewer --ttl-seconds 1800
 ```
 
-Se a sessão mãe já tiver as permissões indicadas, defina uma função e restrinja o acesso da sessão filha.
+Se a sessão pai já tiver as permissões indicadas, defina uma função e restrinja o acesso da sessão filha.
 
 ```bash
 compozy spawn \
@@ -86,11 +86,11 @@ Você pode repetir cada uma destas opções de permissão.
 - `--mcp-server`
 - `--workspace-path`
 
-A opção `--workspace-path` restringe os caminhos do workspace que a sessão filha pode usar. O daemon compara cada caminho com as permissões da sessão mãe. Para escolher o workspace da sessão filha, use `--workspace`.
+A opção `--workspace-path` restringe os caminhos do workspace que a sessão filha pode usar. O daemon compara cada caminho com as permissões da sessão pai. Para escolher o workspace da sessão filha, use `--workspace`.
 
-### Herde as permissões da sessão mãe
+### Herde as permissões da sessão pai
 
-Sem opções de permissão, a sessão filha não recebe ferramentas nativas, skills nem servidores MCP. Com `--inherit-permissions`, ela herda as permissões da sessão mãe em cada categoria cuja lista você omitir. Cada lista que você informar substitui apenas as permissões da categoria correspondente. A opção `--toolset` seleciona, no conjunto indicado, somente as ferramentas que a sessão mãe pode usar.
+Sem opções de permissão, a sessão filha não recebe ferramentas nativas, skills nem servidores MCP. Com `--inherit-permissions`, ela herda as permissões da sessão pai em cada categoria cuja lista você omitir. Cada lista que você informar substitui apenas as permissões da categoria correspondente. A opção `--toolset` seleciona, no conjunto indicado, somente as ferramentas que a sessão pai pode usar.
 
 ```bash
 compozy spawn \
@@ -100,7 +100,7 @@ compozy spawn \
   --toolset compozy__sessions
 ```
 
-A herança e os conjuntos de ferramentas nunca ampliam as permissões da sessão mãe. As permissões de ferramentas se aplicam apenas às ferramentas nativas do CompozyOS. O provider da sessão filha mantém as próprias ferramentas de shell e arquivos, sujeitas ao sandbox e ao modo de permissão dele.
+A herança e os conjuntos de ferramentas nunca ampliam as permissões da sessão pai. As permissões de ferramentas se aplicam apenas às ferramentas nativas do CompozyOS. O provider da sessão filha mantém as próprias ferramentas de shell e arquivos, sujeitas ao sandbox e ao modo de permissão dele.
 
 Se o daemon recusar a solicitação, o erro informa o campo, o valor recusado, a regra (`subset_of_parent`, `blank_atom` ou `known_toolset`) e como corrigir o problema.
 
@@ -127,7 +127,7 @@ O checkout da worktree é o diretório de trabalho da sessão filha e a raiz do 
 
 ## Envie o primeiro prompt
 
-Com `--prompt`, a sessão mãe envia o primeiro prompt à sessão filha e ativa o acompanhamento da resposta.
+Com `--prompt`, a sessão pai envia o primeiro prompt à sessão filha e ativa o acompanhamento da resposta.
 
 ```bash
 compozy spawn \
@@ -137,15 +137,15 @@ compozy spawn \
   --prompt "Implement the auth changes, commit on this branch, and report the commit."
 ```
 
-Quando a sessão filha conclui o turno, a sessão mãe recebe um único aviso com a resposta final. O objeto `prompt` da resposta à solicitação de criação informa o ID da mensagem e os dados do acompanhamento.
+Quando a sessão filha conclui o turno, a sessão pai recebe um único aviso com a resposta final. O objeto `prompt` da resposta à solicitação de criação informa o ID da mensagem e os dados do acompanhamento.
 
 Se o envio falhar após o início da sessão filha, a criação da sessão continua válida. A resposta traz `prompt.status` com o valor `failed` e o campo `error`. Reenvie o prompt com `compozy__session_prompt` para a mesma sessão filha. Não crie outra sessão.
 
-## Avise a sessão mãe
+## Avise a sessão pai
 
-O CompozyOS avisa a sessão mãe quando a sessão filha conclui um turno, para, falha ou precisa de intervenção. Para isso, coloca um turno sintético com dados filtrados na fila da sessão mãe. Um turno cancelado da sessão filha não gera aviso de conclusão. A opção `notify_creator` fica ativa por padrão e nunca interrompe um prompt em andamento na sessão mãe. O CompozyOS suprime o aviso se a sessão mãe já parou ou se a entrega reativaria a própria sessão remetente.
+O CompozyOS avisa a sessão pai quando a sessão filha conclui um turno, para, falha ou precisa de intervenção. Para isso, coloca um turno sintético com dados filtrados na fila da sessão pai. Um turno cancelado da sessão filha não gera aviso de conclusão. A opção `notify_creator` fica ativa por padrão e nunca interrompe um prompt em andamento na sessão pai. O CompozyOS suprime o aviso se a sessão pai já parou ou se a entrega reativaria a própria sessão remetente.
 
-Um turno que termina com erro envia um aviso `failed` com o erro. Os resultados de várias sessões filhas que esperam uma sessão mãe ocupada formam uma única entrada na fila, e uma fila cheia não os recusa. Veja [Avisos de sessões filhas](/docs/sessions/orchestration#governed-child-feedback).
+Um turno que termina com erro envia um aviso `failed` com o erro. Os resultados de várias sessões filhas que esperam uma sessão pai ocupada formam uma única entrada na fila, e uma fila cheia não os recusa. Veja [Avisos de sessões filhas](/docs/sessions/orchestration#governed-child-feedback).
 
 Para dispensar os avisos de uma sessão filha específica, use `--no-notify-creator`.
 
@@ -158,13 +158,13 @@ compozy spawn \
 
 Em HTTP, UDS e `compozy__session_spawn`, omita o campo booleano `notify_creator` para manter o padrão. Defina-o explicitamente como `false` para desativar os avisos. Não há uma chave em `config.toml` para mudar esse padrão.
 
-A sessão mãe pode acompanhar a resposta da sessão filha com `--prompt` ou com `session_prompt` e `notify_on_complete`. Enquanto o acompanhamento estiver ativo, ele entrega a resposta e as mensagens seguintes. O CompozyOS dispensa o aviso de conclusão separado.
+A sessão pai pode acompanhar a resposta da sessão filha com `--prompt` ou com `session_prompt` e `notify_on_complete`. Enquanto o acompanhamento estiver ativo, ele entrega a resposta e as mensagens seguintes. O CompozyOS dispensa o aviso de conclusão separado.
 
-Um monitor de sessão que acompanha a conclusão da sessão filha também entrega esse aviso. Se houver entradas na fila da sessão filha, o monitor espera até a fila ficar vazia. Nesse intervalo, o aviso de conclusão, se estiver ativo, ainda pode informar o término do turno. O acompanhamento e o monitor também entregam a falha de um turno. A sessão mãe continua a receber avisos de parada, de sessão com falha e de necessidade de intervenção.
+Um monitor de sessão que acompanha a conclusão da sessão filha também entrega esse aviso. Se houver entradas na fila da sessão filha, o monitor espera até a fila ficar vazia. Nesse intervalo, o aviso de conclusão, se estiver ativo, ainda pode informar o término do turno. O acompanhamento e o monitor também entregam a falha de um turno. A sessão pai continua a receber avisos de parada, de sessão com falha e de necessidade de intervenção.
 
 ## Crie uma sessão filha em outro workspace
 
-A opção `--workspace` indica em qual workspace executar a sessão filha. Ela aceita o ID ou o nome do workspace ou o caminho absoluto de uma raiz cadastrada. Um caminho dentro de uma raiz cadastrada também identifica o workspace correspondente. Se você omitir a opção, a sessão filha herdará o workspace da sessão mãe.
+A opção `--workspace` indica em qual workspace executar a sessão filha. Ela aceita o ID ou o nome do workspace ou o caminho absoluto de uma raiz cadastrada. Um caminho dentro de uma raiz cadastrada também identifica o workspace correspondente. Se você omitir a opção, a sessão filha herdará o workspace da sessão pai.
 
 ```bash
 compozy spawn --agent reviewer --ttl-seconds 1800 --workspace ws_4f2c9a1b7d3e5086
@@ -172,11 +172,11 @@ compozy spawn --agent reviewer --ttl-seconds 1800 --workspace billing-api
 compozy spawn --agent reviewer --ttl-seconds 1800 --workspace /Users/dev/code/billing-api
 ```
 
-Primeiro, o daemon converte a referência no ID canônico do workspace. Se não encontrar um workspace cadastrado, ele recusa a solicitação. O comando `spawn` nunca cadastra um workspace. Se o destino for o workspace da sessão mãe, nada muda.
+Primeiro, o daemon converte a referência no ID canônico do workspace. Se não encontrar um workspace cadastrado, ele recusa a solicitação. O comando `spawn` nunca cadastra um workspace. Se o destino for o workspace da sessão pai, nada muda.
 
-Se o destino for outro, o daemon aplica a política de acesso entre workspaces à operação `spawn`. O modo de permissão efetivo da sessão mãe determina o resultado.
+Se o destino for outro, o daemon aplica a política de acesso entre workspaces à operação `spawn`. O modo de permissão efetivo da sessão pai determina o resultado.
 
-| Modo de permissão da sessão mãe | Criação em outro workspace                                                                     |
+| Modo de permissão da sessão pai | Criação em outro workspace                                                                     |
 | ------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `approve-all`                   | Permitida.                                                                                     |
 | `approve-reads`                 | Negada, a menos que a sessão já tenha registrado uma autorização de acesso ao outro workspace. |
@@ -186,19 +186,19 @@ Se o destino for outro, o daemon aplica a política de acesso entre workspaces �
 
 Uma chamada de ferramenta pode pedir aprovação ao operador. Se ele autorizar o acesso, a sessão guarda a decisão até terminar. No modo `approve-reads`, a sessão pode reutilizar essa autorização. Se não houver uma resposta ou se o operador tiver negado o acesso, o daemon recusa a solicitação. No modo `deny-all`, o daemon recusa o acesso independentemente de qualquer resposta registrada.
 
-Ao negar o acesso, o daemon retorna `403 Forbidden`. A mensagem identifica o workspace de destino, o workspace da sessão mãe e as opções de correção para o operador. O operador pode definir `permissions.mode` do agente como `approve-all` ou autorizar o acesso quando uma ferramenta solicitar aprovação.
+Ao negar o acesso, o daemon retorna `403 Forbidden`. A mensagem identifica o workspace de destino, o workspace da sessão pai e as opções de correção para o operador. O operador pode definir `permissions.mode` do agente como `approve-all` ou autorizar o acesso quando uma ferramenta solicitar aprovação.
 
 O daemon verifica o acesso ao workspace novamente após aplicar as alterações dos hooks `spawn.pre_create`. Um hook não pode mover a sessão filha para um workspace proibido pela política.
 
 Ao criar uma sessão em outro workspace, considere estas regras.
 
-- **A sessão filha usa o workspace de destino.** O processo do agente inicia com a raiz do destino em `cwd`. Ele usa as raízes adicionais desse workspace em vez das raízes da sessão mãe.
-- **As permissões continuam limitadas.** Em qualquer workspace, o daemon compara as ferramentas, skills, servidores MCP e caminhos da sessão filha com as permissões da sessão mãe.
+- **A sessão filha usa o workspace de destino.** O processo do agente inicia com a raiz do destino em `cwd`. Ele usa as raízes adicionais desse workspace em vez das raízes da sessão pai.
+- **As permissões continuam limitadas.** Em qualquer workspace, o daemon compara as ferramentas, skills, servidores MCP e caminhos da sessão filha com as permissões da sessão pai.
 - **O daemon registra todas as decisões.** Cada solicitação gera um evento `workspace.access_granted` ou `workspace.access_denied`. O evento informa a operação `spawn`, a origem da decisão e o modo de permissão efetivo.
 
 ## Limpeza e concessões ativas
 
-A limpeza tem prioridade sobre as concessões ativas. O fim do TTL ou a parada da sessão mãe pode exigir o encerramento da sessão filha. Nesse caso, o CompozyOS libera as concessões de execução de Loops da sessão filha e registra o motivo em formato estruturado. Só então ele encerra a sessão filha. Tokens de reivindicação obsoletos da sessão filha não permitem concluir o trabalho recuperado nem enviar sinais de atividade para ele.
+A limpeza tem prioridade sobre as concessões ativas. O fim do TTL ou a parada da sessão pai pode exigir o encerramento da sessão filha. Nesse caso, o CompozyOS libera as concessões de execução de Loops da sessão filha e registra o motivo em formato estruturado. Só então ele encerra a sessão filha. Tokens de reivindicação obsoletos da sessão filha não permitem concluir o trabalho recuperado nem enviar sinais de atividade para ele.
 
 ## Hooks
 
@@ -210,7 +210,7 @@ A criação de sessões filhas expõe estes eventos de hook.
 - `spawn.ttl_expired`
 - `spawn.reaped`
 
-O hook `spawn.pre_create` pode negar ou restringir uma solicitação. Nenhuma alteração de um hook pode ampliar as permissões da sessão filha. Após aplicar as alterações dos hooks, o daemon verifica se a sessão mãe tem todas as permissões solicitadas para a filha.
+O hook `spawn.pre_create` pode negar ou restringir uma solicitação. Nenhuma alteração de um hook pode ampliar as permissões da sessão filha. Após aplicar as alterações dos hooks, o daemon verifica se a sessão pai tem todas as permissões solicitadas para a filha.
 
 ## Páginas relacionadas
 

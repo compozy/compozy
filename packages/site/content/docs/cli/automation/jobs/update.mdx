@@ -21,6 +21,7 @@ compozy automation jobs update <id> [flags]
       --delivery-mode string        Instance delivery mode (check or report_always)
       --enabled                     Update the enabled state
       --expires-at string           Expiration time in RFC3339 format
+      --failure-limit int           Pause the job after this many failed runs in a row (0 keeps the job on)
   -h, --help                        help for update
       --ignore-quiet-window         Run this job outside active days and hours
       --loop-input-command string   Resolve Loop inputs at each fire by running a shell command in the workspace; empty clears it

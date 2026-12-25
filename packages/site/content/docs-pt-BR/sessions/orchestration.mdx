@@ -69,11 +69,11 @@ A ferramenta de mensagens mantém o acesso entre workspaces. A origem inclui o w
 
 ## Avisos de sessões filhas com limites e permissões
 
-`compozy spawn` cria uma sessão filha com TTL obrigatório, linhagem, limites de capacidade e permissões que não podem exceder as da sessão mãe. Por padrão, o CompozyOS coloca na fila da sessão mãe um turno sintético com dados filtrados quando a filha conclui um turno, para, falha ou precisa de intervenção. Um turno cancelado da sessão filha não envia aviso de conclusão. O aviso nunca interrompe um prompt ativo da sessão mãe.
+`compozy spawn` cria uma sessão filha com TTL obrigatório, linhagem, limites de capacidade e permissões que não podem exceder as da sessão pai. Por padrão, o CompozyOS coloca na fila da sessão pai um turno sintético com dados filtrados quando a filha conclui um turno, para, falha ou precisa de intervenção. Um turno cancelado da sessão filha não envia aviso de conclusão. O aviso nunca interrompe um prompt ativo da sessão pai.
 
 Quando um turno da sessão filha termina com erro, o aviso informa `failed` com o erro. Ele nunca informa esse turno como concluído. A sessão filha requer atenção com `attention: "turn_failed"` até o próximo prompt ou até você abrir a sessão.
 
-Os resultados de várias sessões filhas que esperam uma sessão mãe ocupada formam uma única entrada na fila, com até 64 resultados. Essa entrada não ocupa vaga na fila. Por isso, uma fila cheia não recusa um resultado. Uma sessão filha que espera uma resposta ou uma aprovação mantém a própria entrada. Se a fila recusar essa entrada, o CompozyOS tenta de novo até a sessão mãe aceitar ou a sessão filha continuar. Uma reinicialização do daemon encerra essas tentativas, e a sessão filha continua a mostrar o estado de atenção.
+Os resultados de várias sessões filhas que esperam uma sessão pai ocupada formam uma única entrada na fila, com até 64 resultados. Essa entrada não ocupa vaga na fila. Por isso, uma fila cheia não recusa um resultado. Uma sessão filha que espera uma resposta ou uma aprovação mantém a própria entrada. Se a fila recusar essa entrada, o CompozyOS tenta de novo até a sessão pai aceitar ou a sessão filha continuar. Uma reinicialização do daemon encerra essas tentativas, e a sessão filha continua a mostrar o estado de atenção.
 
 Para delegar uma tarefa a outro agente, provider ou modelo durante o turno e receber a resposta sem gerenciar uma sessão filha, use [subagentes](/docs/sessions/subagents).
 

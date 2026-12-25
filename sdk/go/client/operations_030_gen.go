@@ -354,6 +354,32 @@ func (c *Client) ListRuntimeMCPServers(ctx context.Context, params ListRuntimeMC
 	return &out, nil
 }
 
+// ListSessionAgentChoicesParams carries the path, query, and header parameters.
+type ListSessionAgentChoicesParams struct {
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
+// ListSessionAgentChoices List the agents a session can continue with and the main sessions of always-on agents
+func (c *Client) ListSessionAgentChoices(ctx context.Context, params ListSessionAgentChoicesParams) (*SessionAgentChoicesResponse, error) {
+	path := "/api/sessions/agent-choices"
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionAgentChoicesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListSessionChangeBasesParams carries the path, query, and header parameters.
 type ListSessionChangeBasesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -400,40 +426,4 @@ type ListSessionCheckpointsParams struct {
 	Limit       *int    `url:"limit"`
 	Cursor      *string `url:"cursor"`
 	Profile     *string `url:"profile"`
-}
-
-// ListSessionCheckpoints List active user checkpoints from newest to oldest
-func (c *Client) ListSessionCheckpoints(ctx context.Context, params ListSessionCheckpointsParams) (*SessionCheckpointsResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionCheckpointsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSessionClarificationsParams carries the path, query, and header parameters.
-type ListSessionClarificationsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

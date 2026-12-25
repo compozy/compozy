@@ -732,5 +732,6 @@
     "Create or renew the isolated preview of a worktree HTML file": "Criar ou renovar a prévia isolada de um arquivo HTML da worktree",
     "Serve one file of an isolated HTML preview; HEAD is also accepted": "Servir um arquivo de uma prévia isolada de HTML. HEAD também é aceito",
     "Read the turns and tool calls of a session without their input and output": "Consultar os turnos e as chamadas de tools de uma sessão sem a entrada e a saída",
-    "Read the turns and tool calls of a session without their input and output for a Global session": "Consultar os turnos e as chamadas de tools de uma sessão Global sem a entrada e a saída"
+    "Read the turns and tool calls of a session without their input and output for a Global session": "Consultar os turnos e as chamadas de tools de uma sessão Global sem a entrada e a saída",
+    "List the agents a session can continue with and the main sessions of always-on agents": "Listar os agentes com que uma sessão pode continuar e as sessões principais dos agentes sempre ativos"
 }

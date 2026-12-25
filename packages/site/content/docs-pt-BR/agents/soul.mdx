@@ -84,7 +84,7 @@ Um arquivo `SOUL.md` com qualquer um desses campos é inválido. O agente afetad
 2. **Montagem do prompt.** Quando `enabled=true`, o CompozyOS insere um bloco `Agent Soul` de tamanho limitado após o prompt de sistema de `AGENT.md` e antes do contexto de situação e tarefa do runtime.
 3. **`/agent/context`.** Uma versão compacta (`enabled`, `present`, `digest`, `source_path`, `role`, `truncated`, `snapshot_id`) aparece em `AgentContextPayload.soul`. O contexto compacto nunca inclui o texto integral da persona.
 4. **Atribuição de tarefa.** Para registrar a origem, `ClaimNextRun` copia os valores de `soul_snapshot_id` e `soul_digest` já carregados na sessão para `task_runs.metadata_json`. A transação de atribuição não lê `SOUL.md` do disco.
-5. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão mãe nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
+5. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão pai nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
 6. **Atualização.** `compozy session soul refresh <session-id>` volta a localizar e processar o arquivo de uma sessão ociosa. Execuções de tarefa ativas recusam a atualização com `409 soul_conflict`.
 
 Editar `SOUL.md` não altera automaticamente as sessões ativas nem as tarefas em execução. Novas sessões e atribuições usam a persona válida mais recente que o sistema resolveu.

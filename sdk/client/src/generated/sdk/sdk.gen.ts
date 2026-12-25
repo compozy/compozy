@@ -1387,6 +1387,9 @@ import type {
   ListRuntimeMCPServersData,
   ListRuntimeMCPServersErrors,
   ListRuntimeMCPServersResponses,
+  ListSessionAgentChoicesData,
+  ListSessionAgentChoicesErrors,
+  ListSessionAgentChoicesResponses,
   ListSessionChangeBasesData,
   ListSessionChangeBasesErrors,
   ListSessionChangeBasesResponses,
@@ -13236,6 +13239,29 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List the agents a session can continue with and the main sessions of always-on agents
+   */
+  public listSessionAgentChoices<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionAgentChoicesData, ThrowOnError>
+  ): RequestResult<
+    ListSessionAgentChoicesResponses,
+    ListSessionAgentChoicesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListSessionAgentChoicesResponses,
+      ListSessionAgentChoicesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/agent-choices",
+      ...options,
     });
   }
 

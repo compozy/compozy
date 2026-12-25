@@ -4656,6 +4656,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/agent-choices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the agents a session can continue with and the main sessions of always-on agents */
+    get: operations["listSessionAgentChoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/archive-stopped": {
     parameters: {
       query?: never;
@@ -21711,6 +21728,36 @@ export interface components {
       /** Format: date-time */
       turn_started_at?: string | null;
     };
+    SessionAgentChoice: {
+      appearance: {
+        [key: string]: unknown;
+      };
+      fallback_chain?: components["schemas"]["SessionAgentRoute"][];
+      kind?: string;
+      label: string;
+      model?: string;
+      name: string;
+      provider: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
+    SessionAgentChoicesResponse: {
+      agents: components["schemas"]["SessionAgentChoice"][];
+      instances: components["schemas"]["SessionAgentInstanceChoice"][];
+    };
+    SessionAgentInstanceChoice: {
+      agent_name: string;
+      id: string;
+      main_session_id: string;
+    };
+    SessionAgentRoute: {
+      model: string;
+      provider: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
     SessionAggregatePayload: {
       active: number;
       by_badge?: {
@@ -26842,6 +26889,7 @@ export interface components {
       error_code?:
         | "agent_instance_not_found"
         | "agent_instance_starting"
+        | "agent_not_found"
         | "approval_rejected"
         | "attention_requires_action"
         | "compaction_unsupported"
@@ -27069,6 +27117,7 @@ export interface components {
       code:
         | "agent_instance_not_found"
         | "agent_instance_starting"
+        | "agent_not_found"
         | "approval_rejected"
         | "attention_requires_action"
         | "compaction_unsupported"
@@ -49961,7 +50010,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -50034,7 +50083,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -56550,6 +56599,76 @@ export interface operations {
         };
       };
       /** @description New-work admission is unavailable while the daemon is draining */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionAgentChoices: {
+    parameters: {
+      query?: {
+        /** @description Workspace id, name, or path used to resolve workspace-local agents */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionAgentChoicesResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent instances are unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -63718,13 +63837,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -63966,13 +64087,15 @@ export interface operations {
             | components["schemas"]["ToolErrorResponse"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -64344,13 +64467,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -82311,7 +82436,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -82389,7 +82514,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -84351,6 +84476,17 @@ export interface operations {
           "application/json": components["schemas"]["ToolsResponse"];
         };
       };
+      /** @description Session or agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
+        };
+      };
       /** @description Internal daemon error */
       500: {
         headers: {
@@ -84409,6 +84545,17 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolErrorResponse"];
+        };
+      };
+      /** @description Session or agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Internal daemon error */
