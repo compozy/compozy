@@ -52,3 +52,6 @@ QA impact 2026-12-24 (system notifications):
 qa-impact: 2026-12-24 toasts use the interface font that Settings › Appearance selects. They start 8px
 below the menu bar at every width. At 390px, a toast takes the width of the window less 8px on each
 side, and the bell stays visible and can be clicked.
+
+With a notification visible, press Alt+T. Verify that a new tab opens and the toast does not receive focus.
+At 1280 px, switch an automation twice. Verify that notifications leave the window controls and Run now available.

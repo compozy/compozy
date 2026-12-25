@@ -51,7 +51,6 @@ export {
   Table,
   TableHeader,
   TableBody,
-  TableFooter,
   TableHead,
   TableRow,
   TableCell,
@@ -137,7 +136,6 @@ export {
   SelectLabel,
   SelectScrollDownButton,
   SelectScrollUpButton,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "./components/select";
@@ -177,7 +175,6 @@ export {
   MenubarContent,
   MenubarGroup,
   MenubarItem,
-  MenubarLabel,
   MenubarMenu,
   MenubarRadioGroup,
   MenubarRadioItem,
@@ -233,7 +230,6 @@ export {
   type PillGroupSize,
 } from "./components/custom/pill-group";
 export { pillGroupSegmentVariants } from "./components/custom/pill-group-variants";
-export { SegmentPill, type SegmentPillProps } from "./components/custom/segment-pill";
 export {
   SEGMENT_PILL_DURATION,
   SEGMENT_PILL_TARGET,

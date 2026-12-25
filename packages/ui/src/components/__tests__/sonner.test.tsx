@@ -17,6 +17,24 @@ describe("Toaster", () => {
     expect(region).not.toBeNull();
   });
 
+  it("Should leave Alt+T and keyboard focus with the app", async () => {
+    render(
+      <>
+        <button type="button">New tab</button>
+        <Toaster />
+      </>
+    );
+    const control = screen.getByRole("button", { name: "New tab" });
+    control.focus();
+    act(() => {
+      toast.success("Saved", { duration: Infinity });
+    });
+    await screen.findByText("Saved");
+    fireEvent.keyDown(control, { altKey: true, code: "KeyT", key: "t" });
+    expect(control).toHaveFocus();
+    expect(document.querySelector("[data-sonner-toast]")).toHaveAttribute("data-expanded", "false");
+  });
+
   it("Should display a success toast body when toast.success is invoked", async () => {
     render(<Toaster position="top-right" duration={500} />);
     act(() => {

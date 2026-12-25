@@ -75,6 +75,8 @@ if (import.meta.hot)
     disposeChunkReloadGuard();
   });
 
+const toastTop =
+  "calc(var(--height-menubar) + var(--height-tabs-list) + var(--height-window-head) + 1rem)";
 const rootElement = document.getElementById("app");
 if (rootElement && !rootElement.innerHTML) {
   const root = ReactDOM.createRoot(rootElement);
@@ -85,15 +87,13 @@ if (rootElement && !rootElement.innerHTML) {
           <TanStackQueryProvider {...TanStackQueryProviderContext}>
             <RouterProvider router={router} />
           </TanStackQueryProvider>
-          {/* Top-right, 8px clear of the menubar: the shell's floating-chrome
-              region, and the one corner the dock never occupies. Below 600px
-              Sonner reads its own offset, and the toast takes the full width. */}
+          {/* Keep notifications below the window actions at both Sonner breakpoints. */}
           <ThemeToaster
             position="top-right"
             visibleToasts={3}
-            offset={{ top: "calc(var(--height-menubar) + 0.5rem)", right: "0.75rem" }}
+            offset={{ top: toastTop, right: "0.75rem" }}
             mobileOffset={{
-              top: "calc(var(--height-menubar) + 0.5rem)",
+              top: toastTop,
               left: "0.5rem",
               right: "0.5rem",
             }}

@@ -42,6 +42,29 @@ describe("MarkdownEditor", () => {
     await waitFor(() => expect(onValueChange).toHaveBeenLastCalledWith("- **ship it**"));
   });
 
+  it("Should allow keyboard access to a long disabled field without editing or submitting it", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const onValueChange = vi.fn();
+    render(
+      <Harness
+        disabled
+        initial={"Long note\n\n".repeat(40) + "End"}
+        onSubmit={onSubmit}
+        onValueChange={onValueChange}
+      />
+    );
+    const box = await screen.findByRole("textbox", { name: "Note" });
+    expect(box).toHaveAttribute("contenteditable", "false");
+    expect(box).toHaveAttribute("aria-readonly", "true");
+    expect(box).toHaveTextContent("End");
+    await user.tab();
+    expect(box).toHaveFocus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
   it("Should submit on Mod+Enter", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

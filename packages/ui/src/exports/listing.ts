@@ -102,21 +102,6 @@ export {
   type MetadataListValueProps,
 } from "../components/custom/metadata-list";
 export {
-  LinkedRecordTable,
-  LinkedRecordTableBody,
-  LinkedRecordTableCell,
-  LinkedRecordTableOpenCell,
-  LinkedRecordTableRoot,
-  LinkedRecordTableRow,
-  LinkedRecordTableTitle,
-  type LinkedRecordTableBodyProps,
-  type LinkedRecordTableCellProps,
-  type LinkedRecordTableOpenCellProps,
-  type LinkedRecordTableProps,
-  type LinkedRecordTableRowProps,
-  type LinkedRecordTableTitleProps,
-} from "../components/custom/linked-record-table";
-export {
   DataSurface,
   DataSurfaceContent,
   DataSurfaceEmpty,
