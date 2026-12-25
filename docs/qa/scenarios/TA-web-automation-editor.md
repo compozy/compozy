@@ -8,9 +8,9 @@ expected: "One dialog (Automation / New automation, \"Choose when it starts and 
 entry_points: web Automations New automation; empty-state starts; palette New scheduled automation / New automation on an event; Loop page Automate ▾; detail Edit and Set up retries
 qa_status: partial
 bug_ids: Q1-F1 fixed (round 3); Q1-F3 pre-existing on main, out of scope; BUG-20261103-link-trigger-stays-on-scope
-fix_status: open (BUG-20261103-link-trigger-stays-on-scope); Q1-F1 fixed
+fix_status: fixed
 retest_status: pending (BUG-20261103-link-trigger-stays-on-scope); Q1-F1 pass
-fix_commits: 1d03efe86; b0339e65e
+fix_commits: 1d03efe86; b0339e65e; 4893cc12e1
 evidence: .compozy/tasks/automations/screens/; .compozy/tasks/automations/reports/q1-qa-walk.md (Round 3); docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: TA-web-automations-first-run; TA-web-automations-shell-entry; TA-automation-crud-loop-target; MS-web-entity-modal-shell; LP-017; LP-047

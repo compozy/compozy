@@ -1,6 +1,6 @@
 # BUG-20261122-workspace-enable-reads-global-inputs: Re-enabling a workspace extension installation refuses a set required input as missing
 
-- **Status:** open-upstream (pre-existing; filed as compozy/compozy#1960)
+- **Status:** fixed
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -48,4 +48,12 @@ remove and reinstall.
   unchanged from `main`, so the defect is likely pre-existing. It was not reproduced on a `main`
   build.
 
+## Fix
+
+- **Fix commit:** `016f0f6f5d`
+- The daemon reads the saved workspace inputs when the operator enables the extension again.
+- See issue #1960 and `internal/daemon/extension_secrets_integration_test.go`.
+
 ## Verification
+
+The setup scenarios retain their earlier verdicts. Repeat the workspace enable step during the next QA run.

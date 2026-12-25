@@ -8,9 +8,9 @@ expected: '`/changelog` lists only published GitHub releases from `v0.3.0-beta.1
 entry_points: compozy.com `/changelog`, `/changelog/<version>`, `/changelog/feed.xml`, GitHub Releases
 qa_status: fail
 bug_ids: BUG-20260901-site-search-catalog-files-missing; BUG-20260901-changelog-deploy-prerender-unavailable
-fix_status: pending
-retest_status:
-fix_commits:
+fix_status: fixed
+retest_status: pending
+fix_commits: 1e825f6438; aca1235e32
 evidence: docs/qa/evidence/2026-09-01-site-changelog-beta22/index-desktop.png; docs/qa/evidence/2026-09-01-site-changelog-beta22/detail-evidence-full.png; docs/qa/evidence/2026-09-01-site-changelog-beta22/search-error.png
 last_report: docs/qa/reports/2026-09-01-site-changelog-beta22.md
 overlaps:

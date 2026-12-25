@@ -1,6 +1,6 @@
 # BUG-20260729-skill-workspace-error-mapping: Missing skill workspace returned an internal error
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -31,7 +31,7 @@ Resolving the skills list for a nonexistent workspace returned HTTP 500 even tho
 
 - **Root cause:** `StatusForSkillError` mapped only skill-domain sentinels. Workspace resolution errors flow through every scoped skill handler, but the mapper fell through to 500 even when `errors.Is` still matched a workspace sentinel.
 - **Correction:** The shared skill error mapper now preserves workspace not-found, missing-root, and resolver-unavailable semantics as 404, 410, and 503 respectively.
-- **Fix commit:** pending completion gate
+- **Fix commit:** `351f35351f`
 - **Regression test:** `TestListSkills/Should preserve workspace not found status` in the canonical `internal/api/core/skills_test.go` suite.
 
 ## Verification

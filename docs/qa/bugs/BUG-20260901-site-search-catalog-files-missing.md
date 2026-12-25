@@ -1,6 +1,6 @@
 # BUG-20260901-site-search-catalog-files-missing: Readers cannot find a release through site search
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -37,7 +37,7 @@ version in the public site search returned no result because the search request 
 - **Root cause:** The dynamic search route reads repository-owned extension and Skill manifests, but
   Next.js output tracing used the site package as its root and omitted those monorepo files from the
   deployed function.
-- **Fix commit:** pending
+- **Fix commit:** `1e825f6438`
 - **Regression test:** The Next production build trace now contains all 8 bridge manifests, the 16
   Spec Cycle inventory files, and all 10 bundled Skill manifests, with no Spec Cycle Go sources; the
   existing public search and marketplace catalog suites pass. Public replay is pending deployment.

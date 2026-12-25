@@ -1,6 +1,6 @@
 # BUG-20260729-skill-agent-default-selection: Agent skill settings opened with an unavailable identity
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Blocks-Completion
 - **Severity:** Medium · **Priority:** P1
 - **Persona Affected:** Bruno
@@ -42,7 +42,7 @@ surface usable.
   `compozyconfig.DefaultAgentName` and bootstrap authoring guarantee `general` as the default.
 - **Correction:** The view-model now selects `general` when present and retains the prior
   first-item fallback only for deployments that intentionally omit the canonical default.
-- **Fix commit:** pending completion gate
+- **Fix commit:** `351f35351f`
 - **Regression test:** `Should select the canonical general agent when entering agent scope` in
   `web/src/systems/settings/hooks/__tests__/use-settings-skills-page.test.tsx`.
 
@@ -52,4 +52,4 @@ surface usable.
   agent-local `compozy` tombstone removal immediately; the daemon then reported an empty tombstone
   list and `compozy.enabled=true`.
 - `bunx turbo run lint typecheck test --filter=./web` passed: 515 files and 4,047 tests.
-- **Retested:** pending fix commit
+- **Retested:** The original candidate results are above. A new QA run is pending.

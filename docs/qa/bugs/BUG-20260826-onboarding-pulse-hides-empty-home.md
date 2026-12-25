@@ -1,6 +1,6 @@
 # BUG-20260826-onboarding-pulse-hides-empty-home: First-run setup activity hides the empty Home state
 
-- **Status:** open
+- **Status:** fixed
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Lea
@@ -32,7 +32,7 @@ Lea finished setup without a project or any agent work, but Home opened with sev
 ## Fix
 
 - **Root cause:** Overview pulse aggregation counted every global event row, including onboarding configuration events whose `session_id` is empty, as agent activity.
-- **Fix commit:** pending
+- **Fix commit:** `21d420d9dd`
 - **Regression test:** `internal/store/globaldb/global_db_observe_overview_test.go` — `TestObserveOverviewEventAndSessionAggregates` proves empty-session configuration events never enter a workspace or all-workspaces pulse.
 
 ## Verification

@@ -10,7 +10,7 @@ qa_status: fail
 bug_ids: [BUG-20261122-unset-input-binding-resurrected, BUG-20261122-install-enable-500, BUG-20261122-workspace-enable-reads-global-inputs]
 fix_status: fixed
 retest_status: pass
-fix_commits: [331c6f564]
+fix_commits: [331c6f564, 016f0f6f5d]
 evidence: docs/qa/evidence/2026-11-22-gh-1845-pr-a; docs/qa/evidence/2026-11-22-gh-1845-pr-a-rewalk
 last_report: docs/qa/reports/2026-11-22-gh-1845-pr-a-extension-inputs.md
 overlaps: ET-ext-secrets-binding; ET-web-marketplace-installed-management
