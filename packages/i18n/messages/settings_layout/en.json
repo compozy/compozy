@@ -147,6 +147,8 @@
     "settings_layout_shown_at_actual_size": "Shown at actual size",
     "settings_layout_desktop_only": "desktop only",
     "settings_layout_global_hotkey_checking": "checking",
+    "settings_layout_wayland_portal": "Check in system settings",
+    "settings_layout_wayland_portal_reason": "On Wayland, the desktop portal controls permission and may assign different keys.",
     "settings_layout_global_hotkey_active": "active",
     "settings_layout_global_hotkey_captured": "captured",
     "settings_layout_global_hotkey_unsupported": "unsupported",

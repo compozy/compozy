@@ -1,0 +1,47 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_boot";
+import type { CommandLine } from "electron";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { registerLinuxDesktop } from "../deep-links/linux-registration";
+
+/** Chromium must select the portal before app readiness. Preserve other feature switches. */
+export function enableShortcutPortal(
+  command: Pick<CommandLine, "appendSwitch" | "getSwitchValue">
+) {
+  const features = new Set(command.getSwitchValue("enable-features").split(",").filter(Boolean));
+  features.add("GlobalShortcutsPortal");
+  command.appendSwitch("enable-features", [...features].join(","));
+}
+
+export function sandboxWarning(command: Pick<CommandLine, "hasSwitch">) {
+  if (!command.hasSwitch("no-sandbox")) return;
+  const locale = getLocale();
+  return {
+    title: m.desktop_boot_sandbox_disabled({}, { locale }),
+    detail: m.desktop_boot_sandbox_warning({}, { locale }),
+  };
+}
+
+export async function prepareLinuxDesktop(
+  icon: string,
+  version: string,
+  command: CommandLine,
+  alert: (title: string, detail: string) => void,
+  log: (message: string, error: unknown) => void
+) {
+  const warning = sandboxWarning(command);
+  if (warning) alert(warning.title, warning.detail);
+  try {
+    await registerLinuxDesktop(
+      process.env.APPIMAGE || process.execPath,
+      version,
+      process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
+      icon,
+      error => log("install Linux desktop icon", error)
+    );
+  } catch (error) {
+    log("register Linux desktop URI handler", error);
+  }
+}

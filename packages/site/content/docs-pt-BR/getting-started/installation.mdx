@@ -41,6 +41,9 @@ A AppImage inclui um runtime estático e dispensa o pacote `libfuse2`. Se o kern
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
 
+No Ubuntu 24.04 e posteriores, o AppArmor pode restringir o sandbox do Chromium no AppImage.
+Se o CompozyOS avisar que o sandbox está desativado, feche o app. Instale o pacote `.deb` antes de abrir páginas não confiáveis.
+
 Abra o app após a instalação. Primeiro, ele tenta se conectar a um runtime saudável já em execução no computador. Caso contrário, inicia o runtime instalado ou verifica e instala o runtime incluído no app, sem baixar binários. Na primeira execução, entre uma vez com Google ou GitHub. Esse login exige internet. Depois, você pode trabalhar offline. No macOS, a primeira execução também disponibiliza `compozy` em novos terminais se for seguro criar um link no diretório do instalador. O app usa `/usr/local/bin` ou, como alternativa, `~/.local/bin` se esse diretório já estiver no `PATH` do shell. O link aponta para o caminho estável `~/.compozy/bin/compozy`. Assim, o comando continua disponível após as atualizações do runtime.
 
 Para tentar de novo, selecione **CompozyOS → Instalar comando compozy…**. Se `/usr/local/bin` exigir acesso de administrador, o app oferece a instalação antes de o macOS solicitar a senha na primeira execução. A opção do menu solicita a senha diretamente pelo macOS. Você pode recusar e continuar usando o app. Se o comando `compozy` já existir, o app informa esse fato e preserva o comando. O app mantém os perfis do shell intactos. Se nenhum diretório do instalador estiver no `PATH`, adicione `~/.local/bin` pela configuração do shell e tente a opção do menu novamente. Isso também vale quando o shell de login difere do interativo, como fish e zsh. Abra um novo terminal e execute `compozy --version` para verificar.

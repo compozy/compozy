@@ -59,6 +59,9 @@ support is unavailable, such as inside some containers, use the built-in extract
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
 
+On Ubuntu 24.04 and later, AppArmor can restrict the Chromium sandbox in the AppImage.
+If CompozyOS warns that the sandbox is off, close the app. Install the `.deb` package before you open untrusted pages.
+
 Open the app after installation. It first attaches to a healthy runtime already running on the
 machine. Otherwise it starts the installed runtime or verifies and installs the runtime bundled
 inside the app without downloading binaries. On first run, the app asks you to sign in once with

@@ -23,6 +23,22 @@ describe("global shortcut policy", () => {
     expect(chordToAccelerator(chord)).toBe(expected);
   });
 
+  it("keeps the Wayland portal caveat on repeated successful registrations", () => {
+    const policy = new GlobalShortcutPolicy({
+      wayland: true,
+      globalShortcut: shortcutHarness([true]),
+      accessibility: () => ({ allowed: true }),
+      onInvoke: vi.fn(),
+    });
+    const binding = { command_id: "palette.open", chord: "meta+shift+Space" };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(policy.sync([binding])[0]).toMatchObject({
+        status: "registered",
+        reason: "wayland_portal",
+      });
+    }
+  });
+
   it("Should return a typed error for an unconvertible chord", () => {
     expect(() => chordToAccelerator("meta+Semicolon")).toThrow(UnconvertibleShortcutError);
   });

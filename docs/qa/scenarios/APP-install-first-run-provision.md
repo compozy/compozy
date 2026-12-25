@@ -102,3 +102,9 @@ through startup and after a retry without relaxing schema validation. Bootstrap-
 projection tests own attempt propagation; Desktop first-run E2E owns real startup.
 
 2026-11-12 boot window redesign (#1549): the first run opens the redesigned boot window (Window: 880 by 540 with the title bar hidden on macOS. Every non-terminal state shows the pulsing state mark with the elapsed clock. The window reads "Setting up CompozyOS" with the target version pill and the step list Verify, Install, Start, Connect, marking done steps with their duration. While the window waits, the waiting game runs on its own in the left column, and Space takes control. Walk addition: the step list advances in order, the version pill names the bundled runtime, and the window hands off to the product with no frozen frame. Owning suites: desktop `boot-journey`, `bootstrap-state`, `boot-control` and E2E-001/002/007. Status reset to untested.
+
+## Ubuntu AppImage
+
+- Open an AppImage with an active Chromium sandbox. Verify that the app starts without a sandbox warning.
+- On an isolated Ubuntu 24.04 installation where AppArmor blocks the sandbox, check the warning before opening any page.
+- Install the signed Debian package. Check the sandbox state before you use Browser.

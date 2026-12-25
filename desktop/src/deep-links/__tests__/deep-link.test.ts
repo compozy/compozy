@@ -1,3 +1,4 @@
+import { enableShortcutPortal, sandboxWarning } from "../../window/linux-desktop";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -96,7 +97,7 @@ describe("Linux URI registration", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "Should install the hicolor dock icon alongside compozyos.desktop",
+    "Should install the hicolor dock icon alongside the Wayland desktop ID",
     async () => {
       const dir = await mkdtemp(join(tmpdir(), "compozy-icon-"));
       try {
@@ -109,7 +110,10 @@ describe("Linux URI registration", () => {
         await registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", dir, iconSource);
         const installedIcon = await readFile(linuxDesktopIconTarget(dir), "utf8");
         expect(installedIcon).toBe("png-bytes");
-        const desktopEntry = await readFile(join(dir, "applications", "compozyos.desktop"), "utf8");
+        const desktopEntry = await readFile(
+          join(dir, "applications", "com.compozy.os.desktop"),
+          "utf8"
+        );
         expect(desktopEntry).toContain("Icon=compozyos\n");
         expect(desktopEntry).toContain("StartupWMClass=compozyos\n");
       } finally {
@@ -207,4 +211,19 @@ exec sleep 60
     expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     childStopped = true;
   });
+});
+
+it("preserves existing Chromium features and warns only when the sandbox is off", () => {
+  const command = {
+    getSwitchValue: () => "Existing",
+    appendSwitch: vi.fn(),
+    hasSwitch: vi.fn((name: string) => name === "no-sandbox"),
+  };
+  enableShortcutPortal(command);
+  expect(command.appendSwitch).toHaveBeenCalledWith(
+    "enable-features",
+    "Existing,GlobalShortcutsPortal"
+  );
+  expect(sandboxWarning(command)?.detail).toContain("AppArmor");
+  expect(sandboxWarning({ hasSwitch: () => false })).toBeUndefined();
 });

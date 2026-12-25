@@ -48,6 +48,9 @@ Instale o pacote para o seu sistema Linux x64. O AppImage inclui um runtime est�
 ./CompozyOS-<version>-linux-x64.AppImage --appimage-extract-and-run
 ```
 
+No Ubuntu 24.04 e posteriores, o AppArmor pode restringir o sandbox do Chromium no AppImage.
+Se o CompozyOS avisar que o sandbox está desativado, feche o app. Instale o pacote `.deb` antes de abrir páginas não confiáveis.
+
 Se o Electron encerrar antes de abrir a janela do aplicativo, consulte `desktop.log`. Compare o checksum do arquivo baixado com o da versão e reinstale o pacote atual. Evite definir variáveis de ambiente gráficas no perfil global do shell.
 
 ## Falhas de inicialização no Windows

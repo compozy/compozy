@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { registerLinuxDesktop } from "./deep-links/linux-registration";
+import { enableShortcutPortal, prepareLinuxDesktop } from "./window/linux-desktop";
 
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -110,6 +109,10 @@ if (app.isPackaged && !__COMPOZY_DESKTOP_E2E_BUILD__) {
   }
 }
 
+const wayland =
+  process.platform === "linux" &&
+  (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
+if (wayland) enableShortcutPortal(app.commandLine);
 app.setPath("userData", join(paths.home, "electron"));
 configureDiskCache(app.commandLine);
 refuseClientCertificates(app);
@@ -188,21 +191,18 @@ async function start(): Promise<void> {
   await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
   const resources = resourcePaths();
   if (process.platform === "linux" && app.isPackaged) {
-    try {
-      await registerLinuxDesktop(
-        process.env.APPIMAGE || process.execPath,
-        app.getVersion(),
-        process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-        resources.icon,
-        error => logger.error("install Linux desktop icon", error)
-      );
-    } catch (error) {
-      logger.error("register Linux desktop URI handler", error);
-    }
+    await prepareLinuxDesktop(
+      resources.icon,
+      app.getVersion(),
+      app.commandLine,
+      (title, detail) => dialog.showErrorBox(title, detail),
+      (message, error) => logger.error(message, error)
+    );
   }
   const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
   const shortcutPolicy = new GlobalShortcutPolicy({
     globalShortcut: shortcutRuntime,
+    wayland,
     accessibility: () =>
       __COMPOZY_DESKTOP_E2E_BUILD__
         ? { allowed: true }
