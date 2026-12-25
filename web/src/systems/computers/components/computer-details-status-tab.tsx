@@ -22,7 +22,7 @@ import {
 } from "@compozy/ui";
 
 import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
-import { buildHealthyDiagnosisSteps } from "../lib/computer-setup-steps";
+import { buildConnectionCheckSteps } from "../lib/computer-setup-steps";
 import { ComputerLoadMeter } from "./computer-load-meter";
 import { StepProgressList, type StepProgressItem } from "./step-progress-list";
 
@@ -143,15 +143,11 @@ export function ComputerDetailsStatusTab({
         <Alert variant="warning">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>
-            {computer.name}
-            {m.computers_needs_an_update({}, { locale })}
+            {m.computers_needs_an_update({ name: computer.name }, { locale })}
           </AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <span>
-              {m.computers_minimum_version(
-                { version: computer.version, minimum: "0.8.0" },
-                { locale }
-              )}
+              {m.computers_update_to_reach_this_app({ version: computer.version }, { locale })}
             </span>
             <Button
               className="w-fit"
@@ -176,19 +172,7 @@ export function ComputerDetailsStatusTab({
 
       <ComputerCapacity computer={computer} />
 
-      {!computer.diagnosis ? (
-        <section className="flex flex-col gap-3 border-t border-line-soft pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-small-body font-semibold text-fg-strong">
-              {m.computers_connection_check({}, { locale })}
-            </h3>
-            <span className="text-meta text-success">
-              {m.computers_all_4_checks_passed({}, { locale })}
-            </span>
-          </div>
-          <StepProgressList steps={buildHealthyDiagnosisSteps(computer, locale)} />
-        </section>
-      ) : null}
+      {!computer.diagnosis ? <ComputerConnectionCheck computer={computer} /> : null}
 
       <section className="border-t border-line-soft pt-3">
         <Disclosure label={m.computers_about({}, { locale })} variant="inline">
@@ -209,6 +193,40 @@ export function ComputerDetailsStatusTab({
         </Disclosure>
       </section>
     </div>
+  );
+}
+
+/** Reports only what the daemon knows: the checks pass on an open link, and no link means no result. */
+function ComputerConnectionCheck({ computer }: { computer: ComputerFixture }) {
+  const locale = useLocale();
+
+  const { status } = computer;
+  const passed = status === "connected" || status === "needs_attention";
+  if (!passed && status !== "connecting" && status !== "disabled") return null;
+
+  return (
+    <section
+      className="flex flex-col gap-3 border-t border-line-soft pt-4"
+      data-testid="computer-details-connection-check"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-small-body font-semibold text-fg-strong">
+          {m.computers_connection_check({}, { locale })}
+        </h3>
+        {passed ? (
+          <span className="text-meta text-success">
+            {m.computers_all_4_checks_passed({}, { locale })}
+          </span>
+        ) : null}
+      </div>
+      {status === "disabled" ? (
+        <p className="text-meta text-muted-foreground">
+          {m.computers_connection_not_checked_while_off({ name: computer.name }, { locale })}
+        </p>
+      ) : (
+        <StepProgressList steps={buildConnectionCheckSteps(computer, passed, locale)} />
+      )}
+    </section>
   );
 }
 

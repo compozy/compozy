@@ -1,7 +1,8 @@
 // Suite: ComputerDetailsPanel live tabs and placement (S8 / U7)
 // Invariant: renders right-docked at top-0 in pane mode, shows 4-hop diagnosis + Retry + Copy,
 // routes with mismatch removal, admin vs read-only permissions, and conditional Update tab only
-// when incompatible.
+// when incompatible. The Status tab reports passed checks only while the connection is open.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +19,18 @@ import {
   DETAILS_INCOMPATIBLE_MANUAL,
   DETAILS_WORKSTATION,
 } from "../../mocks/remote-computers-fixtures-lane-b";
+import type { ComputerFixture } from "../../mocks/remote-computers-types";
+
+function connectionCheckText(computer: ComputerFixture, locale: "en" | "pt-BR" = "en"): string {
+  const view = render(
+    <LocaleProvider locale={locale}>
+      <ComputerDetailsPanel computer={computer} open placement="pane" />
+    </LocaleProvider>
+  );
+  const text = screen.getByTestId("computer-details-connection-check").textContent ?? "";
+  view.unmount();
+  return text;
+}
 
 describe("ComputerDetailsPanel", () => {
   it("hides Update tab for healthy computers and renders pane placement at top-0", () => {
@@ -63,6 +76,35 @@ describe("ComputerDetailsPanel", () => {
     const removeButtons = screen.getAllByRole("button", { name: /^Remove$/i });
     fireEvent.click(removeButtons[0]!);
     expect(onRemoveRoute).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports passed checks only for a computer with an open connection", () => {
+    const connected = connectionCheckText(DETAILS_DEVBOX);
+    expect(connected).toContain("All 4 checks passed");
+    expect(connected).not.toMatch(/\bago\b/);
+
+    const connecting = connectionCheckText({
+      ...DETAILS_DEVBOX,
+      status: "connecting",
+      routeInUse: null,
+    });
+    expect(connecting).toContain("Compozy Cloud");
+    expect(connecting).not.toMatch(/passed|verified|healthy|signed in/i);
+
+    const off: ComputerFixture = { ...DETAILS_DEVBOX, status: "disabled", routeInUse: null };
+    expect(connectionCheckText(off)).toContain(
+      "devbox is turned off. CompozyOS doesn't check its connection."
+    );
+    expect(connectionCheckText(off)).not.toMatch(/passed|verified/i);
+    expect(connectionCheckText(off, "pt-BR")).toContain(
+      "devbox está desativado. O CompozyOS não verifica a conexão dele."
+    );
+  });
+
+  it("counts one granted permission in the singular", () => {
+    const computer: ComputerFixture = { ...DETAILS_DEVBOX, scopes: ["sessions:operate"] };
+    expect(connectionCheckText(computer)).toMatch(/Signed in with 1 granted permission$/);
+    expect(connectionCheckText(computer, "pt-BR")).toMatch(/Login com 1 permissão concedida$/);
   });
 
   it("says that the diagnostics copy failed when the browser refuses it", async () => {
@@ -130,6 +172,9 @@ describe("ComputerDetailsPanel", () => {
       />
     );
     expect(screen.getByText("compozy update")).toBeInTheDocument();
+    expect(
+      screen.getByText(/One-click updates work only for computers added over SSH/)
+    ).toHaveTextContent("Run this command on gpu-vm instead:");
     fireEvent.click(screen.getByRole("button", { name: /Check version again/i }));
     expect(onCheckVersion).toHaveBeenCalledTimes(1);
   });

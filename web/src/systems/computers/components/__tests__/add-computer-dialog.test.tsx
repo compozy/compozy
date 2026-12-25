@@ -3,6 +3,7 @@
 // a replace action, operator secret submission that clears state, plan limit, cancel vs remove,
 // and command watcher detection.
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -76,6 +77,61 @@ describe("AddComputerDialog (live mode)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Decline" }));
     expect(live.onDeclineHost).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads each host sentence as one Portuguese sentence", () => {
+    const trust = makeLiveController({
+      sshStage: "trust_host",
+      hostKeyPrompt: {
+        mode: "trust",
+        target: "deploy@10.0.0.71",
+        pinEntry: "10.0.0.71",
+        keyType: "ED25519",
+        fingerprint: "SHA256:observed",
+      },
+    });
+    const view = render(
+      <LocaleProvider locale="pt-BR">
+        <AddComputerDialog
+          accountEmail="dev@example.com"
+          live={trust}
+          open
+          sshSuggestions={[]}
+          unaddedComputers={[]}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(/ainda não se conectou/)).toHaveTextContent(
+      "O CompozyOS ainda não se conectou a staging-box. Confirme se a impressão digital corresponde ao computador esperado."
+    );
+    view.unmount();
+
+    const picker = makeLiveController({
+      draft: { host: "win-vm", user: "admin", port: "22", name: "win-vm" },
+    });
+    render(
+      <LocaleProvider locale="pt-BR">
+        <AddComputerDialog
+          accountEmail="dev@example.com"
+          live={picker}
+          open
+          sshSuggestions={[
+            {
+              alias: "win-vm",
+              hostname: "10.0.0.99",
+              user: "admin",
+              port: 22,
+              source: "known_hosts",
+              unsupportedPlatform: true,
+            },
+          ]}
+          unaddedComputers={[]}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(/não aceita conexões via SSH/)).toHaveTextContent(
+      "O sistema deste computador não aceita conexões via SSH. Vincule-o com compozy remote link."
+    );
   });
 
   it("renders host_key_changed with recovery command and no Replace button", () => {

@@ -23,6 +23,8 @@ import {
   Pill,
 } from "@compozy/ui";
 
+import { inlineMessage } from "@/lib/inline-message";
+
 import type { SshHostSuggestionFixture } from "../mocks/remote-computers-fixtures";
 
 export interface SshTargetDraft {
@@ -238,9 +240,10 @@ export function AddComputerSshPicker({
           <AlertTitle>{m.computers_not_supported_over_ssh({}, { locale })}</AlertTitle>
           <AlertDescription className="flex flex-col gap-1.5">
             <span>
-              {m.computers_this_computers_system_isnt_supported_over_ssh_link({}, { locale })}{" "}
-              <span className="font-mono text-mono-id text-fg">compozy remote link</span>
-              {m.computers_instead({}, { locale })}
+              {inlineMessage(
+                command => m.computers_system_not_supported_over_ssh({ command }, { locale }),
+                <span className="font-mono text-mono-id text-fg">compozy remote link</span>
+              )}
             </span>
             {onSwitchToCommand ? (
               <button
