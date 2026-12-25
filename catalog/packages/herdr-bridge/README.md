@@ -108,7 +108,7 @@ events arrive.
 | `session.post_create`                                             | `idle`                                                             |
 | `turn.start`                                                      | `working`                                                          |
 | `turn.end`                                                        | `idle`                                                             |
-| `permission.request`, `permission.denied`, `task.needs_attention` | `blocked`                                                          |
+| `permission.request`, `permission.denied` | `blocked`                                                          |
 | `permission.resolved`                                             | `working`                                                          |
 | `session.attention.changed`                                       | `blocked` / `idle`, from the `class` field — see below             |
 | `session.post_stop`, `agent.stopped`, `agent.crashed`             | session leaves the row; the pane closes when the last session ends |
@@ -127,13 +127,12 @@ loop gets its own row, keyed `loop/<workspace>/<loop_name>`, whose pane follows
 | --------------------------------------------------------------------------------------- | -------- | -------------------------------------------- |
 | `loop.started`                                                                          | async    | `working`, `$cz_run`                         |
 | `loop.generation.pre`                                                                   | **sync** | `working`, `$cz_gen`                         |
-| `coordinator.decision`                                                                  | **sync** | `working`, `$cz_node = review.0:loop_action` |
 | `loop.generation.post`, `loop.gate.post`                                                | async    | `working`, `$cz_gen`                         |
 | `loop.node.terminal`                                                                    | async    | `$cz_node = review.0:succeeded`              |
 | `loop.terminal` with `status: blocked`                                                  | async    | **`blocked`** — and it stays until you act   |
 | `loop.terminal` with `done` / `no-op` / `failed` / `exhausted` / `stalled` / `canceled` | async    | pane closes when the last run ends           |
 
-The two **sync** hooks are the reliable ones: the daemon waits for them. The
+The daemon waits for the **sync** hook. The
 async ones are canceled whenever the emitting step's context ends — on a
 zero-agent loop that finishes in 200 ms, nearly all of them; on a real loop,
 mostly `loop.terminal`, which fires as the run's context closes.
@@ -192,8 +191,8 @@ From the repository root:
 
 ```bash
 python3 -B -m unittest discover -s catalog/packages/herdr-bridge/tests -v
-go run ./cmd/compozy-catalog package ./catalog/packages/herdr-bridge ./catalog/artifacts/herdr-bridge-v0.3.3.tar.gz
-go run ./cmd/compozy-catalog digest ./catalog/artifacts/herdr-bridge-v0.3.3.tar.gz
+go run ./cmd/compozy-catalog package ./catalog/packages/herdr-bridge ./catalog/artifacts/herdr-bridge-v0.3.4.tar.gz
+go run ./cmd/compozy-catalog digest ./catalog/artifacts/herdr-bridge-v0.3.4.tar.gz
 go run ./cmd/compozy-catalog validate ./catalog
 ```
 

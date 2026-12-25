@@ -48,6 +48,8 @@ function prompt(input: NonNullable<ExtensionEntry["inputs"]>[number], locale: Lo
   switch (input.id) {
     case "context7_api_key":
       return m.site_marketplace_catalog_input_context7_api_key({}, { locale });
+    case "docker_host":
+      return m.site_marketplace_catalog_input_docker_host({}, { locale });
     case "github_personal_access_token":
       return m.site_marketplace_catalog_input_github_personal_access_token({}, { locale });
     case "database_url":

@@ -224,7 +224,17 @@ class TestPollReleases(unittest.TestCase):
         self.assertEqual(r1_dup, {"items": []})
 
     def test_idle_matrix_and_invalid_counters_fail_closed(self):
+        loops = {"queue_depth_total": 0, "active_executions": 0, "active_orphan_executions": 0}
         cases = [
+            (dict(_st(queued=1), loop_executions=loops), True),
+            (dict(_st(), loop_executions=dict(loops, active_executions=2)), False),
+            (dict(_st(), loop_executions=dict(loops, active_orphan_executions=1)), False),
+            (dict(_st(), loop_executions=dict(loops, queue_depth_total=1)), False),
+            (dict(_st(), loop_executions=dict(loops, stuck_executions=[{}])), False),
+            (dict(_st(), loop_executions=dict(loops, active_executions=True)), False),
+            (dict(_st(), loop_executions={}), False),
+            (dict(_st(), loop_executions=None), False),
+            ({"daemon": {"status": "running"}, "sessions": {}}, False),
             (_st(), True),
             (_st(badges={"idle": 3, "done": 2, "stopped": 1, "failed": 1}), True),
             (_st(badges={"waiting-for-auth": 1}), False),
@@ -400,7 +410,7 @@ class TestPackage(unittest.TestCase):
         if tomllib is not None:
             data = tomllib.loads(text)
             self.assertEqual(data["extension"]["name"], "compozy-upgrader")
-            self.assertEqual(data["extension"]["version"], "0.1.3")
+            self.assertEqual(data["extension"]["version"], "0.1.4")
             self.assertEqual(data["extension"]["min_compozy_version"], "0.8.2")
             self.assertEqual(data["capabilities"]["provides"], ["heartbeat.source"])
             self.assertEqual(data["resources"]["agents"][0]["path"], "agents")
