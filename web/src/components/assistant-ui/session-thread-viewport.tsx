@@ -6,16 +6,34 @@ import { cn } from "@/lib/utils";
 import { SessionNavigationTargetContext } from "./hooks/session-navigation-target-context";
 import { useThreadViewport } from "./hooks/use-thread-viewport";
 import { ScrollToBottomPill } from "./scroll-to-bottom-pill";
-import { NAVIGATION_LANDING_OFFSET_PX } from "./session-navigation-jump";
 import { ThreadContentRail, type SessionThreadContentInset } from "./session-thread-content-rail";
 import { ThreadMessages } from "./session-thread-messages";
 import { SessionFindBar } from "@/systems/session/components/session-find-bar";
 import { SessionMessageTrail } from "@/systems/session/components/session-message-trail";
 import { findMatchSender, TRAIL_MIN_ENTRIES } from "@/systems/session/lib/session-navigation";
+import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
 import { useSessionTranscriptOutline } from "@/systems/session/hooks/use-session-navigation";
 import type { SessionFailurePayload, SessionState } from "@/systems/session";
 
 type ThreadViewportProps = ComponentPropsWithoutRef<"div">;
+
+/**
+ * Whether the trail will have enough messages, by the transcript already on screen. The outline
+ * answers after the rows paint: until then the gutter follows this, so that the arrival of the
+ * trail does not make the text wrap again.
+ */
+function expectsMessageTrail(
+  messages: readonly { role: string; metadata?: unknown }[],
+  hasOlder: boolean
+): boolean {
+  if (hasOlder) return true;
+  let prompts = 0;
+  for (const message of messages) {
+    if (message.role === "user" && isOperatorPrompt(message.metadata)) prompts += 1;
+    if (prompts >= TRAIL_MIN_ENTRIES) return true;
+  }
+  return false;
+}
 
 /**
  * The transcript scroller: renders the thread rows inside the shared content
@@ -62,15 +80,18 @@ export function ThreadViewport({
     workspaceId,
   } = useThreadViewport({ contentRef, isSessionRunning, sessionId, viewportRef });
   const trailEnabled = messageTrail && Boolean(workspaceId) && navigation.trail.enabled;
-  // Reads the trail's own cached outline: the gutter opens only when the trail
-  // actually renders, so short sessions keep a centred transcript. Find names the
-  // sender of a message from it, also in a pane that is too narrow for the trail.
+  // Reads the trail's own cached outline: the gutter opens only for a trail, so
+  // short sessions keep a centred transcript. Find names the sender of a message
+  // from it, also in a pane that is too narrow for the trail.
   const outline = useSessionTranscriptOutline({
     workspaceId: workspaceId ?? "",
     sessionId,
     enabled: trailEnabled || (messageTrail && Boolean(workspaceId) && navigation.findOpen),
   });
-  const trailVisible = trailEnabled && (outline.data?.entries.length ?? 0) >= TRAIL_MIN_ENTRIES;
+  const trailExpected =
+    outline.data === undefined
+      ? outline.isPending && expectsMessageTrail(transcript.messages, showLoadOlder)
+      : outline.data.entries.length >= TRAIL_MIN_ENTRIES;
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -106,7 +127,7 @@ export function ThreadViewport({
           <ThreadContentRail
             ref={contentRef}
             inset={contentInset}
-            className={cn("min-h-full", trailVisible && "pr-12")}
+            className={cn("min-h-full", trailEnabled && trailExpected && "pr-12")}
           >
             <SessionNavigationTargetContext.Provider value={navigation.target}>
               <ThreadMessages
@@ -129,9 +150,7 @@ export function ThreadViewport({
                 failure={failure}
                 startupFailed={startupFailed}
                 emptyState={emptyState}
-                onJumpToMessage={threadMessageId => {
-                  void scroll.scrollToMessage(threadMessageId, NAVIGATION_LANDING_OFFSET_PX);
-                }}
+                onJumpToMessage={navigation.jumpToMessage}
               />
             </SessionNavigationTargetContext.Provider>
           </ThreadContentRail>
