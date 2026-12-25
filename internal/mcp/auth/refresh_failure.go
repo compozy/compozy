@@ -78,7 +78,7 @@ func transientCode(cause string) bool {
 type RefreshFailure struct {
 	// Class is the bounded failure class also logged as cause_class.
 	Class string `json:"class"`
-	// HTTPStatus is the token endpoint response status when the endpoint answered.
+	// HTTPStatus is the response status of the token or metadata endpoint when the endpoint answered.
 	HTTPStatus int `json:"http_status,omitempty"`
 	// OAuthError is the provider's sanitized OAuth error code, including codes outside RFC 6749.
 	OAuthError string `json:"oauth_error,omitempty"`
@@ -135,6 +135,9 @@ func newRefreshFailure(err error, attempts int, rejected bool, at time.Time) *Re
 	}
 	if endpoint, ok := errors.AsType[*tokenEndpointError](err); ok {
 		failure.HTTPStatus, failure.OAuthError = endpoint.status, endpoint.code
+	}
+	if discovery, ok := errors.AsType[*discoveryError](err); ok {
+		failure.HTTPStatus = discovery.status
 	}
 	return failure
 }
@@ -231,18 +234,21 @@ func refreshFailureClass(err error) string {
 	if endpoint, ok := errors.AsType[*tokenEndpointError](err); ok {
 		return endpoint.cause
 	}
+	if discovery, ok := errors.AsType[*discoveryError](err); ok {
+		return discovery.class
+	}
 	switch {
 	case errors.Is(err, context.Canceled):
-		return "canceled"
+		return failureClassCanceled
 	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
+		return failureClassTimeout
 	case errors.Is(err, ErrTokenMutationStale):
 		return "superseded"
 	case errors.Is(err, ErrTokenBindingInvalid):
 		return "binding_invalid"
 	default:
 		if _, ok := errors.AsType[net.Error](err); ok {
-			return "network"
+			return failureClassNetwork
 		}
 		return "refresh_unavailable"
 	}
@@ -271,6 +277,9 @@ func withRefreshFailure(status Status, failure *RefreshFailure) Status {
 func RefreshFailureReason(err error) string {
 	if err == nil {
 		return ""
+	}
+	if discovery, ok := errors.AsType[*discoveryError](err); ok {
+		return discovery.reason()
 	}
 	return newRefreshFailure(err, 0, false, time.Time{}).Reason()
 }
