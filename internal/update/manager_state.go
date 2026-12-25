@@ -129,8 +129,7 @@ func (m *Manager) composeState(install installInfo, latest *Release, checkedAt *
 		supportedPlatform
 
 	switch {
-	case state.Supported && state.Available && state.InstallMethod == string(InstallMethodDirectBinary) &&
-		m.canReplaceBinary != nil && !m.canReplaceBinary(m.executablePath):
+	case m.blockedDirectUpdate(state):
 		state.Supported = false
 		state.Status = StatusUnsupported
 		state.Message = "The installer cannot write to the program folder."
@@ -168,6 +167,11 @@ func (m *Manager) composeState(install installInfo, latest *Release, checkedAt *
 		state.Recommendation = ManualDirectBinaryRecommendation(state.ReleaseURL, m.runtimeOS)
 	}
 	return state
+}
+
+func (m *Manager) blockedDirectUpdate(state State) bool {
+	return state.Supported && state.Available && state.InstallMethod == string(InstallMethodDirectBinary) &&
+		m.canReplaceBinary != nil && !m.canReplaceBinary(m.executablePath)
 }
 
 func (m *Manager) archiveBinaryName() string {

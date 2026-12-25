@@ -158,71 +158,76 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 				return cliErrorf("cli: --purge requires --force to remove CompozyOS home data")
 			}
 
-			runtime, err := loadRepairRuntimeContext(deps)
-			if err != nil {
-				return err
-			}
-
-			record := lifecycleRecord{
-				Command: lifecycleUninstallKey,
-				HomeDir: runtime.HomePaths.HomeDir,
-				Managed: state.Managed,
-				Manager: state.Manager,
-			}
-
-			if purge && !discardWorktrees {
-				if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
-					return err
-				}
-			}
-			record.Recommendation = uninstallRecommendation(cmd.Context(), deps, runtime.HomePaths)
-			stopped, err := stopDaemonForUninstall(cmd.Context(), deps, runtime)
-			if err != nil {
-				return err
-			}
-			record.DaemonStopped = stopped
-
-			record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
-			if err != nil {
-				return err
-			}
-			if err := waitForDaemonRelease(cmd.Context(), deps, runtime); err != nil {
-				return err
-			}
-
-			removed, err := removeRuntimeArtifacts(runtime.HomePaths)
-			if err != nil {
-				return err
-			}
-			record.Removed = removed
-
-			if purge {
-				// Stopping active agents can leave new files in a previously clean checkout.
-				if !discardWorktrees {
-					if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
-						return err
-					}
-				}
-				if err := os.RemoveAll(runtime.HomePaths.HomeDir); err != nil {
-					return wrapCLIError("cli: purge CompozyOS home %q", err, runtime.HomePaths.HomeDir)
-				}
-				record.Purged = true
-			}
-
-			record.Status = lifecycleStatusUninstalled
-			record.Message = "CompozyOS removed the launch files. Your data and the program remain installed."
-			if record.Purged {
-				record.Message = "CompozyOS removed the launch files and home data. Programs outside the home remain installed."
-			}
-			return writeCommandOutput(cmd, lifecycleBundle("Uninstall", record))
+			return uninstallLocal(cmd, deps, state, purge, discardWorktrees)
 		},
 	}
 	cmd.Flags().
 		BoolVar(&purge, "purge", false, "Remove the CompozyOS home, including sessions, backups and clean worktrees")
 	cmd.Flags().
-		BoolVar(&discardWorktrees, "discard-worktrees", false, "Allow --purge --force to delete worktrees with unsaved or unreadable files")
+		BoolVar(&discardWorktrees, "discard-worktrees", false,
+			"Allow --purge --force to delete worktrees with unsaved or unreadable files")
 	cmd.Flags().BoolVar(&force, "force", false, "Confirm permanent removal of CompozyOS home data")
 	return cmd
+}
+
+func uninstallLocal(cmd *cobra.Command, deps commandDeps, state managedState, purge, discardWorktrees bool) error {
+	runtime, err := loadRepairRuntimeContext(deps)
+	if err != nil {
+		return err
+	}
+
+	record := lifecycleRecord{
+		Command: lifecycleUninstallKey,
+		HomeDir: runtime.HomePaths.HomeDir,
+		Managed: state.Managed,
+		Manager: state.Manager,
+	}
+
+	if purge && !discardWorktrees {
+		if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
+			return err
+		}
+	}
+	record.Recommendation = uninstallRecommendation(cmd.Context(), deps, runtime.HomePaths)
+	stopped, err := stopDaemonForUninstall(cmd.Context(), deps, runtime)
+	if err != nil {
+		return err
+	}
+	record.DaemonStopped = stopped
+
+	record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
+	if err != nil {
+		return err
+	}
+	if err := waitForDaemonRelease(cmd.Context(), deps, runtime); err != nil {
+		return err
+	}
+
+	removed, err := removeRuntimeArtifacts(runtime.HomePaths)
+	if err != nil {
+		return err
+	}
+	record.Removed = removed
+
+	if purge {
+		// Stopping active agents can leave new files in a previously clean checkout.
+		if !discardWorktrees {
+			if err := checkPurgeWorktrees(cmd.Context(), runtime); err != nil {
+				return err
+			}
+		}
+		if err := os.RemoveAll(runtime.HomePaths.HomeDir); err != nil {
+			return wrapCLIError("cli: purge CompozyOS home %q", err, runtime.HomePaths.HomeDir)
+		}
+		record.Purged = true
+	}
+
+	record.Status = lifecycleStatusUninstalled
+	record.Message = "CompozyOS removed the launch files. Your data and the program remain installed."
+	if record.Purged {
+		record.Message = "CompozyOS removed the launch files and home data. Programs outside the home remain installed."
+	}
+	return writeCommandOutput(cmd, lifecycleBundle("Uninstall", record))
 }
 
 func uninstallRecommendation(ctx context.Context, deps commandDeps, paths compozyconfig.HomePaths) string {

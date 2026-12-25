@@ -234,7 +234,9 @@ func (d *localDoctor) checkLog(ctx context.Context, env *doctor.ProbeEnv) ([]con
 			warnings,
 			failures,
 		),
-	}, diagnosticspkg.WithEvidence(map[string]any{"warnings": warnings, "errors": failures, "tail_bytes": logTailLimit})), nil
+	}, diagnosticspkg.WithEvidence(map[string]any{
+		configWarningsKey: warnings, "errors": failures, "tail_bytes": logTailLimit,
+	})), nil
 }
 
 func doctorItems(spec diagnosticspkg.ItemSpec, options ...diagnosticspkg.ItemOption) []contract.DiagnosticItem {

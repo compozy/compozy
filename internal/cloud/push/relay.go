@@ -259,7 +259,8 @@ func recipientReason(
 	switch {
 	case len(scopes) == 0:
 		return remoteproto.PushReasonNotEligible, nil
-	case (kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindResolved || kind == remoteproto.PushKindReminder) && !device.Prefs.NeedsYou,
+	case (kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindResolved ||
+		kind == remoteproto.PushKindReminder) && !device.Prefs.NeedsYou,
 		kind == remoteproto.PushKindFinished && !device.Prefs.Finished:
 		return remoteproto.PushReasonKindDisabled, nil
 	case slices.Contains(device.Prefs.MutedComputers, computer.ID):

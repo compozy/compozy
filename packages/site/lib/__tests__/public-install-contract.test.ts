@@ -579,6 +579,7 @@ describe("public install contract", () => {
           cwd: root,
           encoding: "utf8",
           env: {
+            NODE_ENV: "test",
             PATH: root + ":/usr/bin:/bin",
             SHELL: "/bin/zsh",
             HOME: root,

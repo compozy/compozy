@@ -25,7 +25,11 @@ type ArchivedEvent struct {
 	Details   map[string]any `json:"details"`
 }
 
-const restoredAccountDeleted = "account_deleted"
+const (
+	restoredAccountDeleted = "account_deleted"
+	systemActor            = "system"
+	accountStateDeleting   = "deleting"
+)
 
 // Older archive records may omit details. Apply the conservative defaults at replay.
 func restoredDetail[T any](event ArchivedEvent, key string) T {
@@ -162,7 +166,7 @@ func (s *Store) FinishRestore(ctx context.Context, point, at time.Time, missing 
 		for _, row := range missing {
 			if err := q.AppendSecurityEvent(ctx, SecurityEvent{
 				Type:  "cloud_restore_missing_account",
-				Actor: "system",
+				Actor: systemActor,
 				At:    at,
 				Details: map[string]any{
 					"account_id":      row.AccountID,
@@ -174,7 +178,7 @@ func (s *Store) FinishRestore(ctx context.Context, point, at time.Time, missing 
 			}
 		}
 		return q.AppendSecurityEvent(ctx, SecurityEvent{
-			Type: "cloud_restore_finalized", Actor: "system", At: at,
+			Type: "cloud_restore_finalized", Actor: systemActor, At: at,
 			Details: map[string]any{"restore_point": point.Format(time.RFC3339Nano)},
 		})
 	})
@@ -365,14 +369,14 @@ func (q *Queries) restoreAccountState(ctx context.Context, event ArchivedEvent) 
 	case "account_suspended":
 		state, suspendedAt = "suspended", event.At
 	case restoredAccountDeleted, "account_deletion_started":
-		state = "deleting"
+		state = accountStateDeleting
 	}
 	if err := q.generated.MarkRestoredAccountState(ctx, sqlcgen.MarkRestoredAccountStateParams{
 		AccountID: event.AccountID, State: state, SuspendedAt: timestamp(suspendedAt),
 	}); err != nil {
 		return err
 	}
-	if state == "deleting" {
+	if state == accountStateDeleting {
 		_, err := q.LockAuthAccount(ctx, event.AccountID)
 		if errors.Is(err, ErrAuthNotFound) {
 			return nil
@@ -431,8 +435,9 @@ func (s *Store) RestoreKnownTunnels(ctx context.Context) ([]RestoredTunnel, erro
 	}
 	tunnels := make([]RestoredTunnel, len(rows))
 	for i, row := range rows {
+		ref := TunnelRef{ComputerID: remoteproto.ComputerID(row.ComputerID), Generation: row.Generation}
 		tunnels[i] = RestoredTunnel{
-			TunnelRef:    TunnelRef{ComputerID: remoteproto.ComputerID(row.ComputerID), Generation: row.Generation},
+			TunnelRef:    ref,
 			Hostname:     row.Hostname,
 			CloudflareID: row.CfTunnelID.String,
 			State:        row.State,

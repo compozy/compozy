@@ -35,7 +35,7 @@ func (s *Store) RestoreBillingAccounts(ctx context.Context) ([]RestoreBillingAcc
 
 func (q *Queries) restoreComplimentaryGrant(ctx context.Context, event ArchivedEvent, now time.Time) (bool, error) {
 	account, err := q.LockAuthAccount(ctx, event.AccountID)
-	if errors.Is(err, ErrAuthNotFound) || (err == nil && account.State == "deleting") {
+	if errors.Is(err, ErrAuthNotFound) || (err == nil && account.State == accountStateDeleting) {
 		return false, nil
 	}
 	if err != nil {

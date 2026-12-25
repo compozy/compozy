@@ -36,12 +36,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	const keysCommand = "keys"
 	switch {
 	case slices.Equal(args, []string{"serve"}):
-		settings, err := loadServeConfig(getenv)
-		if err != nil {
-			return err
-		}
-		settings.Cloud.Logger = logger
-		return serve(ctx, settings)
+		return serveWithConfig(ctx, getenv, logger)
 	case slices.Equal(args, []string{"config", "check"}):
 		return checkConfig(ctx, getenv)
 	case slices.Equal(args, []string{"migrate", "up"}):
@@ -74,6 +69,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 				"backup {security-events | heartbeat <security-events|dump>} | restore finalize --restore-point <time>",
 		)
 	}
+}
+
+func serveWithConfig(ctx context.Context, getenv func(string) string, logger *slog.Logger) error {
+	settings, err := loadServeConfig(getenv)
+	if err != nil {
+		return err
+	}
+	settings.Cloud.Logger = logger
+	return serve(ctx, settings)
 }
 
 func migrateUp(ctx context.Context, getenv func(string) string, out io.Writer) error {

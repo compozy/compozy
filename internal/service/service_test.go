@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -91,7 +92,7 @@ func TestUserServiceIsolation(t *testing.T) {
 					t.Fatalf("foreign home error = %v", err)
 				}
 				got, err := os.ReadFile(path)
-				if err != nil || string(got) != string(data) {
+				if err != nil || !bytes.Equal(got, data) {
 					t.Fatalf("registration changed, got %q, %v", got, err)
 				}
 			}
