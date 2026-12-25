@@ -233,6 +233,7 @@ const detailVariants: Partial<Record<keyof DaemonCatalog, readonly string[]>> = 
     "cursor",
     "filters",
   ],
+  daemon_errors_route_not_found: ["api"],
 };
 
 function localizedDaemonMessage(
@@ -264,6 +265,57 @@ function localizedDaemonMessage(
   return `${summary} ${detail}`;
 }
 
+// The daemon writes the text of these nested errors, and of each `profile_*` error. A session panel sends the errors
+// of an extension in the same shape, so the text of any other nested code can belong to somebody else.
+const nestedDaemonCodes: ReadonlySet<string> = new Set([
+  "agent_not_found",
+  "extension_unavailable",
+  "invalid_input",
+  "panel_failed",
+  "workspace_scope_field_forbidden",
+]);
+
+const daemonErrorCode = /^[a-z][a-z0-9_]*$/;
+
+export interface DaemonError {
+  code?: string;
+  message?: string;
+  /** The daemon did not write the text (a provider, an extension or a proxy did), so `message` is absent. */
+  foreign: boolean;
+}
+
+/**
+ * Reads the code and the text of an error body in each shape that a daemon route can send:
+ * `{error, code?}`, `{error: {code, message}}`, `{code, message}` and `{error: <code>, message}`.
+ */
+export function decodeDaemonError(body: unknown): DaemonError {
+  if (body === null || typeof body !== "object") return { foreign: false };
+  const error: unknown = Reflect.get(body, "error");
+  if (error !== null && typeof error === "object") {
+    const nestedCode = apiErrorCode(error);
+    const providerError: unknown = Reflect.get(error, "provider_error");
+    const ours =
+      nestedCode !== undefined &&
+      (nestedCode.startsWith("profile_") || nestedDaemonCodes.has(nestedCode)) &&
+      (providerError == null || providerError === "");
+    return ours
+      ? { code: nestedCode, message: apiErrorStringField(error, "message"), foreign: false }
+      : { code: nestedCode, foreign: true };
+  }
+  const code = apiErrorCode(body);
+  const detail = apiErrorStringField(body, "error");
+  const message = apiErrorStringField(body, "message");
+  if (detail === undefined) {
+    return code === undefined
+      ? { foreign: message !== undefined }
+      : { code, message, foreign: false };
+  }
+  if (message !== undefined && daemonErrorCode.test(detail)) {
+    return { code: code ?? detail, message, foreign: false };
+  }
+  return { code, message: detail, foreign: false };
+}
+
 export function apiErrorMessage(error: unknown): string | undefined {
   if (typeof error === "string") {
     const normalized = error.trim();
@@ -274,25 +326,9 @@ export function apiErrorMessage(error: unknown): string | undefined {
     return undefined;
   }
 
-  // Profiles, session panels and skill sources use { error: { code, message, ... } }.
-  const nested = Reflect.get(error, "error");
-  if (nested !== null && typeof nested === "object") {
-    const providerError = Reflect.get(nested, "provider_error");
-    if (providerError != null && providerError !== "") return undefined;
-    const code = apiErrorCode(nested);
-    if (
-      code === "profile_invalid" ||
-      code === "workspace_scope_field_forbidden" ||
-      code === "extension_unavailable" ||
-      code === "invalid_input" ||
-      code === "panel_failed"
-    ) {
-      return localizedDaemonMessage(error, code, apiErrorStringField(nested, "message"));
-    }
-    return undefined;
-  }
-  const detail = apiErrorStringField(error, "error");
-  return localizedDaemonMessage(error, apiErrorCode(error), detail) ?? detail;
+  const { code, message, foreign } = decodeDaemonError(error);
+  if (foreign) return undefined;
+  return localizedDaemonMessage(error, code, message) ?? message;
 }
 
 export function defaultApiErrorMessage(
