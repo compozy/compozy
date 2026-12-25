@@ -640,6 +640,8 @@
     "Search session-callable registry tools": "Pesquisar as tools do registro que a sessão pode chamar",
     "Get a bounded materialized transcript page": "Obter uma página limitada da transcrição materializada",
     "Get a bounded page of a derived session's source transcript through the derive cut": "Obter uma página limitada da transcrição de origem até o ponto de derivação da sessão",
+    "Read one image of a tool output that a transcript page references": "Ler uma imagem da saída de uma tool que uma página da transcrição referencia",
+    "Read one image of a tool output that a transcript page references for a Global session": "Ler uma imagem da saída de uma tool que uma página da transcrição de uma sessão Global referencia",
     "Get the full retained sent-message trail with reply previews": "Obter todo o histórico retido de mensagens enviadas com prévias das respostas",
     "Restore an archived session": "Restaurar uma sessão arquivada",
     "Get aggregated token usage for a session": "Obter o uso agregado de tokens de uma sessão",
