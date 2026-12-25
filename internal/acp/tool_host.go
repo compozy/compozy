@@ -11,6 +11,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 type permissionOperation = PermissionOperation
@@ -132,6 +133,9 @@ func newLocalToolHostFromPolicy(
 	}
 }
 
+// A file response must fit in a single ACP message with room for the envelope.
+const maxTextFileBytes = 8 << 20
+
 func (h *localToolHost) ReadTextFile(_ context.Context, path string) (string, error) {
 	if err := h.Authorize(permissionReadTextFile); err != nil {
 		return "", err
@@ -140,7 +144,7 @@ func (h *localToolHost) ReadTextFile(_ context.Context, path string) (string, er
 	if err != nil {
 		return "", err
 	}
-	content, err := os.ReadFile(resolvedPath)
+	content, _, err := fileutil.ReadRegularFile(resolvedPath, maxTextFileBytes)
 	if err != nil {
 		return "", fmt.Errorf("acp: read %q: %w", resolvedPath, err)
 	}
@@ -183,7 +187,7 @@ func (p permissionPolicy) writeFile(resolvedPath string, content []byte) (err er
 			return fmt.Errorf("acp: create parent directories for %q: %w", resolvedPath, err)
 		}
 	}
-	if err := root.WriteFile(relative, content, 0o600); err != nil {
+	if err := root.WriteFile(relative, content, 0o644); err != nil {
 		return fmt.Errorf("acp: write %q: %w", resolvedPath, err)
 	}
 	return nil

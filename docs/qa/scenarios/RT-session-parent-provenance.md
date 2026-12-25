@@ -37,3 +37,5 @@ workspace and see a session with no parent. Its entries in `GET /api/permissions
 agent finish and see the wake in the session that created it.
 
 2026-08-06 walked in lab compozy-session-sidebar-parent-20260806-212647: CLI explicit --parent (parent/root/depth-1, user type, no governance fields), chained depth 2 under the original root, list --parent/--root filters (JSON + human Parent column), missing-parent and distinct-workspace rejections, HTTP explicit parent_session_id, and HTTP identity-header inference all passed live. Native-tool auto-link and reaper exclusion are covered by race-enabled suites (TestDaemonNativeTools, TestSpawnReaperSweep) since the lab carries no provider credentials. Verdict: pass.
+
+In a managed session, omit the creator flag. Verify the operator stays the creator during the migration release. Check stderr for the new default date and the explicit operator flag.

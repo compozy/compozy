@@ -391,6 +391,14 @@ func TestLocalToolHostReadTextFile(t *testing.T) {
 	if _, err := host.ReadTextFile(testutil.Context(t), "missing.txt"); err == nil {
 		t.Fatal("ReadTextFile(missing) error = nil, want non-nil")
 	}
+	if err := os.Truncate(target, maxTextFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{target, root} {
+		if got, err := host.ReadTextFile(t.Context(), path); err == nil || got != "" {
+			t.Fatalf("read %q = %d bytes, %v", path, len(got), err)
+		}
+	}
 }
 
 func TestLocalToolHostWriteTextFile(t *testing.T) {
@@ -413,8 +421,30 @@ func TestLocalToolHostWriteTextFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("os.Stat(%q) error = %v", target, err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Fatalf("written mode = %v, want 0600", got)
+	reference := filepath.Join(root, "regular")
+	if err := os.WriteFile(reference, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.Stat(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != expected.Mode().Perm() {
+		t.Fatalf("written mode = %v, want 0644 after umask (%v)", got, expected.Mode().Perm())
+	}
+	if err := os.Chmod(target, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.WriteTextFile(t.Context(), target, "changed"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(target)
+	if err != nil || after.Mode().Perm() != before.Mode().Perm() {
+		t.Fatalf("private file = %v, %v", after, err)
 	}
 }
 

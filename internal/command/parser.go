@@ -56,7 +56,10 @@ func ParseSkillInvocations(text string, catalog Catalog) ([]Invocation, error) {
 			offset = end
 			continue
 		}
-		if _, unavailable := catalog.unavailable[token]; unavailable {
+		// A disabled command can only be invoked as the first word. A reference in
+		// prose must not block the rest of the prompt or admit any new skill.
+		if _, unavailable := catalog.unavailable[token]; unavailable && strings.TrimSpace(text[:offset]) == "" &&
+			(end == len(text) || startsWithWhitespace(text[end:])) {
 			return nil, fmt.Errorf("%w: %s", ErrUnavailable, token)
 		}
 		offset = end
@@ -92,6 +95,11 @@ func ReconcileInvocations(text string, admitted []Invocation) []Invocation {
 		}
 	}
 	return reconciled
+}
+
+func startsWithWhitespace(text string) bool {
+	first, _ := utf8.DecodeRuneInString(text)
+	return unicode.IsSpace(first)
 }
 
 func hasTokenStartBoundary(text string, offset int) bool {

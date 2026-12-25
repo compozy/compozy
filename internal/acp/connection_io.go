@@ -74,6 +74,10 @@ func (r *agentFrameReader) Read(p []byte) (int, error) {
 	}
 	n := copy(p, r.frame)
 	r.frame = r.frame[n:]
+	if len(r.frame) == 0 {
+		// A provider can stay quiet for hours after a large result.
+		r.frame = nil
+	}
 	return n, nil
 }
 
@@ -93,16 +97,23 @@ func (r *agentFrameReader) next() ([]byte, error) {
 			line = bytes.Clone(line[:frameReadBytes])
 		}
 	}
-	if size <= maxConnectionFrameBytes {
+	if size <= defaultIngestMaxBytes {
 		return line, err
 	}
-	return r.replace(line, size), err
+	head := readFrameHead(line)
+	limit := maxConnectionFrameBytes
+	if head.id == nil && head.method == acpsdk.ClientMethodSessionUpdate {
+		limit = defaultIngestMaxBytes
+	}
+	if size <= limit {
+		return line, err
+	}
+	return r.replace(head, line, size, limit), err
 }
 
 // replace returns the message that the connection reads in the place of a message above its limit, or
 // nil when there is none. line holds only the first part of a message above maxHeldFrameBytes.
-func (r *agentFrameReader) replace(line []byte, size int) []byte {
-	head := readFrameHead(line)
+func (r *agentFrameReader) replace(head frameHead, line []byte, size, limit int) []byte {
 	var replacement []byte
 	outcome := "dropped"
 	switch {
@@ -123,7 +134,7 @@ func (r *agentFrameReader) replace(line []byte, size int) []byte {
 		"acp.oversized_message",
 		"method", head.method,
 		"bytes", size,
-		"max_bytes", maxConnectionFrameBytes,
+		"max_bytes", limit,
 		"outcome", outcome,
 	)
 	return replacement

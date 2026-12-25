@@ -99,7 +99,7 @@ Nas opções avançadas, **Padrão do provider** inicia com o valor que o provid
 Uma sessão criada dentro de outra registra essa origem em `lineage`.
 
 - A ferramenta nativa `compozy__session_create` vincula automaticamente a sessão que fez a chamada. O servidor deduz o vínculo pela identidade da sessão vinculada, sem receber parâmetros da ferramenta. Só o registra se a nova sessão estiver no workspace de quem fez a chamada.
-- `compozy session new` cria a sessão como operador, sem sessão pai. Dentro de uma sessão gerenciada, `--from-session auto` vincula essa sessão como criadora, e o comando mostra uma dica quando você não usa a opção. `--from-session <session-id>` indica outra sessão ativa como criadora. Uma versão futura tornará `auto` o padrão dentro de uma sessão gerenciada.
+- `compozy session new` cria a sessão como operador, sem sessão pai. Dentro de uma sessão gerenciada, `--from-session auto` vincula essa sessão como criadora, e o comando mostra uma dica quando você não usa a opção. `--from-session <session-id>` indica outra sessão ativa como criadora. Na v0.8.21, o padrão muda para `auto` nas sessões gerenciadas. Use `--from-session none` para manter o operador como criador.
 - `compozy session new --parent <session-id>` e o campo `parent_session_id` de `POST /api/sessions` criam um vínculo explícito. A sessão pai precisa existir no workspace de destino, mesmo que esteja inativa. O CompozyOS recusa a criação se a sessão pai estiver em outro workspace.
 - Se a criação por HTTP/UDS tiver cabeçalhos validados de identidade do agente e nenhuma sessão pai explícita, a sessão de origem será a sessão pai.
 

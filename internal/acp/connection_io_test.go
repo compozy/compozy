@@ -52,6 +52,27 @@ func TestAgentConnectionSurvivesAnOversizedMessage(t *testing.T) {
 		return proc, handle
 	}
 
+	t.Run("Should trim a nine MiB tool update before admission and preserve unrelated replies", func(t *testing.T) {
+		t.Parallel()
+		raw := strings.Repeat("x", 9<<20)
+		update := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"large","status":"completed","rawOutput":"` + raw + `"}}}` + "\n"
+		reply := `{"jsonrpc":"2.0","id":2,"result":"` + raw + `"}` + "\n"
+		ready := make(chan struct{})
+		close(ready)
+		reader := newAgentFrameReader(strings.NewReader(update+reply), io.Discard, ready, testDiscardLogger())
+		data, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, second, ok := strings.Cut(string(data), "\n")
+		if !ok || len(first) > defaultIngestMaxBytes || !strings.Contains(first, `"status":"completed"`) ||
+			strings.Contains(first, "rawOutput") ||
+			second != reply ||
+			cap(reader.frame) != 0 {
+			t.Fatalf("update bytes=%d reply bytes=%d retained=%d", len(first), len(second), cap(reader.frame))
+		}
+	})
+
 	t.Run("Should trim a tool result, refuse a request and drop a longer message", func(t *testing.T) {
 		t.Parallel()
 

@@ -11,6 +11,10 @@ Use os [checkpoints da sessão](/docs/sessions/checkpoints) para descartar um ou
 
 As referências do Vault no escopo da sessão usam `vault:sessions/<session_id>/<name>`. São registros criptografados comuns do Vault filtrados pelo prefixo da sessão. O inspetor de sessões exibe apenas os metadados dessas referências, sem dados sensíveis.
 
+Um comando de barra indisponível bloqueia o prompt apenas quando a primeira palavra o invoca. Você pode mencioná-lo em uma frase.
+
+O host local de arquivos ACP lê arquivos regulares de até 8 MiB. Novos arquivos usam o modo 0644 com a umask do sistema. Os arquivos existentes mantêm as permissões. Uma atualização grande pode omitir a saída duplicada para preservar o turno.
+
 ## Como começar sem um projeto
 
 Execute `compozy session new --user --agent general` para começar no escopo do usuário do seu perfil. A opção `--workspace @user` seleciona o mesmo escopo, inclusive nas ferramentas nativas de sessão. As sessões desse escopo usam `[user_scope] work_dir` (seu diretório pessoal por padrão) sem registrar um projeto. Elas aceitam prompts, retomada, forks e sessões filhas. O escopo do usuário não oferece worktrees.
