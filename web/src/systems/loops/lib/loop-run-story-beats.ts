@@ -2,7 +2,8 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import type { PillTone } from "@compozy/ui";
 
-import type { LoopTimelineEntry } from "../types";
+import type { LoopRunStatus, LoopTimelineEntry } from "../types";
+import { isLoopRunStatus, loopStatusLabel } from "./loop-formatters";
 import { loopAttemptLabel } from "./loop-run-fanout-band";
 import type { LoopStoryIcon } from "./loop-story-icons";
 
@@ -12,7 +13,8 @@ import type { LoopStoryIcon } from "./loop-story-icons";
  * Titles arrive already written: the daemon renders each timeline entry into
  * plain English at read time, so the same sentence reaches the page, the CLI and
  * an agent. What this model adds is register — a tone and a glyph per kind — and
- * the arithmetic of coalescing.
+ * the arithmetic of coalescing. A status title is the exception: it carries the
+ * wire status, so the page says the status by its label, as the CLI does.
  *
  * The one hard rule, in the narrated default register: an event kind is never
  * user-visible text. `node_failed` is a wire value; "the style reviewer failed"
@@ -124,8 +126,45 @@ const BEAT_REGISTER: Record<LoopTimelineEntry["kind"], BeatRegister> = {
 
 const DEFAULT_REGISTER: BeatRegister = { tone: "neutral", icon: "started" };
 
-function beatRegister(kind: string): BeatRegister {
+/** A status beat takes its register from the state the run entered. */
+const STATUS_REGISTER: Record<LoopRunStatus, BeatRegister> = {
+  queued: { tone: "neutral", icon: "waiting" },
+  running: { tone: "neutral", icon: "started" },
+  watching: { tone: "neutral", icon: "watching" },
+  "needs-approval": { tone: "neutral", icon: "waiting" },
+  paused: { tone: "neutral", icon: "paused" },
+  done: { tone: "success", icon: "done" },
+  "no-op": { tone: "neutral", icon: "circle-slash" },
+  blocked: { tone: "neutral", icon: "waiting" },
+  failed: { tone: "destructive", icon: "node-failed" },
+  exhausted: { tone: "destructive", icon: "node-failed" },
+  stalled: { tone: "destructive", icon: "node-failed" },
+  canceled: { tone: "neutral", icon: "canceled" },
+};
+
+/** The daemon writes a status beat as this prefix and the wire status. */
+const STATUS_TITLE_PREFIX = "Run is now ";
+
+function beatStatus(kind: string, title: string | undefined): string | null {
+  if (kind !== "status_changed" || !title?.startsWith(STATUS_TITLE_PREFIX)) return null;
+  return title.slice(STATUS_TITLE_PREFIX.length);
+}
+
+function beatRegister(kind: string, status: string | null): BeatRegister {
+  if (isLoopRunStatus(status)) return STATUS_REGISTER[status];
   return (BEAT_REGISTER as Record<string, BeatRegister>)[kind] ?? DEFAULT_REGISTER;
+}
+
+function beatTitle(
+  kind: string,
+  title: string | undefined,
+  status: string | null,
+  locale = getLocale()
+): string {
+  if (status) {
+    return m.loops_run_status_status({ status: loopStatusLabel(status, locale) }, { locale });
+  }
+  return title ? title : fallbackTitle(kind, locale);
 }
 
 /**
@@ -205,8 +244,9 @@ export function buildStoryBeat(
   lineage?: LoopRunLineage,
   locale = getLocale()
 ): LoopStoryBeat {
-  const register = beatRegister(entry.kind);
   const title = entry.title?.trim();
+  const status = beatStatus(entry.kind, title);
+  const register = beatRegister(entry.kind, status);
   const attempt = entry.attempt;
   return {
     key: `${entry.seq}`,
@@ -216,7 +256,7 @@ export function buildStoryBeat(
     at: entry.at,
     tone: register.tone,
     icon: register.icon,
-    title: title ? title : fallbackTitle(entry.kind, locale),
+    title: beatTitle(entry.kind, title, status, locale),
     count: beatCount(entry),
     nodeId: entry.node_id ?? null,
     generation: typeof entry.generation === "number" ? entry.generation : null,
