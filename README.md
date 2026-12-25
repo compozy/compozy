@@ -181,16 +181,15 @@ setup.
 
 ## Comes with what you would otherwise build
 
-| Built in       | What you get                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| **Sessions**   | Agent work that outlives the terminal. Fork a session, continue it with another agent, rewind to a checkpoint, or steer it mid-turn. |
-| **Files**      | Browse and search the project, and review a session's diff against its base.                                                         |
-| **Terminal**   | Runtime-owned shells you can open, watch, and hand to an agent.                                                                      |
-| **Desktops**   | Persistent desktops with browser-style tabs and side-by-side splits, a command palette, and a global hotkey.                         |
-| **Workspaces** | See all projects at once, work without a project, and give parallel agents their own worktree.                                       |
-| **Tasks**      | Durable work a session claims, heartbeats, and closes with evidence.                                                                 |
-| **Profiles**   | Separate work on one install. Profiles organize work; they are not a security boundary.                                              |
-| **Gateway**    | The daemon starts reachable only on this machine. Remote access is off until you turn it on.                                         |
+| Built in        | What you get                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Sessions**    | Agent work that outlives the terminal. Fork a session, continue it with another agent, rewind to a checkpoint, or steer it mid-turn. |
+| **Files**       | Browse and search the project, and review a session's diff against its base.                                                         |
+| **Terminal**    | Runtime-owned shells you can open, watch, and hand to an agent.                                                                      |
+| **Desktops**    | Persistent desktops with browser-style tabs and side-by-side splits, a command palette, and a global hotkey.                         |
+| **Workspaces**  | See all projects at once, work without a project, and give parallel agents their own worktree.                                       |
+| **Profiles**    | Separate work on one install. Profiles organize work; they are not a security boundary.                                              |
+| **Local first** | The daemon starts reachable only on this machine. Remote access is off until you turn it on.                                         |
 
 And the smaller things: park a session for Later with a reason and a date, folders and bulk
 actions, a vault that keeps secrets out of config files, hooks on daemon events, skills from any
@@ -206,8 +205,6 @@ source, MCP sign-in, a curated model catalog, session health, and one-click upda
   land in a file you can open.
 - **Leave a briefing waiting every weekday.** A schedule starts an agent with nobody watching.
   Every run is recorded, with retry on failure.
-- **Keep release checks as claimed work.** Each concern is a task an agent claims. Runs close
-  with evidence.
 - **Wait for a person before a sensitive action.** A tool call can require approval before it
   runs.
 
@@ -250,13 +247,13 @@ flowchart LR
   people(["People"]) --> surfaces
   agents(["Agents"]) --> surfaces
   surfaces["Desktop and web · CLI · HTTP/SSE · UDS · MCP · native tools"] --> daemon
-  daemon["compozy daemon<br/>sessions · tasks · Loops · automations · approvals"]
+  daemon["compozy daemon<br/>sessions · Loops · automations · approvals"]
   daemon --> clis["Agent CLIs over ACP<br/>Claude Code · Codex · Cursor · …"]
   daemon --> state[("SQLite state<br/>on your machine")]
   daemon --> ext["Extensions · hooks · skills"]
 ```
 
-One Go binary runs a local daemon that owns every session, task, Loop run, and approval, and
+One Go binary runs a local daemon that owns every session, Loop run, and approval, and
 talks to agent CLIs over ACP (Agent Client Protocol). The desktop app, the web UI, the CLI,
 HTTP/SSE, the Unix socket, MCP, and native tools all read and change that same state, so people
 and agents manage the same work and nothing has to be glued together. State stays in SQLite on
