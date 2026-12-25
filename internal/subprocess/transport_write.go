@@ -8,10 +8,11 @@ import (
 	"time"
 )
 
-// cancelWriteTimeout bounds how long a canceled caller waits for its own cancel notification.
+// cancelWriteTimeout bounds how long a canceled caller waits to send its cancel notification.
 const cancelWriteTimeout = 250 * time.Millisecond
 
-var errTransportWriting = errors.New("subprocess: transport is writing another frame")
+// errFrameStarted reports that the caller stopped, but the child can still receive the frame.
+var errFrameStarted = errors.New("subprocess: caller stopped during a frame write")
 
 // writeJSON sends one frame. The context bounds the wait of the caller and not the frame, because a
 // cut frame would end the transport for every other caller. A frame that started keeps the write slot
@@ -44,7 +45,7 @@ func (t *transport) writeFrame(ctx context.Context, encoded []byte) error {
 		}
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("subprocess: write frame: %w", ctx.Err())
+		return fmt.Errorf("%w: %w", errFrameStarted, ctx.Err())
 	}
 }
 
@@ -61,23 +62,22 @@ func (t *transport) releaseWrite() {
 	<-t.writeSlot
 }
 
-// sendCancel never waits for another frame: its caller already stopped waiting for the child.
-func (t *transport) sendCancel(ctx context.Context, method string, id json.RawMessage) error {
-	encoded, err := t.encodeJSONFrame(rpcRequest{
+// sendCancel tells the child to stop a call that the caller no longer waits for. It waits for the
+// frame in progress only for a short time, because a child that does not read must not hold the caller.
+func (t *transport) sendCancel(ctx context.Context, method string, id json.RawMessage) {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelWriteTimeout)
+	defer cancel()
+	if err := t.writeJSON(writeCtx, rpcRequest{
 		JSONRPC: jsonRPCVersion,
 		Method:  jsonRPCCancel,
 		Params:  rpcCancelParams{ID: id},
-	})
-	if err != nil {
-		return fmt.Errorf("subprocess: cancel %q: %w", method, err)
+	}); err != nil {
+		t.process.logger.Debug(
+			"subprocess cancellation notification failed",
+			transportMethodKey,
+			method,
+			transportErrorKey,
+			err,
+		)
 	}
-	if !t.tryAcquireWrite() {
-		return fmt.Errorf("subprocess: cancel %q: %w", method, errTransportWriting)
-	}
-	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelWriteTimeout)
-	defer cancel()
-	if err := t.writeFrame(writeCtx, encoded); err != nil {
-		return fmt.Errorf("subprocess: cancel %q: %w", method, err)
-	}
-	return nil
 }

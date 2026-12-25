@@ -1,11 +1,13 @@
 package subprocess
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -183,6 +185,67 @@ func TestProcessShutdownCancellationContract(t *testing.T) {
 			t.Fatal("Shutdown() did not escalate while the pipe was full")
 		}
 	})
+
+	for _, tc := range []struct {
+		name       string
+		otherFrame bool
+	}{
+		{name: "Should cancel a call that stopped while its own frame was blocked"},
+		{name: "Should cancel a call that stopped while another frame was blocked", otherFrame: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				stdin, frames := io.Pipe()
+				process := newStalledShutdownProcess(t, frames)
+				process.logger = slog.New(slog.DiscardHandler)
+				callCtx, cancelCall := context.WithCancel(t.Context())
+				defer cancelCall()
+				called := make(chan error, 1)
+				go func() {
+					called <- process.Call(callCtx, "echo", nil, nil)
+					if err := frames.Close(); err != nil {
+						t.Errorf("close frames: %v", err)
+					}
+				}()
+
+				reader := bufio.NewReader(stdin)
+				if tc.otherFrame {
+					if _, err := reader.ReadBytes('\n'); err != nil {
+						t.Fatalf("read the call: %v", err)
+					}
+					go func() {
+						if err := process.transport.sendResult(json.RawMessage("7"), nil); err != nil {
+							t.Errorf("sendResult() error = %v", err)
+						}
+					}()
+				}
+				synctest.Wait()
+				cancelCall()
+				synctest.Wait()
+				if _, err := reader.ReadBytes('\n'); err != nil {
+					t.Fatalf("read the blocked frame: %v", err)
+				}
+				line, err := reader.ReadBytes('\n')
+				if err != nil {
+					t.Fatalf("read the cancel notification: %v", err)
+				}
+				var request struct {
+					Method string          `json:"method"`
+					Params rpcCancelParams `json:"params"`
+				}
+				if err := json.Unmarshal(line, &request); err != nil {
+					t.Fatalf("decode the cancel notification: %v", err)
+				}
+				if request.Method != jsonRPCCancel || string(request.Params.ID) != "1" {
+					t.Fatalf("frame = %s, want the cancel of the call", line)
+				}
+				if err := <-called; !errors.Is(err, context.Canceled) {
+					t.Fatalf("Call() error = %v, want context.Canceled", err)
+				}
+			})
+		})
+	}
 
 	t.Run("Should accept transport closure after a cooperative shutdown request", func(t *testing.T) {
 		t.Parallel()
