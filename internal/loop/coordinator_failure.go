@@ -14,7 +14,7 @@ const (
 	coordinatorFailureNodeRecovery  = "Correct the node or the data that it reads, then start a new run."
 	coordinatorFailureNodeTextLimit = 512
 	coordinatorFailureCodeWatchPoll = "watch_poll_failed"
-	coordinatorFailureWatchCause    = "The watch source failed before it could produce a generation."
+	coordinatorFailureWatchCause    = "The watch source failed in each of its last polls."
 	coordinatorFailureWatchRecovery = "Verify the Loop watch provider and workspace prerequisites, then start a new run."
 )
 

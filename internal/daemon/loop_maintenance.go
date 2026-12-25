@@ -39,6 +39,7 @@ type loopMaintenanceSource struct {
 	executions             loopCoordinatorExecutionClaimer
 	store                  loopRuntimeStore
 	watchEventsGapScan     *loopWatchEventsGapScanState
+	watchPollScan          *loopWatchPollScanState
 	loopRetryDueScan       *loopRetryDueScanState
 	loopWaitDueScan        *loopWaitDueScanState
 	loopWaitEscalationScan *loopWaitEscalationScanState

@@ -2162,6 +2162,186 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 	)
 }
 
+// Invariant: a watching run with a due watch-source poll gets one coordinator for each due time.
+// Owning layer: the Loop store, which holds the only clock of a watch source.
+func TestGlobalDBDueLoopWatchPolls(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should wake a parked watch source each time its poll is due", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		created := parkWatchSourceLoopForTest(ctx, t, globalDB, now, "watch-source-due")
+		origin := coordinatorActorContextForTest().Origin
+		scan := func(step string, at time.Time) []execution.Execution {
+			t.Helper()
+			runs, _, err := globalDB.EnqueueDueLoopWatchPollsPage(
+				ctx, origin, at, looppkg.ParkedWatchEventScanCursor{}, 10,
+			)
+			if err != nil {
+				t.Fatalf("EnqueueDueLoopWatchPollsPage(%s) error = %v", step, err)
+			}
+			return runs
+		}
+
+		if early := scan("before the poll time", now.Add(30*time.Second)); len(early) != 0 {
+			t.Fatalf("wakes before the poll time = %#v, want none", early)
+		}
+		later := now.Add(time.Hour)
+		first := scan("first due time", later)
+		if len(first) != 1 || first[0].LoopRunID != string(created.ID) ||
+			first[0].Kind != execution.KindCoordinator {
+			t.Fatalf("wakes at the poll time = %#v, want one coordinator of %q", first, created.ID)
+		}
+		if open := scan("open coordinator", later); len(open) != 0 {
+			t.Fatalf("wakes with an open coordinator = %#v, want none", open)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			"UPDATE loop_executions SET status = 'completed', ended_at = ? WHERE id = ?",
+			store.FormatTimestamp(later), first[0].ID,
+		); err != nil {
+			t.Fatalf("settle the first wake: %v", err)
+		}
+		if second := scan("second due time", later); len(second) != 1 || second[0].ID == first[0].ID {
+			t.Fatalf("wakes after the first wake settled = %#v, want one new coordinator", second)
+		}
+	})
+
+	t.Run("Should poll a source without a stored time and skip a paused node", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		legacy := parkWatchSourceLoopForTest(ctx, t, globalDB, now, "watch-source-a-legacy")
+		paused := parkWatchSourceLoopForTest(ctx, t, globalDB, now, "watch-source-b-paused")
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_generation_outputs SET output_ref = '{"kind":"watch_source_pending"}'
+			WHERE node_id = 'watch_reviews'`,
+		); err != nil {
+			t.Fatalf("remove the poll times: %v", err)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_generation_outputs SET output_ref = 'sha256:large-output' WHERE node_id = 'fix_review'`,
+		); err != nil {
+			t.Fatalf("store content-addressed outputs: %v", err)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`INSERT INTO loop_node_controls (loop_run_id, node_id, paused, revision, updated_at)
+			VALUES (?, 'watch_reviews', 1, 1, ?)`,
+			string(paused.ID), now,
+		); err != nil {
+			t.Fatalf("pause the watch node: %v", err)
+		}
+
+		runs, next, err := globalDB.EnqueueDueLoopWatchPollsPage(
+			ctx, coordinatorActorContextForTest().Origin, now, looppkg.ParkedWatchEventScanCursor{}, 1,
+		)
+		if err != nil {
+			t.Fatalf("EnqueueDueLoopWatchPollsPage() error = %v", err)
+		}
+		if len(runs) != 1 || runs[0].LoopRunID != string(legacy.ID) {
+			t.Fatalf("wakes = %#v, want one wake of %q", runs, legacy.ID)
+		}
+		want := looppkg.ParkedWatchEventScanCursor{
+			WorkspaceID: "ws-a", LoopRunID: string(legacy.ID), NodeID: "watch_reviews",
+		}
+		if next != want {
+			t.Fatalf("cursor of a full page = %+v, want %+v", next, want)
+		}
+		rest, next, err := globalDB.EnqueueDueLoopWatchPollsPage(
+			ctx, coordinatorActorContextForTest().Origin, now, next, 1,
+		)
+		if err != nil {
+			t.Fatalf("EnqueueDueLoopWatchPollsPage(next) error = %v", err)
+		}
+		if len(rest) != 0 || next != (looppkg.ParkedWatchEventScanCursor{}) {
+			t.Fatalf("last page = %#v with cursor %+v, want no wake and an empty cursor", rest, next)
+		}
+	})
+}
+
+func parkWatchSourceLoopForTest(
+	ctx context.Context,
+	t *testing.T,
+	globalDB *GlobalDB,
+	now time.Time,
+	loopRunID string,
+) looppkg.Run {
+	t.Helper()
+	resolved, err := looppkg.NewCompiler().Compile(dsl.Definition{
+		APIVersion: dsl.APIVersion,
+		Kind:       dsl.KindLoop,
+		Graph: dsl.Graph{
+			Nodes: []dsl.Node{
+				{
+					ID:        "watch_reviews",
+					Class:     dsl.NodeClassSource,
+					Kind:      string(dsl.SourceWatchSource),
+					WatchSpec: map[string]any{"kind": "reviews"},
+				},
+				{
+					ID:    "fix_review",
+					Class: dsl.NodeClassAction,
+					Kind:  string(dsl.ActionTransform),
+					Params: dsl.NodeParams{
+						"map": map[string]any{"ok": map[string]any{"value": true}},
+					},
+				},
+			},
+			Edges: []dsl.Edge{{From: "watch_reviews", To: "fix_review"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile(watch source) error = %v", err)
+	}
+	loopRun := testLoopRun(loopRunID, now, looppkg.StatusRunning)
+	pinLoopRunDefinitionForTest(t, &loopRun, resolved)
+	loopRun.WorkspaceID = "ws-a"
+	created, err := globalDB.CreateLoopRunForStart(ctx, loopRun, dsl.ConcurrencyAllow)
+	if err != nil {
+		t.Fatalf("CreateLoopRunForStart(%s) error = %v", loopRunID, err)
+	}
+	runner, err := looppkg.NewCoordinatorRunner(
+		globalDB,
+		globalDB,
+		globalDB,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		looppkg.WithCoordinatorWatchPoller(watchpkg.PollerFunc(
+			func(context.Context, watchpkg.PollRequest) (watchpkg.PollResponse, error) {
+				return watchpkg.PollResponse{EventKey: "reviews:poll", StateDigest: "sha256:current"}, nil
+			},
+		)),
+	)
+	if err != nil {
+		t.Fatalf("NewCoordinatorRunner(watch source) error = %v", err)
+	}
+	claim, exec := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now)
+	plan, err := runner.Run(ctx, exec.ID)
+	if err != nil {
+		t.Fatalf("Run(%s) error = %v", loopRunID, err)
+	}
+	result, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
+		Fence: claimFenceForTest(claim),
+		Plan:  plan,
+		Actor: coordinatorActorContextForTest(),
+		At:    now.Add(time.Second),
+	}, looppkg.NewStoreFinalizer())
+	if err != nil {
+		t.Fatalf("ApplyLoopCoordinatorPlan(%s) error = %v", loopRunID, err)
+	}
+	if got, want := coordinatorResultStatus(t, &result), string(looppkg.StatusWatching); got != want {
+		t.Fatalf("%s loop status = %q, want %q", loopRunID, got, want)
+	}
+	return created
+}
+
 func TestGlobalDBWatchEventsHelpers(t *testing.T) {
 	t.Parallel()
 

@@ -58,6 +58,13 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		if digest != "sha256:current" {
 			t.Fatalf("pending digest = %q, want sha256:current", digest)
 		}
+		schedule, err := watchpkg.PollScheduleFromOutputRef(outputs["watch_reviews"].OutputRef)
+		if err != nil {
+			t.Fatalf("PollScheduleFromOutputRef() error = %v", err)
+		}
+		if !schedule.NextPollAt.After(now) {
+			t.Fatalf("NextPollAt = %v, want a time after %v", schedule.NextPollAt, now)
+		}
 		if len(plan.NodeExecutions) != 0 {
 			t.Fatalf("NodeRuns = %#v, want none while watching", plan.NodeExecutions)
 		}
@@ -132,7 +139,10 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
 		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
 		coordinatorRun := watchCoordinatorRun(loopRun)
-		pendingRef, err := watchpkg.PendingOutputRef(watchpkg.PollResponse{StateDigest: "sha256:previous"})
+		pendingRef, err := watchpkg.PendingOutputRef(
+			watchpkg.PollResponse{StateDigest: "sha256:previous"},
+			watchpkg.PollSchedule{NextPollAt: now},
+		)
 		if err != nil {
 			t.Fatalf("PendingOutputRef() error = %v", err)
 		}
@@ -184,6 +194,96 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		post := outputsByNodeForTest(coordinatorPostReservePayloadForTest(t, plan).Outputs)
 		if got, want := post["fix_review"].Status, generationOutputEnqueued; got != want {
 			t.Fatalf("fix output status = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should wait for the stored time before the next poll", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
+		coordinatorRun := watchCoordinatorRun(loopRun)
+		pendingRef, err := watchpkg.PendingOutputRef(
+			watchpkg.PollResponse{StateDigest: "sha256:previous"},
+			watchpkg.PollSchedule{NextPollAt: now.Add(time.Second)},
+		)
+		if err != nil {
+			t.Fatalf("PendingOutputRef() error = %v", err)
+		}
+		runner := newWatchCoordinatorRunnerForTest(
+			t, loopRun, &coordinatorRun, nil, watchSourceOutputsForTest(pendingRef),
+			watchPollerFunc(func(context.Context, watchpkg.PollRequest) (watchpkg.PollResponse, error) {
+				t.Error("Poll() ran before its stored time")
+				return watchpkg.PollResponse{}, nil
+			}),
+		)
+		runner.now = func() time.Time { return now }
+
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if !plan.Yield || plan.Terminal != nil {
+			t.Fatalf("plan Yield = %v, Terminal = %#v; want a yield", plan.Yield, plan.Terminal)
+		}
+	})
+
+	t.Run("Should back off failed polls and end the run after the last one", func(t *testing.T) {
+		t.Parallel()
+
+		providerErr := errors.New("provider down")
+		now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-24*time.Hour))
+		coordinatorRun := watchCoordinatorRun(loopRun)
+		ref, err := watchpkg.PendingOutputRef(
+			watchpkg.PollResponse{StateDigest: "sha256:previous"}, watchpkg.PollSchedule{},
+		)
+		if err != nil {
+			t.Fatalf("PendingOutputRef() error = %v", err)
+		}
+		poll := func() (CoordinatorCompletionPlan, error) {
+			runner := newWatchCoordinatorRunnerForTest(
+				t, loopRun, &coordinatorRun, nil, watchSourceOutputsForTest(ref),
+				watchPollerFunc(func(
+					ctx context.Context,
+					req watchpkg.PollRequest,
+				) (watchpkg.PollResponse, error) {
+					if _, bounded := ctx.Deadline(); !bounded {
+						t.Error("Poll() context has no deadline")
+					}
+					if req.ExpectedStateDigest != "sha256:previous" {
+						t.Errorf("ExpectedStateDigest = %q, want the last observed digest", req.ExpectedStateDigest)
+					}
+					return watchpkg.PollResponse{}, providerErr
+				}),
+			)
+			runner.now = func() time.Time { return now }
+			return runner.Run(t.Context(), coordinatorRun.ID)
+		}
+
+		for failure, wantDelay := range []time.Duration{
+			time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute,
+		} {
+			plan, err := poll()
+			if err != nil {
+				t.Fatalf("Run(failure %d) error = %v, want the run to keep watching", failure+1, err)
+			}
+			if !plan.Yield || plan.Terminal != nil {
+				t.Fatalf("failure %d: Yield = %v, Terminal = %#v; want a yield", failure+1, plan.Yield, plan.Terminal)
+			}
+			ref = outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)["watch_reviews"].OutputRef
+			schedule, err := watchpkg.PollScheduleFromOutputRef(ref)
+			if err != nil {
+				t.Fatalf("PollScheduleFromOutputRef() error = %v", err)
+			}
+			if schedule.Failures != failure+1 || !schedule.NextPollAt.Equal(now.Add(wantDelay)) ||
+				!strings.Contains(schedule.LastError, providerErr.Error()) {
+				t.Fatalf("schedule after failure %d = %+v, want a delay of %s", failure+1, schedule, wantDelay)
+			}
+			now = schedule.NextPollAt
+		}
+		if _, err := poll(); !errors.Is(err, providerErr) {
+			t.Fatalf("Run(last failure) error = %v, want %v", err, providerErr)
 		}
 	})
 
@@ -773,6 +873,13 @@ type watchPollerFunc func(context.Context, watchpkg.PollRequest) (watchpkg.PollR
 
 func (f watchPollerFunc) Poll(ctx context.Context, req watchpkg.PollRequest) (watchpkg.PollResponse, error) {
 	return f(ctx, req)
+}
+
+func watchSourceOutputsForTest(pendingRef string) coordinatorRunnerOutputs {
+	return coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+		{Generation: 1, NodeID: "watch_reviews", Status: generationOutputPending, OutputRef: pendingRef},
+		{Generation: 1, NodeID: "fix_review", Status: generationOutputPending},
+	}}}
 }
 
 func watchLoopRun(status Status, generation int, lastProgressAt time.Time) Run {

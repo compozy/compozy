@@ -66,8 +66,8 @@ restart restores the same `child_loop_run_id` without submitting another child. 
   <WorkflowStep title="Evidence-based liveness">
     A long-running node stays healthy while the daemon sees stream activity, an in-flight tool, or
     transport presence. Silence raises an attention flag; duration alone never ends, pauses, or
-    cancels the node. Only a `watch-source` that exceeds its authored silence window ends the run
-    `stalled`.
+    cancels the node. Only a `watch-source` that exceeds its silence window of 30 minutes ends the
+    run `stalled`.
   </WorkflowStep>
 </Workflow>
 

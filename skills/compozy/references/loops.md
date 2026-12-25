@@ -950,6 +950,11 @@ window `stalled` (reason `watch_source_silence`). Watch sources are extension-de
 `spec-cycle` extension does not publish one. Every `watch/poll` response must carry a stable
 `event_key`; missing, invalid UTF-8, or values over 256 bytes fail before admission, with no fallback.
 
+The daemon polls a waiting source each 60 seconds and gives one poll 30 seconds. A failed poll keeps
+the run `watching` and doubles the delay (1, 2, 4, 8 minutes). The fifth failure in sequence ends the
+run `failed` with `watch_poll_failed`. A `ready: false` answer 30 minutes after the last progress ends
+the run `stalled`.
+
 ## Agent-led spec delivery
 
 `spec-cycle` ships no Loops. Its extension process provides the Spec Cycle panel tools `ext__spec_cycle__attach` and `ext__spec_cycle__panel_read` (see `references/session-panels.md`) and the spec page tool `ext__spec_cycle__render_overview` (see `references/tools-and-skills.md`). Use `spec_conductor` for spec delivery, `orchestrator` for small work, and `reviewer` followed by `code_implementer` for remediation. Removed Loop/tool references fail where invoked; existing task files and saved overrides remain intact. Agent procedures own session monitoring and recovery.
