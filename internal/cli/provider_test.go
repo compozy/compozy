@@ -472,6 +472,18 @@ func TestProviderInspectCommand(t *testing.T) {
 		if strings.Contains(stdout, "session-env-inspection-secret-canary") {
 			t.Fatal("provider inspect leaked the declared environment value")
 		}
+		stdout, _, err = executeRootCommand(t, deps, "--profile", "marketing",
+			"provider", "auth", "status", "custom", "--local", "--no-probe", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status providerAuthStatusRecord
+		if err := json.Unmarshal([]byte(stdout), &status); err != nil {
+			t.Fatal(err)
+		}
+		if len(status.Credentials) != 1 || status.Credentials[0].Source != record.Credentials[0].Source {
+			t.Fatalf("profile credential source differs from provider inspect")
+		}
 	})
 }
 

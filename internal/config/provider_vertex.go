@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -369,6 +370,13 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 	if !provider.VertexEnabled() {
 		return nil
 	}
+	if endpoint := strings.TrimSpace(provider.Models.Discovery.Endpoint); endpoint != "" &&
+		provider.Vertex.EffectiveAuth() == ProviderVertexAuthAPIKey {
+		parsed, err := url.Parse(endpoint)
+		if err != nil || parsed.Scheme != urlSchemeHTTPS {
+			return fmt.Errorf("providers.%s.models.discovery.endpoint must use HTTPS with a Vertex API key", name)
+		}
+	}
 	if err := provider.ValidateVertexCommand(name, provider.Command); err != nil {
 		return err
 	}
@@ -395,31 +403,8 @@ func vertexReservedEnvironment(key string) bool {
 	switch strings.ToUpper(strings.TrimSpace(key)) {
 	case "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY",
 		"GOOGLE_GENAI_USE_VERTEXAI", "CLAUDE_CODE_USE_VERTEX", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
-		"ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION":
+		"ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_FOUNDRY":
 		return true
 	}
 	return false
-}
-
-// ValidateVertexCommand checks effective launch commands, including hook replacements.
-func (p ProviderConfig) ValidateVertexCommand(name, command string) error {
-	if !p.VertexEnabled() {
-		return nil
-	}
-	if strings.TrimSpace(command) != "" {
-		parsed, err := ParseLaunchCommand(command)
-		if err != nil {
-			return fmt.Errorf("providers.%s.command: %w", name, err)
-		}
-		for _, assignment := range parsed.Environment {
-			key, _, _ := strings.Cut(assignment, "=")
-			upper := strings.ToUpper(key)
-			isolatedSelector := p.EffectiveHomePolicy() == ProviderHomePolicyIsolated && VertexADCSelector(key)
-			if vertexReservedEnvironment(upper) || upper == "GEMINI_CLI_HOME" || upper == "GEMINI_MODEL" ||
-				isolatedSelector {
-				return fmt.Errorf("providers.%s.command assignment %s conflicts with Vertex routing", name, key)
-			}
-		}
-	}
-	return nil
 }

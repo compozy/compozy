@@ -103,6 +103,13 @@ const AUTH_STATE_LABEL = (locale: Locale): Record<string, string> => ({
 });
 
 /** Plain label for a raw `auth_status.state` value; unknown values read as unavailable. */
-export function providerAuthStateLabel(state: string, locale: Locale = getLocale()): string {
+export function providerAuthStateLabel(
+  state: string,
+  locale: Locale = getLocale(),
+  unverified = false
+): string {
+  if (unverified && state.trim() === "authenticated") {
+    return m.settings_providers_access_unverified({}, { locale });
+  }
   return AUTH_STATE_LABEL(locale)[state.trim()] ?? m.settings_providers_unavailable({}, { locale });
 }

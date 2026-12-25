@@ -1840,7 +1840,19 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			}
 			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "team.json")
 			t.Setenv("OPTIONAL_TEAM_DIR", "")
-			h := newHarness(t)
+			var seen modelcatalog.CatalogExecutionContext
+			h := newHarness(
+				t,
+				WithWorktreeResolver(&fakeSessionWorktreeResolver{id: "tree", root: cwd}),
+				WithModelCatalog(
+					modelCatalogStub{onList: func(opts modelcatalog.ListOptions) { seen = opts.ExecutionContext }},
+				),
+			)
+			parent := &Info{WorkspaceID: h.workspaceID, ProfileID: "research", WorktreeID: "tree"}
+			scope, err := h.manager.subagentScope(t.Context(), parent, "research", t.TempDir())
+			if err != nil || scope.cwd != cwd {
+				t.Fatalf("child worktree: %s, %v", scope.cwd, err)
+			}
 			cfg := runtimeMCPTestConfig(t)
 			cfg.Providers["gemini"] = compozyconfig.ProviderConfig{
 				Command: shellquote.Join(os.Args[0]),
@@ -1850,11 +1862,19 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 				},
 			}
 			r := managerSubagentRuntime{m: h.manager}
-			option, err := r.providerOption(t.Context(), &cfg, "gemini", "default", cwd)
+			option, err := r.providerOption(t.Context(), &cfg, "gemini", scope)
 			if err != nil || !option.CanDelegate {
 				t.Fatalf("workspace readiness: %v %v", option.Constraints, err)
 			}
-			option, err = r.providerOption(t.Context(), &cfg, "gemini", "default", t.TempDir())
+			if seen != modelCatalogExecutionContext(parent.ProfileID, parent.WorkspaceID) {
+				t.Fatalf("catalog scope = %#v", seen)
+			}
+			option, err = r.providerOption(
+				t.Context(),
+				&cfg,
+				"gemini",
+				subagentProviderScope{profileName: "default", cwd: t.TempDir()},
+			)
 			if err != nil || option.CanDelegate {
 				t.Fatalf("foreign directory readiness: %v %v", option.Constraints, err)
 			}
@@ -1890,7 +1910,7 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 			Vertex: &compozyconfig.ProviderVertexConfig{APIKeyRef: "vault:providers/gemini/missing"}}
 		r := managerSubagentRuntime{m: h.manager}
 		for _, name := range []string{"research", "default"} {
-			option, err := r.providerOption(t.Context(), &cfg, "gemini", name, "")
+			option, err := r.providerOption(t.Context(), &cfg, "gemini", subagentProviderScope{profileName: name})
 			if err != nil || option.CanDelegate != (name == "research") {
 				t.Fatalf("profile %q readiness: %v %v", name, option.Constraints, err)
 			}
@@ -1920,7 +1940,7 @@ func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 				t.Fatalf("declared readiness = %v, want unverified", got)
 			}
 			r := managerSubagentRuntime{m: h.manager}
-			option, err := r.providerOption(t.Context(), &cfg, "gemini", "", "")
+			option, err := r.providerOption(t.Context(), &cfg, "gemini", subagentProviderScope{})
 			if err != nil || !option.CanDelegate {
 				t.Fatalf("subagent readiness = %v, %v", option.Constraints, err)
 			}

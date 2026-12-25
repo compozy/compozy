@@ -43,6 +43,7 @@ export function deriveProviderStateLabel(provider: SettingsProviderEntry): Provi
   if (!providerCredentialsConfigured(provider) || authState === "missing_credential") {
     return "unconfigured";
   }
+  if (authState === "authenticated" && provider.auth_status?.unverified) return "auth-unknown";
   if (authMode(provider) === "none" || authState === "none" || authState === "authenticated") {
     return "installed";
   }
@@ -142,6 +143,15 @@ export function getProviderStateView(
         cta: { label: m.settings_providers_sign_in_9({}, { locale }), intent: "configure" },
       };
     case "auth-unknown":
+      if (provider.auth_status?.state === "authenticated" && provider.auth_status.unverified) {
+        return {
+          tone: "info",
+          label,
+          display: m.settings_providers_access_unverified({}, { locale }),
+          hint: provider.auth_status.message?.trim() || null,
+          cta: { label: m.settings_providers_edit_settings({}, { locale }), intent: "edit" },
+        };
+      }
       return {
         tone: "info",
         label,

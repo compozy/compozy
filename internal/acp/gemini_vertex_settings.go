@@ -98,7 +98,7 @@ func validateGeminiPolicies(
 		if err != nil {
 			return err
 		}
-		if err := checkGeminiVertexAuth(settings, source.scope); err != nil {
+		if err := checkGeminiVertexAuth(settings, source.scope, lookup); err != nil {
 			return err
 		}
 	}
@@ -122,7 +122,7 @@ func validateGeminiPolicies(
 		return err
 	}
 	delete(defaultsAuth, "selectedType")
-	return checkGeminiVertexAuth(defaults, "system defaults")
+	return checkGeminiVertexAuth(defaults, "system defaults", lookup)
 }
 
 func geminiVertexHomes(
@@ -238,7 +238,7 @@ func readGeminiSettings(ctx context.Context, path string, limit int64) (map[stri
 	return settings, nil
 }
 
-func checkGeminiVertexAuth(settings map[string]any, scope string) error {
+func checkGeminiVertexAuth(settings map[string]any, scope string, lookup func(string) (string, bool)) error {
 	security, err := geminiSettingsObject(settings, "security")
 	if err != nil {
 		return err
@@ -248,7 +248,7 @@ func checkGeminiVertexAuth(settings map[string]any, scope string) error {
 		return err
 	}
 	for _, key := range []string{"selectedType", "enforcedType"} {
-		if value, exists := auth[key]; exists && value != nil && value != "" && value != geminiVertexAuth {
+		if !geminiAuthCompatible(auth[key], lookup) {
 			return fmt.Errorf(
 				"acp: Gemini %s security.auth.%s conflicts with Vertex; configure vertex-ai in the owning settings",
 				scope,
@@ -281,4 +281,33 @@ func geminiDefaultSystemSettingsPath() string {
 	default:
 		return "/etc/gemini-cli/settings.json"
 	}
+}
+
+func geminiAuthCompatible(raw any, lookup func(string) (string, bool)) bool {
+	if raw == nil || raw == "" {
+		return true
+	}
+	value, ok := raw.(string)
+	if !ok {
+		return false
+	}
+	expanded, resolved := expandGeminiSetting(value, lookup)
+	return resolved && expanded == geminiVertexAuth
+}
+
+// Resolve against the child environment only. Never include the expanded text in a diagnostic.
+func expandGeminiSetting(raw string, lookup func(string) (string, bool)) (string, bool) {
+	resolved := true
+	expanded := os.Expand(raw, func(expression string) string {
+		name, fallback, hasFallback := strings.Cut(expression, ":-")
+		value, found := lookup(name)
+		if hasFallback && (!found || value == "") {
+			return fallback
+		}
+		if !found {
+			resolved = false
+		}
+		return value
+	})
+	return expanded, resolved
 }

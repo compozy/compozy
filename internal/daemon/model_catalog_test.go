@@ -5296,7 +5296,24 @@ func TestVertexModelCatalogGeneration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := modelcatalog.NewService(db, []modelcatalog.Source{live}, modelcatalog.MergeOptions{})
+			directProbe := &vertexCatalogProbe{}
+			directConfig := provider
+			directConfig.RuntimeProvider, directConfig.Vertex = "claude", nil
+			direct, err := modelcatalog.NewLiveProviderSource(
+				"direct",
+				directConfig,
+				&modelcatalog.LiveProviderSourcesConfig{
+					HomePaths: home, ACPProbe: directProbe, WorkingDir: t.TempDir(),
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			service, err := modelcatalog.NewService(
+				db,
+				[]modelcatalog.Source{live, direct},
+				modelcatalog.MergeOptions{},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -5311,7 +5328,8 @@ func TestVertexModelCatalogGeneration(t *testing.T) {
 				})
 			}
 			staged := stagedLiveProviderConfigs{
-				sources: map[string]*modelcatalog.LiveProviderSource{"claude": live}, changed: []string{"claude"},
+				sources: map[string]*modelcatalog.LiveProviderSource{"claude": live, "direct": direct},
+				changed: []string{"claude", "direct"},
 			}
 			if err := r.refreshStagedLive(
 				ctx,
@@ -5328,6 +5346,12 @@ func TestVertexModelCatalogGeneration(t *testing.T) {
 			kept := r.catalogExecutionContexts()
 			if len(kept) != 2 || kept[0].WorkspaceID != "offline" || kept[1].WorkspaceID != "working" {
 				t.Fatalf("remembered contexts = %v", kept)
+			}
+			directProbe.mu.Lock()
+			directCalls := len(directProbe.dirs)
+			directProbe.mu.Unlock()
+			if directCalls != 3 {
+				t.Fatalf("independent provider refreshed %d scopes, want all three", directCalls)
 			}
 			probe.mu.Lock()
 			defer probe.mu.Unlock()

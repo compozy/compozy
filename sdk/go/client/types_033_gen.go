@@ -185,6 +185,7 @@ type SettingsProviderAdaptersUpdateRequest struct {
 
 // SettingsProviderAuthStatusPayload is a daemon API value.
 type SettingsProviderAuthStatusPayload struct {
+	Unverified  bool                           `json:"unverified,omitempty"`
 	Mode        string                         `json:"mode"`
 	EnvPolicy   string                         `json:"env_policy"`
 	HomePolicy  string                         `json:"home_policy"`

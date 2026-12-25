@@ -257,7 +257,7 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 			gemini.Settings.Vertex.Auth != compozyconfig.ProviderVertexAuthAPIKey {
 			t.Fatalf("gemini.Settings.Vertex = %#v, want api_key ref", gemini.Settings.Vertex)
 		}
-		if got, want := gemini.AuthStatus.State, "authenticated"; got != want {
+		if got, want := gemini.AuthStatus.State, "authenticated"; got != want || !gemini.AuthStatus.Unverified {
 			t.Fatalf("gemini.AuthStatus.State = %q, want %q (message=%q)", got, want, gemini.AuthStatus.Message)
 		}
 		if len(gemini.Credentials) != 1 || gemini.Credentials[0].SecretRef != secretRef ||

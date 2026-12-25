@@ -2240,18 +2240,19 @@ type ModelCatalogRow struct {
 }
 
 type ModelCatalogSource struct {
-	ContextID     string `json:"context_id"`
-	SourceID      string `json:"source_id"`
-	ProviderID    string `json:"provider_id"`
-	SourceKind    string `json:"source_kind"`
-	Priority      int64  `json:"priority"`
-	RefreshState  string `json:"refresh_state"`
-	LastRefreshAt string `json:"last_refresh_at"`
-	NextRefreshAt string `json:"next_refresh_at"`
-	LastSuccessAt string `json:"last_success_at"`
-	LastError     string `json:"last_error"`
-	RowCount      int64  `json:"row_count"`
-	Stale         int64  `json:"stale"`
+	ContextID       string `json:"context_id"`
+	SourceID        string `json:"source_id"`
+	ProviderID      string `json:"provider_id"`
+	SourceKind      string `json:"source_kind"`
+	Priority        int64  `json:"priority"`
+	RefreshState    string `json:"refresh_state"`
+	LastRefreshAt   string `json:"last_refresh_at"`
+	NextRefreshAt   string `json:"next_refresh_at"`
+	LastSuccessAt   string `json:"last_success_at"`
+	LastError       string `json:"last_error"`
+	RowCount        int64  `json:"row_count"`
+	Stale           int64  `json:"stale"`
+	EnrichmentRoute string `json:"enrichment_route"`
 }
 
 type ModelCatalogTransportBinding struct {

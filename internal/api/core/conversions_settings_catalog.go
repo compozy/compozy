@@ -168,6 +168,7 @@ func settingsProviderAuthStatusPayload(
 	value settingspkg.ProviderAuthStatus,
 ) *contract.SettingsProviderAuthStatusPayload {
 	payload := contract.SettingsProviderAuthStatusPayload{
+		Unverified:  value.Unverified,
 		Mode:        string(value.Mode),
 		EnvPolicy:   string(value.EnvPolicy),
 		HomePolicy:  string(value.HomePolicy),

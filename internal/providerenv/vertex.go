@@ -53,6 +53,8 @@ func ApplyVertexEnv(
 	family := provider.VertexRuntimeFamily(providerName)
 	switch family {
 	case vertexClaudeKey:
+		env = unsetEnvValue(env, "CLAUDE_CODE_USE_BEDROCK")
+		env = unsetEnvValue(env, "CLAUDE_CODE_USE_FOUNDRY")
 		env = SetEnvValue(env, "CLAUDE_CODE_USE_VERTEX", "1")
 		if _, present := subprocess.LookupEnv(env, "ENABLE_PROMPT_CACHING_1H"); !present {
 			env = SetEnvValue(env, "ENABLE_PROMPT_CACHING_1H", "1")

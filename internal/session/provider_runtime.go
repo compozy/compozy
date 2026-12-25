@@ -9,6 +9,8 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/providerenv"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
@@ -294,4 +296,37 @@ func (m *Manager) subagentProbeEnv(
 		}
 	}
 	return provider, env, nil
+}
+
+type subagentProviderScope struct {
+	profileName string
+	cwd         string
+	catalog     modelcatalog.CatalogExecutionContext
+}
+
+func (m *Manager) subagentScope(
+	ctx context.Context, parent *Info, profileName, workspaceRoot string,
+) (subagentProviderScope, error) {
+	_, worktreeRoot, err := m.resolveSessionWorktree(ctx, parent.WorkspaceID, parent.WorktreeID)
+	if err != nil {
+		return subagentProviderScope{}, err
+	}
+	if worktreeRoot != "" {
+		workspaceRoot = worktreeRoot
+	}
+	return subagentProviderScope{
+		profileName: profileName, cwd: workspaceRoot,
+		catalog: modelCatalogExecutionContext(parent.ProfileID, parent.WorkspaceID),
+	}, nil
+}
+
+func unavailableSubagentOption(
+	ctx context.Context, option SubagentProviderOption, err error,
+) (SubagentProviderOption, error) {
+	if ctx.Err() != nil {
+		return option, ctx.Err()
+	}
+	option.CanDelegate = false
+	option.Constraints = append(option.Constraints, diagnostics.RedactAndBound(err.Error(), 512))
+	return option, nil
 }

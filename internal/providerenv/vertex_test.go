@@ -23,10 +23,17 @@ func TestApplyVertexEnv(t *testing.T) {
 				Location: "us-east5",
 			},
 		}
-		base := []string{"PATH=/usr/bin", "ANTHROPIC_API_KEY=should-be-cleared"}
+		base := []string{
+			"PATH=/usr/bin",
+			"ANTHROPIC_API_KEY=should-be-cleared",
+			"CLAUDE_CODE_USE_BEDROCK=1",
+			"CLAUDE_CODE_USE_FOUNDRY=1",
+		}
 		got := ApplyVertexEnv("claude-vertex", provider, base)
 
 		assertEnvEqual(t, got, "CLAUDE_CODE_USE_VERTEX", "1")
+		assertEnvAbsent(t, got, "CLAUDE_CODE_USE_BEDROCK")
+		assertEnvAbsent(t, got, "CLAUDE_CODE_USE_FOUNDRY")
 		assertEnvEqual(t, got, "ENABLE_PROMPT_CACHING_1H", "1")
 		assertEnvEqual(t, got, "ANTHROPIC_VERTEX_PROJECT_ID", "gcp-proj-1")
 		assertEnvEqual(t, got, "CLOUD_ML_REGION", "us-east5")

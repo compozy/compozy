@@ -20324,6 +20324,7 @@ export interface components {
       mode: string;
       state: string;
       status_command?: string;
+      unverified?: boolean;
     };
     ProviderErrorDiagnostic: {
       code: string;
@@ -24664,6 +24665,7 @@ export interface components {
       mode: string;
       state: string;
       status_command?: string;
+      unverified?: boolean;
     };
     SettingsProviderCredentialSlotPayload: {
       kind?: string;

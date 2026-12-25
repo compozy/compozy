@@ -34129,6 +34129,9 @@
           },
           "status_command": {
             "type": "string"
+          },
+          "unverified": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -49787,6 +49790,9 @@
           },
           "status_command": {
             "type": "string"
+          },
+          "unverified": {
+            "type": "boolean"
           }
         },
         "required": [

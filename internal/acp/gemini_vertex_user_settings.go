@@ -45,7 +45,7 @@ func preserveGeminiUserRestrictions(
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("acp: cannot safely inspect personal Gemini policies: %w", err)
 	}
-	if err := copyGeminiRestrictions(source, settings); err != nil {
+	if err := copyGeminiRestrictions(source, settings, lookup); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -83,15 +83,8 @@ func importGeminiPolicyPaths(
 			if !ok {
 				return errors.New("acp: invalid personal Gemini policy path")
 			}
-			missing := false
-			path = os.Expand(path, func(key string) string {
-				value, ok := lookup(key)
-				if !ok {
-					missing = true
-				}
-				return value
-			})
-			if missing {
+			path, resolved := expandGeminiSetting(path, lookup)
+			if !resolved || path == "" {
 				return errors.New("acp: personal Gemini policy path has an unresolved environment variable")
 			}
 			if path == "~" {
@@ -109,7 +102,7 @@ func importGeminiPolicyPaths(
 	return nil
 }
 
-func copyGeminiRestrictions(source, settings map[string]any) error {
+func copyGeminiRestrictions(source, settings map[string]any, lookup func(string) (string, bool)) error {
 	userSecurity, err := geminiSettingsObject(source, "security")
 	if err != nil {
 		return err
@@ -118,8 +111,7 @@ func copyGeminiRestrictions(source, settings map[string]any) error {
 	if err != nil {
 		return err
 	}
-	if enforced, exists := auth["enforcedType"]; exists && enforced != nil && enforced != "" &&
-		enforced != geminiVertexAuth {
+	if !geminiAuthCompatible(auth["enforcedType"], lookup) {
 		return errors.New("acp: personal Gemini enforced authentication conflicts with Vertex")
 	}
 	for _, section := range []struct {

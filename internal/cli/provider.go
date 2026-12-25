@@ -38,6 +38,7 @@ type providerAuthCommandSpec = authproviders.ProviderAuthCommandSpec
 type providerAuthCommandResult = authproviders.ProviderAuthCommandResult
 
 type providerAuthStatusRecord struct {
+	Unverified    bool                                  `json:"unverified,omitempty"`
 	SessionEnv    []providerCredentialStatusItem        `json:"session_env,omitempty"`
 	Provider      string                                `json:"provider"`
 	DisplayName   string                                `json:"display_name,omitempty"`
@@ -118,11 +119,7 @@ func newProviderInspectCommand(deps commandDeps) *cobra.Command {
 		Short: "Inspect effective provider authentication and credential sources",
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			profiles, client, err := profileResolutionClientFromDeps(deps)
-			if err != nil {
-				return err
-			}
-			resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
+			name, err := providerCommandProfile(cmd, deps)
 			if err != nil {
 				return err
 			}
@@ -132,7 +129,7 @@ func newProviderInspectCommand(deps commandDeps) *cobra.Command {
 			}
 			record, err := buildProviderAuthStatus(cmd.Context(), deps, runtime, providerAuthStatusOptions{
 				providerRef: args[0],
-				profileName: resolution.Profile.Name,
+				profileName: name,
 				probe:       false,
 			})
 			if err != nil {
@@ -473,4 +470,19 @@ func applyProviderAuthLoginResult(
 	record.Code = classification.Code
 	record.Message = classification.Message
 	record.Probe = &loginResult
+}
+
+func providerCommandProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
+	if selected, ok := commandProfileResolution(cmd); ok {
+		return selected.Profile.Name, nil
+	}
+	profiles, client, err := profileResolutionClientFromDeps(deps)
+	if err != nil {
+		return "", err
+	}
+	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
+	if err != nil {
+		return "", err
+	}
+	return resolution.Profile.Name, nil
 }

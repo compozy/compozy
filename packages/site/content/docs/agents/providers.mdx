@@ -772,6 +772,18 @@ process on the next prompt. The current turn finishes on its original model.
 Claude on Vertex requests the one-hour prompt cache by default. Set
 `ENABLE_PROMPT_CACHING_1H=0` to keep the five-minute duration.
 
+Settings and the CLI show **Configured, access unverified** when a local check finds the credentials.
+The API marks that state with `unverified: true`. Send a prompt to confirm access to the selected model.
+Custom HTTP discovery endpoints that receive a Vertex API key must use HTTPS.
+
+#### Before downgrading
+
+Back up each configuration file before adding a `[providers.<id>.vertex]` table.
+Older daemons reject the entire file when they encounter this table, even with `enabled = false`.
+Before starting an older version, restore a compatible backup or remove the complete Vertex table from
+each affected file. Save the removed settings privately if you plan to reapply them after upgrading.
+Review provider commands and credential bindings before resuming sessions on a direct provider.
+
 #### Enable Vertex with the CLI
 
 For the built-in Claude provider, stage the required project and location before enabling the route.

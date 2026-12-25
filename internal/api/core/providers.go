@@ -224,7 +224,7 @@ func (h *BaseHandlers) observeProviderAuthProbe(
 		return
 	}
 	h.ProviderAuthVerdicts.Record(providerName, provider, env, classification, startedAt)
-	if classification.State != authproviders.ProviderAuthStateAuthenticated {
+	if classification.Unverified || classification.State != authproviders.ProviderAuthStateAuthenticated {
 		return
 	}
 	if h.OnProviderAuthSuccess != nil {
@@ -457,6 +457,7 @@ func providerAuthStatusPayload(
 		}
 	}
 	return contract.ProviderAuthStatusPayload{
+		Unverified: classification.Unverified,
 		Mode:       string(provider.EffectiveAuthMode()),
 		EnvPolicy:  string(provider.EffectiveEnvPolicy()),
 		HomePolicy: string(provider.EffectiveHomePolicy()),

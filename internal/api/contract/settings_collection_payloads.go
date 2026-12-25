@@ -83,6 +83,7 @@ type SettingsProviderCredentialStatusPayload struct {
 }
 
 type SettingsProviderAuthStatusPayload struct {
+	Unverified bool                           `json:"unverified,omitempty"`
 	Mode       string                         `json:"mode"`
 	EnvPolicy  string                         `json:"env_policy"`
 	HomePolicy string                         `json:"home_policy"`

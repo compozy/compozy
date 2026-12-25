@@ -458,6 +458,9 @@ func sourceStatus(
 		LastError:               RedactString(lastError),
 		RetainContextPartitions: sourceRetainsContextPartitions(source),
 	}
+	if dev := enrichmentSource(source); dev != nil {
+		status.EnrichmentRoute = dev.vertexFamilies[providerID]
+	}
 	if state == RefreshStateSucceeded {
 		status.LastSuccess = now
 	}

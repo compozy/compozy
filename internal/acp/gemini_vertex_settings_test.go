@@ -199,6 +199,49 @@ func TestGeminiVertexSettings(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should expand child authentication and policy defaults without exposing their values", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		env := subprocess.LookupEnvFunc([]string{"AUTH_TYPE=vertex-ai", "POLICY_ROOT=team", "OTHER=private-value"})
+		auth := map[string]any{"enforcedType": "$AUTH_TYPE", "selectedType": "${UNSET:-vertex-ai}"}
+		source := map[string]any{
+			"security":         map[string]any{"auth": auth},
+			"policyPaths":      []any{"${POLICY_ROOT:-default}/deny.toml"},
+			"adminPolicyPaths": []any{"${EMPTY:-admin}/admin.toml"},
+		}
+		if err := checkGeminiVertexAuth(source, "workspace", env); err != nil {
+			t.Fatal(err)
+		}
+		dest := map[string]any{}
+		if err := copyGeminiRestrictions(source, dest, env); err != nil {
+			t.Fatal(err)
+		}
+		if err := importGeminiPolicyPaths(source, dest, root, root, env); err != nil {
+			t.Fatal(err)
+		}
+		if dest["policyPaths"].([]string)[0] != filepath.Join(root, "team", "deny.toml") ||
+			dest["adminPolicyPaths"].([]string)[0] != filepath.Join(root, "admin", "admin.toml") {
+			t.Fatal("child policy selection or fallback did not match")
+		}
+		for _, value := range []string{"${AUTH_MISSING}", "${OTHER}"} {
+			auth["enforcedType"] = value
+			if err := checkGeminiVertexAuth(source, "system", env); err == nil ||
+				!strings.Contains(err.Error(), "conflicts") || strings.Contains(err.Error(), "private-value") {
+				t.Fatalf("unexpected policy diagnostic: %v", err)
+			}
+		}
+		source["policyPaths"] = []any{"$UNRESOLVED/deny.toml"}
+		if err := importGeminiPolicyPaths(
+			source,
+			dest,
+			root,
+			root,
+			env,
+		); err == nil ||
+			!strings.Contains(err.Error(), "unresolved") {
+			t.Fatalf("unresolved policy: %v", err)
+		}
+	})
 	t.Run("Should reject conflicting administrative authentication without exposing policy", func(t *testing.T) {
 		t.Parallel()
 		for _, field := range []string{"selectedType", "enforcedType"} {

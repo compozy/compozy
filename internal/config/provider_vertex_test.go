@@ -303,6 +303,52 @@ func TestProviderVertexToolConfigPaths(t *testing.T) {
 
 func TestVertexCredentialOwnership(t *testing.T) {
 	t.Parallel()
+	t.Run("Should validate env wrappers without rejecting unrelated variables", func(t *testing.T) {
+		t.Parallel()
+		provider := ProviderConfig{Vertex: &ProviderVertexConfig{Project: "demo", Location: "global"}}
+		for _, command := range []string{
+			"env GOOGLE_CLOUD_PROJECT=other gemini --acp",
+			"/usr/bin/env -u GOOGLE_APPLICATION_CREDENTIALS gemini",
+			"env --unset=GOOGLE_API_KEY gemini",
+			"env -- A=B env -uGOOGLE_CLOUD_LOCATION gemini",
+			"env CLAUDE_CODE_USE_BEDROCK=1 claude",
+			"env -i gemini", "env -S 'GOOGLE_API_KEY=x gemini'",
+		} {
+			if err := provider.ValidateVertexCommand(
+				"gemini",
+				command,
+			); err == nil ||
+				!strings.Contains(err.Error(), "Vertex") {
+				t.Fatalf("unexpected wrapper result for %q: %v", command, err)
+			}
+		}
+		if err := provider.ValidateVertexCommand(
+			"gemini",
+			"KEEP=1 env -u QUIET -- LOG=debug gemini --acp",
+		); err != nil {
+			t.Fatal(err)
+		}
+		provider.Models.Discovery.Command = "env GOOGLE_CLOUD_PROJECT=other gemini --acp"
+		if err := validateVertexBindings(
+			"gemini",
+			provider,
+		); err == nil ||
+			!strings.Contains(err.Error(), "discovery") {
+			t.Fatalf("discovery assignment: %v", err)
+		}
+	})
+	t.Run("Should require HTTPS for Express model discovery", func(t *testing.T) {
+		t.Parallel()
+		provider := ProviderConfig{Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_TEST_KEY"}}
+		provider.Models.Discovery.Endpoint = "http://models.example.invalid/list"
+		if err := validateProviderVertex("gemini", provider); err == nil || !strings.Contains(err.Error(), "HTTPS") {
+			t.Fatalf("insecure Vertex endpoint: %v", err)
+		}
+		provider.Models.Discovery.Endpoint = "https://models.example.invalid/list"
+		if err := validateProviderVertex("gemini", provider); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should reject whitespace around reserved credential targets", func(t *testing.T) {
 		t.Parallel()
 		provider := ProviderConfig{

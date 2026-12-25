@@ -38,13 +38,22 @@ func TestProviderAuthHandlers(t *testing.T) {
 			Vertex: &compozyconfig.ProviderVertexConfig{
 				Project:            "project",
 				Location:           "global",
-				CredentialsFileRef: "env:PATH",
+				CredentialsFileRef: "vault:providers/vertex/adc",
 			},
 		}
-		ran := false
+		var ran, succeeded, recovered, retried bool
 		handlers := NewBaseHandlers(
 			&BaseHandlerConfig{
-				Config:                      cfg,
+				Config:                cfg,
+				Vault:                 providerCredentialVault{refs: []string{"vault:providers/vertex/adc"}},
+				OnProviderAuthSuccess: func() { succeeded = true },
+				Sessions: &providerAuthRecoverySessions{ready: func(string, string, string) bool {
+					recovered = true
+					return true
+				}},
+				ModelCatalog: &providerAuthRecoveryCatalog{
+					retry: func(string, string, time.Time) { retried = true },
+				},
 				ProviderAuthCommandResolver: func(context.Context, string, []string, string) (string, error) { return "/test/bin/gemini", nil },
 				ProviderAuthRunner: func(context.Context, authproviders.ProviderAuthCommandSpec) (authproviders.ProviderAuthCommandResult, error) {
 					ran = true
@@ -63,7 +72,8 @@ func TestProviderAuthHandlers(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != http.StatusOK || body.Probe != nil || body.AuthStatus.LastProbeAt != nil || ran {
+		if response.Code != http.StatusOK || body.AuthStatus.State != "authenticated" || !body.AuthStatus.Unverified ||
+			body.Probe != nil || body.AuthStatus.LastProbeAt != nil || ran || succeeded || recovered || retried {
 			t.Fatalf("declared probe = %d %s, ran=%v", response.Code, response.Body.String(), ran)
 		}
 	})

@@ -91,6 +91,7 @@ remaining operator checks.
 3. Confirm that an installed Vertex provider with local ADC appears in subagent capabilities. In Automatic mode, put a provider with verified access after it. Confirm that the verified provider wins.
 4. Remove the last additional credential in the Vertex editor. Save and reopen the provider. Confirm the Vertex binding is intact and the auxiliary slot is absent.
 5. Put a disposable ADC file with a short name such as `x.json` only in the registered workspace. Bind its relative name through an environment reference. Refresh the workspace catalog and start a session. Confirm both use that workspace and mask the filename in diagnostics. Repeat in another workspace and confirm the first workspace's models and credentials are unavailable there.
+6. Delegate from a worktree whose relative ADC file exists only in that checkout. Check the parent profile and workspace model list under both inherited and pinned runtime policies. Make one provider home inaccessible. Verify another provider remains available for delegation.
 
 ## Catalog recovery
 
@@ -138,3 +139,9 @@ remaining operator checks.
    `compozy config set providers.<id>.vertex.enabled false -o json`) and save. Confirm Vertex
    routing disables cleanly while saved `project`, `location`, and credential reference fields remain
    intact when re-enabled.
+
+## Readiness and rollback
+
+1. With a disposable configured key, check that Settings and the CLI distinguish unverified access from a successful live check. The local check must leave recovery callbacks untouched.
+2. Verify a credentialed HTTP endpoint is rejected before any request. Repeat with HTTPS and confirm cross-origin redirects remain blocked.
+3. In a disposable copy of the overlay, include a disabled Vertex table. Before downgrading, restore the pre-Vertex copy or remove the full table. Verify the older reader accepts the file and unrelated providers retain their settings.

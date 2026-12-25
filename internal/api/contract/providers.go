@@ -77,6 +77,7 @@ type ProviderSummaryPayload struct {
 
 // ProviderAuthStatusPayload is the shared provider-auth readiness payload.
 type ProviderAuthStatusPayload struct {
+	Unverified  bool                           `json:"unverified,omitempty"`
 	Mode        string                         `json:"mode"`
 	EnvPolicy   string                         `json:"env_policy"`
 	HomePolicy  string                         `json:"home_policy"`

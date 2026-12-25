@@ -208,6 +208,10 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
       entry.settings.vertex?.api_key_ref
     );
 
+    await user.click(screen.getByTestId("settings-providers-editor-add-credential-slot"));
+    await user.click(screen.getByRole("button", { name: "Remove credential slot 1" }));
+    expect(screen.getByRole("switch", { name: "Use Google Vertex AI" })).toBeChecked();
+
     await user.click(screen.getByTestId("provider-detail-save"));
     expect(onSubmitted).toHaveBeenCalledTimes(1);
     const settings = onSubmitted.mock.calls[0][0].settings;
@@ -303,13 +307,30 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(screen.queryByTestId("inspect-vertex-enabled")).not.toBeInTheDocument();
     unmount();
 
-    renderDialog({ mode: "inspect", entry: vertexGeminiFixture });
+    renderDialog({
+      mode: "inspect",
+      entry: {
+        ...vertexGeminiFixture,
+        auth_status: {
+          state: "authenticated",
+          unverified: true,
+          mode: "bound_secret",
+          home_policy: "operator",
+          env_policy: "filtered",
+          login: { configured: false, presence: "unknown", recommended_action: "inspect" },
+        },
+      },
+    });
 
     expect(screen.getByTestId("provider-detail-summary")).toHaveTextContent(
       "Google Vertex AI (Express Mode API key)"
     );
 
+    expect(screen.getByTestId("provider-detail-summary")).not.toHaveTextContent("Signed in");
     await user.click(screen.getByRole("button", { name: "Technical details" }));
+    expect(screen.getByTestId("inspect-auth-status")).toHaveTextContent(
+      "Configured, access unverified"
+    );
     expect(screen.getByTestId("inspect-vertex-enabled")).toHaveTextContent("Enabled");
     expect(screen.getByTestId("inspect-vertex-auth")).toHaveTextContent("API key (Express Mode)");
     expect(screen.getByTestId("inspect-vertex-project")).toHaveTextContent("—");

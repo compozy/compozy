@@ -63,12 +63,20 @@ func (s *CatalogService) compatibleEnrichment(rows []ModelRow) []ModelRow {
 	return rows
 }
 
-func compatibleEnrichmentStatus(source Source, status SourceStatus) bool {
+func enrichmentSource(source Source) *ModelsDevSource {
 	if snapshot, ok := source.(*sourceRefreshSnapshot); ok {
 		source = snapshot.Source
 	}
 	dev, ok := source.(*ModelsDevSource)
-	return !ok || status.RowCount == 0 ||
+	if !ok {
+		return nil
+	}
+	return dev
+}
+
+func compatibleEnrichmentStatus(source Source, status SourceStatus) bool {
+	dev := enrichmentSource(source)
+	return dev == nil ||
 		dev.compatibleRow(ModelRow{ProviderID: status.ProviderID, EnrichmentRoute: status.EnrichmentRoute})
 }
 

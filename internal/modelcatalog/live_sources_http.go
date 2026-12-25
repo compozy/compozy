@@ -354,6 +354,9 @@ func (s *LiveProviderSource) applyRequestAuth(
 	if credential == "" {
 		return nil
 	}
+	if provider.VertexEnabled() && s.adapter.authScheme != liveAuthNone && req.URL.Scheme != "https" {
+		return errors.New("model catalog: Vertex credentials require HTTPS")
+	}
 	switch s.adapter.authScheme {
 	case liveAuthBearer:
 		req.Header.Set("Authorization", "Bearer "+credential)

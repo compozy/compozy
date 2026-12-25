@@ -68,6 +68,7 @@ func buildProviderAuthStatus(
 		return providerAuthStatusRecord{}, err
 	}
 	record := providerAuthStatusRecord{
+		Unverified:    provider.VertexEnabled() && classification.Unverified,
 		SessionEnv:    providerCredentialStatusItems(sessionEnv),
 		Provider:      providerName,
 		DisplayName:   strings.TrimSpace(provider.DisplayName),
@@ -440,7 +441,19 @@ func newProviderAuthStatusCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			options := providerAuthStatusOptions{providerRef: args[0], probe: !noProbe}
+			name, err := requestedProfileName(cmd)
+			if err != nil {
+				return err
+			}
+			// Keep an unscoped local status usable when no daemon is running.
+			_, selected := commandProfileResolution(cmd)
+			if selected || name != "" || strings.TrimSpace(deps.getenv(profileEnvName)) != "" {
+				name, err = providerCommandProfile(cmd, deps)
+				if err != nil {
+					return err
+				}
+			}
+			options := providerAuthStatusOptions{providerRef: args[0], profileName: name, probe: !noProbe}
 			if !local {
 				options.daemonProbe = localDaemonProviderAuthProbe(deps, runtime)
 			}

@@ -9312,6 +9312,7 @@ export type ProviderAuthStatusPayload = {
   mode: string;
   state: string;
   status_command?: string;
+  unverified?: boolean;
 };
 
 export type ProviderErrorDiagnostic = {
@@ -13598,6 +13599,7 @@ export type SettingsProviderAuthStatusPayload = {
   mode: string;
   state: string;
   status_command?: string;
+  unverified?: boolean;
 };
 
 export type SettingsProviderCredentialSlotPayload = {

@@ -51,6 +51,7 @@ type ProviderCredentialStatus struct {
 
 // ProviderAuthStatus is a redacted provider authentication readiness summary.
 type ProviderAuthStatus struct {
+	Unverified bool
 	Mode       compozyconfig.ProviderAuthMode
 	EnvPolicy  compozyconfig.ProviderEnvPolicy
 	HomePolicy compozyconfig.ProviderHomePolicy

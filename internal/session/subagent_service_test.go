@@ -3077,6 +3077,21 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 // UT-003/UT-005/UT-017: provider availability reports exact constraints, separate from model advisories.
 // Owner: session target resolution; the service suite owns these caller-visible errors.
 func TestSubagentProviderAvailability(t *testing.T) {
+	t.Run("Should isolate provider failures and propagate caller cancellation", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		option := SubagentProviderOption{Provider: "gemini", CanDelegate: true}
+		cause := errors.New("cannot prepare provider home")
+		failed, err := unavailableSubagentOption(ctx, option, cause)
+		if err != nil || failed.CanDelegate || len(failed.Constraints) != 1 || failed.Constraints[0] != cause.Error() {
+			t.Fatalf("unavailable provider: %#v, %v", failed, err)
+		}
+		cancel()
+		if _, err := unavailableSubagentOption(ctx, option, cause); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected caller cancellation, got %v", err)
+		}
+	})
 	t.Run("Should bound capability models without restricting delegate targets UT-017", func(t *testing.T) {
 		t.Parallel()
 		models := make([]modelcatalog.Model, 0, 1222)
@@ -3170,14 +3185,14 @@ func TestSubagentProviderAvailability(t *testing.T) {
 		{"available", true, "Model catalog unavailable; the agent default model will be used."},
 	} {
 		t.Run("Should report "+tc.name, func(t *testing.T) {
-			option, err := runtime.providerOption(t.Context(), &cfg, tc.name, "", "")
+			option, err := runtime.providerOption(t.Context(), &cfg, tc.name, subagentProviderScope{})
 			if err != nil || option.CanDelegate != tc.available || len(option.Constraints) != 1 ||
 				option.Constraints[0] != tc.constraint {
 				t.Fatal(option, err)
 			}
 		})
 	}
-	_, err := runtime.providerOption(t.Context(), &cfg, "nope", "", "")
+	_, err := runtime.providerOption(t.Context(), &cfg, "nope", subagentProviderScope{})
 	typed, ok := errors.AsType[*SubagentError](err)
 	if !ok || typed.Code != "provider_unavailable" {
 		t.Fatal(err)

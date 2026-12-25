@@ -65,7 +65,10 @@ func providerAuthProbeBundle(record contract.ProviderAuthProbeResponse) outputBu
 				{Label: providerAuthModeValue, Value: providerAuthValue(record.AuthStatus.Mode)},
 				{Label: "Env Policy", Value: providerAuthValue(record.AuthStatus.EnvPolicy)},
 				{Label: "Home Policy", Value: providerAuthValue(record.AuthStatus.HomePolicy)},
-				{Label: providerStateValue, Value: providerAuthValue(record.AuthStatus.State)},
+				{
+					Label: providerStateValue,
+					Value: providerAuthStateValue(record.AuthStatus.State, record.AuthStatus.Unverified),
+				},
 				{Label: cliCodeValue, Value: stringOrDash(record.AuthStatus.Code)},
 				{Label: providerMessageValue, Value: providerAuthMessage(record.Provider, record.AuthStatus.Message)},
 			}
@@ -125,7 +128,7 @@ func providerAuthStatusRows(record providerAuthStatusRecord) []keyValue {
 		{Label: providerAuthModeValue, Value: providerAuthValue(record.AuthMode)},
 		{Label: "Env Policy", Value: providerAuthValue(record.EnvPolicy)},
 		{Label: "Home Policy", Value: providerAuthValue(record.HomePolicy)},
-		{Label: providerStateValue, Value: providerAuthValue(record.State)},
+		{Label: providerStateValue, Value: providerAuthStateValue(record.State, record.Unverified)},
 		{Label: cliCodeValue, Value: stringOrDash(record.Code)},
 		{Label: providerMessageValue, Value: providerAuthMessage(record.Provider, record.Message)},
 		{Label: "Status Command", Value: stringOrDash(record.StatusCommand)},
@@ -194,6 +197,13 @@ func providerVertexStatusFromConfig(vertex *compozyconfig.ProviderVertexConfig) 
 		CredentialsFileRef: strings.TrimSpace(vertex.CredentialsFileRef),
 		APIKeyRef:          strings.TrimSpace(vertex.APIKeyRef),
 	}
+}
+
+func providerAuthStateValue(state string, unverified bool) string {
+	if unverified && state == "authenticated" {
+		return humanLabel("Configured, access unverified")
+	}
+	return providerAuthValue(state)
 }
 
 func providerAuthValue(value string) string {

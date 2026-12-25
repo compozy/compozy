@@ -155,6 +155,7 @@ CREATE TABLE model_catalog_sources (
 			last_error      TEXT NOT NULL DEFAULT '',
 			row_count       INTEGER NOT NULL DEFAULT 0 CHECK (row_count >= 0),
 			stale           INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
+			enrichment_route TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (context_id, source_id, provider_id),
 			FOREIGN KEY (context_id)
 				REFERENCES model_catalog_execution_contexts(context_id)

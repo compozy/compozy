@@ -641,6 +641,7 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 	t.Run("Should bind ADC and ACP discovery to the registered workspace and reject stale roots", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
+		unknown := errors.New("unknown workspace")
 		path := filepath.Join(root, "adc.json")
 		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
@@ -657,7 +658,7 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 			WorkingDir: t.TempDir(), ACPProbe: probe,
 			WorkspaceDir: func(_ context.Context, id string) (string, error) {
 				if id != "team" {
-					return "", errors.New("unknown workspace")
+					return "", unknown
 				}
 				return root, nil
 			},
@@ -676,12 +677,16 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 			t.Fatal("discovery did not use the workspace for both ADC and ACP")
 		}
 		root = t.TempDir()
-		if _, err := source.ListModels(t.Context(), ListOptions{ExecutionContext: scope}); err == nil {
-			t.Fatal("discovery used a stale workspace fingerprint")
+		if _, err := source.ListModels(
+			t.Context(),
+			ListOptions{ExecutionContext: scope},
+		); err == nil ||
+			!strings.Contains(err.Error(), "workspace changed during refresh") {
+			t.Fatalf("expected stale workspace fingerprint rejection, got %v", err)
 		}
 		scope.WorkspaceID = "unknown"
-		if _, err := source.ScopedDiscoveryPreflight(t.Context(), scope); err == nil {
-			t.Fatal("missing workspace fell back to the daemon directory")
+		if _, err := source.ScopedDiscoveryPreflight(t.Context(), scope); !errors.Is(err, unknown) {
+			t.Fatalf("expected workspace resolution failure, got %v", err)
 		}
 		probe.singleRequest(t)
 	})
@@ -811,6 +816,18 @@ func (s catalogProfileSecrets) GetMetadata(_ context.Context, ref string) (vault
 	return vault.Metadata{Present: ok}, nil
 }
 
+func vertexTLSServer(t *testing.T, body func(*http.Request) string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := fmt.Fprint(w, body(req)); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
 func TestVertexHTTPPagination(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []bool{false, true} {
@@ -819,7 +836,7 @@ func TestVertexHTTPPagination(t *testing.T) {
 			func(t *testing.T) {
 				t.Parallel()
 				var secondPage atomic.Bool
-				server := liveJSONServer(t, func(r *http.Request) string {
+				server := vertexTLSServer(t, func(r *http.Request) string {
 					if r.Header.Get("x-goog-api-key") != "express-secret" {
 						t.Error("page missing credential")
 					}
@@ -851,7 +868,10 @@ func TestVertexHTTPPagination(t *testing.T) {
 					t,
 					"gemini-vertex",
 					provider,
-					&LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:KEY": "express-secret"}},
+					&LiveProviderSourcesConfig{
+						HTTPClient:     server.Client(),
+						SecretResolver: mapSecretResolver{"env:KEY": "express-secret"},
+					},
 				)
 				rows, err := source.ListModels(t.Context(), ListOptions{Now: testTime(0)})
 				if failure {
@@ -881,6 +901,26 @@ func (s *failingVertexHistoryStore) ListRows(ctx context.Context, opts ListOptio
 
 func TestModelsDevVertexReload(t *testing.T) {
 	t.Parallel()
+	t.Run("Should invalidate fresh empty enrichment after the backend changes", func(t *testing.T) {
+		t.Parallel()
+		vertex := newModelsDevVertexTestSource(t, "https://example.invalid", map[string]compozyconfig.ProviderConfig{
+			"gemini": {Vertex: &compozyconfig.ProviderVertexConfig{Project: "test", Location: "global"}},
+		})
+		direct := newModelsDevVertexTestSource(t, "https://example.invalid", nil)
+		status := sourceStatus(
+			&sourceRefreshSnapshot{Source: vertex},
+			"gemini",
+			testTime(0),
+			0,
+			false,
+			"",
+			RefreshStateSucceeded,
+		)
+		if status.EnrichmentRoute != "gemini" || !compatibleEnrichmentStatus(vertex, status) ||
+			compatibleEnrichmentStatus(direct, status) {
+			t.Fatalf("empty Vertex status lost its route: %#v", status)
+		}
+	})
 	t.Run("Should invalidate positive status for a removed direct provider", func(t *testing.T) {
 		t.Parallel()
 		status := SourceStatus{ProviderID: "google-vertex", RowCount: 1}
@@ -1264,12 +1304,13 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 			if err != nil || after == before {
 				t.Fatalf("profile override did not change fingerprint: %q, %v", after, err)
 			}
-			probe.err = errors.New("profile account offline")
+			offline := errors.New("profile account offline")
+			probe.err = offline
 			if _, err := service.Refresh(
 				t.Context(),
 				RefreshOptions{ExecutionContext: scope, Force: true, Now: testTime(1)},
-			); err == nil {
-				t.Fatal("expected failed discovery")
+			); !errors.Is(err, offline) {
+				t.Fatalf("expected account failure, got %v", err)
 			}
 			rows, err := service.ListModels(
 				t.Context(),
@@ -1308,6 +1349,25 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 
 func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a cleartext Vertex request before sending a credential", func(t *testing.T) {
+		t.Parallel()
+		var reached atomic.Bool
+		server := liveJSONServer(t, func(*http.Request) string { reached.Store(true); return "{}" })
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini",
+			Vertex:          &compozyconfig.ProviderVertexConfig{APIKeyRef: "env:KEY"},
+			Models: compozyconfig.ProviderModelsConfig{
+				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL},
+			},
+		}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{
+			SecretResolver: mapSecretResolver{"env:KEY": "placeholder"},
+		})
+		_, err := source.ListModels(t.Context(), ListOptions{})
+		if err == nil || !strings.Contains(err.Error(), "HTTPS") || reached.Load() {
+			t.Fatalf("expected HTTPS refusal before request, got %v", err)
+		}
+	})
 	t.Run("Should refuse cross origin redirects before forwarding the Vertex API key", func(t *testing.T) {
 		t.Parallel()
 		var received atomic.Bool
@@ -1317,7 +1377,7 @@ func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 			),
 		)
 		t.Cleanup(destination.Close)
-		redirect := httptest.NewServer(
+		redirect := httptest.NewTLSServer(
 			http.HandlerFunc(
 				func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, destination.URL, http.StatusFound) },
 			),
@@ -1337,7 +1397,10 @@ func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 			t,
 			"gemini-vertex",
 			provider,
-			&LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:KEY": "express-secret"}},
+			&LiveProviderSourcesConfig{
+				HTTPClient:     redirect.Client(),
+				SecretResolver: mapSecretResolver{"env:KEY": "express-secret"},
+			},
 		)
 		rows, err := source.ListModels(t.Context(), ListOptions{})
 		if err == nil || !strings.Contains(err.Error(), "cross-origin") || received.Load() || len(rows) != 0 {
@@ -1347,7 +1410,7 @@ func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 	t.Run("Should bound the entire paginated Vertex payload", func(t *testing.T) {
 		t.Parallel()
 		padding := strings.Repeat("x", maxLiveDiscoveryPayloadSize/2)
-		server := liveJSONServer(t, func(r *http.Request) string {
+		server := vertexTLSServer(t, func(r *http.Request) string {
 			suffix := ""
 			if r.URL.Query().Get("pageToken") == "" {
 				suffix = `,"nextPageToken":"next"`
@@ -1368,7 +1431,10 @@ func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 			t,
 			"gemini-vertex",
 			provider,
-			&LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:KEY": "express-secret"}},
+			&LiveProviderSourcesConfig{
+				HTTPClient:     server.Client(),
+				SecretResolver: mapSecretResolver{"env:KEY": "express-secret"},
+			},
 		)
 		rows, err := source.ListModels(t.Context(), ListOptions{})
 		if err == nil || !strings.Contains(err.Error(), "exceeds size limit") || len(rows) != 0 {

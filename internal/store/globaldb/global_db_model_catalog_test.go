@@ -90,6 +90,21 @@ func TestGlobalDBModelCatalogStore(t *testing.T) {
 		if err != nil || len(statuses) != 1 || statuses[0].EnrichmentRoute != "gemini" {
 			t.Fatalf("status route after reopen: %v %v", statuses, err)
 		}
+		status.EnrichmentRoute = "gemini"
+		if err := reopened.ReplaceSourceRows(
+			ctx,
+			scope,
+			modelcatalog.SourceIDModelsDev,
+			"gemini",
+			nil,
+			status,
+		); err != nil {
+			t.Fatal(err)
+		}
+		statuses, err = reopened.ListSourceStatus(ctx, modelcatalog.StatusOptions{ProviderID: "gemini"})
+		if err != nil || len(statuses) != 1 || statuses[0].RowCount != 0 || statuses[0].EnrichmentRoute != "gemini" {
+			t.Fatalf("empty enrichment status = %v, %v", statuses, err)
+		}
 		version, err := store.Status(ctx, reopened.db, MigrationStream())
 		if err != nil {
 			t.Fatal(err)

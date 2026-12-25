@@ -575,6 +575,18 @@ O Gemini continua lendo as políticas do sistema e do workspace. Resolva com o a
 Se a lista de modelos do Gemini for somente leitura, a troca de modelo inicia um novo processo na próxima mensagem.
 O turno atual termina no modelo original. O Claude solicita uma hora de cache por padrão. Defina `ENABLE_PROMPT_CACHING_1H=0` para usar cinco minutos.
 
+Quando a verificação local encontra as credenciais, as configurações e a CLI mostram **Configurado, acesso não verificado**.
+A API indica esse estado com `unverified: true`. Envie uma mensagem para confirmar o acesso ao modelo.
+Endpoints personalizados que recebem uma chave de API do Vertex durante a descoberta exigem HTTPS.
+
+#### Antes de voltar a uma versão anterior
+
+Faça uma cópia de segurança de cada arquivo antes de adicionar a tabela `[providers.<id>.vertex]`.
+Versões anteriores do daemon rejeitam o arquivo inteiro quando encontram essa tabela, mesmo com `enabled = false`.
+Antes de iniciar uma versão anterior, restaure uma cópia compatível ou remova toda a tabela do Vertex dos arquivos afetados.
+Guarde as configurações removidas em local privado para reaplicá-las depois da atualização.
+Confira os comandos e as referências de credenciais antes de retomar as sessões com acesso direto ao provedor.
+
 #### Ativar o Vertex pela CLI
 
 Configure o projeto e a região antes de ativar a rota. Para um provedor personalizado, configure primeiro o comando e o campo `runtime_provider` e substitua `claude` pelo nome escolhido.

@@ -84,16 +84,21 @@ func (r managerSubagentRuntime) Resolve(
 	if err != nil {
 		return SubagentTarget{}, err
 	}
-	if requested.RuntimePolicy == RuntimePolicyPinned {
-		return r.resolvePinned(ctx, &workspace, requested)
+	scope, err := r.m.subagentScope(ctx, parent, workspace.ProfileName, workspace.RootDir)
+	if err != nil {
+		return SubagentTarget{}, err
 	}
-	return r.resolveInherited(ctx, &workspace, parent, requested)
+	if requested.RuntimePolicy == RuntimePolicyPinned {
+		return r.resolvePinned(ctx, &workspace, requested, scope)
+	}
+	return r.resolveInherited(ctx, &workspace, parent, requested, scope)
 }
 
 func (r managerSubagentRuntime) resolvePinned(
 	ctx context.Context,
 	workspace *workspacepkg.ResolvedWorkspace,
 	requested SubagentTarget,
+	scope subagentProviderScope,
 ) (SubagentTarget, error) {
 	resolved, _, err := r.m.resolveSubagentAgent(workspace, SubagentTarget{}, requested)
 	if err != nil {
@@ -115,8 +120,7 @@ func (r managerSubagentRuntime) resolvePinned(
 		ctx,
 		&workspace.Config,
 		resolved.Provider,
-		workspace.ProfileName,
-		workspace.RootDir,
+		scope,
 	)
 	if err != nil {
 		return SubagentTarget{}, err
@@ -147,6 +151,7 @@ func (r managerSubagentRuntime) resolveInherited(
 	workspace *workspacepkg.ResolvedWorkspace,
 	parent *Info,
 	requested SubagentTarget,
+	scope subagentProviderScope,
 ) (SubagentTarget, error) {
 	inherited := subagentInherited(parent)
 	resolved, namedRuntime, err := r.m.resolveSubagentAgent(workspace, inherited, requested)
@@ -157,8 +162,7 @@ func (r managerSubagentRuntime) resolveInherited(
 		ctx,
 		&workspace.Config,
 		resolved.Provider,
-		workspace.ProfileName,
-		workspace.RootDir,
+		scope,
 	)
 	if err != nil {
 		return SubagentTarget{}, err
@@ -184,7 +188,7 @@ func (r managerSubagentRuntime) validateSubagentProvider(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	provider string,
-	profileName, cwd string,
+	scope subagentProviderScope,
 ) (SubagentProviderOption, error) {
 	// Gate before probes and delegation reservation, so a disabled target is refused with
 	// provider_disabled instead of provider_unavailable or a settled failed child (BR-4).
@@ -195,7 +199,7 @@ func (r managerSubagentRuntime) validateSubagentProvider(
 			Err:     err,
 		}
 	}
-	option, err := r.providerOption(ctx, cfg, provider, profileName, cwd)
+	option, err := r.providerOption(ctx, cfg, provider, scope)
 	if err != nil {
 		return SubagentProviderOption{}, err
 	}
@@ -300,6 +304,10 @@ func (r managerSubagentRuntime) Capabilities(
 	if err != nil {
 		return nil, nil, err
 	}
+	scope, err := r.m.subagentScope(ctx, parent, workspace.ProfileName, workspace.RootDir)
+	if err != nil {
+		return nil, nil, err
+	}
 	names := make(map[string]bool)
 	for name := range compozyconfig.BuiltinProviders() {
 		names[name] = true
@@ -318,7 +326,7 @@ func (r managerSubagentRuntime) Capabilities(
 		if workspace.Config.IsProviderDisabled(name) {
 			continue
 		}
-		option, err := r.providerOption(ctx, &workspace.Config, name, workspace.ProfileName, workspace.RootDir)
+		option, err := r.providerOption(ctx, &workspace.Config, name, scope)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -366,7 +374,7 @@ func (r managerSubagentRuntime) providerOption(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	name string,
-	profileName, cwd string,
+	scope subagentProviderScope,
 ) (SubagentProviderOption, error) {
 	option := SubagentProviderOption{
 		Provider:    name,
@@ -385,9 +393,9 @@ func (r managerSubagentRuntime) providerOption(
 	option.DisplayName = provider.DisplayName
 	probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
 	defer cancel()
-	provider, env, err := r.m.subagentProbeEnv(probeCtx, name, profileName, cwd, provider)
+	provider, env, err := r.m.subagentProbeEnv(probeCtx, name, scope.profileName, scope.cwd, provider)
 	if err != nil {
-		return option, err
+		return unavailableSubagentOption(ctx, option, err)
 	}
 	probe := providers.NewPreStarter().PreStart(probeCtx, provider, &env)
 	if probe.Item != nil {
@@ -402,9 +410,11 @@ func (r managerSubagentRuntime) providerOption(
 		option.Constraints = append(option.Constraints, constraint)
 	}
 	if r.m.modelCatalog != nil {
-		models, err := r.m.modelCatalog.ListModels(ctx, modelcatalog.ListOptions{ProviderID: name})
+		models, err := r.m.modelCatalog.ListModels(ctx, modelcatalog.ListOptions{
+			ProviderID: name, ExecutionContext: scope.catalog,
+		})
 		if err != nil {
-			return option, err
+			return unavailableSubagentOption(ctx, option, err)
 		}
 		for _, model := range models {
 			item := SubagentModelOption{

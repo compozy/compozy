@@ -179,7 +179,9 @@ function AuthenticationSection({
       {authStatus?.state ? (
         <MetadataListRow label={m.settings_providers_status({}, { locale })}>
           <span className="flex flex-col gap-1" data-testid="inspect-auth-status">
-            <span className="text-fg">{providerAuthStateLabel(authStatus.state, locale)}</span>
+            <span className="text-fg">
+              {providerAuthStateLabel(authStatus.state, locale, authStatus.unverified)}
+            </span>
             {authStatus.message ? <span>{authStatus.message}</span> : null}
           </span>
         </MetadataListRow>
