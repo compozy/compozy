@@ -176,8 +176,19 @@ test("diagrams with remote addresses send no request", async ({ appPage, runtime
   await expect(diagrams).toHaveCount(4);
   const picture = (index: number) =>
     diagrams.nth(index).getByRole("img", { name: "Mermaid diagram" });
-  // A diagram draws only near the screen. The transcript can return to its end while the answer
-  // settles, so one scroll is not sufficient.
+  // A transcript that follows its end returns there after each scroll without a reader gesture
+  // (ADR-007). The mouse wheel gives the position to the reader, so the next scrolls stay.
+  const transcript = window.getByTestId("chat-view");
+  await transcript.hover();
+  await appPage.mouse.wheel(0, -200);
+  await expect
+    .poll(() =>
+      transcript.evaluate(
+        element => element.scrollHeight - element.scrollTop - element.clientHeight
+      )
+    )
+    .toBeGreaterThan(100);
+  // A diagram draws only near the screen.
   const reveal = (index: number, result: Locator) =>
     expect(async () => {
       await diagrams.nth(index).scrollIntoViewIfNeeded();

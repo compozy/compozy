@@ -1038,7 +1038,11 @@ func TestService(t *testing.T) {
 				if !ok {
 					return workspacedb.ResolvedRoot{}, errors.New("unexpected workspace")
 				}
-				recordStarted <- workspaceID
+				// A lane tries again while it closes. No receiver waits for that attempt, and its context must end it.
+				select {
+				case recordStarted <- workspaceID:
+				case <-ctx.Done():
+				}
 				<-ctx.Done()
 				return workspacedb.ResolvedRoot{}, errors.Join(storeErr, context.Cause(ctx))
 			})
