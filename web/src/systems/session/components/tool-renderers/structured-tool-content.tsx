@@ -12,7 +12,7 @@ import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
 import { toolVisualKind } from "../../lib/session-tool-visual-state";
 import { payloadOverflows } from "../../lib/session-payload-truncation";
-import { DisclosureOwner } from "../../contexts/transcript-disclosures-provider";
+import { DisclosureOwner } from "../../contexts/disclosure-owner";
 import { DetailPayload } from "./detail-payload";
 import { TranscriptToolIcon } from "./tool-icon";
 

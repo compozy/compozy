@@ -11,7 +11,7 @@ import {
   SessionToolCallRow,
   ThinkingBlock,
 } from "@/systems/session";
-import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import {
   useOptionalSessionNavigationTarget,

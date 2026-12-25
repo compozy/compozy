@@ -6,7 +6,7 @@ import { resolveToolDisplay, toolDisplaySentence } from "@/systems/session/lib/t
 import { mcpServerName } from "@/systems/session/lib/tool-identity";
 
 import { SessionToolCallRow, parallelToolLabel } from "@/systems/session";
-import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { DisclosureOwner } from "@/systems/session/contexts/disclosure-owner";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
 import { toolMessageFromPart } from "./session-timeline-tool-message";
 

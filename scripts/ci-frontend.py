@@ -26,6 +26,10 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
+# A change of the check or of its configuration applies to every prototype.
+PROTO_GUARD_PATHS = ('scripts/ci-frontend.py', 'web/proto.config.ts')
+
+
 def changed_proto_paths():
     """Return changed web-relative prototype/draft/flow paths for PRs, or None to check all."""
     if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
@@ -36,14 +40,18 @@ def changed_proto_paths():
         run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
         proc = subprocess.run(
             ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD', '--',
-             'web/src/drafts/', 'web/flows/', ':(glob)web/src/**/*.proto.tsx'],
+             'web/src/drafts/', 'web/flows/', ':(glob)web/src/**/*.proto.tsx',
+             *PROTO_GUARD_PATHS],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError:
         return None
     if proc is None or proc.stdout is None:
         return []
-    return [line.removeprefix('web/') for line in proc.stdout.splitlines() if line.strip()]
+    paths = [line for line in proc.stdout.splitlines() if line.strip()]
+    if any(path in PROTO_GUARD_PATHS for path in paths):
+        return None
+    return [path.removeprefix('web/') for path in paths]
 
 
 def parse_proto_json(args):
@@ -89,6 +97,8 @@ def verify_protos():
         problems = [
             p for p in problems
             if p.get('file') in files or p.get('slug') in slugs | component_slugs or p.get('flow') in flows
+            # A failed compilation stops every prototype and names none of them.
+            or not (p.get('file') or p.get('slug') or p.get('flow'))
         ]
     if problems or (changed is None and code != 0):
         print(json.dumps({'problems': problems}, indent=2), file=sys.stderr)

@@ -12391,10 +12391,10 @@ describe("SessionThread composer dictation in parts", () => {
       await chooseHeadset(user);
       await waitFor(() => expect(error).toHaveBeenCalled());
       expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
-      await user.click(screen.getByTestId("composer-voice-microphone"));
-      expect(
-        await screen.findByRole("menuitemradio", { name: "Headset Microphone" })
-      ).not.toBeChecked();
+      // The menu stays open after a choice, so the choice is read there before a click closes it.
+      await waitFor(() =>
+        expect(screen.getByRole("menuitemradio", { name: "Headset Microphone" })).not.toBeChecked()
+      );
       await user.click(screen.getByTestId("composer-voice-microphone"));
 
       speakFor(3_000);
