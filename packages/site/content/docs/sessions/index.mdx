@@ -728,6 +728,13 @@ not restart.
 After the commit, the move always completes on the target, and cancel is refused. If the target
 is offline, the source shows **Waiting for \{computer\} to start the session** until it is back.
 
+If the agent cannot start on the target, for example because its provider is not signed in there,
+the session stops and your message waits in its queue. Correct the cause or select another
+provider, then resume the session. The agent receives the message once, with the notice about the
+new computer. If the provider fails again, the message stays in the queue. The move does not
+create pull request monitors in this case, and the notice tells the agent. Send or remove the
+queued message before you move the session again.
+
 The computer that runs the move is the one your app talks to. If it goes away before the commit,
 the source cancels the move at its own deadline. After the commit, any of your computers can finish
 the move. `compozy session move-to-computer list --open` shows the open moves on every reachable

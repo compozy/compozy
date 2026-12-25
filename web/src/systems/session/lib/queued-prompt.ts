@@ -11,6 +11,7 @@ import {
   queuedInputOrigin,
   type SessionMessageOrigin,
 } from "./session-message-payload";
+import { parseSessionMoveArrival } from "./session-move-arrival";
 
 export type QueuedPromptAttachmentPreview =
   | { kind: "image"; url: string }
@@ -127,12 +128,14 @@ export function isOperatorQueuedPrompt(prompt: QueuedPrompt): boolean {
   return prompt.owner === null && !prompt.sender && !prompt.coalescedWakes && !prompt.syntheticKind;
 }
 
+/** An edit replaces the complete text, so a message that carries the notice of a move stays as it is. */
 export function canEditQueuedPrompt(prompt: QueuedPrompt): boolean {
   return (
     isQueuedPromptMutable(prompt) &&
     isOperatorQueuedPrompt(prompt) &&
     !prompt.held &&
-    !prompt.componentTitle
+    !prompt.componentTitle &&
+    parseSessionMoveArrival(prompt.text) === null
   );
 }
 

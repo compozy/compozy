@@ -37,7 +37,7 @@ func (m *Manager) prepareReservedPromptSlot(
 ) (*AgentProcess, error) {
 	proc, err := m.ensurePromptRuntime(ctx, session, runtime, proc)
 	if err != nil {
-		return nil, refuseProviderStart(session, runtime, err)
+		return nil, &promptRuntimeError{cause: refuseProviderStart(session, runtime, err)}
 	}
 	return proc, nil
 }

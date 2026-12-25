@@ -387,6 +387,8 @@ Até a origem efetivar a transferência, você pode cancelá-la e qualquer falha
 
 Após a efetivação, a transferência sempre termina no destino e o sistema recusa o cancelamento. Se o destino estiver offline, a origem exibe **Aguardando \{computer\} iniciar a sessão** até a reconexão.
 
+Se o agente não conseguir iniciar no destino, por exemplo porque o login do provider não foi feito lá, a sessão para e sua mensagem espera na fila dela. Corrija a causa ou selecione outro provider e retome a sessão. O agente recebe a mensagem uma única vez, com o aviso sobre o novo computador. Se o provider falhar de novo, a mensagem continua na fila. Nesse caso, a transferência não cria monitores de pull request, e o aviso informa isso ao agente. Envie ou remova a mensagem da fila antes de mover a sessão outra vez.
+
 O computador que executa a transferência é aquele com que seu app se comunica. Se ele ficar indisponível antes da efetivação, a origem cancela a transferência quando o próprio prazo expira. Depois da efetivação, qualquer um dos seus computadores pode concluir a operação. O comando `compozy session move-to-computer list --open` mostra as transferências em aberto em todos os computadores acessíveis, com `controller: none` para aquelas que perderam o controlador.
 
 Recusas comuns

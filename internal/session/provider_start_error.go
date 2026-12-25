@@ -45,6 +45,15 @@ func (e *ProviderStartError) ProviderError() string {
 	return diagnostics.RedactAndBound(e.Cause.Error(), 2048)
 }
 
+// promptRuntimeError marks a prompt that failed before its session had a ready provider. The agent does not
+// have the message.
+type promptRuntimeError struct{ cause error }
+
+var _ error = (*promptRuntimeError)(nil)
+
+func (e *promptRuntimeError) Error() string { return e.cause.Error() }
+func (e *promptRuntimeError) Unwrap() error { return e.cause }
+
 // refuseProviderStart types a failed provider start at the prompt boundary. A failure that already has its
 // own public refusal, and a canceled start, stay as they are.
 func refuseProviderStart(session *Session, requested *RuntimeSelection, err error) error {

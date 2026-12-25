@@ -78,6 +78,14 @@ describe("queued prompts", () => {
     expect(input({ text })).toMatchObject(expected);
   });
 
+  it("Should show the user's words of a message that waits after a move, and keep its notice", () => {
+    const text =
+      "<compozy-environment-change>\nThis session moved from MacBook to devbox.\n</compozy-environment-change>\n\nRun the e2e suite.";
+    const waiting = input({ text, status: "queued" });
+    expect(waiting).toMatchObject({ text, preview: "Run the e2e suite." });
+    expect(waiting.actions).toEqual(["steer", "remove"]);
+  });
+
   it("Should count only the user's own messages against the cap", () => {
     const queued = [
       input({}),
