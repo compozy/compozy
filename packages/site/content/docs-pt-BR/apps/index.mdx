@@ -61,7 +61,7 @@ node run.mjs
 
 A primeira linha deve informar a versão do daemon. Em seguida, aparece a resposta do agente sobre os arquivos do workspace. Os nomes e tamanhos dos arquivos dependem do projeto. A sessão e a transcrição continuam disponíveis no CompozyOS após o fim do script.
 
-No Node, Bun e Deno, a descoberta consulta `COMPOZY_URL`, depois `<COMPOZY_HOME or ~/.compozy>/daemon.json` e, por fim, `http://127.0.0.1:2123`. Selecione um daemon com `Compozy.connect({ baseUrl: "http://127.0.0.1:2123" })` ou um diretório de dados com `Compozy.connect({ home })`. Um processo local fora do navegador dispensa o token de app. Defina `COMPOZY_APP_TOKEN` ou informe `token` se quiser atribuir as chamadas ao token. [Apps de navegador exigem uma origem permitida e um token](/docs/apps/browser).
+No Node, Bun e Deno, a descoberta consulta `COMPOZY_URL`, depois `<COMPOZY_HOME or ~/.compozy>/daemon.json` e, por fim, `http://127.0.0.1:2123`. Selecione um daemon com `Compozy.connect({ baseUrl: "http://127.0.0.1:2123" })` ou um diretório de dados com `Compozy.connect({ home })`. Um processo local fora do navegador, de qualquer conta da máquina, dispensa o token de app. Consulte [Quem pode usar a porta HTTP](/docs/operations/production#who-can-use-the-http-port). Defina `COMPOZY_APP_TOKEN` ou informe `token` se quiser atribuir as chamadas ao token. [Apps de navegador exigem uma origem permitida e um token](/docs/apps/browser).
 
 ## Chame outra operação
 

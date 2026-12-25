@@ -218,8 +218,8 @@ Bearer challenge advertises protected-resource metadata. Use the extension-quali
 these sign-ins. Manual header-auth servers require an explicit OAuth policy to use OAuth.
 
 For a server that requires OAuth, run `compozy mcp auth login <name>` to start the daemon-owned PKCE flow.
-Use `--manual` to paste the complete redirect URL, especially for a remote operator or non-loopback
-HTTP bind. Use `--scope user` for the user layer, `--scope profile --profile <name>` for a personal
+Use `--manual` to paste the complete redirect URL when the browser of the operator is on another
+computer. Use `--scope user` for the user layer, `--scope profile --profile <name>` for a personal
 profile layer, `--scope workspace --workspace <id>` for a workspace layer, and combine
 `--scope profile --profile <name> --workspace <id>` for a workspace-profile layer. Treat authorization as complete only when redacted status is
 `authenticated` with `token_present=true`. `--timeout` bounds the whole attempt, including manual

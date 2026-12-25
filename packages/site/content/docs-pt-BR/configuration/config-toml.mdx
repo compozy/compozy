@@ -863,10 +863,10 @@ Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cin
 
 ## `[http]`
 
-| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                     |
-| ------ | ------- | ----------- | ------------------------------------- | ----------------------------- |
-| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE.  |
-| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE. |
+| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |
+| ------ | ------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE. Com um host que não é de loopback, a API de operador responde `403`. |
+| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE.                                                                     |
 
 Alterar qualquer um dos campos exige reinicialização.
 
@@ -1631,7 +1631,7 @@ compozy mcp auth logout remote-docs
 compozy mcp auth login remote-docs --scope workspace --workspace <workspace-id>
 ```
 
-`auth login` inicia a sessão PKCE no daemon e exibe a URL de autorização ativa. `--manual` aceita a URL de redirecionamento completa. Use esse método para acesso remoto e endereços HTTP fora da interface de loopback. O comando só indica sucesso quando o status confirma `authenticated` e `token_present`.
+`auth login` inicia a sessão PKCE no daemon e exibe a URL de autorização ativa. `--manual` aceita a URL de redirecionamento completa. Use esse método quando o navegador estiver em outro computador. O comando só indica sucesso quando o status confirma `authenticated` e `token_present`.
 
 Agentes podem consultar o mesmo status com dados sensíveis ocultos em uma sessão por `compozy__mcp_status` ou `compozy__mcp_auth_status`. Essas ferramentas nunca iniciam um fluxo OAuth no navegador. Se a autenticação faltar ou expirar, o operador deve usar os comandos de entrada e saída acima. A descoberta de ferramentas disponíveis omite ferramentas MCP bloqueadas por autenticação. A saída de status e das verificações explica como corrigir o problema.
 

@@ -15,14 +15,18 @@ the actor and its trust boundary; the surfaces are not interchangeable authority
 
 ## The short version
 
-| Actor                                       | Trust boundary                                                                | Preferred surface        | Use when                                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
-| Human on the daemon host                    | The OS account and selected `COMPOZY_HOME` carry operator authority.          | CLI                      | You need an explicit command, shell pipeline, or `-o json` result.                       |
-| Human in the browser                        | The daemon's HTTP listener defines who can reach the UI and API.              | Web UI                   | You need to scan current runtime state visually.                                         |
-| Managed CompozyOS agent                     | Session identity, workspace binding, tool policy, and capability gates apply. | Native `compozy__*` tool | You need a structured, policy-filtered runtime operation inside the managed session.     |
-| Trusted external MCP client                 | The relay binds the client to one workspace and delegates operator authority. | `compozy mcp serve`      | An external agent client needs the approved Host API subset over stdio or loopback HTTP. |
-| Local process on the daemon host            | Filesystem access to the UDS socket controls local reach.                     | UDS                      | You need daemon APIs without exposing another TCP listener.                              |
-| Browser or intentionally remote integration | The configured TCP listener is part of the deployment's network boundary.     | HTTP/SSE                 | You need request/response APIs or ordered live events over Server-Sent Events.           |
+| Actor                            | Trust boundary                                                                | Preferred surface        | Use when                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+| Human on the daemon host         | The OS account and selected `COMPOZY_HOME` carry operator authority.          | CLI                      | You need an explicit command, shell pipeline, or `-o json` result.                       |
+| Human in the browser             | The daemon's HTTP listener defines who can reach the UI and API.              | Web UI                   | You need to scan current runtime state visually.                                         |
+| Managed CompozyOS agent          | Session identity, workspace binding, tool policy, and capability gates apply. | Native `compozy__*` tool | You need a structured, policy-filtered runtime operation inside the managed session.     |
+| Trusted external MCP client      | The relay binds the client to one workspace and delegates operator authority. | `compozy mcp serve`      | An external agent client needs the approved Host API subset over stdio or loopback HTTP. |
+| Local process on the daemon host | Filesystem access to the UDS socket controls who can use the socket.          | UDS                      | You need daemon APIs from the account of the daemon.                                     |
+| Browser or local integration     | Each process of each account on the host can use the loopback TCP port.       | HTTP/SSE                 | You need request/response APIs or ordered live events over Server-Sent Events.           |
+
+The permissions of the socket do not limit the TCP port. On a host that you share, read
+[Who can use the HTTP port](/docs/operations/production#who-can-use-the-http-port). For an operator or an
+integration on another computer, use [Remote Computers](/docs/computers/remote-host).
 
 Use [CLI Reference](/docs/cli) for exact commands,
 [API Reference](/docs/api) for HTTP/UDS contracts,

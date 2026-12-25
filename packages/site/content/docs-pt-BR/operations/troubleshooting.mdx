@@ -160,7 +160,9 @@ compozy status
 curl -s http://localhost:2123/api/status | jq '.daemon'
 ```
 
-O endereço HTTP padrão é `localhost:2123`. Para uso local em produção, mantenha `localhost` como endereço, exceto se você configurar um proxy reverso protegido na frente do CompozyOS.
+O endereço HTTP padrão é `localhost:2123`. Mantenha um host de loopback. Com outro host, a API de operador responde `403` a todas as solicitações. Para usar o CompozyOS em outro computador, use [Computadores remotos](/docs/computers/remote-host). Em uma máquina compartilhada, leia [Quem pode usar a porta HTTP](/docs/operations/production#who-can-use-the-http-port).
+
+A API também responde `403` com `cross-site request is forbidden` quando uma página de outro site inicia a solicitação, por exemplo com um link ou uma imagem. Abra o endereço pelo CompozyOS ou digite-o no navegador.
 
 ## Falha ao iniciar o agente
 

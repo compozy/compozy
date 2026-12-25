@@ -20,7 +20,7 @@ Antes de programar trabalho sem supervisão em uma versão oficial, use `compozy
 | Usuário de serviço     | Uma conta exclusiva do sistema operacional executa o processo do daemon.                                                  |
 | Diretório de dados     | `COMPOZY_HOME` tem um caminho explícito e estável e pertence ao usuário de serviço.                                       |
 | Operações da CLI       | Os operadores usam o mesmo `COMPOZY_HOME` para executar `compozy status`, `compozy session list` e comandos relacionados. |
-| Permissões de arquivos | O diretório de dados impede gravações pelo público em geral. Apenas o usuário do daemon tem acesso ao socket.             |
+| Permissões de arquivos | O diretório de dados impede gravações pelo público em geral, e apenas o usuário do daemon consegue abrir o socket.        |
 
 Exemplo
 
@@ -64,11 +64,22 @@ max_concurrent_agents = 20
 
 | Verificação                 | Critério de aprovação                                                                                                                                   |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Endereço de escuta HTTP     | `[http].host` usa `localhost`, salvo quando um proxy reverso ou o firewall da máquina protege o CompozyOS de forma intencional.                         |
+| Endereço de escuta HTTP     | `[http].host` usa `localhost`, e você confia em cada conta que pode [usar a porta HTTP](#who-can-use-the-http-port).                                    |
 | Caminho do UDS              | `[daemon].socket` fica em um diretório que pertence ao usuário do daemon.                                                                               |
 | Nível de log                | `[log].level` usa `info` ou `warn` para operação sem supervisão. Reserve `debug` para investigações curtas.                                             |
 | Limites                     | Os limites de concorrência dos agentes e os requisitos de recursos são compatíveis com a capacidade da máquina.                                         |
 | Autenticação dos provedores | O usuário de serviço está autenticado nos provedores de CLI nativos. Os provedores `bound_secret` conseguem obter as credenciais de `env:` ou `vault:`. |
+
+### Quem pode usar a porta HTTP
+
+As permissões do socket não protegem a porta HTTP. Cada processo de cada conta da máquina pode se conectar a `localhost:2123` e usar a API de operador sem login. Ele pode ler suas sessões e iniciar um agente ou um terminal que é executado como o usuário do daemon. O CompozyOS não tem uma configuração que desative a porta ou exija login nela.
+
+Se a máquina tiver contas ou serviços em que você não confia, escolha uma destas opções:
+
+- Execute o CompozyOS em uma máquina física ou virtual exclusiva, ou em um contêiner com rede própria.
+- No Linux, adicione uma regra de firewall que permita apenas às contas dos operadores se conectar à porta na interface de loopback. Por exemplo, uma regra de saída do nftables pode comparar a conta com `meta skuid`. Depois, execute `curl http://localhost:2123/api/status` com outra conta e confirme que a conexão falha.
+
+Para usar o daemon em outro computador, use [Computadores remotos](/docs/computers/remote-host). Não coloque um proxy reverso na frente da porta. A API de operador responde `403` a um nome de host público e a todas as solicitações quando `[http].host` não é um host de loopback. Um proxy que altera o cabeçalho `Host` para `localhost` dá acesso de operador a todos que alcançam o proxy.
 
 ## 3. Use um gerenciador de serviços
 
@@ -193,7 +204,7 @@ Depois de substituir o binário, verifique novamente o estado do daemon. Pare o 
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ciclo de vida do daemon | `compozy daemon start`, `compozy status` e `compozy daemon stop` funcionam sob o controle do gerenciador de serviços.                        |
 | Socket                  | A CLI consegue acessar o socket UDS configurado com a conta do operador indicado.                                                            |
-| HTTP                    | O HTTP escuta apenas nos endereços previstos e os endpoints de integridade estão acessíveis.                                                 |
+| HTTP                    | O HTTP escuta em `localhost`, só contas em que você confia podem usar a porta e os endpoints de integridade estão acessíveis.                |
 | Logs                    | A rotação dos logs funciona e os erros recentes fornecem informações para a correção.                                                        |
 | Bancos de dados         | Os backups incluem `compozy.db`, os arquivos `events.db` de cada sessão, metadados e arquivos auxiliares.                                    |
 | Sessões                 | Crie uma sessão de teste, conecte-se a ela enquanto estiver ativa e interrompa-a. Confirme que o status e o histórico continuam disponíveis. |

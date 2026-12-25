@@ -934,10 +934,10 @@ field is restart-required.
 
 ## `[http]`
 
-| Field  | Type    | Default     | Valid values                    | Description           |
-| ------ | ------- | ----------- | ------------------------------- | --------------------- |
-| `host` | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. |
-| `port` | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port. |
+| Field  | Type    | Default     | Valid values                    | Description                                                                           |
+| ------ | ------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| `host` | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. On a host that is not loopback, the operator API answers `403`. |
+| `port` | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port.                                                                 |
 
 Changes to both fields require a restart.
 
@@ -2086,9 +2086,8 @@ compozy mcp auth login remote-docs --scope workspace --workspace <workspace-id>
 ```
 
 `auth login` starts the daemon-owned PKCE session and prints the live authorization URL. `--manual`
-accepts the full redirect URL, which is the supported path for remote operators and non-loopback HTTP
-binds. A command succeeds only after
-status confirms both `authenticated` and `token_present`.
+accepts the full redirect URL, which is the supported path when your browser is on another computer. A
+command succeeds only after status confirms both `authenticated` and `token_present`.
 
 Agents can read the same redacted status from inside a session through `compozy__mcp_status` or
 `compozy__mcp_auth_status`. These tools never trigger an OAuth browser flow; missing or expired
