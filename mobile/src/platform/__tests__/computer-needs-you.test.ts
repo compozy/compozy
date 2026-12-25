@@ -145,7 +145,11 @@ describe("createComputerNeedsYouApi", () => {
     const { api, list } = setup([online, second]);
     list.mockRejectedValueOnce(new ComputerApiError({ status: 0 }));
     const read = await api.list();
-    expect(read.map(({ computer }) => computer.status)).toEqual(["offline", "online"]);
+    // The first computer is online, so it does not look offline because of one failed read.
+    expect(read.map(({ computer, stale }) => [computer.status, stale])).toEqual([
+      ["online", true],
+      ["online", undefined],
+    ]);
     expect(read[1]?.interactions).toHaveLength(2);
   });
 
@@ -226,6 +230,60 @@ describe("createComputerNeedsYouApi", () => {
       expect(streams[1]!.close).toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(WATCH_FALLBACK_MS);
       expect(streams).toHaveLength(2);
+    });
+
+    it("Should keep the last requests of a computer whose read fails, and read it again", async () => {
+      const { api, list, streams } = setup();
+      const onChange = jest.fn();
+      const stop = api.watch(onChange);
+      const [first] = await api.list();
+
+      list.mockRejectedValueOnce(new ComputerApiError({ status: 500 }));
+      streams[0]!.handlers.onEvent({ sessionIds: [] });
+      await jest.advanceTimersByTimeAsync(1_000);
+      const [failed] = await api.list();
+      expect(failed).toMatchObject({ computer: { status: "online" }, stale: true });
+      expect(failed?.interactions).toEqual(first?.interactions);
+
+      // A computer that fails gets a pause. Then the watch asks for the next read by itself.
+      await api.list();
+      expect(list).toHaveBeenCalledTimes(2);
+      onChange.mockClear();
+      await jest.advanceTimersByTimeAsync(2 * WATCH_FALLBACK_MS + 500);
+      expect(onChange).toHaveBeenCalled();
+      expect((await api.list())[0]?.stale).toBeUndefined();
+      stop();
+    });
+
+    it("Should read only the computer that changed, and each one from time to time", async () => {
+      const second = { ...online, computer: { ...online.computer, id: "cmp_second" } };
+      const { api, list, streams } = setup([online, second]);
+      const stop = api.watch(jest.fn());
+      const readIds = () => list.mock.calls.map(([id]) => id);
+      await api.list();
+      expect(readIds()).toEqual([online.computer.id, "cmp_second"]);
+
+      list.mockClear();
+      streams[1]!.handlers.onEvent({ sessionIds: [] });
+      await api.list();
+      expect(readIds()).toEqual(["cmp_second"]);
+
+      list.mockClear();
+      await jest.advanceTimersByTimeAsync(30_000);
+      await api.list();
+      expect(readIds()).toEqual([online.computer.id, "cmp_second"]);
+      stop();
+    });
+
+    it("Should read the computer again after an answer, before its stream reports it", async () => {
+      const { api, list, respond } = setup();
+      respond.mockImplementation(async () => json({ outcome: "applied" }));
+      const stop = api.watch(jest.fn());
+      await api.list();
+      await api.answer(TARGET, { choice_index: 1 });
+      list.mockResolvedValue({ sessions: [], nextCursor: null });
+      expect((await api.list())[0]?.interactions).toEqual([]);
+      stop();
     });
 
     it("Should read missing details again by itself, after a longer wait each time", async () => {

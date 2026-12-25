@@ -255,6 +255,16 @@ describe("NeedsYouStore", () => {
     expect(store.getSnapshot().entries).toHaveLength(0);
   });
 
+  it("Should name an online computer that the phone could not read, and keep its requests", async () => {
+    const unread = { ...twoRequests[0]!, stale: true };
+    const { store } = await loadedStore([unread]);
+    expect(store.getSnapshot()).toMatchObject({
+      count: 2,
+      offlineComputers: [],
+      unreadComputers: [{ id: fixtureStudio.id, name: fixtureStudio.name }],
+    });
+  });
+
   it("Should not say that nothing waits before the first connection", async () => {
     const connecting = {
       computer: { ...fixtureStudio, status: CONNECTING_COMPUTER_STATUS },

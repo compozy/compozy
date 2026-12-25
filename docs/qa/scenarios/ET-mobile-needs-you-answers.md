@@ -59,9 +59,13 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
     phone stays locked. Repeat with the network off, and turn the network on before you unlock the
     phone. The app sends the decision again without a tap and the card shows its result. Without a
     network, the card says that your answer was not confirmed.
+11. With a request on the phone, freeze the daemon of an online computer for 15 seconds:
+    `kill -STOP <daemon pid>`, then `kill -CONT <daemon pid>`. The request and the badge stay on the
+    phone. "Couldn't read {computer}. Trying again." shows until the next read works. The line about
+    an offline computer does not show for a computer that the Computers tab calls online.
 
-QA impact 2026-12-24: step 10 added for a decision that finishes after the app leaves the screen. Not
-walked.
+QA impact 2026-12-24: step 10 added for a decision that finishes after the app leaves the screen, and
+step 11 for a computer that answers too late. Not walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging

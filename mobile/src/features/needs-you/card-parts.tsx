@@ -13,7 +13,8 @@ import { formatShortTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 
 import { presentOutcome, problemText } from "./interaction-copy";
-import type { AnswerPhase, AnswerProblem, NeedsYouEntry } from "./needs-you-store";
+import type { AnswerProblem } from "./answer-refusal";
+import type { AnswerPhase, NeedsYouEntry } from "./needs-you-store";
 import { sessionTitle } from "./request-entry";
 
 /** Part of the screen height that the body of a dock can take before it scrolls. */
