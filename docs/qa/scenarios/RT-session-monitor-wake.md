@@ -324,6 +324,11 @@ transcript epoch and attention revision; a newer revision must invalidate the pr
 10. Cancel the late registration with the current version. Stop the daemon and verify zero registrations before testing the older reader.
 11. On AGY, let two terminal monitors fire before the owner finishes its turn.
 12. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.
+13. Register an `idle` monitor and a `next-idle` monitor on a live session. End its next turn with a
+    provider error. Verify that both monitors fire and report `failed`.
+14. Queue an input behind the failed turn. Verify that the monitor reports `running` until the input ends.
+15. Restart an isolated daemon whose monitor owner needs more than 30 seconds to start its provider.
+    Verify that the owner completes one start and its monitor stays active.
 
 ## Wakes during a provider limit (planned, not walked)
 

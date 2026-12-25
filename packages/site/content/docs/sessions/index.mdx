@@ -286,9 +286,9 @@ the session header.
 compozy session mark-seen sess-123
 ```
 
-- It clears a turn that ended early ("Stopped before delivering"), a return from Later, and the
-  failure of a stopped session. The session leaves Needs you, and that stays true after a reload
-  or a daemon restart.
+- It clears a failed turn ("Turn failed"), a turn that ended early ("Stopped before delivering"),
+  a return from Later, and the failure of a stopped session. The session leaves Needs you, and that
+  stays true after a reload or a daemon restart.
 - It acknowledges one occurrence; it does not mute the session. The next early stop, the next
   return from Later, or the next failure brings Needs you back.
 - A session waiting on a permission answer, a question, a sign-in, or a stop cannot be marked as
@@ -818,6 +818,12 @@ an awaited reply, a Loop run, or a task lease (`waiting_on: "sessions"`), otherw
 [monitor](/docs/sessions/monitors) (`waiting_on: "monitor"`). It never raises a finished toast;
 `done` follows once the last of that work closes. The [sessions board](/docs/sessions/board) groups
 every badge into Needs you, Working, In review, and Done.
+
+A turn that ends with a provider error is not a finished result. The session stays active and reads
+`needs-attention` with `attention: "turn_failed"`. The row shows "Turn failed". The next prompt
+clears it. You also clear it when you open the session or choose **Mark as seen**. A turn that you
+cancel is not a failure. If the session is open in front of you while the turn fails, it reads
+`idle`. The session that created it still receives the failure.
 
 A child session can settle normally when its creator has an active session monitor that includes `idle`
 (the default includes it) or a reply watch for that turn. The unseen result reads `done`, and

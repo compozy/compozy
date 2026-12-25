@@ -167,9 +167,12 @@ answer: without it nothing wakes you when the other session finishes.
 Governed child sessions have a parallel session-level feedback path. `compozy spawn` and
 `compozy__session_spawn` default `notify_creator` to true, then queue one sanitized synthetic turn
 on the parent when the child completes a turn, stops, fails, or enters a needs-you state. A canceled
-child turn sends no completed wake. When the parent holds an open reply watch on the child (a spawn
+child turn sends no completed wake. A child turn that ends with an error sends a `failed` wake with
+the error, and the child reads `needs-attention` with `attention: "turn_failed"`. Read the error, then
+prompt the child again or stop it. One turn of yours can carry the results of several children, so
+handle each result in it. When the parent holds an open reply watch on the child (a spawn
 `prompt`, or `session_prompt` with `notify_on_complete`), the reply watch carries the child's answer
-and any follow-up. A session monitor that covers the child's completion also carries the wake unless
+or failure, and any follow-up. A session monitor that covers the child's completion also carries the wake unless
 the child has queued input. The standalone completed wake points at `compozy__session_history` for
 the answer; pass `type: "agent_message"` and the reply's `turn_id` to omit tool payloads. Use CLI
 `--no-notify-creator` or explicit `notify_creator: false` on the API/tool request for a child that

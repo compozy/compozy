@@ -65,6 +65,9 @@ it:
 - `max_depth 1 reached` — the caller is a spawned child. Delegate with a subagent, which has no
   depth cap, or ask the root session to spawn the child.
 
+Children of one parent can start at the same time. CompozyOS checks the caps before each start, and a
+child counts against them from that moment. A slow provider start does not delay the next child.
+
 A `model` or `reasoning_effort` override requires `provider` too. The refusal names the field
 (`provider is required when model is set` or `provider is required when reasoning_effort is set`);
 pass `provider` with either override.
@@ -170,6 +173,10 @@ fails, or enters a needs-you state; a canceled child turn sends no completed wak
 `notify_creator` behavior defaults to on and never interrupts an active parent prompt. It is
 suppressed when the parent is no longer live or the delivery would wake the same session.
 
+A turn that ends with an error sends a `failed` wake with the error. Results of several children
+that wait for a busy parent merge into one queue entry, and a full queue does not refuse them. See
+[Governed child feedback](/docs/sessions/orchestration#governed-child-feedback).
+
 Opt out for one child when a parent wake is unnecessary:
 
 ```bash
@@ -186,8 +193,8 @@ While the parent holds an open reply watch on the child, from `--prompt` or a `s
 `notify_on_complete`, the reply watch carries the child's answer and any follow-up, so the plain
 completed wake is skipped. A session monitor that covers the child's completion also carries that
 wake. When the child has queued input, the monitor waits for the queue to drain and the opted-in
-completion wake can still report the finished turn. Wakes for failure, stop, and needs-you states
-still arrive.
+completion wake can still report the finished turn. The reply watch and the monitor also carry the
+failure of a turn. Wakes for a stop, a failed session, and needs-you states still arrive.
 
 ## Cross-workspace spawn
 

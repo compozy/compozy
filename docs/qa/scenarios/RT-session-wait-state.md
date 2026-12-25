@@ -22,6 +22,9 @@ and native-tool results agree; `done` satisfies `idle`; a deleted or replaced se
 the original wait; resume-grace expiry, overflow, client cancellation, and concurrent-wait caps end
 with deterministic outcomes and no orphaned registration.
 
+End a turn of a live session with a provider error. A wait with the default targets returns
+`needs-attention` at once. `--until done` alone continues until its timeout (planned, not walked).
+
 QA impact 2026-08-16: Task 04 generalized session wait across CLI, HTTP, UDS, and native tools. Flag
 only; task_08 owns execution.
 

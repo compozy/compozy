@@ -143,7 +143,9 @@ its completed turn or requiring queued input. If the main has never run a turn, 
 continuation reopens it as an unbound session so the first wake can bind the provider.
 Recovery refusals include their cause in the daemon log and a `session.restart_skipped` event.
 An active instance whose main remains stopped after shutdown shows attention. An ordinary idle session
-with no interrupted turn logs `no_pending_interruption`. Worker recovery reopens its saved binding
+with no interrupted turn is skipped. One log line for each daemon start counts these sessions with
+the reason `no_pending_interruption`. A session that moved to another checkout does not block the
+recovery of the sessions that stayed. Worker recovery reopens its saved binding
 only for an interrupted auto-stop worker, a recovered worker monitor or an undelivered child
 shutdown notice; an idle worker alone does not reopen its parent. Monitor recovery checks both
 saved bindings and restart eligibility before reopening a shutdown-stopped parent. Reply watches
@@ -840,7 +842,10 @@ sources yield `needs-attention`, never a false completion. Closing the last wait
 the normal finished transition once when the settled turn is unseen; already-seen work becomes idle.
 
 `waiting-for-auth`, `waiting-for-input`, and
-`failed` form the `needs-you` class together with `needs-attention` for unverified stop failures. `done` means the latest settled turn has not been seen; it forms
+`failed` form the `needs-you` class together with `needs-attention` for unverified stop failures,
+early stops and failed turns. A turn that ends with a provider error keeps the session active and reads
+`needs-attention` with `attention: "turn_failed"`, never `done`. The next prompt, an operator who views
+the session, or mark-seen clears it. A canceled turn is not a failure. `done` means the latest settled turn has not been seen; it forms
 the `finished` class. A new turn, terminal lifecycle state, or higher-priority pending interaction
 always outranks `done`. CLI and API reads never mark a session seen.
 
@@ -994,14 +999,17 @@ operator and agent/wake entries, so agents cannot exhaust the operator's slots; 
 the real rank in that order. Monitor wakes pending for one session merge into one row, which sits
 outside both pools and reports `coalesced_wakes`; it keeps every outcome, drops output tails past
 64 KiB, and accepts 64 wakes, after which the next monitor stays `delivering` until the row is
-delivered. An agent-origin `steer` never interrupts: when injection is unavailable
+delivered. Results of child sessions (completed, failed, stopped) merge the same way into one row of
+the creator, up to 64, so a full queue does not refuse them. A child that waits for input or approval
+keeps its own row, and CompozyOS offers it again after a refusal. An agent-origin `steer` never
+interrupts: when injection is unavailable
 or operator input waits it is queued behind that input, and steer supersede is scoped per sender, so
 it cannot cancel an operator steer.
 Consecutive agent messages and reply wakes (up to 8) dispatch as one turn, each keeping its own origin
 and reply watch; operator input is never merged. A message from another session that waits on a
 target in the same turn longer than `session.messaging.queue_promote_after` (default `2m`, `0s`
 disables) is injected as steer when the target supports injection and no operator input waits;
-a coalesced monitor wake promotes the same way. The operator can promote (Steer) an agent-authored row but not edit it. `session.messaging` also holds
+coalesced monitor wakes and child results promote the same way. The operator can promote (Steer) an agent-authored row but not edit it. `session.messaging` also holds
 `rate_limit_messages` (default 30, `-1` disables), `rate_limit_window` (default `10m`) and
 `reply_watch_ttl` (default `24h`, `0s` never expires); see `references/configuration.md`.
 A long-turn promotion whose injection fails returns to ordinary after-turn queue delivery; it is never
@@ -1388,7 +1396,9 @@ markers lets you compare selected commands without revealing credentials; it is 
 `compozy spawn` and `compozy__session_spawn` create governed children with a required TTL and
 permission subsets. Both accept optional provider, model, reasoning-effort, and speed overrides for
 the child runtime. The parent receives one sanitized synthetic turn when an eligible child completes
-a turn, stops, fails, or enters a needs-you state; a canceled child turn sends no completed wake. This
+a turn, stops, fails, or enters a needs-you state; a canceled child turn sends no completed wake. A
+child turn that ends with an error sends a `failed` wake with the error. Children of one parent can
+start at the same time. This
 `notify_creator` behavior defaults to on and has no `config.toml` key. Use `--no-notify-creator` in
 the CLI or explicit `notify_creator: false` in the HTTP/UDS or native-tool request to opt out for that
 child.

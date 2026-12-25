@@ -54,6 +54,8 @@ Quando um limite impede a criação, o daemon retorna `spawn_budget_exhausted`. 
 - `max_active_per_workspace N reached` — Pare uma sessão ativa criada com `spawn` nesse workspace.
 - `max_depth 1 reached` — A sessão solicitante já é uma sessão filha criada com `spawn`. Delegue a um subagente, que não tem limite de profundidade, ou peça à sessão raiz que crie a sessão filha.
 
+As sessões filhas de uma mesma sessão mãe podem iniciar ao mesmo tempo. O CompozyOS verifica os limites antes de cada início, e a sessão filha conta para eles a partir desse momento. Um provider que demora a iniciar não atrasa a próxima sessão filha.
+
 Se você definir `model` ou `reasoning_effort`, informe também `provider`. A mensagem de recusa identifica o campo com `provider is required when model is set` ou `provider is required when reasoning_effort is set`.
 
 Os [subagentes](/docs/sessions/subagents) seguem as mesmas regras de restrição de permissões. Um subagente delegado não tem TTL nem limites de profundidade ou quantidade. Se você omitir as listas de restrições, ele herda as permissões da sessão solicitante.
@@ -142,6 +144,8 @@ Se o envio falhar após o início da sessão filha, a criação da sessão conti
 
 O CompozyOS avisa a sessão mãe quando a sessão filha conclui um turno, para, falha ou precisa de intervenção. Para isso, coloca um turno sintético com dados filtrados na fila da sessão mãe. Um turno cancelado da sessão filha não gera aviso de conclusão. A opção `notify_creator` fica ativa por padrão e nunca interrompe um prompt em andamento na sessão mãe. O CompozyOS suprime o aviso se a sessão mãe já parou ou se a entrega reativaria a própria sessão remetente.
 
+Um turno que termina com erro envia um aviso `failed` com o erro. Os resultados de várias sessões filhas que esperam uma sessão mãe ocupada formam uma única entrada na fila, e uma fila cheia não os recusa. Veja [Avisos de sessões filhas](/docs/sessions/orchestration#governed-child-feedback).
+
 Para dispensar os avisos de uma sessão filha específica, use `--no-notify-creator`.
 
 ```bash
@@ -155,7 +159,7 @@ Em HTTP, UDS e `compozy__session_spawn`, omita o campo booleano `notify_creator`
 
 A sessão mãe pode acompanhar a resposta da sessão filha com `--prompt` ou com `session_prompt` e `notify_on_complete`. Enquanto o acompanhamento estiver ativo, ele entrega a resposta e as mensagens seguintes. O CompozyOS dispensa o aviso de conclusão separado.
 
-Um monitor de sessão que acompanha a conclusão da sessão filha também entrega esse aviso. Se houver entradas na fila da sessão filha, o monitor espera até a fila ficar vazia. Nesse intervalo, o aviso de conclusão, se estiver ativo, ainda pode informar o término do turno. A sessão mãe continua a receber avisos de falha, parada e necessidade de intervenção.
+Um monitor de sessão que acompanha a conclusão da sessão filha também entrega esse aviso. Se houver entradas na fila da sessão filha, o monitor espera até a fila ficar vazia. Nesse intervalo, o aviso de conclusão, se estiver ativo, ainda pode informar o término do turno. O acompanhamento e o monitor também entregam a falha de um turno. A sessão mãe continua a receber avisos de parada, de sessão com falha e de necessidade de intervenção.
 
 ## Crie uma sessão filha em outro workspace
 

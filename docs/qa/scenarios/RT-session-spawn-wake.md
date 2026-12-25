@@ -116,7 +116,7 @@ and final spec QA own the integrated completion, acknowledgement, and wake-suppr
 QA impact 2026-10-21 (spawn orchestration): `compozy__session_spawn.prompt` (CLI `--prompt`,
 HTTP/UDS `prompt`) sends the child's first prompt from the parent with `notify_on_complete`. While
 the parent holds an open reply watch on the child, the bare `completed` spawn wake is suppressed
-with `suppression_reason=reply_watch_covers`, and the reply wake delivers the child's final answer
+with `suppression_reason=reply_watch_covers` (a debug log line), and the reply wake delivers the child's final answer
 instead. Needs-you, failure, and stop wakes are unchanged. A completed wake without a watch now
 points at `compozy__session_history`. Walk: spawn with `prompt`, let the child finish, and confirm
 exactly one parent wake that contains the answer text. Owning automated evidence: the
@@ -375,6 +375,33 @@ turn while the child's done badge stays unchanged: a transient eligibility looku
 failure must retry, and a reply watch on an older turn must not cover the newer
 completion. Retry injection must fail the first notifier attempt for each child,
 independently of whether the stop caller or process watcher finalizes it.
+
+## Report every child result (planned, not walked)
+
+1. Keep a parent in a long turn. Fill its input queue with agent messages up to `queue_cap`.
+2. Let three children finish, one child fail and one child stop. Verify the queue shows one row with
+   `synthetic_kind: "session_child"` and `coalesced_wakes: 5`.
+3. End the parent turn. Verify one turn of the parent names the five children and each result.
+   Verify the transcript divider reads **Child session updates** in English and
+   **Atualizações de sessões filhas** in Portuguese.
+4. Repeat step 1 with a child that asks a question. The queue refuses this wake. Let the parent drain
+   its queue. Verify the parent receives the question once, without another event of the child.
+5. Repeat step 4, but answer the question before the queue has space. Verify the parent receives no wake for it.
+6. Script the mock provider to refuse one child turn with a provider error, while nobody views the child.
+   Verify the child reads `needs-attention` with `attention: "turn_failed"` in CLI, HTTP and UDS. Verify
+   the row and the card read **Turn failed** (**Turno com falha**) on the web and on the phone.
+7. Verify the parent receives one `failed` wake with the provider error, and no completed wake.
+   Repeat with a reply watch, then with a session monitor. Verify only that mechanism wakes the parent.
+8. Repeat step 6 while an operator views the child. Verify the child reads `idle` and the parent still
+   receives the failure.
+9. Prompt the failed child again. Verify `turn_failed` disappears. Repeat with **Mark as seen**.
+10. Cancel a child turn, then restart the daemon during another child turn. Verify that neither turn
+    sends a completed wake.
+11. Read the daemon log. Verify that a child with `notify_creator: false` writes no
+    `session.spawn_wake.suppressed` line at the default level.
+
+Automated owners: `TestManagerDispatchSpawnWake`, `TestAlwaysOnChildSettleWake`,
+`TestFinishPromptPumpSpawnWakeCancelSuppression` and `TestSessionWakeBridge`.
 
 ## Suppress false early stops
 

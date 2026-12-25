@@ -233,7 +233,8 @@ Use `states: ["next-idle"]` to wait for a new settlement after registration. Do 
 Each target must finish a new turn and have no queued input or open work to count as idle.
 Targets are read as they are now, not as a history: one
 that passed through a state and moved on has not reached it. A target that is stopped, failed, archived, or
-deleted (`gone`) always counts, so it cannot leave you waiting. A target a daemon restart stopped without
+deleted (`gone`) always counts, so it cannot leave you waiting. A live target whose last turn ended with
+an error reads `failed` and counts too. A target a daemon restart stopped without
 resuming reads `interrupted`: it ends an `all` condition, and satisfies `any` only if `stopped` is selected.
 A target with its own open work reads `waiting`, and one with queued input reads `running`; neither counts
 as idle. `timeout_seconds` defaults to 7,200, caps at 21,600, and the
@@ -416,7 +417,8 @@ To end your turn and be woken when one or more sessions settle, use `compozy__mo
 `kind="session"`. `until` accepts
 the canonical attention/lifecycle badges; omission uses the settled set, and `done` satisfies `idle`.
 `timeout_ms` defaults to 300,000 and cannot exceed 1,800,000. Outcomes are `state-reached`, `timeout`,
-`session-gone`, `canceled`, and `overflow`. A native wait emits activity heartbeats while blocked so
+`session-gone`, `canceled`, and `overflow`. A failed turn ends a wait for `idle` or `failed` and reports
+`needs-attention`; a wait for `done` alone continues. A native wait emits activity heartbeats while blocked so
 session supervision does not mistake orchestration for inactivity.
 
 `compozy__session_spawn` creates one governed child of the caller. It requires `agent_name` and a
@@ -798,7 +800,7 @@ session queues the message with disposition `later` and does not resume it; only
 resumes it. `compozy__session_resume_later` brings it back without starting it (`with_children`
 also brings back parked children). CLI fallbacks: `compozy session later <id>` and
 `compozy session resume-later <id>`. `compozy__session_mark_seen` clears the operator's current
-Needs you for a turn that ended early, a return from Later, or a stopped session's failure until
+Needs you for a failed turn, a turn that ended early, a return from Later, or a stopped session's failure until
 it happens again; it never wakes the creator. A session waiting on a permission, a question, a
 sign-in, a stop, or a work signal is refused with `attention_requires_action`; session payloads
 report `attention_dismissible`. A newer occurrence that lands while marking is kept and the call
