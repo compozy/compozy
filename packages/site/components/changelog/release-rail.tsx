@@ -30,38 +30,37 @@ function Trail({
   const index = line.findIndex(item => item.version === current);
   const near = line.slice(Math.max(0, index - 2), index + 3);
   return (
-    <ol
-      aria-label={m.site_changelog_nearby({}, { locale })}
-      className="relative m-0 mb-8 list-none p-0"
-    >
+    <div className="relative mb-8">
       <span aria-hidden className="absolute top-2 bottom-2 left-[5px] w-0.5 bg-site-light-120" />
-      {near.map(item => {
-        const here = item.version === current;
-        return (
-          <li key={item.version} className="relative py-1.5 pl-7">
-            <span
-              aria-hidden
-              className={cn(
-                "absolute top-[13px] left-0 size-3 rounded-full border-2 border-[#0a0a0a]",
-                here
-                  ? "bg-[image:var(--gradient-brand)] shadow-[0_0_14px_2px_rgba(29,240,215,0.5)]"
-                  : "bg-[#3a3a3a]"
-              )}
-            />
-            <Link
-              href={`/changelog/${encodeURIComponent(item.version)}`}
-              aria-current={here ? "true" : undefined}
-              className={cn(
-                "cursor-pointer bg-transparent p-0 font-mono text-[13.5px] outline-none transition-colors hover:text-fg focus-visible:text-fg",
-                here ? "text-fg" : "text-muted-foreground"
-              )}
-            >
-              {item.version}
-            </Link>
-          </li>
-        );
-      })}
-    </ol>
+      <ol aria-label={m.site_changelog_nearby({}, { locale })} className="m-0 list-none p-0">
+        {near.map(item => {
+          const here = item.version === current;
+          return (
+            <li key={item.version} className="relative py-1.5 pl-7">
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute top-[13px] left-0 size-3 rounded-full border-2 border-[#0a0a0a]",
+                  here
+                    ? "bg-[image:var(--gradient-brand)] shadow-[0_0_14px_2px_rgba(29,240,215,0.5)]"
+                    : "bg-[#3a3a3a]"
+                )}
+              />
+              <Link
+                href={`/changelog/${encodeURIComponent(item.version)}`}
+                aria-current={here ? "true" : undefined}
+                className={cn(
+                  "cursor-pointer bg-transparent p-0 font-mono text-[13.5px] outline-none transition-colors hover:text-fg focus-visible:text-fg",
+                  here ? "text-fg" : "text-muted-foreground"
+                )}
+              >
+                {item.version}
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 

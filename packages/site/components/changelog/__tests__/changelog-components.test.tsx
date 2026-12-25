@@ -98,6 +98,15 @@ const PUBLISHED_BODY = [
   "##### Allowed permissions stay with their tool",
   "Receipts no longer drift.",
   "",
+  "```bash",
+  "compozy update",
+  "compozy daemon restart",
+  "```",
+  "",
+  "| Version | Channel |",
+  "| ------- | ------- |",
+  "| 0.5.0   | stable  |",
+  "",
   "#### Highlights",
   "",
   "##### Always-on agents keep watch over your projects",
@@ -179,6 +188,11 @@ describe("changelog release page", () => {
     expect(screen.getByText("Migration")).toBeDefined();
     expect(screen.getByText(/needs deleting/)).toBeDefined();
     expect(screen.getByText("Every archive is signed.")).toBeDefined();
+    // The two commands stay on two lines, and the table is a table.
+    expect(document.querySelector("pre")?.textContent).toBe(
+      "compozy update\ncompozy daemon restart\n"
+    );
+    expect(screen.getByRole("cell", { name: "stable" })).toBeDefined();
     expect(screen.getByRole("link", { name: "octocat" }).getAttribute("href")).toBe(
       "https://github.com/octocat"
     );
@@ -383,7 +397,12 @@ describe("changelog index", () => {
     ]);
     expect(within(runs[1]!).getByText(/merged back when CompozyOS went stable/)).toBeDefined();
     expect(document.getElementById("v0.6.0-beta.1")).toBeNull();
-    expect(document.getElementById("v0.5.0")).not.toBeNull();
+    // Each release on the line is a heading, so a screen reader can move from one to the next.
+    for (const version of ["v0.5.0", "v0.4.0"]) {
+      const row = document.getElementById(version);
+      if (!row) throw new Error(`no row for ${version}`);
+      expect(within(row).getAllByRole("heading", { level: 2 })).toHaveLength(1);
+    }
   });
 
   it("writes the channel, the loaded pages and the search to the URL", async () => {
