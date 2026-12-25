@@ -62,7 +62,7 @@ export function TriggerMenuRow({
   const pointedRef = useRef(false);
 
   // The primitive highlights a row for the arrow keys and for the pointer. Only the arrow keys can
-  // reach a hidden row: a scroll under the pointer would put another row there.
+  // reach a hidden row, so the list stays still under the pointer.
   useEffect(() => {
     if (!isHighlighted) pointedRef.current = false;
     else if (!pointedRef.current) rowRef.current?.scrollIntoView({ block: "nearest" });
