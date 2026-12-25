@@ -138,7 +138,7 @@ function AttemptWords({ data, attempt }: { data: Case; attempt: Attempt }) {
   return (
     <>
       <MetadataList.Row label={m.cases_asked({}, { locale })}>
-        <AskedText attempt={attempt} />
+        <AskedText attempt={attempt} data={data} />
       </MetadataList.Row>
       <MetadataList.Row label={m.cases_replied({}, { locale })}>
         <ReplyText attempt={attempt} data={data} />

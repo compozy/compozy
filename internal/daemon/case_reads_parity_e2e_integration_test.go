@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,11 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+)
+
+const (
+	quietGlobalAgent    = "quiet-parity-global"
+	quietWorkspaceAgent = "quiet-parity-workspace"
 )
 
 // seedCaseParity stores a synthetic case where one agent is refused, another adds context and the first session
@@ -53,19 +59,21 @@ func seedCaseParity(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness
 			a.id, a.session, h.WorkspaceID, store.DefaultProfileID, a.agent, "Fix checkout",
 			a.status, a.start, a.end)
 	}
-	instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
-		AgentName: "quiet-parity", ProfileID: store.DefaultProfileID,
-		CreatedByKind: "human", PermissionCeiling: "{}",
-	}, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().UTC()
-	exec(`INSERT INTO agent_heartbeat_wake_events
-		(id,workspace_id,agent_name,instance_id,source,result,reason,created_at,expires_at,sources_asked)
-		VALUES ('quiet-parity','','quiet-parity',?,'timer','skipped','digest_empty',?,?,1)`, instance.ID,
-		now.Add(-time.Hour).Format("2006-01-02T15:04:05.000000000Z"),
-		now.Add(24*time.Hour).Format("2006-01-02T15:04:05.000000000Z"))
+	for name, workspace := range map[string]string{quietGlobalAgent: "", quietWorkspaceAgent: h.WorkspaceID} {
+		instance, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
+			AgentName: name, ProfileID: store.DefaultProfileID, WorkspaceID: workspace,
+			CreatedByKind: "human", PermissionCeiling: "{}",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(`INSERT INTO agent_heartbeat_wake_events
+			(id,workspace_id,agent_name,instance_id,source,result,reason,created_at,expires_at,sources_asked)
+			VALUES (?,?,?,?,'timer','skipped','digest_empty',?,?,1)`, name, workspace, name, instance.ID,
+			now.Add(-time.Hour).Format("2006-01-02T15:04:05.000000000Z"),
+			now.Add(24*time.Hour).Format("2006-01-02T15:04:05.000000000Z"))
+	}
 }
 
 // IT-025, IT-026: HTTP, UDS, CLI and the native tools return the same payloads.
@@ -156,11 +164,23 @@ func TestDaemonE2ECaseReadParity(t *testing.T) {
 	t.Run("Should return the same quiet groups", func(t *testing.T) {
 		quiet := read(t, "/api/agent-instances/quiet-check-ins", "agent", "instance", "quiet")
 		same(t, quiet, invoke(t, "compozy__agent_instance_quiet_check_ins", map[string]any{}))
-		for _, workspace := range []string{"@user", h.WorkspaceID} {
-			quiet := read(t, "/api/agent-instances/quiet-check-ins?workspace="+url.QueryEscape(workspace),
-				"agent", "instance", "quiet", "--workspace", workspace)
-			same(t, quiet, invoke(t, "compozy__agent_instance_quiet_check_ins",
-				map[string]any{"workspace": workspace}))
-		}
 	})
+	for _, test := range []struct{ name, workspace, only, other string }{
+		{"Should limit the quiet groups to the global agents", "@user", quietGlobalAgent, quietWorkspaceAgent},
+		{"Should limit the quiet groups to one workspace", h.WorkspaceID, quietWorkspaceAgent, quietGlobalAgent},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			quiet := read(t, "/api/agent-instances/quiet-check-ins?workspace="+url.QueryEscape(test.workspace),
+				"agent", "instance", "quiet", "--workspace", test.workspace)
+			same(t, quiet, invoke(t, "compozy__agent_instance_quiet_check_ins",
+				map[string]any{"workspace": test.workspace}))
+			text, err := json.Marshal(quiet)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(text), test.only) || strings.Contains(string(text), test.other) {
+				t.Fatalf("quiet = %s, want only %s", text, test.only)
+			}
+		})
+	}
 }

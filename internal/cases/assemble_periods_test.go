@@ -11,6 +11,7 @@ func TestAssemblePeriods(t *testing.T) {
 		s := flowSnapshot(t, "completed")
 		s.Outcomes = []OutcomeRecord{
 			{ID: "resolved", Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"},
+			{ID: "confirmed", Kind: "resolved", StatedBy: "operator", At: "2026-01-02T12:00:00Z"},
 		}
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
 		got := Assemble(&s)
@@ -22,7 +23,7 @@ func TestAssemblePeriods(t *testing.T) {
 		}
 		if first := got.Periods[0]; first.ResolvedAt != "2026-01-02T00:00:00Z" ||
 			first.EndedAt != "2026-01-03T00:00:00Z" || got.Periods[1].ResolvedAt != "" {
-			t.Fatalf("periods = %+v, want the result and the next sighting apart", got.Periods)
+			t.Fatalf("periods = %+v, want the first result and the next sighting apart", got.Periods)
 		}
 		if actual := got.Steps[1].Period; actual != 1 {
 			t.Fatalf("got.Steps[1].Period = %#v, want %#v", actual, 1)

@@ -15,8 +15,16 @@ function Missing({ label }: { label?: string }) {
   return <span className="text-muted-foreground">{label ? `${label}: ${text}` : text}</span>;
 }
 
-export function AskedText({ attempt, label }: { attempt: Attempt; label?: string }) {
-  const asked = askedOf(attempt);
+export function AskedText({
+  data,
+  attempt,
+  label,
+}: {
+  data: Case;
+  attempt: Attempt;
+  label?: string;
+}) {
+  const asked = askedOf(data, attempt);
   if (!asked) return <Missing label={label} />;
   return <UntrustedText className="whitespace-pre-wrap">{asked}</UntrustedText>;
 }

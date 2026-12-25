@@ -25,7 +25,10 @@ export function resumeMessage(data: Case, attempt: Attempt, locale: Locale): Res
 }
 
 /** The daemon drops the text of a delegation when it is delivered. Its title still says what was asked. */
-export const askedOf = (attempt: Attempt) => attempt.asked || attempt.title;
+export function askedOf(data: Case, attempt: Attempt): string | undefined {
+  const delegated = data.links.some(link => link.to === attempt.id && link.kind === "delegated");
+  return attempt.asked || (delegated ? attempt.title : undefined);
+}
 
 const LIVE: readonly AttemptStatus[] = ["queued", "running", "waiting", "stalled"];
 
@@ -53,10 +56,10 @@ function askerEndedAt(data: Case, attempt: Attempt, repliedAt: number): string |
 /** When the period of the attempt ended, or a stated or source result closed the case. */
 function caseEndedAt(data: Case, attempt: Attempt): string[] {
   const period = findRow(data, attempt.id)?.step.period ?? 0;
-  const past = data.periods?.find(item => item.index === period && item.ended_at);
+  const own = data.periods?.find(item => item.index === period);
   // The next sighting ends a period, and its result can be older. A daemon without that time gives the end.
-  const resolved = past?.resolved_attempt_id === attempt.id ? undefined : past?.resolved_at;
-  const ended = resolved ?? past?.ended_at;
+  const resolved = own?.resolved_attempt_id === attempt.id ? undefined : own?.resolved_at;
+  const ended = resolved ?? own?.ended_at;
   const { outcome } = data;
   const closed =
     outcome?.strength === 3 && outcome.attempt_id !== attempt.id ? outcome.at : undefined;

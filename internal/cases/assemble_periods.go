@@ -81,7 +81,8 @@ func (t *periodTracker) outcome(e periodEvent) {
 		t.resultAt = e.at
 		period := &t.periods[len(t.periods)-1]
 		period.OutcomeKind = e.kind
-		if e.strength == 3 {
+		// A later confirmation does not move the time at which the period closed.
+		if e.strength == 3 && period.ResolvedAt == "" {
 			period.ResolvedAt, period.ResolvedAttemptID = e.at, e.attemptID
 		}
 	}

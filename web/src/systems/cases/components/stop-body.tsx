@@ -103,10 +103,10 @@ function Exchange({ data, attempt, last }: { data: Case; attempt: Attempt; last:
       {denied ? null : (
         <>
           <p className="m-0 max-w-[68ch] text-small-body text-muted-foreground">
-            {askedOf(attempt) ? (
+            {askedOf(data, attempt) ? (
               <span className="sr-only">{m.cases_asked({}, { locale })}: </span>
             ) : null}
-            <AskedText attempt={attempt} label={m.cases_asked({}, { locale })} />
+            <AskedText attempt={attempt} data={data} label={m.cases_asked({}, { locale })} />
           </p>
           <p className="m-0 max-w-[68ch] text-body text-fg">
             {attempt.returned ? (
