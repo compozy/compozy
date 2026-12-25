@@ -92,6 +92,15 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
     notification stays. Repeat, and answer both requests on the desktop: no notification of the app
     stays. Turn **Finished** on and finish a turn in two sessions: a tap on their group opens
     **Sessions**.
+21. Turn **Finished** on. Let a turn end in two sessions while each phone is locked. Open the app from
+    its icon and open one of the sessions. Its notification leaves the notification center, and the
+    other one stays.
+22. Trigger a request, turn on airplane mode on each phone, and answer the request on the desktop. Turn
+    airplane mode off and open the app from its icon. After **Needs you** loads, the notification of
+    the request is gone. The notification of a request that still waits stays.
+23. Restart the iPhone and unlock it. Do not open the app. Write down **LAST SEEN** of the phone from
+    `compozy remote devices list` on the computer. Trigger a request and wait two minutes. The
+    notification shows, and **LAST SEEN** is still the same. Then open the app: the sessions load.
 
 QA impact 2026-12-24: step 2 now has the 30 seconds of a session that a desktop window shows. Not
 walked.
@@ -106,3 +115,5 @@ Step 19 came on 2026-12-22 with the Portuguese texts. Not walked.
 The link rules of the app changed on 2026-12-22. Steps 3, 16, and 17 prove that a tap still opens its
 card. Not walked.
 Step 20 came on 2026-12-23 with the groups of the app. Not walked.
+Steps 21 to 23 came on 2026-12-25. The app removes notifications that have no news, and a push that
+starts the app in the background opens no connection. Not walked. They need a new native build.

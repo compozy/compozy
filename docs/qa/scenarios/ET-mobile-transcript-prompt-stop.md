@@ -122,6 +122,25 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     that **Copy diagnostics** now names the error. If a screen shows "Something went wrong", confirm
     that the tabs stay, that **Back** leaves the screen, and that **Try again** opens it. The text never
     has a title, a prompt, an answer, a path, or a command of a session. Attach it to the report.
+38. Ask the agent for an answer with a web link whose text is not its address, an email address, and a
+    link to a file of the project. Touch and hold the web link: an alert shows the address with
+    **Copy link** and **Open link**. A tap opens the page in the app. A tap on the email address opens
+    the mail app. The file shows as code, and a tap on it does nothing.
+39. Delay the network of the phone and open a session with an image in the transcript. Put the app in
+    the background before the image loads, and return after one minute: the image loads without a tap.
+    Do the same with a diff in **Changes**. Then open another session with an image and turn the
+    network off before the image loads: **Retry** shows in its place. Turn the network on and select
+    **Retry**: the image shows.
+40. On the iPhone, turn on VoiceOver. Send a prompt during a turn, copy a code block, and start a
+    refresh of **Changes** with the network off. VoiceOver says each status when it appears, one time.
+    Repeat with TalkBack on the Android phone.
+41. On the Android phone, type a draft and select the camera. While the camera shows, run
+    `adb shell am kill <package>`. Take a photo and accept it. The app starts again. Open the same
+    session: the draft and the photo are in the field, and the prompt arrives with the photo. End the
+    app and start it again: the photo does not come back. Repeat with the photo picker.
+
+QA impact 2026-12-25: steps 38 to 41 added for the address of a link, an interrupted image, the spoken
+status, and a photo after Android ends the app. Not walked.
 
 QA impact 2026-12-24: step 37 added. Before, one message that the app could not draw closed the whole
 app. Unit tests own the broken part and the broken screen, because a normal session cannot make one.

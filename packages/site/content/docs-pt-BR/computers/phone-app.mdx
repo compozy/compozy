@@ -128,6 +128,8 @@ O celular se conecta sem outro toque. Se você negar o pedido, o celular mostra
   automações iniciaram.
 - Abra uma sessão para ler a transcrição ao vivo. Depois que o app fica em segundo plano, a
   transcrição continua a partir do último evento recebido.
+- Toque e segure um link em uma resposta para ver o endereço e para copiá-lo ou abri-lo. O celular
+  abre páginas da web e endereços de e-mail. Um link para um arquivo do computador mostra só o nome.
 - Digite um prompt e envie. Se o envio falhar, tente de novo. Uma nova tentativa nunca envia o
   prompt duas vezes. O app guarda o texto de um prompt que você não enviou.
 - Durante um turno em execução, o prompt espera acima do campo como **Na fila**. Toque e segure
@@ -182,7 +184,8 @@ Uma notificação mostra o computador, o título da sessão e o pedido, por exem
 **mac-studio · Fix flaky test** e **Wants to run: go test ./...**. Toque nela para abrir o cartão do
 pedido, mesmo com o app fechado. Cada sessão mostra uma notificação. Um pedido mais novo substitui a
 anterior. Quando alguém responde ao pedido em outro dispositivo, o celular remove a notificação se o
-sistema acordar o app.
+sistema acordar o app. Se isso não acontecer, ele remove a notificação quando você abre o app. Ele
+também remove as notificações de uma sessão quando você abre essa sessão.
 
 Quando a sessão do pedido está aberta em uma janela do CompozyOS, o computador espera 30 segundos
 antes de enviar a notificação. Se você responder nesse tempo, o celular fica em silêncio.
