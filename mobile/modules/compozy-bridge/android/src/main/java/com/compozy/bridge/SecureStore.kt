@@ -110,3 +110,25 @@ class SecureStore(context: Context) {
     )
   }
 }
+
+/**
+ * A sign-out that started and did not finish. The mark is on the disk, so it stays after the end of
+ * the process. It holds no secret, and its file works also when the Keystore fails.
+ */
+class SignOutMark(context: Context) {
+  private val prefs = context.applicationContext.getSharedPreferences("compozy_bridge_sign_out", Context.MODE_PRIVATE)
+
+  val isSet: Boolean get() = prefs.getBoolean(PENDING, false)
+
+  fun set() {
+    prefs.edit().putBoolean(PENDING, true).commit()
+  }
+
+  fun clear() {
+    prefs.edit().remove(PENDING).commit()
+  }
+
+  private companion object {
+    const val PENDING = "pending"
+  }
+}

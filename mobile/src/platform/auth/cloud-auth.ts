@@ -14,7 +14,10 @@ import type { ProviderSignIn } from "./provider-sign-in";
 export interface CloudAuthDeps {
   provider: Pick<ProviderSignIn, "signIn">;
   getSession(): Promise<NativeSessionState>;
-  /** Native sign-out: `DELETE /v1/devices/{self}`, then keys, tokens, and bridge grants. */
+  /**
+   * Native sign-out: `DELETE /v1/devices/{self}` for at most 10 seconds, then keys, tokens, and
+   * bridge grants.
+   */
   signOut(): Promise<SignOutResult>;
   onSessionChange(listener: (event: SessionChangeEvent) => void): void;
   cloudFetch(path: string, init?: RequestInit): Promise<Response>;
@@ -128,8 +131,8 @@ export function createCloudAuth(deps: CloudAuthDeps): AuthApi {
     // It makes no cloud call, so the app also opens offline (US-001.AC-4).
     async restore() {
       const native = await readNativeSession();
-      // The app can stop between the two parts of a sign-out. Native code deletes the credentials
-      // first, so a start without an account finishes the cleanup before another one signs in.
+      // The app can stop during a sign-out. Native code then answers signed out at the next start,
+      // so a start without an account finishes the cleanup before another one signs in.
       if (native && !native.signedIn) {
         forget();
         return null;

@@ -19,11 +19,19 @@ holds a cloud token or a computer credential (Safety Invariant 10).
   client base URL. Requests travel through the pinned inner-TLS tunnel (ADR-002).
 - `openBridgeStream(computerId, path, lastEventId, onEvent, handlers)` opens an SSE stream. Go
   resumes with `Last-Event-ID` after a drop or `suspendBridge()`.
-- `suspendBridge()` closes every tunnel. A call in progress fails with the code `suspended`, and
-  sign-out ends calls with the code `forgotten`. These two codes say nothing about the computer.
+- `suspendBridge()` stops the work of a visible app. A read in progress fails with the code
+  `suspended`, and streams wait for `resumeBridge()`. A write in progress (every method except `GET`
+  and `HEAD`) has 20 seconds to finish, and then it also fails with `suspended`. Each tunnel closes
+  after its last call. iOS keeps the app running for that time with a background task. A new call
+  while suspended opens a tunnel for itself only.
+- Sign-out ends calls with the code `forgotten`. The codes `suspended` and `forgotten` say nothing
+  about the computer.
 - `CompozyBridge.beginAuthorize`, `openAuthSession`, `completeAuthorize`, `signInWithApple`, and
   `submitReauthEmailCode` run sign-in and re-authentication. `signOut()` revokes this device with
-  `DELETE /v1/devices/{self}` and deletes keys and tokens whatever the result is.
+  `DELETE /v1/devices/{self}` and deletes keys and tokens whatever the result is. It first writes a
+  mark on the phone, and the revoke gets 10 seconds in total. When the app stops halfway, the next
+  `getSession()` finds the mark and answers signed out at once. Native code then tries the revoke
+  one more time and deletes the keys and tokens.
 - `generatePushKey`, `pushPublicKey`, `signPushAttestation`, and `deletePushKey` serve push
   registration (`src/platform/notifications/push-registration.ts` in the app).
 - `setVisibleSession(computerId, sessionId)` stops Android notifications of the session on the screen.
