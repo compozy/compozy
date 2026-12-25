@@ -498,6 +498,18 @@ Consulte a referência de cada campo em [Manifesto da extensão](/docs/extension
 
 Hooks de extensões têm origem `extension` e prioridade padrão `300`. Essa prioridade os posiciona depois dos hooks de configuração e antes dos hooks de definição de agentes. Um hook de subprocesso lê uma entrada de stdin e grava um patch em stdout. Não aponte uma declaração de hook para um modo de servidor de longa duração.
 
+Registre o handler antes de iniciar a extensão. Use `extension.Hook` em Go.
+O build adiciona `--hook <evento>` ao comando do executor. Cada evento inicia um processo separado.
+O SDK lê um objeto JSON de stdin e grava um patch em stdout.
+As declarações antigas sem handler mantêm o comando anterior durante a migração.
+
+```ts
+extension.hook("prompt.post_assemble", {}, payload => ({
+  prompt: `[${payload.workspace ?? payload.workspace_id}] ${payload.prompt}`,
+}));
+await extension.start();
+```
+
 Consulte [Formato de declaração de hooks](/docs/hooks/declaration).
 
 ### Agentes, automações e layouts

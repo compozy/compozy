@@ -3289,6 +3289,7 @@
     "cli: update accepts either an extension name or --all, not both": "cli: em update, informe apenas o nome da extensão ou --all",
     "cli: update requires an extension name unless --all is set": "cli: informe o nome da extensão em update ou use --all",
     "Installed %s %s and turned it on.\n": "A extensão %s %s foi instalada e ativada.\n",
+    "Warning. Hook %s uses the server command. Register a one-shot SDK hook before 0.8.21.\n": "Aviso. O hook %s usa o comando do servidor. Registre um hook de execução única no SDK antes da versão 0.8.21.\n",
     "Installed dependencies first: %s.\n": "Dependências instaladas primeiro: %s.\n",
     "cli: extension install --enable requires a running daemon": "cli: inicie o daemon para usar extension install --enable",
     "cli: scoped extension installation requires a running daemon": "cli: inicie o daemon para instalar uma extensão em um escopo específico",

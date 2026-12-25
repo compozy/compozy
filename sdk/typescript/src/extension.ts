@@ -1,3 +1,4 @@
+import { ExtensionHooks, type HookHandler, type HookOptions } from "./extension-hooks.js";
 import { ExtensionSessionPanels, type PanelHandlers } from "./session-panel.js";
 import {
   ExtensionHeartbeatSources,
@@ -78,6 +79,7 @@ export class Extension {
   private readonly components = new ExtensionComponents();
   private readonly handlers = new Map<string, ExtensionHandler>();
   private readonly toolHandlers = new Map<string, RegisteredTool>();
+  private readonly hooks = new ExtensionHooks();
   private readonly panels = new ExtensionSessionPanels();
   private readonly heartbeatSources = new ExtensionHeartbeatSources();
   private readonly commandGroups: ExtensionCommandGroupSpec[] = [];
@@ -212,7 +214,18 @@ export class Extension {
       buildRegisteredTool(this.definition.name, cleanHandler, options, toolHandler)
     );
     ensureToolProviderCapability(this.definition);
-    this.ensureToolProviderHandlers();
+    this.bindMethod(PROVIDE_TOOLS_METHOD);
+    this.bindMethod(TOOLS_CALL_METHOD);
+    return this;
+  }
+
+  public hook<Event extends HookEvent>(
+    event: Event,
+    options: HookOptions,
+    handler: HookHandler<Event>
+  ): this {
+    this[assertRegistrationOpen]();
+    this.hooks.register(this.definition, event, options, handler);
     return this;
   }
 
@@ -264,6 +277,10 @@ export class Extension {
     return this;
   }
   public async start(): Promise<HostAPI> {
+    if (this.describeProcess.argv.at(-2) === "--hook") {
+      await this.hooks.run(this.describeProcess);
+      return this.host;
+    }
     if (runExtensionDescribeMode(this.describeProcess, () => this.describe())) {
       return this.host;
     }
@@ -398,9 +415,7 @@ export class Extension {
   }
 
   private async finishInitialization(): Promise<void> {
-    if (!this.session) {
-      return;
-    }
+    if (!this.session) return;
     for (const callback of this.readyCallbacks) {
       await this.runReadyCallback(callback, this.session);
     }
@@ -426,11 +441,7 @@ export class Extension {
   ): Promise<HealthCheckResult> {
     const customHandler = this.handlers.get("health_check");
     if (!customHandler) {
-      return {
-        healthy: true,
-        message: "",
-        details: {},
-      };
+      return { healthy: true, message: "", details: {} };
     }
     return (await customHandler(this.makeContext(request), params as never)) as HealthCheckResult;
   }
@@ -485,10 +496,5 @@ export class Extension {
 
   private logError(message: string, error: unknown): void {
     writeExtensionError(this.stderr, message, error);
-  }
-
-  private ensureToolProviderHandlers(): void {
-    this.bindMethod(PROVIDE_TOOLS_METHOD);
-    this.bindMethod(TOOLS_CALL_METHOD);
   }
 }

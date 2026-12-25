@@ -53,3 +53,11 @@ and TypeScript SDK tools whose input schema contains U+2028 and U+2029 in keys a
 must remain callable and publish the existing escaped digest, including when the TypeScript peer
 supplies the literal UTF-8 digest. CI's Go integration lane owns this run. The describe and runtime
 reconciliation suites cover rejection of unrelated digests.
+
+
+QA impact for the SDK runtime. Build `sdk/examples/prompt-enhancer` from source.
+Confirm that only its hook command includes `--hook prompt.post_assemble`.
+Install the generated directory without the source or its dependencies. Submit one prompt.
+Check that the workspace prefix occurs once. Verify the first Host API call in `onReady`.
+Set the Node entry to `dist/index.js` in a copy. Confirm that the build reports the missing generation file.
+Keep a timer open and disable the extension. Verify that the process stops and the extension stays disabled.

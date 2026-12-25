@@ -81,6 +81,9 @@ extension.Run(context.Background())
 TypeScript uses `new Extension({...})`, `extension.tool<TInput>(name, options, handler)`, and
 `extension.start()`. Hook resources run through their declared one-shot subprocess executor; the
 persistent extension protocol has no hook-execution method.
+Register `extension.hook(event, options, handler)` in TypeScript or `extension.Hook(event, options, handler)` in Go.
+The SDK declares the event and handles `--hook <event>` before startup. Return a patch for the single input object.
+Migrate bare `supported_hook_events` declarations to handlers before 0.8.21.
 
 Registering a tool adds `tool.provider` to `capabilities.provides` automatically; do not declare it.
 The handler name plus the extension name produce the tool ID `ext__<extension>__<tool>`: each segment

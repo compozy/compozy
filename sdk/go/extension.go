@@ -59,6 +59,7 @@ type Extension struct {
 
 	mu                   sync.RWMutex
 	handlers             map[string]ExtensionHandler
+	hookHandlers         map[contracts.HookEvent]HookHandler
 	toolHandlers         map[string]registeredTool
 	componentHandlers    map[string]ComponentHandler
 	commandGroups        []contracts.ExtensionCommandGroupSpec
@@ -123,6 +124,7 @@ func NewExtension(definition ExtensionDefinition, options ...Option) *Extension 
 		stderr:            os.Stderr,
 		sdkVersion:        SDKVersion,
 		handlers:          make(map[string]ExtensionHandler),
+		hookHandlers:      make(map[contracts.HookEvent]HookHandler),
 		toolHandlers:      make(map[string]registeredTool),
 		heartbeatHandlers: make(map[string]registeredHeartbeatSource),
 		watchHandlers:     make(map[string]registeredWatchSource),
@@ -277,6 +279,9 @@ func (e *Extension) Run(ctx context.Context) error {
 	}
 	if describeModeRequested(os.Args) {
 		return e.writeDescribe(os.Stdout)
+	}
+	if n := len(os.Args); n >= 3 && os.Args[n-2] == "--hook" {
+		return e.runHook(ctx, os.Args[n-1], os.Stdin, os.Stdout)
 	}
 	runErr := e.transport.Run(ctx)
 	return errors.Join(runErr, e.stopReadyCallbacks())

@@ -829,6 +829,18 @@ Extension hooks carry source `extension` and default priority `300`, which place
 hooks and before agent-definition hooks. A subprocess hook reads one payload from stdin and writes a
 patch to stdout; do not point a hook declaration at a long-running server mode.
 
+Register the handler before you start the extension. Use `extension.Hook` in Go.
+The build adds `--hook <event>` to the executor command. Each event starts a separate process.
+The SDK reads one JSON object from stdin and writes a patch to stdout.
+Older declarations without a handler keep the original command during migration.
+
+```ts
+extension.hook("prompt.post_assemble", {}, payload => ({
+  prompt: `[${payload.workspace ?? payload.workspace_id}] ${payload.prompt}`,
+}));
+await extension.start();
+```
+
 See [Hook Declaration Format](/docs/hooks/declaration).
 
 ### Agents, automation, and layouts

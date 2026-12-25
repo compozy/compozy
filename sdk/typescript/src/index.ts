@@ -1,4 +1,5 @@
 export { Extension } from "./extension.js";
+export type { HookHandler, HookOptions } from "./extension-hooks.js";
 export { HostAPI } from "./host-api.js";
 export {
   registerSessionSubscriber,

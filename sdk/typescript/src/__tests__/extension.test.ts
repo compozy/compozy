@@ -99,6 +99,51 @@ function initializeFor(extension: Extension): InitializeRequest {
 }
 
 describe("Extension", () => {
+  it("describes and runs one typed hook without starting the RPC server", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const setExitCode = vi.fn();
+    const ready = vi.fn();
+    const extension = new Extension(
+      { name: "example", version: "1.0.0", subprocess: { command: "node", args: ["index.js"] } },
+      {
+        describeProcess: {
+          argv: ["node", "index.js", "--hook", "prompt.post_assemble"],
+          stdin: input,
+          stdout: output,
+          setExitCode,
+        },
+      }
+    );
+    extension
+      .onReady(ready)
+      .hook("prompt.post_assemble", { profile: "finance" }, payload => ({
+        prompt: "Hello " + payload.prompt,
+      }));
+    expect(extension.describe().hook_events).toEqual([
+      { event: "prompt.post_assemble", profile: "finance", handler: true },
+    ]);
+    input.end('{"prompt":"world"}');
+    await extension.start();
+    expect(output.read().toString()).toBe('{"prompt":"Hello world"}\n');
+    expect(ready).not.toHaveBeenCalled();
+    expect(setExitCode).toHaveBeenCalledWith(0);
+  });
+
+  it("rejects an unknown one-shot hook before reading stdin", async () => {
+    const extension = new Extension(
+      { name: "example", version: "1.0.0" },
+      {
+        describeProcess: {
+          argv: ["node", "index.js", "--hook", "unknown"],
+          stdout: new PassThrough(),
+          setExitCode: vi.fn(),
+        },
+      }
+    );
+    await expect(extension.start()).rejects.toThrow("No hook handler");
+  });
+
   it("start performs initialize handshake first", async () => {
     const pair = createMockTransportPair();
     const extension = new Extension(

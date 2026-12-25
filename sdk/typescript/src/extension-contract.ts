@@ -31,6 +31,7 @@ export const SUPPORTED_PROTOCOL_VERSIONS = ["1"];
 
 export interface ExtensionDescribeProcess {
   argv: readonly string[];
+  stdin?: AsyncIterable<string | Uint8Array>;
   stdout: Pick<NodeJS.WritableStream, "write">;
   setExitCode: (code: number) => void;
 }

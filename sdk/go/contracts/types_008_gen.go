@@ -119,6 +119,7 @@ type CountedCursorPagePayload struct {
 
 type DescribeHookEvent struct {
 	Event   HookEvent `json:"event"`
+	Handler bool      `json:"handler,omitempty"`
 	Profile string    `json:"profile,omitempty"`
 }
 
