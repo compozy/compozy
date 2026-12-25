@@ -74,8 +74,8 @@ func (r *Registry) Reconcile(ctx context.Context) error {
 }
 
 func (r *Registry) applyProcessObservation(ctx context.Context, record ProcessRecord, verified bool) error {
-	r.mutationMu.Lock()
-	defer r.mutationMu.Unlock()
+	unlock := r.lockMutation(record.ID)
+	defer unlock()
 	r.mu.Lock()
 	current, ok := r.active[record.ID]
 	if !ok || current.record.PID != record.PID || !current.record.StartedAt.Equal(record.StartedAt) ||

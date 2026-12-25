@@ -17,8 +17,8 @@ import (
 func (r *Registry) updateRecoveredState(
 	ctx context.Context, record ProcessRecord, state ProcessState, reason string, completedAt *time.Time,
 ) error {
-	r.mutationMu.Lock()
-	defer r.mutationMu.Unlock()
+	unlock := r.lockMutation(record.ID)
+	defer unlock()
 	return r.updateStateLocked(
 		ctx,
 		record.ID,

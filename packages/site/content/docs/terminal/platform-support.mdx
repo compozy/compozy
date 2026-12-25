@@ -3,6 +3,10 @@ title: Platform support
 description: Interactive and execute-only terminal capabilities across local operating systems.
 ---
 
+When a hidden `terminal_exec` command exits, CompozyOS stops remaining processes in its group.
+The exec or wait result includes `background_processes_stopped: true` after forced cleanup.
+Run long jobs in the foreground. Use `terminal_open` for an interactive shell.
+
 Terminal records report `capabilities.interactive`. Clients must use that value instead of assuming
 support from the route, operating-system label, or presence of a Terminal launcher.
 

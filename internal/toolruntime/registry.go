@@ -42,9 +42,37 @@ type Registry struct {
 	daemonPID   int
 	logger      *slog.Logger
 
-	mu         sync.RWMutex
-	mutationMu sync.Mutex
-	active     map[string]activeProcess
+	mu        sync.RWMutex
+	mutations map[string]*processMutation
+	active    map[string]activeProcess
+}
+
+// Waiters retain the same gate through durable writes and map publication.
+// The registry lock only protects the map, so unrelated owners can progress.
+type processMutation struct {
+	mu    sync.Mutex
+	users int
+}
+
+func (r *Registry) lockMutation(id string) func() {
+	r.mu.Lock()
+	gate := r.mutations[id]
+	if gate == nil {
+		gate = &processMutation{}
+		r.mutations[id] = gate
+	}
+	gate.users++
+	r.mu.Unlock()
+	gate.mu.Lock()
+	return func() {
+		gate.mu.Unlock()
+		r.mu.Lock()
+		gate.users--
+		if gate.users == 0 {
+			delete(r.mutations, id)
+		}
+		r.mu.Unlock()
+	}
 }
 
 type activeProcess struct {
@@ -141,6 +169,7 @@ func NewRegistry(store Store, opts ...Option) *Registry {
 		daemonPID:   os.Getpid(),
 		logger:      slog.Default(),
 		active:      make(map[string]activeProcess),
+		mutations:   make(map[string]*processMutation),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -217,8 +246,8 @@ func (r *Registry) Register(ctx context.Context, cfg RegisterConfig) (*Handle, e
 	if err := validateRecord(record); err != nil {
 		return nil, err
 	}
-	r.mutationMu.Lock()
-	defer r.mutationMu.Unlock()
+	unlock := r.lockMutation(record.ID)
+	defer unlock()
 	if err := r.upsert(ctx, record); err != nil {
 		return nil, err
 	}

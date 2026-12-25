@@ -177,7 +177,9 @@ func (p *pipeProc) execHandler(
 			waitErr = nil
 		}
 		commandExit := classifyExit(waitErr, command)
-		descendantErr := escalatePipeCommand(command, nil)
+		forced := false
+		descendantErr := escalatePipeCommand(command, func() { forced = true })
+		commandExit.BackgroundProcessesStopped = forced && descendantErr == nil && !canceled
 		p.mu.Lock()
 		if p.command == command {
 			p.command = nil

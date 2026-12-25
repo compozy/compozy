@@ -9,8 +9,8 @@ import (
 )
 
 func (r *Registry) checkpoint(ctx context.Context, id string, checkpoint ProcessCheckpoint) error {
-	r.mutationMu.Lock()
-	defer r.mutationMu.Unlock()
+	unlock := r.lockMutation(id)
+	defer unlock()
 	if ctx == nil {
 		return errors.New("toolruntime: checkpoint context is required")
 	}
@@ -67,8 +67,8 @@ func (r *Registry) checkpoint(ctx context.Context, id string, checkpoint Process
 }
 
 func (r *Registry) complete(ctx context.Context, id string, completion ProcessCompletion) error {
-	r.mutationMu.Lock()
-	defer r.mutationMu.Unlock()
+	unlock := r.lockMutation(id)
+	defer unlock()
 	if ctx == nil {
 		return errors.New("toolruntime: complete context is required")
 	}

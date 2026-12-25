@@ -105,3 +105,9 @@ no local runtime walk was run under the parallel execution restriction.
 2026-12-23 qa-impact (terminal UX): `compozy terminal open --session <id>` gives the terminal to a session. A session
 of another workspace or profile fails with `profile_session_conflict`. `compozy terminal list` adds the SESSION and
 PROGRAM columns. Check the text and JSON output.
+
+## Hidden command cleanup
+
+1. Run a hidden shell command that starts a background job and exits.
+2. Check the JSON result for `background_processes_stopped: true`. Check that the job ended.
+3. Run a plain foreground command. Check that the field is absent and that stdout is unchanged.

@@ -712,11 +712,26 @@ func TestPipeRunnerContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report cleanup of a background process after the command exits", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(
+			t,
+			ProcSpec{Argv: []string{"sh", "-c", "sleep 300 </dev/null >/dev/null 2>&1 & exit 0"}, Mode: ModePipe},
+		)
+		exit, err := proc.Wait(t.Context())
+		if err != nil || !exit.BackgroundProcessesStopped || exit.Code == nil || *exit.Code != 0 {
+			t.Fatalf("exit=%+v err=%v", exit, err)
+		}
+		if err := proc.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should report normal signal and unknown exit causes honestly [UT-010]", func(t *testing.T) {
 		t.Parallel()
 		normal := startTestProc(t, ProcSpec{Argv: []string{"sh", "-c", "exit 7"}, Mode: ModePipe})
 		exit, err := normal.Wait(t.Context())
-		if err != nil || exit.Cause != "exited" || exit.Code == nil || *exit.Code != 7 {
+		if err != nil || exit.Cause != "exited" || exit.Code == nil || *exit.Code != 7 ||
+			exit.BackgroundProcessesStopped {
 			t.Fatalf("normal exit = %#v error=%v", exit, err)
 		}
 		if closeErr := normal.Close(); closeErr != nil {

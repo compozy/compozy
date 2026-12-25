@@ -3,6 +3,10 @@ title: "Suporte por plataforma"
 description: "Recursos do terminal no modo interativo e no modo de execução de comandos em sistemas operacionais locais."
 ---
 
+Quando um comando oculto de `terminal_exec` termina, o CompozyOS encerra os processos restantes do grupo.
+O resultado de exec ou wait inclui `background_processes_stopped: true` após o encerramento forçado.
+Execute tarefas longas em primeiro plano. Use `terminal_open` para um shell interativo.
+
 Os registros do terminal informam `capabilities.interactive`. Os clientes devem usar esse valor. A rota, o nome do sistema operacional ou a presença de um iniciador do Terminal não garantem suporte.
 
 | Ambiente      | Execução de comandos | Terminal interativo, conexão, redimensionamento e controle compartilhado | Gravação                                      |

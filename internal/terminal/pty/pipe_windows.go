@@ -26,6 +26,9 @@ func forcePipeCommand(command *exec.Cmd) error {
 }
 
 func escalatePipeCommand(command *exec.Cmd, beforeForce func()) error {
+	if err := procutil.WaitForCommandProcessGroupExit(command, 0); err == nil {
+		return nil
+	}
 	if beforeForce != nil {
 		beforeForce()
 	}

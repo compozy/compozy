@@ -33,10 +33,11 @@ type TerminalRunPayload struct {
 }
 
 type TerminalExitPayload struct {
-	Cause  TerminalExitCause `json:"cause"`
-	Code   *int              `json:"code,omitzero"`
-	Signal *TerminalSignal   `json:"signal,omitzero"`
-	At     time.Time         `json:"at"`
+	BackgroundProcessesStopped bool              `json:"background_processes_stopped,omitzero"`
+	Cause                      TerminalExitCause `json:"cause"`
+	Code                       *int              `json:"code,omitzero"`
+	Signal                     *TerminalSignal   `json:"signal,omitzero"`
+	At                         time.Time         `json:"at"`
 }
 
 type TerminalInfoPayload struct {
@@ -84,7 +85,8 @@ func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) Te
 	payload.Owner, payload.Foreground = terminalContextFromDomain(info)
 	if info.Exit != nil {
 		payload.Exit = &TerminalExitPayload{
-			Cause: TerminalExitCause(info.Exit.Cause), Code: info.Exit.Code,
+			BackgroundProcessesStopped: info.Exit.BackgroundProcessesStopped,
+			Cause:                      TerminalExitCause(info.Exit.Cause), Code: info.Exit.Code,
 			Signal: terminalSignalFromString(info.Exit.Signal), At: info.Exit.At,
 		}
 	}
@@ -199,17 +201,18 @@ type TerminalExecRequest struct {
 }
 
 type TerminalExecResponse struct {
-	ExitCode     *int                  `json:"exit_code"`
-	Signal       *TerminalSignal       `json:"signal"`
-	Output       string                `json:"output"`
-	Truncated    bool                  `json:"truncated"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-	DurationMs   int64                 `json:"duration_ms"`
-	CommandID    string                `json:"command_id"`
-	StillRunning bool                  `json:"still_running,omitzero"`
-	InputPending bool                  `json:"input_pending,omitzero"`
-	TerminalID   *TerminalID           `json:"terminal_id"`
+	BackgroundProcessesStopped bool                  `json:"background_processes_stopped,omitzero"`
+	ExitCode                   *int                  `json:"exit_code"`
+	Signal                     *TerminalSignal       `json:"signal"`
+	Output                     string                `json:"output"`
+	Truncated                  bool                  `json:"truncated"`
+	Untrusted                  bool                  `json:"untrusted"`
+	Spill                      *TerminalSpillPayload `json:"spill,omitzero"`
+	DurationMs                 int64                 `json:"duration_ms"`
+	CommandID                  string                `json:"command_id"`
+	StillRunning               bool                  `json:"still_running,omitzero"`
+	InputPending               bool                  `json:"input_pending,omitzero"`
+	TerminalID                 *TerminalID           `json:"terminal_id"`
 }
 
 func TerminalExecResponseFromDomain(result terminalpkg.ExecResult) TerminalExecResponse {
@@ -217,8 +220,8 @@ func TerminalExecResponseFromDomain(result terminalpkg.ExecResult) TerminalExecR
 		ExitCode: result.ExitCode, Signal: terminalSignalFromString(result.Signal), Output: result.Output,
 		Truncated: result.Truncated, Untrusted: result.Untrusted, Spill: terminalSpillFromDomain(result.Spill),
 		DurationMs: result.DurationMs, CommandID: result.CommandID, StillRunning: result.StillRunning,
-		InputPending: result.InputPending,
-		TerminalID:   terminalIDFromDomain(result.TerminalID),
+		InputPending: result.InputPending, BackgroundProcessesStopped: result.BackgroundProcessesStopped,
+		TerminalID: terminalIDFromDomain(result.TerminalID),
 	}
 }
 
@@ -229,17 +232,18 @@ type TerminalWaitRequest struct {
 }
 
 type TerminalWaitResponse struct {
-	Reason       string `json:"reason"`
-	ExitCode     *int   `json:"exit_code,omitzero"`
-	Screen       string `json:"screen"`
-	Untrusted    bool   `json:"untrusted"`
-	InputPending bool   `json:"input_pending,omitzero"`
+	BackgroundProcessesStopped bool   `json:"background_processes_stopped,omitzero"`
+	Reason                     string `json:"reason"`
+	ExitCode                   *int   `json:"exit_code,omitzero"`
+	Screen                     string `json:"screen"`
+	Untrusted                  bool   `json:"untrusted"`
+	InputPending               bool   `json:"input_pending,omitzero"`
 }
 
 func TerminalWaitResponseFromDomain(result terminalpkg.WaitResult) TerminalWaitResponse {
 	return TerminalWaitResponse{
 		Reason: result.Reason, ExitCode: result.ExitCode, Screen: result.Screen, Untrusted: result.Untrusted,
-		InputPending: result.InputPending,
+		InputPending: result.InputPending, BackgroundProcessesStopped: result.BackgroundProcessesStopped,
 	}
 }
 
