@@ -612,6 +612,9 @@ func TestRequestRestartWritesOperationBeforeShutdownSignal(t *testing.T) {
 	if !signalObserved {
 		t.Fatal("signalProcess() was not called")
 	}
+	if got, want := helperRequest.logPath, homePaths.DaemonStdioLogFile; got != want {
+		t.Fatalf("relaunch helper log path = %q, want %q", got, want)
+	}
 	if got, want := operation.Status, RestartStatusStopping; got != want {
 		t.Fatalf("operation.Status = %q, want %q", got, want)
 	}
@@ -720,7 +723,11 @@ func TestRelaunchHelperWaitsForReleaseBeforeLaunchingReplacement(t *testing.T) {
 		}
 		return true
 	}
-	helper.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+	helper.startDetached = func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
+		// The replacement holds this file for its lifetime, so it cannot be the rotated log.
+		if req.logPath != homePaths.DaemonStdioLogFile {
+			t.Errorf("replacement log path = %q, want %q", req.logPath, homePaths.DaemonStdioLogFile)
+		}
 		close(launchStarted)
 		if _, err := store.Transition(operation.OperationID, restartTransition{
 			status: RestartStatusReady,

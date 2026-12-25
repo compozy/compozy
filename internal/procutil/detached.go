@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +18,9 @@ import (
 
 const maxDetachedCommandErrorBytes = 4 * 1024
 const detachedCommandLogTailSlack = 4
+
+// boundedLogMaxBytes is the size above which a raw output file is replaced at the next open.
+const boundedLogMaxBytes = 5 << 20
 
 var (
 	startDetachedProcess    = os.StartProcess
@@ -142,6 +147,25 @@ func (r DetachedLaunchRequest) validate() error {
 		return errors.New("procutil: launch log path is required")
 	}
 	return nil
+}
+
+// OpenBoundedLog opens a raw output file for appending. No process rotates such a file while it is
+// open, so an oversized one is moved here to "<path>.1", which replaces the previous copy.
+func OpenBoundedLog(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("procutil: create log directory for %q: %w", path, err)
+	}
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() > boundedLogMaxBytes {
+		if err := os.Rename(path, path+".1"); err != nil {
+			// Windows keeps a file that another process holds. A later open moves it.
+			slog.Debug("procutil: keep an oversized log", "path", path, "error", err)
+		}
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("procutil: open log %q: %w", path, err)
+	}
+	return file, nil
 }
 
 func resolveLaunchBinary(binary string) (string, error) {

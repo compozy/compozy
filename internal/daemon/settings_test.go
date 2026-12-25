@@ -2607,11 +2607,14 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 		installPath := filepath.Join(t.TempDir(), "compozy")
 		backupPath := filepath.Join(filepath.Dir(installPath), ".compozy.compozy-backup-123")
 		launches := 0
+		homePaths := testHomePaths(t)
 		d := &Daemon{
+			homePaths:  homePaths,
 			executable: func() (string, error) { return backupPath, nil },
 			startDetached: func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
 				launches++
-				if req.binary != installPath || !slices.Contains(req.args, "update-coordinator") {
+				if req.binary != installPath || !slices.Contains(req.args, "update-coordinator") ||
+					req.logPath != homePaths.DaemonStdioLogFile {
 					t.Fatalf("detached launch = %#v, want coordinator from %q", req, installPath)
 				}
 				return restartProcessStub{pid: 9001}, nil

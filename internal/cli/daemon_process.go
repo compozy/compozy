@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/compozy/compozy/internal/account"
@@ -44,18 +43,13 @@ func spawnDetachedDaemonProcess(
 		Binary:  binary,
 		Args:    []string{daemonDaemonKey, daemonStartKey, "--foreground", "--" + internalChildFlagName},
 		Sandbox: sandbox,
-		LogPath: daemonStdioLogPath(homePaths),
+		LogPath: homePaths.DaemonStdioLogFile,
 	})
 	if err != nil {
 		return nil, wrapCLIError("cli: spawn detached daemon", err)
 	}
 
 	return child, nil
-}
-
-// A lifetime stdio handle prevents structured log rotation on Windows.
-func daemonStdioLogPath(homePaths compozyconfig.HomePaths) string {
-	return filepath.Join(filepath.Dir(homePaths.LogFile), "daemon-stdio.log")
 }
 
 func withSandboxEnvVar(env []string, key, value string) []string {

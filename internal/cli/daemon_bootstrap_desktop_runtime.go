@@ -272,7 +272,7 @@ func enrichBootstrapStartFailure(
 }
 
 func readBootstrapStdioTail(homePaths compozyconfig.HomePaths) string {
-	data, err := readFileTail(daemonStdioLogPath(homePaths), bootstrapStdioTailMaxBytes)
+	data, err := readFileTail(homePaths.DaemonStdioLogFile, bootstrapStdioTailMaxBytes)
 	if err != nil {
 		return ""
 	}
