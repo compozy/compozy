@@ -40,9 +40,7 @@ func failure(code, message string, data details) *sdk.RPCError {
 		"limit_lifetime_members":
 		category = "tool_conflict"
 	}
-	return sdk.NewRPCError(-32010, message, details{
-		"code": category, "domain_code": code, "message": message, "details": data,
-	})
+	return sdk.NewToolFailure(category, code, message, data)
 }
 
 func invalid(field, reason string) error {

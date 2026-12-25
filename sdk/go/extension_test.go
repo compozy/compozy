@@ -483,6 +483,25 @@ func TestSchemaDigestFixturesMatchPublishedDaemonIdentities(t *testing.T) {
 }
 
 func TestHostAPIRejectsSensitiveParams(t *testing.T) {
+	t.Run("Should allow webhook and hook reference fields only on their owning methods", func(t *testing.T) {
+		t.Parallel()
+		tr := &recordingTransport{}
+		host := compozysdk.NewHostAPI(tr, nil)
+		for _, method := range []compozysdk.HostAPIMethod{"automation/triggers/create", "automation/triggers/update"} {
+			if err := host.Request(t.Context(), method, map[string]string{"webhook_secret_value": "example"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := host.Request(t.Context(), method, map[string]string{"webhook_secret_value": "compozy_claim_hidden"}, nil); err == nil {
+				t.Fatal("claim token sent")
+			}
+		}
+		if err := host.Request(t.Context(), "resources/snapshot", map[string]any{"secret_env": map[string]string{"KEY": "ref"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := host.Request(t.Context(), "sessions/list", map[string]string{"webhook_secret_value": "example"}, nil); err == nil || tr.calls != 3 {
+			t.Fatalf("error=%v calls=%d", err, tr.calls)
+		}
+	})
 	t.Parallel()
 
 	t.Run("Should Reject Raw Sensitive Values Before Transport", func(t *testing.T) {
@@ -595,12 +614,18 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			}
 		})
 
-		initialize := runtime.call(t, 1, "initialize", initializeParams("Go Tool"))
+		offer := initializeParams("Go Tool")
+		offer["protocol_version"] = "2"
+		offer["supported_protocol_versions"] = []string{"2", "1"}
+		initialize := runtime.call(t, 1, "initialize", offer)
 		if initialize.Error != nil {
 			t.Fatalf("initialize error = %#v", initialize.Error)
 		}
 		var initResult compozysdk.InitializeResponse
 		decodeResult(t, initialize.Result, &initResult)
+		if initResult.ProtocolVersion != "1" {
+			t.Fatalf("selected protocol %q", initResult.ProtocolVersion)
+		}
 		if !contains(initResult.ImplementedMethods, "provide_tools") ||
 			!contains(initResult.ImplementedMethods, "tools/call") {
 			t.Fatalf("implemented methods = %#v, want tool provider methods", initResult.ImplementedMethods)

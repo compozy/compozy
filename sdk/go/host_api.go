@@ -3,6 +3,7 @@ package compozysdk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -113,6 +114,9 @@ func NewHostAPI(transport Transport, isReady func() bool) *HostAPI {
 
 // Request calls a Host API method after readiness and sensitive-value checks.
 func (h *HostAPI) Request(ctx context.Context, method HostAPIMethod, params any, result any) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if h == nil || h.transport == nil {
 		return NewNotInitializedError()
 	}
@@ -122,12 +126,16 @@ func (h *HostAPI) Request(ctx context.Context, method HostAPIMethod, params any,
 	if strings.TrimSpace(string(method)) == "" {
 		return NewInvalidParamsError("host api method is required", nil)
 	}
-	if path, ok := sensitiveJSONPath(params); ok {
-		return NewInvalidParamsError("host api params contain sensitive value", map[string]any{
+	if path, ok := sensitiveJSONPath(method, params); ok {
+		return NewInvalidParamsError("Remove the sensitive value from "+path+".", map[string]any{
 			"path": path,
 		})
 	}
-	return h.transport.Call(ctx, string(method), params, result)
+	err := h.transport.Call(ctx, string(method), params, result)
+	if rpc, ok := errors.AsType[*RPCError](err); ok {
+		return &hostResponseError{rpc: rpc}
+	}
+	return err
 }
 
 // RawRequest calls a Host API method and returns the raw JSON response.
@@ -143,7 +151,7 @@ func newHostAPI(transport Transport, isReady func() bool) *HostAPI {
 	return &HostAPI{transport: transport, isReady: isReady}
 }
 
-func sensitiveJSONPath(value any) (string, bool) {
+func sensitiveJSONPath(method HostAPIMethod, value any) (string, bool) {
 	if value == nil {
 		return "", false
 	}
@@ -157,25 +165,27 @@ func sensitiveJSONPath(value any) (string, bool) {
 	if err := decoder.Decode(&decoded); err != nil {
 		return "", false
 	}
-	return scanSensitive(decoded, "$")
+	return scanSensitive(method, decoded, "$")
 }
 
-func scanSensitive(value any, path string) (string, bool) {
+func scanSensitive(method HostAPIMethod, value any, path string) (string, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
 		for key, entry := range typed {
 			childPath := path + "." + key
-			if sensitiveKey(key) {
+			webhook := (method == "automation/triggers/create" || method == "automation/triggers/update") && path == "$" && key == "webhook_secret_value"
+			reference := method == HostAPIMethodResourcesSnapshot && key == "secret_env"
+			if !webhook && !reference && sensitiveKey(key) {
 				return childPath, true
 			}
-			if found, ok := scanSensitive(entry, childPath); ok {
+			if found, ok := scanSensitive(method, entry, childPath); ok {
 				return found, true
 			}
 		}
 	case []any:
 		for _, entry := range typed {
 			childPath := path + "[]"
-			if found, ok := scanSensitive(entry, childPath); ok {
+			if found, ok := scanSensitive(method, entry, childPath); ok {
 				return found, true
 			}
 		}

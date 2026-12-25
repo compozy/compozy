@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/subprocess"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -146,6 +147,7 @@ func extensionToolCallError(id toolspkg.ToolID, err error) error {
 	}
 	toolErr.ToolID = id
 	toolErr.Err = err
+	toolErr.PublicMessage = diagnostics.RedactAndBound(toolErr.Message, 2048)
 	restoreExtensionDomainError(&toolErr, rpcErr.Data)
 	if toolErr.Operator != nil {
 		toolErr.Operator.Cause = strings.TrimSpace(toolErr.Operator.Cause)
@@ -157,22 +159,31 @@ func extensionToolCallError(id toolspkg.ToolID, err error) error {
 	return &toolErr
 }
 
-// standardRPCErrorToolError maps JSON-RPC protocol-level error codes that arrive
-// without a trusted ToolError envelope onto deterministic tool error codes.
-// -32602 invalid params and -32601 method not found are caller/contract failures,
-// so the Loop must classify them as non-retryable instead of transport errors.
-// -32603 internal errors are intentionally left generic so they stay retryable.
+// Only published extension reasons belong in the public tool error.
 func standardRPCErrorToolError(id toolspkg.ToolID, rpcErr *subprocess.RPCError) (*toolspkg.ToolError, bool) {
+	var code toolspkg.ErrorCode
+	var cause error
 	switch rpcErr.Code {
 	case -32602:
-		cause := fmt.Errorf("%w: %w", toolspkg.ErrToolInvalidInput, rpcErr)
-		return toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, id, extensionRPCErrorMessage(rpcErr), cause), true
+		code, cause = toolspkg.ErrorCodeInvalidInput, toolspkg.ErrToolInvalidInput
 	case -32601:
-		cause := fmt.Errorf("%w: %w", toolspkg.ErrToolNotFound, rpcErr)
-		return toolspkg.NewToolError(toolspkg.ErrorCodeNotFound, id, extensionRPCErrorMessage(rpcErr), cause), true
+		code, cause = toolspkg.ErrorCodeNotFound, toolspkg.ErrToolNotFound
+	case -32010, -32603:
+		var data struct {
+			Reason string `json:"error"`
+			Code   string `json:"code"`
+		}
+		if json.Unmarshal(rpcErr.Data, &data) != nil || data.Code != "" || strings.TrimSpace(data.Reason) == "" {
+			return nil, false
+		}
+		code, cause = toolspkg.ErrorCodeBackendFailed, toolspkg.ErrToolBackendFailed
 	default:
 		return nil, false
 	}
+	reason := diagnostics.RedactAndBound(extensionRPCErrorMessage(rpcErr), 2048)
+	toolErr := toolspkg.NewToolError(code, id, reason, fmt.Errorf("%w: %w", cause, rpcErr))
+	toolErr.PublicMessage = reason
+	return toolErr, true
 }
 
 // extensionRPCErrorMessage prefers the extension-supplied detail carried in the
