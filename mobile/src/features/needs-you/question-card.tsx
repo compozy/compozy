@@ -34,7 +34,17 @@ export interface QuestionCardProps {
 }
 
 /** M9: the agent's question, its choices, and a text field when it allows text (US-019). */
-export function QuestionCard({
+export function QuestionCard(props: QuestionCardProps) {
+  const { entry } = props;
+  const { interaction } = entry.item;
+  const grouped = Boolean(interaction.questions?.length || interaction.multiple);
+  if (entry.phase.kind !== "settled" && entry.canAnswerSet && grouped) {
+    return <QuestionForm {...props} />;
+  }
+  return <SingleQuestionCard {...props} />;
+}
+
+function SingleQuestionCard({
   entry,
   docked = false,
   count,
@@ -47,41 +57,12 @@ export function QuestionCard({
   const batch = item.interaction.questions ?? [];
   const pending = phase.kind === "checking" || phase.kind === "sending" ? phase.choice : null;
   const [writing, setWriting] = useState(false);
-  if (
-    phase.kind !== "settled" &&
-    entry.canAnswerSet &&
-    (batch.length || item.interaction.multiple)
-  ) {
-    return (
-      <QuestionForm
-        entry={entry}
-        onDraft={onDraft}
-        onAnswer={onAnswer}
-        docked={docked}
-        count={count}
-      />
-    );
-  }
   // Without choices, the text is the only answer. A text that did not go out stays visible.
   const fieldOpen = writing || !card.allowsChoice || draft !== "";
   return (
     <View className="gap-2.5">
       <AskBody docked={docked}>
-        <View className="flex-row items-start gap-3 pb-0.5">
-          <Text variant="body" className="min-w-0 flex-1">
-            {card.question}
-          </Text>
-          {count ? (
-            <View className="pt-0.5">
-              <AskCount label={count} />
-            </View>
-          ) : null}
-        </View>
-        {card.description && (
-          <Text variant="callout" tone="muted">
-            {card.description}
-          </Text>
-        )}
+        <QuestionHeading card={card} count={count} />
         {phase.kind !== "settled" && (
           <Answers
             card={card}
@@ -115,6 +96,34 @@ export function QuestionCard({
         </>
       )}
     </View>
+  );
+}
+
+function QuestionHeading({
+  card,
+  count,
+}: {
+  card: QuestionCardModel;
+  count: QuestionCardProps["count"];
+}) {
+  return (
+    <>
+      <View className="flex-row items-start gap-3 pb-0.5">
+        <Text variant="body" className="min-w-0 flex-1">
+          {card.question}
+        </Text>
+        {count ? (
+          <View className="pt-0.5">
+            <AskCount label={count} />
+          </View>
+        ) : null}
+      </View>
+      {card.description && (
+        <Text variant="callout" tone="muted">
+          {card.description}
+        </Text>
+      )}
+    </>
   );
 }
 

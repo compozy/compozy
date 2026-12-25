@@ -20,11 +20,11 @@ function selected(answer?: StepAnswer): number[] {
   return "choiceIndices" in answer ? answer.choiceIndices : [answer.choiceIndex];
 }
 
-function toggleChoice(step: QuestionStep, indices: number[], index: number): StepAnswer {
+function toggleChoice(step: QuestionStep, indices: ReadonlySet<number>, index: number): StepAnswer {
   if (!step.multiple) return { choiceIndex: index };
-  return {
-    choiceIndices: indices.includes(index) ? indices.filter(i => i !== index) : [...indices, index],
-  };
+  const next = new Set(indices);
+  if (!next.delete(index)) next.add(index);
+  return { choiceIndices: [...next] };
 }
 
 /** One step at a time. The queue and the transcript share the same unsent answers. */
@@ -42,7 +42,7 @@ export function QuestionForm({
   const question = steps[step];
   if (!question) return null;
   const answer = answers[step];
-  const marked = selected(answer);
+  const marked = new Set(selected(answer));
   const busy = phase.kind !== "idle";
   const last = step === steps.length - 1;
   const change = (next: StepAnswer) => {
@@ -72,7 +72,7 @@ export function QuestionForm({
           </Text>
         )}
         {question.choices.map(choice => {
-          const checked = marked.includes(choice.index);
+          const checked = marked.has(choice.index);
           return (
             <Pressable
               key={choice.index}
