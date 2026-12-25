@@ -24,8 +24,7 @@ export function buildSessionStreamUrl(
   computerId?: ComputerId
 ): string {
   const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/stream`;
-  const params = new URLSearchParams(sessionStreamQuery(cursor));
-  params.set("tool_images", TOOL_IMAGES);
+  const params = new URLSearchParams({ tool_images: TOOL_IMAGES, ...sessionStreamQuery(cursor) });
   return computerApiPath(computerId, `${path}?${params.toString()}`);
 }
 

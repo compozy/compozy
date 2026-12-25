@@ -95,7 +95,7 @@ function fixtureWorkspaceId(): string {
 
 const WORKSPACE_ID = fixtureWorkspaceId();
 const SESSION_ID = primarySessionFixture.id;
-const STREAM_URL = `/api/workspaces/${WORKSPACE_ID}/sessions/${SESSION_ID}/stream?frames=transcript`;
+const STREAM_URL = `/api/workspaces/${WORKSPACE_ID}/sessions/${SESSION_ID}/stream?tool_images=reference&frames=transcript`;
 
 class FakeSessionEventSource implements SessionStreamEventSource {
   readonly listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
