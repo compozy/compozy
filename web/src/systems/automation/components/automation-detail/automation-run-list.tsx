@@ -28,6 +28,8 @@ import type { AutomationRun } from "../../types";
 import { WorkspaceBadge, type WorkspaceBadgeIdentity } from "@/systems/workspace";
 import {
   PANEL_SHELL,
+  RUN_ITEM_GRID,
+  RUN_LIST_GRID,
   RUN_ROW_CHEVRON,
   RUN_ROW_GRID,
   RUN_ROW_RESULT,
@@ -113,7 +115,10 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
   const MetaIcon = RUN_ICONS[view.icon];
   const drawerId = useId();
   return (
-    <li className={cn("border-t border-line-soft first:border-t-0", className)} {...props}>
+    <li
+      className={cn(RUN_ITEM_GRID, "border-t border-line-soft first:border-t-0", className)}
+      {...props}
+    >
       <button
         aria-controls={drawerId}
         aria-expanded={open}
@@ -158,7 +163,7 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
           ) : null}
         </span>
         <span className="text-end text-meta tabular-nums text-subtle">{view.duration}</span>
-        <span className="text-end text-meta tabular-nums text-muted-foreground">
+        <span className="text-end text-meta whitespace-nowrap tabular-nums text-muted-foreground">
           {view.at ? <Time iso={view.at} /> : "—"}
         </span>
         <ChevronRight
@@ -171,7 +176,7 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
         />
       </button>
       <div
-        className="space-y-1 bg-sunken px-4 pt-2.5 pb-3.5 wrap-anywhere"
+        className="col-span-full space-y-1 bg-sunken px-4 pt-2.5 pb-3.5 wrap-anywhere"
         data-testid={`automation-run-drawer-${view.id}`}
         hidden={!open}
         id={drawerId}
@@ -272,7 +277,7 @@ function RunListRows({
 }) {
   const [openRunId, setOpenRunId] = useState<string | null>(null);
   return (
-    <ul data-testid="automation-run-list-rows">
+    <ul className={RUN_LIST_GRID} data-testid="automation-run-list-rows">
       {views.map(view => (
         <RunRow
           key={view.id}

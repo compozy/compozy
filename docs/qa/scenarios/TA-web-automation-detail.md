@@ -53,3 +53,8 @@ automation, compare the full displayed POST path with the copied path.
 QA impact 2026-12-24: not walked. At 390px and in Portuguese, the facts under the sentence can wrap.
 No line starts or ends with a dot. The Runs count is a plain number beside its title, as in the other
 sections. The loading sections point their chevron down, because the loaded sections open.
+
+QA impact 2026-12-25: not walked. At 390px a webhook automation keeps its address, its example request and
+its runs inside the window, and only the example scrolls sideways. At 1024px each run stays on one line,
+its time does not wrap, and the results of all rows start at the same position. The values of the Loop
+inputs start at the same position too.
