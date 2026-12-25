@@ -443,6 +443,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"searchSessionWorkCandidates",
 			"draftAgentInstructions",
 			"getPermissionRollup",
+			"listSessionAgentChoices",
 			"createAgentInstance",
 			"listAgentInstances",
 			"adoptAgentInstance",

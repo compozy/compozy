@@ -55,17 +55,19 @@ Um vínculo sem as chaves não volta a funcionar neste computador. Um novo vínc
 
 ## Permissões do operador
 
-| Permissão          | Acesso neste computador                                                                                                                                     |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions:operate` | Sessões, prompts, aprovações, Automações, listas de perfis e workspaces, estado do login nos provedores, catálogos de modelos e nomes das entradas do Vault |
-| `terminal:operate` | Abrir e fechar terminais, conectar-se a eles, escrever e enviar sinais                                                                                      |
-| `files:read`       | Navegar pelos arquivos do workspace, ler Alterações e inspecionar worktrees                                                                                 |
-| `files:write`      | Gravar arquivos e criar ou remover worktrees                                                                                                                |
-| `tasks:operate`    | Gerenciar tarefas, enfileirar execuções e operar o agendador de tarefas                                                                                     |
-| `settings:write`   | Gerenciar configurações, provedores, extensões, MCP, entradas do Vault, hooks e agentes                                                                     |
-| `remote:admin`     | Gerenciar acesso remoto, dispositivos, vínculos de entrada e tokens de app                                                                                  |
+| Permissão          | Acesso neste computador                                                                                                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions:operate` | Sessões, prompts, aprovações, Automações, listas de perfis e workspaces, estado do login nos provedores, catálogos de modelos, agentes com os quais uma sessão pode continuar e nomes das entradas do Vault |
+| `terminal:operate` | Abrir e fechar terminais, conectar-se a eles, escrever e enviar sinais                                                                                                                                      |
+| `files:read`       | Navegar pelos arquivos do workspace, ler Alterações e inspecionar worktrees                                                                                                                                 |
+| `files:write`      | Gravar arquivos e criar ou remover worktrees                                                                                                                                                                |
+| `tasks:operate`    | Gerenciar tarefas, enfileirar execuções e operar o agendador de tarefas                                                                                                                                     |
+| `settings:write`   | Gerenciar configurações, provedores, extensões, MCP, entradas do Vault, hooks e agentes                                                                                                                     |
+| `remote:admin`     | Gerenciar acesso remoto, dispositivos, vínculos de entrada e tokens de app                                                                                                                                  |
 
 Nos [checkpoints de sessão](/docs/sessions/checkpoints), `sessions:operate` permite listar checkpoints, prever o impacto na conversa e voltar a um ponto anterior. Acrescente `files:read` para ver os caminhos e o hash do plano na prévia. Sem essa permissão, a prévia retorna `200` e `files_read_scope_required`, sem caminhos nem hash. Restaurar arquivos exige `sessions:operate` e `files:write`. Sem acesso de gravação, o daemon retorna `403 remote_scope_required` antes de interromper um turno ou alterar arquivos. Somente um operador com `files:write` pode confirmar remotamente que está ciente de uma recuperação incompleta. Antes da inspeção, use `files:read` para obter `recovery_checkout_root` e `recovery_token` na prévia.
+
+Um computador que só tem `sessions:operate` pode trocar o agente de uma sessão e usar [Continuar com outro agente](/docs/sessions/lifecycle). Ele lê `GET /api/sessions/agent-choices`. A resposta traz o nome, o avatar, o modelo e as rotas alternativas de cada agente, além das sessões principais dos agentes sempre ativos. Ela não contém instruções, ambiente, servidores MCP, comandos de conta nem dados de permissão. Para ler ou alterar as definições dos agentes, o computador precisa de `settings:write`.
 
 Um dispositivo com acesso ao terminal pode executar comandos como o usuário do sistema operacional que executa o daemon. Após uma queda de conexão, um terminal ativo reproduz a saída retida a partir do último byte recebido pelo cliente. O shell e o comando de login do provedor são executados neste computador.
 

@@ -358,6 +358,50 @@ describe("SessionContinueDialog", () => {
     expect(screen.getByTestId("session-continue-submit")).toBeDisabled();
   });
 
+  // Invariant: the sessions permission alone gives the agents and routes that Continue offers.
+  // Owner and canonical suite: this Continue dialog.
+  it("Should offer agents and routes with only the sessions permission", async () => {
+    const user = userEvent.setup();
+    const sent: ContinueSessionRequest[] = [];
+    renderDialog({
+      session: { ...source, computerId: "cmp_remote" },
+      onContinue: request => sent.push(request),
+      extraHandlers: [
+        remoteWorkspaceWithoutProviders,
+        http.get("*/c/cmp_remote/api/agents", () =>
+          HttpResponse.json(
+            { error: "This device needs settings access.", code: "remote_scope_denied" },
+            { status: 403 }
+          )
+        ),
+        http.get("*/c/cmp_remote/api/sessions/agent-choices", () =>
+          HttpResponse.json({
+            agents: [
+              { name: "claude", label: "claude", appearance: {}, provider: "claude" },
+              {
+                name: "codex",
+                label: "codex",
+                appearance: {},
+                provider: "codex",
+                fallback_chain: [{ provider: "claude", model: "opus" }],
+              },
+            ],
+            instances: [],
+          })
+        ),
+      ],
+    });
+
+    await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    expect(screen.queryByText("This device needs settings access.")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("session-continue-route-select"));
+    await user.click(await screen.findByRole("option", { name: /Route 1/ }));
+    await user.click(screen.getByTestId("session-continue-submit"));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ agent_name: "codex", route: 1 });
+  });
+
   it.each([
     { scope: "user", computerId: undefined },
     { scope: "user", computerId: "cmp_remote" },

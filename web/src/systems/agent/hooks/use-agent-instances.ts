@@ -26,6 +26,7 @@ import {
   type AgentInstanceRef,
   type AgentInstancesRead,
 } from "../adapters/agent-instance-api";
+import { REMOTE_SCOPE_DENIED_CODE } from "../adapters/agent-api";
 import { AgentInstanceApiError } from "../adapters/agent-instance-error";
 import {
   agentInstancesOptions,
@@ -247,6 +248,8 @@ export function useAgentInstancesState(
   instances: readonly AgentInstancePayload[];
   settled: boolean;
   failed: boolean;
+  /** The read failed because this device may operate sessions but not read the agents. */
+  refused: boolean;
   /** Profiles the read asks for; a profile outside them has unknown instances. */
   readProfiles: readonly string[];
   /** Profiles the last read could not reach; their instances are unknown. */
@@ -259,6 +262,8 @@ export function useAgentInstancesState(
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
     failed,
+    refused:
+      query.error instanceof AgentInstanceApiError && query.error.code === REMOTE_SCOPE_DENIED_CODE,
     retry,
     readProfiles: names,
     unreadProfiles: query.data?.unreadProfiles ?? NO_PROFILES,

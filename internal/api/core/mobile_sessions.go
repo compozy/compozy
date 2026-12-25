@@ -80,7 +80,7 @@ func (h *BaseHandlers) GetMobileSessionOptions(c *gin.Context) {
 		h.respondError(c, StatusForWorkspaceError(err), err)
 		return
 	}
-	resolved, err := h.mobileAgentEntries(ctx, profileScope.ProfileID, profileName, workspaceID)
+	resolved, err := h.profileAgentEntries(ctx, profileScope.ProfileID, profileName, workspaceID)
 	if err != nil {
 		h.respondError(c, StatusForWorkspaceError(err), err)
 		return
@@ -105,9 +105,9 @@ func mobileOptionsWorkspace(c *gin.Context, workspaces []contract.MobileWorkspac
 	return "", workspacepkg.ErrWorkspaceNotFound
 }
 
-// mobileAgentEntries resolves the agents of one profile as GET /api/agents does: the global ones,
+// profileAgentEntries resolves the agents of one profile as GET /api/agents does: the global ones,
 // or with a workspace its own agents over the global ones.
-func (h *BaseHandlers) mobileAgentEntries(
+func (h *BaseHandlers) profileAgentEntries(
 	ctx context.Context,
 	profileID, profileName, workspaceID string,
 ) (workspaceAgentEntries, error) {

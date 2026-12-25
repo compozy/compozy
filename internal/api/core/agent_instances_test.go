@@ -2163,6 +2163,172 @@ func TestAgentInstanceCreateResult(t *testing.T) {
 	})
 }
 
+// Invariant: the read of the agent switch gives the named choices of an agent and no other part of its
+// definition, because a remote device without the settings permission can call it.
+// Owning layer/canonical suite: agent and instance API projection, TestSessionAgentChoices.
+func TestSessionAgentChoices(t *testing.T) {
+	const private = "sentinel-private"
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "choices.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	instances := make(map[string]agentinstance.Instance)
+	for _, name := range []string{"reviewer", "scribe"} {
+		instance, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: name, PermissionCeiling: "{}", CreatedByKind: "human",
+		}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		instances[name] = instance
+	}
+	if err := db.RegisterSession(t.Context(), new(store.SessionInfo{
+		ProfileID: store.DefaultProfileID, ID: "main-reviewer", AgentName: "reviewer", Provider: "codex",
+		RuntimeStatus: store.SessionRuntimeUnbound, State: "active",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().ExecContext(t.Context(),
+		`UPDATE agent_instances SET main_session_id='main-reviewer' WHERE id=?`, instances["reviewer"].ID); err != nil {
+		t.Fatal(err)
+	}
+	env := compozyconfig.SessionEnv{"GH_TOKEN": {Ref: "env:SENTINEL_PRIVATE"}}
+	newEngine := func(t *testing.T) http.Handler {
+		t.Helper()
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{
+					ID: id, AgentName: "scribe", ProfileID: store.DefaultProfileID, State: session.StateActive,
+				}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture.Handlers.AgentCatalog = stubAgentCatalog{agents: []compozyconfig.AgentDef{
+			{Name: "scribe", Provider: "codex", Model: "gpt-5", Prompt: private},
+			{
+				Name: "reviewer", DisplayName: "Reviewer", Kind: compozyconfig.AgentKindAlwaysOn,
+				Provider: "codex", Model: "gpt-5", ReasoningEffort: "high",
+				Description: private, Prompt: private, SourcePath: "/" + private + "/AGENT.md",
+				Command: "codex --profile " + private, SessionEnv: env,
+				Permissions:     string(compozyconfig.PermissionModeApproveReads),
+				PermissionRules: []compozyconfig.PermissionRule{{Path: private + "/**", Decision: "deny"}},
+				MCPServers:      []compozyconfig.MCPServer{{Name: private, Command: private}},
+				FallbackChain: []compozyconfig.RoleFallback{{
+					Provider: "claude", Model: "claude-opus", ReasoningEffort: "medium", Speed: "fast",
+					Command: "claude --profile " + private, SessionEnv: env,
+				}},
+			},
+		}}
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{
+			Store:     db.Instances(),
+			Authority: agentinstance.Authority{Callers: instanceAPIInputs{instance: instances["scribe"]}},
+		}
+		fixture.Engine.GET("/sessions/agent-choices", fixture.Handlers.ListSessionAgentChoices)
+		return fixture.Engine
+	}
+
+	t.Run("Should give the agents, their routes and the always-on mains", func(t *testing.T) {
+		t.Parallel()
+		response := performRequest(t, newEngine(t), http.MethodGet, "/sessions/agent-choices", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("choices: %d %s", response.Code, response.Body.String())
+		}
+		var body contract.SessionAgentChoicesResponse
+		decodeJSON(t, response.Body.Bytes(), &body)
+		if len(body.Agents) != 2 || body.Agents[0].Name != "reviewer" || body.Agents[1].Name != "scribe" {
+			t.Fatalf("agents = %+v", body.Agents)
+		}
+		reviewer := body.Agents[0]
+		if reviewer.Label != "Reviewer" || reviewer.Kind != compozyconfig.AgentKindAlwaysOn ||
+			len(reviewer.Appearance) == 0 || reviewer.Provider != "codex" || reviewer.Model != "gpt-5" ||
+			reviewer.ReasoningEffort != "high" {
+			t.Fatalf("reviewer = %+v", reviewer)
+		}
+		if want := []contract.SessionAgentRoute{{
+			Provider: "claude", Model: "claude-opus", ReasoningEffort: "medium", Speed: "fast",
+		}}; !slices.Equal(reviewer.FallbackChain, want) {
+			t.Fatalf("routes = %+v, want %+v", reviewer.FallbackChain, want)
+		}
+		mains := make(map[string]contract.SessionAgentInstanceChoice)
+		for _, instance := range body.Instances {
+			mains[instance.AgentName] = instance
+		}
+		if len(body.Instances) != 2 || mains["reviewer"].ID != instances["reviewer"].ID ||
+			mains["reviewer"].MainSessionID != "main-reviewer" || mains["scribe"].ID != instances["scribe"].ID ||
+			mains["scribe"].MainSessionID != "" {
+			t.Fatalf("instances = %+v", body.Instances)
+		}
+	})
+
+	t.Run("Should leave out instructions, environment, MCP servers and permission data", func(t *testing.T) {
+		t.Parallel()
+		engine := newEngine(t)
+		management := performRequest(t, engine, http.MethodGet, "/agents", nil)
+		if management.Code != http.StatusOK || !strings.Contains(management.Body.String(), private) {
+			t.Fatalf("the management read has no private part to leave out: %d", management.Code)
+		}
+		response := performRequest(t, engine, http.MethodGet, "/sessions/agent-choices", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("choices: %d %s", response.Code, response.Body.String())
+		}
+		// The environment reference spells the same marker in upper case with an underscore.
+		raw := strings.ToLower(strings.ReplaceAll(response.Body.String(), "_", "-"))
+		if strings.Contains(raw, private) {
+			t.Fatalf("the choices carry a private part of the definition: %s", response.Body.String())
+		}
+		var body struct {
+			Agents    []map[string]any `json:"agents"`
+			Instances []map[string]any `json:"instances"`
+		}
+		decodeJSON(t, response.Body.Bytes(), &body)
+		if len(body.Agents) != 2 || len(body.Instances) != 2 {
+			t.Fatalf("choices = %+v", body)
+		}
+		allow := func(kind string, row map[string]any, fields ...string) {
+			t.Helper()
+			for field := range row {
+				if !slices.Contains(fields, field) {
+					t.Errorf("%s gives the field %q to a device without the settings permission", kind, field)
+				}
+			}
+		}
+		for _, agent := range body.Agents {
+			allow("agent", agent, "name", "label", "kind", "appearance", "provider", "model",
+				"reasoning_effort", "speed", "fallback_chain")
+			routes, _ := agent["fallback_chain"].([]any)
+			for _, route := range routes {
+				row, ok := route.(map[string]any)
+				if !ok {
+					t.Fatalf("route = %+v", route)
+				}
+				allow("route", row, "provider", "model", "reasoning_effort", "speed")
+			}
+		}
+		for _, instance := range body.Instances {
+			allow("instance", instance, "id", "agent_name", "main_session_id")
+		}
+	})
+
+	t.Run("Should give an agent caller only the instance that it owns", func(t *testing.T) {
+		t.Parallel()
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/sessions/agent-choices", nil)
+		request.Header.Set(agentidentity.HeaderSessionID, "caller")
+		request.Header.Set(agentidentity.HeaderAgent, "scribe")
+		response := httptest.NewRecorder()
+		newEngine(t).ServeHTTP(response, request)
+		var body contract.SessionAgentChoicesResponse
+		decodeJSON(t, response.Body.Bytes(), &body)
+		if response.Code != http.StatusOK || len(body.Instances) != 1 ||
+			body.Instances[0].ID != instances["scribe"].ID {
+			t.Fatalf("caller choices: %d %s", response.Code, response.Body.String())
+		}
+	})
+}
+
 // Invariant: the instance read chooses the earliest timed wake and preserves untimed monitors.
 func TestAgentInstanceNextWake(t *testing.T) {
 	for _, tc := range []struct{ name, monitorAt, checkAt, want, reason string }{

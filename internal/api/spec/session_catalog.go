@@ -28,6 +28,7 @@ func sessionCatalogOperations() []OperationSpec {
 		sessionInteractionsOperation(),
 		sessionPendingInteractionsOperation(),
 		sessionAttentionSummaryOperation(),
+		sessionAgentChoicesOperation(),
 	}...)
 }
 

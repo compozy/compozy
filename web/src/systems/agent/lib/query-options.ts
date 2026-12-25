@@ -6,6 +6,7 @@ import {
   fetchAgentAggregate,
   fetchAgentCatalog,
   fetchAgents,
+  fetchSessionAgentChoices,
 } from "../adapters/agent-api";
 import {
   fetchAgentActivity,
@@ -67,6 +68,17 @@ export function agentInstancesOptions(
     staleTime: 30_000,
     retry: false,
     enabled: profiles.length > 0,
+  });
+}
+
+/** The always-on mains of one profile, for a device that may not read the instances. */
+export function sessionAgentMainsOptions(profile: string, computerId?: ComputerId) {
+  return queryOptions({
+    queryKey: agentKeys.forComputer(computerId).sessionMains(profile),
+    queryFn: async ({ signal }) =>
+      (await fetchSessionAgentChoices(null, signal, profile, computerId)).instances,
+    staleTime: 30_000,
+    retry: false,
   });
 }
 

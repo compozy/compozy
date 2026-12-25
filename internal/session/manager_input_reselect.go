@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (m *Manager) startNextQueuedInputPrompt(sessionID string) {
@@ -101,6 +102,35 @@ func (m *Manager) releaseQueuedInput(session *Session, target, entryID string, a
 		m.retryQueuedInputRelease(session, target, entryID, attemptCount)
 	}
 	return false
+}
+
+// waitsForProvider reports whether an input can wait for a later provider start. Only the operator's own input
+// without a pinned runtime can: it follows the runtime of the session, so it blocks no input that could run.
+func waitsForProvider(entry *queuedInput, cause error) bool {
+	if _, unready := errors.AsType[*promptRuntimeError](cause); !unready || errors.Is(cause, context.Canceled) {
+		return false
+	}
+	return entry.syntheticPrompt == nil && len(entry.origin) == 0 && runtimeSelectionFromStore(entry.runtime) == nil
+}
+
+// holdQueuedInputForProvider returns the input to the queue and shows why it did not start. Nothing selects the
+// queue again here, so a provider that cannot start is not started in a loop.
+func (m *Manager) holdQueuedInputForProvider(session *Session, target string, entry *queuedInput, cause error) {
+	ctx := m.fallbackLifecycleContext()
+	m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
+	m.sessionLogger(session).Warn(
+		"session: queued input waits for a provider", "entry_id", entry.id, "error", cause,
+	)
+	turnID, err := m.newPromptTurnID()
+	if err != nil {
+		m.sessionLogger(session).Warn("session: mark queued input waiting failed", "entry_id", entry.id, "error", err)
+		return
+	}
+	m.emitTranscriptMarker(
+		ctx, session, turnID, transcript.MarkerProviderFailure,
+		"The queued message still waits. "+cause.Error(),
+		queueEntryEvidence(entry.id, entry.sessionGeneration, store.SessionInputQueueStatusQueued, entry.mode, 0),
+	)
 }
 
 func (m *Manager) retryQueuedInputRelease(session *Session, target, entryID string, attemptCount int) {

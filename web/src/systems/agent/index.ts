@@ -47,6 +47,7 @@ export type {
   RollbackAgentHeartbeatResponse,
   RollbackAgentSoulParams,
   RollbackAgentSoulResponse,
+  SessionAgentMain,
   UpdateAgentParams,
   ValidateAgentHeartbeatParams,
   ValidateAgentHeartbeatResponse,
@@ -387,6 +388,7 @@ export {
   useCreateAgentInstance,
   useAlwaysOnAgents,
 } from "./hooks/use-agent-instances";
+export { useSessionAgentMains } from "./hooks/use-session-agent-mains";
 export {
   agentPauseCopy,
   agentAuthorityCopy,

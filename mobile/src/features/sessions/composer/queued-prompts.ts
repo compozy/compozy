@@ -4,6 +4,8 @@ import * as m from "@compozy/i18n/messages/mobile_composer";
 import type { QueuedInput } from "@/data/sessions";
 import { pluralForm } from "@/lib/plural";
 
+import { parseMoveArrival } from "../transcript/move-arrival";
+
 export type QueueAction = "edit" | "steer" | "remove";
 
 /** Who sent a message that the user did not write. */
@@ -68,7 +70,8 @@ const WAKE_SOURCE: Record<string, QueueSource> = {
 
 /** One line of a message (web parity: `queued-prompt-preview.ts`). */
 export function promptPreview({ text }: InputText): Pick<QueuedPrompt, "preview" | "code"> {
-  const lines = text.split(/\r?\n/).flatMap(line => line.trim() || []);
+  const shown = parseMoveArrival(text)?.rest ?? text;
+  const lines = shown.split(/\r?\n/).flatMap(line => line.trim() || []);
   const [first = "", ...rest] = lines;
   if (FENCE.test(first)) {
     return { code: true, preview: rest.find(line => !FENCE.test(line)) ?? null };
@@ -123,7 +126,8 @@ function stateOf(input: QueuedInput): QueueState | null {
 
 /**
  * The rules of the desktop queue: a message of another session keeps its text, and a held message or
- * one that is on its way takes no change (web parity: `queued-prompt.ts`).
+ * one that is on its way takes no change (web parity: `queued-prompt.ts`). An edit replaces the complete
+ * text, so a message with the notice of a move keeps its text too.
  */
 function actionsOf(input: QueuedInput): QueueAction[] {
   const own = sourceOf(input) === null;
@@ -131,7 +135,9 @@ function actionsOf(input: QueuedInput): QueueAction[] {
   if (input.status !== "queued" || !(own || fromSession)) return [];
   if (input.held) return ["remove"];
   const actions: QueueAction[] = [];
-  if (own && input.origin?.kind !== "component") actions.push("edit");
+  if (own && input.origin?.kind !== "component" && !parseMoveArrival(input.text)) {
+    actions.push("edit");
+  }
   if (input.mode !== "steer" && input.mode !== "interrupt") actions.push("steer");
   return [...actions, "remove"];
 }

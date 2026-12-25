@@ -38,7 +38,7 @@ func (d *Daemon) bootSpawnReaper(
 		return errors.Join(ctxErr, reaper.shutdown(context.WithoutCancel(ctx)))
 	}
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errSpawnReaperInventory) {
+		if errors.Is(err, errSpawnReaperInventory) {
 			return errors.Join(err, reaper.shutdown(context.WithoutCancel(ctx)))
 		}
 		// One child that cannot be reaped does not stop the start. The periodic sweep tries it again.

@@ -140,6 +140,7 @@ export function SessionWindowContent({
     alwaysOnMain,
     alwaysOnInstance,
     alwaysOnMainKnown,
+    alwaysOnInstanceKnown,
     alwaysOnMainReadFailed,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
@@ -188,7 +189,7 @@ export function SessionWindowContent({
   const panelLinks = sessionPanelLinks(sidebar.openSession, workspaceId, computerId);
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
-  const showCompanion = Boolean(alwaysOnInstance || (session.instance_id && alwaysOnMainKnown));
+  const showCompanion = Boolean(alwaysOnInstance || (session.instance_id && alwaysOnInstanceKnown));
   const companionReadOnly = Boolean(
     threadAccess.readOnly || remoteOfflineComputerName || remoteEntitlementPausedComputerName
   );
@@ -226,7 +227,7 @@ export function SessionWindowContent({
                         <SessionWindowCompanionSlot
                           agentName={agentName}
                           alwaysOnInstance={alwaysOnInstance}
-                          alwaysOnMainKnown={alwaysOnMainKnown}
+                          alwaysOnInstanceKnown={alwaysOnInstanceKnown}
                           computerId={computerId}
                           onClose={companion?.close}
                           readOnly={companionReadOnly}

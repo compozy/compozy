@@ -17,6 +17,10 @@ export type AgentTeamItem = AgentGroupedCatalogItem & { sessions?: AgentCatalogI
 export type AgentCatalogFilter = OperationQuery<"listAgentCatalog">;
 export type AgentCatalogStableFilter = Omit<AgentCatalogFilter, "cursor" | "workspace">;
 export type AgentAggregateFilter = OperationQuery<"listAgentsAggregate">;
+/** The agents and always-on mains a device may read with only the sessions permission. */
+export type SessionAgentChoices = OperationResponse<"listSessionAgentChoices", 200>;
+/** Which session is an always-on agent's current main, without the rest of the instance. */
+export type SessionAgentMain = SessionAgentChoices["instances"][number];
 
 /** The authored-file view that owns a mutation, captured when the user acts. */
 export interface AgentAuthoredMutationVariables<TParams> {

@@ -52,7 +52,7 @@ type FileStamp struct {
 }
 
 func newFileStamp(info os.FileInfo) FileStamp {
-	identity, _ := fileStampIdentity(info)
+	identity, _ := fileutil.ChangeIdentity(info)
 	return FileStamp{
 		Name: info.Name(), Size: info.Size(), ModTime: info.ModTime().UnixNano(), Identity: identity,
 	}

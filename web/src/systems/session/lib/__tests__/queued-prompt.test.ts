@@ -176,6 +176,38 @@ describe("queued prompt read model", () => {
     expect(canEditQueuedPrompt(operator!)).toBe(true);
   });
 
+  it("Should show only the user's words of a message that waits after a move", () => {
+    const text = [
+      "<compozy-environment-change>",
+      "This session moved from MacBook to devbox.",
+      "Working directory: /srv/project",
+      "</compozy-environment-change>",
+      "",
+      "Run the e2e suite.",
+    ].join("\n");
+    expect(queuedPromptPreview(text)).toEqual({ kind: "text", text: "Run the e2e suite." });
+    const [row] = queuedPromptsFromInputs(
+      [
+        {
+          delivery: "after_turn",
+          held: false,
+          enqueued_at: "2026-10-09T22:30:12Z",
+          id: "arrival",
+          mode: "queue",
+          queue_generation: 1,
+          session_id: "sess-current",
+          status: "queued",
+          text,
+        },
+      ],
+      "ws",
+      "sess-current"
+    );
+    // The agent still needs the notice, and an edit would replace it.
+    expect(row?.text).toBe(text);
+    expect([canEditQueuedPrompt(row!), canSteerQueuedPrompt(row!)]).toEqual([false, true]);
+  });
+
   it("Should not offer another promotion while a steer awaits the current tool", () => {
     const row = {
       id: "steer",

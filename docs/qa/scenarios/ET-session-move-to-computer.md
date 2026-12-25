@@ -178,14 +178,21 @@ Walk:
     computer that lacks the agent of the session, and make one move fail before the commit. Each reason is
     in Portuguese in the dialog, in the computer list and in the failed step. A dirty nested repository also
     shows its path after `Detalhes:`. In English, each reason keeps the text of the daemon.
-
-23. In the source checkout, stop a merge before its commit. Verify every surface refuses the move with
+24. In the source checkout, stop a merge before its commit. Verify every surface refuses the move with
     `move_operation_in_progress` and tells to finish or abort it. Repeat with a cherry-pick, a revert
     and a rebase that stop at a conflict. Abort the operation and verify the move is available. Start
     a merge during a pending turn. Verify the move ends and the session keeps running on the source.
-24. Move a session whose bundle is near `session.move.max_bundle_bytes` from a computer with a slow
+25. Move a session whose bundle is near `session.move.max_bundle_bytes` from a computer with a slow
     disk. Verify one Git command can run longer than 30 seconds. Then set `session.move.phase_timeout`
     to `1m` and repeat. Verify the failure names the Git command and the setting.
+26. Sign the provider out on devbox, then move a session with a message and a pull request
+    monitor. After the commit, the devbox session stops and shows the reason. The message waits
+    in its queue with only the words you wrote and no **Edit** action. Restart the devbox daemon
+    and wait more than two minutes. The queue still holds one copy. Resume while signed out:
+    the reason shows again and the message stays. Sign in, or select another provider, and
+    resume. The agent receives the message once, with the arrival notice and
+    `Couldn't watch PR #N on devbox`. Before the resume, a second move is refused with
+    `move_queued_input`.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.
 

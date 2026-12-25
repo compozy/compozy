@@ -145,6 +145,10 @@ prompt. The source becomes archived and read-only (a moved session). It refuses 
 `session_moved`, and during an open move with `session_move_in_progress`. Reads, history, describe
 and fork still work. This is not `compozy session move` (folders) and not `move-to-profile`.
 
+If the target provider does not start, the target session stops and the arrival prompt waits in its
+input queue. Correct the cause or select another provider, then resume the session. The prompt goes
+out once. Do not send it again. While it waits, a new move returns `move_queued_input`.
+
 **Agents propose; only the operator moves.** When the operator asks you to continue on another
 computer, call `compozy__session_computer_move_propose` with `computer`, `reason` and
 `continuation_prompt`, then end your turn as its `instruction` says. The operator confirms or

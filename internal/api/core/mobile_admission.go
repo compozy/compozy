@@ -130,7 +130,7 @@ func (h *BaseHandlers) admitMobileAgent(c *gin.Context, workspaceID, agentName s
 		h.respondProfileReadScopeError(c, err)
 		return false
 	}
-	resolved, err := h.mobileAgentEntries(c.Request.Context(), profileScope.ProfileID, profileName, workspaceID)
+	resolved, err := h.profileAgentEntries(c.Request.Context(), profileScope.ProfileID, profileName, workspaceID)
 	if err != nil {
 		h.respondError(c, StatusForWorkspaceError(err), err)
 		return false

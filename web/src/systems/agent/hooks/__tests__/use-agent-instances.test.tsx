@@ -30,6 +30,7 @@ import {
   useResumeAgentInstances,
   useMarkAgentInstanceSeen,
 } from "../use-agent-instances";
+import { useSessionAgentMains } from "../use-session-agent-mains";
 
 const server = setupServer(...profileHandlers);
 
@@ -563,6 +564,55 @@ describe("instance routes and the selected profile", () => {
     );
     expect(result.current.failed).toBe(false);
   });
+
+  // Invariant: a device that may not read the instances still learns which sessions are always-on
+  // mains, and an older computer without that read leaves them unknown.
+  // Owner: instance read state; canonical agent instance route suite.
+  it.each([
+    {
+      computer: "a computer with the session read",
+      answer: () =>
+        HttpResponse.json({
+          agents: [],
+          instances: [{ id: "ainst-1", agent_name: "general", main_session_id: "sess-main" }],
+        }),
+      mains: [{ id: "ainst-1", agent_name: "general", main_session_id: "sess-main" }],
+    },
+    {
+      computer: "an older computer",
+      answer: () => HttpResponse.json({ error: "session not found" }, { status: 404 }),
+      mains: undefined,
+    },
+  ])(
+    "Should read the mains with only the sessions permission from $computer",
+    async ({ answer, mains }) => {
+      const remote = "cmp_devbox";
+      const asked = vi.fn<(profile: string | null) => void>();
+      server.use(
+        http.get(`*/c/${remote}/api/agent-instances`, () =>
+          HttpResponse.json(
+            { error: "This device needs settings access.", code: "remote_scope_denied" },
+            { status: 403 }
+          )
+        ),
+        http.get(`*/c/${remote}/api/sessions/agent-choices`, ({ request }) => {
+          asked(new URL(request.url).searchParams.get("profile"));
+          return answer();
+        })
+      );
+      const { result } = renderHook(
+        () => {
+          const read = useAgentInstancesState(remote);
+          return { read, limited: useSessionAgentMains("work", remote, read.refused) };
+        },
+        { wrapper }
+      );
+
+      await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith("work"));
+      await waitFor(() => expect(result.current.limited).toEqual({ mains, pending: false }));
+      expect(result.current.read).toMatchObject({ failed: true, refused: true, instances: [] });
+    }
+  );
 
   // Invariant: a profile whose read failed is reported unread, so its instances are unknown.
   // Owner: instance read state; canonical agent instance route suite.

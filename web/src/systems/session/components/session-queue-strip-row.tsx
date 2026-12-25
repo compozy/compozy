@@ -16,6 +16,7 @@ import {
   type QueuedPromptOwner,
 } from "../lib/queued-prompt";
 import { queuedPromptPreview } from "../lib/queued-prompt-preview";
+import { sessionMoveArrivalBubbleText } from "../lib/session-move-arrival";
 import type { UnconfirmedSend } from "../lib/session-unconfirmed-send";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import type { SessionMessageOrigin } from "../lib/session-message-payload";
@@ -62,7 +63,7 @@ function SessionQueuedPreview({ text, className }: { text: string; className?: s
         "min-w-0 flex-1 truncate text-transcript-body text-muted-foreground",
         className
       )}
-      title={text}
+      title={sessionMoveArrivalBubbleText(text)}
     >
       {preview.kind === "code" ? (
         <span className="mr-1.5 rounded-xxs bg-surface-2 px-1 font-mono text-mono-id text-subtle">

@@ -283,7 +283,12 @@ func (c *daemonClient) RewindSession(
 	if err != nil {
 		return SessionRewindRecord{}, err
 	}
-	if err := c.doJSON(ctx, http.MethodPost, path, nil, request, &response); err != nil {
+	// A restore of many files takes longer than a unary request.
+	client := c.httpClient
+	if request.RestoreFiles {
+		client = c.streamHTTPClient()
+	}
+	if err := c.doJSONWithClient(ctx, http.MethodPost, path, nil, request, &response, client); err != nil {
 		return SessionRewindRecord{}, err
 	}
 	return response, nil

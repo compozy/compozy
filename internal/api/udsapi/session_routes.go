@@ -23,6 +23,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
 		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
+		sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		registerSessionSearchRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)

@@ -5030,6 +5030,42 @@ func TestUnixSocketClientSessionWaitLifetime(t *testing.T) {
 			t.Fatalf("WaitSession() error = %v, want caller cancellation", err)
 		}
 	})
+
+	t.Run("Should wait for a file restore that is slower than a unary request", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			daemon, err := NewClient(LocalClientTarget("/tmp/compozy.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, ok := daemon.(*daemonClient)
+			if !ok {
+				t.Fatalf("daemon client = %T, want *daemonClient", daemon)
+			}
+			transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet {
+					return newHTTPResponse(
+						http.StatusOK,
+						`{"session":{"id":"sess-1","workspace_id":"ws-1"}}`,
+					), nil
+				}
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(2 * defaultUnixSocketClientTimeout):
+					return newHTTPResponse(http.StatusOK, `{"rewind":{"files_restored":true}}`), nil
+				}
+			})
+			client.httpClient.Transport = transport
+			client.streamClient.Transport = transport
+
+			result, err := client.RewindSession(t.Context(), "sess-1", SessionRewindRequest{RestoreFiles: true})
+			if err != nil || !result.Rewind.FilesRestored {
+				t.Fatalf("RewindSession() = %#v, %v, want the slow restore", result.Rewind, err)
+			}
+		})
+	})
 }
 
 func TestDoRequestSetsHeaders(t *testing.T) {

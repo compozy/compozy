@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/agent";
 import {
   apiClient,
   apiClientFor,
+  apiErrorCode,
   apiErrorMessage,
   apiRequestFailed,
   defaultApiErrorMessage,
@@ -18,8 +19,12 @@ import type {
   CreateAgentParams,
   DeleteAgentResponse,
   DuplicateAgentParams,
+  SessionAgentChoices,
   UpdateAgentParams,
 } from "../types";
+
+/** The daemon's code for a request that the permissions of this device do not include. */
+export const REMOTE_SCOPE_DENIED_CODE = "remote_scope_denied";
 
 export async function fetchAgentCatalog(
   params: AgentCatalogFilter,
@@ -134,6 +139,11 @@ function composeAgentApiErrorMessage(fallback: string, response: Response, error
   return `${fallback}: ${response.status}`;
 }
 
+/**
+ * The agents of one profile. A device without the settings permission may not read the definitions,
+ * so it gets the choices that a session needs. An older computer has no such read, so its refusal
+ * stands.
+ */
 export async function fetchAgents(
   workspace?: string | null,
   signal?: AbortSignal,
@@ -145,20 +155,79 @@ export async function fetchAgents(
     signal,
   });
   if (apiRequestFailed(response, error)) {
-    throw new AgentApiError(
-      defaultApiErrorMessage(
-        m.agent_failed_to_fetch_agents({}, { locale: getLocale() }),
-        response,
-        error
-      ),
-      response.status
-    );
+    const refusal = agentListError(response, error);
+    if (apiErrorCode(error) !== REMOTE_SCOPE_DENIED_CODE) throw refusal;
+    try {
+      const choices = await fetchSessionAgentChoices(workspace, signal, profile, computerId);
+      return choices.agents.map(agentFromChoice);
+    } catch (choicesError) {
+      throw isAgentNotFound(choicesError) ? refusal : choicesError;
+    }
   }
   return requireResponseData(
     data,
     response,
     m.agent_failed_to_fetch_agents({}, { locale: getLocale() })
   ).agents;
+}
+
+/** The read of the agent switch: it needs only the permission to operate sessions. */
+export async function fetchSessionAgentChoices(
+  workspace?: string | null,
+  signal?: AbortSignal,
+  profile?: string,
+  computerId?: ComputerId
+): Promise<SessionAgentChoices> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/sessions/agent-choices",
+    {
+      params: { query: { ...agentWorkspaceQuery(workspace), ...(profile ? { profile } : {}) } },
+      signal,
+    }
+  );
+  if (apiRequestFailed(response, error)) throw agentListError(response, error);
+  return requireResponseData(
+    data,
+    response,
+    m.agent_failed_to_fetch_agents({}, { locale: getLocale() })
+  );
+}
+
+function agentListError(response: Response, error: unknown) {
+  return new AgentApiError(
+    defaultApiErrorMessage(
+      m.agent_failed_to_fetch_agents({}, { locale: getLocale() }),
+      response,
+      error
+    ),
+    response.status
+  );
+}
+
+/**
+ * A choice in the shape that the session screens read. The empty fields are the parts that the
+ * daemon keeps from this device: they are unknown here, not absent from the definition.
+ */
+function agentFromChoice({
+  appearance,
+  ...choice
+}: SessionAgentChoices["agents"][number]): AgentPayload {
+  const { provider, model, reasoning_effort, speed, fallback_chain } = choice;
+  return {
+    ...choice,
+    resolved_appearance: appearance,
+    effective_runtime: {
+      provider,
+      model,
+      reasoning_effort,
+      speed,
+      fallback_chain,
+      sources: { provider: "" },
+    },
+    prompt: "",
+    origin: "global",
+    definition_digest: "",
+  };
 }
 
 export async function fetchAgent(
