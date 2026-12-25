@@ -155,6 +155,19 @@ func newBootLoopExecutionService(
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create execution service: %w", err)
 	}
+	if signals, ok := store.(interface {
+		SetLoopReservationCommitSignal(func(context.Context, *execution.Execution))
+	}); ok && state.notifier != nil {
+		daemonActor, actorErr := actorpkg.DeriveDaemonContext("loop-reservation", "loop.execution.enqueued")
+		if actorErr != nil {
+			return nil, actorErr
+		}
+		signals.SetLoopReservationCommitSignal(func(ctx context.Context, exec *execution.Execution) {
+			principal := daemonActor
+			principal.Origin = exec.Origin
+			executions.NotifyEnqueued(ctx, exec, principal)
+		})
+	}
 	return executions, nil
 }
 

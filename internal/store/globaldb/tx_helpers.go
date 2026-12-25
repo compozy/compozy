@@ -88,22 +88,21 @@ func (r *repoBase) withImmediateTransaction(
 	if r == nil || r.db == nil {
 		return errors.New("store: repository is required")
 	}
-	var committedSignals outboxSignalKind
-	var supersededReplyWatches []string
+	var committed *outboxSignalExecutor
 	if err := store.ExecuteWriteOperation(ctx, r.db, action, func(_ context.Context, tx *store.WriteTx) error {
 		transaction := &outboxSignalExecutor{globalSQLExecutor: tx}
 		if err := run(transaction); err != nil {
 			return err
 		}
-		committedSignals = transaction.load()
-		supersededReplyWatches = transaction.supersededReplyWatches
+		committed = transaction
 		return nil
 	}); err != nil {
 		err = mapTerminalCommandGuardError(err)
 		return fmt.Errorf("store: %s transaction: %w", action, err)
 	}
-	r.outboxSignals.fire(committedSignals)
-	for _, id := range supersededReplyWatches {
+	r.outboxSignals.fire(committed.load())
+	r.outboxSignals.publishReservations(ctx, committed)
+	for _, id := range committed.supersededReplyWatches {
 		logSupersededReplyWatch(ctx, id)
 	}
 	return nil

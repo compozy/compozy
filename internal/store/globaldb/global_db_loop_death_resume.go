@@ -226,7 +226,10 @@ func reserveDeadNodeContinuation(
 		Metadata:             metadata,
 		QueuedAt:             request.ConfirmedAt.UTC(),
 	}
-	_, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
+	reserved, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
+	if err == nil && !reserved.Existing {
+		trackLoopReservation(exec, created)
+	}
 	return created, err
 }
 

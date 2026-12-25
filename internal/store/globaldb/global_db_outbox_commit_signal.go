@@ -1,8 +1,11 @@
 package globaldb
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
+
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // outboxSignalKind identifies which durable outbox a transaction wrote.
@@ -47,6 +50,7 @@ type outboxSignalExecutor struct {
 	globalSQLExecutor
 	outboxSignalSet
 	supersededReplyWatches []string
+	reservations           []execution.Execution
 }
 
 // outboxSignalHub owns the post-commit wake callbacks shared by all repositories.
@@ -54,6 +58,7 @@ type outboxSignalHub struct {
 	mu          sync.RWMutex
 	loopEffect  func()
 	goalSession func()
+	reservation func(context.Context, *execution.Execution)
 }
 
 // SetLoopEffectCommitSignal installs the callback invoked after a transaction
@@ -93,5 +98,35 @@ func (h *outboxSignalHub) fire(kinds outboxSignalKind) {
 	}
 	if kinds&outboxSignalGoalSession != 0 && goalSession != nil {
 		goalSession()
+	}
+}
+
+// trackLoopReservation records a fresh reservation from a transaction that owns its own activation.
+// Service.Reserve and coordinator plans already publish their results after commit.
+func trackLoopReservation(exec globalSQLExecutor, created execution.Execution) {
+	if tx, ok := exec.(*outboxSignalExecutor); ok {
+		tx.reservations = append(tx.reservations, created)
+	}
+}
+
+// SetLoopReservationCommitSignal installs an observer for reservations made outside the execution service.
+func (g *GlobalDB) SetLoopReservationCommitSignal(signal func(context.Context, *execution.Execution)) {
+	hub := g.LoopRepo.outboxSignals
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	hub.reservation = signal
+}
+
+func (h *outboxSignalHub) publishReservations(ctx context.Context, tx *outboxSignalExecutor) {
+	if h == nil || tx == nil || len(tx.reservations) == 0 {
+		return
+	}
+	h.mu.RLock()
+	signal := h.reservation
+	h.mu.RUnlock()
+	if signal != nil {
+		for idx := range tx.reservations {
+			signal(ctx, &tx.reservations[idx])
+		}
 	}
 }

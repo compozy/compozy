@@ -4416,6 +4416,14 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 		now := time.Date(2026, 7, 7, 9, 0, 0, 0, time.UTC)
 		run := testLoopRun("looprun-seed", now, looppkg.StatusRunning)
 		run.GoalContextNudgeRatio = 0.37
+		var published []string
+		globalDB.SetLoopReservationCommitSignal(func(ctx context.Context, exec *execution.Execution) {
+			stored, err := globalDB.GetExecution(ctx, exec.ID)
+			if err != nil || stored.LoopRunID != string(run.ID) {
+				t.Fatalf("reservation was not committed: %v", err)
+			}
+			published = append(published, exec.ID)
+		})
 		created, err := globalDB.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow)
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
@@ -4450,6 +4458,21 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 			t.Fatalf("queued executions = %d, want %d", got, want)
 		}
 		coordinator := queued[0]
+		if len(published) != 1 || published[0] != coordinator.ID {
+			t.Fatalf("published reservations = %v, want %s", published, coordinator.ID)
+		}
+		rollback := errors.New("abort test reservation")
+		err = globalDB.LoopRepo.withImmediateTransaction(
+			ctx,
+			"verify aborted reservation",
+			func(exec globalSQLExecutor) error {
+				trackLoopReservation(exec, coordinator)
+				return rollback
+			},
+		)
+		if !errors.Is(err, rollback) || len(published) != 1 {
+			t.Fatalf("rollback published a reservation: %v, %v", published, err)
+		}
 		if coordinator.Kind.Normalize() != execution.KindCoordinator {
 			t.Fatalf("Kind = %q, want coordinator", coordinator.Kind)
 		}
