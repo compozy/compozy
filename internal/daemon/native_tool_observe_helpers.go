@@ -86,6 +86,9 @@ func logEventPayloads(events []store.EventSummary) []contract.LogEventPayload {
 
 func redactObserveHealthPayload(payload contract.ObserveHealthPayload) contract.ObserveHealthPayload {
 	payload.Retention.LastSweepError = actorpkg.RedactClaimTokens(strings.TrimSpace(payload.Retention.LastSweepError))
+	for i := range payload.Reasons {
+		payload.Reasons[i].Message = actorpkg.RedactClaimTokens(strings.TrimSpace(payload.Reasons[i].Message))
+	}
 	for i := range payload.Failures.Recent {
 		payload.Failures.Recent[i].Summary = actorpkg.RedactClaimTokens(
 			strings.TrimSpace(payload.Failures.Recent[i].Summary),

@@ -188,6 +188,7 @@ type LogEventPayload struct {
 // ObserveHealthPayload is the shared observability health response payload.
 type ObserveHealthPayload struct {
 	Status             string                          `json:"status"`
+	Reasons            []ObserveHealthReasonPayload    `json:"reasons,omitempty"`
 	UptimeSeconds      int64                           `json:"uptime_seconds"`
 	ActiveSessions     int                             `json:"active_sessions"`
 	ActiveAgents       int                             `json:"active_agents"`
@@ -201,7 +202,17 @@ type ObserveHealthPayload struct {
 	Version            string                          `json:"version"`
 }
 
-// ObserveFailureHealthPayload summarizes persisted lifecycle failures.
+// ObserveHealthReasonPayload explains one part of the health status. Severity info does not degrade it.
+type ObserveHealthReasonPayload struct {
+	Code     string     `json:"code"`
+	Severity string     `json:"severity"`
+	Count    int        `json:"count"`
+	LastAt   *time.Time `json:"last_at,omitempty"`
+	Message  string     `json:"message"`
+}
+
+// ObserveFailureHealthPayload summarizes persisted lifecycle failures. Status covers the last 24 hours,
+// the counts cover all sessions, and Recent omits cancellations.
 type ObserveFailureHealthPayload struct {
 	Status string                        `json:"status"`
 	Total  int                           `json:"total"`

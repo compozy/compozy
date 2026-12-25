@@ -135,6 +135,8 @@ type Observer struct {
 	toolCalls             toolCallDedup
 	sessionDBSizeMu       sync.Mutex
 	sessionDBSizeCache    sessionDBSizeCacheEntry
+	recentUseMu           sync.Mutex
+	recentUseCache        recentUseCacheEntry
 }
 
 var _ session.Notifier = (*Observer)(nil)

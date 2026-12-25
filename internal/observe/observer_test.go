@@ -15,6 +15,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnosticcontract"
 
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/session"
@@ -1480,13 +1481,77 @@ func TestHealthStatusDegradesForLifecycleFailures(t *testing.T) {
 		if got, want := health.Failures.ByKind[store.FailureCanceled], 1; got != want {
 			t.Fatalf("Health().Failures.ByKind[cancellation] = %d, want %d", got, want)
 		}
-		if got, want := len(health.Failures.Recent), 1; got != want {
-			t.Fatalf("len(Health().Failures.Recent) = %d, want %d", got, want)
+		// A cancellation must not push a real failure out of the bounded list.
+		if len(health.Failures.Recent) != 0 || len(health.Reasons) != 0 {
+			t.Fatalf("Health() = %+v, want no recent failure and no reason", health)
 		}
 		if got, want := health.Status, observeHealthStatusOK; got != want {
 			t.Fatalf("Health().Status = %q, want %q", got, want)
 		}
 	})
+
+	// Invariant: only a recent failure or a command that sessions use degrades health, with its reason.
+	for _, test := range []struct {
+		name     string
+		age      time.Duration
+		status   string
+		severity string
+	}{
+		{
+			name: "Should report an old failure without a degraded status", age: 8 * 24 * time.Hour,
+			status: observeHealthStatusOK, severity: diagnosticcontract.SeverityInfo,
+		},
+		{
+			name: "Should degrade for the missing command of an agent in use", age: 2 * 24 * time.Hour,
+			status: observeHealthStatusDegraded, severity: diagnosticcontract.SeverityWarn,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			ctx := testutil.Context(t)
+			if err := h.registry.RegisterSession(ctx, new(store.SessionInfo{
+				ID:            "sess-old-failure",
+				ProfileID:     store.DefaultProfileID,
+				Name:          "Old failure",
+				AgentName:     "coder",
+				Provider:      "codex",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				WorkspaceID:   h.workspaceID,
+				State:         string(session.StateStopped),
+				StopReason:    store.StopError,
+				Failure:       &store.SessionFailure{Kind: store.FailureProtocol, Summary: "bad frame"},
+				CreatedAt:     h.now.Add(-test.age),
+				UpdatedAt:     h.now.Add(-test.age),
+			})); err != nil {
+				t.Fatalf("RegisterSession(old failure) error = %v", err)
+			}
+			h.observer.agentProbeSource = func(context.Context) ([]acp.ProbeTarget, error) {
+				return []acp.ProbeTarget{
+					{AgentName: "coder", Provider: "codex", Command: "compozy-absent-command"},
+				}, nil
+			}
+
+			health, err := h.observer.Health(ctx)
+			if err != nil {
+				t.Fatalf("Health() error = %v", err)
+			}
+			if health.Failures.Status != observeHealthStatusOK || health.Failures.Total != 1 ||
+				len(health.Failures.Recent) != 1 {
+				t.Fatalf("Health().Failures = %+v, want the old failure without a degraded status", health.Failures)
+			}
+			if health.Status != test.status || len(health.Reasons) != 1 {
+				t.Fatalf("Health() = %q with reasons %+v, want %q with one reason",
+					health.Status, health.Reasons, test.status)
+			}
+			reason := health.Reasons[0]
+			if reason.Code != "agent_command_missing" || reason.Severity != test.severity || reason.Count != 1 ||
+				!strings.Contains(reason.Message, "coder") {
+				t.Fatalf("Health().Reasons[0] = %+v, want %s for the agent", reason, test.severity)
+			}
+		})
+	}
 
 	t.Run("Should degrade top-level status when only failure health is degraded", func(t *testing.T) {
 		t.Parallel()
@@ -1536,6 +1601,10 @@ func TestHealthStatusDegradesForLifecycleFailures(t *testing.T) {
 		if health.Failures.Total != 12 || health.Failures.ByKind[store.FailureProtocol] != 12 ||
 			len(health.Failures.Recent) != 10 {
 			t.Fatalf("archived failures=%+v", health.Failures)
+		}
+		if len(health.Reasons) != 1 || health.Reasons[0].Code != "session_protocol_failure" ||
+			health.Reasons[0].Count != 12 || health.Reasons[0].LastAt.IsZero() {
+			t.Fatalf("Health().Reasons = %+v, want the counted failure kind", health.Reasons)
 		}
 		for i := 1; i < len(health.Failures.Recent); i++ {
 			if health.Failures.Recent[i].UpdatedAt.After(health.Failures.Recent[i-1].UpdatedAt) {
