@@ -1,6 +1,6 @@
-version: 0.8.18
-releaseDate: 2026-12-25T05:11:01.089Z
+version: 0.8.19
+releaseDate: 2026-12-25T19:10:23.569Z
 files:
-  - url: https://github.com/compozy/compozy/releases/download/v0.8.18/CompozyOS-0.8.18-linux-x64.AppImage
-    sha512: 8uudSDup1b78tvlo14bFVftnFqioxmXFA5TygY3Fwu0Xh4JFVGiDBbuZQ4EG9DeHcQMpvWrB4QtTzXbJAx+Dqg==
-    size: 183971196
+  - url: https://github.com/compozy/compozy/releases/download/v0.8.19/CompozyOS-0.8.19-linux-x64.AppImage
+    sha512: 7e76AD9D0j3ut/bJhdOF/ZxBXYp2dU29dFBLkqxj5Z4vHt761AZf4pWpYoQadlhrkvemfCTqF1DdjBNjWwZvxA==
+    size: 184869639
