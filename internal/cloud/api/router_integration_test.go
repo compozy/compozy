@@ -55,7 +55,9 @@ func TestCloudPublicEndpoints(t *testing.T) {
 		}, nil)
 		client, baseURL := replica.Server.Client(), replica.Server.URL
 		body, headers := getCloud(t, client, baseURL+"/healthz")
-		if headers.Get("X-Compozy-Cloud-Revision") != "release" || headers.Get("X-Compozy-Cloud-Instance") != "cloud-1" || headers.Get("X-Compozy-Cloud-Settings") != "100" {
+		if headers.Get("X-Compozy-Cloud-Revision") != "release" ||
+			headers.Get("X-Compozy-Cloud-Instance") != "cloud-1" ||
+			headers.Get("X-Compozy-Cloud-Settings") != "100" {
 			t.Fatalf("unexpected deployment headers: %v", headers)
 		}
 		if body != `{"status":"ok"}` {

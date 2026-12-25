@@ -176,7 +176,8 @@ func setRetryAfter(w http.ResponseWriter, seconds int) {
 
 var unavailablePage = template.Must(template.New("unavailable").Parse(
 	`<!doctype html><html lang="{{.Tag}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Text "native_cloud_unavailable"}}</title><main><h1>{{.Text "native_cloud_unavailable"}}</h1><a href="/activate">{{.Text "native_cloud_retry"}}</a></main></html>`,
-))
+),
+)
 
 func writeDrainResponse(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Vary", "Accept, Accept-Language")

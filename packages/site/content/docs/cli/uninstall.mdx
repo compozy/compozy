@@ -14,9 +14,10 @@ compozy uninstall [flags]
 ### Options
 
 ```
-      --force   Confirm destructive purge of CompozyOS home data
-  -h, --help    help for uninstall
-      --purge   Remove the CompozyOS home directory after stopping runtime artifacts
+      --discard-worktrees   Allow --purge --force to delete worktrees with unsaved or unreadable files
+      --force               Confirm permanent removal of CompozyOS home data
+  -h, --help                help for uninstall
+      --purge               Remove the CompozyOS home, including sessions, backups and clean worktrees
 ```
 
 ### Options inherited from parent commands

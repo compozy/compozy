@@ -83,7 +83,12 @@ func (s *Service) ProvisionHostedTunnel(
 }
 
 // A stale credential request must never retire a newer route or interrupt a provider call.
-func (s *Service) retireMissingTunnel(ctx context.Context, computer store.ControlComputer, ref store.TunnelRef, id string) error {
+func (s *Service) retireMissingTunnel(
+	ctx context.Context,
+	computer store.ControlComputer,
+	ref store.TunnelRef,
+	id string,
+) error {
 	err := s.accountTransaction(ctx, computer.AccountID, func(q *store.Queries, _ store.ControlAccount) error {
 		current, err := q.LockHostedTunnel(ctx, ref.ComputerID)
 		if err != nil {

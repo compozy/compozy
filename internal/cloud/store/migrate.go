@@ -74,7 +74,8 @@ func acquireMigrationLock(ctx context.Context, conn *pgx.Conn) error {
 	defer cancel()
 	for {
 		var acquired bool
-		err := conn.QueryRow(wait, "SELECT pg_try_advisory_lock($1, hashtext(current_schema()))", migrationLockNamespace).Scan(&acquired)
+		err := conn.QueryRow(wait, "SELECT pg_try_advisory_lock($1, hashtext(current_schema()))", migrationLockNamespace).
+			Scan(&acquired)
 		if err != nil {
 			return fmt.Errorf("lock cloud migrations: %w", err)
 		}
