@@ -2,7 +2,9 @@ package browser
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -29,7 +32,11 @@ func (t *liveTab) installPageEvents(ctx context.Context) error {
 	}
 	script := observePageScript
 	if t.snapshot().Runtime == RuntimeHeadless {
-		script += headlessGestures
+		script += headlessGestures + fmt.Sprintf(copyGestures, EvaluateLimit)
+		main := map[string]any{fieldSource: clipboardWrites, "runImmediately": true}
+		if err := t.driver.Call(ctx, "", 0, "Page.addScriptToEvaluateOnNewDocument", main, nil); err != nil {
+			return err
+		}
 	}
 	params := map[string]any{fieldWorldName: pageWorld, fieldSource: script, "runImmediately": true}
 	return t.driver.Call(ctx, "", 0, "Page.addScriptToEvaluateOnNewDocument", params, nil)
@@ -49,7 +56,12 @@ func (t *liveTab) resetDesktopContext(frameID string) bool {
 
 // Only the main frame in the isolated world can send UI events. The event worker owns pageContext.
 func (t *liveTab) pageEvent(e CDPEvent) {
-	if e.SessionID != "" || len(e.Params) > 64<<10 {
+	limit := 64 << 10
+	if e.Method == pageBindingCalled {
+		// A full selection travels as base64 plus the JSON envelope, independent of escaping.
+		limit = base64.StdEncoding.EncodedLen(EvaluateLimit) + 1024
+	}
+	if e.SessionID != "" || len(e.Params) > limit {
 		return
 	}
 	if e.Method == rendererCrashed {
@@ -93,6 +105,8 @@ func (t *liveTab) pageEvent(e CDPEvent) {
 type pageMessage struct {
 	Type     string  `json:"type"`
 	Text     string  `json:"text,omitempty"`
+	Encoded  string  `json:"encoded,omitempty"`
+	Overflow bool    `json:"overflow,omitempty"`
 	Selector string  `json:"selector,omitempty"`
 	X        float64 `json:"x,omitempty"`
 	Y        float64 `json:"y,omitempty"`
@@ -109,6 +123,9 @@ func (t *liveTab) documentMessage(raw string) {
 	if json.Unmarshal([]byte(raw), &msg) != nil {
 		return
 	}
+	if msg.Type != clipboardEvent && len(raw) > 64<<10 {
+		return
+	}
 	if msg.Type == "title" {
 		t.queueMetadata()
 		return
@@ -121,11 +138,18 @@ func (t *liveTab) documentMessage(raw string) {
 		t.sendFindPosition(raw)
 		return
 	}
+	if msg.Type == clipboardEvent && msg.Encoded != "" {
+		data, err := base64.StdEncoding.DecodeString(msg.Encoded)
+		if err != nil || !utf8.Valid(data) {
+			return
+		}
+		msg.Text = string(data)
+	}
 	if !t.handlePageMessage(msg) || t.values.Scrub(raw) != raw {
 		return
 	}
 	if msg.Type == clipboardEvent {
-		t.sendCopy(msg.Text)
+		t.sendCopy(msg.Text, msg.Overflow)
 		return
 	}
 	data, err := json.Marshal(msg)
@@ -150,7 +174,7 @@ func (t *liveTab) handlePageMessage(msg pageMessage) bool {
 			t.queueIcon(msg.Text)
 		}
 	case clipboardEvent:
-		return msg.Text != "" && len(msg.Text) <= 8192
+		return msg.Overflow || msg.Text != "" && len(msg.Text) <= EvaluateLimit && t.values.Scrub(msg.Text) == msg.Text
 	case inputSelectMenu:
 		return len(msg.Options) > 0 && len(msg.Options) <= 512 && msg.Selector != ""
 	}
@@ -355,21 +379,6 @@ const headlessGestures = `if (window === top) {
     select.setAttribute("data-compozy-choice", key);
     select.focus();
     compozyPageEvent(msg);
-  }, true);
-  addEventListener("copy", event => {
-    if (!event.isTrusted || !navigator.userActivation.isActive) return;
-    let field = document.activeElement;
-    while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
-    let text;
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
-      if (field.type === "password" || field.selectionStart === null || field.selectionEnd === null) return;
-      text = field.value.slice(field.selectionStart, field.selectionEnd);
-    } else {
-      text = getSelection()?.toString();
-    }
-    if (text && new TextEncoder().encode(text).length <= 8192) {
-      compozyPageEvent(JSON.stringify({type:"clipboard",text}));
-    }
   }, true);
 }`
 

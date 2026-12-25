@@ -296,8 +296,18 @@ func testPopupTakeover(t *testing.T, takeChild bool) {
 		t.Fatalf("Popup display = %v, theme = %q, resize epochs = %v", info.Viewport, theme, epochs)
 	}
 	methods := page.recordedMethods()
+	// The isolated binding and the Clipboard API wrapper each install once.
+	scripts := 0
+	for _, method := range methods {
+		if method == "Page.addScriptToEvaluateOnNewDocument" {
+			scripts++
+		}
+	}
+	if scripts != 2 {
+		t.Fatalf("Expected two page scripts, got %v", methods)
+	}
 	for _, method := range []string{"Fetch.enable", "Runtime.runIfWaitingForDebugger", "Runtime.addBinding",
-		"Page.addScriptToEvaluateOnNewDocument", "Page.setInterceptFileChooserDialog"} {
+		"Page.setInterceptFileChooserDialog"} {
 		i := slices.Index(methods, method)
 		if i < 0 || slices.Contains(methods[i+1:], method) {
 			t.Fatalf("Expected one %s, got %v", method, methods)
@@ -398,7 +408,7 @@ func TestBrowserService(t *testing.T) {
 			mods    int
 			command string
 		}{
-			{"KeyA", 4, "selectAll"}, {"KeyZ", 4, "undo"}, {"KeyZ", 12, "redo"}, {"ArrowLeft", 1, "moveWordLeft"}, {"ArrowLeft", 4, "moveToBeginningOfLine"}, {"Backspace", 1, "deleteWordBackward"},
+			{"KeyA", 4, "selectAll"}, {"KeyC", 4, "copy"}, {"KeyX", 4, "cut"}, {"KeyZ", 4, "undo"}, {"KeyZ", 12, "redo"}, {"ArrowLeft", 1, "moveWordLeft"}, {"ArrowLeft", 4, "moveToBeginningOfLine"}, {"Backspace", 1, "deleteWordBackward"},
 		} {
 			msg := streamInput{Action: cdpRawKeyDown, Platform: "mac", Code: tc.code, Modifiers: tc.mods}
 			args := msg.keyParams("darwin")
@@ -411,9 +421,11 @@ func TestBrowserService(t *testing.T) {
 				t.Fatal("A key release applied the edit twice.")
 			}
 		}
-		msg := streamInput{Action: cdpRawKeyDown, Key: "a", Code: "KeyA", Modifiers: 4, Platform: "mac"}
-		if args := msg.keyParams("linux"); args["modifiers"] != 2 || args["commands"] != nil {
-			t.Fatal(args)
+		for _, key := range []string{"a", "c", "x"} {
+			msg := streamInput{Action: cdpRawKeyDown, Key: key, Code: "Key" + strings.ToUpper(key), Modifiers: 4, Platform: "mac"}
+			if args := msg.keyParams("linux"); args["modifiers"] != 2 || args["commands"] != nil {
+				t.Fatal(args)
+			}
 		}
 	})
 

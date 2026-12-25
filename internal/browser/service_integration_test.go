@@ -1207,8 +1207,18 @@ func TestBrowserInteractions(t *testing.T) {
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, `<!doctype html><input id="secret" type="password" value="hidden">
 				<textarea id="text">before selected after</textarea>
-				<button onclick="copyRanges()">Copy</button>
+				<button id="ranges" onclick="copyRanges()">Copy</button>
+				<button id="api" onclick="navigator.clipboard.writeText('é'.repeat(10240))">Copy text</button>
+				<button id="editor" onclick="editorCopy()">Copy editor</button>
+				<button id="limit" onclick="navigator.clipboard.writeText('x'.repeat(65537))">Too much</button>
 				<script>
+				function editorCopy() {
+					document.addEventListener('copy', event => {
+						event.preventDefault();
+						event.clipboardData.setData('text/plain', 'editor value');
+					}, { once: true });
+					document.execCommand('copy');
+				}
 				function copyRanges() {
 					document.querySelector('#secret').select();
 					document.execCommand('copy');
@@ -1235,38 +1245,58 @@ func TestBrowserInteractions(t *testing.T) {
 			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"copy","on_screen":true,"focused":true}`)),
 		)
 		nextStreamPicture(t, ctx, stream, false)
-		var point struct{ X, Y float64 }
-		requireOK(t, stream.tab.read(ctx, `(() => {
-		 const r = document.querySelector("button").getBoundingClientRect();
+		click := func(selector string) {
+			t.Helper()
+			var point struct{ X, Y float64 }
+			requireOK(t, stream.tab.read(ctx, `(() => {
+		 const r = document.querySelector("#`+selector+`").getBoundingClientRect();
 		 return {x:r.left+r.width/2,y:r.top+r.height/2};
 		})()`, &point))
-		for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
-			raw, encodeErr := json.Marshal(
-				map[string]any{
-					fieldType:    inputMouse,
-					"action":     action,
-					"button":     "left",
-					"clickCount": 1,
-					"x":          point.X,
-					"y":          point.Y,
-				},
-			)
-			requireOK(t, encodeErr)
-			requireOK(t, stream.Handle(ctx, raw))
-		}
-		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
-			messages, err := stream.window.Flush(time.Now())
-			for _, event := range messages {
-				var msg pageMessage
-				if json.Unmarshal(event.Data, &msg) == nil && msg.Type == "clipboard" {
-					if msg.Text != "selected" {
-						t.Fatal("The clipboard contained text outside the selected range.")
-					}
-					return true, nil
-				}
+			for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+				raw, encodeErr := json.Marshal(
+					map[string]any{
+						fieldType:    inputMouse,
+						"action":     action,
+						"button":     "left",
+						"clickCount": 1,
+						"x":          point.X,
+						"y":          point.Y,
+					},
+				)
+				requireOK(t, encodeErr)
+				requireOK(t, stream.Handle(ctx, raw))
 			}
-			return false, err
-		}))
+		}
+		expect := func(text string, code ErrorCode) {
+			t.Helper()
+			requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+				messages, err := stream.window.Flush(time.Now())
+				for _, event := range messages {
+					var msg struct {
+						Type, Text string
+						Code       ErrorCode
+					}
+					if json.Unmarshal(event.Data, &msg) == nil && (msg.Type == clipboardEvent || msg.Type == eventError) {
+						if msg.Text != text || msg.Code != code {
+							t.Fatalf("Unexpected clipboard result: %d bytes, %s", len(msg.Text), msg.Code)
+						}
+						return true, nil
+					}
+				}
+				return false, err
+			}))
+		}
+		click("ranges")
+		expect("selected", "")
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","key":"c","code":"KeyC","action":"rawKeyDown","modifiers":4,"platform":"mac"}`)))
+		requireOK(t, stream.Handle(ctx, []byte(`{"type":"key","key":"c","code":"KeyC","action":"keyUp","modifiers":4,"platform":"mac"}`)))
+		expect("selected", "")
+		click("editor")
+		expect("editor value", "")
+		click("api")
+		expect(strings.Repeat("é", 10240), "")
+		click("limit")
+		expect("", ErrorCodeResultTooLarge)
 	})
 	t.Run("Should require human action only while a dialog interrupts the click", func(t *testing.T) {
 		t.Parallel()
