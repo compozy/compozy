@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -318,6 +320,38 @@ printf 'startup noise\000/login/bin:/usr/bin\000trailing noise'
 		}
 	})
 
+	t.Run("Should return the PATH while a startup process keeps the output open", func(t *testing.T) {
+		home := t.TempDir()
+		shell := writeExecutableShell(t, `#!/bin/sh
+/bin/sleep 30 &
+printf '%s' "$!" > background-pid
+printf '\000/login/bin\000'
+`)
+		got, err := ResolveLoginShellPath(t.Context(), []string{
+			"HOME=" + home,
+			"SHELL=" + shell,
+		}, LoginShellPathOptions{
+			Timeout: 10 * time.Second, MaxOutputBytes: 1024, AccountShell: noAccountShell,
+		})
+		pid, pidErr := readBackgroundPID(filepath.Join(home, "background-pid"))
+		if pidErr != nil {
+			t.Fatalf("read background PID error = %v (resolver error = %v)", pidErr, err)
+		}
+		alive := Alive(pid)
+		if killErr := Signal(pid, syscall.SIGKILL); alive && killErr != nil {
+			t.Errorf("stop background process error = %v", killErr)
+		}
+		if err != nil {
+			t.Fatalf("ResolveLoginShellPath() error = %v", err)
+		}
+		if got != "/login/bin" {
+			t.Fatalf("ResolveLoginShellPath() = %q, want login shell PATH", got)
+		}
+		if !alive {
+			t.Fatal("ResolveLoginShellPath() waited for the background process of the login shell")
+		}
+	})
+
 	t.Run("Should stop the login shell when the deadline expires", func(t *testing.T) {
 		shell := writeExecutableShell(t, "#!/bin/sh\nwhile :; do :; done\n")
 		got, err := ResolveLoginShellPath(t.Context(), []string{
@@ -378,6 +412,14 @@ func TestAttachCommandLogRedactsRecentError(t *testing.T) {
 			t.Fatalf("readCommandLog() = %q, want recent error", text)
 		}
 	})
+}
+
+func readBackgroundPID(path string) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(string(data))
 }
 
 func containsEnvEntry(env []string, target string) bool {
