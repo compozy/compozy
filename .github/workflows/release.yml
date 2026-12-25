@@ -1325,7 +1325,7 @@ jobs:
           ensure_annotated_tag "${sdk_go_tag}"
           git push origin "refs/tags/${RELEASE_TAG}" "refs/tags/${sdk_go_tag}"
 
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         name: Prepare release artifacts without publication
         if: |
           steps.publication.outputs.stage_release == 'true' ||
@@ -1381,7 +1381,7 @@ jobs:
             test ! -e .release-dist/release/npm
           fi
 
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         name: Stage GitHub draft without publishing npm
         if: steps.publication.outputs.stage_release == 'true'
         with:

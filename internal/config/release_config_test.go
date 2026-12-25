@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1960,8 +1961,55 @@ func TestReleaseWorkflowKeepsRepositoryCleanBeforeTagPublication(t *testing.T) {
 	})
 }
 
+func TestThirdPartyActionsUseImmutableRevisions(t *testing.T) {
+	t.Parallel()
+	root := findRepoRootForReleaseConfigTest(t)
+	commit := regexp.MustCompile(`^[a-f0-9]{40}$`)
+	var inspect func(string, any)
+	inspect = func(path string, node any) {
+		switch value := node.(type) {
+		case map[string]any:
+			for key, child := range value {
+				if key == "uses" {
+					ref, ok := child.(string)
+					if !ok {
+						t.Errorf("%s: invalid uses value %v", path, child)
+						continue
+					}
+					if strings.HasPrefix(ref, "./") || strings.HasPrefix(ref, "actions/") {
+						continue
+					}
+					if _, rev, ok := strings.Cut(ref, "@"); !ok || !commit.MatchString(rev) {
+						t.Errorf("%s: pin %s to a full commit SHA", path, ref)
+					}
+				} else {
+					inspect(path, child)
+				}
+			}
+		case []any:
+			for _, child := range value {
+				inspect(path, child)
+			}
+		}
+	}
+	for _, pattern := range []string{"workflows/*.y*ml", "actions/*/action.y*ml"} {
+		files, err := filepath.Glob(filepath.Join(root, ".github", pattern))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("glob %s: %v, found %d", pattern, err, len(files))
+		}
+		for _, path := range files {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inspect(path, parseYAMLMap(t, data, path))
+		}
+	}
+}
+
 func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 	t.Parallel()
+	const goReleaser = "goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de"
 
 	root := findRepoRootForReleaseConfigTest(t)
 	workflow := readTextFile(t, root, filepath.Join(".github", "workflows", "release.yml"))
@@ -1988,7 +2036,8 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		cosignInput := setupAction[cosignInputStart:cosignInputEnd]
 		assertContainsText(t, "setup release Cosign input", cosignInput, "required: true")
 		assertNotContainsText(t, "setup release Cosign input", cosignInput, "default:")
-		assertContainsText(t, "setup release action", setupAction, "uses: sigstore/cosign-installer@v4.1.2")
+		assertContainsText(t, "setup release action", setupAction,
+			"uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6")
 
 		cosignSetup := strings.Index(setupAction, "- name: Setup Cosign for artifact signing")
 		goReleaserSetup := strings.Index(setupAction, "- name: Setup GoReleaser")
@@ -1998,7 +2047,7 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		if cosignSetup > goReleaserSetup {
 			t.Fatal("setup release action must install Cosign before GoReleaser verification")
 		}
-		assertContainsText(t, "setup release action", setupAction, "uses: goreleaser/goreleaser-action@v7")
+		assertContainsText(t, "setup release action", setupAction, "uses: "+goReleaser)
 	})
 
 	t.Run("Should expose the pinned verifier to the production release action", func(t *testing.T) {
@@ -2011,7 +2060,7 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		productionSection := workflow[productionSetup:]
 		productionPrerequisites, _, found := strings.Cut(
 			productionSection,
-			"- uses: goreleaser/goreleaser-action@v7",
+			"- uses: "+goReleaser,
 		)
 		if !found {
 			t.Fatal("release workflow missing production GoReleaser action")
@@ -2029,7 +2078,7 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 		} {
 			assertContainsText(t, "production GoReleaser actions", productionSection, "name: "+name)
 		}
-		if got := strings.Count(productionSection, "- uses: goreleaser/goreleaser-action@v7"); got != 2 {
+		if got := strings.Count(productionSection, "- uses: "+goReleaser); got != 2 {
 			t.Fatalf("production GoReleaser action count = %d, want one prepare and one publish", got)
 		}
 	})
