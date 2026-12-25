@@ -1902,6 +1902,8 @@ Quiet heartbeats, including the result of each source, follow
 
 ## `[permissions]`
 
+Only the operator can set or remove `permissions.mode` and `agents.overrides.*` through the CLI.
+
 | Field  | Type   | Default       | Valid values                                                        | Description                                                                              |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `mode` | string | `approve-all` | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all` | Default permission policy used when an agent definition does not override `permissions`. |

@@ -168,10 +168,9 @@ func isAgentOverrideMutationPath(path []string) bool {
 	}
 }
 
-// requireOperatorForAgentOverride refuses agent-session writes to a table that can raise a
-// permission level, matching the workspace_access operator-only rule.
-func requireOperatorForAgentOverride(deps commandDeps, path []string) error {
-	if !isAgentOverrideMutationPath(path) || !agentIdentityEnvironmentPresent(deps) {
+func requireOperatorForPermissionMutation(deps commandDeps, path []string) error {
+	defaultMode := len(path) == 2 && path[0] == "permissions" && path[1] == "mode"
+	if (!defaultMode && !isAgentOverrideMutationPath(path)) || !agentIdentityEnvironmentPresent(deps) {
 		return nil
 	}
 	return cliErrorf("cli: agent_override_operator_only: only the operator may change %q",

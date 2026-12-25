@@ -732,6 +732,7 @@ the effective scope, profile owner, available scopes, write target, and the `age
 work started under that profile. The four keys are `session-rebind`: they apply to new sessions without a
 daemon restart. `defaults.timezone` still requires a restart. `permissions.mode`, `agents.soul.*` and
 `agents.overrides.*` are also `session-rebind`.
+Only the operator can set or remove `permissions.mode` or `agents.overrides.*` through the CLI.
 
 `model` and `reasoning_effort` require `provider` and apply only to sessions whose provider comes from
 `defaults.provider` and whose agent omits `model`; an explicit session runtime wins. A layer or write

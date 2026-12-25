@@ -66,7 +66,7 @@ func runConfigUnsetCommand(
 	if err != nil {
 		return err
 	}
-	if err := requireOperatorForAgentOverride(deps, path); err != nil {
+	if err := requireOperatorForPermissionMutation(deps, path); err != nil {
 		return err
 	}
 	if err := prepareConfigMutationTarget(target, path); err != nil {
@@ -254,7 +254,7 @@ func runConfigSetCommand(
 	if err != nil {
 		return err
 	}
-	if err := requireOperatorForAgentOverride(deps, path); err != nil {
+	if err := requireOperatorForPermissionMutation(deps, path); err != nil {
 		return err
 	}
 	if handled, err := ignoreRetiredWindowManagerConfigSet(cmd, target, path, args[1], redacted); handled {

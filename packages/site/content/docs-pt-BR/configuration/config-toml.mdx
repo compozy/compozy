@@ -1495,6 +1495,8 @@ Os heartbeats silenciosos, inclusive o resultado de cada origem, seguem
 
 ## `[permissions]`
 
+Somente o operador pode definir ou remover `permissions.mode` e `agents.overrides.*` pela CLI.
+
 | Campo  | Tipo   | Padrão        | Valores válidos                                                     | Descrição                                                                                 |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `mode` | string | `approve-all` | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all` | Política de permissão padrão quando a definição de um agente não substitui `permissions`. |

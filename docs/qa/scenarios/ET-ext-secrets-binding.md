@@ -84,3 +84,5 @@ install in this scenario's step 1 was not re-walked.
 QA impact 2026-12-25: a program that prints its bound secret and ends before the handshake gives
 `422 extension_activation_failed` with the cause. Check that the message, `compozy extension status` and the
 daemon log show `[REDACTED]` in place of the secret. Not walked yet.
+
+Start a background daemon with a disposable Vault key and a test webhook secret. Restart it. Confirm that both bindings still work.
