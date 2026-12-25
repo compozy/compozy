@@ -36,6 +36,16 @@ Run a Loop whose gate uses an `agent-judge` criterion that reports its token use
 token total and the cost meter of the run increase by the judge tokens after each gate. Set a token
 budget that only the judge can exceed and confirm that the run stops as `exhausted`.
 
+### Other Loops during a slow gate
+
+Run a Loop with a ten-minute gate command. During the gate, start a second Loop with one node. Confirm
+these results:
+
+- The proactive checks of an always-on agent run on time, and a worker lease that expires is recovered.
+- The second run waits. After one minute, the daemon log names its execution, run, and workspace once.
+- The second run starts within 15 seconds after the gate. Its coordinator execution has
+  `recovery_count` 0.
+
 ### Work that ends during a gate
 
 Put a two-minute gate and a Goal of one minute in parallel branches of the same generation. Confirm

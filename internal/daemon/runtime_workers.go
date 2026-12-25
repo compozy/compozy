@@ -26,7 +26,7 @@ type daemonRuntimeWorkers struct {
 	pushWorker            *ownedWorkerGroup
 	computers             *computers.Registry
 	proactiveChecks       *heartbeat.CheckService
-	loopMaintenance       *retention.PeriodicWorker
+	loopMaintenance       *loopMaintenanceWorker
 	instanceMaintenance   *retention.PeriodicWorker
 	checkpoints           *retention.PeriodicWorker
 	supervision           *retention.PeriodicWorker

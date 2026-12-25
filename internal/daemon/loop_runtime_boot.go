@@ -92,10 +92,14 @@ func installLoopExecutionRuntime(
 	if err != nil {
 		return nil, nil, err
 	}
+	coordinatorWait := &loopCoordinatorWait{logger: state.logger}
 	coordinatorBackstop := newLoopCoordinatorBootGate(
-		loopMaintenanceSource{coordinators: coordinators, executions: executions, store: store},
+		loopMaintenanceSource{
+			coordinators: coordinators, executions: executions, store: store, coordinatorWait: coordinatorWait,
+		},
 	)
 	coordinatorBackstop.signIn = signInCheck
+	coordinatorBackstop.wait = coordinatorWait
 	if err := installLoopObservers(ctx, state, store, coordinatorRunner, coordinatorBackstop, now); err != nil {
 		return nil, nil, err
 	}
