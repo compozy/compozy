@@ -1064,6 +1064,11 @@ func TestCheckoutSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The scan must keep each byte of the path.
+		root = filepath.Join(root, "work tree\nsecond line")
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		child := exec.CommandContext(t.Context(), "/bin/sh", "-c", "read release || exit 0")
 		child.Dir = root
 		child.Env = []string{"PATH=/usr/bin:/bin"}
@@ -1228,15 +1233,6 @@ func TestCheckoutSnapshot(t *testing.T) {
 			t.Fatalf("external checkout rows = %+v", rows)
 		}
 	})
-
-	t.Run("Should preserve spaces and newlines in working directories from lsof", func(t *testing.T) {
-		t.Parallel()
-		output := []byte("p1\x00\nn/container\x00\np12\x00\nn/work tree\x00\np34\x00\nn/a\nb\x00\n")
-		got := parseCheckoutDirectories(output)
-		if len(got) != 3 || got[1] != "/container" || got[12] != "/work tree" || got[34] != "/a\nb" {
-			t.Fatalf("working directories = %v", got)
-		}
-	})
 }
 
 func TestCheckoutDirectoryIdentity(t *testing.T) {
@@ -1278,21 +1274,21 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 	}{
 		{name: "Should accept a verified directory", path: root},
 		{name: "Should ignore an exited process", inspectErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
-		{name: "Should ignore an exit during lsof", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
+		{name: "Should ignore an exit during the read", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
 		{name: "Should retain a non-dumpable process of the same user for attribution", readErr: os.ErrPermission},
 		{
 			name:    "Should refuse a non-dumpable process with a session marker",
 			readErr: os.ErrPermission, marked: true, want: errCheckoutScanIncomplete,
 		},
 		{name: "Should retain an unreadable system service for attribution", readErr: os.ErrPermission, foreign: true},
-		{name: "Should retain an absent lsof entry for another user", foreign: true},
+		{name: "Should retain an absent directory for another user", foreign: true},
 		{name: "Should retain a readable directory for another user", path: root, foreign: true},
 		{
 			name:   "Should refuse a session marker without a directory after a change of user",
 			marked: true, foreign: true, want: errCheckoutScanIncomplete,
 		},
 		{name: "Should refuse a reused PID across users", foreign: true, reused: true, want: errCheckoutScanIncomplete},
-		{name: "Should refuse an absent lsof entry for a live process", want: errCheckoutScanIncomplete},
+		{name: "Should refuse an absent directory for a live process", want: errCheckoutScanIncomplete},
 		{name: "Should refuse an unverified process", path: root, inspectErr: os.ErrPermission, want: errCheckoutScanIncomplete},
 		{name: "Should refuse a reused PID", path: root, reused: true, want: errCheckoutScanIncomplete},
 	} {
