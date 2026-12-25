@@ -68,10 +68,13 @@ export function ImageCompareSideMeta({
 
 /**
  * One stage layer: the image at its fitted size, or a hatched plate when it failed to load.
- * Both layers share the top-left origin so different sizes align at the corner.
+ * Both layers share the top-left origin so different sizes align at the corner. The divider leaves
+ * `visiblePct` of a layer in view, from its `edge`: the failure text stays inside that part.
  */
 export function ImageCompareLayer({
   side,
+  edge,
+  visiblePct,
   sizesDiffer,
   widthPct,
   heightPct,
@@ -79,6 +82,8 @@ export function ImageCompareLayer({
   onError,
 }: {
   side: ImageCompareSide;
+  edge: "left" | "right";
+  visiblePct: number;
   sizesDiffer: boolean;
   widthPct: number;
   heightPct: number;
@@ -89,14 +94,22 @@ export function ImageCompareLayer({
   if (side.state === "error") {
     return (
       <div
-        className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-sunken text-muted-foreground"
+        className="absolute inset-0 bg-sunken text-muted-foreground"
         data-slot="image-compare-failed"
         style={MEDIA_HATCH_STYLE}
       >
-        <AlertCircle aria-hidden="true" className="size-4 text-destructive" />
-        <span className="text-micro font-medium">
-          {m.ui_controls_image_unavailable({ label: side.label }, { locale })}
-        </span>
+        <div
+          className={cn(
+            "absolute inset-y-0 flex flex-col items-center justify-center gap-1 overflow-hidden px-4",
+            edge === "left" ? "left-0" : "right-0"
+          )}
+          style={{ width: `${visiblePct}%` }}
+        >
+          <AlertCircle aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+          <span className="text-center text-micro font-medium text-balance">
+            {m.ui_controls_image_unavailable({ label: side.label }, { locale })}
+          </span>
+        </div>
       </div>
     );
   }
