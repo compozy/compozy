@@ -635,12 +635,73 @@ func TestSpawnReaperLiveInventory(t *testing.T) {
 			t.Fatalf("report=%#v error=%v", report, err)
 		}
 	})
+	// Invariant: one unreadable parent holds only the decisions that need that parent.
+	t.Run("Should reap the other children while one parent cannot be read", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+		failure := errors.New("damaged metadata")
+		children := []*session.Info{
+			spawnedReaperInfo("child-held", "parent-damaged", now.Add(time.Hour), true),
+			spawnedReaperInfo("child-expired", "parent-damaged", now.Add(-time.Minute), true),
+			spawnedReaperInfo("child-parent", "parent-stopped", now.Add(time.Hour), true),
+			spawnedReaperInfo("child-orphan", "parent-removed", now.Add(time.Hour), true),
+		}
+		manager := &liveInventoryReaperManager{
+			fakeSessionManager: &fakeSessionManager{
+				infos: append(slices.Clone(children), rootReaperInfo("parent-stopped", session.StateStopped)),
+			},
+			live:      children,
+			parentErr: failure, unreadable: "parent-damaged",
+		}
+		reaper, err := newSpawnReaper(
+			t.Context(), manager, &fakeSpawnLeaseReleaser{}, nil, discardLogger(),
+			func() time.Time { return now }, time.Hour,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := reaper.Sweep(t.Context())
+		if !errors.Is(err, failure) || report.TTLExpired != 1 || report.ParentStopped != 1 ||
+			report.Orphaned != 1 || report.Reaped != 3 {
+			t.Fatalf("report=%#v error=%v, want three reaps and the read failure", report, err)
+		}
+		for _, call := range manager.stopWithCauseCalls {
+			if call.id == "child-held" {
+				t.Fatal("stopped a child whose parent could not be read")
+			}
+		}
+	})
+	t.Run("Should start the periodic sweep when the boot sweep reports a damaged parent", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+		child := spawnedReaperInfo("child", "parent", now.Add(time.Hour), true)
+		state := &bootState{
+			logger: discardLogger(),
+			sessions: &liveInventoryReaperManager{
+				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{child}},
+				live:               []*session.Info{child},
+				parentErr:          errors.New("damaged metadata"), unreadable: "parent",
+			},
+			loops: &loopRuntime{executions: &execution.Service{}},
+		}
+		d := &Daemon{now: func() time.Time { return now }}
+		if err := d.bootSpawnReaper(t.Context(), state, nil); err != nil {
+			t.Fatalf("bootSpawnReaper() error = %v, want the daemon to start", err)
+		}
+		if state.spawnReaper == nil {
+			t.Fatal("the periodic sweep did not start")
+		}
+		if err := state.spawnReaper.shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 type liveInventoryReaperManager struct {
 	*fakeSessionManager
 	live        []*session.Info
 	parentErr   error
+	unreadable  string // Limits parentErr to one session.
 	parentsRead int
 	allReads    int
 }
@@ -657,7 +718,7 @@ func (m *liveInventoryReaperManager) Status(ctx context.Context, id string) (*se
 	if !slices.ContainsFunc(m.live, func(info *session.Info) bool { return info.ID == id }) {
 		m.parentsRead++
 	}
-	if m.parentErr != nil {
+	if m.parentErr != nil && (m.unreadable == "" || m.unreadable == id) {
 		return nil, m.parentErr
 	}
 	return m.fakeSessionManager.Status(ctx, id)

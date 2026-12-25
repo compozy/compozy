@@ -128,15 +128,22 @@ func (r *spawnReaper) loop() {
 	ticker := time.NewTicker(r.interval)
 	defer ticker.Stop()
 
+	// A damaged session fails each sweep in the same way. One line for each new failure is enough.
+	reported := ""
 	for {
 		select {
 		case <-r.ctx.Done():
 			return
 		case <-ticker.C:
 			report, err := r.Sweep(r.ctx)
-			if err != nil && r.logger != nil && !errors.Is(err, context.Canceled) {
+			failure := ""
+			if err != nil && !errors.Is(err, context.Canceled) {
+				failure = err.Error()
+			}
+			if failure != "" && failure != reported && r.logger != nil {
 				r.logger.Warn("daemon: spawn reaper sweep failed", "error", err)
 			}
+			reported = failure
 			if report.Reaped > 0 && r.logger != nil {
 				r.logger.Info(
 					"daemon: spawn reaper sweep complete",
@@ -191,13 +198,9 @@ func (r *spawnReaper) Sweep(ctx context.Context) (spawnReaperReport, error) {
 	} else {
 		infos = r.sessions.List()
 	}
-	parents, err := r.readParents(ctx, infos)
-	if err != nil {
-		return spawnReaperReport{}, err
-	}
+	parents, errs := r.readParents(ctx, infos)
 
 	report := spawnReaperReport{}
-	var errs []error
 	for _, info := range infos {
 		candidate, ok := r.reapCandidate(info, parents)
 		if !ok {
@@ -265,7 +268,11 @@ func (r *spawnReaper) reapSpawnedCandidate(
 			reason: spawnReapReasonTTLExpired,
 		}, true
 	}
-	parent := parents[lineage.ParentSessionID]
+	parent, known := parents[lineage.ParentSessionID]
+	if !known {
+		// A failed read proves nothing about the parent. A later sweep decides.
+		return spawnReapCandidate{}, false
+	}
 	if parent == nil {
 		return spawnReapCandidate{child: info, reason: spawnReapReasonOrphaned}, true
 	}
@@ -455,7 +462,9 @@ type spawnReaperLiveInventory interface {
 
 var _ spawnReaperLiveInventory = (*session.Manager)(nil)
 
-func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (map[string]*session.Info, error) {
+// readParents maps each parent ID to its session, or to nil when the parent no longer exists. A
+// parent that cannot be read has no entry, so its failure does not hold the other children.
+func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (map[string]*session.Info, []error) {
 	parents := make(map[string]*session.Info, len(infos))
 	for _, info := range infos {
 		if info == nil {
@@ -464,13 +473,15 @@ func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (m
 		parents[strings.TrimSpace(info.ID)] = info
 	}
 
+	var errs []error
+	unreadable := make(map[string]bool)
 	for _, info := range infos {
 		if info == nil || !spawnReaperLiveState(info.State) || info.Type != session.SessionTypeSpawned {
 			continue
 		}
 		lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
 		parentID := lineage.ParentSessionID
-		if parentID == "" {
+		if parentID == "" || unreadable[parentID] {
 			continue
 		}
 		if _, found := parents[parentID]; found {
@@ -478,10 +489,12 @@ func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (m
 		}
 		parent, err := r.sessions.Status(ctx, parentID)
 		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
-			return nil, fmt.Errorf("daemon: read spawn parent %q: %w", parentID, err)
+			unreadable[parentID] = true
+			errs = append(errs, fmt.Errorf("daemon: read spawn parent %q of child %q: %w", parentID, info.ID, err))
+			continue
 		}
 		parents[parentID] = parent
 	}
 
-	return parents, nil
+	return parents, errs
 }
