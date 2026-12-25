@@ -14,7 +14,6 @@ import (
 type requestKey struct{}
 
 type tunnelLifetimeKey struct{}
-type tunnelLifetime struct{ _ byte }
 
 type liveRequest struct {
 	principal Principal
@@ -62,9 +61,7 @@ func (s *Sessions) BeginRequest(
 	request, cancel := context.WithCancelCause(ctx)
 	live := &liveRequest{session: session, cancel: cancel}
 	if !mutation {
-		if tunnel, ok := ctx.Value(tunnelLifetimeKey{}).(*tunnelLifetime); ok {
-			live.tunnel = tunnel
-		}
+		live.tunnel = tunnelFromContext(ctx)
 	}
 	err := s.whenSettled(&s.mu, func() error {
 		if err := s.admitLocked(session, s.now()); err != nil {
@@ -258,8 +255,8 @@ func finishClosedRequests(closed []closedRequest) {
 }
 
 func (s *Sessions) renewTunnelRequests(ctx context.Context, session Session, now time.Time) {
-	tunnel, ok := ctx.Value(tunnelLifetimeKey{}).(*tunnelLifetime)
-	if !ok || tunnel == nil {
+	tunnel := tunnelFromContext(ctx)
+	if tunnel == nil {
 		return
 	}
 	s.mu.Lock()

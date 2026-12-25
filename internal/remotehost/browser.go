@@ -89,7 +89,7 @@ func (s *Sessions) mintBrowser(ctx context.Context, token string, proof DPoPProo
 	}, s.now()); err != nil {
 		return MintResult{}, err
 	}
-	return s.mintWhenReady(ctx, grant)
+	return s.mintLogged(ctx, grant)
 }
 
 func (h listenerHandler) authenticateBrowser(next http.HandlerFunc) http.HandlerFunc {

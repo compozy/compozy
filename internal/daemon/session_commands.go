@@ -97,7 +97,8 @@ func (s *sessionCommandService) Expand(
 		if loadErr != nil {
 			return "", fmt.Errorf("daemon: load invoked skill %q: %w", invocation.Ref.CommandID, loadErr)
 		}
-		if warning := firstCriticalSkillWarning(skillspkg.VerifyContent(content)); warning != nil {
+		warnings := skillspkg.VerifySkillContent(candidate.Skill, content)
+		if warning := firstCriticalSkillWarning(warnings); warning != nil {
 			return "", fmt.Errorf("daemon: verify invoked skill %q: %s", invocation.Ref.CommandID, warning.Message)
 		}
 		invoked = append(invoked, commandpkg.InvokedSkill{Ref: invocation.Ref, Content: content})

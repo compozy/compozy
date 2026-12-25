@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ type SessionOptions struct {
 	RequireApproval bool
 	MaxScopes       []remoteproto.Scope
 	Report          func(remoteproto.ControlType, uint64, any)
+	Logger          *slog.Logger
 }
 
 // Sessions serializes host writes and publishes authorization separately from SQLite writer admission.
@@ -33,6 +35,10 @@ type Sessions struct {
 	proofs   *remoteproto.DPoPVerifier
 	now      func() time.Time
 	report   func(remoteproto.ControlType, uint64, any)
+	logger   *slog.Logger
+
+	mintMu      sync.Mutex
+	mintResults map[remoteproto.DeviceID]string
 
 	serial             sync.Mutex
 	security           *remoteproto.SecurityState
@@ -52,6 +58,7 @@ type Sessions struct {
 }
 
 type revokedSession struct {
+	device    remoteproto.DeviceID
 	reason    error
 	expiresAt time.Time
 }
@@ -84,7 +91,7 @@ func NewSessions(
 ) (*Sessions, error) {
 	sessions := &Sessions{
 		store: store, identity: identity, verifier: verifier, proofs: remoteproto.NewDPoPVerifier(),
-		now: opts.Now, report: opts.Report, snapshotChanged: make(chan struct{}),
+		now: opts.Now, report: opts.Report, logger: opts.Logger, snapshotChanged: make(chan struct{}),
 		security:        remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
 		policy:          sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
 		locallyRevoked:  make(map[remoteproto.DeviceID]bool),
@@ -131,7 +138,7 @@ func (s *Sessions) Mint(ctx context.Context, in MintInput) (MintResult, error) {
 	if in.Proof.Listener.Route() != grant.Route || in.Proof.Browser != grant.Browser {
 		return MintResult{}, ErrRouteMismatch
 	}
-	return s.mintWhenReady(ctx, grant)
+	return s.mintLogged(ctx, grant)
 }
 
 func (s *Sessions) verifyMintGrant(ctx context.Context, token string, now time.Time) (remoteproto.GrantClaims, error) {

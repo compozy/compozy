@@ -620,6 +620,38 @@ func TestReader(t *testing.T) {
 			t.Fatalf("length = %d, want %d", len(got.Text), TextLimit-1)
 		}
 	})
+	t.Run("Should hide common credential files and show ordinary names", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		r := NewReader()
+		read := func(name string, want ContentKind) {
+			t.Helper()
+			writeReaderFile(t, root, name, "body")
+			got, err := r.Read(t.Context(), root, name, ReadOptions{})
+			if err != nil {
+				t.Fatalf("Read(%q) error = %v", name, err)
+			}
+			if got.Kind != want || got.Sensitive != (want == ContentKindSensitive) {
+				t.Errorf("Read(%q) = %q sensitive=%t, want %q", name, got.Kind, got.Sensitive, want)
+			}
+		}
+		for _, name := range []string{
+			"deploy/production.env", ".envrc", ".dev.vars", "release.jks", "team.kdbx", "server.ppk", "id_dsa",
+			"infra/terraform.tfvars", "infra/dev.auto.tfvars.json", "terraform.tfstate",
+			"terraform.tfstate.1700000000.backup", ".terraformrc", ".pgpass", ".my.cnf", ".htpasswd", ".vault-token",
+			"kubeconfig", "client_secret_123.apps.json", "serviceAccountKey.json",
+			"app-firebase-adminsdk-x1.json", "application_default_credentials.json", "home/.aws/credentials",
+			"home/.docker/config.json", "home/.kube/config", "home/.cargo/credentials.toml", "home/.gem/credentials",
+		} {
+			read(name, ContentKindSensitive)
+		}
+		for _, name := range []string{
+			"production.env.example", "terraform.tfvars.example", "templates/secrets.yaml", "app/config.json",
+			"docs/credentials", ".cargo/config.toml", "environment.ts", "src/env",
+		} {
+			read(name, ContentKindText)
+		}
+	})
 	t.Run("Should classify images binary and sensitive contents", func(t *testing.T) {
 		t.Parallel()
 		root := readerRoot(t)
@@ -967,6 +999,8 @@ func TestFileSearch(t *testing.T) {
 		writeReaderFile(t, sub, "outside.ts", "useSessionChanges\n")
 		writeReaderFile(t, sub, ".env", "useSessionChanges\n")
 		writeReaderFile(t, sub, ".env.example", "useSessionChanges\n")
+		writeReaderFile(t, sub, "deploy/prod.env", "useSessionChanges\n")
+		writeReaderFile(t, sub, "home/.aws/credentials", "useSessionChanges\n")
 		writeReaderFile(t, sub, "binary", "useSessionChanges\x00")
 		writeReaderFile(t, sub, "large", strings.Repeat("useSessionChanges", 130000))
 		if err := os.Symlink(".env", filepath.Join(sub.AbsPath, "notes.txt")); err != nil {
@@ -1004,7 +1038,7 @@ func TestFileSearch(t *testing.T) {
 			t.Fatalf("walk=%+v git=%+v err=%v", walk, got, err)
 		}
 		all, err := NewSearch(nil).Search(t.Context(), sub, SearchQuery{Pattern: "useSessionChanges"})
-		if err != nil || all.TotalFiles != 4 || all.SensitiveExcluded != 2 {
+		if err != nil || all.TotalFiles != 4 || all.SensitiveExcluded != 4 {
 			t.Fatalf("filtered=%+v err=%v", all, err)
 		}
 		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {

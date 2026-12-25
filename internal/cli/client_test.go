@@ -4024,6 +4024,66 @@ func TestUnixSocketClientExtensionMethods(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name string
+		call func(context.Context, *daemonClient) error
+	}{
+		{"an extension preview", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.PreviewExtensionInstall(ctx, InstallExtensionRequest{})
+			return err
+		}},
+		{"an extension install", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.InstallExtension(ctx, InstallExtensionRequest{})
+			return err
+		}},
+		{"an extension update", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.UpdateExtension(ctx, "ext-a", UpdateExtensionRequest{})
+			return err
+		}},
+		{"an update of all extensions", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.UpdateExtensions(ctx, UpdateExtensionsRequest{})
+			return err
+		}},
+		{"a new marketplace source", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.AddMarketplaceSource(ctx, contract.AddMarketplaceSourceRequest{})
+			return err
+		}},
+		{"an enabled marketplace source", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.UpdateMarketplaceSource(ctx, "team", contract.UpdateMarketplaceSourceRequest{})
+			return err
+		}},
+		{"a refresh of one marketplace source", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.RefreshMarketplaceSource(ctx, "team")
+			return err
+		}},
+		{"a refresh of the marketplace", func(ctx context.Context, client *daemonClient) error {
+			_, err := client.RefreshMarketplace(ctx)
+			return err
+		}},
+	} {
+		t.Run("Should wait for the slow download of "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					select {
+					case <-time.After(10 * time.Minute):
+						return newHTTPResponse(http.StatusOK, `{}`), nil
+					case <-req.Context().Done():
+						return nil, req.Context().Err()
+					}
+				})
+				client := &daemonClient{
+					target:       LocalClientTarget("/tmp/compozy.sock"),
+					httpClient:   &http.Client{Transport: transport, Timeout: defaultUnixSocketClientTimeout},
+					streamClient: &http.Client{Transport: transport},
+				}
+				if err := tc.call(t.Context(), client); err != nil {
+					t.Fatalf("request with a slow download = %v, want the answer of the daemon", err)
+				}
+			})
+		})
+	}
+
 	t.Run("Should enable an extension", func(t *testing.T) {
 		t.Parallel()
 

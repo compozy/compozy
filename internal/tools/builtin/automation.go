@@ -403,6 +403,7 @@ var automationJobProperties = `{
 	"task":{"type":"object"},
 	"enabled":{"type":"boolean"},
 	"retry":{"type":"object"},
+	"failure_limit":` + failureLimitInputSchema + `,
 	"fire_limit":{"type":"object"}
 }`
 
@@ -421,6 +422,7 @@ const automationJobPatchProperties = `{
 	"task":{"type":"object"},
 	"enabled":{"type":"boolean"},
 	"retry":{"type":"object"},
+	"failure_limit":` + failureLimitInputSchema + `,
 	"fire_limit":{"type":"object"}
 }`
 

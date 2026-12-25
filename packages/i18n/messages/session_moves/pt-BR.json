@@ -169,6 +169,7 @@
     "session_moves_move_to_profile": "Mover para outro perfil",
     "session_moves_usage_so_far_stays_counted_in": "O uso até agora continua contabilizado em",
     "session_moves_its_worktree_moves_too_the_branch_is_checked": "A worktree também é movida. A branch volta a ser usada em",
+    "session_moves_ignored_files_such_as_env_local_are_copied": "Arquivos ignorados, como .env.local, também são copiados. Pastas que você pode instalar de novo, como node_modules, não são.",
     "session_moves_labels_stay_with": "As etiquetas permanecem em",
     "session_moves_moving_the_session": "Movendo a sessão…",
     "session_moves_moved_to_name": "Movida para {name}",

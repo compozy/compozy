@@ -18,6 +18,8 @@ const (
 	defaultRetryBaseDelay  = "2s"
 	defaultFireLimitMax    = 12
 	defaultFireLimitWindow = "1h"
+	defaultFailureLimit    = 5
+	maxFailureLimit        = 1000
 	webhookIDPrefix        = "wbh_"
 )
 
@@ -41,6 +43,11 @@ func DefaultFireLimitConfig() FireLimitConfig {
 		Max:    defaultFireLimitMax,
 		Window: defaultFireLimitWindow,
 	}
+}
+
+// DefaultFailureLimit returns the failed scheduled runs in sequence that pause a new job.
+func DefaultFailureLimit() int {
+	return defaultFailureLimit
 }
 
 // Validate ensures the scope is one of the supported automation scope values.

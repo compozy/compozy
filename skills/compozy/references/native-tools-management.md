@@ -34,6 +34,11 @@ report binding semantics.
 
 Config tools live under `compozy__config_*` for show/list/get/set/unset/diff/path. Hook tools live under `compozy__hooks_*` for list/info/events/runs/create/update/delete/enable/disable; hooks are typed dispatch, not an event bus.
 
+A hook runs for the work that reads its declaration. A user hook runs for each active profile, in each
+workspace and in User scope. A hook in the config, an agent or a skill of a profile runs only for that
+profile. `matcher.workspace_id` limits a hook to one workspace and excludes User scope. A hook starts in
+the workspace root, or in `user_scope.work_dir` for User work.
+
 Native `tool.pre_call` hooks run before the handler and may deny or amend input, but cannot change
 the tool identity, read-only classification or bound workspace. Patched input still passes schema,
 policy and approval checks. Native `tool.post_call` receives the canonical tool-result envelope

@@ -20,12 +20,15 @@ func registerFilePreviewRoutes(router gin.IRouter, handlers *Handlers) {
 	previews.HEAD(core.FilePreviewRoute, handlers.ServeFilePreview)
 }
 
-// filePreviewBoundary runs first. It denies framing to every response except a preview, and hides
-// the token of a preview URL from everything that can print a request, such as panic recovery.
+// filePreviewBoundary runs first. It denies framing and embedding by another site to every response
+// except a preview, whose page has an opaque origin. It also hides the token of a preview URL from
+// everything that can print a request, such as panic recovery.
 func filePreviewBoundary() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
 		if c.FullPath() != core.FilePreviewRoute {
 			c.Header("X-Frame-Options", "DENY")
+			c.Header("Cross-Origin-Resource-Policy", "same-origin")
 		}
 		if !strings.HasPrefix(c.Request.URL.Path, contract.FilePreviewPathPrefix) {
 			return

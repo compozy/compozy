@@ -294,16 +294,19 @@ Uma sessão pertence sempre ao perfil em que foi criada. Se você iniciar uma se
 
 Se a sessão tiver um worktree, ele também muda de perfil. O daemon remove o checkout original, preserva a branch e todos os commits e faz um novo checkout da branch em um worktree do perfil de destino. A cópia usa esse novo worktree.
 
+O Git não guarda arquivos ignorados, como `.env.local` ou um banco de dados local. Por isso, o daemon os copia para o novo worktree. A versão da original substitui a versão criada por `copy_list` ou pelo comando de preparação. Pastas ignoradas com um nome em [`session.move.ignored_regenerable`](/docs/configuration/config-toml#sessionmove), como `node_modules`, não são copiadas. O comando de preparação pode criá-las de novo.
+
 A operação é recusada nos casos abaixo. A caixa de diálogo informa o motivo.
 
 - A sessão está em execução. Pare-a primeiro.
 - Há descendentes em execução ou descendentes não arquivados fora do conjunto de subagentes arquivados com a original. Pare-os e arquive-os primeiro.
 - A sessão está arquivada, aninhada em outra sessão ou pertence a um subagente ou worker criado por spawn. Se estiver aninhada, mova-a para o nível superior primeiro.
 - O worktree tem alterações sem commit, ainda é usado por outra sessão não arquivada, está com o checkout desvinculado ou pertence a uma execução de tarefa.
+- O worktree tem arquivos ignorados que o daemon não consegue ler ou copiar, ou tem mais de 200.000 arquivos ignorados ou mais de 10 GiB deles. Exclua os arquivos, mova-os para fora do worktree ou adicione os nomes das pastas a `session.move.ignored_regenerable`.
 - A sessão mudou de worktree durante o início da operação. Tente novamente.
 - A sessão continuou a conversa por meio de uma troca de agente que substituiu uma sessão anterior.
 
-Se uma etapa falhar após o arquivamento da original, o daemon desfaz a mudança. Libera o novo checkout, volta a fazer checkout da branch no perfil original, desarquiva a sessão original e a vincula ao worktree. Se a recuperação não terminar, o erro informa o que falta. A sessão e a branch nunca são excluídas. O daemon tenta a reversão de novo na próxima tentativa de mover a sessão ou ao iniciar. Se o daemon parar durante a mudança, resolve a operação ao reiniciar. Se a cópia já existir, conclui a mudança. Caso contrário, desfaz a operação e deixa a original desarquivada e vinculada a um checkout da sua branch.
+Se uma etapa falhar após o arquivamento da original, o daemon desfaz a mudança. Libera o novo checkout, volta a fazer checkout da branch no perfil original, devolve os arquivos ignorados, desarquiva a sessão original e a vincula ao worktree. Se a recuperação não terminar, o erro informa o que falta. A sessão, a branch e os arquivos copiados nunca são excluídos. O daemon tenta a reversão de novo na próxima tentativa de mover a sessão ou ao iniciar. Se o daemon parar durante a mudança, resolve a operação ao reiniciar. Se a cópia já existir, conclui a mudança. Caso contrário, desfaz a operação e deixa a original desarquivada e vinculada a um checkout da sua branch com os arquivos ignorados.
 
 Os subagentes parados que fazem parte do conjunto de arquivamento da sessão original são arquivados com ela. Descendentes arquivados e parados permanecem no perfil de origem com o vínculo apontando para a original arquivada. A recusa `session_move_to_profile_has_children` conta apenas descendentes que ainda precisam ser parados ou arquivados.
 
@@ -402,10 +405,12 @@ Recusas comuns
 | `move_queued_input`             | Limpe ou envie primeiro as mensagens na fila da sessão.                    |
 | `move_live_descendants`         | Feche as conversas paralelas e pare os subagentes ou as sessões filhas.    |
 | `move_shallow_repository`       | Obtenha o histórico Git ausente no computador de origem.                   |
+| `move_operation_in_progress`    | Conclua ou aborte primeiro o merge ou rebase aberto na origem.             |
 | `move_project_not_found`        | O destino ainda não tem o projeto. Use **Adicionar projeto e mover**.      |
 | `move_policy_unsupported`       | O destino não consegue aplicar uma configuração de permissão do workspace. |
 | `move_branch_diverged`          | A branch é diferente nos dois computadores. Reconcilie-a primeiro.         |
 | `move_bundle_too_large`         | As alterações ultrapassam `session.move.max_bundle_bytes`.                 |
+| `move_timeout`                  | Uma etapa usou todo o `session.move.phase_timeout`. Aumente esse prazo.    |
 | `move_source_key_unavailable`   | O destino não conseguiu confirmar a identidade da origem. Tente novamente. |
 | `move_committed`                | A transferência já foi efetivada e não pode ser cancelada.                 |
 | `session_moved`                 | A sessão mudou de computador. Envie as mensagens no novo computador.       |

@@ -70,12 +70,14 @@ type JobPayload struct {
 	Enabled             bool                             `json:"enabled"`
 	Retry               automationpkg.RetryConfig        `json:"retry"`
 	FireLimit           automationpkg.FireLimitConfig    `json:"fire_limit"`
-	Source              automationpkg.JobSource          `json:"source"`
-	CreatedAt           time.Time                        `json:"created_at"`
-	UpdatedAt           time.Time                        `json:"updated_at"`
-	NextRun             *time.Time                       `json:"next_run,omitempty"`
-	Scheduler           *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
-	LastRun             *AutomationLastRunPayload        `json:"last_run,omitzero"`
+	// FailureLimit pauses the job after this many failed scheduled runs in sequence. Zero never pauses it.
+	FailureLimit int                              `json:"failure_limit,omitempty"`
+	Source       automationpkg.JobSource          `json:"source"`
+	CreatedAt    time.Time                        `json:"created_at"`
+	UpdatedAt    time.Time                        `json:"updated_at"`
+	NextRun      *time.Time                       `json:"next_run,omitempty"`
+	Scheduler    *AutomationSchedulerStatePayload `json:"scheduler,omitzero"`
+	LastRun      *AutomationLastRunPayload        `json:"last_run,omitzero"`
 }
 
 // AutomationLastRunPayload summarizes the newest run of one job or trigger.
@@ -87,6 +89,10 @@ type AutomationLastRunPayload struct {
 	StartedAt  *time.Time                        `json:"started_at,omitzero"`
 	EndedAt    *time.Time                        `json:"ended_at,omitzero"`
 	SkipReason automationpkg.SchedulerSkipReason `json:"skip_reason,omitempty"`
+	// FailureStreak is set on the run whose failure reached the failure limit of its job.
+	FailureStreak int `json:"failure_streak,omitempty"`
+	// PausedJob reports that this run paused its job.
+	PausedJob bool `json:"paused_job,omitempty"`
 }
 
 // AutomationSuggestionPayload is a workspace-scoped, consent-first Job proposal.
@@ -243,6 +249,8 @@ type CreateJobRequest struct {
 	Enabled             *bool                            `json:"enabled,omitempty"`
 	Retry               *automationpkg.RetryConfig       `json:"retry,omitempty"`
 	FireLimit           *automationpkg.FireLimitConfig   `json:"fire_limit,omitempty"`
+	// FailureLimit is 5 when it is absent. Zero never pauses the job.
+	FailureLimit *int `json:"failure_limit,omitempty"`
 }
 
 // UpdateJobRequest is the shared automation job patch payload.
@@ -264,6 +272,7 @@ type UpdateJobRequest struct {
 	Enabled          *bool                          `json:"enabled,omitempty"`
 	Retry            *automationpkg.RetryConfig     `json:"retry,omitempty"`
 	FireLimit        *automationpkg.FireLimitConfig `json:"fire_limit,omitempty"`
+	FailureLimit     *int                           `json:"failure_limit,omitempty"`
 }
 
 // HasChanges reports whether the patch includes any mutable field.
@@ -278,7 +287,8 @@ func (r UpdateJobRequest) HasChanges() bool {
 		r.LoopInputCommand != nil ||
 		r.Enabled != nil ||
 		r.Retry != nil ||
-		r.FireLimit != nil
+		r.FireLimit != nil ||
+		r.FailureLimit != nil
 }
 
 // CreateTriggerRequest is the shared automation trigger create payload.

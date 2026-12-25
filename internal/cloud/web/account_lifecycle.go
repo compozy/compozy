@@ -235,6 +235,7 @@ func (p accountPages) fail(w http.ResponseWriter, r *http.Request, err error) {
 			)
 			return
 		}
+		logPageFailure(r, err)
 		w.Header().Set("Retry-After", "1")
 		p.render(w, r, accountPage{Title: locale.Text("native_cloud_unavailable")}, http.StatusServiceUnavailable)
 	}

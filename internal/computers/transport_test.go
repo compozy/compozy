@@ -123,6 +123,58 @@ func TestTunnelTransport(t *testing.T) {
 			t.Fatalf("health check on a busy link = %v (%s), want no drop", drop.err, drop.cause)
 		}
 	})
+	t.Run("Should accept a missed health check while the computer reads an upload", func(t *testing.T) {
+		t.Parallel()
+		checking, consumed, checked := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		registry, link := connectBridgeProbe(t, probeApp{
+			api: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				select {
+				case <-checking:
+				case <-req.Context().Done():
+					return
+				}
+				if _, err := io.Copy(io.Discard, req.Body); err != nil {
+					t.Errorf("read the upload: %v", err)
+				}
+				close(consumed)
+				// An answer is received data, so it must not arrive before the check ends.
+				select {
+				case <-checked:
+				case <-req.Context().Done():
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}),
+			health: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				close(checking)
+				select {
+				case <-consumed:
+				case <-req.Context().Done():
+				}
+				dropProbeStream(t, w)
+			}),
+		})
+		uploaded := make(chan error, 1)
+		go func() {
+			response, err := registry.RoundTrip(t.Context(), probeComputer, httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/uploads",
+				strings.NewReader(strings.Repeat("x", 4*firstStreamWindow)),
+			))
+			if err == nil {
+				err = response.Body.Close()
+			}
+			uploaded <- err
+		}()
+		drop := link.check(t.Context(), registry.clock.Now())
+		close(checked)
+		if drop.err != nil {
+			t.Errorf("health check during an upload = %v (%s), want no drop", drop.err, drop.cause)
+		}
+		if err := <-uploaded; err != nil {
+			t.Fatalf("upload error = %v", err)
+		}
+	})
 	t.Run("Should reuse one connection for two probes of the cloud route", func(t *testing.T) {
 		t.Parallel()
 		var opened atomic.Int32

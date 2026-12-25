@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cloud/cloudflare"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -74,7 +75,8 @@ func (s *Service) finishHostedDelete(ctx context.Context, ref store.TunnelRef) {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostedWorkTimeout)
 	defer cancel()
 	if err := s.DeleteHostedGeneration(work, ref); err != nil {
-		s.config.Logger.WarnContext(ctx, "Hosted tunnel deletion will be retried", "computer_id", ref.ComputerID)
+		s.config.Logger.WarnContext(ctx, "Hosted tunnel deletion will be retried",
+			"computer_id", ref.ComputerID, "cause", observe.ErrorClass(err))
 	}
 }
 

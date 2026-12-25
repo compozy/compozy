@@ -47,6 +47,10 @@ type AutomationFailure struct {
 	TriggerID    string
 	WorkspaceID  string
 	OccurredAt   time.Time
+	// FailureStreak is set on the run that reached the failure limit of its job.
+	FailureStreak int
+	// PausedJob reports that the run paused its job.
+	PausedJob bool
 }
 
 // AutomationFailureReader keeps source selection independent of receipt ownership.

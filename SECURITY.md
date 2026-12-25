@@ -1,8 +1,15 @@
 # Security
 
-CompozyOS is a local-first runtime. Its default trust boundary is the operating-system account that runs
-the daemon, not an application-level tenant boundary. Treat every process with access to that
-account, `$COMPOZY_HOME`, or the daemon socket as trusted operator software.
+CompozyOS is a local-first runtime. Its default trust boundary is the computer that runs the daemon, not
+an application-level tenant boundary. Treat every process with access to the account of the daemon,
+`$COMPOZY_HOME`, the daemon socket, or the local HTTP port as trusted operator software.
+
+The daemon socket has mode `0600`, so only the account of the daemon can open it. The local HTTP port,
+`localhost:2123` by default, has no such limit and no sign-in. Each process of each account on the host can
+use it as an operator, and can start an agent or a terminal that runs as the daemon user. On a host that
+you share with accounts you do not trust, run CompozyOS in its own virtual machine or container network, or
+limit the port with a host firewall rule. See
+[Who can use the HTTP port](https://compozy.com/docs/operations/production#who-can-use-the-http-port).
 
 ## Report a vulnerability
 

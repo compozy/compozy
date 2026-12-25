@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"fmt"
 	"strings"
 )
 
@@ -39,10 +40,13 @@ func (s *Service) pushManagedDelivery(ctx context.Context, j *managedDeliveryJou
 			return step, nil
 		}
 	}
-	if _, stderr, err := s.runDeliveryGit(
-		ctx, j.Item.Path, nil, string(ExitPhasePush), destination, j.Head+":"+ref,
+	if stdout, stderr, err := s.runDeliveryGit(
+		ctx, j.Item.Path, nil, string(ExitPhasePush), "--porcelain", destination, j.Head+":"+ref,
 	); err != nil {
-		return step, refusal(ErrSafetyCheckFailed, exitCommandOutput(nil, stderr, err))
+		if deliveryPushDeclined(stdout, err) {
+			return step, refusal(ErrSafetyCheckFailed, exitCommandOutput(stdout, stderr, err))
+		}
+		return step, resumableDeliveryError(err)
 	}
 	remote, err = s.deliveryRemoteHead(ctx, j.Item, destination, ref)
 	if err != nil {
@@ -56,9 +60,35 @@ func (s *Service) pushManagedDelivery(ctx context.Context, j *managedDeliveryJou
 
 // deliveryRemoteHead reads one branch of the remote, so the network sets its duration.
 func (s *Service) deliveryRemoteHead(ctx context.Context, item Worktree, destination, ref string) (string, error) {
-	output, stderr, err := s.runDeliveryGit(ctx, item.Path, nil, "ls-remote", "--heads", destination, ref)
+	output, _, err := s.runDeliveryGit(ctx, item.Path, nil, "ls-remote", "--heads", destination, ref)
 	if err != nil {
-		return "", refusal(ErrSafetyCheckFailed, exitCommandOutput(output, stderr, err))
+		return "", resumableDeliveryError(err)
 	}
 	return strings.TrimSpace(string(output)), nil
+}
+
+// resumableDeliveryError reports a command that did not complete with the remote. The journal keeps its phase,
+// and a replay reads the remote branch again before it pushes.
+func resumableDeliveryError(err error) error {
+	return fmt.Errorf("the delivery is not complete; submit the same delivery ID again to continue: %w", err)
+}
+
+// deliveryPushDeclined reports a push that the remote or the pre-push hook refused. Git then exits with status 1.
+// The remote reports the refused branch. The hook stops Git before the report, which ends with "Done". A report
+// without a refused branch is a lost connection.
+func deliveryPushDeclined(stdout []byte, err error) bool {
+	if !gitAnswered(err) || !gitExitedWithCode(err, 1) {
+		return false
+	}
+	reported := false
+	for line := range strings.Lines(string(stdout)) {
+		line = strings.TrimSpace(line)
+		fields := strings.Split(line, "\t")
+		if len(fields) == 3 && fields[0] == "!" &&
+			(strings.HasPrefix(fields[2], "[rejected]") || strings.HasPrefix(fields[2], "[remote rejected]")) {
+			return true
+		}
+		reported = reported || line == "Done"
+	}
+	return !reported
 }

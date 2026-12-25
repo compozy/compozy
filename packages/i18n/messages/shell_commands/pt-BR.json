@@ -271,5 +271,8 @@
     "shell_commands_tiling": "Organização em blocos",
     "shell_commands_window": "Janela",
     "shell_commands_workspaces": "Projetos",
-    "shell_commands_worktrees": "Worktrees"
+    "shell_commands_worktrees": "Worktrees",
+    "shell_commands_paused_after_one_failed_run": "Pausada após {count} falha",
+    "shell_commands_paused_after_failed_runs": "Pausada após {count} falhas seguidas",
+    "shell_commands_failed_runs_in_a_row": "{count} execuções seguidas falharam"
 }

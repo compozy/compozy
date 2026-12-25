@@ -87,7 +87,7 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	if err := git.command(ctx, args...); err != nil {
 		return "", err
 	}
-	git.path, git.options.timeout = path, 0
+	git.path, git.options.timeout = path, moveCommandTimeout
 	if err := git.command(ctx, "switch", "--detach", "refs/remotes/origin/HEAD"); err != nil {
 		return "", err
 	}

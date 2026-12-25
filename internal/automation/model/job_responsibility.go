@@ -55,6 +55,9 @@ func IsJobExpired(job Job, now time.Time) bool {
 }
 
 func (j Job) ValidateResponsibility(path string) error {
+	if j.FailureLimit < 0 || j.FailureLimit > maxFailureLimit {
+		return fmt.Errorf("%s must be between 0 and %d", nestedPath(path, "failure_limit"), maxFailureLimit)
+	}
 	if err := ValidateRequiredReads(j.RequiredReads); err != nil {
 		return err
 	}

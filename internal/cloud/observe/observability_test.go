@@ -5,13 +5,19 @@ package observe
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestSentryReporting(t *testing.T) {
@@ -79,4 +85,32 @@ func TestSentryReporting(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestErrorClass(t *testing.T) {
+	t.Parallel()
+	const private = "private-host-and-password"
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "Should name no cause without an error"},
+		{name: "Should name the SQLSTATE of a database error",
+			err: fmt.Errorf("%s: %w", private, &pgconn.PgError{Code: "53300", Message: private}), want: "postgres_53300"},
+		{name: "Should name the status of a provider before the errors that follow it",
+			err: errors.Join(remoteWriteStatus(http.StatusTooManyRequests), pgx.ErrNoRows), want: "grafana_429"},
+		{name: "Should name a provider that did not answer", err: remoteWriteStatus(0), want: "grafana_unreachable"},
+		{name: "Should name a deadline", err: fmt.Errorf("%s: %w", private, context.DeadlineExceeded), want: "deadline"},
+		{name: "Should name a network failure",
+			err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New(private)}, want: "network"},
+		{name: "Should not repeat the text of an unknown error", err: errors.New(private), want: "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ErrorClass(tc.err); got != tc.want {
+				t.Fatalf("ErrorClass() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

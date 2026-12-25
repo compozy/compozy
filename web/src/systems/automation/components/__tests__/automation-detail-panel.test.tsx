@@ -206,6 +206,17 @@ describe("AutomationDetailPanel", () => {
         pause: "Off. It won't run on its schedule until you turn it on.",
       },
       {
+        entity: makeDetailJob({
+          id: "failing-digest",
+          name: "failing-digest",
+          enabled: false,
+          next_run: null,
+          scheduler: { job_id: "failing-digest", registered: false },
+          last_run: { id: "run_5", status: "failed", failure_streak: 5, paused_job: true },
+        }),
+        pause: "Paused after 5 failed runs. Fix the cause, then turn it on.",
+      },
+      {
         entity: makeDetailTrigger({ enabled: false }),
         pause: "Off. Matching events won't start it until you turn it on.",
       },

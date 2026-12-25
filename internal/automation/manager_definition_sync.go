@@ -248,6 +248,7 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 		Enabled:            raw.Enabled,
 		Retry:              retry,
 		FireLimit:          fireLimit,
+		FailureLimit:       raw.FailureLimit,
 		Source:             JobSourceConfig,
 	}
 	if raw.Scope == AutomationScopeWorkspace && job.TargetInstanceScope == strings.TrimSpace(raw.Workspace) {

@@ -649,6 +649,7 @@ target_instance_scope = "/repo"
 expires_at = "2031-01-01T00:00:00Z"
 delivery_mode = "report_always"
 respect_quiet_window = false
+failure_limit = 3
 [automation.jobs.schedule]
 mode = "cron"
 expr = "0 9 * * *"
@@ -667,7 +668,8 @@ require_complete = true
 			if len(job.RequiredReads) != 1 || job.RequiredReads[0].ExpectedArgs["threadId"] != "A" ||
 				job.RequiredReads[0].RequireComplete == nil || !*job.RequiredReads[0].RequireComplete ||
 				job.DeliveryMode != "report_always" || job.RespectQuietWindow == nil || *job.RespectQuietWindow ||
-				job.Schedule.Timezone != "America/Sao_Paulo" || job.ExpiresAt == "" || job.TargetInstanceScope != "/repo" {
+				job.Schedule.Timezone != "America/Sao_Paulo" || job.ExpiresAt == "" || job.TargetInstanceScope != "/repo" ||
+				job.FailureLimit != 3 {
 				t.Fatalf("scheduled job: %+v", job)
 			}
 			for _, change := range []func(*AutomationJob){
@@ -675,6 +677,7 @@ require_complete = true
 				func(j *AutomationJob) { j.Schedule.Timezone = "No/Such_Zone" },
 				func(j *AutomationJob) { j.DeliveryMode = "unknown" },
 				func(j *AutomationJob) { j.ExpiresAt = "yesterday" },
+				func(j *AutomationJob) { j.FailureLimit = -1 },
 			} {
 				invalid := job
 				change(&invalid)

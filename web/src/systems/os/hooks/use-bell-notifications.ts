@@ -174,6 +174,16 @@ function buildBellSections(
   return sections;
 }
 
+/** The run that reached the failure limit says how many runs failed; the others keep the detail. */
+function automationFailureReason(item: AttentionNotification, locale: Locale): string {
+  const count = item.failure_streak ?? 0;
+  if (count === 0) return item.detail;
+  if (!item.paused_job) return m.shell_commands_failed_runs_in_a_row({ count }, { locale });
+  return new Intl.PluralRules(locale).select(count) === "one"
+    ? m.shell_commands_paused_after_one_failed_run({ count }, { locale })
+    : m.shell_commands_paused_after_failed_runs({ count }, { locale });
+}
+
 function notificationRow(
   item: AttentionNotification,
   muted: ReadonlySet<string>,
@@ -210,7 +220,7 @@ function notificationRow(
         id: item.run_id ?? item.source_id,
         automationId: item.source_id,
         automationKind: item.kind === "automation-job-failure" ? "job" : "trigger",
-        reason: item.detail,
+        reason: automationFailureReason(item, locale),
         occurredAt: item.occurred_at,
         stale,
       };

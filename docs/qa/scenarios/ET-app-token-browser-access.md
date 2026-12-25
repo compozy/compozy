@@ -32,3 +32,15 @@ uptime drift with the existing sampled-uptime helper, then compares the complete
 settings envelope with only that volatile counter normalized. A controlled
 reproduction differed solely in `runtime.uptime_seconds` (17 to 18); no settings
 changed. Forbidden response codes and terminal non-creation remain asserted.
+
+QA impact 2026-12-24: the daemon refuses each API read that another site starts without an app token.
+Serve a page from a different local port with `<img src="http://localhost:2123/api/doctor">`, a script
+tag, a frame and a link for the same address. Each request gets 403 and the daemon log shows no MCP
+start. Type the address in the browser: the answer is 200. Then check the callers that keep access: the
+Web app, an attachment image, a voice model download, an HTML preview with its own style and script, a
+component panel with an image, the desktop shell, a remote computer at `/c/<id>`, the terminal and
+browser WebSocket streams, the return of an MCP sign-in, and an app that sends its token.
+
+QA impact 2026-12-24 (rate limit): run one script that sends a revoked token each second without an
+Origin header, and a second script with a valid token. The first gets 401 ten times and then 429 with
+`app_token_rate_limited`. The second always gets 200. No log line contains a token or a part of its hash.

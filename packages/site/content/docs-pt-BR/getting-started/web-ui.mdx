@@ -86,8 +86,9 @@ compozy daemon stop
 compozy daemon start
 ```
 
-> **Atenção** — usar um host não local expõe a interface web e a API a uma rede mais ampla.
-> Só faça isso se entender os limites de confiança do computador que executa o CompozyOS.
+> **Atenção** — mantenha um host de loopback. Com outro host, a API de operador responde `403` e a interface web não
+> consegue carregar seus dados. Para usar o CompozyOS em outro computador, use
+> [Computadores remotos](/docs/computers/remote-host).
 
 ## Próximos passos
 

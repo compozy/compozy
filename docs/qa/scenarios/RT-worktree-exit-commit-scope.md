@@ -33,6 +33,12 @@ With a real managed session bound to the checkout, read the scoped exit plan and
 
 Repeat the same admitted intent after an interrupted commit, push, or ambiguous forge response. Verify the daemon reconciles the exact branch/base/HEAD and reuses the intended draft PR without duplicate commits or PRs. Change the base, selected content, remote, or HEAD and verify recovery refuses publication. Configure a different push URL and verify managed delivery refuses it before pushing.
 
+Disconnect the network after the commit and before the push. Verify the operation fails, names the
+Git command and asks for the same delivery ID. Connect the network and submit the same delivery ID.
+Verify the delivery pushes the existing commit once and opens one draft PR. Repeat with a daemon
+restart instead of the second submit. Then decline the push with a server hook and with a local
+pre-push hook. Verify the delivery ends and the same delivery ID is refused.
+
 PR #686 review regression: after admission, restage a selected file with different contents and
 restore its reviewed working bytes. Delivery must refuse before overwriting that staged version;
 repeat through recovery. Recover the daemon's recorded authorized staging, but refuse a legacy

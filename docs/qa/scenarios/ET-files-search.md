@@ -32,6 +32,8 @@ Walk:
    position ("7 of 39").
 5. Search a word that appears only in `.env` and `.env.example`: only `.env.example` is listed, and
    the status reads "1 sensitive file not searched".
+   Put the word also in `deploy/prod.env` and `home/.aws/credentials`: neither is listed and the
+   status reads "3 sensitive files not searched".
 6. Open the include/exclude fields and set include `src/**`: only files under `src/` are listed.
 7. Turn on **Use regular expression** and type `foo(`: the field is marked invalid and the error
    shows the daemon message inline.

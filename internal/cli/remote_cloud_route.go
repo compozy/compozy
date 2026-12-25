@@ -49,7 +49,7 @@ func changeHostedRoute(enabled bool) func(*cobra.Command, remoteCommandClient, [
 			case status.CloudRoute.State == remoteproto.HostedRouteReady && status.CloudRoute.Hostname != nil:
 				return fmt.Sprintf(humanLabel("Hosted route ready: %s"), *status.CloudRoute.Hostname), nil
 			case status.CloudRoute.Diagnosis != "":
-				return status.CloudRoute.Diagnosis, nil
+				return humanLabel(status.CloudRoute.Diagnosis), nil
 			default:
 				return humanLabel("Hosted route is starting."), nil
 			}

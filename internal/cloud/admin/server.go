@@ -104,7 +104,8 @@ func (c *console) authorize(next http.Handler) http.Handler {
 			if err := c.db.AppendSecurityEvent(ctx, store.SecurityEvent{
 				Type: "admin_access_denied", Actor: "system", At: now, Details: map[string]any{"reason": reason},
 			}); err != nil {
-				c.config.Logger.WarnContext(ctx, "Could not record Cloud admin access denial")
+				c.config.Logger.WarnContext(ctx, "Could not record Cloud admin access denial",
+					"cause", observe.ErrorClass(err))
 			}
 			locale := uilocale.FromRequest(r)
 			w.Header().Set("Content-Language", locale.Tag())
@@ -181,6 +182,8 @@ func (c *console) fail(w http.ResponseWriter, r *http.Request, err error) {
 			Title: "native_admin_invalid_policy", Error: locale.Text("native_admin_choose_end"),
 		})
 	default:
+		c.config.Logger.WarnContext(r.Context(), "Cloud admin request failed",
+			"route", r.Pattern, "cause", observe.ErrorClass(err))
 		c.render(w, r, http.StatusServiceUnavailable, page{Title: "native_cloud_unavailable"})
 	}
 }

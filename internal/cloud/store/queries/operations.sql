@@ -25,10 +25,14 @@ GROUP BY first_sign_in_provider ORDER BY first_sign_in_provider;
 SELECT count(*) FROM accounts WHERE marketing_opt_in;
 
 -- name: CloudProAccounts :one
+-- Counts the accounts with a subscription that Subscription.Entitled in internal/cloud/plan accepts.
 SELECT count(DISTINCT account_id) FROM subscriptions
 WHERE (source = 'complimentary' AND ends_at > sqlc.arg(as_of)::timestamptz)
    OR (source = 'stripe' AND status IN ('active', 'trialing', 'past_due')
-       AND price_id IN (sqlc.arg(monthly)::text, sqlc.arg(annual)::text));
+       AND price_id IN (sqlc.arg(monthly)::text, sqlc.arg(annual)::text))
+   OR (source IN ('apple', 'google_play') AND status <> 'sandbox_blocked'
+       AND store_status IN ('active', 'grace', 'billing_retry', 'cancelled')
+       AND current_period_end > sqlc.arg(as_of)::timestamptz);
 
 -- name: StartProLapse :exec
 UPDATE accounts SET pro_ended_at = sqlc.arg(as_of)::timestamptz

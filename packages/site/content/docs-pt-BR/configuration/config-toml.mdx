@@ -863,10 +863,10 @@ Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cin
 
 ## `[http]`
 
-| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                     |
-| ------ | ------- | ----------- | ------------------------------------- | ----------------------------- |
-| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE.  |
-| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE. |
+| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |
+| ------ | ------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE. Com um host que não é de loopback, a API de operador responde `403`. |
+| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE.                                                                     |
 
 Alterar qualquer um dos campos exige reinicialização.
 
@@ -1397,7 +1397,7 @@ ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build
 | `clone_root`           | string           | `~/Code`    | Caminho absoluto após a expansão de `~`.           | Pasta em que **Adicionar projeto e mover** clona o projeto no destino.                                                                                 |
 | `ignored_regenerable`  | array de strings | nove pastas | Nomes simples de pastas, sem `/`.                  | Pastas ignoradas no nível superior, excluídas da contagem de arquivos a apagar e do inventário da prévia de liberação.                                 |
 
-A espera por um turno em execução não conta para `phase_timeout`. O comando de preparação do projeto no destino tem um prazo próprio. Durante a preparação, o limite `worktrees.setup_timeout` do destino (10 minutos por padrão) é somado ao prazo da origem. `ignored_regenerable` muda apenas a contagem do aviso e a prévia de liberação. Remover uma worktree ainda exclui essas pastas. As operações de clone e fetch aceitam apenas origens `https` e `ssh`. Nenhuma chave altera essa regra.
+A espera por um turno em execução não conta para `phase_timeout`. O comando de preparação do projeto no destino tem um prazo próprio. Durante a preparação, o limite `worktrees.setup_timeout` do destino (10 minutos por padrão) é somado ao prazo da origem. Em uma transferência para outro computador, `ignored_regenerable` muda apenas a contagem do aviso e a prévia de liberação. Remover uma worktree ainda exclui essas pastas. [Mover para perfil](/docs/sessions#move-a-session-to-another-profile) lê a mesma lista. Essa operação copia todos os arquivos ignorados, exceto as pastas ignoradas com esses nomes, em qualquer nível. As operações de clone e fetch aceitam apenas origens `https` e `ssh`. Nenhuma chave altera essa regra.
 
 Valores inválidos impedem a validação da configuração e geram mensagens como `session.move.phase_timeout must be between 1m and 15m` ou `session.move.ignored_regenerable contains an invalid folder name "a/b"`. Todas as alterações de `session.move.*` têm o ciclo de vida `restart-required`.
 
@@ -1667,7 +1667,7 @@ compozy mcp auth logout remote-docs
 compozy mcp auth login remote-docs --scope workspace --workspace <workspace-id>
 ```
 
-`auth login` inicia a sessão PKCE no daemon e exibe a URL de autorização ativa. `--manual` aceita a URL de redirecionamento completa. Use esse método para acesso remoto e endereços HTTP fora da interface de loopback. O comando só indica sucesso quando o status confirma `authenticated` e `token_present`.
+`auth login` inicia a sessão PKCE no daemon e exibe a URL de autorização ativa. `--manual` aceita a URL de redirecionamento completa. Use esse método quando o navegador estiver em outro computador. O comando só indica sucesso quando o status confirma `authenticated` e `token_present`.
 
 Agentes podem consultar o mesmo status com dados sensíveis ocultos em uma sessão por `compozy__mcp_status` ou `compozy__mcp_auth_status`. Essas ferramentas nunca iniciam um fluxo OAuth no navegador. Se a autenticação faltar ou expirar, o operador deve usar os comandos de entrada e saída acima. A descoberta de ferramentas disponíveis omite ferramentas MCP bloqueadas por autenticação. A saída de status e das verificações explica como corrigir o problema.
 
@@ -2411,7 +2411,7 @@ Limita a duração de uma requisição individual da CLI ao daemon. Essa opção
 
 `COMPOZY_CLIENT_TIMEOUT` substitui a chave em uma única execução e tem prioridade sobre o arquivo. Ambas as fontes rejeitam valores fora do intervalo de 5 s a 30 min. Nenhuma ajusta o valor automaticamente.
 
-O limite se aplica apenas a requisições individuais. Fluxos de logs e terminais mantêm o próprio cliente sem tempo limite. Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
+O limite se aplica apenas a requisições individuais. Fluxos de logs e terminais mantêm o próprio cliente sem tempo limite. Os comandos que instalam ou atualizam uma extensão, ou que adicionam, ativam ou atualizam uma fonte do marketplace, também esperam sem esse limite, pois o daemon controla a duração desses downloads. Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 
 ## `[computers]`
 

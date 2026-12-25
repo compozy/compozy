@@ -23,8 +23,10 @@ func (s *Service) runExitPush(
 		step.State, step.Reason = exitStepSkipped, "already up to date"
 		return step, nil
 	}
-	// Older branches can track the base that they started from. Such an upstream is not a place to push to.
-	publish := !status.HasUpstream || status.Upstream == item.BaseRef
+	// Older branches can track the base that they started from. Such an upstream is not a place to push to, unless it
+	// is the remote branch with the same name.
+	publish := !status.HasUpstream ||
+		(status.Upstream == item.BaseRef && !remoteBranchNamed(status.Upstream, item.Branch))
 	args := []string{string(ExitPhasePush)}
 	if publish {
 		args = append(args, "-u", "origin", item.Branch)

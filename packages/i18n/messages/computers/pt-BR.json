@@ -677,5 +677,19 @@
     "computers_ssh_granted_one": "Login com {count} permissão concedida",
     "computers_ssh_granted_other": "Login com {count} permissões concedidas",
     "computers_compozy_cloud": "Compozy Cloud",
-    "computers_ssh_setup_unavailable": "A configuração de computadores via SSH está indisponível."
+    "computers_ssh_setup_unavailable": "A configuração de computadores via SSH está indisponível.",
+    "computers_remote_port_in_use": "Outro programa usa a porta do acesso remoto. Pare esse programa ou altere a porta em config.toml.",
+    "computers_remote_address_unavailable": "Um endereço do acesso remoto não está disponível. Verifique a rede ou altere o endereço em config.toml.",
+    "computers_remote_keys_missing": "As chaves de acesso remoto deste computador não foram encontradas. Vincule este computador novamente.",
+    "computers_remote_key_store_unavailable": "O armazenamento de credenciais deste computador está bloqueado ou indisponível. Desbloqueie-o para iniciar o acesso remoto.",
+    "computers_remote_start_failed": "Não foi possível iniciar o acesso remoto. O daemon tenta novamente de forma automática.",
+    "computers_hosted_cloud_unavailable": "O Compozy Cloud não configurou a rota hospedada. O host tenta novamente de forma automática.",
+    "computers_hosted_connector_download_failed": "O download do conector da rota hospedada falhou. O host tenta novamente de forma automática.",
+    "computers_hosted_connector_start_failed": "O conector da rota hospedada não iniciou. O host tenta novamente de forma automática.",
+    "computers_hosted_connector_stopped": "O conector da rota hospedada parou. O host o inicia novamente.",
+    "computers_hosted_connector_timeout": "O conector da rota hospedada não conseguiu acessar a Cloudflare. O host tenta novamente de forma automática.",
+    "computers_hosted_port_blocked": "A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)",
+    "computers_hosted_route_tls_failed": "Falha na negociação TLS da rota hospedada. Verifique o certificado de borda.",
+    "computers_hosted_dns_failed": "O host não conseguiu resolver o nome de host atribuído. O host tenta novamente de forma automática.",
+    "computers_hosted_descriptor_missing": "A rota hospedada não retornou o descritor deste computador por HTTPS."
 }

@@ -22,6 +22,10 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 	if req.FireLimit != nil {
 		fireLimit = *req.FireLimit
 	}
+	failureLimit := automationpkg.DefaultFailureLimit()
+	if req.FailureLimit != nil {
+		failureLimit = *req.FailureLimit
+	}
 	schedule := req.Schedule
 	return automationpkg.Job{
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
@@ -41,6 +45,7 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 		Enabled:             enabled,
 		Retry:               retry,
 		FireLimit:           fireLimit,
+		FailureLimit:        failureLimit,
 		Source:              automationpkg.JobSourceDynamic,
 	}
 }
@@ -98,6 +103,9 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 	}
 	if req.FireLimit != nil {
 		next.FireLimit = *req.FireLimit
+	}
+	if req.FailureLimit != nil {
+		next.FailureLimit = *req.FailureLimit
 	}
 	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
 		return automationpkg.Job{}, err

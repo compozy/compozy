@@ -1144,6 +1144,10 @@ describe("Open in targets", () => {
     "/repo/id_rsa",
     "/repo/service-account-dev.json",
     "/repo/vault.keystore",
+    "/repo/deploy/production.env",
+    "/repo/infra/terraform.tfstate.backup",
+    "/repo/serviceAccountKey.json",
+    "/repo/home/.docker/config.json",
   ])("Should confirm and cancel %s before launching", async path => {
     const h = harness({ entries: { ...REPO, [path]: "file" } });
     expect(await h.opener.openWith({ target: "vscode", path, roots: ["/repo"] }, WINDOW)).toEqual({

@@ -92,7 +92,8 @@ export function SessionProfileMoveDialogView({
             {hasWorktree ? (
               <p data-testid="session-profile-move-worktree-note">
                 {m.session_moves_its_worktree_moves_too_the_branch_is_checked({}, { locale })}{" "}
-                {targetName}.
+                {targetName}.{" "}
+                {m.session_moves_ignored_files_such_as_env_local_are_copied({}, { locale })}
               </p>
             ) : null}
             {hasLabels ? (

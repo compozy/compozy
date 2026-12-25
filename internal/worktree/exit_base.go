@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -50,6 +51,21 @@ func (s *Service) recordedBaseBranch(ctx context.Context, path, recorded string)
 		return strings.TrimPrefix(strings.TrimSpace(recorded), "origin/")
 	}
 	return base
+}
+
+// pullRequestBase gives the branch name for a base that the caller named. A name that this repository cannot
+// resolve stays as it is, because the branch can exist only on the remote.
+func (s *Service) pullRequestBase(ctx context.Context, path, requested string) string {
+	if base := s.recordedBaseBranch(ctx, path, requested); base != "" {
+		return base
+	}
+	return strings.TrimSpace(requested)
+}
+
+// remoteBranchNamed reports whether ref, for example origin/topic, is the branch of a remote with that name.
+func remoteBranchNamed(ref, branch string) bool {
+	_, name, found := strings.Cut(ref, "/")
+	return found && name == branch
 }
 
 // baseBranchName turns a recorded base into a branch name that a forge accepts. The base is also the start point
@@ -110,12 +126,12 @@ func (s *Service) baseRevision(ctx context.Context, item Worktree, base string) 
 // deliveryBaseHead reads the commit of the base, which can exist only on the remote.
 func (s *Service) deliveryBaseHead(ctx context.Context, item Worktree, base string) (string, error) {
 	head, err := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", base+"^{commit}")
-	if err == nil {
-		return head, nil
+	if err == nil || !errors.Is(err, ErrSafetyCheckFailed) {
+		return head, err
 	}
-	remote := originRefPrefix + base
-	if head, remoteErr := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", remote+"^{commit}"); remoteErr == nil {
-		return head, nil
+	remote, remoteErr := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", originRefPrefix+base+"^{commit}")
+	if remoteErr == nil || !errors.Is(remoteErr, ErrSafetyCheckFailed) {
+		return remote, remoteErr
 	}
 	return "", err
 }

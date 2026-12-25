@@ -1,6 +1,7 @@
 package remotehost_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -44,6 +45,7 @@ type sessionFixture struct {
 	keys     map[remoteproto.DeviceID]*ecdsa.PrivateKey
 	snapshot remoteproto.SecuritySnapshot
 	report   func(remoteproto.ControlType, uint64, any)
+	logger   *slog.Logger
 }
 
 func newSessionFixture(t *testing.T, approval bool, report func(remoteproto.ControlType, uint64, any)) *sessionFixture {
@@ -111,7 +113,7 @@ func (f *sessionFixture) restart(t *testing.T, approval bool) {
 	t.Helper()
 	var err error
 	f.sessions, err = remotehost.NewSessions(t.Context(), f.store, f.identity, f.verifier, remotehost.SessionOptions{
-		Now: f.clock.Now, RequireApproval: approval, Report: f.report,
+		Now: f.clock.Now, RequireApproval: approval, Report: f.report, Logger: f.logger,
 	})
 	remoteOK(t, err)
 }
@@ -294,6 +296,31 @@ func TestRemoteSessionAdmission(t *testing.T) {
 		remoteOK(t, err)
 		_, err = f.sessions.Mint(t.Context(), input)
 		remoteErrorIs(t, err, remotehost.ErrGrantReplay)
+	})
+	t.Run("Should log each new sign-in result one time and no credential", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		var output bytes.Buffer
+		f.logger = slog.New(slog.NewTextHandler(&output, nil))
+		f.restart(t, false)
+		_, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+		remoteOK(t, err)
+		for range 3 {
+			_, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+			remoteErrorIs(t, err, remotehost.ErrEntitlement)
+		}
+		remoteEqual(t, 1, strings.Count(output.String(), "msg=remote.mint"))
+		f.lease(t, 1)
+		input := f.input(t, "dev_member", remoteproto.ScopeSessions)
+		mint, err := f.sessions.Mint(t.Context(), input)
+		remoteOK(t, err)
+		remoteEqual(t, 2, strings.Count(output.String(), "msg=remote.mint"))
+		remoteContains(t, output.String(), "msg=remote.mint device_id=dev_member route=ssh result=ok")
+		for _, secret := range []string{mint.Credential, input.Grant, input.Proof.Token} {
+			if strings.Contains(output.String(), secret) {
+				t.Fatal("the log contains a credential of the sign-in")
+			}
+		}
 	})
 	t.Run("Should require an entitlement and match to the arrival listener", func(t *testing.T) {
 		t.Parallel()

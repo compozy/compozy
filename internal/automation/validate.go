@@ -17,6 +17,11 @@ func DefaultFireLimitConfig() FireLimitConfig {
 	return modelpkg.DefaultFireLimitConfig()
 }
 
+// DefaultFailureLimit returns the failed scheduled runs in sequence that pause a new job.
+func DefaultFailureLimit() int {
+	return modelpkg.DefaultFailureLimit()
+}
+
 // ValidateScopeBinding enforces the global/workspace binding invariants shared by jobs, triggers, and envelopes.
 func ValidateScopeBinding(scope Scope, workspaceBinding string, path string, workspaceField string) error {
 	return modelpkg.ValidateScopeBinding(scope, workspaceBinding, path, workspaceField)

@@ -72,8 +72,9 @@ remain available in CompozyOS after the script exits.
 In Node, Bun, and Deno, discovery checks `COMPOZY_URL`, then
 `<COMPOZY_HOME or ~/.compozy>/daemon.json`, then `http://127.0.0.1:2123`. You can select a daemon with
 `Compozy.connect({ baseUrl: "http://127.0.0.1:2123" })` or a home with `Compozy.connect({ home })`.
-A non-browser local process does not need an app token. Set `COMPOZY_APP_TOKEN` or pass `token` when
-you want token attribution. [Browser apps require an allowed origin and token](/docs/apps/browser).
+A non-browser local process of any account on the host does not need an app token. See
+[Who can use the HTTP port](/docs/operations/production#who-can-use-the-http-port). Set
+`COMPOZY_APP_TOKEN` or pass `token` when you want token attribution. [Browser apps require an allowed origin and token](/docs/apps/browser).
 
 ## Call another operation
 

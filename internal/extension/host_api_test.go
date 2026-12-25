@@ -3167,6 +3167,9 @@ func TestHostAPIHandlerAutomationJobCRUDAndRunQueries(t *testing.T) {
 	if got, want := created.WorkspaceID, env.workspaceID; got != want {
 		t.Fatalf("created workspace_id = %q, want %q", got, want)
 	}
+	if got, want := created.FailureLimit, automationpkg.DefaultFailureLimit(); got != want {
+		t.Fatalf("created failure_limit = %d, want %d", got, want)
+	}
 
 	listResult, err := env.call(t, "ext-automation", "automation/jobs", map[string]any{
 		"scope":        "workspace",

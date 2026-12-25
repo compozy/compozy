@@ -79,6 +79,14 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 			if strings.HasPrefix(response.Header.Get("Content-Type"), contentTypeEventStream) {
 				ginutil.MarkStreamed(c)
 			}
+			// The proxy adds to the headers of this listener, and a browser ignores a policy that it finds twice.
+			for _, name := range []string{
+				"X-Frame-Options", contentTypeOptionsHeader, "Cross-Origin-Resource-Policy",
+			} {
+				if c.Writer.Header().Get(name) != "" {
+					response.Header.Del(name)
+				}
+			}
 			return nil
 		},
 		ErrorHandler: func(_ http.ResponseWriter, _ *http.Request, err error) {

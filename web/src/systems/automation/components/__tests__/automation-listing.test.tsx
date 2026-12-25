@@ -147,6 +147,32 @@ describe("AutomationRow", () => {
     expect(skipped).toHaveAttribute("data-tone", "neutral");
   });
 
+  it("Should say that failed runs paused a schedule until it is on again", () => {
+    const job = {
+      ...automationStoryJobs[0],
+      id: "paused-by-failures",
+      last_run: {
+        id: "run_5",
+        status: "failed" as const,
+        started_at: new Date().toISOString(),
+        failure_streak: 5,
+        paused_job: true,
+      },
+    };
+    const { unmount } = render(
+      <AutomationRow controls={controls()} view={withEntity({ ...job, enabled: false })} />
+    );
+    const paused = screen.getByTestId("automation-last-run-paused-by-failures");
+    expect(paused).toHaveTextContent("Paused after 5 failed runs");
+    expect(paused).toHaveAttribute("data-tone", "destructive");
+    unmount();
+
+    renderRow(withEntity({ ...job, enabled: true }));
+    expect(screen.getByTestId("automation-last-run-paused-by-failures")).toHaveTextContent(
+      "Last run failed"
+    );
+  });
+
   it("Should render nothing for a never-run automation and a faint dash for its stat", () => {
     const { last_run: _lastRun, ...neverRan } = automationStoryTriggers[0];
     renderRow(withEntity(neverRan));

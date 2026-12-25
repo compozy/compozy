@@ -51,6 +51,7 @@ type IdentityProvider struct {
 	browserProfile *ProviderProfile
 	browserGitHub  *ProviderProfile
 	turnstileHost  string
+	keysHidden     bool
 	apple          appleFixture
 }
 
@@ -85,6 +86,10 @@ func (p *IdentityProvider) serve(w http.ResponseWriter, r *http.Request) {
 	case "/google/authorize", "/github/authorize":
 		p.authorize(w, r)
 	case "/google/keys", "/apple/keys":
+		if p.hidesKeys() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		api.WriteJSON(w, http.StatusOK, map[string]any{"keys": []map[string]string{{
 			"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "test",
 			"n": base64.RawURLEncoding.EncodeToString(p.key.N.Bytes()),
@@ -245,6 +250,19 @@ func (p *IdentityProvider) SetBrowserGitHubProfile(profile ProviderProfile) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.browserGitHub = &profile
+}
+
+// HideKeys makes the signing keys unavailable until a call with false.
+func (p *IdentityProvider) HideKeys(hidden bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keysHidden = hidden
+}
+
+func (p *IdentityProvider) hidesKeys() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.keysHidden
 }
 
 func (p *IdentityProvider) Turnstile() (*turnstile.Client, error) {

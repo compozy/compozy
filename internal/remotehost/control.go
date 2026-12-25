@@ -16,6 +16,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/version"
 )
 
@@ -23,6 +24,10 @@ const (
 	controlHandshake = 5 * time.Second
 	controlWrite     = 2 * time.Second
 	controlPing      = 20 * time.Second
+	controlRetryMin  = 250 * time.Millisecond
+	controlRetryMax  = time.Minute
+	// controlDrainSpread raises the first wait after a replica closes, because all its links end at the same moment.
+	controlDrainSpread = time.Second
 )
 
 type controlCloud interface {
@@ -43,9 +48,15 @@ type controlLink struct {
 	unlink    func(context.Context) error
 	onLease   func(context.Context)
 	peers     atomic.Pointer[[]remoteproto.HostedPeer]
+	// The worker of the link owns the last logged state.
+	up        bool
+	changedAt time.Time
 }
 
-var errControlUnlinked = errors.New("computer unlinked by cloud")
+var (
+	errControlUnlinked  = errors.New("computer unlinked by cloud")
+	errControlGoingAway = errors.New("cloud control link draining")
+)
 
 func (c *controlLink) report(kind remoteproto.ControlType, epoch uint64, value any) {
 	if kind == remoteproto.ControlSessionMinted {
@@ -72,24 +83,51 @@ func (c *controlLink) signalMint() {
 }
 
 func (c *controlLink) run(ctx context.Context) {
-	retry := 250 * time.Millisecond
+	next := retry.DecorrelatedJitter(retry.DecorrelatedJitterConfig{
+		BaseDelay: controlRetryMin, MaxDelay: controlRetryMax,
+	})
+	var wait time.Duration
 	for ctx.Err() == nil {
 		connected, err := c.connect(ctx)
 		if errors.Is(err, errControlUnlinked) {
 			return
 		}
 		if connected {
-			retry = 250 * time.Millisecond
+			wait = 0
 		}
-		timer := time.NewTimer(max(retry, cloudclient.RetryDelay(c.sessions.now(), err)))
+		if ctx.Err() == nil {
+			c.logState(ctx, false, err)
+		}
+		if errors.Is(err, errControlGoingAway) {
+			wait = max(wait, controlDrainSpread)
+		}
+		wait = next(retry.DelayInput{Previous: wait, Err: err})
+		timer := time.NewTimer(wait + cloudclient.RetryDelay(c.sessions.now(), err))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return
 		case <-timer.C:
 		}
-		retry = min(retry*2, 10*time.Second)
 	}
+}
+
+// logState writes one line for each change of the link. The attempts between two changes write nothing.
+func (c *controlLink) logState(ctx context.Context, up bool, err error) {
+	if !c.changedAt.IsZero() && c.up == up {
+		return
+	}
+	now := time.Now()
+	attrs := []any{"computer_id", c.id}
+	if !c.changedAt.IsZero() {
+		attrs = append(attrs, "after", now.Sub(c.changedAt).Round(time.Millisecond))
+	}
+	c.up, c.changedAt = up, now
+	if up {
+		c.logger.InfoContext(ctx, "Remote control link is up", attrs...)
+		return
+	}
+	c.logger.WarnContext(ctx, "Remote control link is down", append(attrs, "error", err)...)
 }
 
 func (c *controlLink) connect(ctx context.Context) (bool, error) {
@@ -159,6 +197,9 @@ func (c *controlLink) readUpdates(ctx context.Context, socket *websocket.Conn) (
 		if err != nil {
 			return ready, err
 		}
+		if message.Type == remoteproto.ControlGoingAway {
+			return ready, errControlGoingAway
+		}
 		if !ready && message.Type != remoteproto.ControlSnapshot {
 			return false, remoteproto.ErrSnapshotInvalid
 		}
@@ -171,6 +212,7 @@ func (c *controlLink) readUpdates(ctx context.Context, socket *websocket.Conn) (
 			}
 			ready = true
 			c.connected.Store(true)
+			c.logState(ctx, true, nil)
 			c.signalMint()
 		}
 	}
@@ -268,8 +310,6 @@ func (c *controlLink) applyControl(
 			return err
 		}
 		return c.sessions.ApplyApproval(ctx, approval.DecisionJWS)
-	case remoteproto.ControlGoingAway:
-		return errors.New("cloud control link draining")
 	default:
 		return nil
 	}

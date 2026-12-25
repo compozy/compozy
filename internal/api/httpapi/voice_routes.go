@@ -9,5 +9,5 @@ func registerVoiceRoutes(api gin.IRouter, handlers *Handlers) {
 	voice.GET("/local-model", handlers.GetVoiceLocalModel)
 	voice.POST("/local-model", handlers.DownloadVoiceLocalModel)
 	voice.DELETE("/local-model", handlers.RemoveVoiceLocalModel)
-	voice.GET("/local-model/files/*file", sameOriginFetchGuard, handlers.ReadVoiceLocalModelFile)
+	voice.GET("/local-model/files/*file", handlers.ReadVoiceLocalModelFile)
 }

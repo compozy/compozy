@@ -54,6 +54,7 @@ func TestClientDownloadRevision(t *testing.T) {
 				Timeout: 2 * pause,
 				Transport: stubRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
 					response := newHTTPResponse(http.StatusOK, "")
+					response.Header.Set("Content-Type", "application/gzip")
 					response.ContentLength = int64(len(archive))
 					response.Body = io.NopCloser(&slowArchive{
 						request: request, content: strings.NewReader(archive), pause: pause,

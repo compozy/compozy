@@ -8,12 +8,14 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -185,10 +187,21 @@ func (o *OAuth) exchange(
 
 func (o *OAuth) request(ctx context.Context, endpoint, access string, form url.Values, value any) error {
 	status, data, err := o.send(ctx, endpoint, access, form)
-	if err != nil || status != http.StatusOK || json.Unmarshal(data, value) != nil {
-		return errProvider
+	switch {
+	case err != nil:
+		return err
+	case status != http.StatusOK:
+		return providerFailed(ctx, endpoint, "http_"+strconv.Itoa(status))
+	case json.Unmarshal(data, value) != nil:
+		return providerFailed(ctx, endpoint, "invalid_answer")
 	}
 	return nil
+}
+
+// providerFailed records why a provider request failed. The person sees one message for each cause.
+func providerFailed(ctx context.Context, endpoint, cause string) error {
+	slog.WarnContext(ctx, "Sign-in provider request failed", "endpoint", endpoint, "cause", cause)
+	return errProvider
 }
 
 // send makes one provider request and returns its status and bounded body.
@@ -211,12 +224,15 @@ func (o *OAuth) send(ctx context.Context, endpoint, access string, form url.Valu
 	}
 	res, err := o.http.Do(req)
 	if err != nil {
-		return 0, nil, errProvider
+		return 0, nil, providerFailed(ctx, endpoint, observe.ErrorClass(err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxProviderResponse+1))
-	if err != nil || len(data) > maxProviderResponse {
-		return 0, nil, errProvider
+	if err != nil {
+		return 0, nil, providerFailed(ctx, endpoint, observe.ErrorClass(err))
+	}
+	if len(data) > maxProviderResponse {
+		return 0, nil, providerFailed(ctx, endpoint, "answer_too_large")
 	}
 	return res.StatusCode, data, nil
 }
@@ -227,7 +243,8 @@ func (o *OAuth) githubIdentity(ctx context.Context, access string) (store.Verifi
 		Name string `json:"name"`
 	}
 	if access == "" {
-		return store.VerifiedIdentity{}, errProvider
+		// GitHub answers a refused code with HTTP 200 and no token.
+		return store.VerifiedIdentity{}, providerFailed(ctx, o.endpoints.GitHubToken, "no_token")
 	}
 	if err := o.request(ctx, o.endpoints.GitHubUser, access, nil, &user); err != nil {
 		return store.VerifiedIdentity{}, err

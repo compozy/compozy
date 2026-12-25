@@ -251,6 +251,22 @@ func TestCloudAppleSignIn(t *testing.T) {
 		assertAuthRow(t, f, "SELECT count(*) FROM provider_credentials WHERE provider = 'apple'", 1)
 	})
 
+	t.Run("Should accept a known Apple key for one day while Apple publishes no keys", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		f.enrollApple(t, appleOwner())
+		f.provider.HideKeys(true)
+		f.clock.Advance(23 * time.Hour)
+		f.enrollApple(t, appleOwner())
+		f.clock.Advance(time.Hour)
+		key, jwk := newDeviceKey(t)
+		f.signInApple(t, f.appleNative(t, appleOwner()), key, jwk).
+			expect(t, http.StatusBadGateway, "sign_in_provider_failed")
+		f.provider.HideKeys(false)
+		f.clock.Advance(time.Minute)
+		f.enrollApple(t, appleOwner())
+	})
+
 	t.Run("Should offer Apple on no sign-in page while the cloud has no Apple key", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixtureWithReplica(

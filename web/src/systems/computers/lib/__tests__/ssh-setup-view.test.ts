@@ -316,4 +316,41 @@ describe("computer-view enrichments", () => {
     expect(local.hostedRouteState).toBe("ready");
     expect(local.hostedUrl).toBe("macbook-1a2b.compozy.run");
   });
+
+  it("localizes the reason that stops remote access and keeps the daemon text of a new code", () => {
+    const view = (code: string, locale: "en" | "pt-BR") =>
+      toLocalComputerView(
+        undefined,
+        {
+          remote: {
+            enabled: true,
+            computer_id: "cmp_local",
+            name: "MacBook Pro",
+            control_link: "disconnected",
+            listener: "127.0.0.1:47823",
+            require_device_approval: false,
+            direct: { enabled: false },
+            diagnosis: { code, message: "Reason of the daemon" },
+            cloud_route: {
+              enabled: true,
+              hostname: null,
+              state: "retrying",
+              diagnosis: "Hosted route can't reach Cloudflare (port 7844 blocked)",
+              diagnosis_code: "hosted_port_blocked",
+            },
+            entitlement: null,
+          },
+        },
+        locale
+      );
+    const local = view("remote_port_in_use", "pt-BR");
+    expect(local.remoteError).toBe(
+      "Outro programa usa a porta do acesso remoto. Pare esse programa ou altere a porta em config.toml."
+    );
+    expect(local.hostedRouteState).toBe("unreachable");
+    expect(local.hostedRouteError).toBe(
+      "A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)"
+    );
+    expect(view("reason_of_a_newer_daemon", "en").remoteError).toBe("Reason of the daemon");
+  });
 });

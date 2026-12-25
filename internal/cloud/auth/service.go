@@ -14,6 +14,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,9 +144,10 @@ func (s *Service) Sweep(ctx context.Context) error {
 	return s.db.SweepAuth(ctx, s.now())
 }
 
-func SupportedProvider(provider string) bool {
-	return provider == Google || provider == GitHub || provider == Apple
-}
+// Providers lists each provider that can own an identity.
+func Providers() []string { return []string{Google, GitHub, Apple} }
+
+func SupportedProvider(provider string) bool { return slices.Contains(Providers(), provider) }
 
 func Secret() string {
 	return base64.RawURLEncoding.EncodeToString(randBytes())

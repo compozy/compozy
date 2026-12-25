@@ -254,5 +254,9 @@
     "daemon_errors_source_unreachable_detail_ref": "source_unreachable: ref_not_found: the repository does not have the requested branch, tag or commit",
     "daemon_errors_source_unreachable_detail_host": "source_unreachable: host_unreachable: the repository host does not answer",
     "daemon_errors_timeline_branch_changed": "The timeline branch changed. Reload the timeline.",
-    "daemon_errors_workspace_scope_field_forbidden": "only sources and custom_sources may be written at this scope"
+    "daemon_errors_workspace_scope_field_forbidden": "only sources and custom_sources may be written at this scope",
+    "daemon_errors_remote_port_in_use": "Another program uses the port of remote access. Stop that program or change the port in config.toml.",
+    "daemon_errors_remote_address_unavailable": "An address of remote access is not available. Check the network or change the address in config.toml.",
+    "daemon_errors_remote_keys_missing": "The remote access keys of this computer are missing. Link this computer again.",
+    "daemon_errors_remote_key_store_unavailable": "The credential store of this computer is locked or not available. Unlock it to start remote access."
 }

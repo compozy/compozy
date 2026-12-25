@@ -38,6 +38,18 @@ func (c *daemonClient) doJSON(
 	return c.doJSONWithClient(ctx, method, path, query, requestBody, responseBody, c.httpClient)
 }
 
+// doDownloadJSON waits for a daemon that downloads a package or a source. The daemon limits the download itself, so
+// the unary budget must not cancel a slow transfer that still receives data.
+func (c *daemonClient) doDownloadJSON(
+	ctx context.Context,
+	method string,
+	path string,
+	requestBody any,
+	responseBody any,
+) error {
+	return c.doJSONWithClient(ctx, method, path, nil, requestBody, responseBody, c.streamHTTPClient())
+}
+
 func (c *daemonClient) doJSONWithClient(
 	ctx context.Context,
 	method string,

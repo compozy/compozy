@@ -1725,6 +1725,11 @@ func TestAutomationUpdateRequestsHasChanges(t *testing.T) {
 				req:  contract.UpdateJobRequest{FireLimit: &fireLimit},
 				want: true,
 			},
+			{
+				name: "Should return true when the job failure limit is removed",
+				req:  contract.UpdateJobRequest{FailureLimit: new(0)},
+				want: true,
+			},
 		}
 
 		for _, tc := range testCases {

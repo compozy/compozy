@@ -141,10 +141,11 @@ verified process exit is refused with `source_running`, and daemon roles such as
 `compozy__session_move_to_profile` copies a stopped top-level user session of the selected workspace
 and caller's profile into `target_profile` (an active profile name) and archives the original; the copy is a
 fork owned by the target profile, and a bound worktree's branch is checked out again in a new
-worktree owned by that profile. The result carries the copy as `session`, the archived `original`,
+worktree owned by that profile. Git-ignored files such as `.env.local` are copied to it, except the
+ignored folders named in `session.move.ignored_regenerable`. The result carries the copy as `session`, the archived `original`,
 and `worktree_id`/`branch` when a worktree moved. An agent cannot move its own session
 (`self_target_denied`), and its write to the target profile passes the workspace-access policy like
 any other cross-profile write, so it needs the unrestricted grant. Refusals carry a
-`session_move_to_profile_*` code (`same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_changed`, `recovery_incomplete`). The CLI fallback is
+`session_move_to_profile_*` code (`same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_ignored_files`, `worktree_changed`, `recovery_incomplete`). The CLI fallback is
 `compozy session move-to-profile <id> <profile>`. Not `compozy__session_move`, which only places a
 session in a folder.

@@ -241,8 +241,13 @@ compozy status
 curl -s http://localhost:2123/api/status | jq '.daemon'
 ```
 
-The default HTTP bind is `localhost:2123`. For local production use, keep the host on `localhost`
-unless you intentionally place CompozyOS behind a protected reverse proxy.
+The default HTTP bind is `localhost:2123`. Keep a loopback host: with another host, the operator
+API answers `403` to each request. To use CompozyOS from another computer, use
+[Remote Computers](/docs/computers/remote-host). On a host that you share, read
+[Who can use the HTTP port](/docs/operations/production#who-can-use-the-http-port).
+
+The API also answers `403` with `cross-site request is forbidden` when a page of another site starts the
+request, for example with a link or an image. Open the address from CompozyOS, or type it in the browser.
 
 ## Agent fails to spawn
 

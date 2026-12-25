@@ -385,7 +385,7 @@ func (s *Service) materializePending(
 		}
 		args := []string{"branch", item.Branch, item.BaseRef}
 		// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
-		if !strings.HasSuffix(item.BaseRef, "/"+item.Branch) {
+		if !remoteBranchNamed(item.BaseRef, item.Branch) {
 			args = append(args, "--no-track")
 		}
 		if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {

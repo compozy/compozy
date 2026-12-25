@@ -487,6 +487,8 @@ completion), `phase_timeout` (`10m`, `1m`–`15m`; read on the source and the co
 `writer_stop_timeout` (`10s`, `1s`–`2m`), `clone_root` (`~/Code`, absolute after `~` expansion; read
 on the target) and `ignored_regenerable` (plain top-level folder names such as `node_modules`; they
 are left out of the deleted-files warning and the release preview, but removal still deletes them).
+`compozy session move-to-profile` reads the same list: it copies every Git-ignored file of the
+worktree except the ignored folders with these names, at any depth.
 The keys are global: `compozy config set session.move.<key> <value>` and `compozy__config_set` write
 the user config, and a workspace scope returns `session.move must be set in user config`. Changes
 are restart-required. The wait for a running turn is not counted in `phase_timeout`; the target's
@@ -1064,8 +1066,9 @@ the proposal waiting and does not fail the completed check-in.
 
 `[client] request_timeout` (duration, default `30s`, bounds 5s–30m) bounds one unary CLI request to the
 daemon. `COMPOZY_CLIENT_TIMEOUT` overrides it for one invocation and wins over the file; both sources
-reject an out-of-range value. Streams are not bounded by it, and profile and workspace layers reject
-`client.*`. Set it with `compozy config set client.request_timeout 2m`.
+reject an out-of-range value. Streams are not bounded by it. Extension installs, extension updates and
+marketplace source changes or refreshes are not bounded by it either, because the daemon limits their
+downloads. Profile and workspace layers reject `client.*`. Set it with `compozy config set client.request_timeout 2m`.
 
 Hosted MCP calls with no caller deadline get a separate transport budget. The
 proxy allows the highest finite tool wait (24h), the maximum tool approval wait

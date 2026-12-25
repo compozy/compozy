@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -201,13 +202,13 @@ func (o *OAuth) appleExchange(
 	}
 	var tokens appleTokens
 	if json.Unmarshal(data, &tokens) != nil {
-		return appleTokens{}, errProvider
+		return appleTokens{}, providerFailed(ctx, o.endpoints.AppleToken, "invalid_answer")
 	}
 	if status == http.StatusBadRequest && tokens.Error == "invalid_grant" {
 		return appleTokens{}, errAppleTokenInvalid
 	}
 	if status != http.StatusOK || tokens.IDToken == "" {
-		return appleTokens{}, errProvider
+		return appleTokens{}, providerFailed(ctx, o.endpoints.AppleToken, "http_"+strconv.Itoa(status))
 	}
 	return tokens, nil
 }

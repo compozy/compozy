@@ -677,5 +677,19 @@
     "computers_ssh_granted_one": "Signed in with {count} granted permission",
     "computers_ssh_granted_other": "Signed in with {count} granted permissions",
     "computers_compozy_cloud": "Compozy Cloud",
-    "computers_ssh_setup_unavailable": "SSH computer setup is unavailable."
+    "computers_ssh_setup_unavailable": "SSH computer setup is unavailable.",
+    "computers_remote_port_in_use": "Another program uses the port of remote access. Stop that program or change the port in config.toml.",
+    "computers_remote_address_unavailable": "An address of remote access is not available. Check the network or change the address in config.toml.",
+    "computers_remote_keys_missing": "The remote access keys of this computer are missing. Link this computer again.",
+    "computers_remote_key_store_unavailable": "The credential store of this computer is locked or not available. Unlock it to start remote access.",
+    "computers_remote_start_failed": "Remote access could not start. The daemon tries again automatically.",
+    "computers_hosted_cloud_unavailable": "Compozy Cloud did not set up the hosted route. The host retries automatically.",
+    "computers_hosted_connector_download_failed": "The download of the hosted route connector failed. The host retries automatically.",
+    "computers_hosted_connector_start_failed": "The hosted route connector could not start. The host retries automatically.",
+    "computers_hosted_connector_stopped": "The hosted route connector stopped. The host starts it again.",
+    "computers_hosted_connector_timeout": "The hosted route connector did not reach Cloudflare. The host retries automatically.",
+    "computers_hosted_port_blocked": "Hosted route can't reach Cloudflare (port 7844 blocked)",
+    "computers_hosted_route_tls_failed": "Hosted route TLS handshake failed. Check the edge certificate.",
+    "computers_hosted_dns_failed": "The host could not resolve the assigned hostname. The host retries automatically.",
+    "computers_hosted_descriptor_missing": "Hosted route did not return this computer's descriptor over HTTPS."
 }

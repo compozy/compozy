@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -85,7 +86,7 @@ func (s *Service) AdminDetachIdentity(
 	ctx context.Context, accountID, operatorEmail, provider, subject, request string,
 ) (int64, error) {
 	request = strings.TrimSpace(request)
-	if (provider != "google" && provider != "github") || subject == "" || len(subject) > 256 ||
+	if !auth.SupportedProvider(provider) || subject == "" || len(subject) > 256 ||
 		!safeWrittenRequest(request) {
 		return 0, ErrInvalidInput
 	}

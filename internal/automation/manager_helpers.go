@@ -94,9 +94,14 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
 		left.Enabled == right.Enabled &&
-		left.Retry == right.Retry &&
-		left.FireLimit == right.FireLimit &&
+		sameJobLimits(left, right) &&
 		left.Source == right.Source
+}
+
+func sameJobLimits(left Job, right Job) bool {
+	return left.Retry == right.Retry &&
+		left.FireLimit == right.FireLimit &&
+		left.FailureLimit == right.FailureLimit
 }
 
 func sameRequiredRead(a, b RequiredReadSpec) bool {

@@ -14,7 +14,12 @@ import (
 	"github.com/compozy/compozy/internal/config"
 )
 
-const headerTimeout = 5 * time.Second
+const (
+	headerTimeout = 5 * time.Second
+	// A closed laptop or a new network can remove an address for a short time. Its listener stays open for this
+	// period, because it works again when the address returns.
+	absentAddressRetention = 10 * time.Minute
+)
 
 type listenAddress struct {
 	kind    Listener
@@ -32,20 +37,18 @@ type listenerRun struct {
 	server   *http.Server
 	cancel   context.CancelFunc
 	done     chan struct{}
+	// absentSince is set while the computer does not have this address.
+	absentSince time.Time
 }
 
 func (s *listenerSet) apply(
-	ctx context.Context, logger *slog.Logger, cfg config.RemoteConfig, handler func(Listener) http.Handler,
+	ctx context.Context, logger *slog.Logger, desired []listenAddress, handler func(Listener) http.Handler,
 	publish func([]string, string) error,
 ) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrNotLinked
-	}
-	desired, err := listenerAddresses(cfg)
-	if err != nil {
-		return err
 	}
 	next, created, err := stageListeners(ctx, desired, s.entries)
 	if err != nil {
@@ -65,6 +68,46 @@ func (s *listenerSet) apply(
 	}
 	s.entries = next
 	return nil
+}
+
+// refresh opens the missing addresses and closes the addresses that this computer no longer has. An address that
+// cannot listen does not stop the others. It returns the error of each one, and the next refresh tries it again.
+func (s *listenerSet) refresh(
+	ctx context.Context, logger *slog.Logger, desired []listenAddress, now time.Time,
+	handler func(Listener) http.Handler,
+) map[listenAddress]error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
+	failed := make(map[listenAddress]error)
+	var listen net.ListenConfig
+	for _, address := range desired {
+		if run := s.entries[address]; run != nil {
+			run.absentSince = time.Time{}
+			continue
+		}
+		socket, err := listen.Listen(ctx, "tcp", address.address)
+		if err != nil {
+			failed[address] = err
+			continue
+		}
+		run := &listenerRun{listener: socket}
+		run.serve(ctx, logger, handler(address.kind))
+		s.entries[address] = run
+	}
+	for address, run := range s.entries {
+		switch {
+		case slices.Contains(desired, address):
+		case run.absentSince.IsZero():
+			run.absentSince = now
+		case now.Sub(run.absentSince) >= absentAddressRetention:
+			run.close()
+			delete(s.entries, address)
+		}
+	}
+	return failed
 }
 
 func (s *listenerSet) close() {
@@ -95,7 +138,7 @@ func firstBoundAddress(entries map[listenAddress]*listenerRun, kind Listener) (s
 func boundAddresses(entries map[listenAddress]*listenerRun, kind Listener) []string {
 	addresses := make([]string, 0, len(entries))
 	for addr, run := range entries {
-		if addr.kind == kind {
+		if addr.kind == kind && run.absentSince.IsZero() {
 			addresses = append(addresses, run.listener.Addr().String())
 		}
 	}
@@ -103,7 +146,7 @@ func boundAddresses(entries map[listenAddress]*listenerRun, kind Listener) []str
 	return addresses
 }
 
-func listenerAddresses(cfg config.RemoteConfig) ([]listenAddress, error) {
+func (h *Host) listenerAddresses(cfg config.RemoteConfig) ([]listenAddress, error) {
 	addresses := []listenAddress{{ListenerTunnel, cfg.Listener}}
 	if cfg.CloudRoute.Enabled {
 		addresses = append(addresses, listenAddress{ListenerHosted, cfg.HostedListener})
@@ -113,7 +156,7 @@ func listenerAddresses(cfg config.RemoteConfig) ([]listenAddress, error) {
 	}
 	direct := cfg.Direct.Addresses
 	if len(direct) == 0 {
-		interfaces, err := net.InterfaceAddrs()
+		interfaces, err := h.opts.InterfaceAddrs()
 		if err != nil {
 			return nil, err
 		}
@@ -142,6 +185,7 @@ func stageListeners(
 	var config net.ListenConfig
 	for _, address := range desired {
 		if run := existing[address]; run != nil {
+			run.absentSince = time.Time{}
 			next[address] = run
 			continue
 		}

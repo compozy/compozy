@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ const (
 	profileMoveTargetID   = "01HZPROFILEMOVETARGET00000"
 	profileMoveTargetName = "work"
 	profileMoveBranch     = "feat/profile-move"
+	profileMoveIgnored    = "DATABASE_URL=local"
 )
 
 // fakeProfileMoveWorktrees stands in for the daemon worktree service at the I/O
@@ -51,11 +54,19 @@ type fakeProfileMoveWorktrees struct {
 	// stopAt names the step whose goroutine stops, as a daemon stop would leave it.
 	stopAt  string
 	creates map[string]int
+	// failFiles refuses the ignored files while the move plans.
+	failFiles error
+	// failPlace refuses the next return of the kept files.
+	failPlace error
+	kept      map[string]string
+	placed    map[string]bool
 }
 
 type fakeMoveWorktree struct {
 	root, profileID, branch string
-	released                bool
+	// ignored is the content of the checkout's ignored files; a release deletes it.
+	ignored  string
+	released bool
 	// stuck is a checkout that is neither ready nor gone and still holds its branch.
 	stuck bool
 }
@@ -67,6 +78,7 @@ func newFakeProfileMoveWorktrees(
 	return &fakeProfileMoveWorktrees{
 		db: db, workspace: workspaceID, base: t.TempDir(),
 		worktrees: map[string]*fakeMoveWorktree{}, failCreate: map[string]error{}, creates: map[string]int{},
+		kept: map[string]string{}, placed: map[string]bool{},
 	}
 }
 
@@ -92,6 +104,7 @@ func (f *fakeProfileMoveWorktrees) add(t *testing.T, profileID string) string {
 	if err != nil {
 		t.Fatalf("add worktree: %v", err)
 	}
+	f.worktrees[id].ignored = profileMoveIgnored
 	return id
 }
 
@@ -116,7 +129,9 @@ func (f *fakeProfileMoveWorktrees) addLocked(profileID, id string) (string, stri
 	}); err != nil {
 		return "", "", err
 	}
-	f.worktrees[id] = &fakeMoveWorktree{root: root, profileID: profileID, branch: profileMoveBranch}
+	f.worktrees[id] = &fakeMoveWorktree{
+		root: root, profileID: profileID, branch: profileMoveBranch, ignored: "from copy_list",
+	}
 	return id, root, nil
 }
 
@@ -201,7 +216,7 @@ func (f *fakeProfileMoveWorktrees) ReleaseProfileMoveWorktree(_ context.Context,
 		f.failRelease = nil
 		return err
 	}
-	item.released = true
+	item.released, item.ignored = true, ""
 	f.releases = append(f.releases, worktreeID)
 	if err := f.failAfterRelease; err != nil {
 		f.failAfterRelease = nil
@@ -236,6 +251,67 @@ func (f *fakeProfileMoveWorktrees) createLocked(
 	}
 	f.creates[profileID]++
 	return f.addLocked(profileID, worktreeID)
+}
+
+func (f *fakeProfileMoveWorktrees) CheckProfileMoveFiles(context.Context, string, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failFiles
+}
+
+func (f *fakeProfileMoveWorktrees) KeepProfileMoveFiles(_ context.Context, _ string, worktreeID, key string) error {
+	f.step("keep")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	item, ok := f.worktrees[worktreeID]
+	if !ok || item.released {
+		return fmt.Errorf("worktree %s has no checkout", worktreeID)
+	}
+	f.kept[key] = item.ignored
+	return nil
+}
+
+func (f *fakeProfileMoveWorktrees) PlaceProfileMoveFiles(_ context.Context, _ string, worktreeID, key string) error {
+	profileID, err := f.placeLocked(worktreeID, key)
+	if err == nil {
+		f.step("placed:" + profileID)
+	}
+	return err
+}
+
+func (f *fakeProfileMoveWorktrees) placeLocked(worktreeID, key string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.failPlace; err != nil {
+		f.failPlace = nil
+		return "", err
+	}
+	item, ok := f.worktrees[worktreeID]
+	if !ok || item.released {
+		return "", fmt.Errorf("worktree %s has no checkout", worktreeID)
+	}
+	if ignored, ok := f.kept[key]; ok && !f.placed[worktreeID] {
+		item.ignored, f.placed[worktreeID] = ignored, true
+	}
+	return item.profileID, nil
+}
+
+func (f *fakeProfileMoveWorktrees) ListProfileMoveFiles(context.Context) ([]string, error) {
+	return f.keptKeys(), nil
+}
+
+func (f *fakeProfileMoveWorktrees) DropProfileMoveFiles(_ context.Context, key string) error {
+	f.step("drop")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.kept, key)
+	return nil
+}
+
+func (f *fakeProfileMoveWorktrees) keptKeys() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Collect(maps.Keys(f.kept))
 }
 
 func (f *fakeProfileMoveWorktrees) releaseCount() int {
@@ -566,6 +642,10 @@ func TestManagerMoveToProfile(t *testing.T) {
 			}
 			if released, _ := h.worktrees.get(sourceWorktree); !released.released {
 				t.Fatalf("source worktree %s was not released", sourceWorktree)
+			}
+			if kept := h.worktrees.keptKeys(); target.ignored != profileMoveIgnored || len(kept) != 0 {
+				t.Fatalf("ignored files of the copy = %q, still kept %v; want the source files and nothing kept",
+					target.ignored, kept)
 			}
 			if result.Original == nil || result.Original.ID != source.ID || !h.archivedAt(t, source.ID) {
 				t.Fatalf("original = %#v, want %s archived", result.Original, source.ID)
@@ -1193,6 +1273,16 @@ func TestManagerMoveToProfile(t *testing.T) {
 				},
 			},
 			{
+				name: "Should refuse ignored files that it cannot copy", reason: ProfileMoveRefusalWorktreeIgnoredFiles,
+				setup: func(t *testing.T, h *profileMoveHarness) (context.Context, string, string) {
+					source := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
+					h.worktrees.mu.Lock()
+					h.worktrees.failFiles = &ProfileMoveError{Reason: ProfileMoveRefusalWorktreeIgnoredFiles}
+					h.worktrees.mu.Unlock()
+					return testutil.Context(t), source.ID, profileMoveTargetID
+				},
+			},
+			{
 				name: "Should refuse the calling session", reason: ProfileMoveRefusalOwnSession,
 				setup: func(t *testing.T, h *profileMoveHarness) (context.Context, string, string) {
 					source := h.stoppedSource(t, "", "")
@@ -1587,7 +1677,8 @@ func (h *profileMoveHarness) targetSessions(t *testing.T) []store.SessionInfo {
 }
 
 // requireRolledBack asserts the original is unarchived on a live source-profile
-// checkout of its branch, with no copy and no target checkout left.
+// checkout of its branch with its ignored files, and that no copy, no target checkout
+// and no kept file is left.
 func (h *profileMoveHarness) requireRolledBack(t *testing.T, sessionID string, move store.SessionProfileMove) {
 	t.Helper()
 	original, err := h.manager.Status(testutil.Context(t), sessionID)
@@ -1599,6 +1690,10 @@ func (h *profileMoveHarness) requireRolledBack(t *testing.T, sessionID string, m
 		bound.branch != profileMoveBranch {
 		t.Fatalf("original = archived %t on %q (%#v), want unarchived on a source-profile checkout of %s",
 			h.archivedAt(t, sessionID), original.WorktreeID, bound, profileMoveBranch)
+	}
+	if kept := h.worktrees.keptKeys(); bound.ignored != profileMoveIgnored || len(kept) != 0 {
+		t.Fatalf("ignored files of the original = %q, still kept %v; want its own files and nothing kept",
+			bound.ignored, kept)
 	}
 	if target, ok := h.worktrees.get(move.TargetWorktreeID); ok && !target.released {
 		t.Fatalf("target worktree %s is still checked out", move.TargetWorktreeID)
@@ -1624,7 +1719,8 @@ func TestManagerRecoverProfileMoves(t *testing.T) {
 			completed bool
 		}{
 			{name: "Should restore the original when the stop follows the journal", step: "journaled"},
-			{name: "Should unarchive the original when the stop follows the archive", step: "release"},
+			{name: "Should unarchive the original when the stop follows the archive", step: "keep"},
+			{name: "Should keep the source checkout when the stop follows the copy of its files", step: "release"},
 			{
 				name: "Should check the branch out again when the stop follows the release",
 				step: "create:" + profileMoveTargetID,
@@ -1632,6 +1728,10 @@ func TestManagerRecoverProfileMoves(t *testing.T) {
 			{
 				name: "Should release the target checkout when the stop follows its creation",
 				step: "created:" + profileMoveTargetID,
+			},
+			{
+				name: "Should return the ignored files when the stop follows their arrival in the target",
+				step: "placed:" + profileMoveTargetID,
 			},
 			{name: "Should complete the move when the stop follows the copy", step: "close", completed: true},
 		}
@@ -1664,6 +1764,10 @@ func TestManagerRecoverProfileMoves(t *testing.T) {
 				}
 				if _, open := h.openMove(t, source.ID); open {
 					t.Fatal("the completed move is still journaled")
+				}
+				if kept := h.worktrees.keptKeys(); target.ignored != profileMoveIgnored || len(kept) != 0 {
+					t.Fatalf("ignored files of the copy = %q, still kept %v; want the source files and nothing kept",
+						target.ignored, kept)
 				}
 			})
 		}
@@ -1728,6 +1832,50 @@ func TestManagerRecoverProfileMoves(t *testing.T) {
 		original, _ := h.manager.Status(testutil.Context(t), source.ID)
 		if original.WorktreeID == move.RestoreWorktreeID || original.WorktreeID == move.SourceWorktreeID {
 			t.Fatalf("original on %q, want a fresh restore checkout", original.WorktreeID)
+		}
+	})
+
+	t.Run("Should keep the ignored files until a later recovery can return them", func(t *testing.T) {
+		t.Parallel()
+
+		h := newStoppingProfileMoveHarness(t)
+		source := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
+		h.stopAt(t, "created:"+profileMoveTargetID, func() { _, _ = h.move(testutil.Context(t), source.ID) })
+		move, _ := h.openMove(t, source.ID)
+		cause := errors.New("no space left on device")
+		h.worktrees.mu.Lock()
+		h.worktrees.failPlace = cause
+		h.worktrees.mu.Unlock()
+
+		if err := h.manager.RecoverProfileMoves(testutil.Context(t)); !errors.Is(err, cause) {
+			t.Fatalf("RecoverProfileMoves() error = %v, want %v", err, cause)
+		}
+		_, open := h.openMove(t, source.ID)
+		if kept := h.worktrees.keptKeys(); !open || !slices.Equal(kept, []string{move.TargetWorktreeID}) {
+			t.Fatalf("after a failed return: journaled %t, kept %v; want both", open, kept)
+		}
+		if err := h.manager.RecoverProfileMoves(testutil.Context(t)); err != nil {
+			t.Fatalf("RecoverProfileMoves() retry error = %v", err)
+		}
+		h.requireRolledBack(t, source.ID, move)
+	})
+
+	t.Run("Should delete the kept files of a move that closed right before the stop", func(t *testing.T) {
+		t.Parallel()
+
+		h := newStoppingProfileMoveHarness(t)
+		source := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
+		h.stopAt(t, "drop", func() { _, _ = h.move(testutil.Context(t), source.ID) })
+		if _, open := h.openMove(t, source.ID); open || len(h.worktrees.keptKeys()) != 1 {
+			t.Fatalf("after the stop: journaled %t, kept %v; want a closed move with its files",
+				open, h.worktrees.keptKeys())
+		}
+
+		if err := h.manager.RecoverProfileMoves(testutil.Context(t)); err != nil {
+			t.Fatalf("RecoverProfileMoves() error = %v", err)
+		}
+		if kept := h.worktrees.keptKeys(); len(kept) != 0 {
+			t.Fatalf("kept files after the recovery = %v, want none", kept)
 		}
 	})
 

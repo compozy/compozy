@@ -364,9 +364,10 @@ func TestFilePreviewIsolation(t *testing.T) {
 		}
 		content := performRequest(t, fixture.handler, http.MethodGet,
 			"/api/workspaces/ws/files/content?path=docs/note.txt", nil)
-		if content.Code != http.StatusOK || content.Header().Get("X-Frame-Options") != "DENY" {
-			t.Fatalf("content = %d, X-Frame-Options %q", content.Code, content.Header().Get("X-Frame-Options"))
+		if content.Code != http.StatusOK {
+			t.Fatalf("content = %d %s", content.Code, content.Body)
 		}
+		assertBrowserIsolationHeaders(t, content.Header())
 		rebound := performRequest(t, fixture.handler, http.MethodGet, "http://evil.example"+preview.URL, nil)
 		if rebound.Code != http.StatusForbidden {
 			t.Fatalf("preview for a rebound host = %d", rebound.Code)

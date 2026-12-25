@@ -16,34 +16,55 @@ import (
 // lastAccess changes after the entry is stored.
 type parsedSkillFile struct {
 	skill      *Skill
-	warnings   []Warning
+	scan       skillScan
 	snapshots  map[string]filesnap.Snapshot
 	lastAccess time.Time
 }
 
-// parseSkillFile returns the definition and the content warnings of one skill
+// skillScan holds the content warnings of one skill file for both kinds of
+// origin, because the origin of the skill is known only after the parse.
+type skillScan struct {
+	own        []Warning
+	thirdParty []Warning
+}
+
+func scanSkillContent(skill *Skill, content string) skillScan {
+	return skillScan{
+		own:        verifyContent(content, skill.bodyLine, true),
+		thirdParty: verifyContent(content, skill.bodyLine, false),
+	}
+}
+
+func (s skillScan) warnings(skill *Skill) []Warning {
+	if isThirdPartySkill(skill) {
+		return cloneWarnings(s.thirdParty)
+	}
+	return cloneWarnings(s.own)
+}
+
+// parseSkillFile returns the definition and the content scan of one skill
 // file. It reads the file again only after the file or its MCP sidecar changes.
-func (r *Registry) parseSkillFile(path string) (*Skill, []Warning, error) {
+func (r *Registry) parseSkillFile(path string) (*Skill, skillScan, error) {
 	// The snapshots come first, so a change during the read invalidates the entry.
 	snapshots, reusable := skillFileSnapshots(path)
 	if reusable {
 		if entry := r.cachedSkillFile(path, snapshots); entry != nil {
-			return cloneSkill(entry.skill), cloneWarnings(entry.warnings), nil
+			return cloneSkill(entry.skill), entry.scan, nil
 		}
 	}
 	skill, content, err := parseSkillFileDocument(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, skillScan{}, err
 	}
-	warnings := VerifyContent(content)
+	scan := scanSkillContent(skill, content)
 	if reusable {
 		r.storeSkillFile(path, &parsedSkillFile{
 			skill:     cloneSkill(skill),
-			warnings:  cloneWarnings(warnings),
+			scan:      scan,
 			snapshots: snapshots,
 		})
 	}
-	return skill, warnings, nil
+	return skill, scan, nil
 }
 
 func (r *Registry) cachedSkillFile(path string, snapshots map[string]filesnap.Snapshot) *parsedSkillFile {

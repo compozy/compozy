@@ -1195,7 +1195,8 @@ func TestAttentionNotificationAutomationFailures(t *testing.T) {
 					before.Total, before.NeedsYou, before.Finished, len(before.Items))
 			}
 			trigger, foreign, job := before.Items[0], before.Items[1], before.Items[2]
-			if foreign.RunID != "run-marketing" {
+			if foreign.RunID != "run-marketing" || foreign.Detail != "Paused after 5 failed runs" ||
+				foreign.FailureStreak != 5 || !foreign.PausedJob {
 				t.Fatalf("foreign profile failure = %+v", foreign)
 			}
 			if trigger.Kind != "automation-trigger-failure" || trigger.Title != "Event briefing" ||
@@ -1204,7 +1205,7 @@ func TestAttentionNotificationAutomationFailures(t *testing.T) {
 			}
 			if job.Kind != "automation-job-failure" || job.Title != "Morning briefing" ||
 				job.WorkspaceLabel != "Alpha" || job.Detail != "Run failed" || job.SourceID != "briefing" ||
-				job.RunID != "run-000" || job.ID == before.Items[3].ID {
+				job.RunID != "run-000" || job.ID == before.Items[3].ID || job.FailureStreak != 0 || job.PausedJob {
 				t.Fatalf("job notice = %+v", job)
 			}
 
@@ -1262,6 +1263,10 @@ func seedBellAutomationFailures(t *testing.T, db *globaldb.GlobalDB, at time.Tim
 		bellMarketingProfileID, store.FormatTimestamp(at.Add(30*time.Second)), store.DefaultProfileID, stamp,
 		store.DefaultProfileID, stamp,
 		store.DefaultProfileID, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().ExecContext(t.Context(), `UPDATE automation_runs
+		SET metadata_json = '{"failure_streak":5,"paused_job":true}' WHERE id = 'run-marketing'`); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -16,13 +16,17 @@ type AttentionNotificationPayload struct {
 	Badge          string    `json:"badge,omitempty"`
 	AgentName      string    `json:"agent_name,omitempty"`
 	RunID          string    `json:"run_id,omitempty"`
-	NodeID         string    `json:"node_id,omitempty"`
-	ItemIndex      int       `json:"item_index"`
-	Generation     int       `json:"generation"`
-	LoopName       string    `json:"loop_name,omitempty"`
-	RequestKind    string    `json:"request_kind,omitempty"`
-	TerminalID     string    `json:"terminal_id,omitempty"`
-	Redacted       bool      `json:"redacted"`
+	// FailureStreak is the count of failed automation runs in a row, on the run that reached the limit.
+	FailureStreak int `json:"failure_streak,omitempty"`
+	// PausedJob reports that this run paused its automation job.
+	PausedJob   bool   `json:"paused_job,omitempty"`
+	NodeID      string `json:"node_id,omitempty"`
+	ItemIndex   int    `json:"item_index"`
+	Generation  int    `json:"generation"`
+	LoopName    string `json:"loop_name,omitempty"`
+	RequestKind string `json:"request_kind,omitempty"`
+	TerminalID  string `json:"terminal_id,omitempty"`
+	Redacted    bool   `json:"redacted"`
 	// SessionType and InstanceID let a session row name a non-operator origin, as the session
 	// payload's type and instance_id do.
 	SessionType string                `json:"session_type,omitempty"`

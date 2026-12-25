@@ -321,14 +321,14 @@ func (r *Registry) loadAgentLocalSkill(
 	agentName string,
 	disabledSkills []string,
 ) error {
-	skill, warnings, parseErr := r.parseSkillFile(skillPath)
+	skill, scan, parseErr := r.parseSkillFile(skillPath)
 	if parseErr != nil {
 		return wrapAgentLocalLoadError("parse", skillPath, agentName, parseErr)
 	}
 	if err := r.assignSourceAndProvenance(skill, SourceAgentLocal); err != nil {
 		return wrapAgentLocalLoadError("validation", skillPath, agentName, err)
 	}
-	if err := r.processSkillStrict(dst, skill, warnings, disabledSkills); err != nil {
+	if err := r.processSkillStrict(dst, skill, scan.warnings(skill), disabledSkills); err != nil {
 		code := "validation"
 		if errors.Is(err, errAgentLocalVerification) {
 			code = "verification"
