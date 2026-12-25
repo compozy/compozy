@@ -41,9 +41,9 @@ func requestTimedOut(status int, err error) bool {
 	return status == http.StatusInternalServerError && errors.Is(err, context.DeadlineExceeded)
 }
 
-// enrichRequestTimeoutError keeps the code of a domain error that already explains the timeout.
+// enrichRequestTimeoutError keeps the code or the diagnostic of a domain error that already explains the timeout.
 func enrichRequestTimeoutError(payload *contract.ErrorPayload, err error) {
-	if _, ok := errors.AsType[*requestTimeoutError](err); ok && payload.Code == "" {
+	if _, ok := errors.AsType[*requestTimeoutError](err); ok && payload.Code == "" && payload.Diagnostic == nil {
 		payload.Code = requestTimeoutCode
 	}
 }

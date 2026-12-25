@@ -483,20 +483,3 @@ func (h *BaseHandlers) validateCreateSessionRequest(req contract.CreateSessionRe
 func (h *BaseHandlers) lookupWorkspaceID(ctx context.Context, ref string) (string, error) {
 	return lookupWorkspaceID(ctx, h.transportName(), h.Workspaces, ref)
 }
-
-// SessionPayloadsForWorkspace filters and converts sessions for one workspace.
-func SessionPayloadsForWorkspace(
-	infos []*session.Info,
-	workspaceID string,
-	readScope store.ReadScope,
-	spawnMaxChildren int,
-) []contract.SessionPayload {
-	visible := visibleSessionInfosInternal(filterSessionInfosByWorkspaceIDInternal(infos, workspaceID))
-	filtered := visible[:0]
-	for _, info := range visible {
-		if readScope.Matches(info.ProfileID) {
-			filtered = append(filtered, info)
-		}
-	}
-	return SessionPayloadsFromInfos(filtered, spawnMaxChildren)
-}

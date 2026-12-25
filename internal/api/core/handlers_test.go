@@ -6406,6 +6406,13 @@ func TestBaseHandlersAgentDefinitionMutations(t *testing.T) {
 				repeat.Body.String(),
 			)
 		}
+		unknown := performRequest(t, fixture.Engine, http.MethodDelete, "/agents/ghost?workspace=alpha", nil)
+		var refusal contract.ErrorPayload
+		decodeJSON(t, unknown.Body.Bytes(), &refusal)
+		if unknown.Code != http.StatusNotFound || refusal.Code != "agent_not_found" ||
+			!strings.Contains(refusal.Error, "compozy agent list") {
+			t.Fatalf("unknown agent delete = %d %#v, want agent_not_found and the next step", unknown.Code, refusal)
+		}
 	})
 
 	t.Run("Should preserve the workspace definition when history purge fails", func(t *testing.T) {
@@ -6988,18 +6995,24 @@ func TestBaseHandlersAgentCatalogEndpoints(t *testing.T) {
 			t.Fatalf("get onboarding catalog status = %d, want %d", onboardingResp.Code, http.StatusOK)
 		}
 
-		missingResp := performRequest(t, fixture.Engine, http.MethodGet, "/agents/missing", nil)
-		if missingResp.Code != http.StatusNotFound {
-			t.Fatalf("get missing catalog agent status = %d, want %d", missingResp.Code, http.StatusNotFound)
+		assertMissing := func(method string) {
+			t.Helper()
+			missingResp := performRequest(t, fixture.Engine, method, "/agents/missing", nil)
+			if missingResp.Code != http.StatusNotFound {
+				t.Fatalf("%s missing agent status = %d, want %d", method, missingResp.Code, http.StatusNotFound)
+			}
+			var payload contract.ErrorPayload
+			decodeJSON(t, missingResp.Body.Bytes(), &payload)
+			if payload.Code != "agent_not_found" ||
+				payload.Error != `Agent "missing" does not exist. Run "compozy agent list" to see the agents.` {
+				t.Fatalf("%s missing agent payload = %#v, want the agent name and the next step", method, payload)
+			}
 		}
-		var missingPayload contract.ErrorPayload
-		if err := json.Unmarshal(missingResp.Body.Bytes(), &missingPayload); err != nil {
-			t.Fatalf("json.Unmarshal(missing catalog error) error = %v; body=%s", err, missingResp.Body.String())
-		}
-		if missingPayload.Code != "agent_not_found" ||
-			missingPayload.Error != `Agent "missing" does not exist. Run "compozy agent list" to see the agents.` {
-			t.Fatalf("missing catalog payload = %#v, want the agent name and the next step", missingPayload)
-		}
+		assertMissing(http.MethodGet)
+		// The live catalog serves the same refusal to a read and to a change.
+		fixture.Handlers.AgentCatalog = stubAgentCatalog{}
+		assertMissing(http.MethodGet)
+		assertMissing(http.MethodDelete)
 	})
 }
 

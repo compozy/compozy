@@ -469,6 +469,30 @@ func TestRespondErrorDiagnosticPayload(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep the diagnostic code of a derive failure after an expired deadline", func(t *testing.T) {
+		t.Parallel()
+		item := diagnostics.NewItem(diagnostics.ItemSpec{
+			ID:            "daemon.unavailable",
+			Code:          contract.CodeDaemonUnavailable,
+			Category:      contract.CategoryDaemon,
+			Title:         "Daemon unavailable",
+			Message:       "The start took too long.",
+			Severity:      contract.SeverityError,
+			DataFreshness: contract.FreshnessLive,
+		})
+		for _, tc := range []struct {
+			err      error
+			wantCode string
+		}{
+			{diagnostics.NewStructuredError(item, context.DeadlineExceeded), contract.CodeDaemonUnavailable},
+			{fmt.Errorf("start: %w", context.DeadlineExceeded), "request_timed_out"},
+		} {
+			payload := deriveErrorPayload(ErrorPayloadForStatus(http.StatusInternalServerError, tc.err, true), tc.err)
+			if payload.Code != tc.wantCode {
+				t.Fatalf("derive payload code = %q, want %q", payload.Code, tc.wantCode)
+			}
+		}
+	})
 	t.Run("Should return redacted retry guidance after a failed session reload and replay", func(t *testing.T) {
 		t.Parallel()
 		const secret = "sk-live-0123456789abcdefghijklmnopqrstuv"

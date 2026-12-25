@@ -389,6 +389,23 @@ func SessionPayloadsFromInfos(infos []*session.Info, spawnMaxChildren int) []con
 	return payload
 }
 
+// SessionPayloadsForWorkspace filters and converts sessions for one workspace.
+func SessionPayloadsForWorkspace(
+	infos []*session.Info,
+	workspaceID string,
+	readScope store.ReadScope,
+	spawnMaxChildren int,
+) []contract.SessionPayload {
+	visible := visibleSessionInfosInternal(filterSessionInfosByWorkspaceIDInternal(infos, workspaceID))
+	filtered := visible[:0]
+	for _, info := range visible {
+		if readScope.Matches(info.ProfileID) {
+			filtered = append(filtered, info)
+		}
+	}
+	return SessionPayloadsFromInfos(filtered, spawnMaxChildren)
+}
+
 func sessionPayloadWaitingOn(info *session.Info, badge session.Badge) session.WaitingOn {
 	if badge != session.BadgeWaiting || info == nil || info.Supervision == nil {
 		return ""

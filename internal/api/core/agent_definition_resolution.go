@@ -77,7 +77,7 @@ func (h *BaseHandlers) resolveAgentDefinition(
 				Config:      cfg,
 			}, nil
 		}
-		return resolvedAgentDefinition{}, fmt.Errorf("%w: %s", os.ErrNotExist, target)
+		return resolvedAgentDefinition{}, newAgentNotFoundError(target)
 	}
 
 	agent, err := h.AgentLoader(target, h.HomePaths)
@@ -129,11 +129,9 @@ func (h *BaseHandlers) resolveWorkspaceAgentDefinition(
 			Config:             resolved.Config,
 		}, nil
 	}
-	return resolvedAgentDefinition{}, fmt.Errorf(
-		"api: agent %q is not available in workspace %q: %w",
+	return resolvedAgentDefinition{}, newWorkspaceAgentNotFoundError(
 		target,
 		canonicalWorkspaceDisplay(&resolved, workspaceRef),
-		workspacepkg.ErrAgentNotAvailable,
 	)
 }
 
