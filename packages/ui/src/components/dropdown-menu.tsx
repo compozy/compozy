@@ -6,6 +6,7 @@ import { CheckIcon, ChevronRightIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { MENU_POPUP_MOTION } from "./dropdown-menu-motion";
 import { usePopupOpener } from "./hooks/use-popup-opener";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -35,7 +36,7 @@ function DropdownMenuContent({
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
-        className="isolate z-50 outline-none"
+        className={cn("isolate z-50 outline-none", anchor === undefined && HIDE_WITH_TRIGGER)}
         anchor={anchor}
         align={align}
         alignOffset={alignOffset}

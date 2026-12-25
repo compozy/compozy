@@ -14,6 +14,7 @@ import {
   usePopoverMotion,
 } from "./hooks/use-popover-motion";
 import { usePopupOpener } from "./hooks/use-popup-opener";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 import { useInitialState } from "./use-initial-state";
 
 type PopoverRootProps = PopoverPrimitive.Root.Props;
@@ -122,7 +123,7 @@ function PopoverContent({
             side={side}
             sideOffset={sideOffset}
             anchor={anchor}
-            className="isolate z-50"
+            className={cn("isolate z-50", anchor === undefined && HIDE_WITH_TRIGGER)}
           >
             <AnimatedPopoverPopup
               ref={mergedPopupRef}

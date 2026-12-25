@@ -12,6 +12,7 @@ import {
   type TooltipMotionContextValue,
   useTooltipMotion,
 } from "./hooks/use-tooltip-motion";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 import { useInitialState } from "./use-initial-state";
 
 function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props) {
@@ -96,7 +97,10 @@ function TooltipContent({
             anchor={anchor}
             side={side}
             sideOffset={sideOffset}
-            className="pointer-events-none isolate z-50"
+            className={cn(
+              "pointer-events-none isolate z-50",
+              anchor === undefined && HIDE_WITH_TRIGGER
+            )}
           >
             <TooltipPrimitive.Popup
               data-slot="tooltip-content"

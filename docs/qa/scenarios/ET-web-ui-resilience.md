@@ -42,3 +42,10 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 QA impact 2026-10-08 (Automations spec task 07): the Jobs and Triggers web apps merged into one Automations window. Web entry points moved to `/automations` (old `/jobs*` and `/triggers*` links redirect until v0.5.0); walk through the new route. Daemon, CLI and API behavior in this scenario is unchanged.
+
+QA impact 2026-12-24 (web sweep): a popover, menu, select or hover card is not visible while its trigger
+is out of view. In a session that streams an answer, open the More actions menu of an old message and
+let the transcript follow the answer. The menu must not stay over the window head or over another
+window. Escape closes it. Then open a popover with a text field in a scrolling panel, type in it and
+scroll the trigger away and back: the text and the focus stay. A menu that opens at the pointer, such as
+the menu of a session row, stays visible at the edge of the screen.

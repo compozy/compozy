@@ -9,6 +9,7 @@ import { Folder } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../input-group";
+import { HIDE_WITH_TRIGGER } from "../popup-anchor";
 
 export interface DirectoryPickerSuggestion {
   /** Text the field takes when the suggestion is chosen — usually the path plus a separator. */
@@ -127,7 +128,11 @@ function DirectoryPickerInput({
           />
         </AutocompletePrimitive.InputGroup>
         <AutocompletePrimitive.Portal>
-          <AutocompletePrimitive.Positioner align="start" className="isolate z-50" sideOffset={6}>
+          <AutocompletePrimitive.Positioner
+            align="start"
+            className={cn("isolate z-50", HIDE_WITH_TRIGGER)}
+            sideOffset={6}
+          >
             <AutocompletePrimitive.Popup
               className="max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-fg shadow-pop duration-fast app-motion-safe:data-closed:animate-out data-closed:fade-out-0 app-motion-safe:data-open:animate-in data-open:fade-in-0"
               data-slot="directory-picker-suggestions"
