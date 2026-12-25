@@ -228,12 +228,12 @@ func buildInstallWizardInput(cfg *compozyconfig.Config) installWizardInput {
 		resolved, err := cfg.ResolveProvider(provider)
 		if err == nil {
 			suggestedModels[provider] = strings.TrimSpace(resolved.Models.Default)
-			modelRequired[provider] = installProviderRequiresModel(resolved)
+			modelRequired[provider] = resolved.RequiresRuntimeModel()
 			continue
 		}
 		configured := cfg.Providers[provider]
 		suggestedModels[provider] = strings.TrimSpace(configured.Models.Default)
-		modelRequired[provider] = installProviderRequiresModel(configured)
+		modelRequired[provider] = configured.RequiresRuntimeModel()
 	}
 
 	selectedProvider := compozyconfig.CanonicalProviderName(cfg.Defaults.Provider)
@@ -254,10 +254,6 @@ func buildInstallWizardInput(cfg *compozyconfig.Config) installWizardInput {
 		SuggestedModels:  suggestedModels,
 		ModelRequired:    modelRequired,
 	}
-}
-
-func installProviderRequiresModel(provider compozyconfig.ProviderConfig) bool {
-	return provider.RequiresRuntimeModel()
 }
 
 func installBundle(record installRecord) outputBundle {

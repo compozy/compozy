@@ -80,6 +80,10 @@ class Compozy < Formula
     bin.install "compozy"
   end
 
+  def caveats
+    "After an upgrade, run compozy daemon restart to use the installed version."
+  end
+
   test do
     system "#{bin}/compozy", "version"
   end

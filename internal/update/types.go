@@ -197,6 +197,7 @@ type Manager struct {
 	lookPath          func(string) (string, error)
 	runCommand        func(context.Context, string, ...string) (string, error)
 	bundleVerifier    BundleVerifier
+	canReplaceBinary  func(string) bool
 	binaryApplier     BinaryApplier
 	artifactPolicy    ArtifactPolicy
 	releaseTrack      releaseTrack

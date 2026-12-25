@@ -14,6 +14,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	compozyupdate "github.com/compozy/compozy/internal/update"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type stubUpdateManager struct {
@@ -28,6 +29,10 @@ type stubUpdateManager struct {
 	finalizeFn     func(compozyupdate.AppliedBinary) error
 	operationStore *compozyupdate.OperationStore
 	runtimeTarget  string
+}
+
+func (s stubUpdateManager) InstallMethod(context.Context) (string, bool, error) {
+	return string(compozyupdate.InstallMethodDirectBinary), false, nil
 }
 
 func (s stubUpdateManager) AppRunning() (bool, error) {
@@ -199,6 +204,62 @@ func TestManagedRecommendationReportsNPMCommands(t *testing.T) {
 		uninstall := managedRecommendation("nodejs", "uninstall CompozyOS")
 		if !strings.Contains(uninstall, "npm uninstall -g @compozy/cli") {
 			t.Fatalf("managedRecommendation(uninstall) = %q, want npm uninstall command", uninstall)
+		}
+	})
+}
+
+func TestUninstallProtectsManagedWorktrees(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse an untracked file even when Git hides untracked files", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := compozyconfig.EnsureHomeLayout(home); err != nil {
+			t.Fatal(err)
+		}
+		source := t.TempDir()
+		path := filepath.Join(home.HomeDir, "worktrees", "project", "draft")
+		git := worktree.NewDeferredGitRunner(0)
+		for _, args := range [][]string{
+			{"init", "--initial-branch=base"},
+			{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"},
+			{"config", "status.showUntrackedFiles", "no"},
+			{"worktree", "add", "-b", "draft", path},
+		} {
+			if _, out, err := git.Run(t.Context(), source, args...); err != nil {
+				t.Fatalf("git %v: %s %v", args, out, err)
+			}
+		}
+		draft := filepath.Join(path, "draft.txt")
+		writeFile(t, draft, "work")
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"uninstall",
+			"--purge",
+			"--force",
+		); err == nil ||
+			!strings.Contains(err.Error(), "draft") {
+			t.Fatalf("purge error = %v", err)
+		}
+		if data, err := os.ReadFile(draft); err != nil || string(data) != "work" {
+			t.Fatalf("draft = %q, %v", data, err)
+		}
+		if _, _, err := executeRootCommand(
+			t,
+			deps,
+			"uninstall",
+			"--purge",
+			"--force",
+			"--discard-worktrees",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(draft); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("explicit discard error = %v", err)
 		}
 	})
 }

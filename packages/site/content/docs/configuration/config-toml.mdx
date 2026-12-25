@@ -19,6 +19,8 @@ Unknown TOML keys are errors. Use the supported sections below. Retired tables a
 CompozyOS archives them on load instead of failing; see
 [Archived retired settings](#archived-retired-settings).
 
+When the daemon is offline, `compozy config set` reads the saved profile selection from the local database. Use `--profile default` to edit the default profile explicitly.
+
 <OperatorNote>
   The daemon takes `COMPOZY_HOME` from its own process environment and ignores a value in
   `<workspace>/.env`. See [`.env` and

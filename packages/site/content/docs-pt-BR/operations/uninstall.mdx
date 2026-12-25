@@ -50,6 +50,10 @@ Se `COMPOZY_MANAGED` estiver definida, `compozy uninstall` não altera nada e mo
 
 Pule esta etapa se quiser manter os dados. O comando a seguir faz o mesmo que `compozy uninstall` e depois exclui todo o diretório inicial.
 
+A exclusão para se uma worktree gerenciada tiver alterações ou arquivos não rastreados ou ignorados. Ela também para se o Git não conseguir ler a worktree.
+Salve ou mova as worktrees listadas primeiro. Acrescente `--discard-worktrees` somente para excluí-las de forma permanente.
+O comando também exclui os backups na pasta inicial.
+
 ```bash
 compozy uninstall --purge --force
 ```

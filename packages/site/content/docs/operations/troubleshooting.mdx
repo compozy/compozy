@@ -612,3 +612,12 @@ private prompts.
 - [Database Operations](/docs/operations/database) covers inspection steps.
 - [Back up, restore and move](/docs/operations/backup-and-restore) covers the complete home.
 - [Production Checklist](/docs/operations/production) turns these checks into a readiness gate.
+
+## Offline checks
+
+Run `compozy doctor --only local.log`. It counts warnings and errors from the last 24 hours in the final 256 KiB of `compozy.log`.
+The report excludes message text. Use `compozy status` to check if the installed runtime differs from the running version.
+After a package manager upgrade, run `compozy daemon restart`.
+
+Without a daemon, `compozy config set` reads the saved profile from the local database.
+Use `--scope user` to repair the user configuration directly.

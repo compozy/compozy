@@ -1,4 +1,7 @@
 {
+    "Remove the CompozyOS home, including sessions, backups and clean worktrees": "Remover a pasta inicial do CompozyOS, inclusive sessões, backups e worktrees sem alterações",
+    "Confirm permanent removal of CompozyOS home data": "Confirmar a exclusão permanente dos dados da pasta inicial do CompozyOS",
+    "Allow --purge --force to delete worktrees with unsaved or unreadable files": "Permitir que --purge --force exclua worktrees com arquivos não salvos ou ilegíveis",
     "Read attempts of a case step": "Ler tentativas de uma etapa do caso",
     "Read case events in time order": "Ler eventos do caso em ordem cronológica",
     "Step identifier": "Identificador da etapa",
@@ -299,7 +302,7 @@
     "Rename a virtual desktop": "Renomear um desktop virtual",
     "Run runtime diagnostics": "Executar o diagnóstico do runtime",
     "Run runtime diagnostics.": "Executar o diagnóstico do runtime.",
-    "The local checks also work when no daemon answers: configuration, daemon process, user service, and disk space.": "As verificações locais também funcionam quando nenhum daemon responde: configuração, processo do daemon, serviço de usuário e espaço em disco.",
+    "Offline checks cover configuration, the daemon, recent log entries, the user service and disk space.": "As verificações locais incluem configuração, daemon, registros recentes, serviço do usuário e espaço em disco mesmo com o daemon offline.",
     "The daemon runs all other checks.": "O daemon executa todas as outras verificações.",
     "Stop admitting new work while in-flight work completes": "Suspender a entrada de trabalho até concluir o trabalho em andamento",
     "Build source into an immutable extension bundle": "Gerar um pacote imutável de extensão a partir do código-fonte",

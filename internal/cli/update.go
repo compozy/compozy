@@ -25,6 +25,7 @@ const (
 )
 
 type updateManager interface {
+	InstallMethod(context.Context) (string, bool, error)
 	AppRunning() (bool, error)
 	compozyupdate.CoordinatorManager
 	CheckAll(context.Context, compozyupdate.CheckOptions) (compozyupdate.MultiState, *compozyupdate.Release, error)
@@ -326,6 +327,9 @@ func updateBundle(record updateRecord, cause error) outputBundle {
 				)
 			}
 			if advice := humanUpdateAdvice(&record.Runtime); advice != "" {
+				if record.Runtime.Managed {
+					advice += " " + humanLabel("After the upgrade, run `compozy daemon restart`.")
+				}
 				rows = append(rows, keyValue{Label: "Recommendation", Value: advice})
 			}
 			if record.App != nil {
@@ -364,6 +368,14 @@ func updateBundle(record updateRecord, cause error) outputBundle {
 					record.App.LatestVersion,
 					appRunningLabel(record.App.Running),
 				))
+			}
+			if record.Runtime.Managed && record.Runtime.Status == compozyupdate.StatusAvailable &&
+				record.Runtime.Recommendation != "" {
+				fields = append(fields, "recommendation")
+				values = append(
+					values,
+					record.Runtime.Recommendation+" After the upgrade, run `compozy daemon restart`.",
+				)
 			}
 			return renderToonObject(updateUpdateKey, fields, values), nil
 		},

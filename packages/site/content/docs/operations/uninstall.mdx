@@ -56,6 +56,10 @@ that case, run `compozy daemon stop`.
 Skip this step if you want to keep the data. This command does the same as `compozy uninstall`, and then deletes
 the complete home:
 
+A purge stops if a managed worktree contains changes, untracked files or ignored files. It also stops if Git cannot read the checkout.
+Save or move the listed worktrees first. Add `--discard-worktrees` only to delete them permanently.
+The purge also deletes backups inside the home.
+
 ```bash
 compozy uninstall --purge --force
 ```

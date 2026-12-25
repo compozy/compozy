@@ -387,6 +387,41 @@ func TestTerminalAttachCommand(t *testing.T) {
 	})
 }
 
+func TestConfigOfflineProfile(t *testing.T) {
+	t.Parallel()
+	t.Run("Should write only the remembered profile with a stopped daemon", func(t *testing.T) {
+		t.Parallel()
+		deps, home := newStoppedDaemonTestDeps(t)
+		profiles := newToolIntegrationProfiles(t, home)
+		chosen, err := profiles.Create(
+			t.Context(),
+			profilepkg.CreateInput{Name: "marketing", Color: "#E8572A", Icon: "megaphone"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := profiles.PutSelection(
+			t.Context(),
+			profilepkg.Selection{Lens: profilepkg.SelectionLensGlobal, ProfileID: chosen.ID},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "set", "defaults.provider", "codex"); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(home.ProfilesDir, "marketing", "config.toml"))
+		if err != nil || !strings.Contains(string(data), "codex") {
+			t.Fatalf("profile file = %q, %v", data, err)
+		}
+		if data, err := os.ReadFile(
+			home.ConfigFile,
+		); err != nil && !errors.Is(err, os.ErrNotExist) ||
+			strings.Contains(string(data), "codex") {
+			t.Fatalf("global file = %q, %v", data, err)
+		}
+	})
+}
+
 func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { // IT-020
 	t.Parallel()
 

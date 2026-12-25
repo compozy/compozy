@@ -35,8 +35,12 @@ func (s *selectionStore) Get(
 	if err != nil {
 		return Selection{}, false, err
 	}
+	return readSelection(ctx, s.manager.store.ReadDB(), validated)
+}
+
+func readSelection(ctx context.Context, q queryer, validated Selection) (Selection, bool, error) {
 	var selection Selection
-	err = s.manager.store.ReadDB().QueryRowContext(
+	err := q.QueryRowContext(
 		ctx,
 		`SELECT lens, workspace_id, profile_id FROM profile_selections WHERE lens = ? AND workspace_id = ?`,
 		validated.Lens,

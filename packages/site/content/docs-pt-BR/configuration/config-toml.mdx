@@ -14,6 +14,8 @@ description: "Consulte o esquema completo de config.toml do CompozyOS, os padrõ
 
 Chaves TOML desconhecidas geram erros. Use as seções compatíveis descritas a seguir. A única exceção são as tabelas descontinuadas. O CompozyOS as arquiva durante a leitura e continua o carregamento. Consulte [Arquivamento das configurações descontinuadas](#archived-retired-settings).
 
+Quando o daemon está offline, `compozy config set` lê a seleção de perfil salva no banco de dados local. Use `--profile default` para editar o perfil padrão explicitamente.
+
 <OperatorNote>
   O daemon lê `COMPOZY_HOME` do ambiente do próprio processo e ignora um valor em `<workspace>/.env`. Consulte [`.env` e `COMPOZY_HOME`](/docs/workspaces/config-overlays#env-and-compozy_home).
 </OperatorNote>

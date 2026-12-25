@@ -26,6 +26,26 @@ import (
 )
 
 func TestManagerCheck(t *testing.T) {
+	t.Run("Should refuse a download when the direct install folder is read only", func(t *testing.T) {
+		t.Parallel()
+		manager, path := newManagerWithExecutable(t, &Config{RuntimeOS: runtimeOSLinux, RuntimeArch: runtimeArchAMD64})
+		manager.canReplaceBinary = func(actual string) bool {
+			if actual != path {
+				t.Fatalf("executable = %q, want %q", actual, path)
+			}
+			return false
+		}
+		state := manager.composeState(
+			installInfo{Method: string(InstallMethodDirectBinary)},
+			&Release{Version: "v1.1.0"},
+			nil,
+		)
+		if state.Status != StatusUnsupported || state.Supported ||
+			!strings.Contains(state.Recommendation, filepath.Dir(path)) {
+			t.Fatalf("unwritable target state = %+v", state)
+		}
+	})
+
 	for _, tc := range []struct {
 		name          string
 		withInstaller bool
