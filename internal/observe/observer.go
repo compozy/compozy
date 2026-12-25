@@ -138,6 +138,8 @@ type Observer struct {
 	toolCalls             toolCallDedup
 	eventSummaries        eventSummaryStreams
 	sessionDBSize         sessionDBSizeCache
+	recentUseMu           sync.Mutex
+	recentUseCache        recentUseCacheEntry
 	// activityOff stops the record of the agent's own stream. Its zero value is the default of [observability].
 	activityOff bool
 }

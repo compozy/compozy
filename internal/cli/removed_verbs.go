@@ -20,6 +20,7 @@ func registerRemovedGatewayCommands(root *cobra.Command) {
 	for _, name := range removedGatewayVerbs {
 		root.AddCommand(&cobra.Command{
 			Use: name, Hidden: true, DisableFlagParsing: true,
+			Args: cobra.ArbitraryArgs,
 			RunE: func(_ *cobra.Command, _ []string) error {
 				return removedGatewayUsage("compozy " + name)
 			},

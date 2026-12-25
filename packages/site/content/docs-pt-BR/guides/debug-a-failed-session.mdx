@@ -131,14 +131,15 @@ O CompozyOS evita repetir automaticamente o prompt interrompido porque os efeito
 
 ## Sintomas comuns
 
-| Sintoma                                      | Primeira verificação                                           | Leitura seguinte                                        |
-| -------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
-| `compozy session prompt` trava               | `compozy session events sess_1234 --follow`                    | [Streaming de eventos](/docs/sessions/events)           |
-| O prompt mostra uma resposta parcial e falha | `compozy session status sess_1234 -o json` e o pacote da falha | [Ciclo de vida da sessão](/docs/sessions/lifecycle)     |
-| A sessão para inesperadamente                | `compozy session status sess_1234 -o json`                     | [Ciclo de vida da sessão](/docs/sessions/lifecycle)     |
-| A interface web está desatualizada           | `compozy status` e `compozy doctor`                            | [Interface web](/docs/getting-started/web-ui)           |
-| O sistema recusa a conexão                   | `compozy session list --resumable` e `compozy session recap`   | [Retomada, conexão e reprodução](/docs/sessions/resume) |
-| O agente não vê o contexto do projeto        | `compozy workspace info <name>`                                | [Resolução de workspaces](/docs/workspaces/resolver)    |
+| Sintoma                                                  | Primeira verificação                                                                                       | Leitura seguinte                                                                            |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `compozy session prompt` não mostra nada                 | `compozy session events sess_1234 --follow`                                                                | [Streaming de eventos](/docs/sessions/events)                                               |
+| O prompt mostra uma resposta parcial e falha             | `compozy session history sess_1234`, depois `compozy session status sess_1234 -o json` e o pacote da falha | [Ciclo de vida da sessão](/docs/sessions/lifecycle)                                         |
+| A sessão para inesperadamente                            | `compozy session status sess_1234 -o json`                                                                 | [Ciclo de vida da sessão](/docs/sessions/lifecycle)                                         |
+| A interface web está desatualizada                       | `compozy status` e `compozy doctor`                                                                        | [Interface web](/docs/getting-started/web-ui)                                               |
+| Um comando informa que uma requisição ficou sem resposta | `compozy status`                                                                                           | [Solução de problemas](/docs/operations/troubleshooting#the-daemon-does-not-answer-in-time) |
+| O sistema recusa a conexão                               | `compozy session list --resumable` e `compozy session recap`                                               | [Retomada, conexão e reprodução](/docs/sessions/resume)                                     |
+| O agente não vê o contexto do projeto                    | `compozy workspace info <name>`                                                                            | [Resolução de workspaces](/docs/workspaces/resolver)                                        |
 
 ## Evidências para reunir antes de relatar um bug
 

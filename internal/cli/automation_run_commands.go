@@ -93,6 +93,7 @@ func newAutomationRunsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Continue after page.next_cursor (time filters must be RFC3339)")
 	cmd.AddCommand(newAutomationRunsGetCommand(deps), newAutomationRunsCancelCommand(deps))
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

@@ -14,11 +14,11 @@ entry has symptoms, diagnosis, and a resolution path.
 
 ## Daemon reports "already running"
 
-| Field      | What to check                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- |
-| Symptoms   | `cli: daemon already running (pid=12345)` or `daemon: already running with pid 12345`.                              |
-| Diagnosis  | The lock file is held by a live process, or `daemon.json` points at a process that is still alive.                  |
-| Resolution | Use the existing daemon, or stop it with `compozy daemon stop`. Do not remove `daemon.lock` while the PID is alive. |
+| Field      | What to check                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Symptoms   | ``error: daemon already running (pid=12345); start it again with `compozy daemon restart` `` or `error: daemon: already running with pid 12345`. |
+| Diagnosis  | The lock file is held by a live process, or `daemon.json` points at a process that is still alive.                                               |
+| Resolution | Use the existing daemon, or stop it with `compozy daemon stop`. Do not remove `daemon.lock` while the PID is alive.                              |
 
 Inspect the current discovery files:
 
@@ -32,27 +32,30 @@ cat "$COMPOZY_HOME/daemon.lock"
 If the recorded PID is not alive, a new daemon start should acquire the lock, remove the stale socket
 path, and clean up orphan child processes from the old daemon.
 
-## Detached start times out or exits before readiness
+## Detached start exits before readiness
 
 | Field      | What to check                                                                                                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Symptoms   | `cli: daemon did not become ready before timeout` or `cli: detached daemon exited before readiness`.                                                                           |
+| Symptoms   | `error: detached daemon exited before readiness`, then the last lines of the daemon start log.                                                                                 |
 | Diagnosis  | The detached child failed before `/api/status` became available over UDS. Common causes are invalid config, a port conflict, a socket path conflict, or database open failure. |
-| Resolution | Read the last lines of both log files, then run foreground mode to see the startup error directly.                                                                             |
+| Resolution | Read the log lines that the command prints. Then run `compozy doctor`, which also works without a daemon.                                                                      |
 
-Commands:
+The command waits while the new process runs. An upgrade of the data can take some minutes, and the
+command prints `The daemon is still starting` during this time. Do not stop the process.
+
+If the printed lines do not show the cause, read the logs or start in the foreground:
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
-tail -n 120 "$COMPOZY_HOME/logs/daemon-stdio.log"
+compozy doctor
+tail -n 120 "$COMPOZY_HOME/logs/daemon-stdio.log" "$COMPOZY_HOME/logs/compozy.log"
 compozy daemon start --foreground
 ```
 
 `compozy.log` records the reason as `daemon: exited with an error`. `daemon-stdio.log` contains errors
 from before the log opened and the trace of a crash.
 
-Fix the error reported by foreground mode, then start normally:
+Fix the reported error, then start normally:
 
 ```bash
 compozy daemon start
@@ -76,6 +79,22 @@ grep "daemon: exited with an error" "$COMPOZY_HOME/logs/compozy.log" | tail -n 5
 For the raw output of the service, read `$COMPOZY_HOME/logs/daemon-stdio.log` on macOS. On Linux, run
 `journalctl --user -u compozy.service -n 120`.
 
+## The daemon does not answer in time
+
+| Field      | What to check                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A command exits with code 69 and says that a request `got no answer in 30s`. With `-o json`, `code` is `daemon_request_timeout`.                           |
+| Diagnosis  | The daemon accepted the connection, but the operation took longer than `client.request_timeout`. The limit ends only the wait of the command.              |
+| Resolution | Run `compozy status`. After a command that changes something, check the result before you send it again, because the daemon can still complete the change. |
+
+Wait longer for one command:
+
+```bash
+COMPOZY_CLIENT_TIMEOUT=5m compozy worktree list
+```
+
+To keep a longer wait, set [`client.request_timeout`](/docs/configuration/config-toml) in `config.toml`.
+
 ## Desktop app could not start because of a config error
 
 | Field      | What to check                                                                                                                                                                                     |
@@ -89,6 +108,20 @@ To check the file from a terminal:
 ```bash
 compozy config validate
 ```
+
+## A command reports that the configuration does not load
+
+| Field      | What to check                                                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A command prints the config file and its error, then "run `compozy config validate`". Some commands print a warning that defaults apply, and continue.                        |
+| Diagnosis  | A configuration file of this home does not load. A daemon that already runs keeps its configuration, so commands still reach it. A daemon that is stopped cannot start.       |
+| Resolution | Run `compozy config validate` to see the file and the setting. Correct the value with `compozy config set`, or edit the file when its TOML is invalid. Then start the daemon. |
+
+These commands do not need a valid configuration or a running daemon: `compozy config`, `compozy doctor`,
+and `compozy uninstall`. `compozy daemon stop` also works while the configuration does not load.
+
+Without a daemon, the `compozy config` commands use the current folder as the workspace and the default
+profile. They print a note when they do this. Another profile needs the daemon.
 
 ## Desktop app waits for another update or restart
 

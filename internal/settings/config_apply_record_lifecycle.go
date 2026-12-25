@@ -33,25 +33,6 @@ type runtimeApplyPlan struct {
 	diagnostics     []diagnosticcontract.DiagnosticItem
 }
 
-func (s *service) recordMutationApply(ctx context.Context, result MutationResult) (ApplyResult, error) {
-	state, err := s.ensureActiveConfigState(ctx)
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	return s.recordProjectedMutationApply(
-		ctx,
-		result,
-		&state,
-		desiredHash,
-		desiredHash,
-		&desiredConfig,
-	)
-}
-
 func (s *service) recordFailedApply(
 	ctx context.Context,
 	section SectionName,

@@ -111,6 +111,7 @@ func newExtensionSearchCommand(deps commandDeps) *cobra.Command {
 		IntVar(&limit, "limit", defaultExtensionRegistrySearchLimit, "Maximum number of extension registry results to return")
 	cmd.Flags().StringVar(&sources, "sources", "curated,github", "Comma-separated discovery sources: curated,github")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue a stable extension search page")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -119,6 +120,7 @@ func newExtensionListCommand(deps commandDeps) *cobra.Command {
 	command := &cobra.Command{
 		Use:   extensionListKey,
 		Short: "List installed extensions",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			items, err := loadExtensionRecords(cmd, deps, workspaceRef)
 			if err != nil {
@@ -128,6 +130,7 @@ func newExtensionListCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	command.Flags().StringVar(&workspaceRef, workspaceFlagName, "", "Override workspace context")
+	addWideTableFlag(command)
 	return command
 }
 

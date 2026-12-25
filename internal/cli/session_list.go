@@ -57,6 +57,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 
   # Page all sessions for one agent in a workspace
   compozy session list --all --workspace checkout-api --agent reviewer --limit 25`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runSessionListCommand(cmd, deps, flags)
 		},
@@ -111,6 +112,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().
 		BoolVar(&flags.hideChildren, "hide-children", false, "Exclude child sessions; forks and continuations stay")
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -354,6 +356,7 @@ func sessionListBundle(page SessionListPage, now func() time.Time, projectLabels
 		row,
 		sessionListToonRow,
 	)
+	bundle.layout.headers = sessionListTerminalHeaders(len(projectLabels) > 0)
 	bundle = decorateSessionListBundle(bundle, page, sessionListAncestorBundle(page, headers, row))
 	if page.labelResponse != nil {
 		return decorateLabelOutput(bundle, page)

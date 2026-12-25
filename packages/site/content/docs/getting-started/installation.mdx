@@ -204,8 +204,9 @@ A slow connection does not stop an update. The download continues while data arr
 30 minutes, and it continues from the last received byte after a lost connection. It stops when no
 data arrives for 30 seconds.
 
-`compozy uninstall` removes runtime launch artifacts and preserves `~/.compozy` unless you
-explicitly pass `--purge --force`. You can uninstall while signed out or with the daemon stopped.
+`compozy uninstall` stops the daemon, removes the user service of this home, and removes runtime launch
+artifacts. It preserves `~/.compozy` unless you explicitly pass `--purge --force`. You can uninstall while
+signed out or with the daemon stopped.
 
 ## Sanity Check the Runtime Inputs
 

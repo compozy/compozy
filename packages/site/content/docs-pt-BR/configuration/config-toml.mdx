@@ -87,7 +87,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[loops]`                                                  | Limite de execuções ativas por workspace e intervalo de reconciliação das execuções de Loops pelo daemon.                          | `max_active_executions_per_workspace = 16`, `reconcile_interval = "1m"`                                                                                               |
 | `[loops.defaults.delivery]`                                | Padrões globais e por workspace para criar Loops de entrega, inclusive a política de ciclo de vida dos nós.                        | limite de 50 iterações, 3 novas tentativas, janela de silêncio de 30 minutos e 4 ramificações paralelas                                                               |
 | `[loops.defaults.watch]`                                   | Padrões globais e por workspace para criar Loops `watch-source`, inclusive a política de ciclo de vida.                            | sem limite de iterações, 3 novas tentativas, janela de silêncio de 30 minutos e 2 ramificações paralelas                                                              |
-| `[loops.breaker]`                                          | Proteção contra falhas por destino, válida até a próxima recarga e compartilhada pelos tipos de Loop.                              | 5 falhas consecutivas de transporte e intervalo de 60 s entre verificações                                                                                            |
+| `[loops.breaker]`                                          | Proteção contra falhas por destino, com efeito imediato e compartilhada pelos tipos de Loop.                                       | 5 falhas consecutivas de transporte e intervalo de 60 s entre verificações                                                                                            |
 | `[loops.inputs.<loop-name>]`                               | Padrões globais e por workspace para entradas declaradas de um Loop.                                                               | mapa vazio, com origem explícita para cada chave                                                                                                                      |
 | `[goals]`                                                  | Padrões de metas e controles de encaminhamento persistente de eventos de sessão.                                                   | 20 turnos, proporção de contexto de 0,8 e lotes de 50 eventos a cada 100 ms                                                                                           |
 | `[[hooks.declarations]]`                                   | Hooks do runtime definidos na configuração.                                                                                        | lista vazia                                                                                                                                                           |
@@ -870,6 +870,8 @@ Com as verificações automáticas ativas, o daemon consulta o canal de versões
 
 Configurações → Geral → Atualizações mostra o horário da última verificação bem-sucedida. **Verificar atualizações** chama `POST /api/settings/update/check` por HTTP ou UDS, ignora o cache normal de versões e não instala nada. Todos os clientes das Configurações compartilham um intervalo mínimo de um minuto entre as tentativas, inclusive as que falham. O cabeçalho `Retry-After` e os prazos de limite de taxa do GitHub prolongam essa espera. `GET /api/settings/update` continua como a leitura de estado em cache. O campo `runtime.checked_at` é opcional até a primeira verificação bem-sucedida. As verificações manuais continuam disponíveis com as automáticas desativadas.
 
+Alterar qualquer uma das chaves exige a reinicialização do daemon.
+
 ## `[desktop]`
 
 Configurações do aplicativo para desktop. A seção pertence à máquina e só vale em `$COMPOZY_HOME/config.toml`. Uma camada de workspace que a define não carrega e retorna `desktop settings are global-only`. Uma camada de perfil a rejeita com `profile_config_key_denied`.
@@ -1059,7 +1061,7 @@ Esta tabela associa qualquer ID da paleta de comandos a um atalho global do desk
 
 `model` e `reasoning_effort` pertencem a `provider`. Agentes que definem o próprio provedor não herdam esses valores. Uma seleção explícita de runtime na sessão (`--provider`, `--model`, `--reasoning-effort` ou campos `runtime` da API) tem prioridade. Uma camada de configuração que altera `provider` descarta `model` e `reasoning_effort` herdados das camadas inferiores. Gravar outro `provider` com `compozy config set defaults.provider` ou pelas Configurações remove o modelo e o nível de raciocínio salvos nessa camada. Assim, um modelo escolhido para um provedor nunca é executado em outro. `compozy install` substitui ambos com a própria escolha de modelo. Configurações existentes sem essas chaves continuam a funcionar como antes.
 
-Em Configurações → Geral → **Padrões de sessão**, edite esta seção do perfil ativo. Você pode escolher o agente, definir provedor, modelo e nível de raciocínio no seletor de runtime (**Automático (recomendado)** salva o provedor vazio) e ajustar a preferência **Streaming suave** local do navegador. A antiga página Configurações → Padrões e os links `/settings/defaults` redirecionam para essa seção. As alterações exigem a reinicialização do daemon, como toda chave `defaults.*`. Escolha **Usar padrão do provedor** para manter o provedor e limpar as substituições de modelo e raciocínio. Escolha **Usar automático** para remover também o provedor.
+Em Configurações → Geral → **Padrões de sessão**, edite esta seção do perfil ativo. Você pode escolher o agente, definir provedor, modelo e nível de raciocínio no seletor de runtime (**Automático (recomendado)** salva o provedor vazio) e ajustar a preferência **Streaming suave** local do navegador. A antiga página Configurações → Padrões e os links `/settings/defaults` redirecionam para essa seção. As alterações valem para a próxima sessão nova, sem reiniciar o daemon. As sessões abertas mantêm o runtime. `timezone` é a única chave `defaults.*` que exige a reinicialização do daemon. Escolha **Usar padrão do provedor** para manter o provedor e limpar as substituições de modelo e raciocínio. Escolha **Usar automático** para remover também o provedor.
 
 ## `[roles.<role>]`
 
@@ -1307,7 +1309,7 @@ O sistema continua a ler e gravar as chaves `inactivity_warning_after` e `inacti
 component_catalog = true
 ```
 
-`session.component_catalog` usa `true` por padrão. Essa opção adiciona as instruções de criação de `openui`, as regras dos diagramas Mermaid e as assinaturas dos componentes disponíveis ao prompt inicial de novas sessões interativas e gerenciadas. Defina `false` para omitir essa seção do prompt. As funções em segundo plano do daemon omitem a seção automaticamente.
+`session.component_catalog` usa `true` por padrão. Essa opção adiciona as instruções de criação de `openui`, as regras dos diagramas Mermaid e as assinaturas dos componentes disponíveis ao prompt inicial de novas sessões interativas e gerenciadas. Defina `false` para omitir essa seção do prompt. As funções em segundo plano do daemon omitem a seção automaticamente. Uma alteração vale para novas sessões, sem reiniciar o daemon.
 
 ## `[session.derive]`
 
@@ -1334,7 +1336,7 @@ max_replay_bytes = 8192
 max_message_bytes = 4096
 ```
 
-Um arquivo `.compozy/config.toml` do workspace pode substituir qualquer uma das chaves para as sessões desse workspace.
+Um arquivo `.compozy/config.toml` do workspace pode substituir qualquer uma das chaves para as sessões desse workspace. Uma alteração vale para a próxima inicialização de sessão, sem reiniciar o daemon.
 
 ## `[session.checkpoints]`
 
@@ -1406,7 +1408,7 @@ O sistema lê o valor ao concluir o trabalho de um subagente. Uma recarga afeta 
 | `max_body_bytes`           | inteiro  | `32768` | Inteiro positivo.                               | Tamanho máximo do corpo normalizado de `SOUL.md`. Arquivos maiores falham na validação com `oversized_body`.                                                                                           |
 | `context_projection_bytes` | inteiro  | `2048`  | Inteiro positivo. Deve ser `<= max_body_bytes`. | Limite para a representação compacta de `/agent/context.soul`.                                                                                                                                         |
 
-A camada do workspace combina os campos escalares de forma previsível. Ao definir uma chave, o sistema ajusta um valor zero ao valor positivo validado ou retorna um erro de validação tipado. Desativar a funcionalidade em tempo de execução preserva as versões salvas. A edição gerenciada continua disponível para que os operadores possam corrigir arquivos inválidos.
+A camada do workspace combina os campos escalares de forma previsível. Ao definir uma chave, o sistema ajusta um valor zero ao valor positivo validado ou retorna um erro de validação tipado. Desativar a funcionalidade em tempo de execução preserva as versões salvas. A edição gerenciada continua disponível para que os operadores possam corrigir arquivos inválidos. Uma alteração vale para novas sessões, sem reiniciar o daemon.
 
 ## `[agents.overrides.<agent>]`
 
@@ -1438,6 +1440,7 @@ permissions = "approve-all"
 
 Escopo e ordem de prioridade
 
+- Uma alteração vale para novas sessões, sem reiniciar o daemon. As sessões abertas mantêm os valores.
 - A substituição usa o nome do agente e vale para a definição selecionada, seja do workspace, global, de uma extensão ou integrada. Campos omitidos mantêm o valor da definição.
 - O sistema combina as camadas `config.toml` globais, de perfil e de workspace por agente e por campo. Assim, um workspace pode alterar apenas um campo de uma substituição global. `fallback_chain` conta como um único campo. A camada mais específica que o definir substitui toda a sequência. `fallback_chain = []` limpa uma sequência herdada ou definida no agente. Em um campo de texto, uma string vazia restaura o valor da própria definição. Para recuperar a sequência original, remova `fallback_chain` de todas as camadas.
 - A seleção do runtime da sessão (provedor, modelo ou nível de raciocínio escolhido no prompt ou na inicialização) e uma rota `[roles.<role>]` ainda têm prioridade nos campos que definem.
@@ -1485,6 +1488,8 @@ Os heartbeats silenciosos, inclusive o resultado de cada origem, seguem
 | Campo  | Tipo   | Padrão        | Valores válidos                                                     | Descrição                                                                                 |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `mode` | string | `approve-all` | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all` | Política de permissão padrão quando a definição de um agente não substitui `permissions`. |
+
+Uma alteração vale para novas sessões, sem reiniciar o daemon. As sessões abertas mantêm o modo.
 
 O modo também controla solicitações de sessões de agentes entre workspaces. `approve-all` permite o acesso sem perguntar. `approve-reads` pede autorização na chamada de uma ferramenta nativa e recusa o acesso nos demais casos. `deny-all` sempre recusa o acesso, sem perguntar. Não há uma chave separada de acesso ao workspace. Consulte [Permissões](/docs/sessions/permissions#cross-workspace-access).
 
@@ -2239,20 +2244,20 @@ Somente uma definição que contém `watch-source` seleciona os padrões de moni
 
 `[[loops.defaults.delivery.autopause]]` e `[[loops.defaults.watch.autopause]]` acrescentam regras ordenadas. Cada regra contém uma expressão CEL `match` aplicada aos dados da falha e `action = "pause"`. Vale a primeira correspondência. Apenas o operador gerencia esses arrays. Agentes não podem alterá-los pela interface de configuração de valores escalares.
 
-Use `compozy config set` e as ferramentas nativas de configuração para alterar esses caminhos. As gravações retornam `lifecycle="restart-required"` porque o daemon preserva as execuções ativas após uma mudança de padrões. Quando o daemon recarrega a configuração, as próximas execuções usam os novos padrões. As execuções em andamento mantêm os valores definidos no início.
+Use `compozy config set` e as ferramentas nativas de configuração para alterar esses caminhos. As gravações retornam `lifecycle="restart-required"`. As próximas execuções usam os novos padrões após a reinicialização do daemon. As execuções em andamento mantêm os valores definidos no início.
 
 Para executores, os campos do runtime seguem esta ordem de prioridade. Primeiro vêm as regras da execução, depois o cabeçalho da tarefa importada, as regras configuradas, `params.runtime` do nó, os padrões do runtime e a definição do agente. Avaliadores usam os padrões de avaliação e `runtime` do critério. As regras de tarefas não se aplicam a eles. O sistema rejeita `model_defaults`, `params.model` escalar e `model` escalar do critério, sem convertê-los. A verificação estática `loop validate` analisa os valores originais da definição. A simulação e o envio verificam os valores em vigor no workspace e na execução antes de iniciar qualquer processo ACP.
 
 ## `[loops.breaker]`
 
-O mecanismo de proteção contra falhas de destino usa uma única política por recarga. O estado de integridade é compartilhado por workspace, família de destinos e destino, independentemente do tipo de Loop. Somente falhas `transport` contam para acionar a proteção. Falhas semânticas ou tratadas registram sucesso para o destino.
+O mecanismo de proteção contra falhas de destino usa uma única política, com efeito imediato. O estado de integridade é compartilhado por workspace, família de destinos e destino, independentemente do tipo de Loop. Somente falhas `transport` contam para acionar a proteção. Falhas semânticas ou tratadas registram sucesso para o destino.
 
 | Campo            | Padrão | Valores válidos                    | Descrição                                                                                |
 | ---------------- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------- |
 | `threshold`      | `5`    | Inteiro positivo.                  | Falhas consecutivas de transporte necessárias para suspender as chamadas ao destino.     |
 | `probe_interval` | `60s`  | Duração positiva no formato do Go. | Espera antes de permitir uma verificação de recuperação do destino no estado semiaberto. |
 
-`compozy config get|set|unset` permite alterar os dois caminhos. As mudanças na proteção entram em vigor quando o daemon recarrega a configuração. Elas não ficam fixas por execução. Os valores de ciclo de vida de cada tipo descritos acima ficam fixos quando o sistema aceita o trabalho.
+`compozy config get|set|unset` permite alterar os dois caminhos. As mudanças na proteção entram em vigor imediatamente. Elas não ficam fixas por execução. Os valores de ciclo de vida de cada tipo descritos acima ficam fixos quando o sistema aceita o trabalho.
 
 ## `[loops.inputs.<loop-name>]`
 
@@ -2273,7 +2278,7 @@ compozy config unset loops.inputs.build-feature.auto_commit \
 
 As chaves na tabela de um Loop são as entradas desse Loop. Aqui, `build-feature` representa qualquer Loop que você executar. Uma entrada em tempo de execução usa o objeto parcial `{provider, model, reasoning, speed}`.
 
-Em `/api/workspaces/{workspace_id}/loops/{name}/input-defaults`, o HTTP e o UDS permitem consultar, substituir, definir e excluir valores no escopo exato. As ferramentas nativas de configuração também oferecem esses caminhos. As alterações têm o ciclo de vida `restart-required`. Execuções existentes mantêm as entradas definidas no início.
+Em `/api/workspaces/{workspace_id}/loops/{name}/input-defaults`, o HTTP e o UDS permitem consultar, substituir, definir e excluir valores no escopo exato. As ferramentas nativas de configuração também oferecem esses caminhos. Uma alteração vale para a próxima execução, sem reiniciar o daemon. Execuções existentes mantêm as entradas definidas no início. As consultas à configuração ocultam uma entrada cujo nome parece um segredo, como `api_token`.
 
 ## `[goals]`
 
@@ -2487,7 +2492,7 @@ O diretório de execução não fornece configurações de workspace nem de perf
 
 ## Verificações proativas
 
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Essas opções entram em vigor após reiniciar o daemon.
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls` e `check_in_audit_retention` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
 
 A seção mudou de nome na v0.5.1. A versão seguinte à v0.5.2 rejeita o nome antigo da tabela e os respectivos caminhos de configuração na CLI e nas ferramentas nativas. Os erros indicam o substituto correspondente em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
 

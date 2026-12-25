@@ -60,20 +60,6 @@ func diffCmdPaletteSettings(
 	return changed
 }
 
-func diffCmdPaletteConfig(
-	current compozyconfig.CmdPaletteConfig,
-	desired compozyconfig.CmdPaletteConfig,
-) []string {
-	changed := make([]string, 0, 2)
-	if !reflect.DeepEqual(current.FallbackTargets, desired.FallbackTargets) {
-		changed = append(changed, "cmd_palette.fallback_targets")
-	}
-	if current.Personalization != desired.Personalization {
-		changed = append(changed, "cmd_palette.personalization")
-	}
-	return changed
-}
-
 func applyCmdPaletteSettings(
 	editor *compozyconfig.OverlayEditor,
 	update CmdPaletteUpdate,

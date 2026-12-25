@@ -97,6 +97,41 @@ func TestServiceDiscovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should list each registered worktree when the folder of one cannot be read", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDiscoveryTestFixture(t)
+		loop := filepath.Join(t.TempDir(), "loop")
+		if err := os.Symlink(loop, loop); err != nil {
+			t.Fatalf("create unreadable folder: %v", err)
+		}
+		paths := map[string]string{"wt-readable": t.TempDir(), "wt-unreadable": filepath.Join(loop, "checkout")}
+		fixture.listOutput = worktreeListFixture(fixture.workspace.Root, "main")
+		for id, path := range paths {
+			if err := fixture.store.Insert(t.Context(), Worktree{
+				ID: id, WorkspaceID: fixture.workspace.ID, Name: id, Branch: id, Path: path,
+				State: StateReady, Origin: OriginManual, SetupState: SetupNone,
+				CreatedAt: fixture.now, UpdatedAt: fixture.now,
+			}); err != nil {
+				t.Fatalf("seed worktree %s: %v", id, err)
+			}
+			fixture.listOutput = append(
+				fixture.listOutput, []byte("worktree "+path+"\x00HEAD head\x00branch refs/heads/"+id+"\x00\x00")...,
+			)
+		}
+		listing, err := fixture.service.List(t.Context(), fixture.workspace.ID, true)
+		if err != nil {
+			t.Fatalf("List(unreadable folder) error = %v", err)
+		}
+		if len(listing.Worktrees) != len(paths) {
+			t.Fatalf("List() worktrees = %#v, want each registered worktree", listing.Worktrees)
+		}
+		for _, item := range listing.Worktrees {
+			if item.State != StateReady {
+				t.Fatalf("worktree %s state = %s, want ready", item.ID, item.State)
+			}
+		}
+	})
+
 	t.Run("Should serve repeat reads entirely from the discovery cache and bypass on refresh", func(t *testing.T) {
 		t.Parallel()
 		fixture := newDiscoveryTestFixture(t)

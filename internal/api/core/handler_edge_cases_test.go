@@ -793,8 +793,38 @@ func TestBaseHandlersWorkspaceFilteringAndDefaults(t *testing.T) {
 			Config contract.ConfigRuntimeStatusPayload `json:"config"`
 		}
 		testutil.DecodeJSONResponse(t, errorRecorder, &errorPayload)
-		if errorPayload.Config.Status != "error" || errorPayload.Config.ApplyState != "unavailable" {
-			t.Fatalf("config status = %#v, want unavailable error", errorPayload.Config)
+		if errorPayload.Config.Status != "error" || errorPayload.Config.ApplyState != "unavailable" ||
+			errorPayload.Config.Validated ||
+			!strings.Contains(errorPayload.Config.ValidationError, "active config state unavailable") {
+			t.Fatalf("config status = %#v, want an unavailable error with its cause", errorPayload.Config)
+		}
+
+		// Invariant: doctor never reports a broken config file as valid.
+		doctorRecorder := performRequest(t, errorFixture.Engine, http.MethodGet, "/doctor?only=config", nil)
+		var doctorPayload contract.DoctorPayload
+		testutil.DecodeJSONResponse(t, doctorRecorder, &doctorPayload)
+		if len(doctorPayload.Items) != 1 || doctorPayload.Items[0].Severity != contract.SeverityError ||
+			doctorPayload.Items[0].SuggestedCommand != "compozy config validate" {
+			t.Fatalf("doctor config items = %#v, want the config error and its next command", doctorPayload.Items)
+		}
+	})
+
+	t.Run("Should warn about config that waits for a restart and refuse an unknown filter", func(t *testing.T) {
+		t.Parallel()
+
+		doctorRecorder := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=config", nil)
+		var doctorPayload contract.DoctorPayload
+		testutil.DecodeJSONResponse(t, doctorRecorder, &doctorPayload)
+		if len(doctorPayload.Items) != 1 || doctorPayload.Items[0].Code != contract.CodeConfigRestartRequired ||
+			doctorPayload.Items[0].SuggestedCommand != "compozy daemon restart" {
+			t.Fatalf("doctor config items = %#v, want the pending restart", doctorPayload.Items)
+		}
+
+		unknownRecorder := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=providers", nil)
+		if unknownRecorder.Code != http.StatusBadRequest ||
+			!strings.Contains(unknownRecorder.Body.String(), "runtime.providers") {
+			t.Fatalf("unknown filter = %d %s, want 400 with the valid names",
+				unknownRecorder.Code, unknownRecorder.Body.String())
 		}
 	})
 

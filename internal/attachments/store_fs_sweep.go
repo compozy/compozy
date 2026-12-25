@@ -94,10 +94,7 @@ func (s *FilesystemAttachmentStore) enforceRetentionLocked(
 		if !ok {
 			var err error
 			if pins, err = s.pinsLocked(ctx, item.sessionID); err != nil {
-				failures = append(
-					failures,
-					fmt.Errorf("read attachment retention pins for session %q: %w", item.sessionID, err),
-				)
+				failures = append(failures, err)
 				// Nil pins keep each file of the session.
 				pins = nil
 			}

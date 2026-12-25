@@ -225,5 +225,6 @@ func newAutomationTriggersHistoryCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().IntVar(&last, "last", 50, "Maximum runs per page (0 uses 50; maximum 200)")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after page.next_cursor (time filters must be RFC3339)")
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }

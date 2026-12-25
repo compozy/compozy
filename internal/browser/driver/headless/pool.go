@@ -91,20 +91,22 @@ func (p *Pool) ProfileDir(profile Profile) string {
 
 // ReconcileSingletonLocks visits only the two levels that identify managed profiles.
 // The daemon can call this at boot. Each launch repeats the check for its profile.
+// A folder that it cannot read does not stop the check of the others: the result joins those errors.
 func (p *Pool) ReconcileSingletonLocks(ctx context.Context) error {
 	root := p.cfg.ProfileRoot
 	if !filepath.IsAbs(root) {
 		return errors.New("expected an absolute Chromium profile root")
 	}
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return err
+	var skipped error
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
 		}
-		if err := ctx.Err(); err != nil {
-			return err
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				skipped = errors.Join(skipped, err)
+			}
+			return nil
 		}
 		if path == root || !entry.IsDir() {
 			return nil
@@ -120,10 +122,11 @@ func (p *Pool) ReconcileSingletonLocks(ctx context.Context) error {
 			return nil
 		}
 		if err := CleanSingletonLock(path); err != nil {
-			return err
+			skipped = errors.Join(skipped, err)
 		}
 		return filepath.SkipDir
 	})
+	return errors.Join(err, skipped)
 }
 
 func (p *Pool) Open(ctx context.Context, profile Profile) (*Driver, error) {

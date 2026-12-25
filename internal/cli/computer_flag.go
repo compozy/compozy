@@ -27,6 +27,9 @@ func configureRootComputerFlag(root *cobra.Command, deps *commandDeps) {
 		return strings.TrimSpace(*value), flags.Changed(computerFlagName)
 	}
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if err := validateOutputFormat(cmd); err != nil {
+			return err
+		}
 		return validateComputerFlag(cmd)
 	}
 }
@@ -69,7 +72,7 @@ func bridgeClientTarget(ctx context.Context, deps commandDeps, socketPath, selec
 	if selection == "" {
 		return ClientTarget{}, &computerFlagError{message: "--computer requires a name or ID."}
 	}
-	client, err := deps.newClient(target)
+	client, err := newClientForTarget(deps, target)
 	if err != nil {
 		return ClientTarget{}, err
 	}

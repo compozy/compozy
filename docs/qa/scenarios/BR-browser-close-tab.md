@@ -99,3 +99,14 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
 
 QA impact 2026-12-24: not walked. Open 31 tabs in two or more groups. The start page looks as it does
 with 30 tabs: a hairline between two rows, compact group heads, and space above each later group.
+
+**Project folder away**
+
+QA impact 2026-12-24: the pages of a project no longer need its folder.
+
+44. Open two pages in a project. Stop the daemon, rename the project folder, and start the daemon.
+45. Read the log. Verify that it has no `Cannot reconcile browser tabs` and no `Browser profile migration remains pending.`
+46. Select the project with **Folder not found** and open Browser. Verify that both pages are listed. Close one page.
+47. Open Browser in All projects. Verify that the other page is listed. Read the browser journal of the project.
+48. Use a browser tool from a session of that project. Verify that the call returns `permission_denied`.
+49. Restore the folder name. Verify that only the open page is listed and that its address did not change.

@@ -12,6 +12,7 @@ import (
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
 
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/store"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/version"
 )
@@ -222,6 +223,9 @@ func (d commandDeps) withBootstrapDefaults() commandDeps {
 	}
 	if d.inspectDaemonLock == nil {
 		d.inspectDaemonLock = compozydaemon.InspectLockOwner
+	}
+	if d.freeDiskBytes == nil {
+		d.freeDiskBytes = store.FreeDiskBytes
 	}
 	if d.spawnBootstrapRuntime == nil {
 		d.spawnBootstrapRuntime = func(

@@ -109,6 +109,10 @@ func (p *bootstrapDaemonProbe) status(ctx context.Context) (DaemonStatus, bool, 
 		return DaemonStatus{}, false, err
 	}
 	if p.client == nil {
+		// A replacement of this daemon cannot start with a configuration that does not load.
+		if _, err := p.deps.loadConfig(); err != nil {
+			return DaemonStatus{}, false, &bootstrapConfigFailure{cause: err}
+		}
 		p.target, err = resolveLocalClientTarget(p.deps, p.homePaths)
 		if err != nil {
 			return DaemonStatus{}, false, &bootstrapConfigFailure{cause: err}

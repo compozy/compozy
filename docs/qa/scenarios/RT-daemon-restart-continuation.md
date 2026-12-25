@@ -86,6 +86,18 @@ Use a disposable Linux user with systemd and a disposable macOS login with launc
 
 RT-daemon-log-evidence owns the log files and the reason of a failed start.
 
+### Stop and uninstall with a user service
+
+1. Install the service. Run `compozy daemon stop`. Verify that the process ends, that no new process starts in
+   30 seconds, and that the command names the start at the next login.
+2. Run `compozy daemon start`. Verify that the daemon runs again.
+3. Start a turn that needs more than 15 seconds to stop. Run `compozy daemon stop`. Verify that the command waits
+   for the daemon and does not report an early success.
+4. Run `compozy uninstall`. Verify that the process ends, that the service file disappears, that
+   `service_removed` is `true` in the JSON answer, and that the user data stays.
+5. Repeat step 4 with an invalid `config.toml`. Verify the same result.
+6. Install the service for home A. Run `compozy uninstall` in home B. Verify that the service of home A stays.
+
 ### Runtime update recovery from an older journal
 
 1. Use an isolated home with a systemd user service. Record the PID of the daemon on the target release.

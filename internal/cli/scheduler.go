@@ -170,6 +170,7 @@ func newSchedulerBacklogCommand() *cobra.Command {
 		Short:              "Retired in " + retired.RemovalVersion + " (use compozy loop executions --status queued)",
 		Hidden:             true,
 		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return retiredTaskCommandError(
 				`compozy scheduler backlog was removed in %s. Use "compozy loop executions --status queued" instead.`,

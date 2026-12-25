@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	loggerpkg "github.com/compozy/compozy/internal/logger"
@@ -361,6 +363,146 @@ func TestRunner(t *testing.T) {
 		}
 		if observed.items[0].Code != contract.CodeProbeTimeout {
 			t.Fatalf("timeout Code = %q, want %q", observed.items[0].Code, contract.CodeProbeTimeout)
+		}
+	})
+}
+
+// Invariant: a filter selects items, and a filter that selects nothing never looks healthy.
+func TestRunnerFilters(t *testing.T) {
+	t.Parallel()
+
+	item := func(id, code, category, severity string) contract.DiagnosticItem {
+		return diagnostics.NewItem(diagnostics.ItemSpec{
+			ID: id, Code: code, Category: category, Title: id, Message: id,
+			Severity: severity, DataFreshness: contract.FreshnessLive,
+		})
+	}
+	registry := NewRegistry()
+	for _, probe := range []*ProbeFunc{
+		{
+			ProbeID: "runtime.status", ProbeCategory: contract.CategoryDaemon,
+			ProbeItemCategories: []string{contract.CategoryConfig, contract.CategoryMCP},
+			RunFunc: func(context.Context, *ProbeEnv) ([]contract.DiagnosticItem, error) {
+				return []contract.DiagnosticItem{
+					item("daemon", contract.CodeDaemonStatusOK, contract.CategoryDaemon, contract.SeverityOK),
+					item("config", contract.CodeConfigValidated, contract.CategoryConfig, contract.SeverityOK),
+					item("mcp", contract.CodeMCPAuthRequired, contract.CategoryMCP, contract.SeverityWarn),
+				}, nil
+			},
+		},
+		{
+			ProbeID: "runtime.providers", ProbeCategory: contract.CategoryProvider,
+			RunFunc: func(context.Context, *ProbeEnv) ([]contract.DiagnosticItem, error) {
+				return []contract.DiagnosticItem{item(
+					"provider", contract.CodeProviderAuthenticated, contract.CategoryProvider, contract.SeverityOK,
+				)}, nil
+			},
+		},
+	} {
+		if err := registry.Register(probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := NewRunner(registry)
+
+	for _, test := range []struct {
+		name string
+		opts RunOptions
+		want []string
+	}{
+		{
+			name: "Should report the MCP items of a probe with another category",
+			opts: RunOptions{Only: []string{contract.CategoryProvider, contract.CategoryMCP}},
+			want: []string{"provider", "mcp"},
+		},
+		{
+			name: "Should report every item of a selected probe",
+			opts: RunOptions{Only: []string{"runtime.status"}}, want: []string{"daemon", "config", "mcp"},
+		},
+		{
+			name: "Should drop only the items of an excluded category",
+			opts: RunOptions{Exclude: []string{contract.CategoryDaemon}}, want: []string{"provider", "config", "mcp"},
+		},
+		{
+			name: "Should drop an excluded probe",
+			opts: RunOptions{Exclude: []string{"runtime.status"}}, want: []string{"provider"},
+		},
+		{
+			name: "Should accept an excluded category that no probe reports",
+			opts: RunOptions{Exclude: []string{contract.CategoryVault, "runtime.status"}}, want: []string{"provider"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			items, err := runner.Run(t.Context(), test.opts)
+			if err != nil {
+				t.Fatalf("Run() error = %v", err)
+			}
+			var got []string
+			for _, reported := range items {
+				got = append(got, reported.ID)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("Run(%+v) items = %v, want %v", test.opts, got, test.want)
+			}
+		})
+	}
+
+	for _, opts := range []RunOptions{
+		{Only: []string{"providers"}}, {Exclude: []string{"providers"}}, {Only: []string{contract.CategoryVault}},
+	} {
+		t.Run(fmt.Sprintf("Should refuse only=%v exclude=%v", opts.Only, opts.Exclude), func(t *testing.T) {
+			t.Parallel()
+			_, err := runner.Run(t.Context(), opts)
+			unknown, ok := errors.AsType[*UnknownSelectorError](err)
+			if !ok || !slices.Contains(unknown.Valid, contract.CategoryMCP) ||
+				!slices.Contains(unknown.Valid, "runtime.providers") {
+				t.Fatalf("Run(%+v) error = %v, want the unknown filter and the valid names", opts, err)
+			}
+		})
+	}
+
+	// Invariant: one slow probe does not use the time of the others.
+	t.Run("Should run the probes at the same time", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			slow := NewRegistry()
+			for index := range 4 {
+				if err := slow.Register(&ProbeFunc{
+					ProbeID: fmt.Sprintf("probe-%d", index), ProbeCategory: contract.CategoryDaemon,
+					RunFunc: func(ctx context.Context, _ *ProbeEnv) ([]contract.DiagnosticItem, error) {
+						<-ctx.Done()
+						return nil, ctx.Err()
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			started := time.Now()
+			items, err := NewRunner(slow).Run(t.Context(), RunOptions{ProbeTimeout: time.Second})
+			if err != nil || len(items) != 4 {
+				t.Fatalf("Run() = %d items, %v; want one timeout for each probe", len(items), err)
+			}
+			if elapsed := time.Since(started); elapsed != time.Second {
+				t.Fatalf("Run() took %s, want the limit of one probe", elapsed)
+			}
+		})
+	})
+}
+
+func TestStatus(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep informational diagnostics from changing the status of a report", func(t *testing.T) {
+		t.Parallel()
+
+		if got := Status([]contract.DiagnosticItem{{
+			ID:       "doctor.provider.status",
+			Code:     "provider.info",
+			Category: contract.CategoryProvider,
+			Severity: contract.SeverityInfo,
+		}}); got != contract.SeverityOK {
+			t.Fatalf("Status(info) = %q, want %q", got, contract.SeverityOK)
 		}
 	})
 }

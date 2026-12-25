@@ -1391,13 +1391,24 @@ type testUserService struct {
 	previousPID int
 	starts      int
 	onStart     func()
+	onStop      func()
+	uninstalls  int
 	queryPID    func(context.Context) (int, error)
 }
 
 func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
 func (s *testUserService) Status(context.Context) (service.Result, error)  { return s.result, nil }
 func (s *testUserService) Registration(context.Context) (service.Registration, error) {
-	return service.Registration{Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+	return service.Registration{OwnsHome: s.enabled, Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+}
+func (s *testUserService) Uninstall(context.Context) (service.Result, error) {
+	s.uninstalls++
+	s.enabled = false
+	return s.result, nil
+}
+func (s *testUserService) Stop(context.Context) error {
+	s.onStop()
+	return nil
 }
 func (s *testUserService) MainPID(ctx context.Context) (int, error) {
 	if s.queryPID != nil {

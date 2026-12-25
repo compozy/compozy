@@ -1289,6 +1289,7 @@
     "Prompt queued, steering accepted, or Goal command started": "Prompt na fila, redirecionamento aceito ou comando de Goal iniciado",
     "Invalid prompt request": "Solicitação de prompt inválida",
     "Session or attachment not found": "Sessão ou anexo não encontrado",
+    "Session not found, or the attachment is not stored (attachment_not_found)": "Sessão não encontrada, ou o anexo não está armazenado (attachment_not_found)",
     "Session prompt conflict": "Conflito de prompt da sessão",
     "Session input queue is full": "A fila de entradas da sessão está cheia",
     "Goal command is invalid or cannot transition": "O comando de Goal é inválido ou não permite a transição",

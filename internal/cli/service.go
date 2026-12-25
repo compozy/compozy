@@ -35,6 +35,7 @@ type userService interface {
 	Registration(context.Context) (service.Registration, error)
 	MainPID(context.Context) (int, error)
 	Start(context.Context) error
+	Stop(context.Context) error
 }
 
 func (deps commandDeps) openUserService(paths config.HomePaths, executable string) (userService, error) {

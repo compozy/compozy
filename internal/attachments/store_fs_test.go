@@ -803,6 +803,27 @@ func TestFilesystemAttachmentStoreIsolatesFailures(t *testing.T) {
 		if err != nil || reopened == nil {
 			t.Fatalf("OpenFilesystemAttachmentStore() = %v, %v, want an open store", reopened, err)
 		}
+
+		store.retention.MaxCount = 2
+		staged, err := store.PutStagedBatch(t.Context(), []PutRequest{{
+			WorkspaceID: "ws_a", SessionID: "sess_staged", Name: "d.txt", Data: []byte("staged"),
+		}})
+		if err != nil || len(staged) != 1 {
+			t.Fatalf("PutStagedBatch() = %v, %v, want a batch beside the unreadable session", staged, err)
+		}
+		assertAttachmentPresent(t, store, "ws_a", "sess_staged", staged[0].ID)
+		assertAttachmentMissing(t, store, "ws_a", "sess_current", current.ID)
+
+		store.retention.MaxCount = 1
+		_, err = store.PutStagedBatch(t.Context(), []PutRequest{{
+			WorkspaceID: "ws_a", SessionID: "sess_full", Name: "e.txt", Data: []byte("full"),
+		}})
+		if !errors.Is(err, ErrTooLarge) || !errors.Is(err, pinErr) {
+			t.Fatalf("PutStagedBatch(full) error = %v, want the capacity refusal and the pin failure", err)
+		}
+		if _, err := os.Stat(store.contentPath("ws_a", "sess_unreadable", unreadable.ID)); err != nil {
+			t.Fatalf("Stat(content after staged batches) error = %v, want a kept file", err)
+		}
 	})
 }
 

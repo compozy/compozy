@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -46,11 +48,21 @@ func installAccountGate(cmd *cobra.Command, deps commandDeps) {
 
 func checkAccountGate(cmd *cobra.Command, deps commandDeps) error {
 	class := accountCommandClass(cmd, deps)
+	if class == accountCommandUngated {
+		return nil
+	}
 	client, err := accountClientFromDeps(deps)
 	if err != nil {
 		return cliAccountStatusUnavailable(class, err)
 	}
-	current, err := client.ReadAccount(cmd.Context())
+	ctx := cmd.Context()
+	if class == accountCommandBootstrap || class == accountCommandOffline {
+		// These commands continue without the account, so a daemon that hangs must not hold them.
+		bounded, cancel := context.WithTimeout(ctx, accountAdvisoryTimeout)
+		defer cancel()
+		ctx = bounded
+	}
+	current, err := client.ReadAccount(ctx)
 	if err != nil {
 		return cliAccountStatusUnavailable(class, err)
 	}
@@ -67,7 +79,7 @@ func checkAccountGate(cmd *cobra.Command, deps commandDeps) error {
 			return cliSignInRequired()
 		}
 	} else if !current.SignedIn && current.Gate != account.GateOff &&
-		(class == accountCommandLocal || class == accountCommandCloud) {
+		(class == accountCommandLocal || class == accountCommandOffline || class == accountCommandCloud) {
 		return cliSignInRequired()
 	}
 	if current.Source != nil && *current.Source == account.SourceToken && class == accountCommandCloud {
@@ -83,10 +95,12 @@ func checkAccountGate(cmd *cobra.Command, deps commandDeps) error {
 }
 
 func cliAccountStatusUnavailable(class cliAccountClass, err error) error {
-	if class == accountCommandBootstrap || class == accountCommandContinuation {
+	switch class {
+	case accountCommandBootstrap, accountCommandContinuation, accountCommandOffline:
 		return nil
+	default:
+		return err
 	}
-	return err
 }
 
 func handOffInstallToSignIn(cmd *cobra.Command, deps commandDeps) error {
@@ -115,16 +129,31 @@ const (
 	accountCommandBootstrap
 	accountCommandCloud
 	accountCommandContinuation
+	// accountCommandOffline can do its work without the daemon that knows the account. It runs when that
+	// daemon does not answer, and it needs a sign-in when that daemon answers that nobody is signed in.
+	accountCommandOffline
+	// accountCommandUngated never contacts the daemon.
+	accountCommandUngated
 )
+
+// accountAdvisoryTimeout bounds the account read of a command that runs without its answer.
+const accountAdvisoryTimeout = 2 * time.Second
 
 func accountCommandClass(cmd *cobra.Command, deps commandDeps) cliAccountClass {
 	path := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
 	switch path {
-	case "account login", "account status", "account logout", versionKey, "help", statusCommandKey,
+	case versionKey, "help":
+		return accountCommandUngated
+	case "account login", "account status", "account logout", statusCommandKey,
 		"install", lifecycleUninstallKey, "service install", "service uninstall", "service status",
-		"remote status", "daemon start", "daemon stop", "daemon restart", "daemon bootstrap",
+		"remote status", "daemon start", "daemon status", "daemon stop", "daemon restart", "daemon bootstrap",
 		"tasks-archive export":
 		return accountCommandBootstrap
+	case "config reload", "config apply-history":
+		return accountCommandLocal
+	case "whoami", "skill create", "extension init", "extension build", "extension validate", "extension list",
+		"extension install", "extension enable", "extension disable":
+		return accountCommandOffline
 	case "me", "notify":
 		if credentials := agentCredentialsFromEnv(deps); credentials.SessionID != "" &&
 			credentials.AgentName != "" {
@@ -136,7 +165,13 @@ func accountCommandClass(cmd *cobra.Command, deps commandDeps) cliAccountClass {
 		}
 		return accountCommandCloud
 	}
-	switch root, _, _ := strings.Cut(path, " "); root {
+	switch root, rest, _ := strings.Cut(path, " "); root {
+	case configConfigKey, supportCommandKey, doctorCommandKey:
+		return accountCommandOffline
+	case providerProviderKey, mcpAuthMCPKey:
+		if strings.HasPrefix(rest, "auth ") {
+			return accountCommandOffline
+		}
 	case "update":
 		return accountCommandBootstrap
 	case "account", computerFlagName, remoteCommandName:

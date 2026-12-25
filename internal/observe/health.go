@@ -3,11 +3,11 @@ package observe
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -21,7 +21,6 @@ const (
 	sessionActivityHealthStatusActive  = "active"
 	sessionActivityHealthStatusWarning = "warning"
 	sessionActivityHealthStatusStalled = "stalled"
-	maxFailureHealthBytes              = 2048
 	observeHealthStatusOK              = "ok"
 	observeHealthStatusDegraded        = "degraded"
 )
@@ -36,7 +35,11 @@ type RuntimeSummary struct {
 
 // Health is the daemon-local observability health snapshot.
 type Health struct {
-	Status             string                  `json:"status"`
+	Status string `json:"status"`
+	// Reasons explains Status. A reason of severity info does not degrade it.
+	Reasons []HealthReason `json:"reasons,omitempty"`
+	// RecentUse lists the agents and providers with session activity in the last 30 days.
+	RecentUse          []store.SessionUse      `json:"-"`
 	UptimeSeconds      int64                   `json:"uptime_seconds"`
 	ActiveSessions     int                     `json:"active_sessions"`
 	ActiveAgents       int                     `json:"active_agents"`
@@ -146,11 +149,15 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: collect scheduler pause health: %w", err)
 	}
-	failureHealth, err := o.collectFailureHealth(ctx)
+	failureHealth, failureReasons, err := o.collectFailureHealth(ctx)
 	if err != nil {
 		return Health{}, err
 	}
 	agentProbes, err := o.collectAgentProbeHealth(ctx)
+	if err != nil {
+		return Health{}, err
+	}
+	recentUse, err := o.recentSessionUse(ctx)
 	if err != nil {
 		return Health{}, err
 	}
@@ -162,12 +169,16 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		SessionDBSizeBytes: sessionDBSize,
 	}
 
+	reasons := slices.Concat(
+		retentionReasons(retentionHealth),
+		failureReasons,
+		agentProbeReasons(agentProbes, recentUse, o.now().Add(-agentProbeUseWindow)),
+	)
+
 	return Health{
-		Status: observeHealthStatus(
-			persistenceHealth.Status,
-			failureHealth.Status,
-			agentProbeStatus(agentProbes),
-		),
+		Status:             healthReasonStatus(reasons),
+		Reasons:            reasons,
+		RecentUse:          recentUse,
 		UptimeSeconds:      o.uptimeSeconds(),
 		ActiveSessions:     activeSessions,
 		ActiveAgents:       activeAgents,
@@ -191,24 +202,6 @@ func persistenceStatus(retention RetentionHealth) string {
 	return observeHealthStatusOK
 }
 
-func observeHealthStatus(statuses ...string) string {
-	for _, status := range statuses {
-		if strings.TrimSpace(status) == observeHealthStatusDegraded {
-			return observeHealthStatusDegraded
-		}
-	}
-	return observeHealthStatusOK
-}
-
-func agentProbeStatus(probes []acp.ProbeResult) string {
-	for _, probe := range probes {
-		if strings.TrimSpace(probe.Status) != "" && strings.TrimSpace(probe.Status) != acp.ProbeStatusOK {
-			return observeHealthStatusDegraded
-		}
-	}
-	return observeHealthStatusOK
-}
-
 func (o *Observer) collectAgentProbeHealth(ctx context.Context) ([]acp.ProbeResult, error) {
 	if o.agentProbeSource == nil {
 		return nil, nil
@@ -221,42 +214,6 @@ func (o *Observer) collectAgentProbeHealth(ctx context.Context) ([]acp.ProbeResu
 		Timeout: o.agentProbeTimeout,
 		Now:     o.now,
 	}), nil
-}
-
-func (o *Observer) collectFailureHealth(ctx context.Context) (FailureHealth, error) {
-	summary, err := o.registry.SessionFailureSummary(ctx, store.ReadScope{AllProfiles: true})
-	if err != nil {
-		return FailureHealth{}, fmt.Errorf("observe: read failure summary: %w", err)
-	}
-	health := FailureHealth{Status: observeHealthStatusOK, Total: summary.Total, ByKind: summary.ByKind}
-	for kind, count := range summary.ByKind {
-		if count > 0 && failureDegradesHealth(kind) {
-			health.Status = observeHealthStatusDegraded
-		}
-	}
-	for i := range summary.Recent {
-		info := &summary.Recent[i]
-		failure := info.Failure.Normalize()
-		health.Recent = append(health.Recent, SessionFailureHealth{
-			SessionID:       strings.TrimSpace(info.ID),
-			AgentName:       strings.TrimSpace(info.AgentName),
-			Provider:        strings.TrimSpace(info.Provider),
-			WorkspaceID:     strings.TrimSpace(info.WorkspaceID),
-			State:           strings.TrimSpace(info.State),
-			FailureKind:     failure.Kind,
-			Summary:         diagnostics.RedactAndBound(failure.Summary, maxFailureHealthBytes),
-			CrashBundlePath: diagnostics.RedactAndBound(failure.CrashBundlePath, maxFailureHealthBytes),
-			UpdatedAt:       info.UpdatedAt,
-		})
-	}
-	if health.Total == 0 {
-		health.ByKind = nil
-	}
-	return health, nil
-}
-
-func failureDegradesHealth(kind store.FailureKind) bool {
-	return kind != store.FailureCanceled
 }
 
 func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActivityHealth, map[string]struct{}, error) {

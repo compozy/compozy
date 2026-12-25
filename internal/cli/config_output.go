@@ -144,11 +144,9 @@ func configWarningsText(warnings []string) string {
 	}
 	localized := make([]string, 0, len(warnings))
 	for _, warning := range warnings {
-		if suffix, ok := strings.CutPrefix(warning, "providers "); ok {
-			if names, cause, found := strings.Cut(suffix, " enabled change was not applied live: "); found {
-				const message = "providers %s enabled change was not applied live: %s"
-				warning = fmt.Sprintf(humanLabel(message), names, cause)
-			}
+		if cause, ok := strings.CutPrefix(warning, "configuration changes were not applied live: "); ok {
+			const message = "configuration changes were not applied live: %s"
+			warning = fmt.Sprintf(humanLabel(message), cause)
 		} else if warning == compozyconfig.ShellScopeDeprecationWarning {
 			warning = humanLabel(warning)
 		}
@@ -330,6 +328,10 @@ func configValidateBundle(record configValidateRecord) outputBundle {
 			if record.DotEnv != nil {
 				fields = append(fields, "dot_env_status", "dot_env_repaired")
 				values = append(values, record.DotEnv.Status, strconv.FormatBool(record.DotEnv.Repaired))
+			}
+			if len(record.Warnings) > 0 {
+				fields = append(fields, configWarningsKey)
+				values = append(values, strings.Join(record.Warnings, "; "))
 			}
 			return renderToonObject("config_validation", fields, values), nil
 		},

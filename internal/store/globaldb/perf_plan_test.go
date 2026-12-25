@@ -165,11 +165,23 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 			`SELECT id, agent_name, provider, workspace_id, state, failure_kind,
 			 failure_summary, crash_bundle_path, updated_at FROM sessions
 			 WHERE failure_kind IS NOT NULL AND failure_kind <> '' AND trim(failure_kind) <> ''
+			 AND trim(failure_kind) <> 'cancellation'
 			 ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT 10`,
 		)
 		if !strings.Contains(failRecentPlan, "idx_sessions_failure_summary") ||
 			strings.Contains(failRecentPlan, "TEMP B-TREE FOR ORDER BY") {
 			t.Fatalf("[%s] SessionFailureSummary recent plan degraded:\n%s", phase, failRecentPlan)
+		}
+		failWindowPlan := explainQueryPlan(
+			t,
+			db.readDB,
+			`SELECT trim(failure_kind), COUNT(1), MAX(updated_at) FROM sessions
+			 WHERE failure_kind IS NOT NULL AND failure_kind <> '' AND trim(failure_kind) <> '' AND updated_at >= ?
+			 GROUP BY 1 ORDER BY 1`,
+			store.FormatTimestamp(time.Now()),
+		)
+		if !strings.Contains(failWindowPlan, "idx_sessions_failure_summary (updated_at>?)") {
+			t.Fatalf("[%s] SessionFailuresSince plan reads failures outside its window:\n%s", phase, failWindowPlan)
 		}
 
 		// 5. LatestEventSummaryAt: ordered index scan, no TEMP B-TREE.

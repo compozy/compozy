@@ -56,6 +56,23 @@ While the daemon is starting, new prompts return `503` with code `daemon_startin
 `retryable: true`, and `daemon starting, retry when ready`. Wait for readiness before retrying
 the same message identity. This is distinct from an operator drain, whose existing refusal stays unchanged.
 
+## CLI Errors And Exit Codes
+
+A failed command with `-o json` writes one JSON object to stderr: `error` has the text and `code` has the
+reason. With `-o jsonl` the line is `{"type":"error","error":{...}}`. Branch on `code`, not on the text.
+Errors without a more exact code use `usage_error`, `unavailable`, `timeout`, `canceled`, or
+`command_failed`.
+
+- Exit code 2: a subcommand, a flag, or an output format is not valid. The command did nothing.
+- Exit code 69: the daemon does not answer (`daemon_unavailable`), or a request got no answer in time
+  (`daemon_request_timeout`). After a timeout, a change can still complete. Read the result before you send
+  the command again. `COMPOZY_CLIENT_TIMEOUT` or `client.request_timeout` sets a longer wait.
+
+With `-o json`, `jsonl`, or `toon`, stderr has no progress line and no configuration warning. Run
+`compozy config validate -o json` to read the warnings. `compozy daemon status` is the same command as
+`compozy status`. A human table in a terminal hides empty columns and shortens long text: use `-o json`,
+or `--wide` for a person.
+
 ## Background Roles
 
 CompozyOS routes daemon-owned background responsibilities through `[roles]`, currently `auto_title`
@@ -145,6 +162,23 @@ this does not prove the server is unavailable. Settings MCP diagnostics and Doct
 this observation. Explicit native MCP diagnostics still probe independently. Authorization changes
 and known runtime failures take precedence over a previous successful probe.
 
+Read `.health.reasons` before you act on `.health.status`. Each reason has a stable `code`
+(`session_<failure kind>`, `agent_command_<probe status>`, `retention_sweep_failed`), a `severity`, a
+`count`, `last_at`, and a `message`. Only a `warn` reason makes the status `degraded`. Session failures count
+for 24 hours, and a canceled session is not a failure.
+
+Each entry of `.providers` has `enabled`, `in_use`, and `unverified`. `in_use` is true for the default
+provider, the provider of an agent or role, and each provider with a session in the last 30 days.
+`unverified` is true when no live check confirmed `state`: run
+`compozy provider auth status <name> -o json` before you report a sign-in problem.
+
+`compozy doctor -o json` also has the local items `local.config`, `local.daemon`, `local.service`, and, when
+free space is low, `local.disk`. Without a daemon it prints only these items on stdout, writes the daemon error to stderr, and
+exits with an error. `--only` and `--exclude` accept a check id or a category, and an unknown value gets HTTP
+400 with the valid names. With `--exit-code`, exit code 70 means a warning and 71 means an error. Without it,
+read `.status`. When the configuration does not load, repair it with `compozy config validate` and
+`compozy config set`, which work without a daemon.
+
 Inspect `.subprocess_health` in `compozy status -o json` and run
 `compozy doctor --only runtime.subprocess_health -o json` for active ACP subprocess verdicts. With the
 default `daemon.subprocess_health_escalation_threshold = 3`, three consecutive failed checks—or an
@@ -182,6 +216,9 @@ database backups in `backups/` are excluded from support bundles. Historical Tas
 archived read-only and can be exported offline with `compozy tasks-archive export --out <file>`.
 
 For `legacy_database`, stop CompozyOS and preserve a cold copy of the complete containing `COMPOZY_HOME` or workspace `.compozy` family. Identify the originating release and a supported lossless upgrade path; if none exists, report the migration gap instead of resetting released user state. Preserve every sibling database and SQLite sidecar together; never edit migration history or move one live file. For `schema_ahead`, first use a newer compatible CompozyOS binary against the stopped, intact family—the state-preserving recovery. A separate fresh home is not recovery of the existing data; data loss requires the operator's explicit recorded decision. If CompozyOS reports SQLite corruption, stop it and cold-copy the complete containing family before inspection. CompozyOS leaves the named database and its `-wal` and `-shm` sidecars unchanged instead of quarantining or recreating them; diagnose a copy, then restore a complete known-good family and preserve retained state while an explicit recovery/migration decision is made. Stopped-daemon provider-auth, extension, and MCP-auth direct opens emit one JSON error document with `diagnostic.code` set to `legacy_database` or `schema_ahead`; use its surface and canonical-path evidence instead of parsing prose. `compozy doctor -o json` runs diagnostic probes; `--only`, `--exclude`, and `--quiet` bound the probe set for agents. Its `runtime.memory` item reports the latest daemon-owned heap, goroutine, uptime, and resident-memory snapshot. Treat `resident_memory_kind=peak` as a high-water mark, not current use. When `enabled=false`, set `daemon.memory_report_interval` above zero and restart the daemon; there is no native doctor tool.
+
+Commands with `--follow` (`compozy logs`, `compozy session events`, `compozy extension logs`) connect again
+after the last event for about two minutes when the daemon restarts. Then they exit with code 69.
 
 `compozy logs --follow -o jsonl` streams redacted runtime logs over SSE. Use filters such as `--session`, `--workspace`, `--run`, `--actor kind:id`, `--provider`, `--component`, `--outcome`, and `--error-only` before broad log reads. Without `--follow`, `compozy logs` returns every matching row: use `--last <n>` or `--since` for a short result. `GET /api/logs` returns one page of 200 rows by default and 1,000 rows at most. When `truncated` is `true`, send `next_before_seq` as `before_seq` for older rows, or `next_after_seq` as `after_seq` for a forward read.
 

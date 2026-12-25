@@ -520,6 +520,10 @@ compozy session events sess-1234 --follow
 `compozy session events --follow` requests `frames=raw`, because the CLI command is an operational
 event reader.
 
+The command continues when the daemon restarts. It connects again after the last event for about two
+minutes. If the daemon does not come back, the command exits with code 69. `compozy logs --follow` and
+`compozy extension logs --follow` work the same way.
+
 Open the default transcript SSE stream directly:
 
 ```bash

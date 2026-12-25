@@ -57,6 +57,7 @@ type lifecycleRecord struct {
 	Message        string   `json:"message"`
 	Recommendation string   `json:"recommendation,omitempty"`
 	DaemonStopped  bool     `json:"daemon_stopped,omitzero"`
+	ServiceRemoved bool     `json:"service_removed,omitzero"`
 	Removed        []string `json:"removed,omitempty"`
 	Purged         bool     `json:"purged,omitzero"`
 }
@@ -155,7 +156,7 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 				return cliErrorf("cli: --purge requires --force to remove CompozyOS home data")
 			}
 
-			runtime, err := loadRuntimeContext(deps)
+			runtime, err := loadRepairRuntimeContext(deps)
 			if err != nil {
 				return err
 			}
@@ -172,6 +173,14 @@ func newUninstallCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			record.DaemonStopped = stopped
+
+			record.ServiceRemoved, err = removeHomeUserService(cmd.Context(), deps, runtime.HomePaths)
+			if err != nil {
+				return err
+			}
+			if err := waitForDaemonRelease(cmd.Context(), deps, runtime); err != nil {
+				return err
+			}
 
 			removed, err := removeRuntimeArtifacts(runtime.HomePaths)
 			if err != nil {
@@ -207,7 +216,7 @@ func stopDaemonForUninstall(ctx context.Context, deps commandDeps, runtime *runt
 	if !running {
 		return false, nil
 	}
-	if err := deps.signalProcess(info.PID, syscall.SIGTERM); err != nil {
+	if _, err := requestDaemonStop(ctx, deps, runtime.HomePaths, info.PID); err != nil {
 		if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
 			return true, nil
 		}
@@ -271,6 +280,9 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 			if record.DaemonStopped {
 				rows = append(rows, keyValue{Label: "Daemon Stopped", Value: humanBool(true)})
 			}
+			if record.ServiceRemoved {
+				rows = append(rows, keyValue{Label: "Service Removed", Value: humanBool(true)})
+			}
 			if len(record.Removed) > 0 {
 				rows = append(rows, keyValue{Label: "Removed", Value: strings.Join(record.Removed, ", ")})
 			}
@@ -292,6 +304,7 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 					"daemon_stopped",
 					lifecycleRemovedKey,
 					"purged",
+					"service_removed",
 				},
 				[]string{
 					record.Command,
@@ -304,6 +317,7 @@ func lifecycleBundle(title string, record lifecycleRecord) outputBundle {
 					fmt.Sprintf("%t", record.DaemonStopped),
 					strings.Join(record.Removed, ", "),
 					fmt.Sprintf("%t", record.Purged),
+					fmt.Sprintf("%t", record.ServiceRemoved),
 				},
 			), nil
 		},

@@ -16,6 +16,9 @@ import (
 type ResolvedRoot struct {
 	RootDir     string
 	WorkspaceID string
+	// RootUnavailable reports a registered project whose folder cannot be read now. The database is in
+	// the CompozyOS home, so it opens by the registration ID and without an identity check.
+	RootUnavailable bool
 }
 
 // RootResolver resolves a public workspace id to its root and durable identity.
@@ -125,16 +128,17 @@ func (p *Pool) openWorkspace(ctx context.Context, workspaceID string) (*DB, erro
 	}
 	resolved.RootDir = strings.TrimSpace(resolved.RootDir)
 	resolved.WorkspaceID = strings.TrimSpace(resolved.WorkspaceID)
-	if resolved.RootDir == "" || resolved.WorkspaceID == "" {
+	if resolved.RootDir == "" || (resolved.WorkspaceID == "" && !resolved.RootUnavailable) {
 		return nil, fmt.Errorf("store: resolved workspace database root %q is incomplete", workspaceID)
 	}
 	db, err := Open(ctx, Options{
 		HomeDir: p.homeDir, WorkspaceID: workspaceID, WorkspaceRoot: resolved.RootDir,
+		RootUnavailable: resolved.RootUnavailable,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if db.WorkspaceID() != resolved.WorkspaceID {
+	if !resolved.RootUnavailable && db.WorkspaceID() != resolved.WorkspaceID {
 		closeErr := db.Close(context.WithoutCancel(ctx))
 		return nil, errors.Join(
 			fmt.Errorf(

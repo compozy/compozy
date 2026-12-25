@@ -99,6 +99,22 @@ staging with the original checkout intact: an unavailable session inventory must
 ready checkout, not a permanently removing row. Repeat post-Git-cleanup recovery and collection
 under each literal root; staging must not create a decoded or Unicode-normalized sibling root.
 
+## One damaged worktree
+
+QA impact 2026-12-24: one worktree that the daemon cannot read stops neither the start nor the list.
+
+Use an isolated lab with two managed worktrees and a user that is not root.
+
+1. Remove all permissions from the parent folder of one checkout with `chmod 000`.
+2. Run `compozy worktree list --refresh -o json`. Expect both worktrees with the state `ready`. Expect a read
+   error in the status of the damaged one only.
+3. Stop the lab daemon while it creates a third worktree, make the folder of that checkout unreadable, and start
+   the daemon. Expect a ready daemon and one WARN event `worktree recovery waits for the next daemon start` with the
+   worktree ID.
+4. Restore the permissions and restart. Expect the third worktree to be `ready` or `failed`, not `pending`.
+5. Remove all permissions from one folder of `$COMPOZY_HOME/browser/profiles-v2` and restart. Expect a ready
+   daemon, one WARN event `Cannot clean all Chromium profile locks.` and a browser that opens in another profile.
+
 ## Interrupted shared child checkout
 
 QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 4 passed on 2026-12-21.

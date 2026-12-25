@@ -380,7 +380,7 @@ func localDaemonProviderAuthProbe(
 		if err != nil {
 			return contract.ProviderAuthProbeResponse{}, err
 		}
-		client, err := deps.newClient(target)
+		client, err := newClientForTarget(deps, target)
 		if err != nil {
 			return contract.ProviderAuthProbeResponse{}, err
 		}

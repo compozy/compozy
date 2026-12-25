@@ -210,6 +210,71 @@ func TestHumanFormattingUsesRuneWidths(t *testing.T) {
 	})
 }
 
+func TestHumanTableLayout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep each row on one line", func(t *testing.T) {
+		t.Parallel()
+
+		rendered := renderHumanTable("", []string{"Name", "Status"}, [][]string{{"fix\r\nthe\tbug\x1b[2J", "ready"}})
+		lines := strings.Split(rendered, "\n")
+		if len(lines) != 3 || lines[2] != "fix the bug [2J  ready" {
+			t.Fatalf("renderHumanTable() lines = %q, want one clean row", lines)
+		}
+	})
+
+	t.Run("Should align cells by their display width", func(t *testing.T) {
+		t.Parallel()
+
+		rendered := renderHumanTable("", []string{"Name", "Status"}, [][]string{{"修正", "ready"}, {"café", "ready"}})
+		if !strings.HasSuffix(rendered, "\n修正  ready\ncafé  ready") {
+			t.Fatalf("renderHumanTable() = %q, want aligned rows", rendered)
+		}
+	})
+
+	headers := []string{"ID", "Title", "Failure", "Root", "Branch"}
+	rows := [][]string{
+		{
+			"sess-01k5d3h6v7", "Make the session list readable in a normal terminal", "--",
+			"/workspace/customers/checkout-api", "fix/session-list-columns",
+		},
+		{"sess-01k5d3h6v8", "Release", "--", "/workspace/site", "main"},
+	}
+
+	t.Run("Should fit a terminal without an empty column or a cut identifier", func(t *testing.T) {
+		t.Parallel()
+
+		rendered := humanTableLayout{columns: 80}.render("Sessions", headers, rows)
+		lines := strings.Split(rendered, "\n")
+		for _, line := range lines {
+			if width := humanTableCellWidth(line); width > 80 {
+				t.Fatalf("line has %d cells, want at most 80: %q", width, line)
+			}
+		}
+		for _, want := range []string{
+			"sess-01k5d3h6v7", "fix/session-list-columns", "Make the", "…", "checkout-api  fix", "/workspace/site",
+		} {
+			if !strings.Contains(rendered, want) {
+				t.Fatalf("table lacks %q:\n%s", want, rendered)
+			}
+		}
+		if strings.Contains(rendered, "Failure") {
+			t.Fatalf("table has a column without a value:\n%s", rendered)
+		}
+	})
+
+	t.Run("Should keep the complete table outside a terminal", func(t *testing.T) {
+		t.Parallel()
+
+		rendered := humanTableLayout{}.render("Sessions", headers, rows)
+		for _, want := range append([]string{"Failure"}, rows[0]...) {
+			if !strings.Contains(rendered, want) {
+				t.Fatalf("table lacks %q:\n%s", want, rendered)
+			}
+		}
+	})
+}
+
 // The output suite owns format selection when a command reserves --output for a file.
 func TestResultOutputFormatErrors(t *testing.T) {
 	t.Parallel()
@@ -247,6 +312,48 @@ func TestResultOutputFormatErrors(t *testing.T) {
 			}
 			if code != 1 || payload.Error.Code != "profile_not_found" {
 				t.Fatalf("exit %d, payload %#v", code, payload)
+			}
+		})
+	}
+}
+
+func TestRequestedOutputFormat(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args string
+		want OutputFormat
+	}{
+		{"Should read an attached value", "session list -ojsonl", OutputJSONL},
+		{"Should read a disabled JSON flag", "session list --json=false", OutputHuman},
+		{"Should not read a file path as the format", "support bundle --json --output report.zip", OutputJSON},
+		{"Should not read the value of another flag", "session new --name -o --json", OutputJSON},
+		{"Should stop at the end of the flags", "session prompt sess-1 -- -o json", OutputHuman},
+		{"Should read the format of an unknown command", "sessions list -o json", OutputJSON},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := requestedOutputFormat(strings.Fields(tc.args)); got != tc.want {
+				t.Fatalf("requestedOutputFormat(%q) = %q, want %q", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOutputFormatBeforeAction(t *testing.T) {
+	t.Parallel()
+	// Cobra runs only the nearest persistent hook, so each group with its own hook has a case.
+	for _, args := range [][]string{
+		{"session", "new"}, {"daemon", "stop"}, {"skill", "list"}, {"app-token", "list"},
+		{"extension", "exec", "alpha", "--cmd", "run"},
+	} {
+		t.Run("Should refuse an unknown format before "+strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			code, stdout, stderr := executeRootCommandWithExit(
+				t, newWorkspaceTestDeps(t, &stubClient{}), append(args, "-o", "yaml")...,
+			)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, `invalid output format "yaml"`) {
+				t.Fatalf("%v = exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 			}
 		})
 	}

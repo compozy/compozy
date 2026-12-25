@@ -51,15 +51,27 @@ func loopExecutionDiagnosticItem(status contract.LoopExecutionHealthPayload) con
 	)
 }
 
-func providerDiagnosticItem(status contract.ProviderStatusPayload) contract.DiagnosticItem {
+func providerDiagnosticItem(status *contract.ProviderStatusPayload) contract.DiagnosticItem {
 	severity, code := providerDiagnosticSeverityAndCode(status.State)
-	title := "Provider auth is ready"
-	if severity != contract.SeverityOK {
-		title = "Provider auth needs attention"
-	}
-	message := status.Message
-	if strings.TrimSpace(message) == "" {
+	message := strings.TrimSpace(status.Message)
+	switch {
+	case message == "":
 		message = fmt.Sprintf("Provider %q auth state is %q.", status.Name, status.State)
+	case severity != contract.SeverityOK:
+		message = fmt.Sprintf("Provider %q: %s", status.Name, message)
+	}
+	title, command := "Provider auth is ready", ""
+	if severity != contract.SeverityOK {
+		title, command = "Provider auth needs attention", "compozy provider auth status "+status.Name
+		if status.Login.RecommendedAction == contract.ProviderRecommendedActionLogin {
+			command = "compozy provider auth login " + status.Name
+		}
+		switch {
+		case status.Unverified:
+			severity, title = contract.SeverityInfo, "Sign-in not checked"
+		case !status.InUse:
+			severity, title = contract.SeverityInfo, unusedProviderTitle(status.State)
+		}
 	}
 	return diagnostics.NewItem(diagnostics.ItemSpec{
 		ID:            "doctor.provider." + status.Name,
@@ -74,9 +86,23 @@ func providerDiagnosticItem(status contract.ProviderStatusPayload) contract.Diag
 			"provider":           status.Name,
 			"state":              status.State,
 			"mode":               status.Mode,
+			"in_use":             status.InUse,
+			"unverified":         status.Unverified,
 			"recommended_action": status.Login.RecommendedAction,
 		}),
+		diagnostics.WithSuggestedCommand(command),
 	)
+}
+
+func unusedProviderTitle(state string) string {
+	switch strings.TrimSpace(state) {
+	case contract.ProviderAuthStateMissingCLI,
+		contract.ProviderAuthStateMissingCredential,
+		contract.ProviderAuthStateNeedsLogin:
+		return "Not set up"
+	default:
+		return "Not ready, and not in use"
+	}
 }
 
 func providerDiagnosticSeverityAndCode(state string) (string, string) {
@@ -97,29 +123,5 @@ func providerDiagnosticSeverityAndCode(state string) (string, string) {
 		return contract.SeverityWarn, contract.CodeProviderTransientFailure
 	default:
 		return contract.SeverityWarn, contract.CodeProviderClassificationUnknown
-	}
-}
-
-func diagnosticStatus(items []contract.DiagnosticItem) string {
-	result := statusStateOK
-	for _, item := range items {
-		switch item.Severity {
-		case contract.SeverityCritical, contract.SeverityError:
-			return statusStateError
-		case contract.SeverityWarn:
-			result = statusStateWarn
-		}
-	}
-	return result
-}
-
-func doctorSummary(items []contract.DiagnosticItem) contract.DoctorSummaryPayload {
-	counts := make(map[string]int)
-	for _, item := range items {
-		counts[item.Severity]++
-	}
-	return contract.DoctorSummaryPayload{
-		Total:            len(items),
-		CountsBySeverity: counts,
 	}
 }

@@ -5,7 +5,9 @@ Read `references/runtime-operations.md` first. It has the safety rules and the l
 ## Automatic continuation after daemon restart
 
 Use `compozy daemon restart` for a restart that should preserve running work. An explicit
-`compozy daemon stop` or session stop cancels work and never automatically continues it. A crash
+`compozy daemon stop` or session stop cancels work and never automatically continues it. When the user
+service owns the daemon, the command stops the service, and the daemon stays stopped until the next login or
+the next `compozy daemon start`. A crash
 or SIGKILL is recovered from the continuously persisted turn boundary, not from a shutdown-only
 snapshot. Boot reconciles interruptions, surviving processes, unknown-outcome tool calls and
 pending interactions before reopening new-work admission. Public `undrain` cannot bypass this boot

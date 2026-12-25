@@ -24,14 +24,13 @@ func flattenConfigValue(entries *[]Entry, path string, value any, redacted bool)
 			if path != "" {
 				nextPath = path + "." + key
 			}
-			nestedLoopInput := strings.HasPrefix(path, LoopsConfigKey+"."+LoopInputsConfigKey+".") &&
-				len(strings.Split(path, ".")) >= 4
+			loopInput := strings.HasPrefix(path, LoopsConfigKey+"."+LoopInputsConfigKey+".")
 			flattenConfigValue(
 				entries,
 				nextPath,
 				typed[key],
 				redacted || key == "env" || key == "secret_env" || key == toolSurfaceAuthLoginCommandKey ||
-					(nestedLoopInput && configPathIsSecret([]string{key})),
+					(loopInput && configPathIsSecret([]string{key})),
 			)
 		}
 	case []any:
@@ -50,6 +49,39 @@ func flattenConfigValue(entries *[]Entry, path string, value any, redacted bool)
 				typed = RedactedValue()
 			}
 			*entries = append(*entries, Entry{Path: path, Value: typed, Redacted: redacted})
+		}
+	}
+}
+
+// maskLoopInputSecrets hides each Loop input default that has a secret name, so all readers of the map
+// get the same mask.
+func maskLoopInputSecrets(values map[string]any) {
+	loops, ok := values[LoopsConfigKey].(map[string]any)
+	if !ok {
+		return
+	}
+	loopInputs, ok := loops[LoopInputsConfigKey].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, inputs := range loopInputs {
+		maskSecretKeys(inputs)
+	}
+}
+
+func maskSecretKeys(value any) {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			if configPathIsSecret([]string{key}) {
+				typed[key] = RedactedValue()
+				continue
+			}
+			maskSecretKeys(child)
+		}
+	case []any:
+		for _, item := range typed {
+			maskSecretKeys(item)
 		}
 	}
 }

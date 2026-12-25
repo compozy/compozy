@@ -11046,6 +11046,18 @@ func (r *recordingRegistry) SessionFailureSummary(
 	return store.SessionFailureSummary{}, nil
 }
 
+func (r *recordingRegistry) SessionFailuresSince(
+	context.Context, store.ReadScope, time.Time,
+) ([]store.SessionFailureCount, error) {
+	return nil, nil
+}
+
+func (r *recordingRegistry) SessionUseSince(
+	context.Context, store.ReadScope, time.Time,
+) ([]store.SessionUse, error) {
+	return nil, nil
+}
+
 func (r *recordingRegistry) SessionInstanceID(_ context.Context, sessionID string) (string, error) {
 	return "", fmt.Errorf("%w: %s", store.ErrSessionNotFound, sessionID)
 }

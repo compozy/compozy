@@ -59,12 +59,12 @@ func (h *BaseHandlers) GetProvider(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
-	payload, err := h.providerSummaryPayload(c.Request.Context(), &cfg, providerName, provider)
+	entry, err := h.providerInventoryEntry(c.Request.Context(), &cfg, providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
 	}
-	c.JSON(http.StatusOK, payload)
+	c.JSON(http.StatusOK, entry.summary)
 }
 
 // ProbeProviderAuth runs a live provider auth status command. It resolves the provider the way the
@@ -295,48 +295,70 @@ func (h *BaseHandlers) providerListResponse(
 	if err != nil {
 		return contract.ProviderListResponse{}, err
 	}
-	providerNames := compozyconfig.ProviderInventoryNames(&cfg)
-	payloads := make([]contract.ProviderSummaryPayload, 0, len(providerNames))
-	for _, providerName := range providerNames {
-		provider, err := cfg.ResolveProvider(providerName)
-		if err != nil {
-			return contract.ProviderListResponse{}, fmt.Errorf("resolve provider %q: %w", providerName, err)
-		}
-		payload, err := h.providerSummaryPayload(ctx, &cfg, providerName, provider)
-		if err != nil {
-			return contract.ProviderListResponse{}, err
-		}
-		payloads = append(payloads, payload)
+	entries, err := h.providerInventory(ctx, &cfg)
+	if err != nil {
+		return contract.ProviderListResponse{}, err
+	}
+	payloads := make([]contract.ProviderSummaryPayload, len(entries))
+	for i := range entries {
+		payloads[i] = entries[i].summary
 	}
 	return contract.ProviderListResponse{Providers: payloads}, nil
 }
 
-func (h *BaseHandlers) providerSummaryPayload(
+// providerInventoryEntry keeps the sign-in fact that the public summary does not carry.
+type providerInventoryEntry struct {
+	summary contract.ProviderSummaryPayload
+	// unverified is true when no live check confirmed the state in the summary.
+	unverified bool
+}
+
+func (h *BaseHandlers) providerInventory(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+) ([]providerInventoryEntry, error) {
+	providerNames := compozyconfig.ProviderInventoryNames(cfg)
+	entries := make([]providerInventoryEntry, 0, len(providerNames))
+	for _, providerName := range providerNames {
+		provider, err := cfg.ResolveProvider(providerName)
+		if err != nil {
+			return nil, fmt.Errorf("resolve provider %q: %w", providerName, err)
+		}
+		entry, err := h.providerInventoryEntry(ctx, cfg, providerName, provider)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+func (h *BaseHandlers) providerInventoryEntry(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
-) (contract.ProviderSummaryPayload, error) {
+) (providerInventoryEntry, error) {
 	env, err := h.providerProbeEnv(providerName, provider)
 	if err != nil {
-		return contract.ProviderSummaryPayload{}, err
+		return providerInventoryEntry{}, err
 	}
 	declared, err := authproviders.ClassifyDeclared(ctx, provider, &env)
 	if err != nil {
-		return contract.ProviderSummaryPayload{}, err
+		return providerInventoryEntry{}, err
 	}
 	// Reads never run a status command; they report the last live verdict, if any.
 	classification, checkedAt := h.ProviderAuthVerdicts.Apply(providerName, provider, env.CommandEnv, declared)
 	authStatus, err := providerAuthStatusPayload(ctx, provider, classification, &env, checkedAt)
 	if err != nil {
-		return contract.ProviderSummaryPayload{}, err
+		return providerInventoryEntry{}, err
 	}
 	sessionEnv, err := authproviders.SessionEnvStatuses(ctx, provider.SessionEnv, &env)
 	if err != nil {
-		return contract.ProviderSummaryPayload{}, err
+		return providerInventoryEntry{}, err
 	}
 	runtimeProvider := provider.RuntimeProviderName(providerName)
-	return contract.ProviderSummaryPayload{
+	return providerInventoryEntry{unverified: classification.Unverified, summary: contract.ProviderSummaryPayload{
 		ReviewerMode:     provider.ReviewerMode,
 		SessionEnvStatus: sessionEnvStatusPayloads(sessionEnv),
 		Name:             providerName,
@@ -347,7 +369,7 @@ func (h *BaseHandlers) providerSummaryPayload(
 		Enabled:          !cfg.IsProviderDisabled(providerName),
 		AuthStatus:       authStatus,
 		Adapter:          h.providerAdapterPayload(provider),
-	}, nil
+	}}, nil
 }
 
 func (h *BaseHandlers) providerProbeEnv(

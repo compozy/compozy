@@ -41,6 +41,7 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 		Use:    toolMCPKey,
 		Short:  "Serve session-bound CompozyOS tools over MCP stdio",
 		Hidden: true,
+		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sessionID = strings.TrimSpace(sessionID)
 			if sessionID == "" {
@@ -50,14 +51,14 @@ func newToolMCPCommand(deps commandDeps) *cobra.Command {
 			if bindNonce == "" {
 				return mcppkg.ErrHostedNonceRequired
 			}
-			runtime, err := loadRuntimeContext(deps)
+			runtime, err := loadClientRuntimeContext(deps)
 			if err != nil {
 				return err
 			}
 			if err := deps.ensureHome(runtime.HomePaths); err != nil {
 				return wrapCLIError("cli: ensure CompozyOS home", err)
 			}
-			client, err := deps.newClient(runtime.Target)
+			client, err := newClientForTarget(deps, runtime.Target)
 			if err != nil {
 				return err
 			}

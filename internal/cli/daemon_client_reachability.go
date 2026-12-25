@@ -9,12 +9,12 @@ import (
 const daemonRunningStatus = "running"
 
 func daemonClientIfRunning(ctx context.Context, deps commandDeps) (DaemonClient, bool, error) {
-	runtime, err := loadRuntimeContext(deps)
+	homePaths, err := deps.resolveHome()
 	if err != nil {
 		return nil, false, err
 	}
 
-	info, running, err := daemonInfo(runtime.HomePaths, deps)
+	info, running, err := daemonInfo(homePaths, deps)
 	if err != nil {
 		return nil, false, err
 	}

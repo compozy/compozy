@@ -92,6 +92,7 @@ func newAutomationJobListCommand(deps commandDeps) *cobra.Command {
 
 	addAllWorkspacesFlag(cmd)
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -151,8 +152,7 @@ func newAutomationTriggersCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().
 		StringVar(&scopeRaw, automationScopeKey, "", "Filter by scope: user (aliases: @user, global) or workspace")
-	cmd.Flags().
-		StringVar(&workspaceRef, "workspace", "", "Override workspace filter (ID, name, or path)")
+	cmd.Flags().StringVar(&workspaceRef, "workspace", "", "Override workspace filter (ID, name, or path)")
 	cmd.Flags().StringVar(&eventRaw, automationEventKey, "", "Filter by activation event")
 	cmd.Flags().
 		StringVar(&sourceRaw, automationSourceKey, "", "Filter by definition source: config, package, or dynamic")
@@ -175,6 +175,7 @@ func newAutomationTriggersCommand(deps commandDeps) *cobra.Command {
 	)
 	addAllWorkspacesFlag(cmd)
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

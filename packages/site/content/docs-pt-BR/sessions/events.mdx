@@ -407,6 +407,8 @@ compozy session events sess-1234 --follow
 
 `compozy session events --follow` solicita `frames=raw` porque o comando da CLI é um leitor operacional de eventos.
 
+O comando continua quando o daemon reinicia. Ele se conecta novamente após o último evento por cerca de dois minutos. Se o daemon não voltar, o comando termina com o código 69. `compozy logs --follow` e `compozy extension logs --follow` funcionam da mesma forma.
+
 Abra diretamente o fluxo SSE padrão da transcrição.
 
 ```bash

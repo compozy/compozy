@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -70,6 +75,61 @@ func TestUnixSocketClientActionableDaemonErrors(t *testing.T) {
 		}
 		assertDaemonUnavailableDiagnostic(t, err, socketPath)
 	})
+}
+
+func TestClientTimeoutDiagnostic(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name       string
+		method     string
+		sendHeader bool
+		wantChange bool
+	}{
+		{name: "Should explain a read without an answer", method: http.MethodGet},
+		{name: "Should warn that a change can be complete", method: http.MethodPost, wantChange: true},
+		{name: "Should explain a body that stops", method: http.MethodPost, sendHeader: true, wantChange: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					return
+				}
+				if testCase.sendHeader {
+					w.WriteHeader(http.StatusOK)
+					if err := http.NewResponseController(w).Flush(); err != nil {
+						return
+					}
+				}
+				<-r.Context().Done()
+			}))
+			defer server.Close()
+			client := testDaemonHTTPClient(t, server)
+			client.httpClient.Timeout = 50 * time.Millisecond
+
+			var response map[string]any
+			err := client.doJSON(t.Context(), testCase.method, "/api/example", nil, struct{}{}, &response)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("doJSON() error = %v, want context.DeadlineExceeded in chain", err)
+			}
+			structured, ok := errors.AsType[*StructuredError](err)
+			if !ok || structured.Item.Code != contract.CodeDaemonRequestTimeout ||
+				structured.Item.SuggestedCommand != "compozy status" {
+				t.Fatalf("doJSON() error = %#v, want a request timeout with a next command", err)
+			}
+			for _, want := range []string{"/api/example", "50ms", "client.request_timeout", ClientRequestTimeoutEnv} {
+				assertErrorContains(t, err, want)
+			}
+			if got := strings.Contains(err.Error(), "can still complete the change"); got != testCase.wantChange {
+				t.Fatalf("error mentions a complete change = %t, want %t: %v", got, testCase.wantChange, err)
+			}
+			if got := cliExitCodeForError(err); got != agentidentity.ExitUnavailable {
+				t.Fatalf("exit code = %d, want %d", got, agentidentity.ExitUnavailable)
+			}
+		})
+	}
 }
 
 func assertDaemonUnavailableDiagnostic(t *testing.T, err error, socketPath string) {

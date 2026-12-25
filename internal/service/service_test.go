@@ -101,12 +101,12 @@ func TestUserServiceInstall(t *testing.T) {
 			t.Fatalf("systemd unit does not stop restarting on a clean exit: %s", unit)
 		}
 		registration, err := manager.Registration(t.Context())
-		if err != nil || !registration.Enabled || !registration.UsesBinary {
+		if err != nil || !registration.OwnsHome || !registration.Enabled || !registration.UsesBinary {
 			t.Fatalf("service registration for its home = %+v, %v", registration, err)
 		}
 		manager.home = "/another home"
 		registration, err = manager.Registration(t.Context())
-		if err != nil || registration.Enabled {
+		if err != nil || registration.OwnsHome || registration.Enabled {
 			t.Fatalf("service registration for another home = %+v, %v", registration, err)
 		}
 	})
@@ -227,6 +227,75 @@ func TestUserServiceInstall(t *testing.T) {
 					t.Fatalf("registration via symlink = %+v, %v, want desktop runtime", registration, err)
 				}
 			})
+		}
+	})
+}
+
+func TestUserServiceStop(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should queue the systemd stop without waiting for the daemon to drain", func(t *testing.T) {
+		t.Parallel()
+		var got []string
+		manager := Manager{platform: linuxPlatform, operatorHome: t.TempDir()}
+		manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+			got = append([]string{program}, args...)
+			return "", nil
+		}
+		if err := manager.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"systemctl", "--user", "--no-block", "stop", unitName}; !slices.Equal(got, want) {
+			t.Fatalf("systemd stop = %v, want %v", got, want)
+		}
+	})
+
+	// Invariant: launchd starts a loaded job again on each exit, so a stop must unload the job.
+	t.Run("Should unload the LaunchAgent and accept a removal in progress", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("launchd runs on Unix")
+		}
+		inProgress := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit 36").Run()
+		if _, ok := errors.AsType[*exec.ExitError](inProgress); !ok {
+			t.Fatalf("exit fixture = %v, want an exit code", inProgress)
+		}
+		for name, result := range map[string]error{"Should unload": nil, "Should accept progress": inProgress} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				unloaded := false
+				manager := Manager{platform: darwinPlatform, operatorHome: t.TempDir()}
+				manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+					switch args[0] {
+					case "print":
+						return fmt.Sprintf("\tpid = %d\n", os.Getpid()), nil
+					case "bootout":
+						unloaded = true
+						return "", result
+					default:
+						t.Errorf("unexpected command during a stop: %s %v", program, args)
+						return "", nil
+					}
+				}
+				if err := manager.Stop(t.Context()); err != nil || !unloaded {
+					t.Fatalf("Stop() = %v, unloaded = %t; want an unloaded job", err, unloaded)
+				}
+			})
+		}
+	})
+
+	t.Run("Should report a LaunchAgent that launchd keeps", func(t *testing.T) {
+		t.Parallel()
+		refused := errors.New("launchd refused the removal")
+		manager := Manager{platform: darwinPlatform, operatorHome: t.TempDir()}
+		manager.command = func(_ context.Context, _ string, args ...string) (string, error) {
+			if args[0] == "bootout" {
+				return "", refused
+			}
+			return "\tpid = 42\n", nil
+		}
+		if err := manager.Stop(t.Context()); !errors.Is(err, refused) {
+			t.Fatalf("Stop() = %v, want the launchd refusal", err)
 		}
 	})
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,6 @@ import (
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/filesnap"
-	"github.com/compozy/compozy/internal/sse"
 	"github.com/spf13/cobra"
 )
 
@@ -134,7 +134,9 @@ func newExtensionLogsCommand(deps commandDeps) *cobra.Command {
 				return cliErrorf("cli: --global and --workspace are mutually exclusive")
 			}
 			if follow {
-				return streamExtensionLogs(cmd, client, workspace, args[0], after, streamEpoch)
+				return streamExtensionLogs(cmd, client, deps.pollInterval, extensionLogsPosition{
+					workspace: workspace, name: args[0], after: after, streamEpoch: streamEpoch,
+				})
 			}
 			snapshot, err := client.ExtensionLogs(
 				cmd.Context(), workspace, args[0], after, streamEpoch,
@@ -286,31 +288,51 @@ func snapshotExtensionSource(ctx context.Context, root string) (map[string]files
 	return snapshots, nil
 }
 
+type extensionLogsPosition struct {
+	workspace   string
+	name        string
+	after       int64
+	streamEpoch string
+}
+
 func streamExtensionLogs(
 	cmd *cobra.Command,
 	client extensionDevClient,
-	workspace string,
-	name string,
-	after int64,
-	streamEpoch string,
+	pollInterval time.Duration,
+	position extensionLogsPosition,
 ) error {
-	return client.StreamExtensionLogs(cmd.Context(), workspace, name, after, streamEpoch, func(event sse.Event) error {
-		if event.Event != extensionLogEventName && event.Event != extensionLogResetEventName {
-			return nil
-		}
-		if event.Event == extensionLogResetEventName {
-			var snapshot ExtensionLogsRecord
+	open := func(handler SSEHandler) error {
+		return client.StreamExtensionLogs(
+			cmd.Context(), position.workspace, position.name, position.after, position.streamEpoch, handler,
+		)
+	}
+	return followStream(cmd, pollInterval, open, func(event SSEEvent) error {
+		var snapshot ExtensionLogsRecord
+		var output outputBundle
+		switch event.Event {
+		case extensionLogResetEventName:
 			if err := json.Unmarshal(event.Data, &snapshot); err != nil {
 				return wrapCLIError("cli: decode extension log reset event", err)
 			}
-			return writeCommandOutput(cmd, extensionLogResetBundle(snapshot))
+			position.after = 0
+			output = extensionLogResetBundle(snapshot)
+		case extensionLogEventName:
+			var entry ExtensionLogRecord
+			if err := json.Unmarshal(event.Data, &entry); err != nil {
+				return wrapCLIError("cli: decode extension log event", err)
+			}
+			snapshot = ExtensionLogsRecord{Logs: []ExtensionLogRecord{entry}, StreamEpoch: entry.StreamEpoch}
+			output = extensionLogsBundle(snapshot)
+		default:
+			return nil
 		}
-		var entry ExtensionLogRecord
-		if err := json.Unmarshal(event.Data, &entry); err != nil {
-			return wrapCLIError("cli: decode extension log event", err)
+		if err := writeCommandOutput(cmd, output); err != nil {
+			return err
 		}
-		return writeCommandOutput(cmd, extensionLogsBundle(ExtensionLogsRecord{
-			Logs: []ExtensionLogRecord{entry}, StreamEpoch: entry.StreamEpoch,
-		}))
+		position.streamEpoch = cmp.Or(snapshot.StreamEpoch, position.streamEpoch)
+		for _, entry := range snapshot.Logs {
+			position.after = max(position.after, entry.Sequence)
+		}
+		return nil
 	})
 }

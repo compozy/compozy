@@ -90,13 +90,31 @@ func heldSourceDiagnosticItem(index int, value contract.ConfigLayerDiagnosticPay
 
 func providerDiagnosticItems(providers []contract.ProviderStatusPayload) []contract.DiagnosticItem {
 	items := make([]contract.DiagnosticItem, 0, len(providers))
-	for _, provider := range providers {
-		items = append(items, providerDiagnosticItem(provider))
+	for i := range providers {
+		// The user switched the provider off, so its readiness is not a finding.
+		if !providers[i].Enabled {
+			continue
+		}
+		items = append(items, providerDiagnosticItem(&providers[i]))
 	}
 	return items
 }
 
 func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.DiagnosticItem {
+	if status.Validated && status.RestartRequired {
+		return diagnostics.NewItem(diagnostics.ItemSpec{
+			ID:            "doctor.config.validate",
+			Code:          contract.CodeConfigRestartRequired,
+			Category:      contract.CategoryConfig,
+			Title:         "Config changes wait for a restart",
+			Message:       "The config files are valid, but the daemon still runs with the previous values.",
+			Severity:      contract.SeverityWarn,
+			DataFreshness: contract.FreshnessLive,
+		},
+			diagnostics.WithSuggestedCommand("compozy daemon restart"),
+			diagnostics.WithEvidence(map[string]any{"apply_state": status.ApplyState}),
+		)
+	}
 	if status.Validated {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
 			ID:            "doctor.config.validate",
@@ -114,13 +132,21 @@ func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.D
 	if message == "" {
 		message = "Runtime config failed validation."
 	}
+	severity := contract.SeverityCritical
+	if status.ApplyState == statusApplyStateUnavailable {
+		// The daemon still works. Its next start fails until the files load.
+		severity = contract.SeverityError
+	}
 	return diagnostics.NewItem(diagnostics.ItemSpec{
 		ID:            "doctor.config.validate",
 		Code:          contract.CodeConfigValidateFailed,
 		Category:      contract.CategoryConfig,
 		Title:         "Config validation failed",
 		Message:       message,
-		Severity:      contract.SeverityCritical,
+		Severity:      severity,
 		DataFreshness: contract.FreshnessLive,
-	})
+	},
+		diagnostics.WithSuggestedCommand("compozy config validate"),
+		diagnostics.WithEvidence(map[string]any{"apply_state": status.ApplyState}),
+	)
 }

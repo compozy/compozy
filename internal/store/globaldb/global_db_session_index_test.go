@@ -6451,6 +6451,21 @@ func TestSessionCatalogSummaries(t *testing.T) {
 			len(allFailures.Recent) != 10 || allFailures.Recent[0].ID != foreign.ID {
 			t.Fatalf("all-profile failures=%+v, %v", allFailures, err)
 		}
+		window, err := db.SessionFailuresSince(
+			ctx, store.ReadScope{ProfileID: store.DefaultProfileID}, at.Add(2*time.Minute),
+		)
+		if want := []store.SessionFailureCount{
+			{Kind: store.FailureCanceled, Count: 1, LastAt: at.Add(2 * time.Minute)},
+			{Kind: store.FailureProcess, Count: 11, LastAt: at.Add(13 * time.Minute)},
+		}; err != nil || !slices.Equal(window, want) {
+			t.Fatalf("failure window=%+v, %v; want %+v", window, err, want)
+		}
+		use, err := db.SessionUseSince(ctx, store.ReadScope{AllProfiles: true}, at.Add(30*time.Minute))
+		if want := []store.SessionUse{
+			{AgentName: foreign.AgentName, Provider: foreign.Provider, LastAt: foreign.UpdatedAt},
+		}; err != nil || !slices.Equal(use, want) {
+			t.Fatalf("session use=%+v, %v; want %+v", use, err, want)
+		}
 		// Corruption in an unrelated rich field cannot force a full session decode for aggregates.
 		if _, err := db.db.ExecContext(
 			ctx,
@@ -6484,6 +6499,11 @@ func TestSessionCatalogSummaries(t *testing.T) {
 				_, err = db.SessionStatusRows(ctx, tc.scope)
 				if !errors.Is(err, store.ErrReadScopeInvalid) || !strings.Contains(err.Error(), tc.message) {
 					t.Fatalf("status scope error = %v, want ErrReadScopeInvalid containing %q", err, tc.message)
+				}
+				_, failureErr := db.SessionFailuresSince(ctx, tc.scope, at)
+				_, useErr := db.SessionUseSince(ctx, tc.scope, at)
+				if !errors.Is(failureErr, store.ErrReadScopeInvalid) || !errors.Is(useErr, store.ErrReadScopeInvalid) {
+					t.Fatalf("window scope errors = %v, %v; want ErrReadScopeInvalid", failureErr, useErr)
 				}
 			})
 		}

@@ -39,6 +39,7 @@ func newLoopNodesCommand(deps commandDeps) *cobra.Command {
 	}
 	addLoopNodesFlags(cmd, opts)
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

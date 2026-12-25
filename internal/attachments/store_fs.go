@@ -291,7 +291,7 @@ func (s *FilesystemAttachmentStore) requireRetainedLocked(
 	}
 	pins, err := s.pinsLocked(ctx, sessionID)
 	if err != nil {
-		return fmt.Errorf("read attachment retention pins for session %q: %w", sessionID, err)
+		return err
 	}
 	if !pins.contains(id) {
 		return ErrNotFound

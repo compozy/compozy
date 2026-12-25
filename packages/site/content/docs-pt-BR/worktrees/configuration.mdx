@@ -45,6 +45,8 @@ discovery_cache_ttl = "30s"
 
 Alterar `root` afeta apenas novas worktrees gerenciadas. Os checkouts existentes permanecem no mesmo lugar. A lista de cópia e o comando de preparação valem apenas para a criação gerenciada, sem efeito na adoção. Só entram na cópia arquivos ignorados e não rastreados que correspondam a `copy_list`. Restrinja os pathspecs que incluem segredos e nunca copie arquivos que o novo checkout não deva receber.
 
+A cópia não tem limite de arquivos. `checkout_timeout` também limita o tempo que o Git tem para listar os arquivos. Quando o Git não consegue retornar a lista completa, a criação falha e nenhuma parte da lista é copiada. Um link simbólico sem destino é ignorado. Em um sistema de arquivos que compartilha blocos, como o APFS, a cópia só ocupa mais espaço em disco quando um dos dois arquivos muda.
+
 ## Aplique e verifique
 
 As chaves de `[worktrees]` têm ciclo de vida `live`. Recarregue a configuração após alterar o arquivo.

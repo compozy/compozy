@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -845,6 +847,24 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should tell the user to start a new session for the permission mode", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		out, _, err := executeRootCommand(t, deps, "config", "set", "permissions.mode", "approve-reads", "-o", "json")
+		if err != nil {
+			t.Fatalf("config set permissions.mode error = %v", err)
+		}
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatalf("json.Unmarshal(config set permissions.mode) error = %v", err)
+		}
+		if record.Lifecycle != "session-rebind" || record.NextAction != "new-session" ||
+			!record.Applied || record.RestartRequired {
+			t.Fatalf("config set permissions.mode record = %#v, want applied to new sessions", record)
+		}
+	})
 
 	t.Run("Should report a daemon restart for the OTel export switch [UT-008]", func(t *testing.T) {
 		t.Parallel()
@@ -1865,6 +1885,51 @@ func TestConfigSetRejectsRemovedMutationPaths(t *testing.T) {
 	})
 }
 
+func TestConfigWarningOutput(t *testing.T) {
+	t.Parallel()
+	const want = "ignoring retired config keys: tasks.limit (remove with `compozy config unset <key>`)"
+	warn := func(args ...string) (*configWarnings, string) {
+		var stderr bytes.Buffer
+		warnings := newConfigWarnings(args, &stderr)
+		logger := slog.New(warnings)
+		for range 2 {
+			logger.Warn("retired.reference_ignored", "owner", "config.toml", "keys", []string{"tasks.limit"})
+		}
+		logger.Info("config: loaded")
+		return warnings, stderr.String()
+	}
+	t.Run("Should show a person one line for each warning", func(t *testing.T) {
+		t.Parallel()
+		if _, got := warn("version"); got != "warning: "+want+"\n" {
+			t.Fatalf("human warnings = %q", got)
+		}
+	})
+	for _, args := range [][]string{{"version", "-o", "json"}, {"version", "-o", "toon"}, {"__complete", "ver"}} {
+		t.Run("Should keep warnings out of the stderr of "+strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			if _, got := warn(args...); got != "" {
+				t.Fatalf("machine warnings = %q", got)
+			}
+		})
+	}
+	t.Run("Should give a script the warnings in the result of config validate", func(t *testing.T) {
+		t.Parallel()
+		args := []string{"config", "validate", "-o", "json"}
+		warnings, _ := warn(args...)
+		ctx := context.WithValue(t.Context(), configWarningsContextKey{}, warnings)
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		var stdout, stderr bytes.Buffer
+		code := executeContextWithDeps(ctx, deps, args, &stdout, &stderr)
+		var record configValidateRecord
+		if err := json.Unmarshal(stdout.Bytes(), &record); err != nil {
+			t.Fatalf("config validate = exit %d, stdout %q, stderr %q: %v", code, stdout.String(), stderr.String(), err)
+		}
+		if code != 0 || !slices.Equal(record.Warnings, []string{want}) {
+			t.Fatalf("config validate = exit %d, warnings %q", code, record.Warnings)
+		}
+	})
+}
+
 func TestConfigValidateRepairEnvRepairsWorkspaceDotEnvWithoutLeakingValues(t *testing.T) {
 	t.Parallel()
 
@@ -2024,28 +2089,108 @@ func restoreEnvAfterTest(t *testing.T, key string) {
 	})
 }
 
+// newStoppedDaemonTestDeps loads the real configuration of its home. No daemon listens on the socket.
+func newStoppedDaemonTestDeps(t *testing.T) (commandDeps, compozyconfig.HomePaths) {
+	t.Helper()
+	deps := newTestDeps(t, &daemonClient{
+		target: LocalClientTarget("/tmp/compozy-stopped-fixture.sock"),
+		httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, syscall.ECONNREFUSED
+		})},
+	})
+	homePaths, err := deps.resolveHome()
+	if err != nil {
+		t.Fatalf("resolveHome() error = %v", err)
+	}
+	deps.loadConfig = func() (compozyconfig.Config, error) { return compozyconfig.LoadForHome(homePaths) }
+	workingDir := t.TempDir()
+	deps.getwd = func() (string, error) { return workingDir, nil }
+	return deps, homePaths
+}
+
+// Invariant: the config commands work on files, so they work while no daemon runs.
+func TestConfigCommandsWithoutDaemon(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should validate the user file and name the reduced scope once", func(t *testing.T) {
+		t.Parallel()
+		deps, homePaths := newStoppedDaemonTestDeps(t)
+		writeFile(t, homePaths.ConfigFile, "[defaults]\nprovider = \"codex\"\n")
+
+		stdout, stderr, err := executeRootCommand(t, deps, "config", "validate", "-o", "json")
+		if err != nil {
+			t.Fatalf("config validate error = %v", err)
+		}
+		var record configValidateRecord
+		if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+			t.Fatalf("decode config validate: %v", err)
+		}
+		if record.Status != "valid" || record.ConfigFile != homePaths.ConfigFile || record.WorkspaceRoot != "" {
+			t.Fatalf("config validate = %#v, want the valid user file", record)
+		}
+		if strings.Count(stderr, "no daemon answers") != 1 {
+			t.Fatalf("stderr = %q, want one note about the reduced scope", stderr)
+		}
+	})
+
+	t.Run("Should validate the config of the current folder", func(t *testing.T) {
+		t.Parallel()
+		deps, _ := newStoppedDaemonTestDeps(t)
+		workspace, err := deps.getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		overlay := filepath.Join(workspace, compozyconfig.DirName, compozyconfig.ConfigName)
+		if err := os.MkdirAll(filepath.Dir(overlay), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, overlay, "[defaults\n")
+
+		stdout, _, commandErr := executeRootCommand(t, deps, "config", "validate", "-o", "json")
+		if commandErr == nil {
+			t.Fatal("config validate error = nil, want the invalid folder config")
+		}
+		var record configValidateRecord
+		if err := json.Unmarshal([]byte(stdout), &record); err != nil {
+			t.Fatalf("decode config validate: %v; command error = %v", err, commandErr)
+		}
+		if record.WorkspaceRoot != workspace || len(record.Errors) != 1 || record.Errors[0].File != overlay {
+			t.Fatalf("config validate = %#v, want the error of %q", record, overlay)
+		}
+	})
+
+	t.Run("Should correct a value that stops the configuration from loading", func(t *testing.T) {
+		t.Parallel()
+		deps, homePaths := newStoppedDaemonTestDeps(t)
+		writeFile(t, homePaths.ConfigFile, "[client]\nrequest_timeout = \"1s\"\n")
+
+		if _, _, err := executeRootCommand(t, deps, "config", "set", "client.request_timeout", "1m"); err != nil {
+			t.Fatalf("config set error = %v", err)
+		}
+		cfg, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil || cfg.Client.RequestTimeout != time.Minute {
+			t.Fatalf("request timeout after repair = %v, %v; want 1m", cfg.Client.RequestTimeout, err)
+		}
+	})
+
+	t.Run("Should refuse a profile that only the daemon can confirm", func(t *testing.T) {
+		t.Parallel()
+		deps, _ := newStoppedDaemonTestDeps(t)
+		_, _, err := executeRootCommand(t, deps, "config", "show", "--profile", "work", "-o", "json")
+		if failure, ok := errors.AsType[*profileCommandError](err); !ok ||
+			failure.payload.Error.Code != "profile_unavailable" {
+			t.Fatalf("config show error = %v, want profile_unavailable", err)
+		}
+	})
+}
+
 func TestConfigValidateReportsInvalidConfigAsJSON(t *testing.T) {
 	t.Run("Should emit an invalid JSON record for TOML parse errors", func(t *testing.T) {
 		t.Parallel()
 
-		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
-		if err != nil {
-			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
-		}
-		if err := os.MkdirAll(filepath.Dir(homePaths.ConfigFile), 0o755); err != nil {
-			t.Fatalf("os.MkdirAll(config dir) error = %v", err)
-		}
-		if err := os.WriteFile(homePaths.ConfigFile, []byte("[[mcp_servers\nname = \"oops\"\n"), 0o600); err != nil {
-			t.Fatalf("os.WriteFile(config) error = %v", err)
-		}
-
-		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
-		deps.resolveHome = func() (compozyconfig.HomePaths, error) {
-			return homePaths, nil
-		}
-		deps.resolveHomeForWorkspace = func(string) (compozyconfig.HomePaths, error) {
-			return homePaths, nil
-		}
+		// The broken file also stops the daemon, so the command gets no workspace and no profile from it.
+		deps, homePaths := newStoppedDaemonTestDeps(t)
+		writeFile(t, homePaths.ConfigFile, "[[mcp_servers\nname = \"oops\"\n")
 		stdout, _, commandErr := executeRootCommand(t, deps, "config", "validate", "-o", "json")
 		if commandErr == nil {
 			t.Fatal("config validate error = nil, want invalid config failure")
@@ -2734,6 +2879,10 @@ secret_env = { MCP_TOKEN = "env:MCP_TOKEN" }
 command = "private-acp"
 auth_mode = "native_cli"
 auth_login_command = "private login --token raw-login-secret"
+
+[loops.inputs.publish]
+api_token = "raw-loop-secret"
+channel = "stable"
 `)
 
 	listOut, _, err := executeRootCommand(t, deps, "config", "list", "-o", "json")
@@ -2741,7 +2890,8 @@ auth_login_command = "private login --token raw-login-secret"
 		t.Fatalf("config list error = %v", err)
 	}
 	if strings.Contains(listOut, "env:MCP_TOKEN") ||
-		strings.Contains(listOut, "raw-login-secret") {
+		strings.Contains(listOut, "raw-login-secret") ||
+		strings.Contains(listOut, "raw-loop-secret") {
 		t.Fatalf("config list leaked secret values:\n%s", listOut)
 	}
 	if !strings.Contains(listOut, compozyconfig.RedactedValue()) {
@@ -2780,10 +2930,32 @@ auth_login_command = "private login --token raw-login-secret"
 		t.Fatalf("provider login config value = %#v, want placeholder/redacted", loginRecord)
 	}
 
+	for path, want := range map[string]configValueRecord{
+		"loops.inputs.publish.api_token": {
+			Path: "loops.inputs.publish.api_token", Value: compozyconfig.RedactedValue(), Redacted: true,
+		},
+		"loops.inputs.publish.channel": {Path: "loops.inputs.publish.channel", Value: "stable"},
+	} {
+		loopInputOut, _, getErr := executeRootCommand(t, deps, "config", "get", path, "-o", "json")
+		if getErr != nil {
+			t.Fatalf("config get %s error = %v", path, getErr)
+		}
+		var loopInput configValueRecord
+		if err := json.Unmarshal([]byte(loopInputOut), &loopInput); err != nil {
+			t.Fatalf("json.Unmarshal(config get %s) error = %v", path, err)
+		}
+		if loopInput != want {
+			t.Fatalf("config get %s = %#v, want %#v", path, loopInput, want)
+		}
+	}
+
 	for _, command := range [][]string{{"config", "show", "-o", "json"}, {"config", "diff", "-o", "json"}} {
 		output, _, commandErr := executeRootCommand(t, deps, command...)
 		if commandErr != nil {
 			t.Fatalf("%s error = %v", strings.Join(command, " "), commandErr)
+		}
+		if strings.Contains(output, "raw-loop-secret") {
+			t.Fatalf("%s leaked a secret Loop input:\n%s", strings.Join(command, " "), output)
 		}
 		if strings.Contains(output, "raw-login-secret") || strings.Contains(output, "private login --token") {
 			t.Fatalf("%s leaked provider login command:\n%s", strings.Join(command, " "), output)
@@ -3376,7 +3548,7 @@ func TestConfigSetCarriesDaemonReloadWarnings(t *testing.T) {
 	t.Run("Should render daemon reload warnings in JSON and human output", func(t *testing.T) {
 		t.Parallel()
 
-		const warning = "providers gemini enabled change was not applied live: pending restart"
+		const warning = "configuration changes were not applied live: pending restart"
 		client := &stubClient{
 			daemonStatusFn: func(context.Context) (DaemonStatus, error) {
 				return DaemonStatus{Status: "running", PID: 42}, nil
@@ -3424,6 +3596,44 @@ func TestConfigSetCarriesDaemonReloadWarnings(t *testing.T) {
 		}
 		if !strings.Contains(human, warning) {
 			t.Fatalf("config set human output = %q, want the warning", human)
+		}
+	})
+	t.Run("Should not report a restart-only key as active when the reload applied other edits", func(t *testing.T) {
+		t.Parallel()
+
+		client := &stubClient{
+			daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return DaemonStatus{Status: "running", PID: 42}, nil
+			},
+			reloadSettingsFn: func(context.Context) (SettingsMutationRecord, error) {
+				return SettingsMutationRecord{
+					Lifecycle:       contract.SettingsApplyLifecycleLive,
+					ApplyRecordID:   "cfgapp-other-edit",
+					Applied:         true,
+					NextAction:      contract.SettingsApplyNextActionRestartDaemon,
+					RestartRequired: true,
+					RestartScope:    "daemon",
+				}, nil
+			},
+		}
+		deps := newDefaultProfileWorkspaceTestDeps(t, client)
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{PID: 42, Port: 2123, StartedAt: fixedTestNow}, nil
+		}
+		deps.processAlive = func(pid int) bool { return pid == 42 }
+		deps.processMatchesStartTime = func(int, time.Time) bool { return true }
+
+		out, _, err := executeRootCommand(t, deps, "config", "set", "log.level", "debug", "-o", "json")
+		if err != nil {
+			t.Fatalf("config set log.level error = %v", err)
+		}
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatalf("json.Unmarshal(config set log.level) error = %v", err)
+		}
+		if record.ApplyRecordID != "cfgapp-other-edit" || record.Applied || !record.RestartRequired ||
+			record.Lifecycle != "restart-required" || record.NextAction != "restart-daemon" {
+			t.Fatalf("config set log.level record = %#v, want a pending restart", record)
 		}
 	})
 }
@@ -3527,12 +3737,13 @@ func TestConfigOutputLanguage(t *testing.T) {
 		record := configSetRecord{
 			Path: "defaults.provider", Value: "active", Target: "/profile/config.toml", Scope: "user",
 			NextAction: "saved but not applied — profile wins", Status: configStatusOverridden, WinningLayer: "profile",
-			Warnings: []string{"providers running enabled change was not applied live: failed", "active"},
+			Warnings: []string{"configuration changes were not applied live: failed", "active"},
 		}
 		bundle := configSetBundle(record)
 		got, err := bundle.human()
 		if err != nil || !strings.Contains(got, "A camada perfil tem prioridade") ||
-			!strings.Contains(got, "nos providers running: failed; active") || !strings.Contains(got, record.Target) {
+			!strings.Contains(got, "as alterações de configuração: failed; active") ||
+			!strings.Contains(got, record.Target) {
 			t.Fatalf("config set = %q, %v", got, err)
 		}
 		toon, err := bundle.toon()

@@ -150,7 +150,7 @@ func main() {
 set -euo pipefail
 case "${1:-} ${2:-}" in
   "daemon stop")
-    printf '%s\n' 'cli: daemon is not running' >&2
+    printf '%s\n' 'error: daemon is not running' >&2
     exit 1
     ;;
   "daemon start")

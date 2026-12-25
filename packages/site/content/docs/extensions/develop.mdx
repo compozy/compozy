@@ -249,6 +249,7 @@ compozy extension logs my-ext --follow
   deltas and atomically replaces the snapshot on `extension_log_reset`. The ring is live retention,
   not durable history. In JSONL follow output, reset is an explicit record with
   `event: "extension_log_reset"`, `stream_epoch`, and the replacement `logs` array, even when empty.
+  When the daemon restarts, `--follow` connects again for about two minutes, then exits with code 69.
 
 ### Instances
 

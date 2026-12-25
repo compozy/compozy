@@ -54,6 +54,11 @@ keeps its guard hooks. Read `config.diagnostics` in `compozy status -o json` or 
 Each entry gives the item, its path and the cause, and `config.status` is `warn`. Correct the file.
 CompozyOS then reads it again without a restart. An invalid user `config.toml` still stops the daemon start.
 
+A save response describes the key that you saved. A `session-rebind` key reports `applied: true` and
+`next_action: "new-session"`: the next session uses it without a restart, and open sessions keep their
+values. A live save applies while another key waits for a restart, and that key stays pending in
+`compozy status --json` and `compozy config reload -o json`.
+
 `compozy status --json` reports the current `config.restart_required` flag. The Web Settings banner
 uses that runtime truth, including changes saved from CLI or API after a previous restart.
 Choosing **Not now** dismisses the observed change; a later apply record can show the notice again.
@@ -149,7 +154,7 @@ ownership. Prefer `extension secrets set` instead of constructing those refs man
 
 ## Host update cadence
 
-`[app] update_check` defaults to `true`; `update_check_interval` defaults to `6h` and accepts
+`[app] update_check` defaults to `true`; `update_check_interval` defaults to `15m` and accepts
 `15m` through `168h`. The daemon is the sole consumer and schedules read-only runtime and app
 checks. The shell reads no update config. Read the host-global operation with
 `GET /api/settings/update`; mutate it with `POST /api/settings/update/apply` using a non-empty
@@ -159,8 +164,8 @@ checks. The shell reads no update config. Read the host-global operation with
 Read or change the cadence with `compozy config get|set|unset app.update_check -o json` and
 `app.update_check_interval`, or the matching `compozy__config_get|set` native tools. Setting
 `update_check` to `false` stops background checks on both tracks; manual `--check` remains
-available. Both keys apply live without a daemon restart, and an interval change governs the next
-background check. Read each key back from the same structured surface after mutation.
+available. Both keys are restart-required. Read each key back from the same structured surface after
+mutation, then restart the daemon.
 
 ## Editor command
 
@@ -327,7 +332,9 @@ reasoning = "high"
 Declared Loop inputs may have global or workspace defaults under `[loops.inputs.<loop-name>]`.
 Scalar values and partial runtime objects are writable through
 `compozy config get|set|unset loops.inputs.<loop-name>.<key>` and the matching native config tools.
-Entity existence is checked when the effective value is used, not when config is written. Resolution
+Entity existence is checked when the effective value is used, not when config is written. A change
+applies to the next run without a restart. Config reads mask an input whose name looks like a secret,
+such as `api_token`, and native tools refuse to write it. `loops.breaker.*` applies live. Resolution
 order and the rest of the lifecycle live in `references/loops.md`.
 
 Loop observability is durable runtime state, not a transient UI stream. `loop_run_events` persists replayable workspace-scoped events for status changes, node running/terminal outcomes, gate verdicts, generation starts, token ticks, and needs-approval pauses. Payloads are redacted and bounded before persistence; token ticks preserve only usage counters and terminal markers.
@@ -441,7 +448,8 @@ with `auto_compact_window` in an agent definition taking precedence. Omission pr
 default; the value is forwarded on new, load and resume. This is independent of retired
 `session.compaction` keys, which remain archived on load until v0.7.0. Manual compaction is
 requested through the surfaces in
-`references/runtime-operations-context-usage.md`. Changes to `session.derive.*` require a daemon restart.
+`references/runtime-operations-context-usage.md`. Changes to `session.derive.*` apply to the next
+session start without a daemon restart.
 
 ## Session Spawn Budget
 
@@ -713,7 +721,9 @@ Persona defaults select the agent and session runtime used for new work: `[defau
 the user layer; use `scope=profile&profile=<name>` for a personal profile layer. The response names
 the effective scope, profile owner, available scopes, write target, and the `agent`, `provider`,
 `model`, and `reasoning_effort` defaults (empty fields are omitted). Profile updates affect only later
-work started under that profile, after the daemon restart every `defaults.*` change requires.
+work started under that profile. The four keys are `session-rebind`: they apply to new sessions without a
+daemon restart. `defaults.timezone` still requires a restart. `permissions.mode`, `agents.soul.*` and
+`agents.overrides.*` are also `session-rebind`.
 
 `model` and `reasoning_effort` require `provider` and apply only to sessions whose provider comes from
 `defaults.provider` and whose agent omits `model`; an explicit session runtime wins. A layer or write

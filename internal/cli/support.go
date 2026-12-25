@@ -95,6 +95,9 @@ func runSupportBundleCommand(cmd *cobra.Command, deps commandDeps, opts supportB
 	if err != nil {
 		return err
 	}
+	if mode, err := resolveInheritedOutputFormat(cmd); err == nil && mode == OutputHuman {
+		cmd.PrintErrln(humanLabel("Creating the support bundle. This can take some minutes."))
+	}
 	includeStatus := !opts.noStatus
 	created, err := client.CreateSupportBundle(cmd.Context(), CreateSupportBundleRequest{
 		Yes:           confirmed,

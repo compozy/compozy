@@ -43,6 +43,7 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 		Use:     sessionNewKey,
 		Short:   "Create a new session",
 		Example: sessionCreateExample,
+		Args:    sessionNewArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(lineageKind) != "" && strings.TrimSpace(parentID) == "" {
 				return cliErrorf("cli: --lineage-kind requires --parent")
@@ -100,6 +101,19 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("user", "new-worktree")
 	cmd.MarkFlagsMutuallyExclusive("cwd", "worktree", "new-worktree")
 	return cmd
+}
+
+// sessionNewArgs refuses a word that Cobra would drop. Without the check, the word looks like the
+// name of the agent or of the worktree, and the session starts with the defaults.
+func sessionNewArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	pattern := "cli: unexpected argument %q; use --agent %q to choose the agent"
+	if name, err := cmd.Flags().GetString("new-worktree"); err == nil && name == sessionNewWorktreeAutoValue {
+		pattern = "cli: unexpected argument %q; use --new-worktree=%q to name the worktree"
+	}
+	return withCommandExitCode(2, cliErrorf(pattern, args[0], args[0]))
 }
 
 func sessionNewWorktreeRequest(changed bool, name string) *contract.NewSessionWorktreeRequest {

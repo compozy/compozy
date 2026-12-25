@@ -106,6 +106,7 @@ func newAgentListCommand(deps commandDeps) *cobra.Command {
 
   # Emit the same list as JSON
   compozy agent list -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
 				return writeAggregateCatalog(cmd, deps, cliAgentsKey)
@@ -128,6 +129,7 @@ func newAgentListCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().String("workspace", "", "Override workspace context (ID, name, or path)")
 	addAllWorkspacesFlag(cmd)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

@@ -22,7 +22,7 @@ func (n *daemonNativeTools) configSet(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	policy, err := nativeConfigPathPolicy(req.ToolID, input.Path)
+	policy, err := nativeConfigPathPolicy(req.ToolID, input.Path, compozyconfig.ClassifyToolConfigPath)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -151,7 +151,7 @@ func (n *daemonNativeTools) configUnset(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	policy, err := nativeConfigPathPolicy(req.ToolID, input.Path)
+	policy, err := nativeConfigPathPolicy(req.ToolID, input.Path, compozyconfig.ClassifyToolConfigUnsetPath)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -163,8 +163,11 @@ func (n *daemonNativeTools) configUnset(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	if err := compozyconfig.ValidateConfigWriteScope(target.Scope(), policy.Segments); err != nil {
-		return toolspkg.ToolResult{}, nativeConfigScopeError(req.ToolID, err)
+	// A retired key can remain in each file, so the unset removes it from each scope.
+	if !compozyconfig.IsRetiredConfigPath(policy.Segments) {
+		if err := compozyconfig.ValidateConfigWriteScope(target.Scope(), policy.Segments); err != nil {
+			return toolspkg.ToolResult{}, nativeConfigScopeError(req.ToolID, err)
+		}
 	}
 	path := strings.Join(policy.Segments, ".")
 	applyService, err := n.nativeConfigApplyService(req.ToolID, target, path)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
 
@@ -390,6 +391,79 @@ func TestUninstallIgnoresReusedPIDFromDaemonInfo(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestUninstallUserService(t *testing.T) {
+	t.Parallel()
+
+	newFixture := func(t *testing.T) (commandDeps, compozyconfig.HomePaths) {
+		t.Helper()
+		deps := newWorkspaceTestDeps(t, &stubClient{})
+		homePaths, err := deps.resolveHome()
+		if err != nil {
+			t.Fatalf("resolveHome() error = %v", err)
+		}
+		if err := compozyconfig.EnsureHomeLayout(homePaths); err != nil {
+			t.Fatalf("EnsureHomeLayout() error = %v", err)
+		}
+		deps.pollInterval = time.Millisecond
+		return deps, homePaths
+	}
+
+	// Invariant: uninstall leaves no service that starts the removed daemon again.
+	t.Run("Should remove the service of this home before its files", func(t *testing.T) {
+		t.Parallel()
+		deps, _ := newFixture(t)
+		manager := &testUserService{enabled: true}
+		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+
+		out, _, err := executeRootCommand(t, deps, "uninstall", "-o", "json")
+		if err != nil {
+			t.Fatalf("uninstall error = %v", err)
+		}
+		var record lifecycleRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatalf("json.Unmarshal(uninstall) error = %v", err)
+		}
+		if manager.uninstalls != 1 || !record.ServiceRemoved {
+			t.Fatalf("service removals = %d, record = %#v; want one reported removal", manager.uninstalls, record)
+		}
+	})
+
+	t.Run("Should keep the service that runs another home", func(t *testing.T) {
+		t.Parallel()
+		deps, _ := newFixture(t)
+		manager := &testUserService{}
+		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+
+		out, _, err := executeRootCommand(t, deps, "uninstall", "-o", "json")
+		if err != nil {
+			t.Fatalf("uninstall error = %v", err)
+		}
+		var record lifecycleRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatalf("json.Unmarshal(uninstall) error = %v", err)
+		}
+		if manager.uninstalls != 0 || record.ServiceRemoved {
+			t.Fatalf("service removals = %d, record = %#v; want the service kept", manager.uninstalls, record)
+		}
+	})
+
+	// Invariant: a purge never deletes the database of a daemon that still runs.
+	t.Run("Should refuse to purge while a daemon holds the home lock", func(t *testing.T) {
+		t.Parallel()
+		deps, homePaths := newFixture(t)
+		deps.stopTimeout = 20 * time.Millisecond
+		deps.inspectDaemonLock = func(string) (compozydaemon.LockOwner, error) {
+			return compozydaemon.LockOwner{PID: 42, Held: true}, nil
+		}
+
+		_, _, err := executeRootCommand(t, deps, "uninstall", "--purge", "--force", "-o", "json")
+		assertErrorContains(t, err, "a daemon still uses this CompozyOS home")
+		if _, err := os.Stat(homePaths.HomeDir); err != nil {
+			t.Fatalf("home dir after refused purge error = %v", err)
+		}
+	})
 }
 
 func TestUninstallLanguage(t *testing.T) {

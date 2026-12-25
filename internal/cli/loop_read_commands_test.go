@@ -412,7 +412,9 @@ func TestLoopRunReadCommands(t *testing.T) {
 			"-o",
 			"jsonl",
 		)
-		if exitCode != 1 || stderr != "error: position 9 is beyond this run's history (head: 8)\n" {
+		const beyondHead = `{"type":"error","error":{"error":"position 9 is beyond this run's history (head: 8)",` +
+			`"code":"command_failed"}}` + "\n"
+		if exitCode != 1 || stderr != beyondHead {
 			t.Fatalf("loop events exact error = %q", stderr)
 		}
 
@@ -439,17 +441,17 @@ func TestLoopRunReadCommands(t *testing.T) {
 			{
 				name: "Should reject all without a run",
 				args: []string{"loop", "nodes", "--all", "--state", "waiting", "--workspace", "alpha"},
-				want: "error: cli: --all and --generation require --run",
+				want: "error: --all and --generation require --run",
 			},
 			{
 				name: "Should reject generation without a run",
 				args: []string{"loop", "nodes", "--generation", "1", "--state", "waiting", "--workspace", "alpha"},
-				want: "error: cli: --all and --generation require --run",
+				want: "error: --all and --generation require --run",
 			},
 			{
 				name: "Should require an inventory state",
 				args: []string{"loop", "nodes", "--workspace", "alpha"},
-				want: "error: cli: --state requires --run or an inventory state",
+				want: "error: --state requires --run or an inventory state",
 			},
 			{
 				name: "Should reject a cursor with complete roster mode",

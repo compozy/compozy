@@ -56,8 +56,8 @@ func enabledBaseConfig() string {
 	return strings.TrimLeft(baseSettingsConfig(), "\n")
 }
 
-// pendingDefaultConfig moves defaults.provider to claude next to a restart-required port change, so
-// the default switch stays pending.
+// pendingDefaultConfig moves defaults.provider to claude next to a restart-required port change. The
+// daemon does not know the edit before a reload.
 func pendingDefaultConfig() string {
 	pending := strings.Replace(enabledBaseConfig(), `provider = "codex"`, `provider = "claude"`, 1)
 	return strings.Replace(pending, "port = 9001", "port = 9002", 1)
@@ -445,7 +445,15 @@ enabled = false
 	t.Run("Should leave an invalid enabled projection pending with a warning", func(t *testing.T) {
 		t.Parallel()
 		service, homePaths := newProviderEnabledTestService(t, enabledBaseConfig())
-		writeFile(t, homePaths.ConfigFile, pendingDefaultConfig()+"\n[providers.codex]\nenabled = false\n")
+		// The new default provider waits for a restart, so codex is still the active default.
+		newDefault := strings.Replace(enabledBaseConfig(), `provider = "codex"`, `provider = "work"`, 1)
+		writeFile(t, homePaths.ConfigFile, newDefault+`
+[providers.work]
+command = "work-acp --stdio"
+
+[providers.codex]
+enabled = false
+`)
 
 		result, err := service.Reload(t.Context())
 		if err != nil {
@@ -462,21 +470,24 @@ enabled = false
 	})
 }
 
-func TestDiffProviderSettingsEnabledPath(t *testing.T) {
+func TestProviderEnabledConfigPath(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should emit the enabled path alone or next to a whole-provider change", func(t *testing.T) {
+	t.Run("Should emit the enabled path alone or next to a restart-required change", func(t *testing.T) {
 		t.Parallel()
-		disabled := map[string]compozyconfig.ProviderConfig{"gemini": {Enabled: new(false)}}
-		if got := diffProviderSettings(nil, disabled); !slices.Equal(got, []string{"providers.gemini.enabled"}) {
-			t.Fatalf("enabled-only diff = %v, want only providers.gemini.enabled", got)
+		current := compozyconfig.Config{}
+		desired := compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
+			"gemini": {Enabled: new(false)},
+		}}
+		got := compozyconfig.ProjectConfig(&current, &desired, isLiveConfigPath)
+		if !slices.Equal(got.Applied, []string{"providers.gemini.enabled"}) || len(got.Pending) != 0 {
+			t.Fatalf("enabled-only change applies %v and keeps %v pending", got.Applied, got.Pending)
 		}
-		combined := map[string]compozyconfig.ProviderConfig{
-			"gemini": {Enabled: new(false), Command: "gemini-alt --acp"},
-		}
-		want := []string{"providers.gemini", "providers.gemini.enabled"}
-		if got := diffProviderSettings(nil, combined); !slices.Equal(got, want) {
-			t.Fatalf("combined diff = %v, want %v", got, want)
+		desired.Providers["gemini"] = compozyconfig.ProviderConfig{Enabled: new(false), Command: "gemini-alt --acp"}
+		got = compozyconfig.ProjectConfig(&current, &desired, isLiveConfigPath)
+		if !slices.Equal(got.Applied, []string{"providers.gemini.enabled"}) ||
+			!slices.Equal(got.Pending, []string{"providers.gemini.command"}) {
+			t.Fatalf("combined change applies %v and keeps %v pending", got.Applied, got.Pending)
 		}
 	})
 }

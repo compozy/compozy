@@ -185,7 +185,7 @@ func ExitCodeForError(err error) int {
 			switch item.Code {
 			case contract.CodeConfigInvalid:
 				return ExitConfigInvalid
-			case contract.CodeDaemonUnavailable:
+			case contract.CodeDaemonUnavailable, contract.CodeDaemonRequestTimeout:
 				return ExitUnavailable
 			case contract.CodeIdentityRequired:
 				return ExitIdentityRequired

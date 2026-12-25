@@ -203,6 +203,14 @@ both original values together:
 The same rule applies to `--queue`, `--interrupt`, and `--steer`. Do not supply either identity flag
 by itself. `--cancel` does not accept prompt identity flags.
 
+Use `--message-file <path>` in place of the message argument for a long text or a text with quotes. The
+value `-` reads standard input. `compozy session continue` and `compozy spawn` accept the same flag.
+
+In human mode, `compozy session prompt` writes the answer to stdout when it arrives and the state of the
+turn to stderr. `-o jsonl` streams each event, and `-o json` prints the record after the turn ends. The
+turn continues when the command stops: read it with `compozy session history <session-id>`, or stop it
+with `compozy session prompt-cancel <session-id>`.
+
 `compozy session prompt` sends operator input by default, even inside a managed session (stderr prints
 a hint). Origin stamping is opt-in: `--from-session auto` uses the managed session's
 `COMPOZY_SESSION_ID`, and `--from-session <id>` names the sending session; the message then follows

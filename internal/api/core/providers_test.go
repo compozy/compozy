@@ -694,24 +694,6 @@ func TestProviderAuthHandlers(t *testing.T) {
 	})
 }
 
-func TestDiagnosticStatus(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should keep informational diagnostics from changing aggregate status", func(t *testing.T) {
-		t.Parallel()
-
-		got := diagnosticStatus([]contract.DiagnosticItem{{
-			ID:       "doctor.provider.status",
-			Code:     "provider.info",
-			Category: contract.CategoryProvider,
-			Severity: contract.SeverityInfo,
-		}})
-		if got != statusStateOK {
-			t.Fatalf("diagnosticStatus(info) = %q, want %q", got, statusStateOK)
-		}
-	})
-}
-
 func providerAuthTestRouter(
 	t *testing.T,
 	cfg *compozyconfig.Config,

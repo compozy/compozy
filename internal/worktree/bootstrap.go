@@ -24,6 +24,13 @@ const (
 	defaultPOSIXShell    = "/bin/sh"
 )
 
+// errBootstrapSourceMissing reports a listed file that has no content: a dangling link, or a file that
+// another process removed after the listing.
+var errBootstrapSourceMissing = errors.New("worktree: bootstrap source is missing")
+
+// copyBootstrapFiles copies the ignored files that match copy_list. It validates the registered paths
+// once before and once after the copy, because that check reads each workspace and each worktree.
+// copyBootstrapFile keeps each destination inside the checkout.
 func (s *Service) copyBootstrapFiles(
 	ctx context.Context,
 	workspace Workspace,
@@ -37,29 +44,70 @@ func (s *Service) copyBootstrapFiles(
 	if err := s.revalidateMutationPath(ctx, workspace, item, root, explicitPath); err != nil {
 		return err
 	}
-	args := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"}
-	args = append(args, settings.CopyList...)
-	stdout, stderr, err := s.runner.Run(ctx, workspace.Root, args...)
+	started := time.Now()
+	files, err := s.listBootstrapFiles(ctx, workspace, settings.CopyList)
 	if err != nil {
-		return fmt.Errorf(
-			"worktree: enumerate bootstrap files: %s: %w",
-			diagnostics.RedactAndBound(string(stderr), 2048),
-			err,
-		)
+		return err
 	}
-	for raw := range bytes.SplitSeq(stdout, []byte{0}) {
-		relative := string(raw)
-		if relative == "" {
+	missing := 0
+	for _, relative := range files {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("worktree: copy bootstrap files: %w", err)
+		}
+		err := s.copyBootstrapFile(workspace.Root, item.Path, relative)
+		if errors.Is(err, errBootstrapSourceMissing) {
+			missing++
 			continue
 		}
-		if err := s.revalidateMutationPath(ctx, workspace, item, root, explicitPath); err != nil {
-			return err
-		}
-		if err := s.copyBootstrapFile(workspace.Root, item.Path, relative); err != nil {
+		if err != nil {
 			return err
 		}
 	}
-	return nil
+	s.logger.InfoContext(
+		ctx,
+		"worktree bootstrap files copied",
+		logWorktreeIDKey, item.ID,
+		"files", len(files)-missing,
+		"missing", missing,
+		"duration_ms", time.Since(started).Milliseconds(),
+	)
+	return s.revalidateMutationPath(ctx, workspace, item, root, explicitPath)
+}
+
+// listBootstrapFiles returns the complete list of ignored files that match the patterns. A large folder
+// has more names than the output limit of Run, so the list streams under the checkout budget.
+func (s *Service) listBootstrapFiles(
+	parent context.Context,
+	workspace Workspace,
+	patterns []string,
+) ([]string, error) {
+	timeout := s.checkoutTimeout(workspace)
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	args := []string{"ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"}
+	args = append(args, patterns...)
+	_, streams := s.runner.(GitBudgetStreamRunner)
+	stdout, stderr, err := s.checkoutCommand(ctx, workspace.Root, streams, args...)
+	if err != nil {
+		detail := diagnostics.RedactAndBound(string(stderr), 2048)
+		if errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil {
+			return nil, fmt.Errorf(
+				"worktree: list of copy_list files exceeded worktrees.checkout_timeout (%s): %s: %w",
+				timeout, detail, err,
+			)
+		}
+		return nil, fmt.Errorf("worktree: enumerate bootstrap files: %s: %w", detail, err)
+	}
+	if !streams && len(stdout) >= maxGitOutputBytes {
+		return nil, errors.New("worktree: list of copy_list files exceeds the Git output limit")
+	}
+	files := make([]string, 0)
+	for raw := range bytes.SplitSeq(stdout, []byte{0}) {
+		if len(raw) > 0 {
+			files = append(files, string(raw))
+		}
+	}
+	return files, nil
 }
 
 func (s *Service) ensurePlacementParent(
@@ -93,6 +141,9 @@ func (s *Service) ensurePlacementParent(
 func (s *Service) copyBootstrapFile(sourceRoot, targetRoot, relative string) error {
 	source := filepath.Join(sourceRoot, filepath.Clean(relative))
 	_, canonicalSource, err := fileutil.ResolveExistingPathWithinRoot(sourceRoot, source)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: %w", errBootstrapSourceMissing, err)
+	}
 	if err != nil {
 		return fmt.Errorf("worktree: resolve bootstrap source: %w", err)
 	}
@@ -131,7 +182,25 @@ func (s *Service) copyBootstrapFile(sourceRoot, targetRoot, relative string) err
 		return refusal(ErrConfigInvalid, "worktrees.copy_list destination escaped the target root")
 	}
 	destination = filepath.Join(canonicalParent, filepath.Base(destination))
-	input, err := os.Open(canonicalSource)
+	return s.copyBootstrapContent(canonicalSource, destination, info.Mode().Perm())
+}
+
+// copyBootstrapContent shares the disk blocks of the source where the filesystem can do it, and copies
+// the bytes otherwise. It never replaces a file of the checkout.
+func (s *Service) copyBootstrapContent(source, destination string, mode os.FileMode) error {
+	if !cloneBlocksChanges(source) {
+		err := s.cloneFile(source, destination)
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		if err == nil {
+			if err := os.Chmod(destination, mode); err != nil {
+				return fmt.Errorf("worktree: secure bootstrap destination: %w", err)
+			}
+			return nil
+		}
+	}
+	input, err := os.Open(source)
 	if err != nil {
 		return fmt.Errorf("worktree: open bootstrap source: %w", err)
 	}
@@ -140,7 +209,7 @@ func (s *Service) copyBootstrapFile(sourceRoot, targetRoot, relative string) err
 			s.logger.Warn("worktree bootstrap source close failed", "error", closeErr)
 		}
 	}()
-	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if errors.Is(err, os.ErrExist) {
 		return nil
 	}
@@ -299,11 +368,7 @@ func (s *Service) validateCreatePath(
 		}
 	}
 	for _, registered := range workspaces {
-		workspaceRoot, rootErr := canonicalFuturePath(registered.Root)
-		if rootErr != nil {
-			return fmt.Errorf("worktree: resolve workspace root: %w", rootErr)
-		}
-		if explicit && pathsOverlap(workspaceRoot, canonicalCandidate) {
+		if explicit && pathsOverlap(canonicalRegisteredPath(registered.Root), canonicalCandidate) {
 			return refusal(ErrPathExists, "explicit path overlaps a workspace root")
 		}
 		rows, listErr := s.store.List(ctx, registered.ID)
@@ -314,11 +379,7 @@ func (s *Service) validateCreatePath(
 			if row.ID == currentID || row.State == StateRemoved || row.State == StateDismissed {
 				continue
 			}
-			rowPath, pathErr := canonicalFuturePath(row.Path)
-			if pathErr != nil {
-				return fmt.Errorf("worktree: resolve registered worktree path: %w", pathErr)
-			}
-			if pathsOverlap(rowPath, canonicalCandidate) {
+			if pathsOverlap(canonicalRegisteredPath(row.Path), canonicalCandidate) {
 				return refusal(ErrPathExists, "path overlaps an existing worktree")
 			}
 		}
@@ -348,6 +409,28 @@ func (s *Service) revalidateMutationPath(
 		}
 	}
 	return s.validateCreatePath(ctx, workspace, item.Path, explicitPath, item.ID)
+}
+
+// canonicalRegisteredPath resolves a path of the registry for an overlap check. A folder that the daemon
+// cannot read, for example on a disk without permission, keeps its registered name below the deepest
+// folder that resolves. So that path blocks only a candidate that it overlaps.
+func canonicalRegisteredPath(value string) string {
+	absolute, err := filepath.Abs(filepath.Clean(value))
+	if err != nil {
+		return filepath.Clean(value)
+	}
+	remainder := ""
+	for current := absolute; ; {
+		if resolved, err := canonicalFuturePath(current); err == nil {
+			return filepath.Join(resolved, remainder)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return absolute
+		}
+		remainder = filepath.Join(filepath.Base(current), remainder)
+		current = parent
+	}
 }
 
 func canonicalFuturePath(value string) (string, error) {

@@ -50,20 +50,20 @@ Management flows involving daemon lifecycle, raw secrets, OAuth, trust roots, pr
 
 ## Families
 
-| File                                                 | Read it before you                                                                                                |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `references/runtime-operations-daemon.md`            | update, drain or diagnose the daemon, read status, doctor and logs, route background roles, or capture a profile. |
-| `references/runtime-operations-supervision.md`       | act on a restart, a quiet or released session, or a provider error in a turn.                                     |
-| `references/runtime-operations-session-lifecycle.md` | create, resume, clear or stop a session, or read its states and recovery.                                         |
-| `references/runtime-operations-session-cli.md`       | use `compozy session` commands, attachments, `@` mentions, a runtime selection or an in-place worktree change.    |
-| `references/runtime-operations-session-prompts.md`   | prompt a busy session, wait for a state, manage queued input, retry a prompt, or answer pending requests.         |
-| `references/runtime-operations-session-history.md`   | find a past conversation, read retained history, or act on a refused session store.                               |
-| `references/runtime-operations-session-catalog.md`   | use labels, folders, the board, catalog pages, rename and reparent, pull request facts or session changes.        |
-| `references/runtime-operations-context-usage.md`     | read context, tokens or cost, or compact the context of a session.                                                |
-| `references/runtime-operations-rewind-fork-move.md`  | rewind, continue or fork a session, move it to a different computer, or use side chats.                           |
-| `references/runtime-operations-subagents.md`         | read session lineage, or manage subagents and governed children from the CLI or HTTP.                             |
-| `references/runtime-operations-always-on.md`         | operate always-on instances, their checks, limits, peers and standing context.                                    |
-| `references/runtime-operations-providers.md`         | select model options, read provider usage, manage ACP adapters, or sign in to Antigravity or Copilot.             |
-| `references/runtime-operations-projects.md`          | use the User scope, All projects, archived projects, project folders, HTML pages, `mcp serve` or onboarding.      |
+| File                                                 | Read it before you                                                                                                                |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `references/runtime-operations-daemon.md`            | update, drain or diagnose the daemon, read status, doctor, logs and CLI exit codes, route background roles, or capture a profile. |
+| `references/runtime-operations-supervision.md`       | act on a restart, a quiet or released session, or a provider error in a turn.                                                     |
+| `references/runtime-operations-session-lifecycle.md` | create, resume, clear or stop a session, or read its states and recovery.                                                         |
+| `references/runtime-operations-session-cli.md`       | use `compozy session` commands, attachments, `@` mentions, a runtime selection or an in-place worktree change.                    |
+| `references/runtime-operations-session-prompts.md`   | prompt a busy session, wait for a state, manage queued input, retry a prompt, or answer pending requests.                         |
+| `references/runtime-operations-session-history.md`   | find a past conversation, read retained history, or act on a refused session store.                                               |
+| `references/runtime-operations-session-catalog.md`   | use labels, folders, the board, catalog pages, rename and reparent, pull request facts or session changes.                        |
+| `references/runtime-operations-context-usage.md`     | read context, tokens or cost, or compact the context of a session.                                                                |
+| `references/runtime-operations-rewind-fork-move.md`  | rewind, continue or fork a session, move it to a different computer, or use side chats.                                           |
+| `references/runtime-operations-subagents.md`         | read session lineage, or manage subagents and governed children from the CLI or HTTP.                                             |
+| `references/runtime-operations-always-on.md`         | operate always-on instances, their checks, limits, peers and standing context.                                                    |
+| `references/runtime-operations-providers.md`         | select model options, read provider usage, manage ACP adapters, or sign in to Antigravity or Copilot.                             |
+| `references/runtime-operations-projects.md`          | use the User scope, All projects, archived projects, project folders, HTML pages, `mcp serve` or onboarding.                      |
 
 The background processes of a session are in `references/native-tools-worktrees.md` (Session Processes).

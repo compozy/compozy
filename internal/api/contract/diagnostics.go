@@ -59,6 +59,7 @@ const (
 	CodeCursorConflict                = diagnosticcontract.CodeCursorConflict
 	CodeDaemonHealthUnavailable       = diagnosticcontract.CodeDaemonHealthUnavailable
 	CodeDaemonDraining                = diagnosticcontract.CodeDaemonDraining
+	CodeDaemonRequestTimeout          = diagnosticcontract.CodeDaemonRequestTimeout
 	CodeDaemonStateSuspect            = diagnosticcontract.CodeDaemonStateSuspect
 	CodeDaemonStatusOK                = diagnosticcontract.CodeDaemonStatusOK
 	CodeDaemonUnavailable             = diagnosticcontract.CodeDaemonUnavailable

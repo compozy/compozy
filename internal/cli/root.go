@@ -14,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
-	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -70,6 +69,8 @@ type commandDeps struct {
 	computerTarget                 func() (string, bool)
 	loadConfig                     func() (compozyconfig.Config, error)
 	windowManagerWarning           compozyconfig.LoadOption
+	configLoadWarning              func(error)
+	configOfflineNote              func()
 	resolveHome                    func() (compozyconfig.HomePaths, error)
 	resolveHomeForWorkspace        func(workspaceRoot string) (compozyconfig.HomePaths, error)
 	ensureHome                     func(compozyconfig.HomePaths) error
@@ -85,6 +86,7 @@ type commandDeps struct {
 	processMatchesStartTime        func(pid int, startedAt time.Time) bool
 	processOwnsFileLock            func(pid int, path string) (bool, error)
 	inspectDaemonLock              func(path string) (compozydaemon.LockOwner, error)
+	freeDiskBytes                  func(path string) (uint64, error)
 	executable                     func() (string, error)
 	getwd                          func() (string, error)
 	getenv                         func(string) string
@@ -113,6 +115,8 @@ type commandDeps struct {
 	inputIsTerminal                func(io.Reader) bool
 	outputIsTerminal               func(io.Writer) bool
 	runMCPServe                    mcpServeRunner
+	// progress prints what a long command waits for. It is nil when nobody reads stderr.
+	progress func(string, ...any)
 	// defaultLoadConfig and defaultNewClient record that withDefaults supplied these
 	// closures, so shell completion can rebuild them with warning output suppressed.
 	defaultLoadConfig bool
@@ -144,6 +148,8 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	deps.windowManagerWarning = windowManagerWarningOutput(cmd)
+	deps.configLoadWarning = configLoadWarningOutput(cmd)
+	deps.configOfflineNote = configOfflineNoteOutput(cmd)
 	deps = deps.withDefaults()
 	deps.resolveHomeForWorkspace = projectHomeWarning(cmd, deps)
 	cmd.SetVersionTemplate("compozy {{.Version}}\n")
@@ -174,6 +180,7 @@ func newVersionCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   rootVersionKey,
 		Short: "Print the CompozyOS version",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: struct {
@@ -224,6 +231,9 @@ func executeContextWithDeps(
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 
+	if err := unknownSubcommand(cmd, args); err != nil {
+		return writeExecutionError(stderr, args, err)
+	}
 	executed, err := cmd.ExecuteContextC(ctx)
 	if err != nil {
 		return writeExecutionError(stderr, args, commandValidationError(executed, err))
@@ -247,21 +257,7 @@ func writeExecutionError(stderr io.Writer, args []string, err error) int {
 		}
 	}
 
-	// A machine format can still fall back to text when the error has no envelope.
-	format := OutputHuman
-	if usePortuguese() {
-		switch requested := requestedOutputFormat(args); requested {
-		case OutputJSON, OutputJSONL, OutputToon:
-			format = requested
-		}
-	}
-	if rendered, ok := format.renderExecutionError(err); ok {
-		if _, writeErr := fmt.Fprintln(stderr, rendered); writeErr != nil {
-			return exitCode
-		}
-		return exitCode
-	}
-	if _, writeErr := fmt.Fprintf(stderr, "%s%v\n", format.label(humanErrorPrefix), err); writeErr != nil {
+	if _, writeErr := fmt.Fprintln(stderr, executionErrorText(args, err)); writeErr != nil {
 		return exitCode
 	}
 	return exitCode
@@ -378,45 +374,6 @@ func marshalDaemonAPIExecutionError(args []string, payload contract.ErrorPayload
 	case OutputToon:
 		message := payload.Error + checkpointErrorHint(payload)
 		return []byte(renderToonObject("error", []string{clientMessageKey}, []string{message})), true
-	default:
-		return nil, false
-	}
-}
-
-func marshalDiagnosticExecutionError(args []string, err error) ([]byte, bool) {
-	item, ok := diagnosticspkg.ItemFromError(err)
-	// Terminal's public contract requires JSON even for Cobra validation errors,
-	// which do not carry a diagnostic item. Keep every other command's existing
-	// human/JSONL error contract unchanged.
-	if !ok && (requestedOutputFormat(args) != OutputJSON || len(args) == 0 || args[0] != terminalCommandKey) {
-		return nil, false
-	}
-	if encoded, terminalError := marshalTerminalDiagnosticExecutionError(args, err); terminalError {
-		return encoded, true
-	}
-	payload := contract.ErrorPayload{Error: diagnosticspkg.Redact(err.Error())}
-	if ok {
-		payload.Diagnostic = &item
-	}
-	switch requestedOutputFormat(args) {
-	case OutputJSON:
-		encoded, marshalErr := json.Marshal(payload)
-		if marshalErr != nil {
-			return nil, false
-		}
-		return encoded, true
-	case OutputJSONL:
-		encoded, marshalErr := json.Marshal(struct {
-			Type  string                `json:"type"`
-			Error contract.ErrorPayload `json:"error"`
-		}{
-			Type:  clientErrorKey,
-			Error: payload,
-		})
-		if marshalErr != nil {
-			return nil, false
-		}
-		return append(encoded, '\n'), true
 	default:
 		return nil, false
 	}

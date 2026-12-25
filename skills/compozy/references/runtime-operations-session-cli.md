@@ -40,6 +40,7 @@ cannot be validated fail closed.
     compozy session fork <session-id> --message-id <message-id> -o json
     compozy session compact <session-id> -o json
     compozy session prompt <session-id> "Summarize the last three tool results."
+    compozy session prompt <session-id> --message-file ./request.md -o json
     compozy session runtime set <session-id> --provider cursor --model claude-opus-5 --reasoning-effort high --speed fast --acp-toggle thinking=true
     compozy session runtime clear <session-id>
     compozy session resume <session-id>
