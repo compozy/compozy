@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { baseLocale, locales } from "../../src/locales.ts";
 import { byLocale, readDomain } from "../catalog.ts";
 import { generate } from "../generate.ts";
+import { wordingProblems } from "../terms.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -93,6 +94,18 @@ describe("Paraglide domain generation", () => {
     expect(readFileSync(first, "utf8")).toBe(original);
   });
 
+  it("Should report each wrong term in one run before it publishes a domain", async () => {
+    const { out, messages, write, run } = fixture();
+    await run();
+    const original = readFileSync(join(out, "first.js"), "utf8");
+    write("first", "Stop the session");
+    writeFileSync(join(messages, "first", "pt-BR.json"), '{"first_label":"Interromper a sessão"}');
+    write("second", "Goal");
+    writeFileSync(join(messages, "second", "pt-BR.json"), '{"second_label":"Objetivo"}');
+    await expect(run()).rejects.toThrow(/first_label[\s\S]*second_label/);
+    expect(readFileSync(join(out, "first.js"), "utf8")).toBe(original);
+  });
+
   it("Should validate native catalogs without exposing browser modules", async () => {
     const { messages, out, write, run } = fixture();
     write("native_panel", "Count: {count}");
@@ -103,5 +116,40 @@ describe("Paraglide domain generation", () => {
     expect(existsSync(join(out, "native_panel.d.ts"))).toBe(false);
     writeFileSync(join(messages, "native_panel", "pt-BR.json"), '{"native_panel_label":"Total"}');
     await expect(run()).rejects.toThrow("native_panel_label");
+  });
+});
+
+describe("Message wording", () => {
+  function problems(key: string, english: string, translation: string) {
+    const messages = byLocale(locale => (locale === baseLocale ? english : translation));
+    return wordingProblems([{ key, messages }]);
+  }
+
+  it.each([
+    ["a word that names a different concept", "Stop the turn", "Interromper o turno"],
+    ["a different name for a state", "Needs you", "Requer atenção"],
+    ["an internal word", "Open the project", "Abrir o workspace"],
+    ["an internal word in English", "Open the workspace", "Abrir o projeto"],
+    ["the wrong gender", "Remove the worktree", "Remover o worktree"],
+    ["a space before a punctuation mark", "Ready.", "Pronto ."],
+  ])("Should report %s", (_, english, translation) => {
+    expect(problems("panel_label", english, translation)).toEqual([
+      expect.stringContaining("panel_label"),
+    ]);
+  });
+
+  it.each([
+    ["the terms of the list", "Stop the Goal", "Parar a meta"],
+    ["a word that belongs to a second concept", "Interrupt or stop", "Interromper ou parar"],
+    ["the name of an input", "Open {workspace}", "Abrir {workspace}"],
+    ["a word that contains an avoided word", "Steer", "Redirecionar"],
+  ])("Should accept %s", (_, english, translation) => {
+    expect(problems("panel_label", english, translation)).toEqual([]);
+  });
+
+  it("Should accept an avoided word only in a listed key", () => {
+    const text = ["Workspace root", "Raiz do projeto"] as const;
+    expect(problems("session_status_workspace_root", ...text)).toEqual([]);
+    expect(problems("session_status_workspace_label", ...text)).toHaveLength(1);
   });
 });

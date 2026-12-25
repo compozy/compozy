@@ -42,6 +42,27 @@ Review the remaining calls by area in `.tmp/thread-locale.md`.
 - Map known error codes at the presentation boundary. Preserve unknown details. Keep identifiers stable when translated search labels change.
 - Use the owning format for site content, native surfaces and CLI help. Preserve public routes, flags and protocol values.
 
+## Use one term for one concept
+
+[The term list](terms.json) has the name of each concept in every language. [The glossary](../../docs/_memory/glossary.md) defines the concepts.
+Read the list before you translate a message. Use the same term in documentation, on the phone and in the bundled extensions.
+
+The generator and Preflight compare each message with the list. A run reports all the wrong messages at one time.
+They also reject a space before a comma, a colon, a semicolon or the last period, because a joined fragment leaves that space.
+
+| Field    | Use                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `name`   | The term in each language.                                                                 |
+| `exact`  | An English message that is only the term must use exactly the term in the other languages. |
+| `when`   | The rule applies only to a message whose English text has one of these words.              |
+| `unless` | The rule ignores a message whose English text has one of these words.                      |
+| `avoid`  | The words that a message must not use for this concept, for each language.                 |
+| `allow`  | The keys that keep an avoided word or a different form of the term, for each language.     |
+
+End a word or a key with `*` to match each longer one. A word matches in uppercase and lowercase.
+Add a key to `allow` only when the message quotes a command, a setting or an external name, or when the grammar needs a different form.
+When two translations of one concept appear, choose one, correct the messages and add the other to `avoid` in the same change.
+
 ## Select the language
 
 The application calls `installLocaleRuntime` once in `web/src/main.tsx`.
@@ -72,14 +93,14 @@ Use `native_*` domains for server-rendered Go content. Go embeds those catalogs 
 The Go build requires no JavaScript generation. Do not import native domains in the browser.
 
 Bundled extensions embed their own `extensions/<extension>/messages/<domain>/<locale>.json` files.
-Use the same domain prefixes and named inputs. Preflight validates every extension catalog, including extension-only changes.
+Use the same domain prefixes, named inputs and terms. Preflight validates every extension catalog, including extension-only changes.
 Keep the SDK independent of daemon packages and the source checkout.
 
 ## Generation and caching
 
 Paraglide compiles each client pattern through `compilePattern`. It uses local dependencies without remote plugins or a project database.
 Each client domain emits one tree-shakable JS module, one declaration file and one digest.
-The digest covers the locale sources, generator, registry, pinned compiler dependency and both outputs.
+The digest covers the locale sources, term list, generator, registry, pinned compiler dependency and both outputs.
 The generator validates changes before publication and preserves unchanged files.
 It removes obsolete domain files. Vite observes catalog edits and regenerates the affected modules.
 
@@ -102,7 +123,8 @@ Routine PRs scan only changed sources. Full CI, main and changes to the guard al
 For a required literal identifier, place `/* i18n-keep: reason */` immediately before the expression. State the contract that requires it.
 Never exempt translatable copy.
 
-The web lane validates keys, placeholders, generated exports and interpolated values.
+Delete a message when you remove its last caller. An unused message adds translation work.
+The web lane validates keys, placeholders, terms, generated exports and interpolated values.
 It expands base messages for pseudo-localization and renders an expanded runtime domain in an isolated directory.
 The `i18n-measurements` artifact records cold generation, a warm repeat, a single-domain edit and the production bundle.
 The cold summary separates catalog reads and validation, compiler import, compilation and publication.

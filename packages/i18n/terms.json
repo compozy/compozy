@@ -1,0 +1,277 @@
+{
+    "terms": [
+        {
+            "name": {
+                "en": "project",
+                "pt-BR": "projeto"
+            },
+            "avoid": {
+                "en": ["workspace*"],
+                "pt-BR": ["workspace*", "espaço de trabalho*", "espaços de trabalho"]
+            },
+            "allow": {
+                "en": [
+                    "daemon_errors_*",
+                    "extension_native_open_design_description",
+                    "loops_runs_at_the_workspace_root_part_of_the",
+                    "loops_workspace_root",
+                    "session_dialogs_use_workspace_root",
+                    "session_status_workspace_root",
+                    "settings_nav_*",
+                    "shell_core_browser_journal",
+                    "shell_core_workspace_*",
+                    "site_marketplace_catalog_*"
+                ],
+                "pt-BR": ["site_marketplace_catalog_notion"]
+            }
+        },
+        {
+            "name": {
+                "en": "CompozyOS",
+                "pt-BR": "CompozyOS"
+            },
+            "avoid": {
+                "en": ["daemon*"],
+                "pt-BR": ["daemon*"]
+            },
+            "allow": {
+                "en": [
+                    "daemon_errors_*",
+                    "settings_forms_compozyos_is_taking_longer_than_usual_if_it",
+                    "settings_nav_*",
+                    "site_*",
+                    "web_routes_blocked_remote_http"
+                ],
+                "pt-BR": [
+                    "settings_forms_compozyos_is_taking_longer_than_usual_if_it",
+                    "settings_nav_*",
+                    "site_*"
+                ]
+            }
+        },
+        {
+            "name": {
+                "en": "provider",
+                "pt-BR": "provedor"
+            },
+            "avoid": {
+                "pt-BR": ["provider*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Needs you",
+                "pt-BR": "Precisa de você"
+            },
+            "exact": true,
+            "when": ["needs you", "need you"],
+            "avoid": {
+                "pt-BR": ["requer*", "pendência"]
+            },
+            "allow": {
+                "pt-BR": ["session_sidebar_always_on_crew_needs_you", "session_sidebar_needs_you_2"]
+            }
+        },
+        {
+            "name": {
+                "en": "Needs attention",
+                "pt-BR": "Requer atenção"
+            },
+            "exact": true,
+            "when": ["needs attention", "need attention"],
+            "unless": ["needs you", "need you"],
+            "avoid": {
+                "pt-BR": ["precis*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Working",
+                "pt-BR": "Trabalhando"
+            },
+            "exact": true
+        },
+        {
+            "name": {
+                "en": "Stop",
+                "pt-BR": "Parar"
+            },
+            "exact": true,
+            "when": ["stop*"],
+            "unless": ["interrupt*"],
+            "avoid": {
+                "pt-BR": ["interromp*", "interrup*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Goal",
+                "pt-BR": "Meta"
+            },
+            "exact": true,
+            "when": ["goal*"],
+            "unless": ["objective*"],
+            "avoid": {
+                "pt-BR": ["objetivo*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Steer",
+                "pt-BR": "Redirecionar"
+            },
+            "exact": true,
+            "when": ["steer*"],
+            "avoid": {
+                "pt-BR": ["direcion*", "orient*"]
+            },
+            "allow": {
+                "pt-BR": ["site_*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Rewind",
+                "pt-BR": "Voltar a um ponto anterior"
+            },
+            "when": ["rewind*", "rewound"],
+            "unless": ["restor*"],
+            "avoid": {
+                "pt-BR": ["restaur*", "retroced*", "rebobin*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Fork",
+                "pt-BR": "Criar fork"
+            },
+            "when": ["fork*"],
+            "avoid": {
+                "pt-BR": ["bifurc*", "ramific*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Parent session",
+                "pt-BR": "Sessão pai"
+            },
+            "exact": true,
+            "when": ["parent session*"],
+            "unless": ["main session*"],
+            "avoid": {
+                "pt-BR": ["sessão principal", "sessões principais"]
+            }
+        },
+        {
+            "name": {
+                "en": "Main session",
+                "pt-BR": "Sessão principal"
+            },
+            "exact": true,
+            "when": ["main session*"],
+            "unless": ["parent session*"],
+            "avoid": {
+                "pt-BR": ["sessão pai", "sessões pai"]
+            }
+        },
+        {
+            "name": {
+                "en": "worktree",
+                "pt-BR": "a worktree"
+            },
+            "avoid": {
+                "pt-BR": [
+                    "o worktree*",
+                    "os worktree*",
+                    "do worktree*",
+                    "dos worktree*",
+                    "no worktree*",
+                    "nos worktree*",
+                    "ao worktree*",
+                    "aos worktree*",
+                    "pelo worktree*",
+                    "um worktree*",
+                    "este worktree*",
+                    "esse worktree*",
+                    "deste worktree*",
+                    "neste worktree*",
+                    "outro worktree*",
+                    "novo worktree*",
+                    "nenhum worktree*"
+                ]
+            }
+        },
+        {
+            "name": {
+                "en": "Runtime",
+                "pt-BR": "Runtime"
+            },
+            "exact": true,
+            "when": ["runtime*"],
+            "avoid": {
+                "pt-BR": ["tempo de execução", "ambiente de execução"]
+            },
+            "allow": {
+                "pt-BR": ["dashboard_runtime*", "settings_nav_*"]
+            }
+        },
+        {
+            "name": {
+                "en": "round",
+                "pt-BR": "rodada"
+            },
+            "when": ["round*"],
+            "avoid": {
+                "pt-BR": ["geração", "gerações"]
+            }
+        },
+        {
+            "name": {
+                "en": "Companion",
+                "pt-BR": "Companion"
+            },
+            "exact": true,
+            "when": ["companion*"],
+            "avoid": {
+                "pt-BR": ["assistente*", "acompanhante*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Desktop",
+                "pt-BR": "Desktop"
+            },
+            "when": ["desktop*"],
+            "avoid": {
+                "pt-BR": ["área de trabalho", "áreas de trabalho"]
+            },
+            "allow": {
+                "pt-BR": ["settings_nav_*"]
+            }
+        },
+        {
+            "name": {
+                "en": "Free plan",
+                "pt-BR": "Plano Free"
+            },
+            "exact": true,
+            "avoid": {
+                "pt-BR": ["plano grátis", "plano gratuito"]
+            }
+        },
+        {
+            "name": {
+                "en": "Trusted for admin",
+                "pt-BR": "Permissão de administrador"
+            },
+            "exact": true,
+            "when": ["trusted for admin", "trusted admin"],
+            "avoid": {
+                "pt-BR": ["confiável", "confiáveis"]
+            },
+            "allow": {
+                "pt-BR": ["settings_nav_*"]
+            }
+        }
+    ]
+}
