@@ -3867,9 +3867,16 @@ func TestDaemonNativeTools(t *testing.T) {
 
 				_, err := read(t.Context(), testCase.uri, testCase.offset, 16, testCase.encoding)
 				toolErr, matched := errors.AsType[*toolspkg.ToolError](err)
-				if !matched || toolErr.Code != toolspkg.ErrorCodeInvalidInput ||
-					!strings.Contains(toolErr.Message, "base64") {
-					t.Fatalf("Call() error = %v, want invalid input that names base64", err)
+				if !matched || toolErr.Code != toolspkg.ErrorCodeInvalidInput {
+					t.Fatalf("Call() error = %v, want invalid input", err)
+				}
+				// The schema check reports the accepted values in the operator cause, not in the message.
+				guidance := toolErr.Message
+				if toolErr.Operator != nil {
+					guidance += " " + toolErr.Operator.Cause
+				}
+				if !strings.Contains(guidance, "base64") {
+					t.Fatalf("Call() guidance = %q, want the base64 encoding", guidance)
 				}
 			})
 		}
