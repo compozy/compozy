@@ -304,6 +304,142 @@ describe("ViewRenderer", () => {
     renderer.close();
   });
 
+  it("recovers from a denied background frame and resynchronizes a stale client", async () => {
+    const denied = deferred();
+    const renderer = createRenderer({
+      diagnostics: { warn: () => denied.resolve() },
+      publish: async () => {
+        throw new Error("denied");
+      },
+    });
+    const first = renderer.open(<PagedNotesView />);
+    await denied.promise;
+    const signal = new AbortController().signal;
+    const recovered = await renderer.event("visibility", [true], 1, 1, signal, first.revision);
+    expect(recovered?.payload?.sections?.[0]?.rows[0]?.title).toBe("one");
+    const stale = await renderer.event(
+      handlerForAction(recovered, "Probe"),
+      [],
+      2,
+      2,
+      signal,
+      first.revision
+    );
+    expect(stale?.payload).toEqual(recovered?.payload);
+    const resynced = await renderer.event("resync", [], 3, 3, signal, stale?.revision);
+    expect(resynced?.payload).toEqual(stale?.payload);
+    renderer.close();
+  });
+
+  it("limits render errors to the failed view", () => {
+    function Broken(): never {
+      throw new Error("failed to render");
+    }
+    const renderer = createRenderer();
+    expect(() => renderer.open(<Broken />)).toThrow("failed to render");
+    renderer.close();
+    const next = createRenderer();
+    expect(next.open(<BurstView />).payload).toBeDefined();
+    next.close();
+  });
+
+  it("passes cancellation to handlers without counting time spent awaiting a promise", async () => {
+    let clock = 0;
+    const warn = vi.fn();
+    let observed: AbortSignal | undefined;
+    const entered = deferred();
+    const release = deferred();
+    const renderer = createRenderer({ diagnostics: { warn }, now: () => clock });
+    const frame = renderer.open(
+      <List>
+        <List.Item
+          id="test"
+          title="Test"
+          actions={
+            <ActionPanel>
+              <Action
+                title="Run"
+                onAction={async ({ signal }) => {
+                  observed = signal;
+                  entered.resolve();
+                  await release.promise;
+                }}
+              />
+            </ActionPanel>
+          }
+        />
+      </List>
+    );
+    const request = new AbortController();
+    const pending = renderer.event(handlerForAction(frame, "Run"), [], 1, 1, request.signal);
+    await entered.promise;
+    clock = 100;
+    request.abort();
+    release.resolve();
+    await pending;
+    expect(observed?.aborted).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+    renderer.close();
+  });
+
+  it("refreshes cached data after pagination and revalidates a new session", async () => {
+    let version = 1;
+    const fetchPage = (_signal: AbortSignal, page: number) => [`item-${version}-${page}`];
+    function CachedView() {
+      const { data, mutate, loadMore } = useCachedPromise(fetchPage, []);
+      return (
+        <List pagination={{ hasMore: true, pageSize: 1, onLoadMore: () => loadMore() }}>
+          {(data ?? ["pending"]).map(title => (
+            <List.Item
+              key={title}
+              id={title}
+              title={title}
+              actions={
+                <ActionPanel>
+                  <Action
+                    title="Refresh"
+                    onAction={async () => {
+                      await mutate();
+                    }}
+                  />
+                </ActionPanel>
+              }
+            />
+          ))}
+        </List>
+      );
+    }
+    const published = deferred();
+    let latest: Awaited<ReturnType<ViewRenderer["event"]>> = undefined;
+    const renderer = createRenderer({
+      publish: frame => {
+        latest = frame;
+        published.resolve();
+      },
+    });
+    renderer.open(<CachedView />);
+    await published.promise;
+    const signal = new AbortController().signal;
+    const more = await renderer.event(chromeHandler(latest, "on_load_more"), [], 1, 1, signal);
+    expect(rowTitles(more)).toEqual(["item-1-0", "item-1-1"]);
+    version = 2;
+    const refreshed = await renderer.event(handlerForAction(more, "Refresh"), [], 2, 2, signal);
+    expect(rowTitles(refreshed)).toEqual(["item-2-0"]);
+    renderer.close();
+    version = 3;
+    const loaded = deferred();
+    const second = createRenderer({
+      publish: frame => {
+        latest = frame;
+        loaded.resolve();
+      },
+    });
+    expect(rowTitles(second.open(<CachedView />))).toEqual(["item-2-0"]);
+    await loaded.promise;
+    expect(rowTitles(latest)).toEqual(["item-3-0"]);
+    second.close();
+  });
+
   it("closes the handler frame when serialization throws", () => {
     const registry = new HandlerRegistry();
     const broken = hostNode("view-grid", {}, [

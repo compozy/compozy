@@ -140,10 +140,9 @@ The install source decides how much of the declared list can be granted.
 | Dev link (`compozy extension dev`)             | `workspace`    | Every declared method.                                                                                                    |
 | Local path (`compozy extension install ./dir`) | `user`         | Every declared method.                                                                                                    |
 | Bundled with the daemon                        | `bundled`      | Every declared method.                                                                                                    |
-| Published (`curated`, `github`, `git`)         | `marketplace`  | Only methods inside the read-oriented ceiling below. Everything else is dropped at grant time with a recorded diagnostic. |
+| Published (`curated`, `github`, `git`)         | `marketplace`  | Only methods inside the ceiling below. Everything else is dropped at grant time with a recorded diagnostic. |
 
-The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, and
-`tool.read`. A published extension that declares `sessions/prompt`, `models/refresh`, or
+The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, `tool.read`, and `view.write`. Marketplace extensions can request `view/patch` for their own view sessions. A published extension that declares `sessions/prompt`, `models/refresh`, or
 `automation/jobs/create` still installs, but those methods are not granted, and the trust report names each
 dropped request. `session.verdict` is outside this ceiling, so a marketplace installation cannot receive it
 through its default grant. An operator can grant it by installing the extension from a local path or linking

@@ -23,6 +23,8 @@ export function useCachedPromise<T>(
   const keepPreviousData = options.keepPreviousData !== false;
   const runtime = useViewRuntime();
   const latestDependencies = useRef(dependencies);
+  const paginationVersion = useRef(0);
+  const cacheKey = identityCacheKey(dependencies);
   const [pagination, setPagination] = useState<{
     dependencies: DependencyList;
     page: number;
@@ -48,27 +50,27 @@ export function useCachedPromise<T>(
   }
 
   useLayoutEffect(() => {
+    if (!areDependenciesEqual(latestDependencies.current, dependencies))
+      paginationVersion.current++;
     latestDependencies.current = dependencies;
   });
 
   const result = usePromise(
     async signal => {
-      const cacheKey = identityCacheKey(dependencies);
-      const cached = readPageCache(operation, cacheKey, 0);
-      if (cached !== undefined) return cached as T;
       const data = await operation(signal, 0);
-      writePageCache(operation, cacheKey, 0, data);
+      if (!signal.aborted) writePageCache(operation, cacheKey, data);
       return data;
     },
     dependencies,
-    { keepPreviousData }
+    { keepPreviousData },
+    pageCache.get(operation)?.get(cacheKey) as T | undefined
   );
 
   const loadMore = async (): Promise<T | undefined> => {
     const requestDependencies = dependencies;
     const nextPage = pagination.page + 1;
     const baseData = pagination.extra ?? result.data;
-    const cacheKey = identityCacheKey(requestDependencies);
+    const version = ++paginationVersion.current;
     runViewSync(() => {
       setPagination(current =>
         areDependenciesEqual(current.dependencies, requestDependencies)
@@ -77,8 +79,8 @@ export function useCachedPromise<T>(
       );
     });
     try {
-      const cached = readPageCache(operation, cacheKey, nextPage);
-      const next = cached !== undefined ? (cached as T) : await operation(runtime.signal, nextPage);
+      const next = await operation(runtime.signal, nextPage);
+      if (version !== paginationVersion.current) return undefined;
       if (
         runtime.signal.aborted ||
         !areDependenciesEqual(latestDependencies.current, requestDependencies)
@@ -94,7 +96,6 @@ export function useCachedPromise<T>(
         }
         return undefined;
       }
-      writePageCache(operation, cacheKey, nextPage, next);
       runViewSync(() => {
         setPagination(current =>
           areDependenciesEqual(current.dependencies, requestDependencies)
@@ -109,7 +110,7 @@ export function useCachedPromise<T>(
       });
       return next;
     } catch (error) {
-      if (!runtime.signal.aborted) {
+      if (!runtime.signal.aborted && version === paginationVersion.current) {
         runViewSync(() => {
           setPagination(current =>
             areDependenciesEqual(current.dependencies, requestDependencies)
@@ -126,26 +127,35 @@ export function useCachedPromise<T>(
     data: pagination.extra ?? result.data,
     isLoading: result.isLoading || pagination.loadingMore,
     error: pagination.loadError ?? result.error,
-    mutate: result.mutate,
+    mutate: mutation => {
+      paginationVersion.current++;
+      runViewSync(() =>
+        setPagination({
+          dependencies,
+          page: 0,
+          extra: undefined,
+          loadingMore: false,
+          loadError: undefined,
+        })
+      );
+      return result.mutate(mutation);
+    },
     loadMore,
   };
 }
 
-function readPageCache(operation: Function, cacheKey: string, page: number): unknown {
-  return pageCache.get(operation)?.get(pageCacheKey(cacheKey, page));
-}
-
-function writePageCache(operation: Function, cacheKey: string, page: number, data: unknown): void {
+function writePageCache(operation: Function, cacheKey: string, data: unknown): void {
   let pages = pageCache.get(operation);
   if (!pages) {
     pages = new Map();
     pageCache.set(operation, pages);
   }
-  pages.set(pageCacheKey(cacheKey, page), data);
-}
-
-function pageCacheKey(cacheKey: string, page: number): string {
-  return `${cacheKey}:${page}`;
+  pages.delete(cacheKey);
+  pages.set(cacheKey, data);
+  if (pages.size > 50) {
+    const oldest = pages.keys().next();
+    if (!oldest.done) pages.delete(oldest.value);
+  }
 }
 
 function mergePage<T>(current: T | undefined, next: T): T {

@@ -11,16 +11,13 @@ import { serializeTranscript } from "./serializer.js";
 
 const noop = (): void => undefined;
 
-function rethrow(error: unknown): void {
-  throw error;
-}
-
 /**
  * Renders a transcript component once for its persisted snapshot. Handler actions need a live
  * frame, so the snapshot leaves them out. The tree unmounts before the block returns.
  */
 export function renderTranscriptSnapshot(element: ReactElement): TranscriptBlock {
   const container: HostContainer = { children: [], onCommit: noop };
+  let failure: { error: unknown } | undefined;
   const root = viewReconciler.createContainer(
     container,
     LegacyRoot,
@@ -28,9 +25,11 @@ export function renderTranscriptSnapshot(element: ReactElement): TranscriptBlock
     false,
     null,
     "compozy-component-",
-    rethrow,
-    rethrow,
-    rethrow,
+    (error: unknown) => {
+      failure = { error };
+    },
+    noop,
+    noop,
     noop,
     null
   );
@@ -42,6 +41,7 @@ export function renderTranscriptSnapshot(element: ReactElement): TranscriptBlock
   };
   try {
     updateViewContainer(createElement(ViewRuntimeContext, { value: runtime }, element), root);
+    if (failure) throw failure.error;
     return serializeTranscript(container.children, null);
   } finally {
     controller.abort(new DOMException("Snapshot rendered", "AbortError"));

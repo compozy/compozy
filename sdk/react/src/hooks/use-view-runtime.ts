@@ -10,3 +10,7 @@ export function useViewRuntime(): ViewRuntime {
   }
   return runtime;
 }
+
+export function useViewSignal(): AbortSignal {
+  return useViewRuntime().signal;
+}

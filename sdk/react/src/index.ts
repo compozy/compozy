@@ -91,3 +91,4 @@ export type {
   PanelReadRequest,
   PanelSession,
 } from "@compozy/extension-sdk";
+export { useViewSignal } from "./hooks/use-view-runtime.js";

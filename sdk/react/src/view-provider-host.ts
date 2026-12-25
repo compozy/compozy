@@ -94,7 +94,8 @@ function registerHost(extension: Extension): ReactViewHost {
         request.args ?? [],
         request.seq,
         request.generation,
-        context.signal
+        context.signal,
+        request.revision
       );
     },
     close: (_context, request) => {

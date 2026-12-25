@@ -106,6 +106,12 @@ compozy extension init notes --template view-provider-ts
 
 Declare `view.provider`. Solicite `view/patch` somente se o provider enviar frames entre eventos do usuário. Em seguida, associe cada ID de visualização declarado a um componente React.
 
+Extensões do Marketplace podem solicitar `view/patch` para as próprias sessões de visualização.
+Os hooks de dados precisam dessa permissão para publicar resultados assíncronos.
+Use uma função estável com `useCachedPromise`. O hook mostra o cache e atualiza a primeira página.
+Use `mutate()` para recarregar a primeira página e reiniciar a paginação.
+Os handlers recebem `{ signal }` como último argumento. Use `useViewSignal()` para acompanhar a sessão.
+
 ```tsx
 import { Extension } from "@compozy/extension-sdk";
 import { Action, ActionPanel, List, registerReactViews } from "@compozy/extension-react";
@@ -134,6 +140,7 @@ const extension = new Extension({
   description: "Browse notes",
   subprocess: { command: "node", args: ["index.js"] },
   capabilities: { provides: ["view.provider"] },
+  permissions: { requires: ["view/patch"] },
   resources: {
     cmd_palette: {
       commands: [
@@ -150,6 +157,7 @@ const extension = new Extension({
 });
 
 registerReactViews(extension, { browser: NotesView });
+await extension.start();
 ```
 
 O pacote `@compozy/extension-react` oferece `List`, `Grid`, `Detail`, `Form`, `ActionPanel`, navegação, hooks de estado em cache e de promises, além de efeitos de notificação. Os componentes geram um frame serializável. Nenhum código da extensão é executado no navegador.

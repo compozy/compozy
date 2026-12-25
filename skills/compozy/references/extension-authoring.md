@@ -387,7 +387,9 @@ For a programmable view, start with `view-provider-ts`, declare `program: true`,
 React components with `registerReactViews` from `@compozy/extension-react`. This registers the
 `view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
 to `permissions.requires` when the provider pushes frames. Each attached client owns an isolated
-session. The SDK cancels handler `AbortSignal`s when work is superseded or the session closes.
+session. Marketplace extensions can request `view/patch` for their own sessions.
+Data hooks use this permission to publish updates. Each handler receives `{ signal }` last.
+Use `useViewSignal()` to cancel work when the session closes.
 Go extensions can implement the same service methods. For the dedicated Go and TypeScript panel
 APIs, see [Session Panels](session-panels.md).
 
