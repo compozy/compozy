@@ -45,7 +45,7 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 	}
 	if s.coordinatorBackstop != nil {
 		started, err := s.coordinatorBackstop.RunLoopCoordinatorBackstop(ctx, now, principal)
-		return errors.Join(append(sweepErrs, err)...)
+		return started, errors.Join(append(sweepErrs, err)...)
 	}
 	queue, ok := s.store.(loopCoordinatorExecutionQueue)
 	if !ok || s.executions == nil || s.coordinators == nil {
