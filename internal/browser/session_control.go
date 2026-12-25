@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 const (
@@ -24,7 +26,7 @@ type TakeoverDriver interface {
 // discards the queue without waiting for callbacks in the previous epoch.
 type SessionControl struct {
 	page        pageActivity
-	admission   displayMutex
+	admission   ctxlock.Mutex
 	mu          sync.Mutex
 	driver      TakeoverDriver
 	refs        *RefRegistry

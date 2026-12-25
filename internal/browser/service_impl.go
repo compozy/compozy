@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -43,7 +44,7 @@ type Manager struct {
 	nextRef          atomic.Uint64
 	groups           map[SessionScope]groupHistory
 	pending          map[pageKey]*liveTab
-	placements       displayMutex
+	placements       ctxlock.Mutex
 	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
