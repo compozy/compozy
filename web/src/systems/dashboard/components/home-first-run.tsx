@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/dashboard";
 import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
-import { Home } from "@compozy/ui/icons";
+import { LayoutDashboard } from "@compozy/ui/icons";
 
 import { CatalogEmptyState } from "@/components/catalog-empty-state";
 import { useSessionCreateActions } from "@/systems/session";
@@ -50,7 +50,7 @@ export function HomeFirstRun({ workspaceName }: HomeFirstRunProps) {
         </>
       }
       data-testid="home-first-run"
-      icon={Home}
+      icon={LayoutDashboard}
       support={m.dashboard_start_a_session_with_an_agent_run_a({}, { locale })}
       title={
         workspaceName
