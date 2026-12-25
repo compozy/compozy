@@ -216,6 +216,7 @@ export function AlwaysOnCompanionPanel({
       readOnly={readOnly}
       skillReviewSlots={skillReviewSlots}
       skillReviews={model.skillReviewSummaries}
+      timeZone={model.timeZone}
       unsatisfiedReads={model.unsatisfiedReads}
     />
   );

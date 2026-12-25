@@ -4,6 +4,7 @@
 // buttons, surfaces truthful per-job read status, unpriced budget Alert, triage remediation,
 // live zero-write Preview read polling, archived/remote read-only states, Escape composer focus
 // return, and narrow <900px drawer collapse.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -17,6 +18,7 @@ import type { AgentInstanceOccurrence, AgentInstancePayload } from "@/systems/ag
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AutomationJob } from "@/systems/automation";
 import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
+import { settingsAutomationSectionFixture } from "@/systems/settings/mocks";
 
 import { AlwaysOnCompanionPanel } from "../companion/always-on-companion-panel";
 import { AlwaysOnCompanionPanelView } from "../companion/always-on-companion-panel-view";
@@ -36,6 +38,7 @@ const containerMocks = vi.hoisted(() => ({
     page: { has_more: false, next_cursor: "", total: 0 },
   })),
   updateJob: vi.fn(),
+  automationSettings: vi.fn(),
   memory: vi.fn(async () => ({ content: "- [rule] Never email external clients automatically\n" })),
   tools: vi.fn(async () => []),
   dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } })),
@@ -84,6 +87,11 @@ vi.mock("@/systems/automation/adapters/automation-api", async importOriginal => 
   ...(await importOriginal<typeof import("@/systems/automation/adapters/automation-api")>()),
   listAutomationJobs: containerMocks.jobs,
   updateAutomationJob: containerMocks.updateJob,
+}));
+
+vi.mock("@/systems/settings/adapters/settings-sections-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/settings/adapters/settings-sections-api")>()),
+  getSettingsAutomation: containerMocks.automationSettings,
 }));
 
 function Wrapper({ children }: { children: ReactNode }) {
@@ -361,6 +369,49 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     expect(triageAlert).toHaveTextContent(/claude, codex/);
   });
 
+  it.each([
+    ["en", "Resets 00:00", "Raise the cap or wait until midnight."],
+    ["pt-BR", "Reinicia às 00:00", "Aumente o limite ou aguarde até a meia-noite."],
+  ] as const)(
+    "Should give the local reset time of a budget pause in %s",
+    (locale, reset, instruction) => {
+      render(
+        <LocaleProvider locale={locale}>
+          <AlwaysOnCompanionPanelView
+            checkIns={[]}
+            instance={agentInstanceFixture({
+              state: "paused",
+              pause_reason: "daily_budget",
+              daily_budget: { usd: 5, tokens: 250_000 },
+              daily_budget_usage: {
+                day: "2026-12-18",
+                tokens: 84_000,
+                known_usd: "1.40",
+                has_unpriced_usage: true,
+              },
+            })}
+            jobs={[]}
+            mcpServers={[]}
+            memoryNotesCount={0}
+            memoryRulesCount={0}
+            onCheckNow={vi.fn()}
+            onClose={vi.fn()}
+            onDismissPreview={vi.fn()}
+            onPreviewRead={vi.fn()}
+            onTogglePause={vi.fn()}
+            preview={{ phase: "idle" }}
+            proposalHandlers={BASE_HANDLERS}
+            proposals={[]}
+          />
+        </LocaleProvider>,
+        { wrapper: Wrapper }
+      );
+
+      expect(screen.getByText(reset)).toBeInTheDocument();
+      expect(screen.getByTestId("companion-pause-alert")).toHaveTextContent(instruction);
+    }
+  );
+
   it("Should render archived and remote read-only states without mutating controls", () => {
     const { rerender } = render(
       <AlwaysOnCompanionPanelView
@@ -422,6 +473,7 @@ describe("AlwaysOnCompanionPanel container Preview read flow [IT-007]", () => {
       jobs: [],
       page: { has_more: false, next_cursor: "", total: 0 },
     });
+    containerMocks.automationSettings.mockResolvedValue(settingsAutomationSectionFixture);
   });
 
   it("Should run Preview read, poll occurrence to finished, and show zero-write badge, read_evidence, preview_proposals, and tool_calls", async () => {
@@ -496,6 +548,43 @@ describe("AlwaysOnCompanionPanel container Preview read flow [IT-007]", () => {
     expect(within(preview).getByText("Complete read")).toBeInTheDocument();
     expect(within(preview).getByText("Follow up with Ana")).toBeInTheDocument();
     expect(within(preview).getByText("Verified required read:")).toBeInTheDocument();
+  });
+
+  it("Should read a schedule without a zone in the automation zone and name each zone once", async () => {
+    containerMocks.automationSettings.mockResolvedValue({
+      ...settingsAutomationSectionFixture,
+      config: { ...settingsAutomationSectionFixture.config, timezone: "Asia/Kolkata" },
+    });
+    containerMocks.jobs.mockResolvedValue({
+      jobs: [
+        makeJob({
+          id: "job-inherits",
+          schedule: { mode: "cron", expr: "0 8 * * 1-5" },
+          next_run: "2026-12-21T02:30:00Z",
+        }),
+        makeJob({ id: "job-own-zone", next_run: "2026-12-21T11:00:00Z" }),
+      ],
+      page: { has_more: false, next_cursor: "", total: 2 },
+    });
+    render(
+      <AlwaysOnCompanionPanel
+        computerId={LOCAL_COMPUTER_ID}
+        instance={agentInstanceFixture({ id: "ainst-zones" })}
+        onClose={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+
+    const inherits = await screen.findByTestId("companion-job-job-inherits");
+    expect(
+      await within(inherits).findByText("Every weekday at 08:00 Asia/Kolkata")
+    ).toBeInTheDocument();
+    expect(within(inherits).getByText(/Dec 21, 08:00/)).toBeInTheDocument();
+    const ownZone = screen.getByTestId("companion-job-job-own-zone");
+    expect(
+      within(ownZone).getByText("Every weekday at 08:00 America/Sao_Paulo")
+    ).toBeInTheDocument();
+    expect(within(ownZone).getByText(/Dec 21, 08:00/)).toBeInTheDocument();
   });
 
   it("Should say that a schedule switch failed and keep the state of the daemon", async () => {

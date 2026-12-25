@@ -30,6 +30,7 @@ import {
 export function CompanionSchedulesSection({
   instance,
   jobs,
+  timeZone,
   now,
   readOnly,
   canOpenSettings,
@@ -42,6 +43,8 @@ export function CompanionSchedulesSection({
 }: {
   instance: Pick<AgentInstancePayload, "checks_enabled" | "next_wake">;
   jobs: readonly AutomationJob[];
+  /** The automation zone of the computer, which a schedule without a zone inherits. */
+  timeZone?: string;
   now?: Date;
   readOnly: boolean;
   canOpenSettings: boolean;
@@ -97,7 +100,7 @@ export function CompanionSchedulesSection({
       ) : (
         <ul className="flex flex-col divide-y divide-line-soft">
           {jobs.map(job => {
-            const nextRun = formatJobNextRun(job, locale);
+            const nextRun = formatJobNextRun(job, timeZone, locale);
             const readStatus = job.last_read_status;
             const unsatisfied = readStatus?.unsatisfied_reads ?? [];
             return (
@@ -110,7 +113,7 @@ export function CompanionSchedulesSection({
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="truncate text-small-body font-medium text-fg">{job.name}</span>
                     <span className="text-eyebrow text-subtle">
-                      {formatJobCadence(job, locale)}
+                      {formatJobCadence(job, timeZone, locale)}
                     </span>
                     {nextRun ? (
                       <span className="text-eyebrow text-subtle tabular-nums">

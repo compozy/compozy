@@ -35,6 +35,7 @@ import {
 } from "@/systems/agent";
 import {
   automationJobsListOptions,
+  useAutomationTimeZone,
   useUpdateAutomationJob,
   type AutomationJob,
   type AutomationJobStableFilter,
@@ -320,6 +321,7 @@ export function useAlwaysOnCompanionPanel({
   const pick = useProposalPick();
   const dispositions = useProposalDispositions();
   const updateJob = useUpdateAutomationJob();
+  const timeZone = useAutomationTimeZone(computerId);
 
   const latestIncomplete =
     data.checkIns[0]?.read_status === "incomplete_read" ? data.checkIns[0] : undefined;
@@ -345,6 +347,7 @@ export function useAlwaysOnCompanionPanel({
     memoryNotesCount: memory.notes,
     mcpServers: groupConnectedMcpServers(data.tools),
     jobs,
+    timeZone,
     hasMoreJobs: Boolean(data.jobsQuery.hasNextPage),
     loadingMoreJobs: data.jobsQuery.isFetchingNextPage,
     onLoadMoreJobs: () => void data.jobsQuery.fetchNextPage(),

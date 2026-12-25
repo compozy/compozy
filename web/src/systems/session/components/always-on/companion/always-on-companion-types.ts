@@ -303,13 +303,15 @@ export function companionStateBadge(
   return { label: m.session_background_active({}, { locale }), tone: "success", avatarState };
 }
 
-/** Human-readable schedule cadence + optional IANA timezone. */
-export function formatJobCadence(job: AutomationJob, locale: Locale): string {
-  const cadence = job.schedule
-    ? describeSchedule(job.schedule, undefined, locale)
+/** The cadence of a schedule. A schedule without a zone reads in `timeZone`, the zone it inherits. */
+export function formatJobCadence(
+  job: AutomationJob,
+  timeZone: string | undefined,
+  locale: Locale
+): string {
+  return job.schedule
+    ? describeSchedule(job.schedule, { timeZone }, locale)
     : m.session_background_scheduled({}, { locale });
-  const tz = job.schedule?.timezone?.trim();
-  return tz ? `${cadence} · ${tz}` : cadence;
 }
 
 const LOCAL_JOB_NEXT_RUN_FORMATTER = {
@@ -349,12 +351,16 @@ function getJobNextRunFormatter(tz: string | undefined, locale: Locale): Intl.Da
   }
 }
 
-/** Formats `job.next_run` in the job's effective IANA timezone (falling back cleanly to local). */
-export function formatJobNextRun(job: AutomationJob, locale: Locale): string | null {
+/** `job.next_run` in the zone of the schedule, else in `timeZone`, the zone it inherits. */
+export function formatJobNextRun(
+  job: AutomationJob,
+  timeZone: string | undefined,
+  locale: Locale
+): string | null {
   if (!job.next_run) return null;
   const at = new Date(job.next_run);
   if (Number.isNaN(at.getTime())) return null;
-  return getJobNextRunFormatter(job.schedule?.timezone?.trim(), locale).format(at);
+  return getJobNextRunFormatter(job.schedule?.timezone?.trim() || timeZone, locale).format(at);
 }
 
 /** Group MCP tools exposed to this agent into per-server readiness pills. */

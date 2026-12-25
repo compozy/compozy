@@ -63,6 +63,8 @@ export interface AlwaysOnCompanionPanelViewProps {
   /** Optional container-rendered skill review rows (bound to live skill review queries). */
   skillReviewSlots?: ReactNode;
   jobs: readonly AutomationJob[];
+  /** The automation zone of the computer, which a schedule without a zone inherits. */
+  timeZone?: string;
   hasMoreJobs?: boolean;
   loadingMoreJobs?: boolean;
   onLoadMoreJobs?: () => void;
@@ -380,6 +382,7 @@ export function AlwaysOnCompanionPanelView({
   skillReviews = EMPTY_SKILL_REVIEWS,
   skillReviewSlots,
   jobs,
+  timeZone,
   hasMoreJobs = false,
   loadingMoreJobs = false,
   onLoadMoreJobs,
@@ -467,6 +470,7 @@ export function AlwaysOnCompanionPanelView({
           onPreviewJob={onPreviewJob}
           onToggleJob={onToggleJob}
           readOnly={effectiveReadOnly}
+          timeZone={timeZone}
         />
 
         <CompanionActivitySection checkIns={checkIns} />
