@@ -52,6 +52,16 @@ export function isAccountCloudUnreachableError(error: unknown): boolean {
   return false;
 }
 
+/** What the device list of the account can show: its rows, a placeholder, or why it has no rows. */
+export type AccountDevicesState = "loading" | "ready" | "cloud-unreachable" | "failed";
+
+/** A list that was read once stays readable through a later failure. */
+export function accountDevicesState(devices: unknown, error: Error | null): AccountDevicesState {
+  if (devices !== undefined) return "ready";
+  if (error === null) return "loading";
+  return isAccountCloudUnreachableError(error) ? "cloud-unreachable" : "failed";
+}
+
 function normalizeProvider(provider: string | undefined): AccountProvider | null {
   if (provider === "github") return "github";
   if (provider === "google") return "google";

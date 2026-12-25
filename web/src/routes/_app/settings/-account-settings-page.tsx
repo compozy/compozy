@@ -126,7 +126,9 @@ export function AccountSettingsPage() {
               devices={view.devices}
               onRequestRename={view.setRenameTarget}
               onRequestRevoke={view.setRevokeTarget}
+              onRetry={view.handleRetryCloud}
               onToggleAdmin={view.handleToggleAdmin}
+              state={view.devicesState}
             />
 
             <AccountEmailSection
