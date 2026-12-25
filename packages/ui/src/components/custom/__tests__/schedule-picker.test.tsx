@@ -4,6 +4,8 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ALL_WEEKDAYS, WORK_WEEKDAYS } from "../../../lib/active-days";
+import { parseCronFields } from "../../../lib/schedule-cron";
+import { computeNextCronRuns } from "../../../lib/schedule-cron-runs";
 import {
   buildCronExpression,
   computeNextScheduleRunDates,
@@ -90,7 +92,7 @@ describe("schedule-picker helpers", () => {
       time: "08:00",
       isSimple: true,
     });
-    expect(parseCronExpression("0 8 * * 7")).toEqual({
+    expect(parseCronExpression("0 8 * * SUN")).toEqual({
       days: ["sun"],
       time: "08:00",
       isSimple: true,
@@ -98,6 +100,51 @@ describe("schedule-picker helpers", () => {
     expect(parseCronExpression("*/15 * * * *")).toBeNull();
     expect(validateCronExpression("*/15 * * * *")).toBeNull();
     expect(validateCronExpression("not a cron")).not.toBeNull();
+  });
+
+  // TestScheduleSpecCronGrammar in internal/automation/model has the same two lists.
+  it.each([
+    "0 8 * * MON-FRI",
+    "0 8 1 JAN,jul ?",
+    "0 8 ? * 1-5",
+    "5/15 * * * *",
+    "*/15 9-17 * * *",
+    "0 8 1,,15 * *",
+    "0 8 * * 0-6",
+  ])("Should accept the cron form %s, as the daemon does", expr => {
+    expect(parseCronFields(expr)).not.toBeNull();
+    expect(validateCronExpression(expr)).toBeNull();
+  });
+
+  it.each([
+    "0 8 * * 7",
+    "0 8 * * 1-7",
+    "0 8 * * FRI-MON",
+    "0 8 * * MONDAY",
+    "60 8 * * *",
+    "0 24 * * *",
+    "0 8 0 * *",
+    "0 8 * 13 *",
+    "*/0 * * * *",
+    "1-2-3 * * * *",
+    "1.5 * * * *",
+    "0 8 * *",
+    "@daily",
+  ])("Should refuse the cron form %s, as the daemon does", expr => {
+    expect(parseCronFields(expr)).toBeNull();
+    expect(validateCronExpression(expr)).not.toBeNull();
+  });
+
+  it("Should read names, open fields, and open steps as the daemon does", () => {
+    expect(parseCronFields("5/15 * * * *")?.minutes).toEqual([5, 20, 35, 50]);
+    expect(parseCronExpression("0 8 ? * MON-FRI")).toEqual({
+      days: [...WORK_WEEKDAYS],
+      time: "08:00",
+      isSimple: true,
+    });
+    expect(parseCronFields("0 8 ? * 1")).toMatchObject({ domWildcard: true, dowWildcard: false });
+    // An open field with a step selects days, so it is not open.
+    expect(parseCronFields("0 8 */2 * *")).toMatchObject({ domWildcard: false, dowWildcard: true });
   });
 
   it("Should parse and format interval expressions across minutes, hours, and days", () => {
@@ -170,6 +217,63 @@ describe("schedule-picker helpers", () => {
       { now: new Date("2026-03-08T05:00:00Z"), count: 1 }
     );
     expect(dstDates[0]?.toISOString()).toBe("2026-03-09T06:30:00.000Z");
+  });
+
+  // Each expected list is the output of robfig/cron v3, the scheduler library of the daemon.
+  it.each([
+    {
+      name: "a local hour that occurs two times",
+      expr: "30 1 * * *",
+      timeZone: "America/New_York",
+      now: "2026-11-01T04:00:00Z",
+      runs: ["2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z", "2026-11-02T06:30:00Z"],
+    },
+    {
+      name: "a local hour that does not exist",
+      expr: "30 2 * * *",
+      timeZone: "America/New_York",
+      now: "2026-03-07T12:00:00Z",
+      runs: ["2026-03-09T06:30:00Z", "2026-03-10T06:30:00Z", "2026-03-11T06:30:00Z"],
+    },
+    {
+      name: "a day without midnight",
+      expr: "0 9 * * 5",
+      timeZone: "Africa/Cairo",
+      now: "2026-04-20T00:00:00Z",
+      runs: ["2026-05-01T06:00:00Z", "2026-05-08T06:00:00Z", "2026-05-15T06:00:00Z"],
+    },
+    {
+      name: "a zone with a half-hour offset",
+      expr: "0 9 * * MON-FRI",
+      timeZone: "Asia/Kolkata",
+      now: "2026-12-18T07:00:00Z",
+      runs: ["2026-12-21T03:30:00Z", "2026-12-22T03:30:00Z", "2026-12-23T03:30:00Z"],
+    },
+    {
+      name: "a day of the month or a weekday",
+      expr: "0 9 13 * 5",
+      timeZone: "UTC",
+      now: "2026-12-01T00:00:00Z",
+      runs: ["2026-12-04T09:00:00Z", "2026-12-11T09:00:00Z", "2026-12-13T09:00:00Z"],
+    },
+    {
+      name: "a leap day",
+      expr: "0 0 29 2 *",
+      timeZone: "UTC",
+      now: "2026-12-01T00:00:00Z",
+      runs: ["2028-02-29T00:00:00Z", "2032-02-29T00:00:00Z", "2036-02-29T00:00:00Z"],
+    },
+    {
+      name: "a date that never occurs",
+      expr: "0 0 31 2 *",
+      timeZone: "UTC",
+      now: "2026-12-01T00:00:00Z",
+      runs: [],
+    },
+  ])("Should run at the times of the daemon for $name", ({ expr, timeZone, now, runs }) => {
+    expect(computeNextCronRuns(expr, { count: 3, now: new Date(now), timeZone })).toEqual(
+      runs.map(run => new Date(run))
+    );
   });
 
   it("Should compute next runs for Every and Once modes and enforce expiresAt", () => {
@@ -300,13 +404,5 @@ describe("SchedulePicker", () => {
     const items = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0]?.textContent).toContain("08:00");
-  });
-
-  it("Should expand numeric cron weekday ranges before mapping Sunday 7 to 0", () => {
-    expect(parseCronExpression("0 8 * * 0-7")?.days).toEqual(ALL_WEEKDAYS);
-    expect(parseCronExpression("0 8 * * 1-7")?.days).toEqual(ALL_WEEKDAYS);
-    expect(parseCronExpression("0 8 * * 5-7")?.days).toEqual(["fri", "sat", "sun"]);
-    expect(parseCronExpression("0 8 * * 7")?.days).toEqual(["sun"]);
-    expect(parseCronExpression("0 8 * * 7-7")?.days).toEqual(["sun"]);
   });
 });
