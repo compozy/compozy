@@ -11,7 +11,8 @@ type Health struct {
 
 // KeyWarning names a source whose last poll had an invalid or a conflicting case_key.
 type KeyWarning struct {
-	Code      string
-	AgentName string
-	SourceID  string
+	Code        string
+	ProfileName string
+	AgentName   string
+	SourceID    string
 }

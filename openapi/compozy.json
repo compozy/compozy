@@ -53650,6 +53650,9 @@
           "item_key": {
             "type": "string"
           },
+          "new_case": {
+            "type": "integer"
+          },
           "source_id": {
             "type": "string"
           }

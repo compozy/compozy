@@ -586,31 +586,37 @@ describe("check-in activity", () => {
     expect(recent.map(item => item.cases)).toEqual([[picked], undefined]);
   });
 
-  it("Should not call a heartbeat with a failed source all quiet", () => {
-    const { recent } = checkInActivity(
-      rows([
-        {
-          id: "c1",
-          result: "quiet",
-          reason: "quiet",
-          created_at: at(9),
-          called_model: true,
-          sources: [
-            {
-              source_id: "alerts",
-              polled: true,
-              result: "failed",
-              items: 0,
-              items_missing: 0,
-              error: { code: "source_timeout", detail: "The alarm API timed out" },
-            },
-          ],
-        },
-      ]),
-      now
-    );
-    expect(recent.map(item => item.title)).toEqual(["A source couldn't be checked"]);
-  });
+  it.each([true, false])(
+    "Should not call a heartbeat with a failed source all quiet (model called: %s)",
+    calledModel => {
+      const { past, recent } = checkInActivity(
+        rows([
+          {
+            id: "c1",
+            result: "quiet",
+            reason: "quiet",
+            created_at: at(9),
+            called_model: calledModel,
+            sources: [
+              {
+                source_id: "alerts",
+                polled: true,
+                result: "failed",
+                items: 0,
+                items_missing: 0,
+                error: { code: "source_timeout", detail: "The alarm API timed out" },
+              },
+            ],
+          },
+        ]),
+        now,
+        "en",
+        at(1)
+      );
+      expect(recent.map(item => item.title)).toEqual(["A source couldn't be checked"]);
+      expect(past.map(item => item.cell)).toEqual(["failed"]);
+    }
+  );
 
   it("Should not call a skipped heartbeat quiet", () => {
     const { recent } = checkInActivity(

@@ -22,7 +22,7 @@ func (p *casePreview) lookup(ctx context.Context, alias sqlcgen.GetCaseAliasPara
 	return p.stored(ctx, alias)
 }
 
-// add records the aliases of one item. A case that does not exist yet has an empty id.
+// add records the aliases of one item.
 func (p *casePreview) add(s *caseSighting) {
 	p.added[s.alias] = s.caseID
 	if s.attachesExplicit() {
@@ -43,6 +43,8 @@ func (r *InstanceRepo) SourceCases(
 		return nil, fmt.Errorf("read instance of source cases: %w", err)
 	}
 	result := []heartbeat.SourceCase{}
+	// A case that does not exist yet has a stand-in id, so the later items of the same case find it.
+	opened := map[string]int{}
 	for index := range sources {
 		poll := &sources[index]
 		if !poll.Polled || poll.Err != nil {
@@ -61,14 +63,25 @@ func (r *InstanceRepo) SourceCases(
 				return nil, fmt.Errorf("resolve case of source item: %w", err)
 			}
 			if known {
+				if s.caseID == "" {
+					s.caseID = fmt.Sprintf("new:%d", len(opened)+1)
+					opened[s.caseID] = len(opened) + 1
+				}
 				preview.add(&s)
 			}
 			if resolved {
 				continue
 			}
-			result = append(result, heartbeat.SourceCase{
-				SourceID: poll.Ref.ID, ItemKey: item.Key, CaseKey: item.CaseKey, CaseID: s.caseID,
-			})
+			row := heartbeat.SourceCase{
+				SourceID: poll.Ref.ID,
+				ItemKey:  item.Key,
+				CaseKey:  item.CaseKey,
+				CaseID:   s.caseID,
+			}
+			if number := opened[s.caseID]; number > 0 {
+				row.CaseID, row.NewCase = "", number
+			}
+			result = append(result, row)
 		}
 	}
 	return result, nil

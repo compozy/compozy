@@ -67,6 +67,8 @@ const (
 	cliStatusHeader          = "STATUS"
 	cliStateHeader           = "STATE"
 	cliItemHeader            = "ITEM"
+	cliEventHeader           = "EVENT"
+	cliUpdatedHeader         = "UPDATED"
 	cliProjectHeader         = "PROJECT"
 	cliStartedHeader         = "STARTED"
 	cliUserScopeLabel        = "User"

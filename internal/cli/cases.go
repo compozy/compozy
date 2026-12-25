@@ -168,7 +168,7 @@ func caseStateLabel(value *cases.Summary) string {
 		return OutputHuman.label("In progress")
 	case "needs_operator":
 		return OutputHuman.label("Needs you")
-	case "stalled":
+	case caseStalled:
 		return OutputHuman.label("Stuck")
 	case "delivered":
 		return OutputHuman.label("Delivered")

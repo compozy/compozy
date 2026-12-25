@@ -365,16 +365,18 @@ func TestCaseLedgerSightings(t *testing.T) {
 		Polled: true, Ref: poll.Ref,
 		Result: source.Result{Items: []source.Item{
 			{Key: "ISSUE-2", CaseKey: "OTHER"}, {Key: "ISSUE-1", CaseKey: "GROUP"}, {Key: "ISSUE-4", CaseKey: "GROUP"},
-			{Key: "ISSUE-3", Status: "resolved"},
+			{Key: "ISSUE-3", Status: "resolved"}, {Key: "ISSUE-5", CaseKey: "NEXT"}, {Key: "ISSUE-6", CaseKey: "NEXT"},
 		}},
 	}})
 	if err != nil {
 		t.Fatalf("db.Instances().SourceCases error = %v, want nil", err)
 	}
 	if want := []heartbeat.SourceCase{
-		{SourceID: "issues", ItemKey: "ISSUE-2", CaseKey: "OTHER"},
+		{SourceID: "issues", ItemKey: "ISSUE-2", CaseKey: "OTHER", NewCase: 1},
 		{SourceID: "issues", ItemKey: "ISSUE-1", CaseKey: "GROUP", CaseID: id},
 		{SourceID: "issues", ItemKey: "ISSUE-4", CaseKey: "GROUP", CaseID: id},
+		{SourceID: "issues", ItemKey: "ISSUE-5", CaseKey: "NEXT", NewCase: 2},
+		{SourceID: "issues", ItemKey: "ISSUE-6", CaseKey: "NEXT", NewCase: 2},
 	}; !slices.Equal(preview, want) {
 		t.Fatalf("source cases = %#v, want %#v", preview, want)
 	}

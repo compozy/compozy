@@ -2,12 +2,14 @@ package heartbeat
 
 import "context"
 
-// SourceCase says which case an item that a dry run polled would join. An empty CaseID means a new case.
+// SourceCase says which case an item that a dry run polled would join. An empty CaseID means a new
+// case. Items with the same NewCase number would open one case together.
 type SourceCase struct {
 	SourceID string `json:"source_id"`
 	ItemKey  string `json:"item_key"`
 	CaseKey  string `json:"case_key,omitempty"`
 	CaseID   string `json:"case_id,omitempty"`
+	NewCase  int    `json:"new_case,omitempty"`
 }
 
 type sourceCaseReader interface {

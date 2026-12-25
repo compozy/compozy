@@ -14734,6 +14734,7 @@ export type SourceCase = {
   case_id?: string;
   case_key?: string;
   item_key: string;
+  new_case?: number;
   source_id: string;
 };
 

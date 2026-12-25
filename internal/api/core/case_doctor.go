@@ -64,7 +64,9 @@ func caseKeyWarningText(warnings []cases.KeyWarning, code, kind string) string {
 	names := []string{}
 	for _, warning := range warnings {
 		if warning.Code == code {
-			names = append(names, warning.AgentName+"/"+warning.SourceID)
+			names = append(names, fmt.Sprintf(
+				"%s/%s (profile %s)", warning.AgentName, warning.SourceID, warning.ProfileName,
+			))
 		}
 	}
 	if len(names) == 0 {

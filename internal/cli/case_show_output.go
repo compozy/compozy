@@ -53,7 +53,7 @@ func caseStatedBy(actor string) string {
 		return ""
 	case "forge":
 		return humanLabel("Stated by the forge")
-	case "operator":
+	case caseOperator:
 		return humanLabel("Stated by you")
 	case "origin":
 		return humanLabel("Stated by the source")

@@ -58,7 +58,7 @@ func casePathRow(value *cases.Case, step *cases.Step) []string {
 	switch step.Kind {
 	case "origin":
 		return []string{cmp.Or(step.Label, value.Origin.SourceID, cliEmptyCell), caseOriginText(value)}
-	case "outcome":
+	case cliOutcomeKey:
 		return caseOutcomeRow(value.Outcome, step)
 	}
 	name := cmp.Or(step.Label, step.AgentName, humanLabel("A step you can't open"))
@@ -113,7 +113,7 @@ func caseOutcomeRow(outcome *cases.Outcome, step *cases.Step) []string {
 // session is a resume and never replaces it.
 func caseEntryLink(value *cases.Case, step *cases.Step, chosen *cases.Attempt) *cases.Link {
 	entry := chosen.ID
-	for current := chosen; current != nil && current.Relation != nil && current.Relation.Kind == "resumed"; {
+	for current := chosen; current != nil && current.Relation != nil && current.Relation.Kind == caseResumed; {
 		entry = current.Relation.To
 		index := slices.IndexFunc(step.Attempts, func(a cases.Attempt) bool { return a.ID == entry })
 		current = nil
@@ -153,11 +153,11 @@ func caseEntryText(value *cases.Case, link *cases.Link, attempt *cases.Attempt) 
 		text = caseRequestText(value, link, started)
 	}
 	switch {
-	case attempt.WaitingOn == "operator":
+	case attempt.WaitingOn == caseOperator:
 		return text + ", " + strings.ToLower(humanLabel("Needs you"))
-	case attempt.Status != "completed":
+	case attempt.Status != bootstrapStatusCompleted:
 		return text + ", " + strings.ToLower(caseStatusLabel(attempt.Status))
-	case link != nil && link.Kind == "delegated" && attempt.EndedAt != "":
+	case link != nil && link.Kind == caseDelegated && attempt.EndedAt != "":
 		return text + ", " + fmt.Sprintf(humanLabel("replied at %s"), quietClock(attempt.EndedAt))
 	default:
 		return text
@@ -170,7 +170,7 @@ func caseRequestText(value *cases.Case, link *cases.Link, started string) string
 		from = cmp.Or(step.Label, humanLabel("A step you can't open"))
 	}
 	switch {
-	case link.Kind == "delegated" && from != "":
+	case link.Kind == caseDelegated && from != "":
 		return fmt.Sprintf(humanLabel("asked by %s"), from)
 	case link.Kind == "prompted" && from != "":
 		return fmt.Sprintf(humanLabel("got a message from %s"), from)

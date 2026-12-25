@@ -20,12 +20,14 @@ export function AskedText({ attempt, label }: { attempt: Attempt; label?: string
   return <UntrustedText className="whitespace-pre-wrap">{attempt.asked}</UntrustedText>;
 }
 
-function Waiting({ since }: { since: string }) {
+function Waiting({ since }: { since: string | undefined }) {
   const locale = useLocale();
   const now = useMinuteNow();
   return (
     <span className="text-muted-foreground">
-      {m.cases_reply_waiting({ duration: duration(now - Date.parse(since), locale) }, { locale })}
+      {since
+        ? m.cases_reply_waiting({ duration: duration(now - Date.parse(since), locale) }, { locale })
+        : m.cases_reply_waiting_start({}, { locale })}
     </span>
   );
 }
@@ -41,7 +43,7 @@ export function ReplyText({
 }) {
   const locale = useLocale();
   if (!attempt.returned) {
-    return awaitsReply(attempt) && attempt.started_at ? (
+    return awaitsReply(attempt) ? (
       <Waiting since={attempt.started_at} />
     ) : (
       <Missing label={label} />

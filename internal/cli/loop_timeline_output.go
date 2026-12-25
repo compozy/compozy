@@ -17,7 +17,7 @@ func loopEventsOutputBundle(page contract.LoopTimelineResponse, entries []looppk
 		copyPage,
 		entries,
 		"Loop events",
-		[]string{sequenceHeader, loopRoundHeader, "EVENT"},
+		[]string{sequenceHeader, loopRoundHeader, cliEventHeader},
 		"loop_events",
 		[]string{"seq", resourceKindKey, loopGenerationKey, loopNodeIDJSONKey, cliOutputTitleKey, "at"},
 		OutputHuman.loopEventRow,

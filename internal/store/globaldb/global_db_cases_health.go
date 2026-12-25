@@ -45,9 +45,9 @@ func (r *CaseRepo) Health(ctx context.Context) (cases.Health, error) {
 		return health, err
 	}
 	for _, w := range warnings {
-		health.KeyWarnings = append(
-			health.KeyWarnings, cases.KeyWarning{Code: w.Code, AgentName: w.AgentName, SourceID: w.SourceID},
-		)
+		health.KeyWarnings = append(health.KeyWarnings, cases.KeyWarning{
+			Code: w.Code, ProfileName: w.ProfileName, AgentName: w.AgentName, SourceID: w.SourceID,
+		})
 	}
 	facts, err := r.readQueries.ListCaseUnrepairedFacts(ctx)
 	if err != nil {

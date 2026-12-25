@@ -254,6 +254,7 @@ type SourceCase struct {
 	ItemKey  string `json:"item_key"`
 	CaseKey  string `json:"case_key,omitempty"`
 	CaseID   string `json:"case_id,omitempty"`
+	NewCase  int    `json:"new_case,omitempty"`
 }
 
 // SourceErrorCode is a daemon API value.

@@ -185,8 +185,8 @@ func TestCaseAttemptContext(t *testing.T) {
 			t.Fatalf("health = %+v, want one case with two lost writes", health)
 		}
 		if want := []cases.KeyWarning{
-			{Code: "case_key_conflict", AgentName: instance.AgentName, SourceID: "mail"},
-			{Code: "case_key_invalid", AgentName: instance.AgentName, SourceID: "alerts"},
+			{Code: "case_key_conflict", ProfileName: "default", AgentName: instance.AgentName, SourceID: "mail"},
+			{Code: "case_key_invalid", ProfileName: "default", AgentName: instance.AgentName, SourceID: "alerts"},
 		}; !slices.Equal(health.KeyWarnings, want) {
 			t.Fatalf("warnings = %+v, want %+v", health.KeyWarnings, want)
 		}

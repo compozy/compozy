@@ -89,6 +89,7 @@ function NestedLevel({ model, row, below }: NestedRow & { model: CaseViewModel }
     <div className="pl-10">
       <OutcomeGroup
         id={nestGroup(row.attempt.id)}
+        navGroup={row.attempt.id}
         label={plural(below.length, m.cases_nested_one, m.cases_nested_other, locale)}
         model={model}
         outcomes={countRows(below)}
@@ -246,6 +247,7 @@ export function OutcomeGroup({
   rows,
   steps = [],
   preview,
+  navGroup,
 }: {
   model: CaseViewModel;
   id: string;
@@ -256,6 +258,8 @@ export function OutcomeGroup({
   steps?: readonly Step[];
   /** Content that stays readable while the group is closed. */
   preview?: ReactNode;
+  /** The row that holds this group. Left on a closed group goes there. */
+  navGroup?: string;
 }) {
   const open = model.openGroups.has(id);
   const { region, remember } = usePagerFocus(
@@ -267,6 +271,7 @@ export function OutcomeGroup({
       <CollapsibleTrigger
         className="group/more flex min-h-8 w-full items-start gap-2 rounded-md py-1.5 pr-2 text-left text-small-body text-fg-2 outline-none transition-colors duration-fast hover:text-fg-strong focus-visible:shadow-focus-ring"
         data-nav={`group-${id}`}
+        data-nav-group={navGroup}
         data-testid={`group-${id}`}
       >
         <ChevronRight

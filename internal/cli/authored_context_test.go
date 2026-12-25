@@ -1254,13 +1254,13 @@ func TestHeartbeatSourceLanguage(t *testing.T) {
 			agentInstanceNameClient
 		}{
 			stubClient: &stubClient{},
-			agentInstanceNameClient: agentInstanceNameClient{instances: []contract.AgentInstancePayload{{
+			instances: []contract.AgentInstancePayload{{
 				ID: "ainst-demo", AgentName: "coder",
 				Sources: []heartbeat.HeartbeatSourceStatus{{
 					ID: "errors", Script: "errors.py", Status: "ok", LastItemCount: 2,
 					Warnings: []string{"case_key_invalid", "case_key_conflict", "item_status_invalid"},
 				}},
-			}}},
+			}},
 		}
 		cmd := &cobra.Command{}
 		cmd.SetContext(t.Context())

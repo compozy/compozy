@@ -69,7 +69,7 @@ func TestCaseRoutes(t *testing.T) {
 		fixture.Engine.ServeHTTP(
 			response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/doctor", http.NoBody),
 		)
-		if want := "Sources that send an invalid case_key: Triage/alerts."; !strings.Contains(
+		if want := "Sources that send an invalid case_key: Triage/alerts (profile default)."; !strings.Contains(
 			response.Body.String(), want,
 		) {
 			t.Fatalf("doctor = %s, want %q", response.Body.String(), want)

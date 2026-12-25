@@ -226,6 +226,8 @@ test.describe("a session that waits for the operator", () => {
 
     await expect.poll(() => new URL(appPage.url()).pathname).toBe(`/cases/${caseId}`);
     await expect(notice).toHaveCount(0);
+    await win.getByRole("button", { name: "Lanes" }).click();
+    await expect(win.getByRole("button", { name: /^Waited .+ for you$/ })).toBeVisible();
   });
 });
 

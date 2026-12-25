@@ -177,10 +177,7 @@ describe("cases list states (WT-005)", () => {
 
     expect(await screen.findByText("No cases yet")).toBeInTheDocument();
     expect(screen.queryByTestId("no-work-row")).toBeNull();
-    expect(screen.getByRole("link", { name: "Heartbeat sources" })).toHaveAttribute(
-      "href",
-      "/agents"
-    );
+    expect(screen.getByRole("link", { name: "View agents" })).toHaveAttribute("href", "/agents");
   });
 
   it("Should say that the always-on agent is paused now", async () => {

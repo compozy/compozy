@@ -112,12 +112,15 @@ func sourceCasesTable(items []heartbeat.SourceCase) string {
 		if key == "" {
 			key = humanLabel("none")
 		}
+		if item.NewCase > 0 {
+			target += " " + humanNumber(int64(item.NewCase))
+		}
 		if item.CaseID != "" {
 			target = item.CaseID + " (" + humanLabel("existing") + ")"
 		}
 		rows = append(rows, []string{item.SourceID, item.ItemKey, key, target})
 	}
-	return humanColumns([]string{"SOURCE", cliItemHeader, "CASE KEY", "CASE"}, rows)
+	return humanColumns([]string{cliSourceHeader, cliItemHeader, "CASE KEY", "CASE"}, rows)
 }
 
 // Only exact daemon code and detail pairs are localized. Script stderr stays intact.

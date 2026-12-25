@@ -117,11 +117,8 @@ func writeCaseWorkingSessions(out io.Writer, sessions int) {
 	case sessions == 1:
 		fmt.Fprintln(out, humanLabel("1 session is still working. This does not stop it."))
 	case sessions > 1:
-		fmt.Fprintf(
-			out,
-			humanLabel("%s sessions are still working. This does not stop them.\n"),
-			humanNumber(int64(sessions)),
-		)
+		text := humanLabel("%s sessions are still working. This does not stop them.")
+		fmt.Fprintln(out, fmt.Sprintf(text, humanNumber(int64(sessions))))
 	}
 }
 

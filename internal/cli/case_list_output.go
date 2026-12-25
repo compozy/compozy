@@ -36,7 +36,7 @@ func caseListText(page *cases.Page, search string, allProfiles bool, now time.Ti
 }
 
 func caseListTable(items []cases.Summary, allProfiles bool, now time.Time) string {
-	headers := []string{"CASE", "STATE", "TITLE", "SOURCE", "AGENT", "FAILURES", "UPDATED"}
+	headers := []string{"CASE", cliStateHeader, "TITLE", cliSourceHeader, "AGENT", "FAILURES", cliUpdatedHeader}
 	if allProfiles {
 		headers = append(headers[:1], append([]string{"PROFILE"}, headers[1:]...)...)
 	}

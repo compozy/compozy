@@ -53,16 +53,14 @@ func TestCaseOutput(t *testing.T) {
 	t.Run("Should show the result, the totals and the numbered path", func(t *testing.T) {
 		t.Parallel()
 		value := &cases.Case{
-			Summary: cases.Summary{
-				ID: "case_2Rt8", Title: "Cart total is wrong with two coupons", State: "settled", Worked: true,
-				PathKind: "last_tried", MainPath: []string{"origin", "triage", "investigator"},
-				OpenedAt: caseClockAt(14, 0), ClosedAt: caseClockAt(14, 38),
-				Origin: cases.CaseOrigin{Accessible: true, Signals: []cases.Signal{
-					{Key: "SHOP-520", FirstSeenAt: caseClockAt(14, 0)},
-				}},
-				Batch:  &cases.Batch{SignalCount: 6},
-				Counts: cases.Counts{Sessions: 3, Gaps: 1},
-			},
+			ID: "case_2Rt8", Title: "Cart total is wrong with two coupons", State: "settled", Worked: true,
+			PathKind: "last_tried", MainPath: []string{"origin", "triage", "investigator"},
+			OpenedAt: caseClockAt(14, 0), ClosedAt: caseClockAt(14, 38),
+			Origin: cases.CaseOrigin{Accessible: true, Signals: []cases.Signal{
+				{Key: "SHOP-520", FirstSeenAt: caseClockAt(14, 0)},
+			}},
+			Batch:  &cases.Batch{SignalCount: 6},
+			Counts: cases.Counts{Sessions: 3, Gaps: 1},
 			Steps: []cases.Step{
 				{ID: "origin", Kind: "origin", Label: "errors"},
 				{ID: "triage", Kind: "agent", Label: "Triage", ChosenAttemptID: "pick", Attempts: []cases.Attempt{
@@ -97,9 +95,9 @@ func TestCaseOutput(t *testing.T) {
 	})
 	t.Run("Should state the pull request and who said it", func(t *testing.T) {
 		t.Parallel()
-		value := &cases.Case{Summary: cases.Summary{State: "delivered", Outcome: &cases.Outcome{
+		value := &cases.Case{State: "delivered", Outcome: &cases.Outcome{
 			Kind: "pull_request", Artifact: &cases.Artifact{Ref: "#318", State: "open"}, StatedBy: "forge",
-		}}}
+		}}
 		want := "Delivered. Pull request #318 is open. Stated by the forge."
 		if got := caseResultLine(value); got != want {
 			t.Fatalf("result = %q, want %q", got, want)

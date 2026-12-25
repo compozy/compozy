@@ -28,7 +28,9 @@ func (q *Queries) GetCaseTurnReceiptAt(ctx context.Context, arg GetCaseTurnRecei
 const listCaseInteractions = `-- name: ListCaseInteractions :many
 SELECT p.session_id, p.turn_id, p.kind, p.title, p.status, p.created_at, CAST(COALESCE(p.resolved_at, '') AS TEXT) AS resolved_at
 FROM session_pending_interactions p
-WHERE p.session_id IN (SELECT a.session_id FROM case_attempts a WHERE a.case_id = ?) ORDER BY p.created_at, p.interaction_id
+WHERE p.session_id IN (SELECT a.session_id FROM case_attempts a WHERE a.case_id = ?1)
+AND (p.status = 'pending' OR p.created_at >= (SELECT MIN(f.started_at) FROM case_attempts f WHERE f.case_id = ?1))
+ORDER BY p.created_at, p.interaction_id
 `
 
 type ListCaseInteractionsRow struct {
@@ -41,7 +43,8 @@ type ListCaseInteractionsRow struct {
 	ResolvedAt string `json:"resolved_at"`
 }
 
-// The payload stays out: a case shows the kind, the title and the times of a request.
+// The payload stays out: a case shows the kind, the title and the times of a request. A settled request from
+// before the first attempt belongs to other work of the session.
 func (q *Queries) ListCaseInteractions(ctx context.Context, caseID string) ([]ListCaseInteractionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseInteractions, caseID)
 	if err != nil {
@@ -74,17 +77,19 @@ func (q *Queries) ListCaseInteractions(ctx context.Context, caseID string) ([]Li
 }
 
 const listCaseKeyWarnings = `-- name: ListCaseKeyWarnings :many
-SELECT DISTINCT i.agent_name, s.source_id, CAST(w.value AS TEXT) AS code
+SELECT DISTINCT p.name AS profile_name, i.agent_name, s.source_id, CAST(w.value AS TEXT) AS code
 FROM agent_instance_source_states s JOIN agent_instances i ON i.id = s.instance_id
+JOIN profiles p ON p.id = i.profile_id
 JOIN json_each(CASE WHEN json_valid(s.last_error_detail) THEN s.last_error_detail ELSE '[]' END) w
 WHERE COALESCE(s.last_error_code, '') = '' AND i.archived_at IS NULL AND w.value IN ('case_key_invalid', 'case_key_conflict')
-ORDER BY code, i.agent_name, s.source_id
+ORDER BY code, p.name, i.agent_name, s.source_id
 `
 
 type ListCaseKeyWarningsRow struct {
-	AgentName string `json:"agent_name"`
-	SourceID  string `json:"source_id"`
-	Code      string `json:"code"`
+	ProfileName string `json:"profile_name"`
+	AgentName   string `json:"agent_name"`
+	SourceID    string `json:"source_id"`
+	Code        string `json:"code"`
 }
 
 func (q *Queries) ListCaseKeyWarnings(ctx context.Context) ([]ListCaseKeyWarningsRow, error) {
@@ -96,7 +101,12 @@ func (q *Queries) ListCaseKeyWarnings(ctx context.Context) ([]ListCaseKeyWarning
 	items := []ListCaseKeyWarningsRow{}
 	for rows.Next() {
 		var i ListCaseKeyWarningsRow
-		if err := rows.Scan(&i.AgentName, &i.SourceID, &i.Code); err != nil {
+		if err := rows.Scan(
+			&i.ProfileName,
+			&i.AgentName,
+			&i.SourceID,
+			&i.Code,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

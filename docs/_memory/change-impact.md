@@ -8729,7 +8729,7 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   contract and always empty; they now have values. The `creator_missing` gap is now reported. All changes are additive.
 - **CLI.** The human output of `compozy case *` changes. JSON and TOON keep their shape. `--since` and `--until` also accept a date and a
   duration, and `--workspace` a name or a path. `compozy doctor` names the agent and the source of a bad `case_key`. The dry run of a
-  source previews the grouping of its earlier items.
+  source previews the grouping of its earlier items, and `new_case` numbers the cases that it would open.
 - **Native tools.** `compozy__agent_instance_quiet_check_ins` accepts `workspace`, resolved as in the HTTP route.
 - **User state, config, extensibility and hooks.** No change. The new facts come from tables that exist.
 - **Workspace and profile isolation.** No new access. The new facts follow the access of their attempt.

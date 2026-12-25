@@ -9,6 +9,13 @@ import (
 	"github.com/compozy/compozy/internal/cases"
 )
 
+const (
+	caseOperator  = mcpHomeOperator
+	caseDelegated = "delegated"
+	caseResumed   = "resumed"
+	caseStalled   = "stalled"
+)
+
 func caseAttemptsText(page *cases.AttemptsPage) string {
 	var out strings.Builder
 	if len(page.Attempts) > 0 {
@@ -16,7 +23,7 @@ func caseAttemptsText(page *cases.AttemptsPage) string {
 		for i := range page.Attempts {
 			rows = append(rows, caseAttemptRow(&page.Attempts[i], page.Attempts))
 		}
-		headers := []string{"STATUS", "STARTED", "DURATION", "SESSION", "NOTE"}
+		headers := []string{cliStatusHeader, "STARTED", "DURATION", "SESSION", "NOTE"}
 		out.WriteString(humanColumns(headers, singleLineHumanTableRows(rows)))
 	}
 	if page.Total > len(page.Attempts) || len(page.Attempts) == 0 {
@@ -33,7 +40,7 @@ func caseAttemptsText(page *cases.AttemptsPage) string {
 
 func caseAttemptRow(a *cases.Attempt, page []cases.Attempt) []string {
 	status := caseStatusLabel(a.Status)
-	if a.WaitingOn == "operator" {
+	if a.WaitingOn == caseOperator {
 		status = humanLabel("Needs you")
 	}
 	started, sessionID := cliEmptyCell, cliEmptyCell
@@ -66,7 +73,7 @@ func caseStatusLabel(status string) string {
 		return humanLabel("Running")
 	case "waiting":
 		return humanLabel("Waiting")
-	case "completed":
+	case bootstrapStatusCompleted:
 		return humanLabel("Completed")
 	case cliStatusFailed:
 		return humanLabel("Failed")
@@ -74,7 +81,7 @@ func caseStatusLabel(status string) string {
 		return humanLabel("Canceled")
 	case "interrupted":
 		return humanLabel("Interrupted")
-	case "stalled":
+	case caseStalled:
 		return humanLabel("Stuck")
 	default:
 		return humanLabel(cliUnknownLabel)
@@ -94,7 +101,7 @@ func caseRelationText(relation *cases.Relation, page []cases.Attempt) string {
 		label = "Retry of %s"
 	case "again":
 		label = "Asked again after %s"
-	case "resumed":
+	case caseResumed:
 		label = "Continued %s"
 	default:
 		label = "Separate work from %s"
@@ -118,7 +125,7 @@ func caseEventsText(page *cases.EventsPage) string {
 			}
 			rows = append(rows, []string{at, caseEventLabel(e.Kind), caseEventWhat(e)})
 		}
-		out.WriteString(humanColumns([]string{"TIME", "EVENT", "WHAT"}, singleLineHumanTableRows(rows)))
+		out.WriteString(humanColumns([]string{"TIME", cliEventHeader, "WHAT"}, singleLineHumanTableRows(rows)))
 		out.WriteByte('\n')
 	}
 	fmt.Fprintln(&out, caseEventsFooter(page.Total, page.TotalUnfiltered))
@@ -140,15 +147,15 @@ var caseEventLabels = map[string]string{
 	"signal_collected": "Signal found",
 	"proposed":         "Proposed",
 	"picked":           "Accepted",
-	"delegated":        "Asked",
+	caseDelegated:      "Asked",
 	"prompted":         "Got a message",
 	"returned":         "Replied",
 	"failed":           "Failed",
 	"retried":          "Retried",
-	"stalled":          "Stuck",
-	"resumed":          "Continued",
+	caseStalled:        "Stuck",
+	caseResumed:        "Continued",
 	"waiting_operator": "Needs you",
-	"outcome":          "Result",
+	cliOutcomeKey:      "Result",
 	"withdrawn":        "Result withdrawn",
 	"interrupted":      "Interrupted",
 	"canceled":         "Canceled",

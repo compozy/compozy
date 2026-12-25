@@ -635,6 +635,61 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
     expect(screen.queryByText(/Got stuck/)).toBeNull();
   });
 
+  it.each([
+    {
+      name: "another session of the case",
+      link: { from: "attempt-asker" },
+      text: "Resumed after a message from Coordinator.",
+    },
+    {
+      name: "a sender without a name",
+      link: { from: "", sender: { title: "", session: null } },
+      text: "Resumed after a message.",
+    },
+  ])("Should tell a resume after a message of $name", async ({ link, text }) => {
+    const asker = attemptFixture({
+      id: "attempt-asker",
+      step_id: "step-asker",
+      session: sessionOf("session-asker", "Coordinator"),
+    });
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        stepFixture({ id: "step-asker", on_main_path: false, attempts: [asker] }),
+        resumed(),
+      ],
+      links: [{ id: "message", to: "attempt-2", kind: "prompted", evidence: "recorded", ...link }],
+    });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("Should say that a queued attempt still waits for its reply", async () => {
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        agentStep(
+          [
+            attemptFixture({
+              id: "attempt-queued",
+              status: "queued",
+              started_at: undefined,
+              ended_at: undefined,
+              returned: undefined,
+            }),
+          ],
+          "attempt-queued"
+        ),
+      ],
+    });
+    serve();
+    await renderCases("/cases/case-1?attempt=attempt-queued");
+
+    expect((await screen.findAllByText("Still waiting for a reply")).length).toBeGreaterThan(0);
+  });
+
   it("Should keep the stall wording for a resume that no message explains", async () => {
     current = caseFixture({ steps: [ORIGIN, resumed()] });
     serve();
@@ -726,10 +781,10 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
     expect(document.querySelector('button[data-attempt="attempt-1"]')).toHaveTextContent("20m");
   });
 
-  it("Should nest the levels of subagents, closed with their count and worst outcome", async () => {
+  const nestedCase = () => {
     const level = (id: string, status = "completed") =>
       attemptFixture({ id, status, step_id: "step-sub", session: sessionOf(`session-${id}`) });
-    current = caseFixture({
+    return caseFixture({
       steps: [
         ORIGIN,
         stepFixture(),
@@ -754,6 +809,10 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
         evidence: "recorded",
       })),
     });
+  };
+
+  it("Should nest the levels of subagents, closed with their count and worst outcome", async () => {
+    current = nestedCase();
     serve();
     const user = userEvent.setup();
     await renderCases("/cases/case-1");
@@ -764,16 +823,48 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
     expect(nested).toHaveTextContent("2 nested attempts");
     expect(nested).toHaveTextContent("1 failed");
     expect(document.querySelector('[data-attempt="attempt-b"]')).toBeNull();
+
+    nested.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByTestId("group-nest-attempt-b")).toHaveTextContent("1 nested attempt");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(document.querySelector('[data-nav="attempt-a"]')).toHaveFocus();
+  });
+
+  it("Should open every level above an attempt that the address names", async () => {
+    current = nestedCase();
+    serve();
+    await renderCases("/cases/case-1?attempt=attempt-c");
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-nav="attempt-c"]')).toHaveAttribute(
+        "aria-expanded",
+        "true"
+      )
+    );
   });
 });
 
 describe("unknown state (US-003 EC-3)", () => {
   it("Should lead from Unknown to what is missing", async () => {
-    current = caseFixture({ state: "unknown", gaps: [{ id: "gap-1", kind: "creator_missing" }] });
+    const lost = agentStep(
+      [attemptFixture({ id: "attempt-1" }), attemptFixture({ id: "lost" })],
+      "attempt-1"
+    );
+    current = caseFixture({
+      state: "unknown",
+      steps: [ORIGIN, lost],
+      gaps: [{ id: "gap-1", kind: "creator_missing", between: ["attempt-1", "lost"] }],
+    });
     serve();
+    const user = userEvent.setup();
     await renderCases("/cases/case-1");
+    expect(document.querySelector('[data-nav="lost"]')).toBeNull();
 
-    expect(await screen.findByRole("button", { name: "Show what is missing" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Show what is missing" }));
+
+    expect(await screen.findByText(/who created this session/i)).toBeInTheDocument();
+    expect(document.querySelector('[data-nav="lost"]')).toBeInTheDocument();
   });
 });
 

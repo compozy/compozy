@@ -132,7 +132,7 @@ export function ListEmpty({ model }: { model: CaseListModel }) {
     <Empty
       action={
         <Link className={buttonVariants({ variant: "secondary" })} to="/agents">
-          {m.cases_heartbeat_sources({}, { locale })}
+          {m.cases_view_agents({}, { locale })}
         </Link>
       }
       description={m.cases_empty_first_help({}, { locale })}
