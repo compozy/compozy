@@ -99,3 +99,9 @@ stop carrying active rows until it returns.
 QA impact 2026-12-24 (web sweep): a press outside the Move to Later dialog keeps the reason and the
 date. Write a reason, pick a date and press the area around the dialog: the dialog stays open with
 both. Escape and Cancel still close it.
+
+QA impact 2026-12-24 (web sweep): a session leaves the list or the board at once on Move to Later and
+on Back from Later, with its child sessions. Hold the daemon's answer and check both views. Refuse
+the change: the thread returns to its place and the error toast says why. Move to Later offers no
+Undo, because Back from Later is the way back. Automated owners: `use-session-actions.test.tsx` and
+`session-list.test.tsx`. Live walk pending.

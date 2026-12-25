@@ -146,3 +146,11 @@ QA impact 2026-12-24 (web sweep): a dialog that a menu item opened gives focus b
 that opened the menu. With the keyboard only, open the row menu, choose Rename and press Escape in
 the dialog: the focus ring is on the menu control of the same row. Repeat with a submenu item, with
 the right-click menu and with reduced motion. Automated owner: `dialog.test.tsx` in `packages/ui`.
+
+QA impact 2026-12-24 (web sweep): a single action locks only its own row. Hold the daemon's answer
+to Stop on one row: its menu control shows progress, and each other row still opens its menu, stops
+and archives. Archive two rows in a row: both leave the list at once. Repeat with Unarchive, Back
+from Later and Pin. Archive two rows that both ask about included sessions: the questions come one
+after the other. Refuse one archive: that row returns to its place and the error toast says why. A
+batch, a rename, a delete and Move to Later still lock every row. Automated owners:
+`use-session-actions.test.tsx` and `session-list.test.tsx`. Live walk pending.
