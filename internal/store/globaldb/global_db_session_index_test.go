@@ -2506,6 +2506,58 @@ func TestSessionStorageConversionCatalog(t *testing.T) {
 	})
 }
 
+// Invariant: a restart finds every session that still waits for a decision, and no other session.
+// Owner: session catalog.
+func TestSessionsWithOpenInteractions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should list each session once while one of its interactions has no decision", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, db, "decisions", filepath.Join(t.TempDir(), "decisions"))
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		interactions := map[string][]string{
+			"sess-orphaned": {store.PendingInteractionStatusOrphaned},
+			"sess-pending":  {store.PendingInteractionStatusPending, store.PendingInteractionStatusPending},
+			"sess-resolved": {store.PendingInteractionStatusResolved},
+			"sess-silent":   nil,
+		}
+		for id, statuses := range interactions {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspaceID, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatalf("RegisterSession(%q) error = %v", id, err)
+			}
+			for index, status := range statuses {
+				interactionID := fmt.Sprintf("%s-%d", id, index)
+				if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+					InteractionID: interactionID, SessionID: id, Kind: store.PendingInteractionKindPermission,
+					ProviderRequestID: interactionID, Payload: store.PendingInteractionPayload{ToolID: "Bash"},
+					CreatedAt: at,
+				}); err != nil {
+					t.Fatalf("CreatePendingInteraction(%q) error = %v", interactionID, err)
+				}
+				if status == store.PendingInteractionStatusPending {
+					continue
+				}
+				transition := store.PendingInteractionTransition{
+					InteractionID: interactionID, Status: status, At: at.Add(time.Minute),
+				}
+				if status == store.PendingInteractionStatusResolved {
+					transition.Resolution, transition.ResolvedBy = "allow", "operator"
+				}
+				if _, err := db.TransitionPendingInteraction(ctx, transition); err != nil {
+					t.Fatalf("TransitionPendingInteraction(%q) error = %v", interactionID, err)
+				}
+			}
+		}
+		got, err := db.ListSessionsWithOpenInteractions(ctx)
+		if want := []string{"sess-orphaned", "sess-pending"}; err != nil || !slices.Equal(got, want) {
+			t.Fatalf("ListSessionsWithOpenInteractions() = %v, %v; want %v", got, err, want)
+		}
+	})
+}
+
 func TestPageSessionsStableKeyset(t *testing.T) {
 	t.Parallel()
 

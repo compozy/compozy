@@ -11,6 +11,11 @@ SELECT EXISTS (
  AND settled.status IN ('resolved', 'timed_out', 'canceled') AND settled.created_at = sqlc.arg(created_at)
 );
 
+-- name: ListSessionsWithOpenInteractions :many
+SELECT DISTINCT session_id FROM session_pending_interactions
+WHERE status IN ('pending', 'orphaned')
+ORDER BY session_id;
+
 -- name: ListRecentAttentionSessionIDs :many
 SELECT id FROM (
  SELECT id, attention_changed_at AS changed_at FROM sessions WHERE attention_changed_at >= sqlc.arg(since)

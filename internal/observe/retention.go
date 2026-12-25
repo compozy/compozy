@@ -74,6 +74,14 @@ func (cfg RetentionConfig) disabled() bool {
 	return !cfg.Enabled || cfg.RetentionDays <= 0
 }
 
+// Cutoff returns the time before which a sweep at now deletes rows. It is zero without retention.
+func (cfg RetentionConfig) Cutoff(now time.Time) time.Time {
+	if cfg.disabled() {
+		return time.Time{}
+	}
+	return now.UTC().AddDate(0, 0, -cfg.RetentionDays)
+}
+
 // StartRetention starts the owned retention sweep loop.
 func (o *Observer) StartRetention(ctx context.Context) error {
 	if o == nil {
@@ -158,7 +166,7 @@ func (o *Observer) SweepRetention(ctx context.Context) (RetentionHealth, error) 
 	}
 
 	now := o.now().UTC()
-	cutoff := now.AddDate(0, 0, -cfg.RetentionDays)
+	cutoff := cfg.Cutoff(now)
 	result, err := retentionStore.SweepObservability(ctx, cutoff)
 	if err != nil {
 		health := o.retentionHealthForError(cfg, now, cutoff, err)

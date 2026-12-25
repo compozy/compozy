@@ -47,23 +47,39 @@ const (
 	bootSessionUpgradeRefused
 )
 
-// bootSessionUpgradeProgress serializes the restart journal's counts across the worker pool.
-type bootSessionUpgradeProgress struct {
+// bootSessionProgress serializes the restart journal's counts of one stage across the worker pool.
+// A nil progress reports nothing.
+type bootSessionProgress struct {
 	mu        sync.Mutex
 	report    globaldb.MigrationProgressFunc
+	stage     string
 	total     int64
 	completed int64
 }
 
-func (p *bootSessionUpgradeProgress) start() {
-	p.report.Report(globaldb.MigrationProgress{
-		Stage: globaldb.MigrationStageSessionHistoryUpgrade, Total: p.total,
-	})
+// startBootSessionProgress reports a stage with a fixed total. A pass without work reports nothing.
+func startBootSessionProgress(
+	report globaldb.MigrationProgressFunc, stage string, total int,
+) *bootSessionProgress {
+	if total == 0 {
+		return nil
+	}
+	report.Report(globaldb.MigrationProgress{Stage: stage, Total: int64(total)})
+	return &bootSessionProgress{report: report, stage: stage, total: int64(total)}
 }
 
-// advance counts finished sessions. The last one is reported by the stage clearing instead.
-func (p *bootSessionUpgradeProgress) advance(count int64) {
-	if count <= 0 {
+// finish clears the stage from the journal. Each stage calls it on every exit, so a later boot step
+// never inherits its idle window.
+func (p *bootSessionProgress) finish() {
+	if p == nil {
+		return
+	}
+	p.report.Report(globaldb.MigrationProgress{Stage: p.stage, Done: true})
+}
+
+// advance counts finished work. The last count is reported by the stage clearing instead.
+func (p *bootSessionProgress) advance(count int64) {
+	if p == nil || count <= 0 {
 		return
 	}
 	p.mu.Lock()
@@ -72,9 +88,7 @@ func (p *bootSessionUpgradeProgress) advance(count int64) {
 	if p.completed >= p.total {
 		return
 	}
-	p.report.Report(globaldb.MigrationProgress{
-		Stage: globaldb.MigrationStageSessionHistoryUpgrade, Completed: p.completed, Total: p.total,
-	})
+	p.report.Report(globaldb.MigrationProgress{Stage: p.stage, Completed: p.completed, Total: p.total})
 }
 
 // upgradeBootSessionDatabases brings every retained session database to the current schema and
@@ -94,10 +108,8 @@ func upgradeBootSessionDatabases(
 		return infos, nil
 	}
 	startedAt := time.Now()
-	tracker := &bootSessionUpgradeProgress{report: progress, total: int64(len(infos))}
-	tracker.start()
-	// The journal clears the stage on every exit so a later boot step never inherits its idle window.
-	defer progress.Report(globaldb.MigrationProgress{Stage: globaldb.MigrationStageSessionHistoryUpgrade, Done: true})
+	tracker := startBootSessionProgress(progress, globaldb.MigrationStageSessionHistoryUpgrade, len(infos))
+	defer tracker.finish()
 
 	outcomes := make([]bootSessionUpgradeOutcome, len(infos))
 	pending := make([]int, 0, len(infos))

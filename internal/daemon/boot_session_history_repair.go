@@ -11,15 +11,29 @@ import (
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
+
+// bootSessionCaptureCandidate reports whether restart capture reads a session.
+func bootSessionCaptureCandidate(info *session.Info) bool {
+	return info != nil && strings.TrimSpace(info.ID) != "" && info.StopReason == store.StopShutdown
+}
 
 // bootSessionRestartCandidate reports whether restart capture or history repair can act on a
 // session at all. Both read only the session's metadata and events database.
 func bootSessionRestartCandidate(info *session.Info) bool {
-	if info == nil || strings.TrimSpace(info.ID) == "" {
-		return false
+	return bootSessionCaptureCandidate(info) || bootShouldRepairSession(info)
+}
+
+// bootSessionsFor returns the sessions that one boot pass has to open.
+func bootSessionsFor(infos []*session.Info, candidate func(*session.Info) bool) []*session.Info {
+	candidates := make([]*session.Info, 0, len(infos))
+	for _, info := range infos {
+		if candidate(info) {
+			candidates = append(candidates, info)
+		}
 	}
-	return info.StopReason == store.StopShutdown || bootShouldRepairSession(info)
+	return candidates
 }
 
 // bootUnsettledSessions drops the sessions whose restart capture and history repair already
@@ -47,29 +61,29 @@ func repairBootSessionHistories(
 	state *bootState,
 	infos []*session.Info,
 	watermarks *bootSessionWatermarks,
+	report globaldb.MigrationProgressFunc,
 ) error {
 	startedAt := time.Now()
+	candidates := bootSessionsFor(infos, bootSessionRestartCandidate)
+	progress := startBootSessionProgress(report, globaldb.MigrationStageSessionRecovery, len(candidates))
+	defer progress.finish()
 	var (
 		mu       sync.Mutex
 		clean    = make([]string, 0)
 		repaired int
 	)
-	candidates := 0
 	var group errgroup.Group
 	group.SetLimit(bootSessionWorkers)
-	for _, info := range infos {
+	for _, info := range candidates {
 		if ctx.Err() != nil {
 			break
 		}
-		if !bootSessionRestartCandidate(info) {
-			continue
-		}
-		candidates++
 		group.Go(func() error {
 			outcome, err := repairBootSessionHistory(ctx, state, info)
 			if err != nil {
 				return err
 			}
+			progress.advance(1)
 			mu.Lock()
 			defer mu.Unlock()
 			if outcome.repaired {
@@ -91,7 +105,7 @@ func repairBootSessionHistories(
 		watermarks.recordSettled(id)
 	}
 	state.logger.InfoContext(ctx, "daemon: boot session history repair complete",
-		"inspected_sessions", candidates,
+		"inspected_sessions", len(candidates),
 		"repaired_sessions", repaired,
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)

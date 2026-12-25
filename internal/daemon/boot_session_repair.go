@@ -4,16 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
 	"strings"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+
+	"github.com/compozy/compozy/internal/observe"
 
 	"github.com/compozy/compozy/internal/session"
 
 	"github.com/compozy/compozy/internal/skills"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 
 	"github.com/compozy/compozy/internal/toolruntime"
 
@@ -50,13 +53,14 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	watermarks := loadBootSessionWatermarks(d.homePaths, state.logger)
 	state.sessionWatermarks = watermarks
 	defer watermarks.save(state.logger)
-	infos, err = upgradeBootSessionDatabases(ctx, state, infos, d.migrationProgressReporter(), watermarks)
+	report := d.migrationProgressReporter()
+	infos, err = upgradeBootSessionDatabases(ctx, state, infos, report, watermarks)
 	if err != nil {
 		return err
 	}
 	reapBootVerdictSessions(ctx, state.sessions, state.logger, infos)
 	unsettled := bootUnsettledSessions(infos, watermarks)
-	if err := captureBootRestartInterruptions(ctx, state.sessions, unsettled); err != nil {
+	if err := captureBootRestartInterruptions(ctx, state, unsettled, report); err != nil {
 		return err
 	}
 	recoverBootStaleInputDispatches(ctx, state)
@@ -66,7 +70,7 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err := reconcileBootDerivedSessionEvents(ctx, state, infos); err != nil {
 		return err
 	}
-	if err := repairBootSessionHistories(ctx, state, unsettled, watermarks); err != nil {
+	if err := repairBootSessionHistories(ctx, state, unsettled, watermarks, report); err != nil {
 		return err
 	}
 	return recoverBootSessionHealth(ctx, state)
@@ -95,7 +99,13 @@ func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos
 	if !ok {
 		return nil
 	}
-	for _, info := range infos {
+	startedAt := time.Now()
+	waiting, err := bootSessionsWithOpenInteractions(ctx, state, infos)
+	if err != nil {
+		return err
+	}
+	expired := 0
+	for _, info := range waiting {
 		if info == nil || strings.TrimSpace(info.ID) == "" {
 			continue
 		}
@@ -106,6 +116,7 @@ func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos
 			}
 			return fmt.Errorf("daemon: expire pending interactions for %s: %w", info.ID, err)
 		}
+		expired += recovered
 		if recovered > 0 {
 			state.logger.Info(
 				"daemon: pending interaction recovery complete",
@@ -114,26 +125,67 @@ func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos
 			)
 		}
 	}
+	state.logger.InfoContext(ctx, "daemon: boot interaction recovery complete",
+		"inspected_sessions", len(waiting),
+		"expired_interactions", expired,
+		"duration_ms", time.Since(startedAt).Milliseconds(),
+	)
 	return nil
 }
 
+// bootSessionsWithOpenInteractions keeps the sessions that have a decision to expire. One catalog
+// query finds them, so the pass costs nothing for the other retained sessions.
+func bootSessionsWithOpenInteractions(
+	ctx context.Context, state *bootState, infos []*session.Info,
+) ([]*session.Info, error) {
+	catalog, ok := state.registry.(sessionOpenInteractionCatalog)
+	if !ok {
+		return infos, nil
+	}
+	ids, err := catalog.ListSessionsWithOpenInteractions(ctx)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("daemon: pending interaction recovery canceled: %w", ctxErr)
+		}
+		return nil, fmt.Errorf("daemon: find pending interactions: %w", err)
+	}
+	undecided := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		undecided[id] = struct{}{}
+	}
+	waiting := make([]*session.Info, 0, len(ids))
+	for _, info := range infos {
+		if info == nil {
+			continue
+		}
+		if _, waits := undecided[info.ID]; waits {
+			waiting = append(waiting, info)
+		}
+	}
+	return waiting, nil
+}
+
 // reconcileBootDerivedSessionEvents re-emits session.derived lost to a crash between a
-// derived child's commit and its ledger write (ADR-007). Ledger failures are logged.
+// derived child's commit and its ledger write (ADR-007). Ledger failures are logged. An event that
+// is older than the retention is not lost, so it stays removed.
 func reconcileBootDerivedSessionEvents(ctx context.Context, state *bootState, infos []*session.Info) error {
 	reconciler, ok := state.sessions.(sessionDerivedEventReconciler)
 	if !ok {
 		return nil
 	}
-	emitted, err := reconciler.ReconcileDerivedSessionEvents(ctx, infos)
+	startedAt := time.Now()
+	retention := observe.RetentionConfigFromObservability(state.currentConfig().Observability)
+	emitted, err := reconciler.ReconcileDerivedSessionEvents(ctx, infos, retention.Cutoff(startedAt))
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return fmt.Errorf("daemon: derived session event reconciliation canceled: %w", ctxErr)
 		}
 		state.logger.Warn("daemon: derived session event reconciliation failed", "error", err)
 	}
-	if emitted > 0 {
-		state.logger.Info("daemon: re-emitted derived session events", "count", emitted)
-	}
+	state.logger.InfoContext(ctx, "daemon: derived session event reconciliation complete",
+		"emitted_events", emitted,
+		"duration_ms", time.Since(startedAt).Milliseconds(),
+	)
 	return nil
 }
 
@@ -179,7 +231,7 @@ type sessionHealthRecoverer interface {
 }
 
 type sessionDerivedEventReconciler interface {
-	ReconcileDerivedSessionEvents(ctx context.Context, infos []*session.Info) (int, error)
+	ReconcileDerivedSessionEvents(ctx context.Context, infos []*session.Info, retainedSince time.Time) (int, error)
 }
 
 var _ sessionDerivedEventReconciler = (*session.Manager)(nil)
@@ -197,6 +249,12 @@ var _ sessionStaleInputDispatchRecoverer = (*session.Manager)(nil)
 type sessionRestartInteractionExpirer interface {
 	ExpireRestartInteractions(ctx context.Context, sessionID string) (int, error)
 }
+
+type sessionOpenInteractionCatalog interface {
+	ListSessionsWithOpenInteractions(ctx context.Context) ([]string, error)
+}
+
+var _ sessionOpenInteractionCatalog = (*globaldb.GlobalDB)(nil)
 
 func bootShouldRepairSession(info *session.Info) bool {
 	if info == nil || strings.TrimSpace(info.ID) == "" {

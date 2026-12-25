@@ -6,7 +6,10 @@ import (
 	"math"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 type restartSessionManager interface {
@@ -28,12 +31,44 @@ func recoverBootPendingStops(ctx context.Context, sessions SessionManager) error
 	return nil
 }
 
-func captureBootRestartInterruptions(ctx context.Context, sessions SessionManager, infos []*session.Info) error {
-	if recoverer, ok := sessions.(restartSessionManager); ok {
-		if err := recoverer.CaptureRestartInterruptions(ctx, infos); err != nil {
-			return fmt.Errorf("daemon: capture interrupted sessions: %w", err)
-		}
+// captureBootRestartInterruptions records the interrupted turn of each session with a bounded worker
+// pool, because each capture opens one session database. It ends before any later pass starts.
+func captureBootRestartInterruptions(
+	ctx context.Context, state *bootState, infos []*session.Info, report globaldb.MigrationProgressFunc,
+) error {
+	recoverer, ok := state.sessions.(restartSessionManager)
+	if !ok {
+		return nil
 	}
+	startedAt := time.Now()
+	candidates := bootSessionsFor(infos, bootSessionCaptureCandidate)
+	progress := startBootSessionProgress(report, globaldb.MigrationStageSessionRecovery, len(candidates))
+	defer progress.finish()
+	// A failed capture stops new jobs. The running jobs keep ctx and close their databases normally.
+	group, failed := errgroup.WithContext(ctx)
+	group.SetLimit(bootSessionWorkers)
+	for _, info := range candidates {
+		if failed.Err() != nil {
+			break
+		}
+		group.Go(func() error {
+			if err := recoverer.CaptureRestartInterruptions(ctx, []*session.Info{info}); err != nil {
+				return fmt.Errorf("daemon: capture interrupted sessions: %w", err)
+			}
+			progress.advance(1)
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("daemon: capture interrupted sessions canceled: %w", err)
+	}
+	state.logger.InfoContext(ctx, "daemon: boot restart capture complete",
+		"inspected_sessions", len(candidates),
+		"duration_ms", time.Since(startedAt).Milliseconds(),
+	)
 	return nil
 }
 
