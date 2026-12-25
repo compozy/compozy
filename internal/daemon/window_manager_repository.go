@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/compozy/compozy/internal/clientstate"
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
 )
@@ -43,7 +44,7 @@ type windowManagerRepository struct {
 	logger       *slog.Logger
 
 	mu    sync.Mutex
-	locks map[windowmanager.WorkspaceID]*sync.Mutex
+	locks map[windowmanager.WorkspaceID]*ctxlock.Mutex
 	// emptyDesktopsSettled caches the workspaces whose durable empty-desktop marker this process
 	// has seen or written; see emptyDesktopsPending.
 	emptyDesktopsSettled sync.Map
@@ -105,7 +106,7 @@ func newWindowManagerRepository(
 		service:   service,
 		profileID: profileID,
 		logger:    slog.Default(),
-		locks:     make(map[windowmanager.WorkspaceID]*sync.Mutex),
+		locks:     make(map[windowmanager.WorkspaceID]*ctxlock.Mutex),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -128,9 +129,11 @@ func (r *windowManagerRepository) LoadWithRepairs(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
 ) (windowmanager.Snapshot, []windowmanager.WindowID, error) {
-	lock := r.lockFor(workspaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, workspaceID)
+	if err != nil {
+		return windowmanager.Snapshot{}, nil, err
+	}
+	defer unlock()
 	// Shared for the whole body: migration below writes, and a sealed profile
 	// has no arrangement left to read. Reporting it as absent lets the tab
 	// activation coalescer drop its pending flush quietly
@@ -193,9 +196,11 @@ func (r *windowManagerRepository) Commit(ctx context.Context, commit *windowmana
 	if err := validateWindowManagerCommit(commit); err != nil {
 		return err
 	}
-	lock := r.lockFor(commit.WorkspaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, commit.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// Held shared across the whole durable write below, so a seal cannot slip
 	// between this check and the store write it guards.
 	r.writeMu.RLock()
@@ -264,9 +269,11 @@ func (r *windowManagerRepository) DeleteWorkspace(
 	ctx context.Context,
 	workspaceID windowmanager.WorkspaceID,
 ) error {
-	lock := r.lockFor(workspaceID)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	r.writeMu.RLock()
 	defer r.writeMu.RUnlock()
 	// Deleting a workspace's copy of an already-removed profile is a no-op.
@@ -309,15 +316,21 @@ func (r *windowManagerRepository) loadCurrent(
 	return snapshot, entry.Rev, true, nil
 }
 
-func (r *windowManagerRepository) lockFor(workspaceID windowmanager.WorkspaceID) *sync.Mutex {
+// lockWorkspace serializes the operations on one stored layout. The wait ends with ctx.
+func (r *windowManagerRepository) lockWorkspace(
+	ctx context.Context, workspaceID windowmanager.WorkspaceID,
+) (func(), error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	lock := r.locks[workspaceID]
 	if lock == nil {
-		lock = &sync.Mutex{}
+		lock = &ctxlock.Mutex{}
 		r.locks[workspaceID] = lock
 	}
-	return lock
+	r.mu.Unlock()
+	if err := lock.LockContext(ctx); err != nil {
+		return nil, fmt.Errorf("daemon: wait for the stored layout %q: %w", workspaceID, err)
+	}
+	return lock.Unlock, nil
 }
 
 func (r *windowManagerRepository) forgetWorkspace(workspaceID windowmanager.WorkspaceID) {

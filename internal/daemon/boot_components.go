@@ -205,6 +205,10 @@ func (d *Daemon) enterServingPhase(ctx context.Context, state *bootState, bootSt
 	if marker, ok := state.sessions.(interface{ MarkTransportsListening() }); ok {
 		marker.MarkTransportsListening()
 	}
+	// The retained deletions can be many, so their cleanup never delays the start.
+	if cleaner, ok := state.sessions.(interface{ StartDeletedSessionCleanup() }); ok {
+		cleaner.StartDeletedSessionCleanup()
+	}
 	state.logger.InfoContext(ctx, "daemon: serving", "since_boot_ms", time.Since(bootStarted).Milliseconds())
 	return nil
 }

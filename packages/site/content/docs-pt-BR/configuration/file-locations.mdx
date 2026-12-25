@@ -210,10 +210,11 @@ O CompozyOS carrega `.compozy/config.toml` apenas para a raiz principal do works
 
 ## Arquivos de extensões
 
-| Caminho                                               | Formato              | Descrição                                                             |
-| ----------------------------------------------------- | -------------------- | --------------------------------------------------------------------- |
-| `$COMPOZY_HOME/extensions/<name>/`                    | diretório            | Raiz das extensões gerenciadas instaladas.                            |
-| `$COMPOZY_HOME/extensions/.compozy-extension-stage-*` | diretório temporário | Diretório de preparação usado na instalação de extensões gerenciadas. |
+| Caminho                                                  | Formato              | Descrição                                                             |
+| -------------------------------------------------------- | -------------------- | --------------------------------------------------------------------- |
+| `$COMPOZY_HOME/extensions/<name>/`                       | diretório            | Raiz das extensões gerenciadas instaladas.                            |
+| `$COMPOZY_HOME/extensions/.compozy-extension-stage-*`    | diretório temporário | Diretório de preparação usado na instalação de extensões gerenciadas. |
+| `$COMPOZY_HOME/extensions/.compozy-orphan-<name>-<time>` | diretório            | Pasta sem extensão instalada. O CompozyOS a exclui após 30 dias.      |
 
 O banco global armazena os registros das extensões. Não há um arquivo de configuração separado para o usuário editar.
 

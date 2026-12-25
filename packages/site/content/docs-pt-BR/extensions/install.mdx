@@ -259,6 +259,10 @@ Uma atualização em lote para na primeira falha **sem descartar o progresso ant
 
 A ativação do runtime confirma a atualização. Se a nova versão estiver ativa, mas o CompozyOS não conseguir excluir um diretório temporário ou um backup, o resultado continuará sendo `status: "updated"`. O aviso `extension_update_cleanup_failed` indica o caminho que permaneceu no disco.
 
+### Pastas sem dono
+
+A cada início, o CompozyOS compara as pastas em `$COMPOZY_HOME/extensions` com as extensões instaladas. Uma pasta sem extensão instalada, ou um backup que não corresponde a nenhuma versão instalada, é movida para `.compozy-orphan-<name>-<time>` no mesmo diretório. O CompozyOS a exclui após 30 dias, e `compozy doctor` a mostra até lá. Se você editou os arquivos de uma extensão instalada, a pasta dela permanece. Essas pastas nunca impedem o início do daemon.
+
 ## Inspecione o kit
 
 Use o inventário para comparar cada recurso da extensão instalada com os recursos da instância ativa selecionada.

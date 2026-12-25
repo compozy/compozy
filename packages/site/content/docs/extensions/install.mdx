@@ -384,6 +384,14 @@ The runtime activation is the commit point. If the new version is active but Com
 staging directory or backup, the result is still `status: "updated"` with an
 `extension_update_cleanup_failed` warning naming the residual path.
 
+### Folders without an owner
+
+At each start, CompozyOS compares the folders in `$COMPOZY_HOME/extensions` with the installed extensions.
+A folder without an installed extension, or a backup that matches no installed version, moves to
+`.compozy-orphan-<name>-<time>` in the same directory. CompozyOS deletes it after 30 days, and
+`compozy doctor` shows it until then. If you edited the files of an installed extension, its folder stays.
+These folders never stop the daemon start.
+
 ## Inspect the kit
 
 Use inventory to compare every resource shipped by the installed extension with the selected live

@@ -45,3 +45,28 @@ Repeat from a Kanban drawer with neighboring cards, then with no remaining cards
 stays open and focuses the same surviving card that Archive would, when one is available.
 `session-hardening.spec.ts` covers the List landing and `session-board-window.test.tsx` covers
 the drawer's focus behavior. A focused live re-walk remains pending.
+
+## Retained deletions and a missing project folder
+
+Use an isolated home with two disposable projects, A and B. Open one session of A in a window of
+each project and in the All projects desktop.
+
+1. Rename the folder of B. Delete the session of A.
+2. Expected: the request succeeds. Each layout, including the layout of B, shows an empty Sessions
+   tab. The `sessions` folder of the home has no `.compozy-delete-*` entry.
+3. Stop the daemon. Install the retained state of version 0.8.17: many
+   `.compozy-delete-committed-*` folders, and B still has no folder. Start the daemon.
+4. Expected: the daemon reaches `ready` before the cleanup ends. The log has one
+   `session: unfinished session deletions resume` line with the number of deletions and one
+   `session: session deletions are finished` line. No `.compozy-delete-*` folder stays, and the disk
+   space of the folders returns.
+5. Store a version 7 layout for project B and delete a session again. The request succeeds, the
+   content of the session is gone, and one empty `.compozy-delete-committed-*` folder waits. The log
+   has one `session: window cleanup of deleted sessions is pending` line, also after some minutes.
+6. Remove project A while the version 7 layout is stored. The request answers 503
+   `window_manager_unavailable`. Restart the daemon: it reaches `ready`. Delete the version 7 layout
+   and repeat the removal: it answers 204.
+
+Owning suites: `TestDeletedSessionCleanup` and `TestDeletedSessionWorker` (session),
+`TestWindowManagerBootTerminals` and `TestWindowManagerWorkspaceDeletionGate` (daemon). The live walk
+of these steps remains pending.

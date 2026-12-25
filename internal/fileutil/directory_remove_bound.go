@@ -4,9 +4,34 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 )
 
-const boundDirectoryRemovalCandidate = "candidate"
+const (
+	boundDirectoryRemovalPrefix    = ".compozy-remove-"
+	boundDirectoryRemovalCandidate = "candidate"
+)
+
+// IsBoundRemovalName reports whether name is a private parent that RemoveBoundTree creates.
+func IsBoundRemovalName(name string) bool {
+	return strings.HasPrefix(name, boundDirectoryRemovalPrefix)
+}
+
+// FinishBoundRemoval deletes the private parent that an interrupted RemoveBoundTree left in
+// parentPath. The caller makes sure that no running removal owns the name.
+func FinishBoundRemoval(parentPath string, name string) (retErr error) {
+	if !IsBoundRemovalName(name) {
+		return fmt.Errorf("%w: %q is not a bound removal", ErrInvalidPath, name)
+	}
+	parent, err := OpenDirectoryForMutation(parentPath)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		retErr = errors.Join(retErr, parent.Close())
+	}()
+	return parent.RemoveAll(name)
+}
 
 // RemoveBoundTree removes the exact directory held by a move capability. The
 // directory is first moved into a private parent, so a replacement at its
@@ -19,7 +44,7 @@ func (d *Directory) RemoveBoundTree() error {
 	originalParent := d.move.parent
 	originalName := d.move.name
 	originalIdentity := d.move.identity
-	transactionName, transaction, err := originalParent.CreateTemporaryDirectory(".compozy-remove-", 0o700)
+	transactionName, transaction, err := originalParent.CreateTemporaryDirectory(boundDirectoryRemovalPrefix, 0o700)
 	if err != nil {
 		return fmt.Errorf("fileutil: create bound removal transaction: %w", err)
 	}

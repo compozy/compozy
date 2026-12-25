@@ -161,7 +161,7 @@ func (s settingsMCPExtensionDefinitions) commitMCPExtensionOverride(
 		return err
 	}
 	s.state.mcpRuntimeHealth.EvictInstance(previous.Extension, previous.WorkspaceID)
-	if err := s.state.toolMCPResources.Sync(ctx); err != nil {
+	if err := projectionErrorFor(s.state.toolMCPResources.Sync(ctx), []string{previous.Extension}); err != nil {
 		err = s.rollbackMCPExtensionOverride(ctx, previous, err)
 		if replaceCredentials && s.auth != nil {
 			err = errors.Join(err, s.auth.MCPAuthInvalidate(target))
@@ -184,7 +184,7 @@ func (s settingsMCPExtensionDefinitions) rollbackMCPExtensionOverride(
 	restoreErr := s.state.extensionMCP.Update(rollbackCtx, previous.Target, previous.Override)
 	if restoreErr == nil {
 		s.state.mcpRuntimeHealth.EvictInstance(previous.Extension, previous.WorkspaceID)
-		restoreErr = s.state.toolMCPResources.Sync(rollbackCtx)
+		restoreErr = projectionErrorFor(s.state.toolMCPResources.Sync(rollbackCtx), []string{previous.Extension})
 	}
 	return errors.Join(cause, restoreErr)
 }

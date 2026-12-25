@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 // ViewerWindow is the per-socket flow controller implemented by wire.FrameWindow.
@@ -42,7 +43,7 @@ type Viewer struct {
 	mode     string
 	window   ViewerWindow
 	replaced chan struct{}
-	input    displayMutex
+	input    ctxlock.Mutex
 	display  displayRequest // Protected by the tab viewport lock.
 	mu       sync.Mutex
 	closed   bool

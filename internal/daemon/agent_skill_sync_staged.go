@@ -29,12 +29,14 @@ func (s *agentSkillSourceSyncer) SyncSkillsStaged(
 		return nil, err
 	}
 	desired, err := s.desiredResources(ctx)
+	// The healthy set is complete. One extension must not reject a skill setting.
+	err = ignoreHeldExtensions(err)
 	changes := agentSkillSyncChanges{}
 	if err == nil {
-		changes.skills, err = s.syncSkills(ctx, desired.skills)
+		changes.skills, err = s.syncSkills(ctx, desired.skills, desired.held)
 	}
 	if err == nil {
-		changes.mcpServers, err = s.syncMCPServers(ctx, desired.mcpServers)
+		changes.mcpServers, err = s.syncMCPServers(ctx, desired.mcpServers, desired.held)
 	}
 	if err == nil {
 		err = s.projectSkills(ctx)
@@ -101,7 +103,7 @@ func (s *agentSkillSourceSyncer) restoreManagedSkillsLocked(
 	}
 	changes := agentSkillSyncChanges{}
 	var err error
-	changes.skills, err = s.syncSkills(ctx, desired)
+	changes.skills, err = s.syncSkills(ctx, desired, nil)
 	if err != nil {
 		return fmt.Errorf("daemon: restore managed skill snapshot: %w", err)
 	}
@@ -120,7 +122,7 @@ func (s *agentSkillSourceSyncer) restoreManagedSkillsLocked(
 			id: record.ID, scope: record.Scope.Normalize(), owner: &owner, spec: spec, encoded: encoded,
 		}
 	}
-	changes.mcpServers, err = s.syncMCPServers(ctx, desiredMCP)
+	changes.mcpServers, err = s.syncMCPServers(ctx, desiredMCP, nil)
 	if err != nil {
 		return fmt.Errorf("daemon: restore managed skill mcp snapshot: %w", err)
 	}

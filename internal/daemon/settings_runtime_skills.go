@@ -114,7 +114,7 @@ func syncSkillResources(ctx context.Context, publisher agentSkillPublisher) erro
 	if publisher == nil {
 		return errors.New("daemon: skill resource publisher is unavailable")
 	}
-	return publisher.SyncSkills(ctx)
+	return ignoreHeldExtensions(publisher.SyncSkills(ctx))
 }
 
 func skillRegistryConfigChanged(previous *compozyconfig.Config, next *compozyconfig.Config) bool {

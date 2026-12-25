@@ -41,7 +41,7 @@ func appendAgentResources(
 				continue
 			}
 			desired.mcpServers = append(desired.mcpServers, mcpServerPublicationInput{
-				sourceKey: sourcePrefix + "/agent/" + name + "/mcp_server/" + serverName,
+				sourceKey: sourcePrefix + "/agent/" + name + mcpServerSourceKeySeparator + serverName,
 				scope:     scope,
 				spec:      cloneDaemonMCPServer(server),
 			})
@@ -78,7 +78,7 @@ func appendExtensionAgentResources(
 				continue
 			}
 			desired.mcpServers = append(desired.mcpServers, mcpServerPublicationInput{
-				sourceKey: agentSourceKey + "/mcp_server/" + serverName,
+				sourceKey: agentSourceKey + mcpServerSourceKeySeparator + serverName,
 				scope:     scope,
 				owner:     owner,
 				spec:      cloneDaemonMCPServer(server),
@@ -160,7 +160,7 @@ func appendSkillResources(
 				continue
 			}
 			desired.mcpServers = append(desired.mcpServers, mcpServerPublicationInput{
-				sourceKey: source.prefix + "/skill/" + identity + "/mcp_server/" + serverName,
+				sourceKey: source.prefix + "/skill/" + identity + mcpServerSourceKeySeparator + serverName,
 				scope:     scope,
 				owner:     source.owner,
 				spec:      skillMCPServerWithSource(server, skill.FilePath),

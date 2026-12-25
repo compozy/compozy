@@ -105,6 +105,7 @@ type handlerConfig struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	appTokens             core.AppTokenManager
 	openAPI               *core.OpenAPIDocument
@@ -184,6 +185,7 @@ func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerCo
 	config.SkillExposures = cfg.skillExposureStore
 	config.SkillExposureEvents = cfg.skillExposureEvents
 	config.TelemetryStatus = cfg.telemetryStatus
+	config.HeldSources = cfg.heldSources
 	config.ProviderAdapters = cfg.providerAdapters
 	config.Config = coreConfig
 	config.Logger = cfg.logger

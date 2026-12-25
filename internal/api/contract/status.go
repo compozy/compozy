@@ -174,7 +174,8 @@ type ConfigRuntimeStatusPayload struct {
 	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
 }
 
-// ConfigLayerDiagnosticPayload reports a dormant profile-owned config artifact.
+// ConfigLayerDiagnosticPayload reports a dormant profile config artifact, or an authored source that
+// does not load and that the daemon holds back.
 type ConfigLayerDiagnosticPayload struct {
 	Code    string `json:"code"`
 	Layer   string `json:"layer"`

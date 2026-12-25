@@ -58,6 +58,7 @@ type Watcher struct {
 	discoveries       map[string]skillscan.DirectoryResult
 	agentDiscoveries  map[string]watcherAgentDiscovery
 	rootStates        map[string]*watcherRootState
+	failedRoots       map[string]struct{}
 	lastRoots         []string
 	lastAgentRoots    map[string]struct{}
 	pendingRoots      []string

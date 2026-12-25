@@ -263,9 +263,9 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 	if p.retired {
 		return nil
 	}
-	if err := p.browser.commit(ctx); err != nil {
-		return err
-	}
+	// Each part commits after a failure of another part, because each commit releases the locks of its
+	// part.
+	browserErr := p.browser.commit(ctx)
 	var terminalErr, windowManagerErr, sessionErr error
 	if !p.terminalCommitted {
 		terminalErr = p.terminal.Commit(ctx)
@@ -279,7 +279,7 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 		sessionErr = p.session.Commit(ctx)
 		p.sessionCommitted = sessionErr == nil
 	}
-	if err := errors.Join(terminalErr, windowManagerErr, sessionErr); err != nil {
+	if err := errors.Join(browserErr, terminalErr, windowManagerErr, sessionErr); err != nil {
 		return err
 	}
 	if p.registry != nil {

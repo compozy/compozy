@@ -7433,6 +7433,45 @@ func TestDoctorProjectsProfileLayerDiagnostics(t *testing.T) {
 			t.Fatalf("profile-layer diagnostic = %#v, want ghost evidence and recovery command", item)
 		}
 	})
+
+	t.Run("Should show a held source in doctor and status", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			okStatusObserver(),
+			testutil.StubWorkspaceService{},
+		)
+		fixture.Handlers.HeldSources = func() []contract.ConfigLayerDiagnosticPayload {
+			return []contract.ConfigLayerDiagnosticPayload{{
+				Code: contract.CodeConfigInvalid, Layer: "project", Path: "/work/site", Message: "site does not load",
+			}}
+		}
+
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("doctor status = %d, want %d; body=%s", response.Code, http.StatusOK, response.Body.String())
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, response.Body.Bytes(), &payload)
+		index := slices.IndexFunc(payload.Items, func(item contract.DiagnosticItem) bool {
+			return item.Code == contract.CodeConfigInvalid
+		})
+		if index < 0 {
+			t.Fatalf("doctor items = %#v, want the held source", payload.Items)
+		}
+		item := payload.Items[index]
+		if item.Severity != contract.SeverityWarn || item.Message != "site does not load" ||
+			item.Evidence["path"] != "/work/site" || item.SuggestedCommand != "" {
+			t.Fatalf("held source diagnostic = %#v, want a warning with the path and the cause", item)
+		}
+
+		var configStatus contract.ConfigRuntimeStatusPayload
+		decodeJSON(t, statusSection(t, fixture, "config"), &configStatus)
+		if configStatus.Status != "warn" || !configStatus.Validated || len(configStatus.Diagnostics) != 1 {
+			t.Fatalf("config status = %#v, want a warning with the held source", configStatus)
+		}
+	})
 }
 
 func TestDoctorLogTailDiagnosticIncludesCapabilityEvidence(t *testing.T) {

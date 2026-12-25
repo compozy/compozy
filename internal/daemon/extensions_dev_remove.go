@@ -71,7 +71,7 @@ func (s *daemonExtensionService) removeScopedExtensionLocked(
 	if unlinkErr := runtime.UnlinkDevelopment(ctx, key); unlinkErr != nil {
 		return contract.ManagedExtensionRemovePayload{}, errors.Join(unlinkErr, retirement.rollback(ctx, s))
 	}
-	if syncErr := s.syncExtensionConsumers(ctx); syncErr != nil {
+	if syncErr := s.syncExtensionConsumers(ctx, key.Name); syncErr != nil {
 		return contract.ManagedExtensionRemovePayload{}, s.rollbackDevRemoval(
 			ctx,
 			runtime,

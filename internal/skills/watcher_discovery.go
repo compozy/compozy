@@ -66,11 +66,8 @@ func (w *Watcher) allRootsUnchanged(
 			return false, err
 		}
 		_, isAgentRoot := agentRoots[root]
-		unchanged, err := w.isRootUnchanged(ctx, root, isAgentRoot)
-		if err != nil {
-			return false, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
-		}
-		if !unchanged {
+		// The next scan of the roots handles a root whose state does not load.
+		if unchanged, err := w.isRootUnchanged(ctx, root, isAgentRoot); err != nil || !unchanged {
 			return false, nil
 		}
 	}
@@ -96,6 +93,9 @@ func (w *Watcher) isRootUnchanged(ctx context.Context, root string, agentRoot bo
 	return state.sidecarsUnchanged()
 }
 
+// snapshotRootsFor scans all roots. The first failure of a root can be temporary, so it fails the poll
+// and keeps the known state. A root that fails again in the next poll is left out, and the other roots
+// stay observed.
 func (w *Watcher) snapshotRootsFor(
 	ctx context.Context,
 	roots []string,
@@ -111,27 +111,40 @@ func (w *Watcher) snapshotRootsFor(
 	nextDiscoveries := make(map[string]skillscan.DirectoryResult, len(roots))
 	nextAgentDiscoveries := make(map[string]watcherAgentDiscovery, len(agentRoots))
 	nextRootStates := make(map[string]*watcherRootState, len(roots))
+	failedRoots := make(map[string]struct{})
+	var firstFailures error
 	for _, root := range roots {
 		if err := checkRegistryContext(ctx); err != nil {
 			return nil, err
 		}
-		if _, isAgentRoot := agentRoots[root]; isAgentRoot {
-			discovery, state, err := w.snapshotAgentRoot(root)
-			if err != nil {
-				return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
+		_, isAgentRoot := agentRoots[root]
+		var state *watcherRootState
+		var err error
+		if isAgentRoot {
+			nextAgentDiscoveries[root], state, err = w.snapshotAgentRoot(root)
+		} else {
+			nextDiscoveries[root], state, err = w.snapshotSkillRoot(ctx, root)
+		}
+		if err != nil {
+			if ctxErr := checkRegistryContext(ctx); ctxErr != nil {
+				return nil, ctxErr
 			}
-			nextAgentDiscoveries[root] = discovery
-			nextRootStates[root] = state
-			maps.Copy(snapshots, state.snapshots)
+			delete(nextAgentDiscoveries, root)
+			delete(nextDiscoveries, root)
+			failedRoots[root] = struct{}{}
+			if _, repeated := w.failedRoots[root]; !repeated {
+				firstFailures = errors.Join(
+					firstFailures, fmt.Errorf("skills: scan watcher root %q: %w", root, err),
+				)
+			}
 			continue
 		}
-		discovery, state, err := w.snapshotSkillRoot(ctx, root)
-		if err != nil {
-			return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
-		}
-		nextDiscoveries[root] = discovery
 		nextRootStates[root] = state
 		maps.Copy(snapshots, state.snapshots)
+	}
+	w.failedRoots = failedRoots
+	if firstFailures != nil {
+		return nil, firstFailures
 	}
 	w.discoveries = nextDiscoveries
 	w.agentDiscoveries = nextAgentDiscoveries

@@ -49,6 +49,50 @@ func TestLoadWorkspaceAgentDefsRejectsMismatchedDirectoryNameContract(t *testing
 	})
 }
 
+// Invariant: one definition that does not load never hides the other agents of the same folder.
+func TestDiscoverWorkspaceAgentDefsKeepsValidAgents(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should load the valid agents and list each invalid definition", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		if err := EnsureHomeLayout(homePaths); err != nil {
+			t.Fatalf("EnsureHomeLayout() error = %v", err)
+		}
+		writeAgentDefinition(
+			t, filepath.Join(homePaths.AgentsDir, "alpha", agentDefName), "alpha", "claude", "alpha-model",
+		)
+		writeFile(t, filepath.Join(homePaths.AgentsDir, "broken", agentDefName), "no frontmatter\n")
+		writeAgentDefinition(
+			t, filepath.Join(homePaths.AgentsDir, "renamed", agentDefName), "other", "claude", "renamed-model",
+		)
+		writeFile(t, filepath.Join(homePaths.AgentsDir, "notes.txt"), "not an agent\n")
+		writeAgentDefinition(
+			t, filepath.Join(homePaths.AgentsDir, "zeta", agentDefName), "zeta", "claude", "zeta-model",
+		)
+
+		agents, problems, err := DiscoverWorkspaceAgentDefs("", nil, homePaths, "")
+		if err != nil {
+			t.Fatalf("DiscoverWorkspaceAgentDefs() error = %v", err)
+		}
+		if len(agents) != 2 || agents[0].Name != "alpha" || agents[1].Name != "zeta" {
+			t.Fatalf("DiscoverWorkspaceAgentDefs() agents = %#v, want alpha and zeta", agents)
+		}
+		if len(problems) != 2 || problems[0].Name != "broken" || problems[1].Name != "renamed" {
+			t.Fatalf("DiscoverWorkspaceAgentDefs() problems = %#v, want broken and renamed", problems)
+		}
+		for _, problem := range problems {
+			if problem.Err == nil || !strings.Contains(problem.Err.Error(), problem.Name) {
+				t.Fatalf("problem = %#v, want a cause with the folder name", problem)
+			}
+		}
+	})
+}
+
 func TestLoadWorkspaceAgentDefsSkipsReservedNames(t *testing.T) {
 	t.Parallel()
 

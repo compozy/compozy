@@ -21,6 +21,7 @@ func (d *Daemon) bootResourceWatchers(ctx context.Context, state *bootState, cle
 			state.cfg.Skills.PollInterval,
 			workspaceSkillWatcherRoots(
 				d.homePaths, state.registry, bootProfileCatalog{state: state}, state.workspaceResolver,
+				state.heldSources,
 			),
 			workspaceAgentWatcherRoots(
 				d.homePaths, state.registry, bootProfileCatalog{state: state},
@@ -29,7 +30,7 @@ func (d *Daemon) bootResourceWatchers(ctx context.Context, state *bootState, cle
 				state.workspaceResolver.InvalidateAll()
 				var syncErr error
 				if agentSkillResources != nil {
-					syncErr = agentSkillResources.Sync(refreshCtx)
+					syncErr = ignoreHeldExtensions(agentSkillResources.Sync(refreshCtx))
 				}
 				return errors.Join(syncErr, hookBindings.Sync(refreshCtx))
 			},

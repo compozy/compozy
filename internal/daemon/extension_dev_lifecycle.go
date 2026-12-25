@@ -46,7 +46,7 @@ func (s *daemonExtensionService) rollbackDevLifecycle(
 	if rollbackErr == nil {
 		rollbackErr = s.rollbackExtensionMCPAllocations(rollbackCtx, allocations)
 	}
-	rollbackErr = errors.Join(rollbackErr, s.syncExtensionConsumers(rollbackCtx))
+	rollbackErr = errors.Join(rollbackErr, s.syncExtensionConsumers(rollbackCtx, key.Name))
 	if rollbackErr != nil {
 		rollbackErr = fmt.Errorf(
 			"daemon: rollback development extension lifecycle %q in workspace %q: %w",

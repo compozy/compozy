@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -311,6 +312,41 @@ func TestWriteService(t *testing.T) {
 		}
 		if err := writeService(path, []byte("generated")); err == nil || !strings.Contains(err.Error(), path) {
 			t.Fatalf("writeService() error = %v, want error naming %q", err, path)
+		}
+	})
+}
+
+// The child process of this test runs the same test function with the output path in its environment.
+func TestCaptureOutput(t *testing.T) {
+	const pathKey = "COMPOZY_TEST_SERVICE_OUTPUT"
+	if path := os.Getenv(pathKey); path != "" {
+		if err := CaptureOutput(path); err != nil {
+			t.Fatal(err)
+		}
+		panic("service crash")
+	}
+	t.Run("Should keep the crash trace that launchd discards", func(t *testing.T) {
+		if runtime.GOOS != darwinPlatform {
+			t.Skip("only launchd discards the output of the service")
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "logs", "output.log")
+		// Like launchd, a command without output files writes to the null device.
+		child := exec.CommandContext(t.Context(), executable, "-test.run=^TestCaptureOutput$")
+		child.Env = append(os.Environ(), pathKey+"="+path)
+		err = child.Run()
+		if _, crashed := errors.AsType[*exec.ExitError](err); !crashed {
+			t.Fatalf("child error = %v, want a crash", err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "panic: service crash") {
+			t.Fatalf("service output = %q, want the crash trace", data)
 		}
 	})
 }

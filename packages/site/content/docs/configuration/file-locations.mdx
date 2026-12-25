@@ -235,10 +235,11 @@ resource discovery roots for agents and skills; they do not contribute config ov
 
 ## Extension Files
 
-| Path                                                  | Format              | Description                                                 |
-| ----------------------------------------------------- | ------------------- | ----------------------------------------------------------- |
-| `$COMPOZY_HOME/extensions/<name>/`                    | directory           | Managed installed extension root.                           |
-| `$COMPOZY_HOME/extensions/.compozy-extension-stage-*` | temporary directory | Staging directory used while installing managed extensions. |
+| Path                                                     | Format              | Description                                                                |
+| -------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/extensions/<name>/`                       | directory           | Managed installed extension root.                                          |
+| `$COMPOZY_HOME/extensions/.compozy-extension-stage-*`    | temporary directory | Staging directory used while installing managed extensions.                |
+| `$COMPOZY_HOME/extensions/.compozy-orphan-<name>-<time>` | directory           | Folder without an installed extension. CompozyOS deletes it after 30 days. |
 
 Extension registry records are stored in the global database, not in a separate user-authored
 config file.

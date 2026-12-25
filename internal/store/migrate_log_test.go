@@ -89,31 +89,45 @@ func TestApplyMigrationLogging(t *testing.T) {
 		}
 	})
 
-	t.Run("Should emit applied attributes on an at-head fast-path reopen", func(t *testing.T) {
-		ctx := testutil.Context(t)
-		db := openEngineTestDB(t, "log-applied-reopen.db")
-		stream := fixtureMigrationStream("goose_db_version_global", "testdata/migrations/happy")
-		if err := Apply(ctx, db, stream); err != nil {
-			t.Fatalf("Apply(initial) error = %v", err)
-		}
-		handler := installMigrationLogCapture(t)
-		if err := Apply(ctx, db, stream); err != nil {
-			t.Fatalf("Apply(reopen) error = %v", err)
-		}
-		record, ok := handler.find("store.migrations.applied")
-		if !ok {
-			t.Fatal("store.migrations.applied log not found on fast-path reopen")
-		}
-		if record.level != slog.LevelDebug {
-			t.Fatalf("reopen level = %s, want DEBUG because no migration ran", record.level)
-		}
-		assertMigrationLogAttr(t, record, "stream", stream.Name)
-		assertMigrationLogAttr(t, record, "version", int64(2))
-		assertMigrationLogAttr(t, record, "applied_count", int64(2))
-		if _, ok := record.attrs["duration_ms"]; !ok {
-			t.Fatalf("duration_ms missing from %#v", record.attrs)
-		}
-	})
+	for _, tc := range []struct {
+		name          string
+		manyDatabases bool
+		want          slog.Level
+	}{
+		{name: "Should report a current database that the daemon opens once at INFO", want: slog.LevelInfo},
+		{
+			name:          "Should report a current session or workspace database at DEBUG",
+			manyDatabases: true,
+			want:          slog.LevelDebug,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := testutil.Context(t)
+			db := openEngineTestDB(t, "log-applied-reopen.db")
+			stream := fixtureMigrationStream("goose_db_version_global", "testdata/migrations/happy")
+			stream.ManyDatabases = tc.manyDatabases
+			if err := Apply(ctx, db, stream); err != nil {
+				t.Fatalf("Apply(initial) error = %v", err)
+			}
+			handler := installMigrationLogCapture(t)
+			if err := Apply(ctx, db, stream); err != nil {
+				t.Fatalf("Apply(reopen) error = %v", err)
+			}
+			record, ok := handler.find("store.migrations.applied")
+			if !ok {
+				t.Fatal("store.migrations.applied log not found on fast-path reopen")
+			}
+			if record.level != tc.want {
+				t.Fatalf("reopen level = %s, want %s", record.level, tc.want)
+			}
+			assertMigrationLogAttr(t, record, "stream", stream.Name)
+			assertMigrationLogAttr(t, record, "version", int64(2))
+			assertMigrationLogAttr(t, record, "applied_count", int64(2))
+			if _, ok := record.attrs["duration_ms"]; !ok {
+				t.Fatalf("duration_ms missing from %#v", record.attrs)
+			}
+		})
+	}
 
 	t.Run("Should emit legacy refusal attributes", func(t *testing.T) {
 		handler := installMigrationLogCapture(t)

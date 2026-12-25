@@ -78,11 +78,14 @@ type workspaceSkillsConfigReader interface {
 	SkillsConfig(ws workspacepkg.Workspace, profileName string) (compozyconfig.SkillsConfig, error)
 }
 
+// workspaceSkillWatcherRoots leaves out the folders of a project that does not load, and it reports the
+// project. The watcher reads the configuration on each poll, so it finds a repaired project itself.
 func workspaceSkillWatcherRoots(
 	homePaths compozyconfig.HomePaths,
 	registry workspaceRegistryReader,
 	profiles extensionProfileCatalog,
 	configs workspaceSkillsConfigReader,
+	tracker *heldSourceTracker,
 ) func(context.Context) ([]string, error) {
 	if registry == nil || configs == nil {
 		return nil
@@ -100,15 +103,17 @@ func workspaceSkillWatcherRoots(
 		}
 		roots := make([]string, 0, len(workspaces)*len(profileNames)*4)
 		seen := make(map[string]struct{}, cap(roots))
-		for _, workspace := range workspaces {
+		var held heldSources
+		for idx := range workspaces {
+			workspace := &workspaces[idx]
 			for _, profileName := range profileNames {
 				// SkillsConfig refuses a personal profile root inside the workspace before it reads settings.
-				skillsConfig, err := configs.SkillsConfig(workspace, profileName)
+				skillsConfig, err := configs.SkillsConfig(*workspace, profileName)
 				if err != nil {
-					return nil, fmt.Errorf(
-						"daemon: load skill watcher roots for workspace %q profile %q: %w",
-						workspace.ID, profileName, err,
-					)
+					if workspace.ArchivedAt == nil {
+						held = append(held, heldProjectLayer(workspace, profileName, err))
+					}
+					continue
 				}
 				for _, root := range compozyconfig.WorkspaceDiscoveryRoots(
 					workspace.RootDir, workspace.AdditionalDirs, homePaths, profileName,
@@ -126,6 +131,7 @@ func workspaceSkillWatcherRoots(
 				}
 			}
 		}
+		tracker.report(ctx, "skill folders", held.withoutLayersOfHeldProjects())
 
 		return roots, nil
 	}
@@ -154,7 +160,8 @@ func workspaceAgentWatcherRoots(
 		for _, workspace := range workspaces {
 			for _, profileName := range profileNames {
 				if err := validator.Validate(workspace.RootDir, profileName); err != nil {
-					return nil, err
+					// The skill roots have the same rule, and they report the project.
+					continue
 				}
 				for _, root := range compozyconfig.WorkspaceDiscoveryRoots(
 					workspace.RootDir,

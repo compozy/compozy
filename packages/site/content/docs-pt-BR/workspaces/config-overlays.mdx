@@ -226,6 +226,17 @@ A configuração antiga da CLI não tem suporte. Se o erro mencionar chaves anti
 | JSON de MCP inválido                          | O carregamento falha e informa o caminho.                                                                                                                                                                                                                                                                                                                                                                                                |
 | Configuração final inválida                   | O carregamento falha antes de retornar o snapshot do workspace.                                                                                                                                                                                                                                                                                                                                                                          |
 
+### Um projeto não interrompe os outros
+
+O CompozyOS retém um projeto com `config.toml`, `mcp.json` ou `workspace.toml` inválido, com um hook inválido ou com uma pasta de skills que não pode ler. O daemon inicia e todos os outros projetos funcionam.
+
+- Os agentes, skills, hooks e Loops que o projeto já publicou permanecem. Uma sessão em execução mantém seus hooks de proteção.
+- Enquanto a configuração dele é inválida, uma nova sessão no projeto falha.
+- `compozy doctor` mostra o projeto, o caminho e a causa. `compozy status -o json` mostra os mesmos itens em `config.diagnostics`, e `config.status` tem o valor `warn`.
+- O CompozyOS lê o projeto novamente depois que você altera um dos arquivos de configuração dele. Não é necessário reiniciar o daemon.
+
+A mesma regra vale para um perfil. O CompozyOS deixa de fora um agente pessoal ou uma skill com arquivo inválido e mantém a última versão publicada de um Loop com arquivo inválido. Um `$COMPOZY_HOME/config.toml` inválido ainda impede o início do daemon, porque todos os projetos o utilizam.
+
 ## Páginas relacionadas
 
 - [Resolução de workspaces](/docs/workspaces/resolver) explica quando a configuração é carregada.

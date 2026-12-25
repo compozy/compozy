@@ -135,7 +135,7 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 	logger := slog.New(logs)
 
 	// First rebuild: skips ws_archived before Resolve, warns once for ws_missing, resolves ws_active.
-	got, err := registeredWorkspaces(t.Context(), registry, resolver, logger)
+	got, held, err := registeredWorkspaces(t.Context(), registry, resolver, logger)
 	if err != nil {
 		t.Fatalf("registeredWorkspaces(1) error = %v", err)
 	}
@@ -147,12 +147,15 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 			t.Fatalf("archived workspace ws_archived was passed to Resolve: calls=%v", resolver.calls)
 		}
 	}
+	if len(held) != 0 {
+		t.Fatalf("registeredWorkspaces(1) held = %+v, want no held project for a missing folder", held)
+	}
 	if warnCount := logs.count(slog.LevelWarn, "daemon: skipped workspace while rebuilding hooks"); warnCount != 1 {
 		t.Fatalf("WARN count after first rebuild = %d, want 1", warnCount)
 	}
 
 	// Second rebuild while ws_missing stays missing: no repeat WARN, logged at DEBUG instead.
-	got, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
+	got, _, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
 	if err != nil {
 		t.Fatalf("registeredWorkspaces(2) error = %v", err)
 	}
@@ -168,7 +171,7 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 
 	// Unarchiving ws_archived includes it on the next rebuild.
 	registry.workspaces[2].ArchivedAt = nil
-	got, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
+	got, _, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
 	if err != nil {
 		t.Fatalf("registeredWorkspaces(unarchived) error = %v", err)
 	}

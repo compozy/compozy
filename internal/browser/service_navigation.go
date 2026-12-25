@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 func (t *liveTab) blockedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); return t.blocked }
@@ -308,9 +309,9 @@ type tabNavigation struct {
 	retryURL        string
 	published       navigationState
 	documentRequest string
-	command         displayMutex
+	command         ctxlock.Mutex
 	refresh         chan struct{}
-	save            displayMutex
+	save            ctxlock.Mutex
 	savedURL        string
 	savedTitle      string
 	titleSynced     bool // Display saves write the tab but skip the recent address.

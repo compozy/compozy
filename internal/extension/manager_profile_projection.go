@@ -90,7 +90,8 @@ func (m *Manager) ProjectForProfile(
 	extension.Hooks = loaded.hooks
 	extension.Hooks, err = appendProfileHookDeclarations(nil, extension, profile.ID, key.WorkspaceID, nil)
 	if err != nil {
-		return nil, false, err
+		m.withdrawProjectedResources(extension, profile.Name, err)
+		return extension, false, nil
 	}
 	extension.Agents = loaded.agents
 	extension.StaticAgents = loaded.staticAgents

@@ -476,10 +476,13 @@ meaningful for `retry`.
   every load, writes nothing while the quota is exceeded, and answers HTTP 503
   `window_manager_unavailable` with `snapshot_key_quota`. For either kind of unusable partition,
   session-deletion and workspace-unregistration cleanup process every usable partition first, then
-  report the unavailable ones. A session deletion succeeds and the remaining cleanup is retried in
-  the background. Workspace unregistration purges the removed workspace's own partitions first
-  (whatever their state), so only an unusable partition of another workspace or profile blocks it:
-  it fails with HTTP 500 naming that partition and completes when repeated once it is usable. Report it to the operator; do not try to repair it.
+  report the unavailable ones. A missing workspace folder does not make a partition unusable. A
+  session deletion succeeds and the remaining cleanup is retried in the background. Workspace
+  unregistration purges the removed workspace's own partitions first (whatever their state), so only
+  an unusable partition of another workspace or profile blocks it. It then fails naming that
+  partition: HTTP 503 `window_manager_unavailable` for a newer snapshot, HTTP 500 for a quota
+  refusal. Repeat it once the partition is usable; the daemon also retries it at each start. Report
+  it to the operator; do not try to repair it.
 
 ## Raw Layout Recovery
 

@@ -307,18 +307,45 @@ func (m *Manager) cleanupWorkspaceAttachmentDeleteTombstones() {
 		m.logger.Warn("session: scan workspace attachment deletion tombstones", "error", err)
 		return
 	}
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), workspaceAttachmentDeletePrefix) {
-			continue
-		}
-		if err := m.cleanupWorkspaceAttachmentDeleteTombstone(entry.Name()); err != nil {
-			m.logger.Warn(
-				"session: retain workspace attachment deletion tombstone for later retry",
-				"path", filepath.Join(m.homePaths.SessionAttachmentsDir, entry.Name()),
-				"error", err,
-			)
+		if entry.IsDir() {
+			names = append(names, entry.Name())
 		}
 	}
+	m.recoverInterruptedRemovals(m.homePaths.SessionAttachmentsDir, names)
+	for _, name := range names {
+		path := filepath.Join(m.homePaths.SessionAttachmentsDir, name)
+		switch {
+		case fileutil.IsBoundRemovalName(name):
+		case !strings.HasPrefix(name, workspaceAttachmentDeletePrefix):
+			m.recoverInterruptedAttachmentRemovals(path)
+		default:
+			if err := m.cleanupWorkspaceAttachmentDeleteTombstone(name); err != nil {
+				m.logger.Warn(
+					"session: retain workspace attachment deletion tombstone for later retry",
+					"path", path,
+					"error", err,
+				)
+			}
+		}
+	}
+}
+
+// recoverInterruptedAttachmentRemovals finishes the removals inside the attachment folder of one scope.
+func (m *Manager) recoverInterruptedAttachmentRemovals(scopePath string) {
+	entries, err := os.ReadDir(scopePath)
+	if err != nil {
+		m.logger.Warn("session: scan interrupted attachment removals", "path", scopePath, "error", err)
+		return
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	m.recoverInterruptedRemovals(scopePath, names)
 }
 
 type workspaceCatalogReader interface {

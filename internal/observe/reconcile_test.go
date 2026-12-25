@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -956,6 +957,20 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 			len(result.Indexed) != 0 || len(result.Orphaned) != 0 {
 			t.Fatalf("unchanged reconcile read=%d unchanged=%d result=%+v, want nothing read or orphaned",
 				read, unchanged, result)
+		}
+
+		// The session manager owns the folder of a deleted session, so a reconcile never reads it.
+		if err := os.CopyFS(
+			filepath.Join(h.home.SessionsDir, ".compozy-delete-committed-c2Vzcy1pZGxl.1"),
+			os.DirFS(filepath.Join(h.home.SessionsDir, "sess-idle")),
+		); err != nil {
+			t.Fatalf("copy a deleted session: %v", err)
+		}
+		logs.Reset()
+		if result, err := h.observer.Reconcile(ctx); err != nil || len(result.Indexed) != 0 ||
+			!strings.Contains(logs.String(), `"read_sessions":0`) || strings.Contains(logs.String(), `"level":"WARN"`) {
+			t.Fatalf("reconcile beside a deleted session = %+v, %v, want nothing read; logs=%s",
+				result, err, logs.String())
 		}
 
 		// The reconcile does not write the pin, so a pin is no reason to read the session again.

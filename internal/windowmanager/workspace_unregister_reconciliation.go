@@ -14,6 +14,7 @@ type workspaceUnregisteredCommand struct {
 }
 
 func (workspaceUnregisteredCommand) CommandID() CommandID { return CommandWindowNavigate }
+func (workspaceUnregisteredCommand) lifecycleRepair()     {}
 
 // ReconcileUnregisteredWorkspace retires bindings and publishes the partition event.
 func (m *Manager) ReconcileUnregisteredWorkspace(

@@ -3,9 +3,9 @@ package browser
 import (
 	"context"
 	"math"
-	"sync"
 
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 // CSS pixels in Chromium DevTools device order.
@@ -57,54 +57,14 @@ func ValidateViewport(v Viewport) (Viewport, error) {
 	)
 }
 
-// A display update can wait for a pending CDP reply. Include that wait in
-// the caller's deadline, including when a lifecycle event releases control.
-type displayMutex struct {
-	once  sync.Once
-	token chan struct{}
-}
-
-func (m *displayMutex) init() {
-	m.once.Do(func() { m.token = make(chan struct{}, 1) })
-}
-
-func (m *displayMutex) Lock() {
-	m.init()
-	m.token <- struct{}{}
-}
-
-func (m *displayMutex) TryLock() bool {
-	m.init()
-	select {
-	case m.token <- struct{}{}:
-		return true
-	default:
-		return false
-	}
-}
-
-func (m *displayMutex) LockContext(ctx context.Context) error {
-	m.init()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case m.token <- struct{}{}:
-		if err := ctx.Err(); err != nil {
-			m.Unlock()
-			return err
-		}
-		return nil
-	}
-}
-
-func (m *displayMutex) Unlock() { <-m.token }
-
 type ViewportState struct {
 	// Chromium restores the metrics it saved when a screenshot started.
 	// Keep input revision reads independent of the screenshot.
-	metricsMu  displayMutex
-	writer     displayMutex
-	mu         displayMutex
+	metricsMu ctxlock.Mutex
+	// A display update can wait for a pending CDP reply. Include that wait in
+	// the caller's deadline, including when a lifecycle event releases control.
+	writer     ctxlock.Mutex
+	mu         ctxlock.Mutex
 	revision   uint64
 	previous   [MaxWaitingInputs]struct{ width, height int }
 	current    Viewport

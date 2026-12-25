@@ -78,11 +78,12 @@ type PromptDeliveryPreparer func(context.Context, PromptDeliveryInfo) error
 // without a change outside the daemon, such as the return of a workspace root.
 var ErrWindowPartitionsUnavailable = errors.New("session: window partitions are unavailable")
 
-// WindowReconciler removes durable session windows after a session
-// deletion has committed its catalog mutation. ReconcileDeletedSession returns
+// WindowReconciler removes durable session windows after a session deletion has
+// committed its catalog mutation. ReconcileDeletedSessions visits every partition
+// one time for all sessions and bounds the work on each partition. It returns
 // ErrWindowPartitionsUnavailable when only unavailable partitions remain.
 type WindowReconciler interface {
-	ReconcileDeletedSession(ctx context.Context, profileID, workspaceID, sessionID string) error
+	ReconcileDeletedSessions(ctx context.Context, sessionIDs []string) error
 }
 
 // PromptRunIdentity is the complete authority tuple for one active prompt run.

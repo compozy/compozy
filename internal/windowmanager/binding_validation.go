@@ -63,14 +63,11 @@ func (m *Manager) validateRouteBinding(ctx context.Context, route RouteIntent) e
 	if binding == string(GlobalDesktopWorkspaceID) || binding == "user" {
 		return fmt.Errorf("%w: %q is not a project binding", ErrWindowBindingInvalid, binding)
 	}
-	var computer string
-	if raw, ok := route.Search["computer"]; ok {
-		if err := json.Unmarshal(raw, &computer); err != nil {
-			return fmt.Errorf("%w: computer must be a string", ErrWindowBindingInvalid)
-		}
+	computer, err := remoteRouteComputer(route)
+	if err != nil {
+		return fmt.Errorf("%w: computer must be a string", ErrWindowBindingInvalid)
 	}
-	computer = strings.TrimSpace(computer)
-	if computer != "" && computer != "local" {
+	if computer != "" {
 		// Remote-computer routes carry the remote host's workspace ID, which is not
 		// registered in this controller's local workspace table.
 		return nil
@@ -79,4 +76,18 @@ func (m *Manager) validateRouteBinding(ctx context.Context, route RouteIntent) e
 		return fmt.Errorf("%w: workspace %q: %v", ErrWindowBindingInvalid, binding, err)
 	}
 	return nil
+}
+
+// remoteRouteComputer names the remote computer that route shows. It is empty for this computer.
+func remoteRouteComputer(route RouteIntent) (string, error) {
+	var computer string
+	if raw, ok := route.Search["computer"]; ok {
+		if err := json.Unmarshal(raw, &computer); err != nil {
+			return "", err
+		}
+	}
+	if computer = strings.TrimSpace(computer); computer == "local" {
+		return "", nil
+	}
+	return computer, nil
 }

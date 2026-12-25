@@ -281,7 +281,7 @@ func (s *daemonExtensionService) reloadInputsInstance(
 	if err != nil {
 		return false, err
 	}
-	return true, s.syncExtensionConsumers(ctx)
+	return true, s.syncExtensionConsumers(ctx, instance.key.Name)
 }
 
 // inputsBlockStart mirrors the launch gate, which decides a dual-consumer input with the same readiness

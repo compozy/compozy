@@ -33,11 +33,22 @@ type windowManagerWorkspaceRecord struct {
 	deleting   bool
 }
 
+// windowManagerWorkspaceGetter reads one registered workspace, also when its folder is missing.
+type windowManagerWorkspaceGetter interface {
+	Get(ctx context.Context, idOrNameOrPath string) (workspacepkg.Workspace, error)
+}
+
 type windowManagerStoreWorkspaceResolver struct {
-	mu       sync.Mutex
-	resolver *workspacepkg.Resolver
+	resolver windowManagerWorkspaceGetter
 	logger   *slog.Logger
-	records  map[clientstate.WorkspaceID]windowManagerWorkspaceRecord
+
+	// mu protects the records only. A workspace lookup never runs under it, because a slow volume
+	// of one project would then hold the layouts of all projects.
+	mu      sync.Mutex
+	records map[clientstate.WorkspaceID]windowManagerWorkspaceRecord
+	// removals counts the committed removals. A lookup that started before a removal is not valid
+	// after it.
+	removals uint64
 }
 
 var _ clientstate.WorkspaceResolver = (*windowManagerStoreWorkspaceResolver)(nil)
@@ -110,38 +121,60 @@ func (r *windowManagerStoreWorkspaceResolver) ResolveWorkspace(
 	ctx context.Context,
 	workspaceID clientstate.WorkspaceID,
 ) (clientstate.WorkspaceGeneration, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if windowmanager.IsReservedDesktopPartition(windowmanager.WorkspaceID(workspaceID)) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		return r.resolveGenerationLocked(workspaceID)
 	}
+	for {
+		r.mu.Lock()
+		removals := r.removals
+		r.mu.Unlock()
+		if err := r.lookupWorkspace(ctx, workspaceID); err != nil {
+			return "", err
+		}
+		r.mu.Lock()
+		if r.removals != removals {
+			r.mu.Unlock()
+			continue
+		}
+		generation, err := r.resolveGenerationLocked(workspaceID)
+		r.mu.Unlock()
+		return generation, err
+	}
+}
+
+func (r *windowManagerStoreWorkspaceResolver) lookupWorkspace(
+	ctx context.Context,
+	workspaceID clientstate.WorkspaceID,
+) error {
 	workspace, err := r.resolver.Get(ctx, string(workspaceID))
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
+			return ctxErr
 		}
 		if !errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
-			return "", fmt.Errorf(
+			return fmt.Errorf(
 				"daemon: resolve window-manager workspace %q: %w",
 				workspaceID,
 				err,
 			)
 		}
-		return "", fmt.Errorf(
+		return fmt.Errorf(
 			"daemon: resolve window-manager workspace %q: %w",
 			workspaceID,
 			errors.Join(err, clientstate.ErrWorkspaceNotFound),
 		)
 	}
 	if workspace.ID != string(workspaceID) {
-		return "", fmt.Errorf(
+		return fmt.Errorf(
 			"daemon: window-manager workspace %q resolved as %q: %w",
 			workspaceID,
 			workspace.ID,
 			clientstate.ErrWorkspaceNotFound,
 		)
 	}
-	return r.resolveGenerationLocked(workspaceID)
+	return nil
 }
 
 func (r *windowManagerStoreWorkspaceResolver) resolveGenerationLocked(

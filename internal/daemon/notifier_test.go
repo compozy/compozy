@@ -758,6 +758,41 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 			t.Fatal("marketplaceHookAllowed() = false, want true for allowed hash")
 		}
 	})
+
+	t.Run("Should run the hooks of a profile skill only in that profile", func(t *testing.T) {
+		t.Parallel()
+
+		for _, source := range []skills.SkillSource{skills.SourceProfile, skills.SourceWorkspaceProfile} {
+			skill := &skills.Skill{Source: source, Hooks: []hookspkg.HookDecl{{Name: "guard"}}}
+			allowed := newSkillHookGate(nil, discardLogger()).allowedSkills([]*skills.Skill{skill})
+			if len(allowed) != 1 {
+				t.Fatalf("allowedSkills(%s) = %d skills, want 1", skills.SkillSourceName(source), len(allowed))
+			}
+			decls := profileSkillHooks(skill, &workspacepkg.ResolvedWorkspace{})
+			if len(decls) != 1 || decls[0].PlacementProfileID() != store.DefaultProfileID {
+				t.Fatalf("profileSkillHooks(%s) = %#v, want the default profile", skills.SkillSourceName(source), decls)
+			}
+		}
+	})
+
+	t.Run("Should warn once for each skill with hooks that have no consent", func(t *testing.T) {
+		t.Parallel()
+
+		withHooks := marketplaceSkillForTest("registry.example", "@registry/hook-a", "hash-123")
+		withHooks.Hooks = []hookspkg.HookDecl{{Name: "first"}, {Name: "second"}}
+		withoutHooks := marketplaceSkillForTest("registry.example", "@registry/plain", "hash-456")
+		withoutHooks.Meta.Name = "marketplace-plain"
+		logs := &hookTestLogHandler{}
+		gate := newSkillHookGate(nil, slog.New(logs))
+		for range 3 {
+			if allowed := gate.allowedSkills([]*skills.Skill{withHooks, withoutHooks}); len(allowed) != 0 {
+				t.Fatalf("allowedSkills() = %d skills, want none without consent", len(allowed))
+			}
+		}
+		if got := logs.count(slog.LevelWarn, "daemon: blocked skill hook"); got != 1 {
+			t.Fatalf("blocked hook warnings = %d, want 1", got)
+		}
+	})
 }
 
 func TestHooksBridgeHelperCloningAndTimestamp(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
 const defaultDesktopName = "Desktop 1"
@@ -39,7 +41,7 @@ type Manager struct {
 }
 
 type workspaceLock struct {
-	sync.Mutex
+	ctxlock.Mutex
 	references int
 	retired    bool
 	repairFrom Revision
@@ -126,11 +128,10 @@ func (m *Manager) Snapshot(ctx context.Context, workspaceID WorkspaceID) (Snapsh
 	if err := m.resolveWorkspace(ctx, workspaceID); err != nil {
 		return Snapshot{}, err
 	}
-	lock, err := m.lockFor(workspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, workspaceID)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(workspaceID, lock)
 	return m.loadSnapshot(ctx, workspaceID)
 }
@@ -153,11 +154,10 @@ func (m *Manager) Execute(ctx context.Context, request CommandRequest) (Result, 
 		m.deprecationObserver(ctx, request, deprecations)
 	}
 	commandID = request.CommandID
-	lock, err := m.lockFor(request.WorkspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, request.WorkspaceID)
 	if err != nil {
 		return Result{}, err
 	}
-	lock.Lock()
 	result, executeErr := func() (Result, error) {
 		hadPending := commandID != CommandDesktopSwitch && commandID != CommandWindowFocus &&
 			m.coalescer.hasPending(request.WorkspaceID)
@@ -217,11 +217,10 @@ func (m *Manager) Preview(ctx context.Context, request CommandRequest) (Preview,
 		m.deprecationObserver(ctx, request, deprecations)
 	}
 	commandID := request.CommandID
-	lock, err := m.lockFor(request.WorkspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, request.WorkspaceID)
 	if err != nil {
 		return Preview{}, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(request.WorkspaceID, lock)
 	preview, err := m.previewLocked(ctx, lock, request, commandID)
 	preview.Deprecations = deprecations

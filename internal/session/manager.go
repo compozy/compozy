@@ -138,12 +138,11 @@ func NewManager(opts ...Option) (*Manager, error) {
 }
 
 func (m *Manager) startRuntime(ctx context.Context) error {
-	m.windowReconciliationCtx, m.windowReconciliationCancel = context.WithCancel(ctx)
+	m.installDeletedSessionWorker(ctx)
 	m.attentionReconciliation.ctx, m.attentionReconciliation.cancel = context.WithCancel(ctx)
 	if err := m.initializeRuntime(); err != nil {
 		m.stopAttentionReconciliation()
-		m.stopDeletedSessionWindowReconciliation()
-		m.waitForDeletedSessionWindowReconciliation()
+		m.deletedSessions.stop()
 		cleanup, cancel := m.lifecycleCleanupContext()
 		defer cancel()
 		return errors.Join(err, m.shutdownProcessWatchers(cleanup), m.shutdownQueryStoreRuntime(cleanup))

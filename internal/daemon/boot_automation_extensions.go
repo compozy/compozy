@@ -139,7 +139,7 @@ func syncExtensionResourcePublishers(ctx context.Context, state *bootState) erro
 		if entry.publisher == nil {
 			continue
 		}
-		if err := entry.publisher.Sync(ctx); err != nil {
+		if err := ignoreHeldExtensions(entry.publisher.Sync(ctx)); err != nil {
 			return fmt.Errorf("daemon: sync %s resources: %w", entry.name, err)
 		}
 	}

@@ -71,15 +71,14 @@ project and let both layouts persist. Also retain a healthy-project window with 
 an unregistered workspace, using a pre-reconciliation layout fixture.
 
 1. Stop the disposable daemon and rename one project's root before launching the app update.
-2. Confirm the replacement daemon reaches `ready` and the app opens. Find
-   `window_manager.partition_reconciliation_skipped` at warning level with the renamed project's
-   workspace ID.
+2. Confirm the replacement daemon reaches `ready` and the app opens. The log has no
+   `window_manager.partition_reconciliation_skipped` line for the renamed project.
 3. Open the healthy project. Its stale terminal window is gone and its other window has returned
-   to the app landing route. Confirm the renamed project remains registered and its saved layout
-   and revision match the fixture.
+   to the app landing route. Confirm the renamed project remains registered, and that its saved
+   layout has the same two repairs: the cleanup of a layout does not need the project folder.
 
-Owning suite `TestWindowManagerBootTerminals` covers daemon readiness, warning attribution, durable
-layout preservation, healthy-project reconciliation and partition-store failure in CI.
+Owning suite `TestWindowManagerBootTerminals` covers daemon readiness, the repair of both layouts,
+warning attribution for a layout of a newer version, and partition-store failure in CI.
 
 ## Recovery copies of the runtime
 
