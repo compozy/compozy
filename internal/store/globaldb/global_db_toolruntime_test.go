@@ -243,9 +243,6 @@ func TestGlobalDBToolProcessRecords(t *testing.T) {
 	})
 }
 
-// Invariant: a monitor definition and lifecycle survive a reopen, a stale write never
-// overwrites a newer one, and retention prunes only finished monitors.
-// Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func toolProcessIDs(t *testing.T, globalDB *GlobalDB) []string {
 	t.Helper()
 	records, err := globalDB.ListProcessRecords(testutil.Context(t), toolruntime.ProcessQuery{})
@@ -260,6 +257,9 @@ func toolProcessIDs(t *testing.T, globalDB *GlobalDB) []string {
 	return ids
 }
 
+// Invariant: a monitor definition and lifecycle survive a reopen, a stale write never
+// overwrites a newer one, and retention prunes only finished monitors.
+// Owning layer/canonical suite: globaldb daemon-owned wait persistence.
 func TestGlobalDBSessionMonitors(t *testing.T) {
 	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
 		t.Parallel()
