@@ -1003,7 +1003,8 @@ the proposal waiting and does not fail the completed check-in.
 daemon. `COMPOZY_CLIENT_TIMEOUT` overrides it for one invocation and wins over the file; both sources
 reject an out-of-range value. Streams are not bounded by it. Extension installs, extension updates and
 marketplace source changes or refreshes are not bounded by it either, because the daemon limits their
-downloads. Profile and workspace layers reject `client.*`. Set it with `compozy config set client.request_timeout 2m`.
+downloads. `compozy session move-to-profile` is not bounded by it, because the daemon limits the move.
+Profile and workspace layers reject `client.*`. Set it with `compozy config set client.request_timeout 2m`.
 
 Hosted MCP calls with no caller deadline get a separate transport budget. The
 proxy allows the highest finite tool wait (24h), the maximum tool approval wait
