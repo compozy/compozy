@@ -6800,8 +6800,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		requireNativeStructuredContains(t, marketplaceResult, []byte(`"applied":true`))
 		requireNativeStructuredContains(t, marketplaceResult, []byte(`"apply_record_id":"cfgapp-native-marketplace"`))
 		requireNativeStructuredContains(t, marketplaceResult, []byte(`"active_generation":7`))
-		if settingsService.reloadCalls != 3 {
-			t.Fatalf("Settings.Reload calls = %d, want 3", settingsService.reloadCalls)
+		if settingsService.reloadCalls != 4 {
+			t.Fatalf("Settings.Reload calls = %d, want 4", settingsService.reloadCalls)
 		}
 
 		guardedWorkspaceRoot = t.TempDir()
@@ -6862,8 +6862,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 		requireNativeStructuredContains(t, unsetResult, []byte(`"applied":true`))
 		requireNativeStructuredContains(t, unsetResult, []byte(`"apply_record_id":"cfgapp-native-marketplace"`))
-		if settingsService.reloadCalls != 4 {
-			t.Fatalf("Settings.Reload calls = %d, want 4", settingsService.reloadCalls)
+		if settingsService.reloadCalls != 5 {
+			t.Fatalf("Settings.Reload calls = %d, want 5", settingsService.reloadCalls)
 		}
 
 		loginSetResult, err := registry.Call(
@@ -6952,6 +6952,123 @@ func TestDaemonNativeTools(t *testing.T) {
 				)
 				requireToolReason(t, err, toolspkg.ErrToolDenied, tc.reason)
 			})
+		}
+	})
+
+	t.Run("Should unset a retired config path in each scope and refuse to set it", func(t *testing.T) {
+		t.Parallel()
+
+		const retiredPath = "task.orchestration.max_active_runs_per_workspace"
+		homePaths := testHomePaths(t)
+		workspaceRoot := t.TempDir()
+		workspaceConfig := filepath.Join(workspaceRoot, compozyconfig.DirName, compozyconfig.ConfigName)
+		if err := os.MkdirAll(filepath.Dir(workspaceConfig), 0o755); err != nil {
+			t.Fatalf("MkdirAll(workspace config) error = %v", err)
+		}
+		for _, file := range []string{homePaths.ConfigFile, workspaceConfig} {
+			content := []byte("[task.orchestration]\nmax_active_runs_per_workspace = 3\n")
+			if err := os.WriteFile(file, content, 0o600); err != nil {
+				t.Fatalf("WriteFile(retired config) error = %v", err)
+			}
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			HomePaths: homePaths,
+			Workspaces: apitest.StubWorkspaceService{
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{
+						ID: "ws-retired", RootDir: workspaceRoot, WorkspaceID: "ws-retired",
+					}, nil
+				},
+			},
+		}, nativeApproveAllPolicyInputs())
+		call := func(id toolspkg.ToolID, input map[string]any) (toolspkg.ToolResult, error) {
+			encoded, err := json.Marshal(input)
+			if err != nil {
+				t.Fatalf("json.Marshal(%s input) error = %v", id, err)
+			}
+			return registry.Call(
+				t.Context(),
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{ToolID: id, Input: encoded},
+			)
+		}
+
+		_, err := call(toolspkg.ToolIDConfigSet, map[string]any{"path": retiredPath, "scope": "user", "value": 4})
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonConfigPathForbidden)
+
+		for file, input := range map[string]map[string]any{
+			homePaths.ConfigFile: {"path": retiredPath, "scope": "user"},
+			workspaceConfig:      {"path": retiredPath, "scope": "workspace", "workspace": workspaceRoot},
+		} {
+			result, err := call(toolspkg.ToolIDConfigUnset, input)
+			if err != nil {
+				t.Fatalf("Registry.Call(config_unset retired path in %v scope) error = %v", input["scope"], err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"deleted":true`))
+			content, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("ReadFile(%v config) error = %v", input["scope"], err)
+			}
+			if strings.Contains(string(content), "max_active_runs_per_workspace") {
+				t.Fatalf("%v config still has the retired key: %s", input["scope"], content)
+			}
+		}
+	})
+
+	t.Run("Should let an agent set and unset the case retention", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		settingsService := &nativeConfigSettingsService{result: settingspkg.ApplyResult{
+			Applied:    true,
+			NextAction: lifecycle.NextActionNone,
+			Record: settingspkg.ApplyRecord{
+				ID: "cfgapp-native-cases", Lifecycle: lifecycle.Live, Status: lifecycle.StatusApplied,
+			},
+		}}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			HomePaths: homePaths,
+			Settings: func() core.SettingsService {
+				return settingsService
+			},
+		}, nativeApproveAllPolicyInputs())
+		inherited, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+
+		for _, step := range []struct {
+			tool  toolspkg.ToolID
+			input string
+			want  time.Duration
+		}{
+			{
+				tool:  toolspkg.ToolIDConfigSet,
+				input: `{"path":"cases.retention","scope":"user","value":"1000h"}`,
+				want:  1000 * time.Hour,
+			},
+			{
+				tool:  toolspkg.ToolIDConfigUnset,
+				input: `{"path":"cases.retention","scope":"user"}`,
+				want:  inherited.Cases.Retention,
+			},
+		} {
+			result, err := registry.Call(
+				t.Context(),
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{ToolID: step.tool, Input: json.RawMessage(step.input)},
+			)
+			if err != nil {
+				t.Fatalf("Registry.Call(%s cases.retention) error = %v", step.tool, err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"applied":true`))
+			cfg, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome(after %s) error = %v", step.tool, err)
+			}
+			if cfg.Cases.Retention != step.want {
+				t.Fatalf("Cases.Retention after %s = %v, want %v", step.tool, cfg.Cases.Retention, step.want)
+			}
 		}
 	})
 

@@ -55,7 +55,11 @@ func (n *daemonNativeTools) nativeConfigWriteTarget(
 	return target, workspaceRoot, nil
 }
 
-func nativeConfigPathPolicy(id toolspkg.ToolID, raw string) (compozyconfig.PathPolicy, error) {
+func nativeConfigPathPolicy(
+	id toolspkg.ToolID,
+	raw string,
+	classify func(path []string) (compozyconfig.PathPolicy, error),
+) (compozyconfig.PathPolicy, error) {
 	path, err := compozyconfig.ParseDottedConfigPath(raw)
 	if err != nil {
 		return compozyconfig.PathPolicy{}, toolspkg.NewToolError(
@@ -66,7 +70,7 @@ func nativeConfigPathPolicy(id toolspkg.ToolID, raw string) (compozyconfig.PathP
 			toolspkg.ReasonConfigPathForbidden,
 		)
 	}
-	policy, err := compozyconfig.ClassifyToolConfigPath(path)
+	policy, err := classify(path)
 	if err != nil {
 		return compozyconfig.PathPolicy{}, toolspkg.NewToolError(
 			toolspkg.ErrorCodeInvalidInput,
