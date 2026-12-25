@@ -160,6 +160,8 @@ export function useRunWorktreeExitAction(
   const scopedComputerId = useCurrentComputerId(computerId);
 
   return useMutation({
+    // A new key resets the result, so one worktree never shows the operation of another one.
+    mutationKey: workspaceKeys.forComputer(scopedComputerId).worktreeExit(workspaceID, worktreeID),
     mutationFn: (params: RunWorktreeExitActionParams) =>
       isRemoteComputerId(scopedComputerId)
         ? runWorktreeExitAction(workspaceID, worktreeID, params, undefined, scopedComputerId)

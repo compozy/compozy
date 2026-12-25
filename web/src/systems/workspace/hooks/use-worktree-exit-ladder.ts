@@ -34,6 +34,8 @@ export interface WorktreeExitLadderModel {
    * it through `currentWorktreeExitProgress`. Terminal states stay until dismissed.
    */
   progress?: WorktreeExitProgress;
+  /** Every operation that the stream announced since the last dismissal, not only the last one. */
+  announcedOperationIDs: readonly string[];
   streamStatus: WorktreeStreamStatus;
   dismissProgress: () => void;
   refetch: () => void;
@@ -43,9 +45,10 @@ export interface WorktreeExitLadderModel {
 interface TrackedExit {
   scope: string;
   progress?: WorktreeExitProgress;
+  announcedOperationIDs: readonly string[];
 }
 
-const UNTRACKED_EXIT: TrackedExit = { scope: "" };
+const UNTRACKED_EXIT: TrackedExit = { scope: "", announcedOperationIDs: [] };
 
 function foldExitEvent(
   tracked: TrackedExit,
@@ -53,9 +56,17 @@ function foldExitEvent(
   name: WorktreeExitEventName,
   payload: WorktreeExitEventPayload
 ): TrackedExit {
-  const current = tracked.scope === scope ? tracked.progress : undefined;
+  const { progress: current, announcedOperationIDs } =
+    tracked.scope === scope ? tracked : UNTRACKED_EXIT;
   const progress = reduceWorktreeExitEvent(current, name, payload);
-  return progress === current ? tracked : { scope, progress };
+  if (!progress || progress === current) return tracked;
+  return {
+    scope,
+    progress,
+    announcedOperationIDs: announcedOperationIDs.includes(progress.operationID)
+      ? announcedOperationIDs
+      : [...announcedOperationIDs, progress.operationID],
+  };
 }
 
 /**
@@ -78,7 +89,7 @@ export function useWorktreeExitLadder(
   const [tracked, setTracked] = useState<TrackedExit>(UNTRACKED_EXIT);
   // The operation of one worktree must never report beside the details of another one.
   const scope = JSON.stringify([scopedComputerId, workspaceID, worktreeID]);
-  const progress = tracked.scope === scope ? tracked.progress : undefined;
+  const { progress, announcedOperationIDs } = tracked.scope === scope ? tracked : UNTRACKED_EXIT;
   const unobservedID =
     progress?.status === "running" && !progress.observed ? progress.operationID : undefined;
 
@@ -112,6 +123,7 @@ export function useWorktreeExitLadder(
     isLoading: plan.isPending,
     error: plan.error,
     progress,
+    announcedOperationIDs,
     streamStatus,
     dismissProgress: () => setTracked(UNTRACKED_EXIT),
     refetch: () => {

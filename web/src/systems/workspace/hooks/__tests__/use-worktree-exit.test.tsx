@@ -114,6 +114,28 @@ describe("useRunWorktreeExitAction", () => {
       SETTLE
     );
   });
+
+  it("Should forget the started operation when the surface moves to another worktree", async () => {
+    mocks.runWorktreeExitAction.mockResolvedValue("op-1");
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const view = renderHook(
+      ({ worktreeID }) => useRunWorktreeExitAction(WORKSPACE_ID, worktreeID),
+      {
+        wrapper,
+        initialProps: { worktreeID: WORKTREE_ID },
+      }
+    );
+    await act(async () => {
+      await view.result.current.mutateAsync({ action: "push" });
+    });
+    await waitFor(() => expect(view.result.current.data).toBe("op-1"), SETTLE);
+
+    view.rerender({ worktreeID: "wt-b" });
+    await waitFor(() => expect(view.result.current.data).toBeUndefined(), SETTLE);
+  });
 });
 
 describe("useWorktreeExitLadder", () => {
@@ -137,8 +159,8 @@ describe("useWorktreeExitLadder", () => {
       ({ worktreeID }) => useWorktreeExitLadder(WORKSPACE_ID, worktreeID, { eventSourceFactory }),
       { wrapper, initialProps: { worktreeID: WORKTREE_ID } }
     );
-    const emit = (name: WorktreeExitEventName) => {
-      const data = JSON.stringify({ op_id: "op-1", action: "push", phases: ["push"] });
+    const emit = (name: WorktreeExitEventName, operationID = "op-1") => {
+      const data = JSON.stringify({ op_id: operationID, action: "push", phases: ["push"] });
       stream.dispatchEvent(new MessageEvent(name, { data }));
     };
     const report = (startedOperationID?: string) =>
@@ -172,6 +194,20 @@ describe("useWorktreeExitLadder", () => {
     expect(report()).toBe("failed");
   });
 
+  it("Should remember an announced operation after a short one of another client replaces it", () => {
+    const { emit, report, view } = followStream();
+    act(() => emit("worktree.exit_action_started"));
+    act(() => emit("worktree.exit_action_completed"));
+    act(() => emit("worktree.exit_action_started", "op-2"));
+    act(() => emit("worktree.exit_action_completed", "op-2"));
+
+    expect(report("op-1")).toBeUndefined();
+    expect(view.result.current.announcedOperationIDs).toEqual(["op-1", "op-2"]);
+
+    act(() => view.result.current.dismissProgress());
+    expect(view.result.current.announcedOperationIDs).toEqual([]);
+  });
+
   it("Should not carry the operation of one worktree to the details of another one", () => {
     const { emit, report, view } = followStream();
     act(() => emit("worktree.exit_action_started"));
@@ -182,5 +218,6 @@ describe("useWorktreeExitLadder", () => {
 
     view.rerender({ worktreeID: "wt-b" });
     expect(view.result.current.progress).toBeUndefined();
+    expect(view.result.current.announcedOperationIDs).toEqual([]);
   });
 });

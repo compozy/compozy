@@ -140,7 +140,9 @@ export function useWorktreeDetailContext({
   const worktree = worktrees.data?.worktrees.find(entry => entry.id === worktreeId);
   const progress = currentWorktreeExitProgress(exit.progress, run.data);
   const progressRunning = progress?.status === "running";
-  const waitingForProgress = Boolean(run.data) && progress === undefined;
+  // A later operation of another client can replace the progress of the operation started here.
+  const waitingForProgress =
+    run.data !== undefined && !exit.announcedOperationIDs.includes(run.data);
   const progressOperationID = progressRunning ? progress.operationID : undefined;
   const progressCtaRow = ladder?.rows.find(row => row.action === progress?.cta?.action);
   const onProgressCta =
