@@ -84,43 +84,69 @@ describe("AutomationSettingsPage", () => {
     expect(
       screen.getByText("Schedules use UTC. The machine running CompozyOS uses America/Sao_Paulo.")
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.click(screen.getByRole("button", { name: "Schedule time zone UTC" }));
     await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Tokyo");
     await user.click(await screen.findByRole("option", { name: "Asia/Tokyo" }));
-    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
-      "Asia/Tokyo"
-    );
+    expect(
+      screen.getByRole("button", { name: "Schedule time zone Asia/Tokyo" })
+    ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Use this machine’s time zone (America/Sao_Paulo)" })
     );
-    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
-      "America/Sao_Paulo"
-    );
+    // The shortcut has no use for the zone it just set, so it goes away and the field has the focus.
+    expect(
+      screen.getByRole("button", { name: "Schedule time zone America/Sao_Paulo" })
+    ).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /^Use this machine/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Schedules use/)).not.toBeInTheDocument();
   });
 
   it("Should clear the override so schedules inherit the CompozyOS time zone", async () => {
     const user = userEvent.setup();
     render(<AutomationSettingsPage />);
-    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.click(screen.getByRole("button", { name: "Schedule time zone UTC" }));
     await user.click(
       await screen.findByRole("option", { name: "Use your CompozyOS time zone (Europe/Paris)" })
     );
-    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
-      "Europe/Paris (inherited)"
-    );
+    expect(
+      screen.getByRole("button", { name: "Schedule time zone Europe/Paris (inherited)" })
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Schedules use your CompozyOS time zone, Europe/Paris. Change it in General."
       )
     ).toBeInTheDocument();
     // Picking the inherited zone itself keeps inheriting instead of creating an override.
-    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.click(
+      screen.getByRole("button", { name: "Schedule time zone Europe/Paris (inherited)" })
+    );
     await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Paris");
     await user.click(await screen.findByRole("option", { name: "Europe/Paris" }));
-    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
-      "Europe/Paris (inherited)"
-    );
+    expect(
+      screen.getByRole("button", { name: "Schedule time zone Europe/Paris (inherited)" })
+    ).toBeInTheDocument();
+  });
+
+  it("Should offer no machine-zone shortcut while schedules inherit that zone", async () => {
+    const user = userEvent.setup();
+    const { runtime } = envelope;
+    envelope.runtime = { ...runtime, inherited_timezone: "America/Sao_Paulo" };
+    try {
+      render(<AutomationSettingsPage />);
+      expect(screen.getByRole("button", { name: /^Use this machine/ })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Schedule time zone UTC" }));
+      await user.click(
+        await screen.findByRole("option", {
+          name: "Use your CompozyOS time zone (America/Sao_Paulo)",
+        })
+      );
+      expect(
+        screen.getByRole("button", { name: "Schedule time zone America/Sao_Paulo (inherited)" })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Use this machine/ })).not.toBeInTheDocument();
+    } finally {
+      envelope.runtime = runtime;
+    }
   });
 
   it.each(["Invalid/Zone", "+03:00"])(
@@ -128,23 +154,23 @@ describe("AutomationSettingsPage", () => {
     async search => {
       const user = userEvent.setup();
       render(<AutomationSettingsPage />);
-      await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+      await user.click(screen.getByRole("button", { name: "Schedule time zone UTC" }));
       await user.type(screen.getByRole("combobox", { name: "Search time zones" }), search);
       expect(await screen.findByText("No time zones found.")).toBeInTheDocument();
       await user.keyboard("{Escape}");
-      expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent("UTC");
+      expect(screen.getByRole("button", { name: "Schedule time zone UTC" })).toBeInTheDocument();
     }
   );
 
   it("Should select a valid fixed-offset IANA zone missing from the browser list", async () => {
     const user = userEvent.setup();
     render(<AutomationSettingsPage />);
-    await user.click(screen.getByRole("button", { name: "Schedule time zone" }));
+    await user.click(screen.getByRole("button", { name: "Schedule time zone UTC" }));
     await user.type(screen.getByRole("combobox", { name: "Search time zones" }), "Etc/GMT+3");
     await user.click(await screen.findByRole("option", { name: "Etc/GMT+3" }));
-    expect(screen.getByRole("button", { name: "Schedule time zone" })).toHaveTextContent(
-      "Etc/GMT+3"
-    );
+    expect(
+      screen.getByRole("button", { name: "Schedule time zone Etc/GMT+3" })
+    ).toBeInTheDocument();
   });
 
   it("Should link one Automations row with combined counts and plain labels [UT-113]", async () => {

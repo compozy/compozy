@@ -51,7 +51,7 @@ Codex end to end (file credential store, `codex login` done):
 - opening the popover refreshes only rows older than 60 s (background); ⟳ refreshes explicitly,
   keeps numbers visible while collecting, and a second ⟳ within 30 s does not re-collect;
 - **Open Usage** opens the Usage window with every row collapsed and its own ⟳; it updates live
-  while the popover refreshes;
+  while the popover refreshes; its footer stays at the bottom edge while the rows load and after;
 - set `cli_auth_credentials_store = "keyring"` in `$CODEX_HOME/config.toml`: the Codex row turns
   `unsupported` with the keyring message and no keyring prompt appears; restore `"file"`.
 
@@ -131,6 +131,8 @@ Key-based providers and settings:
   off removes its row from the tray, popover, Usage app, and unfiltered CLI list (`list <id>` shows
   `disabled`); **Show provider usage** off removes the meter, and `compozy provider usage list`
   prints the turned-off message while `refresh` exits 1 with `provider_usage_disabled`;
+- with **Show provider usage** off, the Usage app offers one **Open settings** button and no second
+  settings link in its footer;
 - On a Linux or Windows host, `keychain_supported` remains `false`. The Antigravity privacy switch
   and consent action are available. Claude's macOS consent action stays hidden.
 

@@ -102,5 +102,5 @@ qa-impact: 2026-11-18 keyboard-first navigation (#1826). The Shortcuts group and
 preset left Settings › Layouts: shortcuts have their own Settings › Shortcuts page and the preset is
 gone (its main chords are the shipped defaults). Walk: 1) Settings › Layouts lists Project layout, Saved
 layouts, Window behavior and the Advanced fold, with no shortcut table. 2) Settings › Shortcuts lists
-the shortcut table and global hotkeys; a rebind applies at once with no save bar. Earlier results above
-are history.
+the shortcut table and global hotkeys; a rebind applies at once with no save bar. 3) At 390px, scroll
+the shortcut table sideways and read a complete alias in its field. Earlier results above are history.

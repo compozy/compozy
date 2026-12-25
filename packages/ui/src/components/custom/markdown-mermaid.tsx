@@ -13,7 +13,10 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import { OverlayContainerContext } from "../hooks/use-overlay-container";
 import { Skeleton, SkeletonRegion } from "../skeleton";
 
-/** Renders Mermaid in a stable transcript frame while preserving source access and fallback. */
+/**
+ * Renders Mermaid in a stable transcript frame while preserving source access. A diagram that
+ * cannot be drawn is a plain code block: it has no frame to hold and nothing to enlarge.
+ */
 export function MarkdownMermaid({ code, streaming }: { code: string; streaming: boolean }) {
   const locale = useLocale();
   const theme = useResolvedCodeTheme("auto");
@@ -22,6 +25,13 @@ export function MarkdownMermaid({ code, streaming }: { code: string; streaming: 
   const source = (
     <CodeBlock code={code} language="mermaid" caption="mermaid" copyable density="compact" />
   );
+  if (!streaming && image === null) {
+    return (
+      <div data-slot="markdown-mermaid" className="my-5">
+        {source}
+      </div>
+    );
+  }
   return (
     <div data-slot="markdown-mermaid" className="my-5">
       {/* Wheel input chains to the transcript: Chromium keeps overscroll-behavior on a scroll

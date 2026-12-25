@@ -54,4 +54,4 @@ the `~` mark is gone. Expected text only; status fields untouched.
 
 ### Setup with limited height
 
-Compare the full-screen setup sheet and a short desktop window at enlarged text size. Read the entire configuration error and reach Continue and Back. Check the selected project paths, retry action and project removal by touch. Repeat with reduced motion and verify the step remains immediately usable.
+Compare the full-screen setup sheet and a short desktop window at enlarged text size. Read the entire configuration error and reach Continue and Back. A missing answer reads **Needs an answer** and a failed save reads **Couldn't save**. Check the selected project paths, retry action and project removal by touch. Repeat with reduced motion and verify the step remains immediately usable.

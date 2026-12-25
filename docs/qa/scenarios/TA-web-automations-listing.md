@@ -52,3 +52,8 @@ one. Both changes must show within a minute, with no focus change. Leave the win
 and compare the next run with the clock. Then do the same with the Runs list of a Loop, the Agents
 page and the start page of the Browser: no "ago" or "in" time stays behind. A screen reader hears the
 exact time of the last change on a card of the sessions board. Status stays `untested`.
+
+QA impact 2026-12-24: not walked. At 390px the toolbar scrolls to the side, and it fades at each end
+that hides a control. Change the start view and a filter: the fade goes away when all controls fit.
+Compare the loading rows with the loaded rows at 390px: they have the same height. The banner for a
+failed load starts at the same left edge as the list.

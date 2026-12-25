@@ -87,7 +87,9 @@ function SkillsSettingsContent({
                     <span className="font-medium text-muted-foreground">
                       {envelope.discovered_count}
                     </span>{" "}
-                    {m.web_routes_discovered({}, { locale })}
+                    {(envelope.discovered_count === 1
+                      ? m.web_routes_skills_discovered_one
+                      : m.web_routes_skills_discovered_many)({}, { locale })}
                   </span>
                 ),
               },
@@ -98,7 +100,9 @@ function SkillsSettingsContent({
                     <span className="font-medium text-muted-foreground">
                       {envelope.disabled_count}
                     </span>{" "}
-                    {m.web_routes_disabled_9({}, { locale })}
+                    {(envelope.disabled_count === 1
+                      ? m.web_routes_skills_disabled_one
+                      : m.web_routes_skills_disabled_many)({}, { locale })}
                   </span>
                 ),
               },

@@ -24,32 +24,49 @@ function editBarClass(row: ConflictRow, columnId: string): string {
   return "bg-line-strong";
 }
 
+function RowStateGlyph({ state }: { state: ConflictRow["state"] }) {
+  const locale = useLocale();
+  if (state === "open") {
+    return (
+      <StateGlyph
+        label={m.ui_controls_open_overlap({}, { locale })}
+        size="sm"
+        state="attention"
+        still
+      />
+    );
+  }
+  if (state === "settled") {
+    return (
+      <Check
+        aria-label={m.ui_controls_settled_overlap({}, { locale })}
+        className="size-3 shrink-0 text-subtle"
+        role="img"
+      />
+    );
+  }
+  return null;
+}
+
 function FileCell({
   row,
+  glyphSlot,
   selected,
   onSelect,
 }: {
   row: ConflictRow;
+  /** Keeps the glyph column on this row, so every file name starts on one line. */
+  glyphSlot: boolean;
   selected: boolean;
   onSelect: (path: string) => void;
 }) {
   const locale = useLocale();
   const content = (
     <>
-      {row.state === "open" ? (
-        <StateGlyph
-          label={m.ui_controls_open_overlap({}, { locale })}
-          size="sm"
-          state="attention"
-          still
-        />
-      ) : null}
-      {row.state === "settled" ? (
-        <Check
-          aria-label={m.ui_controls_settled_overlap({}, { locale })}
-          className="size-3 shrink-0 text-subtle"
-          role="img"
-        />
+      {glyphSlot ? (
+        <span className="grid size-3 shrink-0 place-items-center">
+          <RowStateGlyph state={row.state} />
+        </span>
       ) : null}
       <span className="min-w-0 truncate font-mono font-medium text-fg" title={row.file.path}>
         {fileName(row.file.path)}
@@ -62,7 +79,7 @@ function FileCell({
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">{content}</span>
         <span
-          className="truncate text-micro text-subtle"
+          className="truncate pl-4.5 text-micro text-subtle"
           data-slot="conflict-matrix-recorded"
           title={recordedConflictNote(locale)}
         >
@@ -74,10 +91,11 @@ function FileCell({
   if (!row.overlap) {
     return <span className="flex min-w-0 items-center gap-1.5">{content}</span>;
   }
+  // The button fills the padding of the cell, so the row highlights only where a click selects.
   return (
     <button
       aria-pressed={selected}
-      className="flex w-full min-w-0 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+      className="-mx-2.5 -my-2 flex min-h-8 w-[calc(100%+--spacing(5))] min-w-0 items-center gap-1.5 rounded-xs px-2.5 py-2 text-left outline-none focus-visible:shadow-focus-inset"
       data-slot="conflict-matrix-file"
       onClick={() => onSelect(row.file.path)}
       type="button"
@@ -102,6 +120,7 @@ export function ConflictMatrixTable({
   onSelect: (path: string) => void;
 }) {
   const locale = useLocale();
+  const glyphSlot = rows.some(row => row.state !== "clean");
   return (
     <div className="overflow-x-auto rounded-md border border-line bg-canvas">
       <table
@@ -140,14 +159,19 @@ export function ConflictMatrixTable({
               <tr
                 className={cn(
                   "transition-colors duration-fast",
-                  row.overlap && "hover:bg-surface-2",
+                  row.overlap && "has-[[data-slot=conflict-matrix-file]:hover]:bg-surface-2",
                   selected && "bg-selected/70"
                 )}
                 data-state={row.state}
                 key={row.file.path}
               >
                 <th className="px-2.5 py-2 text-left font-normal" scope="row">
-                  <FileCell onSelect={onSelect} row={row} selected={selected} />
+                  <FileCell
+                    glyphSlot={glyphSlot}
+                    onSelect={onSelect}
+                    row={row}
+                    selected={selected}
+                  />
                 </th>
                 {columns.map(col => {
                   const edit = row.file.edits.find(e => e.columnId === col.id);

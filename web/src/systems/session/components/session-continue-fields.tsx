@@ -48,6 +48,7 @@ export function SessionContinueFields({ model, runtimeOptions }: SessionContinue
           agents={model.agents}
           disabled={disabled}
           error={model.agentsError}
+          fieldLabel={m.session_dialogs_agent({}, { locale })}
           loading={model.agentsLoading}
           onChange={next => {
             if (next) model.selectAgent(next);

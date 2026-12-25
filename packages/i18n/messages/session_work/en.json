@@ -46,6 +46,7 @@
     "session_work_filter_changed_files": "Filter changed files",
     "session_work_filter_files": "Filter files…",
     "session_work_changed_files": "Changed files",
+    "session_work_file_changes": "File changes",
     "session_work_no_files_match": "No files match",
     "session_work_uncommitted": "Uncommitted",
     "session_work_scope_value": "Scope: {value}",

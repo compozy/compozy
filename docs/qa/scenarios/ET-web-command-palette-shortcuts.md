@@ -95,3 +95,14 @@ qa-impact: 2026-11-13 #1658 added four bindable, unbound window commands `window
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). Shortcuts moved from Settings › Layouts to
 their own Settings › Shortcuts page (shortcut table, aliases, conflicts and global hotkeys); walk the
 steps above there. An old `/settings/layouts?command=<id>` link opens Settings › Shortcuts on that row.
+
+## Current row
+
+1. Open the palette with ⌘K in dark and light themes. The current row has a clear plate on the root, in
+   the results of a search, in the Sessions view, in the action panel and in the list of an argument.
+   Its key caps keep their outline on the plate.
+2. Move with the arrow keys. The plate follows each press, and only one row has it.
+3. With a screen reader, the list has a name in the language of the app, and the lines between the
+   groups are not read.
+
+QA impact 2026-12-24: this section is new and is not walked.

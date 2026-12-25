@@ -1,7 +1,7 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
-import { Alert, AlertDescription, Button, Spinner, cn } from "@compozy/ui";
+import { Alert, AlertActions, AlertDescription, Button, Spinner, cn } from "@compozy/ui";
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
@@ -120,9 +120,11 @@ function BoardLabelColumnsMissingFacet({
               {m.session_board_couldnt_load_session_labels_from({}, { locale })}{" "}
               {failedNames.join(", ")}.
             </AlertDescription>
-            <Button size="xs" variant="secondary" onClick={onRetry}>
-              {m.session_board_retry({}, { locale })}
-            </Button>
+            <AlertActions>
+              <Button size="xs" variant="secondary" onClick={onRetry}>
+                {m.session_board_retry({}, { locale })}
+              </Button>
+            </AlertActions>
           </Alert>
         ) : null}
         {deniedNames.length > 0 ? (
@@ -287,13 +289,15 @@ export function SessionsBoardLabelColumns({
             {invalidation.reason ??
               m.session_board_this_label_group_is_no_longer_available_for({}, { locale })}
           </AlertDescription>
-          <Button
-            size="xs"
-            variant="secondary"
-            onClick={() => onLabelViewChange({ ...labelView, columnGroup: null })}
-          >
-            {m.session_board_return_to_status({}, { locale })}
-          </Button>
+          <AlertActions>
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => onLabelViewChange({ ...labelView, columnGroup: null })}
+            >
+              {m.session_board_return_to_status({}, { locale })}
+            </Button>
+          </AlertActions>
         </Alert>
       </div>
     );

@@ -37,7 +37,8 @@ export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
   const summary = onboardingSummary(
     {
       step: wizard.step,
-      error: wizard.commitError ?? model.configurationError,
+      commitError: wizard.commitError,
+      configurationError: model.configurationError,
       runtime: {
         providerName: model.providerName,
         modelName: model.modelName,
@@ -73,7 +74,7 @@ export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
           "max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
         )}
       >
-        <header className="flex min-h-setup-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-2 pe-3.5 ps-4">
+        <header className="flex min-h-setup-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line px-4 py-2 md:px-6">
           <Logo variant="symbol" decorative className="size-5" />
           <DialogTitle className="text-modal-title font-medium tracking-modal-title text-fg">
             {m.onboarding_set_up_compozy_os({}, { locale })}

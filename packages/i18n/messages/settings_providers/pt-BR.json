@@ -172,7 +172,6 @@
     "settings_providers_sign_in_unavailable": "Login indisponível",
     "settings_providers_disabled": "Desativado",
     "settings_providers_search_providers": "Buscar provedores",
-    "settings_providers_filter_by_status": "Filtrar por status",
     "settings_providers_advanced_fallback_routes": "Avançado — rotas alternativas",
     "settings_providers_config_provenance": "Origem da configuração",
     "settings_providers_warning": "Aviso",

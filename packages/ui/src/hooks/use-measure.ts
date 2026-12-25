@@ -22,17 +22,35 @@ function observeElement(node: Element, onBounds: (bounds: MeasuredBounds) => voi
   return () => observer.disconnect();
 }
 
+/** The content box of a laid out node, as the observer reports it. A transform does not change it. */
+function contentBox(node: HTMLElement): MeasuredBounds {
+  const style = getComputedStyle(node);
+  const pixels = (value: string) => Number.parseFloat(value) || 0;
+  return {
+    width: node.clientWidth - pixels(style.paddingLeft) - pixels(style.paddingRight),
+    height: node.clientHeight - pixels(style.paddingTop) - pixels(style.paddingBottom),
+  };
+}
+
+/**
+ * The content size of the element that takes the ref. The first paint already has it. The size is
+ * zero while the element has no layout.
+ */
 export function useMeasure<T extends HTMLElement = HTMLElement>(): UseMeasureResult<T> {
   const [bounds, setBounds] = React.useState<MeasuredBounds>({ width: 0, height: 0 });
   const [refCallback] = React.useState<React.RefCallback<T>>(() => (node: T | null) => {
     if (!node || typeof ResizeObserver === "undefined") {
       return;
     }
-    return observeElement(node, ({ width, height }) => {
+    const report = ({ width, height }: MeasuredBounds) => {
       setBounds(prev =>
         prev.width === width && prev.height === height ? prev : { width, height }
       );
-    });
+    };
+    // The observer reports after the first paint. This read belongs to the commit, so a chart
+    // never paints its fallback width.
+    if (node.clientWidth > 0) report(contentBox(node));
+    return observeElement(node, report);
   });
 
   return [refCallback, bounds] as const;

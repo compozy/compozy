@@ -65,7 +65,7 @@ export function SettingsMarketplaceSourcesSection({
         </SkeletonRegion>
       ) : query.isError ? (
         <div
-          className="flex min-h-11 flex-wrap items-center gap-2 px-3 py-2 text-form-hint text-destructive"
+          className="flex min-h-11 flex-wrap items-center gap-2 px-4 py-2 text-form-hint text-destructive"
           data-testid={`${TEST_ID}-error`}
           role="alert"
         >

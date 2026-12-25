@@ -11,7 +11,7 @@ import {
   TriangleAlert,
 } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, AlertTitle, Button, Pill, Spinner } from "@compozy/ui";
+import { Alert, AlertDescription, AlertTitle, Button, MetaLine, Pill, Spinner } from "@compozy/ui";
 
 import type {
   AccountDeviceFixture,
@@ -323,7 +323,6 @@ function SessionIdentityCard({
   const locale = useLocale();
 
   const showTierPill = !account.paymentIssue && !account.cancelAtPeriodEnd;
-  const subtitle = `${account.email} · ${providerLabel(account.provider, locale)}`;
 
   return (
     <SettingsGroup data-testid="account-identity" title={m.account_profile({}, { locale })}>
@@ -336,18 +335,18 @@ function SessionIdentityCard({
           </div>
         }
         description={
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <span>{subtitle}</span>
-            <span aria-hidden="true">·</span>
+          <MetaLine>
+            <MetaLine.Item>{account.email}</MetaLine.Item>
+            <MetaLine.Item>{providerLabel(account.provider, locale)}</MetaLine.Item>
             {isAdmin ? (
-              <span className="inline-flex items-center gap-1 text-fg">
-                <ShieldCheck aria-hidden="true" className="size-3.5 text-info" />
-                <span>{m.account_trusted_for_admin({}, { locale })}</span>
-              </span>
+              <MetaLine.Item className="flex items-center gap-1 text-fg">
+                <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0 text-info" />
+                {m.account_trusted_for_admin({}, { locale })}
+              </MetaLine.Item>
             ) : (
-              <span>{m.account_standard_device({}, { locale })}</span>
+              <MetaLine.Item>{m.account_standard_device({}, { locale })}</MetaLine.Item>
             )}
-          </span>
+          </MetaLine>
         }
         label={
           <span className="inline-flex flex-wrap items-center gap-2">

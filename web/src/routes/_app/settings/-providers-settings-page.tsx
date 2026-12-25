@@ -94,8 +94,12 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
             key: "disabled",
             content: (
               <span data-testid="settings-page-providers-disabled">
-                {counts.disabled.toLocaleString(locale)}
-                {m.web_routes_disabled({}, { locale })}
+                {(counts.disabled === 1
+                  ? m.web_routes_providers_disabled_one
+                  : m.web_routes_providers_disabled_many)(
+                  { count: counts.disabled.toLocaleString(locale) },
+                  { locale }
+                )}
               </span>
             ),
           },
@@ -106,8 +110,12 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
       key: "ready",
       content: (
         <span data-testid="settings-page-providers-ready">
-          {counts.installed.toLocaleString(locale)}
-          {m.web_routes_ready({}, { locale })}
+          {(counts.installed === 1
+            ? m.web_routes_providers_ready_one
+            : m.web_routes_providers_ready_many)(
+            { count: counts.installed.toLocaleString(locale) },
+            { locale }
+          )}
         </span>
       ),
     },
@@ -115,8 +123,12 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
       key: "setup",
       content: (
         <span data-testid="settings-page-providers-needs-setup">
-          {counts.needsSetup.toLocaleString(locale)}
-          {m.web_routes_needs_setup({}, { locale })}
+          {(counts.needsSetup === 1
+            ? m.web_routes_providers_needs_setup_one
+            : m.web_routes_providers_needs_setup_many)(
+            { count: counts.needsSetup.toLocaleString(locale) },
+            { locale }
+          )}
         </span>
       ),
     },
@@ -124,8 +136,12 @@ function providerCountMeta(counts: ProvidersPage["counts"], locale: Locale) {
       key: "missing",
       content: (
         <span data-testid="settings-page-providers-missing">
-          {counts.binaryMissing.toLocaleString(locale)}
-          {m.web_routes_not_installed_9({}, { locale })}
+          {(counts.binaryMissing === 1
+            ? m.web_routes_providers_not_installed_one
+            : m.web_routes_providers_not_installed_many)(
+            { count: counts.binaryMissing.toLocaleString(locale) },
+            { locale }
+          )}
         </span>
       ),
     },

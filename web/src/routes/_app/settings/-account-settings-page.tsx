@@ -62,14 +62,7 @@ export function AccountSettingsPage() {
 
   if (view.isGraceMode) {
     return (
-      <SettingsPageFrame
-        description={m.web_routes_manage_your_compozyos_account_plan_usage_pending_approvals(
-          {},
-          { locale }
-        )}
-        slug="account"
-        width="form"
-      >
+      <SettingsPageFrame slug="account" width="form">
         <AccountGraceSignInPrompt onSignIn={view.handleGoToSignIn} />
       </SettingsPageFrame>
     );
@@ -80,14 +73,7 @@ export function AccountSettingsPage() {
 
   return (
     <>
-      <SettingsPageFrame
-        description={m.web_routes_manage_your_compozyos_account_plan_usage_pending_approvals(
-          {},
-          { locale }
-        )}
-        slug="account"
-        width="form"
-      >
+      <SettingsPageFrame slug="account" width="form">
         <AccountBanners
           account={view.account}
           downgradedNeedsProCount={view.downgradedNeedsProCount}
@@ -140,7 +126,9 @@ export function AccountSettingsPage() {
               devices={view.devices}
               onRequestRename={view.setRenameTarget}
               onRequestRevoke={view.setRevokeTarget}
+              onRetry={view.handleRetryCloud}
               onToggleAdmin={view.handleToggleAdmin}
+              state={view.devicesState}
             />
 
             <AccountEmailSection

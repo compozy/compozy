@@ -132,6 +132,7 @@ export function AddComputerSshPicker({
         <FieldLabel htmlFor="add-computer-ssh-host">{m.computers_host({}, { locale })}</FieldLabel>
         <CommandSelect onOpenChange={setOpen} open={open}>
           <CommandSelectTrigger
+            fieldLabel={m.computers_host({}, { locale })}
             icon={<ServerIcon aria-hidden="true" className="size-3.5" />}
             id="add-computer-ssh-host"
             label={triggerLabel}

@@ -117,7 +117,7 @@ export function DiffCard({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "w-6 shrink-0 text-center font-mono text-transcript-caption font-bold",
+                    "w-6 shrink-0 text-center font-mono text-transcript-caption font-semibold",
                     tone.sign
                   )}
                 >

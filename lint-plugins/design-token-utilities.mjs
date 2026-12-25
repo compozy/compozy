@@ -65,7 +65,8 @@ const UTILITIES = new Map([
     },
   ],
   ["ring", { namespaces: ["color", "ring-width"], names: ["inset"], pattern: /^offset-/ }],
-  ["fill", { namespaces: ["color", "fill"], names: ["none"] }],
+  // tw-animate-css, which tokens.css imports, owns `fill-mode-*`.
+  ["fill", { namespaces: ["color", "fill"], names: ["none"], pattern: /^mode-/ }],
   ["stroke", { namespaces: ["color", "stroke", "stroke-width"], names: ["none"] }],
   ["shadow", { namespaces: ["color", "shadow"], names: words("none 2xs xs sm md lg xl 2xl") }],
   ["duration", { namespaces: ["transition-duration"], names: ["initial"] }],

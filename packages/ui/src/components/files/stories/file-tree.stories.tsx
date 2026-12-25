@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import * as React from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 
 import { DropdownMenuItem, DropdownMenuSeparator } from "../../dropdown-menu";
 import { Empty } from "../../empty";
@@ -38,6 +38,16 @@ const LISTING_DELAY_MS = 450;
 function treeRow(canvasElement: HTMLElement, path: string): HTMLElement | null {
   const root = canvasElement.querySelector("file-tree-container")?.shadowRoot;
   return root?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ?? null;
+}
+
+/** The message takes the first row's place, and no row shows behind it. */
+async function expectMessageInsteadOfTree(canvasElement: HTMLElement, message: string) {
+  const text = await within(canvasElement).findByText(message);
+  await expect(text).toBeVisible();
+  const host = canvasElement.querySelector<HTMLElement>("file-tree-container");
+  await expect(host).not.toBeVisible();
+  const slot = text.closest('[data-slot^="file-tree-"]');
+  await expect(slot?.getBoundingClientRect().top).toBe(host?.getBoundingClientRect().top);
 }
 
 const explorerDecorations: FileTreeDecorations = {
@@ -125,6 +135,7 @@ const changeDecorations: FileTreeDecorations = {
 
 export const ChangedFiles: Story = {
   name: "Changed files",
+  tags: ["play-fn"],
   args: {
     "aria-label": "Changed files",
     paths: CHANGED_PATHS,
@@ -136,9 +147,25 @@ export const ChangedFiles: Story = {
     docs: {
       description: {
         story:
-          "The Changes sidebar shape: every changed path up front, expanded, with per-file `+N −M`, a destructive `C` for conflicts, and status badges.",
+          "The Changes sidebar shape: every changed path up front, expanded, with per-file `+N −M`, a destructive `C` for conflicts in the lane of the status letters, and status badges.",
       },
     },
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(treeRow(canvasElement, "internal/projectfiles/roots.go")).not.toBeNull()
+    );
+    const conflict = treeRow(canvasElement, "internal/projectfiles/roots.go")?.querySelector(
+      '[data-item-section="decoration"] > span > span:last-child'
+    );
+    const lane = treeRow(canvasElement, "internal/projectfiles/reader.go")?.querySelector(
+      '[data-item-section="git"]'
+    );
+    await expect(conflict).toHaveTextContent("C");
+    await expect(conflict?.getBoundingClientRect().left).toBeCloseTo(
+      lane?.getBoundingClientRect().left ?? Number.NaN,
+      0
+    );
   },
 };
 
@@ -191,6 +218,7 @@ export const DeepChangedFilesNarrow: Story = {
 
 export const FilterWithoutMatches: Story = {
   name: "Filter without matches",
+  tags: ["play-fn"],
   args: {
     "aria-label": "Project files",
     paths: CHANGED_PATHS,
@@ -200,14 +228,21 @@ export const FilterWithoutMatches: Story = {
       <p className="px-3 py-2 text-small-body text-muted-foreground">No loaded files match</p>
     ),
   },
+  play: async ({ canvasElement }) => {
+    await expectMessageInsteadOfTree(canvasElement, "No loaded files match");
+  },
 };
 
 export const EmptyFolder: Story = {
   name: "Empty folder",
+  tags: ["play-fn"],
   args: {
     "aria-label": "Project files",
     paths: [],
     empty: <Empty size="compact" title="This folder is empty" />,
+  },
+  play: async ({ canvasElement }) => {
+    await expectMessageInsteadOfTree(canvasElement, "This folder is empty");
   },
 };
 

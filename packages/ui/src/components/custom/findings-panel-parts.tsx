@@ -118,7 +118,7 @@ function FindingRowGlyph({
 }) {
   if (showRedGlyph) return <StateGlyph size="sm" state="failed" still />;
   if (isSettled) return <Check aria-hidden="true" className="size-3.5 text-subtle" />;
-  return <span aria-hidden="true" className="mt-1 block size-1.5 rounded-pill bg-indicator" />;
+  return <span aria-hidden="true" className="block size-1.5 rounded-pill bg-indicator" />;
 }
 
 function FindingTechnicalDetails({
@@ -230,7 +230,7 @@ export function FindingItemRow({
         tabIndex={tabIndex}
         type="button"
       >
-        <span className="mt-1 shrink-0">
+        <span className="mt-0.5 grid size-3.5 shrink-0 place-items-center">
           <FindingRowGlyph isSettled={isSettled} showRedGlyph={showRedGlyph} />
         </span>
 
@@ -245,7 +245,7 @@ export function FindingItemRow({
               {finding.title}
             </span>
             {agreedCount > 1 ? (
-              <span className="mt-0.5 shrink-0 whitespace-nowrap rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+              <span className="shrink-0 whitespace-nowrap rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
                 {agreementLabel(agreedCount, locale)}
               </span>
             ) : null}
@@ -266,7 +266,7 @@ export function FindingItemRow({
         <ChevronRight
           aria-hidden="true"
           className={cn(
-            "mt-1 size-3.5 shrink-0 text-subtle transition-transform duration-fast motion-reduce:transition-none",
+            "mt-0.5 size-3.5 shrink-0 text-subtle transition-transform duration-fast motion-reduce:transition-none",
             expanded && "rotate-90"
           )}
         />

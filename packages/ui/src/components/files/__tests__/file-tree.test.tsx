@@ -490,6 +490,9 @@ describe("FileTree", () => {
       text: "+1,200 −4",
     });
     expect(buildRowDecoration({ status: "conflicted" }, false)).toMatchObject({ text: "C" });
+    expect(
+      buildRowDecoration({ status: "conflicted", additions: 3, deletions: 3 }, false)
+    ).toMatchObject({ text: "+3\u00a0−3 C", title: "Conflicted" });
     expect(buildRowDecoration({}, false)).toBeNull();
   });
 });

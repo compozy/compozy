@@ -129,6 +129,10 @@ Walk:
     to chat** beside the selection: the composer gets `path:12-20` and a code block of whole lines.
     More than 8 KB of lines ends with `…`. Drag a row to the composer: the overlay reads "Drop to add
     to chat". A drag to a session on another computer shows "This file is on another computer."
+26. Keyboard reading: open a long source file, a long `.csv` and a `.pdf` in turn. Press Tab until the
+    ring shows around the content. The arrow keys, Page Up, Page Down, Home and End scroll it. A click
+    in the content shows no ring. While a large PDF loads, the pane holds the place of its first page.
+    In a notebook with a failed cell, the name of the error reads clearly on its tint in both themes.
 
 Saved state (localStorage), all on this browser only:
 
@@ -152,6 +156,9 @@ E2E-002. Server `file_previews_test.go` owns the preview URL, its isolation and 
 QA impact 2026-12-23 (Files app UX): step 11 lost its `.html` part, steps 14–25 are new, and the saved
 state changed shape. The status stays `pending`: nobody walked steps 14–25. Steps 1, 2, 8, 10, 12 and 13 need
 a new walk, because the tree head, the viewer header and the window's saved state changed.
+
+QA impact 2026-12-24: step 26 is new and is not walked. In step 20, **Show changed only** in a clean root
+shows "No changed files" at the top of the tree, and no file row stays behind it.
 
 ## Walk 2026-11-07
 

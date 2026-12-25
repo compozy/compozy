@@ -76,7 +76,7 @@ function SettingsGroupHeader({
   if (!title && !help && !description && !action) return null;
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <div className="flex min-w-[min(100%,--spacing(40))] flex-1 flex-col gap-1">
+      <div className="flex min-w-[min(100%,--spacing(56))] flex-1 flex-col gap-1">
         <SettingsGroupTitle help={help} title={title} />
         {description ? (
           <p className="max-w-settings-page-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground">

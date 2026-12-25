@@ -104,9 +104,9 @@ export function FontPicker({
     <div className="flex min-w-0 flex-col items-start gap-2">
       <CommandSelect open={open} onOpenChange={handleOpenChange}>
         <CommandSelectTrigger
-          aria-label={label}
           className="w-56 max-w-full"
           data-testid={testId}
+          fieldLabel={label}
           selected
         >
           <span

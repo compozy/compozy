@@ -70,6 +70,11 @@ Walk:
     file outside the agent several times while patches load: the diff arrives without "Couldn't
     refresh". Stop the daemon and choose **Refresh**: the last diffs stay on screen under "Couldn't
     refresh". Switch between **Branch** and **Uncommitted**: no file shows a diff of the other scope.
+17. Leave one file in conflict (a merge or a stash that does not apply). Its **C** stands in the column
+    of the other status letters, and its counts align with the counts of the other rows. Type a text
+    with no match in the tree's filter: "No files match" shows and no row stays behind it.
+18. Press Tab until the ring shows around the diff list. The arrow keys, Page Up, Page Down, Home and
+    End scroll it. A click in the diff shows no ring.
 
 Owning automated coverage: `@compozy/ui` `diff-viewer.test.tsx` and the DiffViewer "Refresh in
 progress" story (step 16); `@compozy/ui` `file-tree.test.tsx` and the FileTree "Deep changed files"
@@ -77,6 +82,8 @@ stories (step 15); web `session-changes.test.ts` (UT-056), `use-session-changes.
 (UT-053, UT-057, UT-058), `use-session-topbar-slot.test.tsx` (Review changes), and
 `web/e2e/__tests__/session-changes.spec.ts` E2E-004–E2E-007; engine `TestEngine` and
 `TestEngineLimitsAndRaces`; CLI and hosted MCP parity in `TestDaemonSearchSessionFilesWorktreeBoundIT005`.
+
+QA impact 2026-12-24: steps 16 to 18 are new and are not walked.
 
 ## Walk 2026-11-07
 

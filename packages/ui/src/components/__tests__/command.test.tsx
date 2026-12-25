@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -127,6 +128,33 @@ describe("Command", () => {
     render(<PaletteExample />);
     await user.type(screen.getByLabelText("Search"), "zzzz");
     await waitFor(() => expect(screen.getByText("No results.")).toBeInTheDocument());
+  });
+
+  // Invariant: a screen reader gets a listbox with a name in the interface language, and only the
+  // options and the groups in it.
+  it("Should name the list in the interface language and keep the separator out of it", () => {
+    const { rerender } = render(<PaletteExample />);
+    expect(screen.getByRole("listbox", { name: "Suggestions" })).toBeInTheDocument();
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <PaletteExample />
+      </LocaleProvider>
+    );
+    expect(screen.getByRole("listbox", { name: "Sugestões" })).toBeInTheDocument();
+  });
+
+  it("Should let a caller name the list", () => {
+    render(
+      <Command>
+        <CommandInput aria-label="Search" />
+        <CommandList label="Languages">
+          <CommandItem value="go">Go</CommandItem>
+        </CommandList>
+      </Command>
+    );
+    expect(screen.getByRole("listbox", { name: "Languages" })).toBeInTheDocument();
   });
 
   it("Should select the highlighted item on Enter and fire onSelect", async () => {

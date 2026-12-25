@@ -889,6 +889,18 @@ describe("useSessionTopbarSlot", () => {
       expect(screen.queryByTestId("session-review-toggle")).toBeNull();
     });
 
+    it("Should say that the agent is paused in place of Always-on", () => {
+      const instance = agentInstanceFixture({
+        main_session_id: primarySessionFixture.id,
+        state: "paused",
+      });
+      agentInstances.rows = [instance];
+      renderHead();
+      const actions = document.querySelector('[data-slot="topbar-actions"]');
+      expect(actions?.firstElementChild).toHaveTextContent("Paused");
+      expect(actions).not.toHaveTextContent("Always-on");
+    });
+
     // #1487: a collapsed list must stay reopenable from the head of every session kind.
     it.each([
       { kind: "ordinary", main: "sess-other" },

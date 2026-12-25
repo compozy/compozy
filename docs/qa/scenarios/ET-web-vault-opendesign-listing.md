@@ -48,3 +48,7 @@ read both paths in rows and cards and check each Open and Delete control describ
 Keep values masked. Compare the loading grid with the loaded grid as the pane widens. Open a sheet
 in a short window, locate the full reference, copy control, replacement warning and delete consequence,
 then close it without saving or deleting. Check the session panel with long synthetic references.
+
+QA impact 2026-12-24: at 390px a row shows the location and the date on two lines, without a dot. The
+loading rows have a place for the kind and for Delete, so the list keeps its height when it loads. The
+head shows no count until the list is read. Not walked.

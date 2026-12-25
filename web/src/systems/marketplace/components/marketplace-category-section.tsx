@@ -36,7 +36,7 @@ function MarketplaceCategorySection({
     <Section
       aria-label={label}
       data-testid={`marketplace-category-${section.id}`}
-      headClassName="flex-row flex-wrap items-center justify-between gap-y-1 pb-0 @md/section:items-center"
+      headClassName="flex-row flex-wrap items-center justify-between gap-y-1 pb-0"
       label={label}
       right={
         // The primitive's link look on a real link: navigation keeps the link role.

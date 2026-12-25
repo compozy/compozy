@@ -19,7 +19,8 @@ export interface TopbarActionProps extends Omit<
 
 /**
  * A labelled action for the `actions` slot of `useTopbarSlot`. In a narrow window it folds to its
- * icon, so the page name keeps its width. Give each action an icon that is clear alone.
+ * icon, so the page name keeps its width. Use it when the labels take the width that the name needs,
+ * and give each action an icon that is clear alone.
  */
 function TopbarAction({ icon, label, children, className, ...props }: TopbarActionProps) {
   return (

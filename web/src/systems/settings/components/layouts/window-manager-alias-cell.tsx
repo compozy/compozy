@@ -42,7 +42,7 @@ export function WindowManagerAliasCell({
           { locale }
         )}
         autoComplete="off"
-        className="h-control-compact max-w-36 px-2 text-form-input"
+        className="h-control-compact max-w-36 min-w-32 px-2 text-form-input"
         data-testid={`shortcut-alias-${commandId}`}
         disabled={state.saving}
         maxLength={32}

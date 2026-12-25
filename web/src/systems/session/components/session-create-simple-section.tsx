@@ -44,6 +44,7 @@ function SessionCreateSimpleSection({
       <AgentCommandSelect
         agents={agents}
         disabled={!workspaceSelected || !hasAgents || isSubmitting}
+        fieldLabel={m.session_dialogs_agent({}, { locale })}
         onChange={next => onAgentChange(next ?? "")}
         placeholder={agentPlaceholder}
         triggerId="session-create-agent"

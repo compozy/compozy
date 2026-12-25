@@ -466,6 +466,9 @@ describe("useAccountRemoteEviction (IT-026 web adapter)", () => {
       expect(viewB.result.current.account?.email).toBe("b@example.test");
     });
 
+    await waitFor(() => {
+      expect(viewB.result.current.devicesState).toBe("failed");
+    });
     expect(viewB.result.current.devices).toEqual([]);
     expect(viewB.result.current.approvals).toEqual([]);
     expect(viewB.result.current.tokens).toEqual([]);

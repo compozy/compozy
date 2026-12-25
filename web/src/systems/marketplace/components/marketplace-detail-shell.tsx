@@ -165,7 +165,7 @@ function MarketplaceDetailSectionSkeleton({
           <SkeletonText className="w-24" />
         </Eyebrow>
         <span aria-hidden="true" className="flex-1" />
-        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 -rotate-90 text-faint" />
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
       </div>
       <Panel bodyClassName="p-0" className="overflow-hidden">
         {children}
@@ -193,7 +193,7 @@ function MarketplaceDetailRailCardSkeleton({
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <span className="shrink-0 text-item-title font-medium text-fg">{title}</span>
         <span className="min-w-0 flex-1" />
-        <ChevronDown aria-hidden="true" className="size-3 shrink-0 -rotate-90 text-faint" />
+        <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-faint" />
       </div>
       <div className="border-t border-line-soft pt-1 pb-2">
         <div className="px-3.5">

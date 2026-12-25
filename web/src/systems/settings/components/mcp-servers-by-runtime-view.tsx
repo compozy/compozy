@@ -312,7 +312,7 @@ function RuntimeGroupsSkeleton() {
             <Skeleton className="size-7 rounded-md" />
             <Skeleton className="h-3.5 w-32 rounded-pill" />
           </div>
-          <ListingRowSkeleton count={2} trail="pill" />
+          <ListingRowSkeleton actions={1} count={2} trail="pill" />
         </div>
       ))}
     </>

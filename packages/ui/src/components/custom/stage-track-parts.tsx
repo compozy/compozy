@@ -145,6 +145,8 @@ export interface StageNodeButtonProps {
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
+const DIMMED_CLASS = "opacity-55";
+
 /** One stage node on the continuous roadmap rail: circular health badge + readable label. */
 export function StageNodeButton({
   stage,
@@ -169,8 +171,7 @@ export function StageNodeButton({
       className={cn(
         "group relative z-10 flex min-h-12 min-w-0 flex-col items-center gap-2 rounded-md px-0.5 py-1.5 text-center outline-none",
         "transition-colors duration-fast ease-out hover:bg-surface-2/60 focus-visible:shadow-focus-ring motion-reduce:transition-none",
-        selected && "bg-selected/70 hover:bg-selected/70",
-        dimmed && "opacity-55"
+        selected && "bg-selected/70 hover:bg-selected/70"
       )}
       data-slot="stage-track-node"
       data-stage-id={stage.id}
@@ -185,7 +186,12 @@ export function StageNodeButton({
       tabIndex={tabIndex}
       type="button"
     >
-      <StageNodeBadge highlighted={highlighted} selected={selected} status={stage.status} />
+      {/* The plate stays opaque when the badge dims, so the rail never shows through it. */}
+      <span aria-hidden="true" className="rounded-pill bg-canvas">
+        <span className={cn("block", dimmed && DIMMED_CLASS)}>
+          <StageNodeBadge highlighted={highlighted} selected={selected} status={stage.status} />
+        </span>
+      </span>
 
       <span
         className={cn(
@@ -194,14 +200,20 @@ export function StageNodeButton({
             ? "font-medium text-fg-strong"
             : stage.status === "done"
               ? "text-fg-2 group-hover:text-fg-strong"
-              : "text-subtle group-hover:text-fg"
+              : "text-subtle group-hover:text-fg",
+          dimmed && DIMMED_CLASS
         )}
       >
         {stage.label}
       </span>
 
       {showMeta && stage.meta ? (
-        <span className="font-mono text-mono-id leading-none text-subtle tabular-nums">
+        <span
+          className={cn(
+            "font-mono text-mono-id leading-none text-subtle tabular-nums",
+            dimmed && DIMMED_CLASS
+          )}
+        >
           {stage.meta}
         </span>
       ) : null}

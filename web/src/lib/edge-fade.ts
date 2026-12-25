@@ -1,8 +1,8 @@
 import { panelScrollEdges } from "./panel-scroll";
 
 /**
- * A ref callback that fades the ends of a row that scrolls to the side. Both the visible width and the
- * width of the row can change.
+ * A ref callback that fades the ends of a row that scrolls to the side. The visible width, the width
+ * of the row and its content can change.
  */
 export function observeEdgeFade(rail: HTMLElement | null) {
   if (!rail) return;
@@ -16,9 +16,13 @@ export function observeEdgeFade(rail: HTMLElement | null) {
   const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
   observer?.observe(rail);
   if (rail.firstElementChild) observer?.observe(rail.firstElementChild);
+  // A row that fills the rail keeps its width when its controls change, so watch the content too.
+  const content = new MutationObserver(update);
+  content.observe(rail, { childList: true, characterData: true, subtree: true });
   rail.addEventListener("scroll", update, { passive: true });
   return () => {
     observer?.disconnect();
+    content.disconnect();
     rail.removeEventListener("scroll", update);
   };
 }

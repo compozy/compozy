@@ -223,7 +223,7 @@ function InspectorShell({
   return (
     <aside
       aria-label={m.settings_layout_selection_inspector({}, { locale })}
-      className="flex min-w-0 flex-col border-line-soft bg-sunken"
+      className="flex min-w-0 flex-1 flex-col border-line-soft bg-sunken"
       data-testid="layout-inspector"
     >
       <header className="border-b border-line-soft px-3.5 py-3">

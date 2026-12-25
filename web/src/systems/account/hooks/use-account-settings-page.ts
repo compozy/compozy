@@ -33,6 +33,7 @@ import {
 } from "../adapters/account-api";
 import { useOptionalUpgradeSheetActions } from "./use-optional-upgrade-sheet-actions";
 import {
+  accountDevicesState,
   buildSignedOutAccountStatus,
   describeBillingApiError,
   isAccountCloudUnreachableError,
@@ -40,6 +41,7 @@ import {
   toAccountSignInNoticeView,
   toAccountView,
   toPendingApprovalView,
+  type AccountDevicesState,
   type AccountSignInNoticeView,
 } from "../lib/account-view";
 import { openBillingBrowserWindow } from "../lib/billing-window";
@@ -58,6 +60,7 @@ export interface UseAccountSettingsPageResult {
   account: AccountStateFixture | null;
   isGraceMode: boolean;
   devices: AccountDeviceFixture[];
+  devicesState: AccountDevicesState;
   currentDevice: AccountDeviceFixture | undefined;
   currentDeviceIsAdmin: boolean;
   approvals: PendingApprovalFixture[];
@@ -414,6 +417,7 @@ export function useAccountSettingsPage(): UseAccountSettingsPageResult {
     account,
     isGraceMode,
     devices,
+    devicesState: accountDevicesState(devicesQuery.data, devicesQuery.error),
     currentDevice,
     currentDeviceIsAdmin: Boolean(currentDevice?.admin),
     approvals,

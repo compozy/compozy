@@ -101,7 +101,7 @@ function PriorityTabsBar({
             "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
             effectiveTab === "needs_you"
               ? "bg-selected text-fg"
-              : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
+              : "text-subtle hover:bg-surface-2 hover:text-fg-2"
           )}
           data-testid={`${testIdPrefix}-tab-needs-you`}
           onClick={() => selectTab("needs_you")}
@@ -122,7 +122,7 @@ function PriorityTabsBar({
               "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
               effectiveTab === "pinned"
                 ? "bg-selected text-fg"
-                : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
+                : "text-subtle hover:bg-surface-2 hover:text-fg-2"
             )}
             data-testid={`${testIdPrefix}-tab-pinned`}
             onClick={() => selectTab("pinned")}

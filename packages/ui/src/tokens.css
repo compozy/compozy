@@ -571,11 +571,9 @@
   /* Sidebar nav row — leaf links and folder headers share one height. */
   --height-sidebar-row: 32px;
 
-  /* Tabs list + count chip + tab underline. */
+  /* Tabs list + tab underline. */
   --height-tabs-list: 40px;
   --height-tab-underline: 1.5px;
-  --spacing-count-chip: 19px;
-  --spacing-count-chip-sm: 17px;
 
   /* Detail-rail property rows. */
   --height-property-row: 30px;

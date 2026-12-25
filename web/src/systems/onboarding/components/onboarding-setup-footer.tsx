@@ -37,7 +37,7 @@ export function OnboardingSetupFooter({
   return (
     <footer
       data-slot="onboarding-setup-footer"
-      className="flex min-h-setup-footer flex-none flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-4 py-2"
+      className="flex min-h-setup-footer flex-none flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-4 py-2 md:px-6"
     >
       <div
         className="flex min-w-0 grow basis-48 flex-col gap-0.5 wrap-anywhere"

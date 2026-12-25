@@ -27,8 +27,8 @@ import {
 
 import { useRef, type ReactNode } from "react";
 
+import { observeEdgeFade } from "@/lib/edge-fade";
 import type { PanelFeed } from "../../hooks/use-panel-feed";
-import { observeEdgeFade } from "../../lib/edge-fade";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const shortcuts = [

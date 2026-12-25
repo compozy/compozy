@@ -78,7 +78,7 @@ export function LayoutStage({ editor }: LayoutStageProps) {
             onSelect={selection.selectWindow}
           />
         </div>
-        <div className="border-t border-line-soft @min-layout-stage-split/stage:border-t-0 @min-layout-stage-split/stage:border-l">
+        <div className="flex flex-col border-t border-line-soft @min-layout-stage-split/stage:border-t-0 @min-layout-stage-split/stage:border-l">
           <LayoutInspector
             desktop={desktop}
             document={document}

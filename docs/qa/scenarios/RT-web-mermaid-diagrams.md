@@ -22,8 +22,9 @@ copy the original source. The following heading and paragraph must remain separa
 
 During streaming, keep the fence readable as code, including syntactically valid prefixes. Finish
 the message and confirm it becomes a diagram. Invalid syntax and a failed renderer-chunk request
-must retain code without a blank area or an error panel. Navigate away during rendering and verify
-there is no orphaned temporary SVG or late update to another message.
+must retain code without a blank area or an error panel. When the message ends, that diagram is one
+plain code block with one copy button, and it has no View source or Fullscreen. Navigate away
+during rendering and verify there is no orphaned temporary SVG or late update to another message.
 
 Check that ordinary messages and streaming diagrams do not load Mermaid. Exercise two completed
 diagrams together and resize the session pane. Raw HTML, SVG, script, and iframe Markdown remain
@@ -58,6 +59,8 @@ pinch zoom the diagram in proportional steps while that detail stays under the p
 With the viewer focused, `+`/`=` zooms in, `-` zooms out and `0` resets; Cmd/Ctrl+0 stays with the
 app. Pan by Space+drag and middle-button drag as well as left drag. The toolbar hint reads
 "⌘+scroll to zoom · drag to pan" on macOS and "Ctrl+scroll to zoom · drag to pan" elsewhere.
+
+QA impact 2026-12-24: the plain code block of a diagram that cannot be drawn is not walked.
 
 2026-11-03 #1164 Storybook probe in real Chromium: inside a scrollable transcript wrapper, a 300px
 wheel over the inline diagram and over the invalid-syntax source left `scrollTop` unchanged before the

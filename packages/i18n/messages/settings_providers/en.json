@@ -172,7 +172,6 @@
     "settings_providers_sign_in_unavailable": "Sign-in unavailable",
     "settings_providers_disabled": "Disabled",
     "settings_providers_search_providers": "Search providers",
-    "settings_providers_filter_by_status": "Filter by status",
     "settings_providers_advanced_fallback_routes": "Advanced — fallback routes",
     "settings_providers_config_provenance": "Config provenance",
     "settings_providers_warning": "Warning",

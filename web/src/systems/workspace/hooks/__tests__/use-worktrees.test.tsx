@@ -1,7 +1,7 @@
 // Invariant: worktree creation forwards the active destination, and only aggregate creation
 // reports the daemon-returned owner. Owning layer: useCreateWorktree; no prior suite owns it.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, render, screen, fireEvent } from "@testing-library/react";
+import { act, renderHook, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -342,8 +342,15 @@ describe("worktree batch lifecycle", () => {
     expect(screen.getByText("1 unpushed commit")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Force remove…" }));
     expect(screen.getByTestId("worktree-bulk-force-dialog")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
     expect(mocks.removeWorktree).toHaveBeenCalledTimes(4);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("worktree-bulk-remove-dialog")).toContainElement(
+        document.activeElement as HTMLElement | null
+      )
+    );
+    expect(screen.queryByTestId("worktree-bulk-force-dialog")).not.toBeInTheDocument();
     expect(mocks.removeWorktree).toHaveBeenCalledTimes(4);
     fireEvent.click(screen.getByRole("button", { name: "Force remove…" }));
     fireEvent.click(screen.getByRole("button", { name: "Force remove" }));

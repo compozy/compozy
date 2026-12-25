@@ -98,6 +98,7 @@ export function WorktreeCreateAdvancedFields({
         <CommandSelect open={branchPickerOpen} onOpenChange={onBranchPickerOpenChange}>
           <CommandSelectTrigger
             id={existingBranchId}
+            fieldLabel={m.workspace_use_existing_branch({}, { locale })}
             data-testid="worktree-create-existing-branch"
             disabled={isSubmitting}
             selected={draft.existingBranch !== ""}

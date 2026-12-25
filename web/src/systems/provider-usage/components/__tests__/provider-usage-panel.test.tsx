@@ -446,6 +446,9 @@ describe("Provider usage components", () => {
       expect(screen.queryByRole("status")).toBeNull();
       expect(screen.getByText("Provider usage is turned off")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
+      // One way to the settings: the body's action replaces the footer link.
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument();
     });
   });
 });

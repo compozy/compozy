@@ -79,3 +79,8 @@ provider error. Widen the dialog and check that both columns scroll independentl
 
 QA impact 2026-12-24: enter the display name `Revisão de Código`. The suggested agent id must be
 `revisao-de-codigo`. An existing agent keeps its id.
+
+Select the **Instructions** label: the focus moves into the editor. A screen reader reads
+"Instructions" on the editor and "Where it works" with the chosen project on its picker.
+
+QA impact 2026-12-24: the names of the editor and of the place picker are not walked.

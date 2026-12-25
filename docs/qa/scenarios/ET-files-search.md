@@ -56,7 +56,8 @@ Walk:
 15. In the tree, type part of a file name in **Filter files**. The file is in a folder that was never
     opened. Loaded matches show at once, "Searching other folders…" follows, then the file shows under
     its folders. A text with no match reads "No files match". With **Show changed only** on, the filter
-    keeps loaded rows only and reads "No loaded files match".
+    keeps loaded rows only and reads "No loaded files match". Each of these messages takes the place of
+    the tree: no row shows behind it, and Tab does not stop on the tree.
 16. Right-click a folder and choose **Search in folder**. Search opens with focus in the query and the
     folder in **files to include**. Results come from that folder only.
 
@@ -67,6 +68,8 @@ Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `se
 
 QA impact 2026-12-23 (Files app UX): steps 15 and 16 are new and are not walked. The second step 13 is
 now step 14, with no other change.
+
+QA impact 2026-12-24: the last sentence of step 15 is new and is not walked.
 
 ## Walk 2026-11-07
 

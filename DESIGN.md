@@ -605,8 +605,9 @@ Accessibility floor: body text and labels must meet WCAG AA contrast against
 their owning surface, in both themes (`muted-foreground`, `subtle`, and `faint` all carry
 text, so each clears 4.5:1). Non-text indicators such as dots, bars, and rails must
 meet the 3:1 non-text floor. Syntax inks are text: `packages/ui/src/lib/code-themes.ts`
-corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff tints. If a token retune drops below those floors, fix the
-token or component at the source; do not locally override one callsite.
+corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff
+tints. If a token retune drops below those floors, fix the token or component at
+the source; do not locally override one callsite.
 
 ### Surface ramp
 
@@ -1004,8 +1005,9 @@ list and route pages should not invent body-side page H1s.
 
 A head narrower than 448px keeps the page name first. Back stands for the
 parent crumbs, each `<TopbarAction>` folds to its icon and keeps its name for
-assistive technology, and status text leaves the row. Use `<TopbarAction>` for
-every head action with an icon and a label.
+assistive technology, and status text leaves the row. Use `<TopbarAction>` when
+the labels of the actions take the width that the page name needs. One short
+action in a root head keeps its label.
 
 The page envelope is calm by default. Route content gets constrained width,
 predictable gutters, generous row rhythm, and scrollable interior panels.
@@ -1294,6 +1296,9 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   `muted-foreground` text, no plate — so a state never reads as a button. Identifier
   chips should use `<MonoId>` unless the product specifically needs pill
   chrome.
+- `<MetaLine>`: a quiet line of short facts, for example under a page head. It
+  draws the dot between two facts, and no wrapped line starts or ends with one.
+  Do not write a `·` between facts that can wrap.
 - `<PillGroup>`: segmented selector. The active segment takes the `surface-2`
   plate with full ink — never a ring, never solid brand.
 - `<Tabs>`: route/content navigation. Line tabs use the foreground underline;
@@ -1334,7 +1339,8 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   Each part picks its size, weight, and padding from `data-compact` on the
   prose root. Block margins are the exception: the root density recipes own
   them and override the reading defaults that `li`, `hr`, and the streamed
-  code block carry. Neither primitive sets a reading measure: prose, tables,
+  code block carry. A task in a list shows its state as a static mark in the
+  place of the bullet. Neither primitive sets a reading measure: prose, tables,
   and code fill the container. The session transcript is full-bleed, so its
   messages grow with the pane; a surface that wants a measure sets it at the
   callsite.

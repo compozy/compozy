@@ -19,6 +19,7 @@ const webDomTsTests = [
   "src/hooks/__tests__/debounced-input-store.test.ts",
   "src/hooks/routes/__tests__/loop-bindings-map.test.ts",
   "src/hooks/routes/__tests__/session-page-controls-store.test.ts",
+  "src/lib/__tests__/edge-fade.test.ts",
   "src/lib/__tests__/hosted-browser-auth.test.ts",
   "src/lib/__tests__/scroll-owner.test.ts",
   "src/lib/__tests__/ticketed-event-source.test.ts",

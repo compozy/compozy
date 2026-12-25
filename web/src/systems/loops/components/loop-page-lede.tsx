@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
 
-import { Pill, Skeleton, SkeletonText } from "@compozy/ui";
+import { MetaLine, Pill, Skeleton, SkeletonText } from "@compozy/ui";
 
 import { placeholderSlots } from "../lib/placeholder-slots";
 
 // The lede's frame and type live here once, so the skeleton below and the real lede cannot drift.
 const LEDE_FRAME_CLASS = "flex flex-col gap-2 wrap-anywhere border-b border-line pt-4 pb-5";
 const LEDE_HEADING_CLASS = "text-detail-h1 font-medium tracking-detail-h1 text-fg-strong";
-const LEDE_META_CLASS =
-  "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small-body text-subtle";
+const LEDE_META_CLASS = "text-small-body text-subtle";
 const LEDE_BODY_CLASS = "max-w-prose text-small-body text-muted-foreground";
 
 interface LoopPageLedeProps {
@@ -40,14 +39,11 @@ export function LoopPageLede({ name, prefix, tags, meta, lede, testId }: LoopPag
         ))}
       </LoopPageLedeHeading>
       {meta.length > 0 ? (
-        <div className={LEDE_META_CLASS}>
-          {meta.map((entry, index) => (
-            <span className="contents" key={entry}>
-              {index > 0 ? <span aria-hidden="true">·</span> : null}
-              <span>{entry}</span>
-            </span>
+        <MetaLine className={LEDE_META_CLASS}>
+          {meta.map(entry => (
+            <MetaLine.Item key={entry}>{entry}</MetaLine.Item>
           ))}
-        </div>
+        </MetaLine>
       ) : null}
       {lede ? <p className={LEDE_BODY_CLASS}>{lede}</p> : null}
     </div>
@@ -111,11 +107,13 @@ export function LoopPageLedeSkeleton({
         ))}
       </LoopPageLedeHeading>
       {meta > 0 ? (
-        <div className={LEDE_META_CLASS}>
+        <MetaLine className={LEDE_META_CLASS}>
           {placeholderSlots("lede-meta", meta).map(slot => (
-            <SkeletonText className="w-24" key={slot.id} />
+            <MetaLine.Item key={slot.id}>
+              <SkeletonText className="w-24" />
+            </MetaLine.Item>
           ))}
-        </div>
+        </MetaLine>
       ) : null}
       {typeof lede === "string" ? <p className={LEDE_BODY_CLASS}>{lede}</p> : null}
       {typeof lede === "number" ? (

@@ -2,17 +2,32 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
-import { ShieldAlert, ShieldCheck } from "@compozy/ui/icons";
+import { AlertCircle, ShieldAlert, ShieldCheck } from "@compozy/ui/icons";
 
-import { Button, Checkbox, ConfirmDialog, ListingRow, Pill, Switch } from "@compozy/ui";
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  ListingRow,
+  ListingRowSkeleton,
+  Pill,
+  SkeletonRegion,
+  Switch,
+} from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 import { KeyFingerprint } from "@/systems/computers/components/key-fingerprint";
 import type { AccountDeviceFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
+import type { AccountDevicesState } from "../lib/account-view";
+
 export interface AccountDevicesSectionProps {
   devices: readonly AccountDeviceFixture[];
+  /** Whether `devices` was read. Only a list that was read has a count. Defaults to "ready". */
+  state?: AccountDevicesState;
+  /** Reads the list again after a failure that no banner on the page reports. */
+  onRetry?: () => void;
   currentDeviceIsAdmin: boolean;
   onToggleAdmin: (device: AccountDeviceFixture, nextAdmin: boolean) => void;
   onRequestRevoke: (device: AccountDeviceFixture) => void;
@@ -34,15 +49,60 @@ function accountDeviceKindLabel(device: AccountDeviceFixture, locale: Locale): s
   }
 }
 
+/** The panel while the list has no rows to show: the shape of a row, or the reason. */
+function AccountDevicesPlaceholder({
+  state,
+  onRetry,
+}: {
+  state: Exclude<AccountDevicesState, "ready">;
+  onRetry?: () => void;
+}) {
+  const locale = useLocale();
+
+  if (state === "loading") {
+    return (
+      <SkeletonRegion label={m.account_loading_devices({}, { locale })}>
+        <ListingRowSkeleton actions={1} className="min-h-14 py-3" count={1} trail="pill" />
+      </SkeletonRegion>
+    );
+  }
+  if (state === "cloud-unreachable") {
+    return (
+      <p className="px-4 py-3 text-form-label wrap-anywhere text-muted-foreground">
+        {m.account_devices_wait_for_compozy_cloud({}, { locale })}
+      </p>
+    );
+  }
+  return (
+    <div
+      className="flex min-h-11 flex-wrap items-center gap-2 px-4 py-2 text-form-hint text-destructive"
+      role="alert"
+    >
+      <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 wrap-anywhere">
+        {m.account_couldnt_load_your_devices({}, { locale })}
+      </span>
+      {onRetry ? (
+        <Button onClick={onRetry} size="sm" type="button" variant="ghost">
+          {m.account_try_again({}, { locale })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Account-wide devices list (`_uiux.md` U3, US-020):
  * - Pins `This device` first with its status pill (no switch, no self-revoke)
  * - Other devices show a single labeled `Trusted for admin` switch + `Revoke`
  * - Every row offers `Rename`; a non-admin device may rename only itself
+ * - A list that was not read shows a placeholder and no count
  */
 export function AccountDevicesSection({
   devices,
+  state = "ready",
   currentDeviceIsAdmin,
+  onRetry,
   onToggleAdmin,
   onRequestRevoke,
   onRequestRename,
@@ -56,6 +116,8 @@ export function AccountDevicesSection({
 
   const adminCount = devices.filter(device => device.admin).length;
 
+  if (state === "ready" && devices.length === 0) return null;
+
   return (
     <SettingsGroup
       data-testid="account-devices"
@@ -65,8 +127,13 @@ export function AccountDevicesSection({
           : m.account_only_a_device_trusted_for_admin_can_change({}, { locale })
       }
       help={m.account_devices_trusted_for_admin_can_approve_new_devices({}, { locale })}
-      title={m.account_devices_length({ length: devices.length }, { locale })}
+      title={
+        state === "ready"
+          ? m.account_devices_length({ length: devices.length }, { locale })
+          : m.account_devices({}, { locale })
+      }
     >
+      {state === "ready" ? null : <AccountDevicesPlaceholder onRetry={onRetry} state={state} />}
       {ordered.map(device => {
         const isLastAdmin = device.admin && adminCount <= 1;
         const canEditAdmin = currentDeviceIsAdmin && !isLastAdmin;

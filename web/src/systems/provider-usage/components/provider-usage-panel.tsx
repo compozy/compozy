@@ -59,7 +59,7 @@ export interface ProviderUsagePanelProps {
   remoteClient?: boolean;
   /** Footer: opens the Usage app (the OS layer owns windows). */
   onOpenUsage?: () => void;
-  /** Footer and turned-off state: opens the provider usage settings. */
+  /** Opens the provider usage settings: from the footer, or from the body when usage is turned off. */
   onOpenSettings?: () => void;
   className?: string;
 }
@@ -253,7 +253,11 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
         </Alert>
       ) : null}
       <PanelBody props={props} now={now} />
-      <PanelFooter onOpenUsage={props.onOpenUsage} onOpenSettings={props.onOpenSettings} />
+      <PanelFooter
+        onOpenUsage={props.onOpenUsage}
+        // The turned-off body carries its own way to the settings.
+        onOpenSettings={viewModel?.enabled === false ? undefined : props.onOpenSettings}
+      />
     </section>
   );
 }

@@ -29,6 +29,19 @@ const ALIGNMENT_CLASS: Record<TableAlignment, string> = {
   right: "text-right tabular-nums",
 };
 
+/**
+ * The first column stays in place while the others scroll under it, so each fill is opaque: the
+ * tint of its row mixed with the card, not a second translucent layer on top of the row.
+ */
+const STICKY_CELL = "sticky left-0 z-10";
+const STICKY_FILL = {
+  rest: "bg-card",
+  highlighted: "bg-[color-mix(in_srgb,var(--color-surface-2)_55%,var(--color-card))]",
+  totals: "bg-[color-mix(in_srgb,var(--color-surface-2)_35%,var(--color-card))]",
+  active:
+    "group-focus-within/trow:bg-sunken group-hover/trow:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,var(--color-card))]",
+};
+
 function columnAlignment(column: TableColumn): TableAlignment {
   if (column.align === "end" || column.align === "right") return "right";
   if (column.align === "start" || column.align === "left") return "left";
@@ -109,7 +122,10 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
   const truncated = typeof overflow === "number" && overflow > 0 ? overflow : 0;
 
   return (
-    <div className="-mx-4 border-y border-line-soft" data-slot="component-block-table">
+    <div
+      className="-mx-4 border-y border-line-soft last:border-b-0"
+      data-slot="component-block-table"
+    >
       <Table className="text-small-body" overflowX="auto">
         <TableHeader className="[&_tr]:border-line-soft">
           <TableRow className="hover:bg-transparent">
@@ -117,7 +133,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
               <TableHead
                 className={cn(
                   "h-8 px-2.5 text-eyebrow font-medium text-subtle first:pl-4 last:pr-4",
-                  colIndex === 0 && "sticky left-0 z-10 bg-card",
+                  colIndex === 0 && cn(STICKY_CELL, STICKY_FILL.rest),
                   ALIGNMENT_CLASS[columnAlignment(column)]
                 )}
                 key={column.key}
@@ -145,8 +161,10 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                       "h-9 px-2.5 py-2 text-small-body first:pl-4 last:pr-4",
                       colIndex === 0
                         ? cn(
-                            "sticky left-0 z-10 font-medium text-fg transition-colors group-hover/trow:bg-surface-2/60",
-                            highlighted ? "bg-surface-2/55" : "bg-card"
+                            STICKY_CELL,
+                            "font-medium text-fg",
+                            highlighted ? STICKY_FILL.highlighted : STICKY_FILL.rest,
+                            STICKY_FILL.active
                           )
                         : "text-fg-2",
                       ALIGNMENT_CLASS[columnAlignment(column)]
@@ -173,7 +191,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                 <TableCell
                   className={cn(
                     "h-9 px-2.5 py-2 text-small-body font-medium text-fg-strong first:pl-4 last:pr-4",
-                    colIndex === 0 && "sticky left-0 z-10 bg-surface-2/35",
+                    colIndex === 0 && cn(STICKY_CELL, STICKY_FILL.totals),
                     ALIGNMENT_CLASS[columnAlignment(column)]
                   )}
                   key={column.key}
@@ -196,7 +214,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
           {hidden > 0 ? (
             <button
               aria-expanded={expanded}
-              className="inline-flex h-7 cursor-pointer items-center gap-1.5 bg-transparent px-1 text-meta font-medium text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+              className="-ml-1 inline-flex h-7 cursor-pointer items-center gap-1.5 bg-transparent px-1 text-meta font-medium text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
               data-slot="component-block-table-overflow"
               onClick={() => setExpanded(prev => !prev)}
               type="button"
@@ -228,7 +246,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
         <button
           aria-live="polite"
           className={cn(
-            "ml-auto inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-xs bg-transparent px-2 text-meta font-medium transition-colors duration-fast focus-visible:shadow-focus-ring focus-visible:outline-none",
+            "-mr-2 ml-auto inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-xs bg-transparent px-2 text-meta font-medium transition-colors duration-fast focus-visible:shadow-focus-ring focus-visible:outline-none",
             copied ? "text-success" : "text-muted-foreground hover:bg-surface-2/70 hover:text-fg"
           )}
           data-slot="component-block-table-copy-tsv"

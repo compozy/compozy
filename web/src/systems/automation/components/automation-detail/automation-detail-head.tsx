@@ -4,7 +4,7 @@ import type { LucideIcon } from "@compozy/ui/icons";
 import { Clock3, Pause, Radio, Webhook } from "@compozy/ui/icons";
 import type { ComponentProps } from "react";
 
-import { Time, cn } from "@compozy/ui";
+import { MetaLine, Time, cn } from "@compozy/ui";
 
 import { automationPauseLine, automationStartWord } from "../../lib/automation-detail";
 import { automationLocationSegments, type AutomationView } from "../../lib/automation-view";
@@ -16,10 +16,6 @@ const START_ICONS = {
   event: Radio,
   webhook: Webhook,
 } as const satisfies Record<AutomationStart, LucideIcon>;
-
-function DotSeparator() {
-  return <span aria-hidden="true" className="mx-1.5 inline-block size-0.5 rounded-full bg-faint" />;
-}
 
 interface AutomationDetailHeadProps extends Omit<ComponentProps<"div">, "children"> {
   view: AutomationView;
@@ -89,23 +85,24 @@ export function AutomationDetailHead({
           />
         )}
       </div>
-      <div
-        className="mt-3 flex flex-wrap items-center gap-y-1 text-eyebrow text-subtle"
+      <MetaLine
+        className="mt-3 text-eyebrow wrap-anywhere text-subtle"
         data-testid="automation-detail-subhead"
       >
-        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-          <StartIcon aria-hidden="true" className="size-3.5 text-subtle" />
+        <MetaLine.Item className="flex items-center gap-1.5 text-muted-foreground">
+          <StartIcon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           {automationStartWord(view.start, locale)}
-        </span>
-        <DotSeparator />
-        <LocationText view={view} />
-        <DotSeparator />
-        <SubheadTime lastRanAt={lastRanAt} view={view} />
-        <DotSeparator />
-        <span>
+        </MetaLine.Item>
+        <MetaLine.Item>
+          <LocationText view={view} />
+        </MetaLine.Item>
+        <MetaLine.Item>
+          <SubheadTime lastRanAt={lastRanAt} view={view} />
+        </MetaLine.Item>
+        <MetaLine.Item>
           {m.automation_updated({}, { locale })} <Time className="text-fg-2" iso={updatedAt} />
-        </span>
-      </div>
+        </MetaLine.Item>
+      </MetaLine>
     </div>
   );
 }

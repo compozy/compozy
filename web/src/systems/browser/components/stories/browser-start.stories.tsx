@@ -35,6 +35,10 @@ export const DevServers: Story = { args: startFixture("servers") };
 
 export const CloseFailed: Story = { args: startFixture("close-failed") };
 
+export const InstallFailed: Story = { args: startFixture("failed") };
+
+export const ListFailed: Story = { args: startFixture("error") };
+
 export const ManyTabs: Story = { args: startFixture("scale") };
 
 export const ReadOnly: Story = { args: startFixture("idle", true) };

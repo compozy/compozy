@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { expect, within } from "storybook/test";
 
 import { CommandEmpty, CommandItem, CommandList } from "../../command";
 import {
@@ -31,12 +32,13 @@ type Story = StoryObj<typeof meta>;
 
 const models = ["gpt-5.4", "gpt-5.4-mini", "claude-opus", "claude-sonnet"];
 
-function SingleHarness() {
-  const [value, setValue] = useState("");
+function SingleHarness({ fieldLabel, initial = "" }: { fieldLabel?: string; initial?: string }) {
+  const [value, setValue] = useState(initial);
   const [open, setOpen] = useState(false);
   return (
     <CommandSelect open={open} onOpenChange={setOpen}>
       <CommandSelectTrigger
+        fieldLabel={fieldLabel}
         label={value || "Select model"}
         selected={value !== ""}
         aria-expanded={open}
@@ -88,6 +90,18 @@ function MultiHarness() {
 export const SingleSelect: Story = {
   args: {},
   render: () => <SingleHarness />,
+};
+
+/** No visible label names the field, so the trigger carries it: the name is "Model claude-opus". */
+export const FieldLabel: Story = {
+  args: {},
+  render: () => <SingleHarness fieldLabel="Model" initial="claude-opus" />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: "Model claude-opus" })
+    ).toBeInTheDocument();
+  },
 };
 
 export const MultiSelectChips: Story = {

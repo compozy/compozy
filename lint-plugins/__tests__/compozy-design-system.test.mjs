@@ -263,7 +263,7 @@ describe("compozy-design-system lint plugin", () => {
         "shadow-card focus-visible:shadow-focus-ring duration-fast duration-120 duration-shell-slow",
         "text-sm/6 text-2xl text-center text-pretty text-red-500 bg-black bg-linear-to-r bg-cover",
         "bg-(--local) bg-[url(a:b)] shadow-[0_0_0_1px_red] text-(length:--text-eyebrow)",
-        "ring-2 ring-offset-2 ring-brand fill-current stroke-none stroke-line",
+        "ring-2 ring-offset-2 ring-brand fill-current fill-mode-both stroke-none stroke-line",
       ];
       for (const value of allowed) {
         expect(

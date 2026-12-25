@@ -15,6 +15,11 @@ interface CommandSelectTriggerProps extends Omit<
   "children"
 > {
   children?: React.ReactNode;
+  /**
+   * Name of the field this trigger sets. The accessible name becomes this label and then the value
+   * on the trigger. An `aria-label` hides the value, so keep it for a name that already has it.
+   */
+  fieldLabel?: string;
   icon?: React.ReactNode;
   label?: React.ReactNode;
   placeholder?: React.ReactNode;
@@ -40,15 +45,23 @@ function CommandSelect(props: CommandSelectProps) {
 }
 
 function CommandSelectTrigger({
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   children,
   className,
+  fieldLabel,
   icon,
+  id,
   label,
   placeholder,
   selected,
   type = "button",
   ...props
 }: CommandSelectTriggerProps) {
+  const generatedId = React.useId();
+  const triggerId = id ?? generatedId;
+  const valueId = `${triggerId}-value`;
+  const fieldId = fieldLabel ? triggerId : ariaLabelledBy;
   const content = children ?? (
     <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
       {icon ? <span className="shrink-0 text-subtle">{icon}</span> : null}
@@ -60,7 +73,10 @@ function CommandSelectTrigger({
 
   return (
     <PopoverTrigger
+      aria-label={fieldLabel ?? ariaLabel}
+      aria-labelledby={fieldId ? `${fieldId} ${valueId}` : undefined}
       data-slot="command-select-trigger"
+      id={triggerId}
       type={type}
       className={cn(
         "flex h-input w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-small-body text-fg transition-colors outline-none hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:border-line-strong focus-visible:shadow-focus-ring",
@@ -68,7 +84,13 @@ function CommandSelectTrigger({
       )}
       {...props}
     >
-      {content}
+      {fieldId ? (
+        <span className="contents" id={valueId}>
+          {content}
+        </span>
+      ) : (
+        content
+      )}
       <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-subtle" />
     </PopoverTrigger>
   );

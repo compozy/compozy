@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Button,
@@ -49,6 +49,7 @@ export function TimezonePicker({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [supportedZones] = useState(() => Intl.supportedValuesOf("timeZone"));
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchedZone = resolveSearchTimezone(search);
   const zones = [
     ...new Set(
@@ -75,13 +76,14 @@ export function TimezonePicker({
   }
 
   return (
-    <div className="flex min-w-0 flex-col items-start gap-2">
+    <div className="flex w-56 max-w-full min-w-0 flex-col items-start gap-2">
       <CommandSelect open={open} onOpenChange={handleOpenChange}>
         <CommandSelectTrigger
-          aria-label={ariaLabel}
-          className="w-56 max-w-full font-mono"
+          className="font-mono"
           data-testid={testId}
+          fieldLabel={ariaLabel}
           label={label}
+          ref={triggerRef}
           selected={value !== ""}
         />
         <CommandSelectShell
@@ -115,13 +117,16 @@ export function TimezonePicker({
           </CommandList>
         </CommandSelectShell>
       </CommandSelect>
-      {hostTimezone ? (
+      {hostTimezone && value !== hostTimezone ? (
         <Button
           variant="link"
           size="sm"
-          className="h-auto whitespace-normal p-0 text-start"
-          disabled={value === hostTimezone}
-          onClick={() => onChange(hostTimezone)}
+          className="h-auto whitespace-normal p-0 text-start wrap-anywhere"
+          onClick={() => {
+            // The link goes away with this choice, so the focus moves to the field it set.
+            triggerRef.current?.focus();
+            onChange(hostTimezone);
+          }}
         >
           {m.settings_forms_use_this_machines_time_zone({}, { locale })}
           {hostTimezone})

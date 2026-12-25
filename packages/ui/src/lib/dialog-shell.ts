@@ -26,10 +26,10 @@ export interface DialogShellOptions {
 }
 
 const WIDTH_CLASS: Record<DialogShellSize, string> = {
-  sm: "w-(--width-modal-sm) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-sm),calc(100vw-2rem))]",
-  md: "w-(--width-modal-md) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-md),calc(100vw-2rem))]",
-  lg: "w-(--width-modal-lg) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-lg),calc(100vw-2rem))]",
-  xl: "w-(--width-modal-xl) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-xl),calc(100vw-2rem))]",
+  sm: "w-(--width-modal-sm) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-sm),calc(100%-2rem))]",
+  md: "w-(--width-modal-md) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-md),calc(100%-2rem))]",
+  lg: "w-(--width-modal-lg) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-lg),calc(100%-2rem))]",
+  xl: "w-(--width-modal-xl) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-xl),calc(100%-2rem))]",
 };
 
 const MAX_HEIGHT_CLASS: Record<DialogShellSize, string> = {

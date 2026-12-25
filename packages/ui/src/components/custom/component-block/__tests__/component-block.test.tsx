@@ -229,6 +229,38 @@ describe("ComponentBlock", () => {
     }
   });
 
+  // The total stands beside the ring, so the ring center holds only the share of a part.
+  it("Should show the share of the hovered part in the center of a ring breakdown", () => {
+    const { container } = render(
+      <ComponentBlock
+        block={cardBlock([
+          {
+            type: "breakdown",
+            props: {
+              variant: "ring",
+              items: [
+                { label: "Compute", value: 75 },
+                { label: "Storage", value: 25 },
+              ],
+            },
+          },
+        ])}
+      />
+    );
+
+    const breakdown = container.querySelector<HTMLElement>(
+      '[data-slot="component-block-breakdown"]'
+    ) as HTMLElement;
+    const ring = breakdown.querySelector("svg")?.parentElement as HTMLElement;
+    expect(ring).toHaveTextContent(/^$/);
+
+    fireEvent.pointerEnter(screen.getByText("Storage").closest("li") as HTMLElement);
+    expect(ring).toHaveTextContent(/^25%$/);
+
+    fireEvent.pointerLeave(breakdown);
+    expect(ring).toHaveTextContent(/^$/);
+  });
+
   // UT-060
   it("Should color a stat delta by goodWhen and copy a totals table as TSV", async () => {
     const stat = (goodWhen: "up" | "down"): BlockNode => ({

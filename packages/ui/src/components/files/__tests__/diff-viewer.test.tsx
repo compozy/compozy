@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -50,6 +51,23 @@ describe("DiffViewer", () => {
     expect(loadPatch).toHaveBeenCalledWith(items[0]);
     expect(screen.getByTestId("header-logo.png")).toHaveTextContent("unavailable");
     expect(onVisible).toHaveBeenCalledWith(["a.go", "logo.png"]);
+  });
+
+  // Invariant: the keyboard reaches the scroller, so the arrow and Page keys scroll the diff.
+  it("Should make the scrolling list a named tab stop", async () => {
+    render(
+      <DiffViewer
+        aria-label="File changes"
+        items={items}
+        loadPatch={async item => patchFor(item.path, "var x = 1")}
+        fileHeader={header}
+      />
+    );
+    await waitFor(() => expect(screen.getByTestId("header-a.go")).toHaveTextContent("ready"));
+    await userEvent.tab();
+    const list = screen.getByRole("group", { name: "File changes" });
+    expect(list).toHaveFocus();
+    expect(list).toContainElement(screen.getByTestId("header-a.go"));
   });
 
   it("Should refetch when an item's version changes and mark failed loads", async () => {

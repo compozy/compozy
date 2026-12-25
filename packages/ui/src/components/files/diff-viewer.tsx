@@ -6,6 +6,7 @@ import * as React from "react";
 import { cn } from "../../lib/utils";
 import type { DiffViewerItem, DiffViewerItemStatus } from "./diff-viewer-items";
 import { useDiffViewer, type DiffViewerContents } from "./hooks/use-diff-viewer";
+import { SCROLLER_FOCUS_RING, useScrollerFocus } from "./hooks/use-scroller-focus";
 
 export type {
   DiffViewerChangeType,
@@ -28,6 +29,8 @@ export interface DiffViewerFileHeaderState {
 
 export interface DiffViewerProps extends Omit<React.ComponentProps<"div">, "children" | "ref"> {
   ref?: React.Ref<DiffViewerHandle>;
+  /** Accessible name of the scrolling list of files, which is a tab stop. */
+  "aria-label"?: string;
   /** Ordered files; `id` is stable and `version` bumps when content changes. */
   items: readonly DiffViewerItem[];
   /**
@@ -60,11 +63,15 @@ function DiffViewer({
   collapsed = false,
   onVisibleItemsChange,
   fileHeader,
+  "aria-label": ariaLabel,
   className,
   ...props
 }: DiffViewerProps) {
   const { codeViewItems, handleRef, options, reload, scrollToItem, statusOf, syncVisible } =
     useDiffViewer({ collapsed, items, loadContents, loadPatch, mode, onVisibleItemsChange });
+
+  const scrollerRef = React.useRef<HTMLDivElement>(null);
+  useScrollerFocus(scrollerRef, ariaLabel);
 
   React.useImperativeHandle(ref, () => ({ scrollToItem, reloadItem: reload }), [
     scrollToItem,
@@ -77,14 +84,19 @@ function DiffViewer({
     <div
       data-slot="diff-viewer"
       data-mode={mode}
-      className={cn("flex h-full min-h-0 flex-col bg-canvas", className)}
+      className={cn(
+        "relative flex h-full min-h-0 flex-col bg-canvas",
+        SCROLLER_FOCUS_RING,
+        className
+      )}
       {...props}
     >
       <CodeView
         ref={handleRef}
         items={codeViewItems}
         options={options}
-        className="min-h-0 flex-1 overflow-auto"
+        containerRef={scrollerRef}
+        className="min-h-0 flex-1 overflow-auto outline-none"
         onScroll={(_, viewer) => syncVisible(viewer)}
         renderCustomHeader={
           fileHeader

@@ -36,7 +36,7 @@ import {
 
 const SOURCE_ROW_CLASS = "flex min-w-0 flex-col border-b border-line last:border-b-0";
 const SOURCE_SUMMARY_CLASS =
-  "flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1";
+  "flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1";
 const SOURCE_SKELETON_ROWS = ["catalog", "official", "preset", "custom"] as const;
 
 export interface MarketplaceSourceRowProps {
@@ -193,7 +193,7 @@ function MarketplaceSourceDetails({
   const reason = marketplaceSourceReason(source);
   return (
     <CollapsibleContent>
-      <div className="flex min-w-0 flex-col gap-1 pe-3 pb-2.5 ps-8.5 wrap-anywhere">
+      <div className="flex min-w-0 flex-col gap-1 pe-4 pb-2.5 ps-9.5 wrap-anywhere">
         <MarketplaceSourceRecoveryNotice source={source} />
         <PropertyRow
           data-testid={`${testId}-origin`}
