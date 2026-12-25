@@ -3896,6 +3896,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addToolErrorCode(baseline, string(tools.ErrorCodeAttentionRequiresAction)) == 0 {
 		t.Fatal("approved mark-seen tool error: no historical tool error enums found")
 	}
+	// A tool scope that names an unknown agent has its own code; existing codes stay unchanged.
+	if addToolErrorCode(baseline, string(tools.ErrorCodeAgentNotFound)) == 0 {
+		t.Fatal("approved unknown agent tool error: no historical tool error enums found")
+	}
 	// #1149: additive Goal wait status and attention reasons; no existing value is removed.
 	if addGoalWaitSchemas(baseline) == 0 {
 		t.Fatal("approved Goal wait additions: no historical Goal enums found")

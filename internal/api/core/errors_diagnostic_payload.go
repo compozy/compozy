@@ -125,6 +125,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	enrichProviderEnabledError(&payload, err)
 	payload.Diagnostic = errorDiagnosticItem(message, err)
 	enrichSessionInputError(&payload, err)
+	enrichRequestTimeoutError(&payload, err)
 	return payload
 }
 
@@ -428,6 +429,9 @@ func enrichDefinitionError(payload *contract.ErrorPayload, err error) {
 	}
 	if cause, ok := errors.AsType[*source.Error](err); ok {
 		payload.Code = string(cause.Code)
+	}
+	if _, ok := errors.AsType[*agentNotFoundError](err); ok {
+		payload.Code = deriveCodeAgentNotFound
 	}
 	for code, target := range map[string]error{
 		"session_superseded":         store.ErrSessionSuperseded,

@@ -21,6 +21,25 @@ Um cancelamento que esconde uma falha do servidor continua no nível WARN.
 Prazos de solicitação excedidos e falhas no banco de dados mantêm os respectivos códigos de erro do servidor.
 O cliente TypeScript trata `499` como erro definitivo do cliente. Um stream encerrado pelo próprio sinal de cancelamento termina sem aviso.
 
+## Respostas de erro
+
+A maioria das rotas responde a um erro com um texto e um código: `{"error": "<texto>", "code": "<código>"}`.
+Algumas famílias de rotas usam um objeto: `{"error": {"code": "<código>", "message": "<texto>"}}`. Perfis, ferramentas e terminais fazem isso.
+Em um script, use o status e o código. O texto pode mudar.
+
+A maioria das rotas compartilha estas respostas:
+
+| Status | Código                   | Causa                                                 | O que fazer                                                                 |
+| ------ | ------------------------ | ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| `404`  | `route_not_found`        | Nenhuma rota tem esse caminho e método.               | Verifique o caminho. Use um cliente da mesma versão do daemon.              |
+| `404`  | `agent_not_found`        | O agente não existe.                                  | Execute `compozy agent list`.                                               |
+| `410`  | `workspace_root_missing` | A pasta do projeto não existe.                        | Coloque a pasta de volta e tente novamente.                                 |
+| `503`  | `daemon_starting`        | O daemon não está pronto.                             | Aguarde o número de segundos do cabeçalho `Retry-After`.                    |
+| `503`  | nenhum                   | O daemon está em drenagem e não aceita trabalho novo. | Aguarde o número de segundos do cabeçalho `Retry-After`.                    |
+| `504`  | `request_timed_out`      | A solicitação passou do limite de tempo.              | Tente novamente. Após uma alteração, leia o estado antes de enviar de novo. |
+
+Com o status `409`, `route_not_found` trata da rota de runtime de um agente, e não do caminho da API.
+
 ## Por onde começar
 
 ### Automatizar o trabalho com sessões

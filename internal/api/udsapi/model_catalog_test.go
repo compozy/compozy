@@ -3,7 +3,6 @@ package udsapi
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -52,8 +51,10 @@ func TestUDSModelCatalogRoutes(t *testing.T) {
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404; body=%s", recorder.Code, recorder.Body.String())
 		}
-		if got, want := strings.TrimSpace(recorder.Body.String()), "404 page not found"; got != want {
-			t.Fatalf("body = %q, want %q", got, want)
+		var payload contract.ErrorPayload
+		decodeJSONResponse(t, recorder, &payload)
+		if payload.Code != "route_not_found" || payload.Error == "" {
+			t.Fatalf("payload = %#v, want route_not_found with a text", payload)
 		}
 	})
 }

@@ -43,7 +43,7 @@ func TestRespondErrorCancellation(t *testing.T) {
 		{"Should classify wrapped cancellation", fmt.Errorf("read: %w", context.Canceled), false, 500, 499},
 		{"Should classify canceled read commits", sql.ErrTxDone, true, 500, 499},
 		{"Should preserve live double commit errors", sql.ErrTxDone, false, 500, 500},
-		{"Should preserve request deadlines", context.DeadlineExceeded, false, 500, 500},
+		{"Should answer an expired deadline with a gateway timeout", context.DeadlineExceeded, false, 500, 504},
 		{"Should preserve database lock failures", errors.New("database is locked"), false, 500, 500},
 		{"Should retain server failures after the client disconnects", errors.New("database is locked"), true, 500, 499},
 		{"Should avoid server warnings for disconnected client errors", errors.New("unknown session"), true, 404, 499},
@@ -79,7 +79,13 @@ func TestRespondErrorCancellation(t *testing.T) {
 				} else if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), tc.err.Error()) || !strings.Contains(logs.String(), "original_status=500") {
 					t.Fatalf("disconnected server failure lost its cause: %s", logs.String())
 				}
-			} else if payload.Error != http.StatusText(http.StatusInternalServerError) || !strings.Contains(logs.String(), tc.err.Error()) {
+				return
+			}
+			want := http.StatusText(http.StatusInternalServerError)
+			if tc.status == http.StatusGatewayTimeout {
+				want = "The request took too long. Try again."
+			}
+			if payload.Error != want || !strings.Contains(logs.String(), tc.err.Error()) {
 				t.Fatalf("failure = %s, logs = %s", response.Body.String(), logs.String())
 			}
 		})
@@ -307,12 +313,14 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	tests := []struct {
-		name       string
-		status     int
-		err        error
-		mask       bool
-		wantErr    string
-		wantStatus int
+		name           string
+		status         int
+		err            error
+		mask           bool
+		wantErr        string
+		wantCode       string
+		wantStatus     int
+		wantRetryAfter string
 	}{
 		{name: "unknown error fallback", status: 0, err: nil, mask: false, wantErr: "unknown error", wantStatus: 200},
 		{
@@ -330,6 +338,59 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 			mask:       true,
 			wantErr:    admission.ErrDraining.Error(),
 			wantStatus: http.StatusServiceUnavailable,
+
+			wantRetryAfter: "2",
+		},
+		{
+			name:       "Should tell the client when to retry a daemon that starts",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("create session: %w", admission.ErrStarting),
+			mask:       true,
+			wantErr:    admission.ErrStarting.Error(),
+			wantCode:   admission.StartingCode,
+			wantStatus: http.StatusServiceUnavailable,
+
+			wantRetryAfter: "2",
+		},
+		{
+			name:       "Should not promise a retry time for another unavailable service",
+			status:     http.StatusServiceUnavailable,
+			err:        errors.New("scanner is off"),
+			wantErr:    "scanner is off",
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "Should report a missing project folder that no domain mapped",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("accept: %w", workspacepkg.ErrWorkspaceRootMissing),
+			mask:       true,
+			wantErr:    "accept: " + workspacepkg.ErrWorkspaceRootMissing.Error(),
+			wantCode:   "workspace_root_missing",
+			wantStatus: http.StatusGone,
+		},
+		{
+			name:       "Should hide the cause of an expired deadline on a masked transport",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("read private index: %w", context.DeadlineExceeded),
+			mask:       true,
+			wantErr:    "The request took too long. Try again.",
+			wantCode:   "request_timed_out",
+			wantStatus: http.StatusGatewayTimeout,
+		},
+		{
+			name:       "Should name the cause of an expired deadline on an operator transport",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("read index: %w", context.DeadlineExceeded),
+			wantErr:    "The request took too long. Try again. (read index: context deadline exceeded)",
+			wantCode:   "request_timed_out",
+			wantStatus: http.StatusGatewayTimeout,
+		},
+		{
+			name:       "Should keep the status that a domain chose for its own deadline",
+			status:     http.StatusBadGateway,
+			err:        fmt.Errorf("draft: %w", context.DeadlineExceeded),
+			wantErr:    "draft: context deadline exceeded",
+			wantStatus: http.StatusBadGateway,
 		},
 	}
 
@@ -348,8 +409,12 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 			if payload.Error != tt.wantErr {
 				t.Fatalf("payload.Error = %q, want %q", payload.Error, tt.wantErr)
 			}
-			if recorder.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantStatus)
+			if recorder.Code != tt.wantStatus || payload.Code != tt.wantCode {
+				t.Fatalf("status = %d, code = %q, want %d and %q",
+					recorder.Code, payload.Code, tt.wantStatus, tt.wantCode)
+			}
+			if got := recorder.Header().Get("Retry-After"); got != tt.wantRetryAfter {
+				t.Fatalf("Retry-After = %q, want %q", got, tt.wantRetryAfter)
 			}
 		})
 	}
@@ -463,6 +528,24 @@ func TestRespondOpenAIErrorRedaction(t *testing.T) {
 		}
 		if !strings.Contains(payload.Error.Message, "[REDACTED]") {
 			t.Fatalf("payload.Error.Message = %q, want redacted marker", payload.Error.Message)
+		}
+	})
+	t.Run("Should answer an expired deadline like the other routes", func(t *testing.T) {
+		t.Parallel()
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+
+		RespondOpenAIError(
+			ctx, http.StatusInternalServerError, fmt.Errorf("read models: %w", context.DeadlineExceeded), true,
+		)
+
+		var payload contract.OpenAIErrorResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		if recorder.Code != http.StatusGatewayTimeout || payload.Error.Type != "server_error" ||
+			payload.Error.Message != "The request took too long. Try again." {
+			t.Fatalf("status = %d, payload = %#v", recorder.Code, payload.Error)
 		}
 	})
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -188,7 +187,7 @@ func (h *BaseHandlers) GetAgent(c *gin.Context) {
 				return
 			}
 		}
-		h.respondError(c, http.StatusNotFound, os.ErrNotExist)
+		h.respondError(c, http.StatusNotFound, newAgentNotFoundError(target))
 		return
 	}
 	agentDefs, err := compozyconfig.LoadWorkspaceAgentDefs("", nil, h.HomePaths, profileName)
@@ -203,7 +202,7 @@ func (h *BaseHandlers) GetAgent(c *gin.Context) {
 		h.respondAgentWithEnvironment(c, new(h.agentCatalogEntryFromDef(agent, "")), &cfg)
 		return
 	}
-	h.respondError(c, http.StatusNotFound, os.ErrNotExist)
+	h.respondError(c, http.StatusNotFound, newAgentNotFoundError(strings.TrimSpace(c.Param("name"))))
 }
 
 // agentWorkspaceRef returns the project selector of an agent read. The User reference selects the

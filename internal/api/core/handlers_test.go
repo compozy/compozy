@@ -6996,8 +6996,9 @@ func TestBaseHandlersAgentCatalogEndpoints(t *testing.T) {
 		if err := json.Unmarshal(missingResp.Body.Bytes(), &missingPayload); err != nil {
 			t.Fatalf("json.Unmarshal(missing catalog error) error = %v; body=%s", err, missingResp.Body.String())
 		}
-		if !strings.Contains(missingPayload.Error, "file does not exist") {
-			t.Fatalf("missing catalog error = %q, want file-missing message", missingPayload.Error)
+		if missingPayload.Code != "agent_not_found" ||
+			missingPayload.Error != `Agent "missing" does not exist. Run "compozy agent list" to see the agents.` {
+			t.Fatalf("missing catalog payload = %#v, want the agent name and the next step", missingPayload)
 		}
 	})
 }

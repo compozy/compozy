@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -59,6 +60,8 @@ func StatusForToolError(err error) int {
 		errors.Is(err, toolspkg.ErrToolCanceled),
 		errors.Is(err, toolspkg.ErrToolTimedOut):
 		return http.StatusBadGateway
+	case errors.Is(err, workspacepkg.ErrAgentNotAvailable):
+		return http.StatusNotFound
 	default:
 		return http.StatusInternalServerError
 	}
@@ -187,12 +190,7 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 			payload.PartialResult = &partial
 		}
 	} else {
-		payload.Code = toolErrorCodeForStatus(status)
-		if reason, ok := toolspkg.ReasonOf(err); ok {
-			payload.ReasonCodes = []toolspkg.ReasonCode{reason}
-			payload.Layer = toolErrorLayer(payload.ReasonCodes)
-		}
-		payload.Message = safeToolErrorMessage(status, payload.Code, payload.ReasonCodes)
+		payload = untypedToolErrorPayload(err, status)
 	}
 	if maskInternal && status >= http.StatusInternalServerError &&
 		payload.Code != toolspkg.ErrorCodeResultPersistenceFailed {
@@ -205,6 +203,23 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 		payload.Message = http.StatusText(status)
 	}
 	return contract.ToolErrorResponse{Error: payload}
+}
+
+// untypedToolErrorPayload describes a registry failure without a ToolError.
+func untypedToolErrorPayload(err error, status int) contract.ToolErrorPayload {
+	if status == http.StatusNotFound && errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
+		return contract.ToolErrorPayload{
+			Code:    toolspkg.ErrorCodeAgentNotFound,
+			Message: "The agent of this request does not exist. " + agentListGuidance,
+		}
+	}
+	payload := contract.ToolErrorPayload{Code: toolErrorCodeForStatus(status)}
+	if reason, ok := toolspkg.ReasonOf(err); ok {
+		payload.ReasonCodes = []toolspkg.ReasonCode{reason}
+		payload.Layer = toolErrorLayer(payload.ReasonCodes)
+	}
+	payload.Message = safeToolErrorMessage(status, payload.Code, payload.ReasonCodes)
+	return payload
 }
 
 func toolFailureDetails(err error, toolErr *toolspkg.ToolError) map[string]json.RawMessage {

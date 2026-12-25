@@ -115,7 +115,7 @@ func (h *BaseHandlers) respondSessionPromptError(c *gin.Context, err error) {
 	status := StatusForSessionError(err)
 	normalized := normalizeErrorStatus(status, err, h.MaskInternalErrors)
 	_, hostedBindFailure := errors.AsType[*session.HostedMCPReadinessError](err)
-	if normalized.status == http.StatusInternalServerError || hostedBindFailure {
+	if normalized.status == http.StatusInternalServerError || requestTimedOut(status, err) || hostedBindFailure {
 		if restart := h.runtimeRestartStatus(c.Request.Context()); restart != nil {
 			h.logServerError(c, status, err)
 			guidance := "Restart the daemon before you send another message."

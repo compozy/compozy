@@ -130,6 +130,7 @@ func (h *BaseHandlers) respondDeriveError(c *gin.Context, status int, err error)
 		h.Logger.Warn("api: session derive failed after the child was committed",
 			"child_session_id", payload.ChildSessionID, "code", payload.Code, "error", err)
 	}
+	setAdmissionRetryAfter(c, normalized)
 	c.JSON(normalized.status, payload)
 }
 

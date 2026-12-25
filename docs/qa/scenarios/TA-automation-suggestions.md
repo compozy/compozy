@@ -31,3 +31,14 @@ Forensic evidence contract (SD-006) — each item cites timestamp, exact command
   concurrent resolution.
 - The dismissal latch proven by a re-emission attempt, the pending-cap enforcement at insert, and
   the rejected lifecycle-command prefill (nothing persisted).
+
+## Missing project folder
+
+QA impact 2026-12-24 (unverified): the list and Dismiss need only the registration of the workspace.
+
+1. List the suggestions of a project so that the starters exist. Then move the project folder away.
+2. List them again on HTTP, UDS and the CLI. Expect the stored suggestions and no new ones.
+3. Dismiss one. Expect that the next list does not contain it.
+4. Accept another one. Expect status `410` with the code `workspace_root_missing`, no Job, and a suggestion that stays
+   pending.
+5. Put the folder back and accept the same suggestion. Expect one Job.

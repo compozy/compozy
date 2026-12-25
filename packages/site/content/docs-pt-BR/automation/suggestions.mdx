@@ -13,6 +13,8 @@ compozy automation suggestions --workspace /absolute/path/to/workspace -o json
 
 A primeira listagem de cada workspace inicializa o catálogo sem duplicar entradas em consultas posteriores. Cada proposta inclui o payload exato do job que o CompozyOS validará no aceite, com agente, prompt, agendamento, política de compensação e vínculo com o workspace.
 
+Se a pasta do projeto não existir, você ainda pode listar e dispensar as sugestões armazenadas. O CompozyOS não adiciona novas. Você só pode aceitar uma sugestão quando a pasta voltar. Até lá, a API responde `410` com o código `workspace_root_missing`.
+
 ## Crie um job sugerido
 
 Ao aceitar uma sugestão pendente, você muda o estado para `accepted` e cria o job determinístico dela. A validação e o armazenamento seguem o mesmo fluxo da criação dinâmica de jobs comuns.

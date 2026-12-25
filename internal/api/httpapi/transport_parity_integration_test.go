@@ -643,8 +643,15 @@ func testHTTPTransportExtensionParityMatchesUDS(t *testing.T) {
 						body,
 					)
 				}
-				if got, want := strings.TrimSpace(string(body)), "404 page not found"; got != want {
-					t.Fatalf("%s legacy %s error body = %q, want %q", item.transport, legacy, got, want)
+				var payload compozycontract.ErrorPayload
+				if err := json.Unmarshal(body, &payload); err != nil || payload.Code != "route_not_found" {
+					t.Fatalf(
+						"%s legacy %s error body = %q (%v), want route_not_found",
+						item.transport,
+						legacy,
+						body,
+						err,
+					)
 				}
 			})
 		}
