@@ -33,6 +33,7 @@ export function SessionBoardCardTitle({
           untitled && "font-normal text-subtle",
           archived && "text-muted-foreground"
         )}
+        title={title}
       >
         {title}
       </span>

@@ -212,7 +212,7 @@ function MissedRunsRow({ draft, form }: { draft: AutomationFormDraft; form: Auto
     >
       <NativeSelect
         aria-label={m.automation_missed_runs({}, { locale })}
-        className="w-52"
+        className="max-w-full min-w-52"
         data-testid="automation-missed-runs"
         onChange={event => {
           const next = event.target.value as MissedChoice;
@@ -286,7 +286,7 @@ function OptionRow({
           <div className="text-form-hint text-muted-foreground">{description}</div>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="flex max-w-full shrink-0 items-center gap-2">{children}</div>
     </div>
   );
 }
