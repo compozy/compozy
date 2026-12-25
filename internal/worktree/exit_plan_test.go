@@ -90,7 +90,8 @@ func TestExitPlan(t *testing.T) {
 				statusCalls++
 			}
 		}
-		if statusCalls != 1 || plan.CommitScope.UntrackedTotal != 1 || plan.CommitScope.UntrackedFiles[0] != "src/new.go" {
+		if statusCalls != 1 || plan.CommitScope.UntrackedTotal != 1 ||
+			plan.CommitScope.UntrackedFiles[0] != "src/new.go" {
 			t.Fatalf("status calls = %d, scope = %+v", statusCalls, plan.CommitScope)
 		}
 		if got := events.count(EventStatusRefreshed); got != 0 {

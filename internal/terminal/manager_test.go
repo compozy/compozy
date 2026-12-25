@@ -4035,7 +4035,9 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		exit.BackgroundProcessesStopped = true
 		proc.complete(exit)
 		completion := <-completed
-		if completion.err != nil || !completion.result.BackgroundProcessesStopped || completion.result.TerminalID != nil || completion.result.Output != "plain output" ||
+		if completion.err != nil || !completion.result.BackgroundProcessesStopped ||
+			completion.result.TerminalID != nil ||
+			completion.result.Output != "plain output" ||
 			len(completion.result.CommandID) != 20 ||
 			!completion.result.Untrusted ||
 			completion.result.StillRunning {

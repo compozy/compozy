@@ -26395,6 +26395,7 @@ export interface components {
       yield_ms?: number;
     };
     TerminalExecResponse: {
+      background_processes_stopped?: boolean;
       command_id: string;
       /** Format: int64 */
       duration_ms: number;
@@ -26412,6 +26413,7 @@ export interface components {
     TerminalExitPayload: {
       /** Format: date-time */
       at: string;
+      background_processes_stopped?: boolean;
       /** @enum {string} */
       cause: "exited" | "signaled" | "unknown";
       code?: number | null;
@@ -26584,6 +26586,7 @@ export interface components {
       until: string;
     };
     TerminalWaitResponse: {
+      background_processes_stopped?: boolean;
       exit_code?: number | null;
       input_pending?: boolean;
       reason: string;

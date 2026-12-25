@@ -15318,6 +15318,7 @@ export type TerminalExecRequest = {
 };
 
 export type TerminalExecResponse = {
+  background_processes_stopped?: boolean;
   command_id: string;
   duration_ms: number;
   exit_code: number | null;
@@ -15333,6 +15334,7 @@ export type TerminalExecResponse = {
 
 export type TerminalExitPayload = {
   at: string;
+  background_processes_stopped?: boolean;
   cause: "exited" | "signaled" | "unknown";
   code?: number | null;
   signal?: "INT" | "TERM" | "KILL" | "HUP";
@@ -15506,6 +15508,7 @@ export type TerminalWaitRequest = {
 };
 
 export type TerminalWaitResponse = {
+  background_processes_stopped?: boolean;
   exit_code?: number | null;
   input_pending?: boolean;
   reason: string;

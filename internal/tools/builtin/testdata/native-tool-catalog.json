@@ -4676,7 +4676,7 @@
     "destructive": true,
     "open_world": true,
     "input_schema_digest": "17c5b59d6355455c0ab3067b6f19465abff495dd3b5d96d5cac53d2f0e477f1d",
-    "output_schema_digest": "5c27e455f3d3b3e5ecb59ce2625fe448ae6ee5ccda3a981740cc956ac266af28",
+    "output_schema_digest": "855caec1a614e57b41e0685bc3523dc88fe0c65354ca2cd6fc56804065fd614e",
     "result_contract": "single",
     "single_result_reason": "content",
     "required_capabilities": [
@@ -4784,7 +4784,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "0f15870e471057c7ef0dd660b2b6308f18bae33ad85e9737139cb1a7ffddf585",
-    "output_schema_digest": "ada14adbb2a5b61a77ac49d2503559534803a26b4ecd7feb7b9549ed50fce79c",
+    "output_schema_digest": "02c595807fc42dcfb6c0d363311d811d40fc1d3a4fb883e5c272774c62f7bdad",
     "result_contract": "single",
     "single_result_reason": "content",
     "required_capabilities": [

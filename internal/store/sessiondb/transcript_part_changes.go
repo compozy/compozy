@@ -13,7 +13,8 @@ func readChangedTranscriptEntry(
 	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptChangesRow, base *transcript.PatchBase,
 ) (transcript.Entry, error) {
 	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
-	if base != nil && base.StartSequence == row.StartSequence && !stored.complete && base.Sequence < row.UpdatedSequence &&
+	if base != nil && base.StartSequence == row.StartSequence && !stored.complete &&
+		base.Sequence < row.UpdatedSequence &&
 		base.PartCount > 0 &&
 		int64(base.PartCount) <= stored.parts &&
 		!row.MarkerJson.Valid {

@@ -55886,6 +55886,9 @@
       },
       "TerminalExecResponse": {
         "properties": {
+          "background_processes_stopped": {
+            "type": "boolean"
+          },
           "command_id": {
             "type": "string"
           },
@@ -55957,6 +55960,9 @@
           "at": {
             "format": "date-time",
             "type": "string"
+          },
+          "background_processes_stopped": {
+            "type": "boolean"
           },
           "cause": {
             "enum": [
@@ -56650,6 +56656,9 @@
       },
       "TerminalWaitResponse": {
         "properties": {
+          "background_processes_stopped": {
+            "type": "boolean"
+          },
           "exit_code": {
             "nullable": true,
             "type": "integer"
