@@ -346,7 +346,9 @@ export function useSessionListBulkSelection({
   }
   const selectedSubagents = [...subagentTargets.values()];
   const selectedIdSet = new Set(selection.selectedIds);
-  const lifecyclePending = sessionActions.pendingAction !== null;
+  // A selection can hold a row that still works, so its verbs wait for the rows too.
+  const lifecyclePending =
+    sessionActions.pendingAction !== null || sessionActions.pendingSessionIds.length > 0;
   const folderMove = useSessionListBulkFolders({
     source: folders,
     sessions,

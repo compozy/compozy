@@ -31,6 +31,8 @@ import {
   invalidateSessionMutationQueries,
   invalidateWorkspaceSessionCatalog,
 } from "../lib/session-query-invalidation";
+import { settleSessionDeparture } from "../lib/session-departure-settle";
+import { startSessionDeparture } from "../stores/session-departures-store";
 import { withdrawSessionSearches } from "../lib/session-search-removal";
 import type { SessionPayload } from "../types";
 import {
@@ -442,16 +444,19 @@ export function useArchiveSession(options: { requestOwnerId?: string } = {}) {
           ? archiveSession(workspace, id, profile_name, signal, stop ?? false, processes)
           : archiveSession(workspace, id, profile_name, signal, stop ?? false);
       }),
-    onSettled: (_data, _error, { id, workspace_id, descendants, computerId }) => {
-      for (const target of [{ id }, ...(descendants ?? [])]) {
-        void invalidateSessionMutationQueries(
-          queryClient,
-          sessionOwnerWorkspace(workspace_id, locale),
-          target.id,
-          computerId
-        );
-      }
-    },
+    onMutate: ({ id, descendants, computerId }) =>
+      startSessionDeparture("archive", [{ id }, ...(descendants ?? [])], computerId),
+    onSettled: (_data, error, { id, workspace_id, descendants, computerId }, release) =>
+      settleSessionDeparture(
+        queryClient,
+        {
+          workspaceId: sessionOwnerWorkspace(workspace_id, locale),
+          sessionIds: [id, ...(descendants ?? []).map(descendant => descendant.id)],
+          computerId,
+        },
+        error,
+        release
+      ),
   });
 }
 
@@ -475,13 +480,13 @@ export function useUnarchiveSession() {
             )
           : unarchiveSession(sessionOwnerWorkspace(workspace_id, locale), id, profile_name, signal)
       ),
-    onSettled: (_data, _error, { id, workspace_id, computerId }) => {
-      void invalidateSessionMutationQueries(
+    onMutate: ({ id, computerId }) => startSessionDeparture("unarchive", [{ id }], computerId),
+    onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
+      settleSessionDeparture(
         queryClient,
-        sessionOwnerWorkspace(workspace_id, locale),
-        id,
-        computerId
-      );
-    },
+        { workspaceId: sessionOwnerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        error,
+        release
+      ),
   });
 }

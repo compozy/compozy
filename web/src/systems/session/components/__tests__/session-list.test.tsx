@@ -84,6 +84,7 @@ import {
   sessionLabelViewKey,
 } from "../../lib/session-labels-view-state";
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
+import { startSessionDeparture } from "../../stores/session-departures-store";
 import { useSessionListView } from "../../hooks/use-session-list-view";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
 import { SessionWindowPhoneContext } from "../../contexts/session-window-phone-context";
@@ -935,6 +936,25 @@ describe("SessionList selection", () => {
     expect(progress("other")).toBeInTheDocument();
     expect(progress("stopped")).not.toBeInTheDocument();
   });
+
+  // Invariant: single actions do not wait for each other. Only the row that works is locked, and
+  // its button can keep the focus, because a question about the row returns the focus to it.
+  it("Should lock only the row that works during a single action", async () => {
+    const user = userEvent.setup();
+    const { actions } = renderList({ actions: { pendingSessionIds: ["running"] } });
+    const working = screen.getByTestId("session-row-actions-running");
+    expect(working).toHaveAttribute("aria-disabled", "true");
+    expect(within(working).getByRole("status")).toBeInTheDocument();
+    working.focus();
+    expect(working).toHaveFocus();
+
+    const other = screen.getByTestId("session-row-actions-stopped");
+    expect(within(other).queryByRole("status")).not.toBeInTheDocument();
+    await user.click(other);
+    await user.click(await screen.findByTestId("session-row-archive-stopped"));
+    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(sessions[1]);
+  });
+
   it.each([{ ctrlKey: true }, { metaKey: true }])(
     "keeps editable filter shortcuts separate from bulk actions (%o)",
     modifier => {
@@ -1201,6 +1221,40 @@ describe("SessionList subagents", () => {
       "aria-expanded",
       "true"
     );
+  });
+
+  // Invariant: a row on its way out leaves at once and comes back when its request gives it up.
+  // The root of a thread stays while a child that the archive does not take still needs it.
+  it("Should take a leaving session off the list and keep the root of a remaining child", () => {
+    const parent = row("parent");
+    const child = row("child", { lineage: lineage("parent") });
+    renderList({ sessions: [parent, child, row("alone")] });
+    const shown = () =>
+      screen
+        .queryAllByTestId(/^session-sidebar-session-/)
+        .map(element => element.getAttribute("data-session-id"));
+    const leave = (...rows: SessionPayload[]) => {
+      let release = () => {};
+      act(() => {
+        release = startSessionDeparture("archive", rows);
+      });
+      return () => act(() => release());
+    };
+    const before = shown();
+    expect([...before].sort()).toEqual(["alone", "child", "parent"]);
+
+    const returnAlone = leave(row("alone"));
+    expect(shown()).not.toContain("alone");
+    returnAlone();
+    expect(shown()).toEqual(before);
+
+    const returnRoot = leave(parent);
+    expect(shown()).toEqual(before);
+    const returnChild = leave(child);
+    expect(shown()).toEqual(["alone"]);
+    returnChild();
+    returnRoot();
+    expect(shown()).toEqual(before);
   });
 
   it("UT-W18: a parent whose only child is the viewed subagent gets no child-session toggle", () => {

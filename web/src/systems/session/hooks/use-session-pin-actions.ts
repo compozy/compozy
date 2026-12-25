@@ -15,12 +15,13 @@ import type { SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
 import { requireWorkspace } from "./session-action-workspace";
 import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
+import { useSessionRowWork } from "./use-session-row-work";
 
 export interface SessionPinActions {
   onPin: (session: SessionPayload) => void;
   onUnpin: (session: SessionPayload) => void;
-  /** The pin change in flight, until its catalogs reread: its row's verbs wait for it. */
-  pending: { action: "pin" | "unpin"; sessionId: string } | null;
+  /** The rows with a pin change in flight, until its catalogs reread: their verbs wait for it. */
+  pendingSessionIds: readonly string[];
   /** The polite announcement of the last pin change: "Pinned <title>." */
   announcement: string;
 }
@@ -40,6 +41,7 @@ export function useSessionPinActions(
   const queryClient = useQueryClient();
   const request = useAbortableMutationRequest();
   const [announcement, setAnnouncement] = useState("");
+  const rowWork = useSessionRowWork();
   const mutation = useMutation({
     mutationFn: ({
       session,
@@ -101,27 +103,22 @@ export function useSessionPinActions(
       );
     },
   });
-  const pending =
-    mutation.isPending && mutation.variables
-      ? {
-          action: mutation.variables.pinned ? ("pin" as const) : ("unpin" as const),
-          sessionId: sessionRowKeyFor(mutation.variables.session, mutation.variables.computerId),
-        }
-      : null;
+  const setPinned = (session: SessionPayload, pinned: boolean) =>
+    rowWork.run(
+      session,
+      () =>
+        mutation.mutateAsync({
+          session,
+          pinned,
+          computerId: computerOf?.(session) ?? sessionComputerOf(session),
+        }),
+      // The mutation reports its own failure.
+      () => {}
+    );
   return {
-    onPin: session =>
-      mutation.mutate({
-        session,
-        pinned: true,
-        computerId: computerOf?.(session) ?? sessionComputerOf(session),
-      }),
-    onUnpin: session =>
-      mutation.mutate({
-        session,
-        pinned: false,
-        computerId: computerOf?.(session) ?? sessionComputerOf(session),
-      }),
-    pending,
+    onPin: session => setPinned(session, true),
+    onUnpin: session => setPinned(session, false),
+    pendingSessionIds: rowWork.workingIds,
     announcement,
   };
 }
@@ -205,7 +202,7 @@ function focusMovedSessionRow(
  * A session list's host actions with Pin to top and Unpin added, the list's content ref the focus
  * move searches, and the polite announcement to render: after a pin change settles, focus lands
  * on the session's row (`<testIdPrefix>-session-<id>`) in its new place once the list shows it
- * there (`focusMovedSessionRow`). While a change is in flight its row's verbs wait.
+ * there (`focusMovedSessionRow`). While a change is in flight, only its row's verbs wait.
  */
 export function useSessionListPin(
   hostActions: SessionLifecycleActionHandlers,
@@ -224,17 +221,16 @@ export function useSessionListPin(
     },
     session => sessionComputerOf(session)
   );
-  const pending = pin.pending;
   return {
     contentRef,
     sessionActions: {
       ...hostActions,
       onPin: pin.onPin,
       onUnpin: pin.onUnpin,
-      pendingAction: hostActions.pendingAction ?? pending?.action ?? null,
-      pendingSessionIds: pending
-        ? [...hostActions.pendingSessionIds, pending.sessionId]
-        : hostActions.pendingSessionIds,
+      pendingSessionIds:
+        pin.pendingSessionIds.length > 0
+          ? [...hostActions.pendingSessionIds, ...pin.pendingSessionIds]
+          : hostActions.pendingSessionIds,
     },
     announcement: pin.announcement,
   };

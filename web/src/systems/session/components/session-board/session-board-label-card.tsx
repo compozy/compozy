@@ -20,6 +20,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { useSessionLeaving } from "../../hooks/use-session-departures";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import { sessionBoardColumns, type SessionBoardPayload } from "../../lib/session-board-contract";
@@ -38,6 +39,7 @@ import {
   sessionSectionKey,
   sessionComputerOf,
   sessionOwnerKeyFor,
+  withSessionComputer,
 } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
@@ -357,6 +359,9 @@ export function SessionBoardLabelCard({
   actions,
 }: SessionBoardLabelCardProps) {
   const locale = useLocale();
+
+  const leaving = useSessionLeaving(withSessionComputer(root, computerId));
+  if (leaving) return null;
 
   const meta = deriveBoardLabelCardMeta(
     {

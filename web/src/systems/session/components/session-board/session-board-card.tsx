@@ -13,6 +13,7 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { useSessionCreator } from "../../hooks/use-session-creator";
+import { useSessionLeaving } from "../../hooks/use-session-departures";
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowLive } from "../../hooks/use-session-row-live";
 import { useSessionHasDraft } from "../../hooks/use-session-store";
@@ -290,6 +291,8 @@ export const SessionBoardCard = memo(function SessionBoardCard({
   const writable = useContext(SessionWritableComputersContext);
   const readOnly = isBoardCardReadOnly(computer?.offline === true, effectiveComputerId, writable);
   const cardSelection = useSessionBoardCardSelection(rowKey);
+  const leaving = useSessionLeaving(session);
+  if (leaving) return null;
   const selection = readOnly ? null : cardSelection;
   const hasIntegratedLabels = boardCardHasIntegratedLabels(session, props.hideLabelMarks);
   const alwaysOn = isAlwaysOnSession(session);

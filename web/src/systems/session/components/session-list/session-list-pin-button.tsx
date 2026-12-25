@@ -8,6 +8,7 @@ import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { isSubagentSession } from "../../lib/session-hierarchy";
 import { sessionIsInLater } from "../../lib/session-later";
 import { sessionMenuActions } from "../../lib/session-menu-actions";
+import { sessionRowBusy } from "../../lib/session-row-busy";
 import type { SessionPayload } from "../../types";
 
 /**
@@ -20,7 +21,10 @@ export function SessionListPinButton({
   actions,
 }: {
   session: SessionPayload;
-  actions: Pick<SessionLifecycleActionHandlers, "onPin" | "onUnpin" | "pendingAction">;
+  actions: Pick<
+    SessionLifecycleActionHandlers,
+    "onPin" | "onUnpin" | "pendingAction" | "pendingSessionIds"
+  >;
 }) {
   const locale = useLocale();
 
@@ -40,7 +44,7 @@ export function SessionListPinButton({
             size="icon-sm"
             aria-label={`${label}: ${title}`}
             data-testid={`session-row-pin-${session.id}`}
-            disabled={actions.pendingAction !== null}
+            disabled={sessionRowBusy(actions, session)}
             onClick={() => verb(session)}
           />
         }
