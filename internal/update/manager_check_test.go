@@ -733,26 +733,36 @@ func TestManagerCheck(t *testing.T) {
 
 		manager := &Manager{currentVersion: "v1.0.0", runtimeOS: runtimeOSWindows, runtimeArch: runtimeArchAMD64}
 
-		state := manager.composeState(
-			installInfo{Method: string(InstallMethodDirectBinary)},
-			&Release{
-				Version:    "v1.1.0",
-				ReleaseURL: "https://github.com/compozy/compozy/releases/tag/v1.1.0",
-			},
-			nil,
-		)
+		release := &Release{
+			Version:    "v1.1.0",
+			ReleaseURL: "https://github.com/compozy/compozy/releases/tag/v1.1.0",
+		}
+		state := manager.composeState(installInfo{Method: string(InstallMethodDirectBinary)}, release, nil)
 		if state.Status != StatusUnsupported {
 			t.Fatalf("state.Status = %q, want %q", state.Status, StatusUnsupported)
 		}
 		if !strings.Contains(state.Recommendation, "compozy.exe") {
 			t.Fatalf("state.Recommendation = %q, want Windows manual guidance", state.Recommendation)
 		}
+		goState := manager.composeState(
+			installInfo{Method: string(InstallMethodGoInstall), Managed: true},
+			release,
+			nil,
+		)
+		if !strings.Contains(goState.Recommendation, "compozy.exe") {
+			t.Fatalf("Go recommendation = %q, want Windows manual guidance", goState.Recommendation)
+		}
 	})
 
 	t.Run("Should defer managed npm and go-install updates with package-specific guidance", func(t *testing.T) {
 		t.Parallel()
 
-		manager := &Manager{currentVersion: "v1.0.0", runtimeOS: runtimeOSLinux, runtimeArch: runtimeArchAMD64}
+		goBinDir := filepath.Join("dora's code", "bin")
+		quotedGoBinDir := "'" + filepath.Join(`dora'\''s code`, "bin") + "'"
+		manager := &Manager{
+			currentVersion: "v1.0.0", runtimeOS: runtimeOSLinux, runtimeArch: runtimeArchAMD64,
+			executablePath: filepath.Join(goBinDir, "compozy"),
+		}
 		tests := []struct {
 			name   string
 			method InstallMethod
@@ -764,9 +774,10 @@ func TestManagerCheck(t *testing.T) {
 				want:   "npm update -g @compozy/cli",
 			},
 			{
-				name:   "Should recommend public go install path for Go installs",
+				name:   "Should replace a binary in the Go directory with the hosted installer",
 				method: InstallMethodGoInstall,
-				want:   "go install github.com/compozy/compozy@latest",
+				want: "Use `curl -fsSL https://compozy.com/install.sh | sh -s -- --version v1.1.0 --skip-bootstrap --dir " +
+					quotedGoBinDir + "`.",
 			},
 		}
 
@@ -783,6 +794,115 @@ func TestManagerCheck(t *testing.T) {
 					t.Fatalf("state = %#v, want deferred managed update", state)
 				}
 				if !strings.Contains(state.Recommendation, tc.want) {
+					t.Fatalf("state.Recommendation = %q, want %q", state.Recommendation, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("Should update a Linux package from the release files unless its manager is declared", func(t *testing.T) {
+		t.Parallel()
+
+		const downloads = "https://github.com/compozy/compozy/releases/download/v1.1.0/"
+		release := &Release{
+			Version:    "v1.1.0",
+			ReleaseURL: "https://github.com/compozy/compozy/releases/tag/v1.1.0",
+		}
+		for _, name := range []string{
+			"CompozyOS-1.1.0-linux-x64.deb",
+			"compozy-1.1.0-1.aarch64.rpm",
+			"compozy-1.1.0-1.x86_64.rpm.sbom.json",
+			"compozy-1.1.0-1.x86_64.rpm",
+			"compozy_1.1.0_amd64.deb.sbom.json",
+			"compozy_1.1.0_amd64.deb",
+			"compozy_1.1.0_arm64.deb",
+		} {
+			release.Assets = append(release.Assets, ReleaseAsset{Name: name, DownloadURL: downloads + name})
+		}
+		tests := []struct {
+			name     string
+			declared string
+			tools    []string
+			arch     string
+			want     string
+		}{
+			{
+				name:  "Should download and install the .deb file on amd64",
+				tools: []string{"dpkg"},
+				arch:  runtimeArchAMD64,
+				want: "Use `curl -fLO " + downloads + "compozy_1.1.0_amd64.deb && " +
+					"sudo apt install ./compozy_1.1.0_amd64.deb`.",
+			},
+			{
+				name:  "Should download and install the .deb file on arm64",
+				tools: []string{"dpkg"},
+				arch:  runtimeArchARM64,
+				want: "Use `curl -fLO " + downloads + "compozy_1.1.0_arm64.deb && " +
+					"sudo apt install ./compozy_1.1.0_arm64.deb`.",
+			},
+			{
+				name:  "Should install the .rpm file with dnf",
+				tools: []string{"rpm", "dnf"},
+				arch:  runtimeArchAMD64,
+				want:  "Use `sudo dnf install " + downloads + "compozy-1.1.0-1.x86_64.rpm`.",
+			},
+			{
+				name:  "Should install the .rpm file with rpm when dnf is absent",
+				tools: []string{"rpm"},
+				arch:  runtimeArchARM64,
+				want:  "Use `sudo rpm -U " + downloads + "compozy-1.1.0-1.aarch64.rpm`.",
+			},
+			{
+				name:     "Should keep the repository command of a declared manager",
+				declared: "apt",
+				tools:    []string{"dpkg"},
+				arch:     runtimeArchAMD64,
+				want:     "Use `sudo apt update && sudo apt upgrade compozy`.",
+			},
+			{
+				name:  "Should link the release when it has no package for the architecture",
+				tools: []string{"dpkg"},
+				arch:  "riscv64",
+				want: "Download the CompozyOS package for this computer from " + release.ReleaseURL +
+					" and install it with your package manager.",
+			},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				manager := testManager(t, &Config{
+					RuntimeOS:   runtimeOSLinux,
+					RuntimeArch: tc.arch,
+					ExecutablePath: func() (string, error) {
+						return managedPathUsrBin, nil
+					},
+					Getenv: func(key string) string {
+						if key == ManagedEnvName {
+							return tc.declared
+						}
+						return ""
+					},
+					LookPath: func(name string) (string, error) {
+						if slices.Contains(tc.tools, name) {
+							return "/usr/bin/" + name, nil
+						}
+						return "", os.ErrNotExist
+					},
+					RunCommand: func(context.Context, string, ...string) (string, error) {
+						return "compozy", nil
+					},
+				})
+				install, err := manager.detectInstall(t.Context())
+				if err != nil {
+					t.Fatalf("detectInstall() error = %v", err)
+				}
+				state := manager.composeState(install, release, nil)
+				if state.Status != StatusAvailable || !state.Managed {
+					t.Fatalf("state = %#v, want deferred managed update", state)
+				}
+				if state.Recommendation != tc.want {
 					t.Fatalf("state.Recommendation = %q, want %q", state.Recommendation, tc.want)
 				}
 			})
@@ -825,7 +945,7 @@ func TestManagerCheck(t *testing.T) {
 			{
 				name:   "Should pin the exact beta for Go installs",
 				method: InstallMethodGoInstall,
-				want:   "go install github.com/compozy/compozy@v0.3.0-beta.2",
+				want:   "curl -fsSL https://compozy.com/install.sh | sh -s -- --version v0.3.0-beta.2 ",
 			},
 			{
 				name:      "Should route Homebrew beta users to the hosted installer",

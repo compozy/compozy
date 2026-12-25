@@ -325,6 +325,9 @@ func updateBundle(record updateRecord, cause error) outputBundle {
 					keyValue{Label: updateMessageLabel, Value: humanUpdateMessage(&record.Runtime, cause)},
 				)
 			}
+			if advice := humanUpdateAdvice(&record.Runtime); advice != "" {
+				rows = append(rows, keyValue{Label: "Recommendation", Value: advice})
+			}
 			if record.App != nil {
 				rows = append(
 					rows,

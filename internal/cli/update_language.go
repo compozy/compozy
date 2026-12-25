@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	compozyupdate "github.com/compozy/compozy/internal/update"
@@ -14,6 +15,9 @@ const (
 	blockedRuntimeMessage = "A runtime update is already in progress (holder pid %d). Retry after it completes."
 	updateRestartHint     = " Run `compozy daemon stop && compozy daemon start` to restart the installed runtime."
 )
+
+// updateAdviceValue matches the commands and links in the update advice. They stay the same in each language.
+var updateAdviceValue = regexp.MustCompile("`[^`]+`|https://\\S+")
 
 func humanUpdateStatus(status compozyupdate.Status) string {
 	return humanState("update_status.", string(status))
@@ -68,6 +72,27 @@ func knownUpdateMessage(message string) string {
 		return translated
 	}
 	return message
+}
+
+// humanUpdateAdvice returns the manual step for a runtime that this command cannot update.
+func humanUpdateAdvice(runtime *compozyupdate.RuntimeTrackState) string {
+	if runtime.Status != compozyupdate.StatusUnsupported &&
+		(!runtime.Managed || runtime.Status != compozyupdate.StatusAvailable) {
+		return ""
+	}
+	advice := runtime.Recommendation
+	if !usePortuguese() {
+		return advice
+	}
+	label, ok := portugueseOutput()["update_advice."+updateAdviceValue.ReplaceAllLiteralString(advice, "%s")]
+	if !ok {
+		return advice
+	}
+	var values []any
+	for _, value := range updateAdviceValue.FindAllString(advice, -1) {
+		values = append(values, value)
+	}
+	return fmt.Sprintf(label, values...)
 }
 
 func renderUpdateExecutionError(err error) (string, bool) {

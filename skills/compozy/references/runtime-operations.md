@@ -38,6 +38,8 @@ A revoked session requires a new sign-in.
 `compozy update` installs the latest stable release; an install still on a v0.3.0 beta moves to it
 in place. For install channels, follow the compozy.com docs instead of package managers, which may
 lag the latest release.
+For a runtime that a package manager or a Linux package owns, the command changes nothing. Run the
+command in `runtime.recommendation` to update it.
 
 The command checks both the runtime and desktop app, applies the runtime first, and stages a closed
 app for its next launch. Use `--check` for a read-only result and `--cancel` only for a dormant
