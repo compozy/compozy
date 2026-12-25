@@ -57,7 +57,6 @@ export function AccountEmailSection({
             checked={marketingOptIn}
             disabled={disabled}
             onCheckedChange={onToggleMarketingOptIn}
-            size="sm"
           />
         }
         description={m.account_whats_new_in_compozyos_tips_and_occasional_offers({}, { locale })}

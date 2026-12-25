@@ -50,7 +50,6 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
                   },
                 }))
               }
-              size="sm"
             />
           }
         />
@@ -70,7 +69,6 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
                   sources: { ...current.sources, git: { ...current.sources.git, enabled } },
                 }))
               }
-              size="sm"
             />
           }
         />
@@ -101,7 +99,6 @@ export function PolicySection({ draft, setDraft, canMutate }: PolicySectionProps
                   trust: { ...current.trust, allow_unverified: allowUnverified },
                 }))
               }
-              size="sm"
             />
           }
         />

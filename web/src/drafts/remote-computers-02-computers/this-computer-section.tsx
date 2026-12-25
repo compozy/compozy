@@ -142,7 +142,6 @@ function HostedRouteSubRow({
           aria-label="Hosted route"
           checked={local.hostedRouteEnabled}
           onCheckedChange={onToggleHostedRoute}
-          size="sm"
         />
       }
       description={description}
@@ -285,7 +284,6 @@ export function ThisComputerSection({
             checked={local.localRunAgents}
             disabled={runAgentsDisabled}
             onCheckedChange={onRequestToggleRunAgents}
-            size="sm"
           />
         }
         description={
@@ -304,7 +302,6 @@ export function ThisComputerSection({
             aria-label="Remote access"
             checked={local.remoteEnabled}
             onCheckedChange={onToggleRemoteEnabled}
-            size="sm"
           />
         }
         description={
@@ -332,7 +329,6 @@ export function ThisComputerSection({
                 aria-label="Require approval for new devices"
                 checked={local.requireDeviceApproval}
                 onCheckedChange={onToggleRequireApproval}
-                size="sm"
               />
             }
             description="Hold the first connection from an unknown device until you approve it here or on a device trusted for admin."
