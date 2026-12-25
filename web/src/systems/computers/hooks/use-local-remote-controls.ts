@@ -35,8 +35,12 @@ import { useRemoteLink } from "./use-remote-link";
 
 const HOSTED_ROUTE_POLL_INTERVAL_MS = 1_500;
 
-function isUnlinkedRemoteHostError(error: unknown) {
-  return error instanceof RemoteHostApiError && error.code === "remote_not_linked";
+/** A computer without its keys cannot use its link again, so it needs a new one like an unlinked computer. */
+function needsRemoteLink(error: unknown) {
+  return (
+    error instanceof RemoteHostApiError &&
+    (error.code === "remote_not_linked" || error.code === "remote_keys_missing")
+  );
 }
 
 export function useLocalRemoteControls({
@@ -75,19 +79,20 @@ export function useLocalRemoteControls({
     []
   );
 
-  // Poll `/api/remote` while Hosted route is starting or retrying until it reaches `ready`.
+  // Poll `/api/remote` until Hosted route reaches `ready` and remote access starts after an error.
   const hostedRouteEnabled = Boolean(remoteStatusQuery.data?.cloud_route?.enabled);
   const hostedRouteState = remoteStatusQuery.data?.cloud_route?.state;
-  const shouldPollHostedRoute =
-    signedIn && remoteEnabled && hostedRouteEnabled && hostedRouteState !== "ready";
+  const waitsForHostedRoute = signedIn && hostedRouteEnabled && hostedRouteState !== "ready";
+  const shouldPollRemoteStatus =
+    remoteEnabled && (waitsForHostedRoute || Boolean(remoteStatusQuery.data?.diagnosis));
 
   useEffect(() => {
-    if (!shouldPollHostedRoute) return;
+    if (!shouldPollRemoteStatus) return;
     const timer = setInterval(() => {
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
     }, HOSTED_ROUTE_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [queryClient, shouldPollHostedRoute]);
+  }, [queryClient, shouldPollRemoteStatus]);
 
   // Keep pending browser/device approvals and local device list live via `/api/account/stream`.
   useEffect(() => {
@@ -157,7 +162,7 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
     },
     onError: (err, body) => {
-      if (body.enabled === true && isUnlinkedRemoteHostError(err)) return;
+      if (body.enabled === true && needsRemoteLink(err)) return;
       reportRemoteError(err, m.computers_failed_to_update_remote_access({}, { locale }));
     },
   });
@@ -328,7 +333,7 @@ export function useLocalRemoteControls({
         { enabled: next },
         {
           onError: error => {
-            if (next && isUnlinkedRemoteHostError(error)) remoteLink.start();
+            if (next && needsRemoteLink(error)) remoteLink.start();
           },
         }
       );

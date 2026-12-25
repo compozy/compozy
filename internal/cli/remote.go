@@ -154,6 +154,13 @@ func runRemoteStatus(cmd *cobra.Command, client remoteCommandClient, _ []string)
 		if !status.Enabled {
 			return fmt.Sprintf(humanLabel("Remote access is off. Linked as %s."), status.ComputerID), nil
 		}
+		if status.Diagnosis != nil {
+			return fmt.Sprintf(
+				humanLabel("Remote access is on, but it did not start. Linked as %s.\n%s"),
+				status.ComputerID,
+				humanLabel(status.Diagnosis.Message),
+			), nil
+		}
 		return fmt.Sprintf(
 			humanLabel("Remote access is on. Linked as %s.\nListener   %s\nControl    %s"),
 			status.ComputerID,

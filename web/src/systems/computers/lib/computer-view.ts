@@ -30,6 +30,7 @@ import {
   toHostLoadView,
   UNSAMPLED_LOCAL_LOAD,
 } from "./placement-view";
+import { remoteDiagnosisText } from "./remote-diagnosis";
 
 export { extractLocalPendingApprovals, toRemoteDeviceView } from "./remote-device-view";
 
@@ -255,7 +256,16 @@ export function toLocalComputerView(
   const platform = options.platform ?? "darwin_arm64";
   const remote = options.remote;
   const hostedEnabled = Boolean(remote?.cloud_route?.enabled);
-  const hostedDiagnosis = remote?.cloud_route?.diagnosis?.trim() || undefined;
+  const hostedDiagnosis = remoteDiagnosisText(
+    remote?.cloud_route?.diagnosis_code,
+    remote?.cloud_route?.diagnosis,
+    locale
+  );
+  const remoteDiagnosis = remoteDiagnosisText(
+    remote?.diagnosis?.code,
+    remote?.diagnosis?.message,
+    locale
+  );
   const hostedState = normalizeHostedRouteState(
     remote?.cloud_route?.state,
     hostedEnabled,
@@ -275,6 +285,7 @@ export function toLocalComputerView(
     localRunAgents: local?.run_agents ?? true,
     activeLocalSessions: options.activeLocalSessions ?? 0,
     remoteEnabled: Boolean(remote?.enabled),
+    ...(remoteDiagnosis ? { remoteError: remoteDiagnosis } : {}),
     hostedRouteEnabled: hostedEnabled,
     hostedRouteState: hostedState,
     ...(hostedDiagnosis ? { hostedRouteError: hostedDiagnosis } : {}),

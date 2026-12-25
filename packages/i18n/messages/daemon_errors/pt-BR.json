@@ -254,5 +254,9 @@
     "daemon_errors_source_unreachable_detail_ref": "O repositório não tem o branch, a tag ou o commit solicitado.",
     "daemon_errors_source_unreachable_detail_host": "O servidor do repositório não responde. Tente novamente mais tarde.",
     "daemon_errors_timeline_branch_changed": "A ramificação da linha do tempo mudou. Recarregue a linha do tempo.",
-    "daemon_errors_workspace_scope_field_forbidden": "Neste escopo, só é possível alterar os campos sources e custom_sources."
+    "daemon_errors_workspace_scope_field_forbidden": "Neste escopo, só é possível alterar os campos sources e custom_sources.",
+    "daemon_errors_remote_port_in_use": "Outro programa usa a porta do acesso remoto. Pare esse programa ou altere a porta em config.toml.",
+    "daemon_errors_remote_address_unavailable": "Um endereço do acesso remoto não está disponível. Verifique a rede ou altere o endereço em config.toml.",
+    "daemon_errors_remote_keys_missing": "As chaves de acesso remoto deste computador não foram encontradas. Vincule este computador novamente.",
+    "daemon_errors_remote_key_store_unavailable": "O armazenamento de credenciais deste computador está bloqueado ou indisponível. Desbloqueie-o para iniciar o acesso remoto."
 }

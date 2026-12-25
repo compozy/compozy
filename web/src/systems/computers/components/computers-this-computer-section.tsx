@@ -40,6 +40,16 @@ export interface ComputersThisComputerSectionProps {
   onUpgrade?: () => void;
 }
 
+/** Shows why an enabled route does not work now. */
+function RouteWarning({ text }: { text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-warning">
+      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="wrap-anywhere">{text}</span>
+    </span>
+  );
+}
+
 function HostedRouteDescription({
   account,
   local,
@@ -88,13 +98,12 @@ function HostedRouteDescription({
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-warning">
-      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="wrap-anywhere">
-        {local.hostedRouteError ??
-          m.computers_hosted_route_is_temporarily_unreachable({}, { locale })}
-      </span>
-    </span>
+    <RouteWarning
+      text={
+        local.hostedRouteError ??
+        m.computers_hosted_route_is_temporarily_unreachable({}, { locale })
+      }
+    />
   );
 }
 
@@ -232,9 +241,13 @@ export function ComputersThisComputerSection({
           />
         }
         description={
-          local.remoteEnabled
-            ? m.computers_your_other_devices_can_connect_to_this_computer({}, { locale })
-            : m.computers_no_other_device_can_connect_to_this_computer({}, { locale })
+          !local.remoteEnabled ? (
+            m.computers_no_other_device_can_connect_to_this_computer({}, { locale })
+          ) : local.remoteError ? (
+            <RouteWarning text={local.remoteError} />
+          ) : (
+            m.computers_your_other_devices_can_connect_to_this_computer({}, { locale })
+          )
         }
         label={m.computers_remote_access({}, { locale })}
       />
