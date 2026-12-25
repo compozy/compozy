@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -941,6 +942,68 @@ func TestService(t *testing.T) {
 			}
 			if retained := service.lane(info); retained != nil {
 				t.Fatalf("CloseTerminal(retry) retained lane %#v", retained)
+			}
+			cancelRun(errors.New("test complete"))
+			if err := pool.Close(ctx); err != nil {
+				t.Fatalf("Pool.Close() error = %v", err)
+			}
+		})
+	})
+
+	t.Run("Should slow its retries and its log while the store stays damaged", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			runCtx, cancelRun := context.WithCancelCause(ctx)
+			workspaceRoot := t.TempDir()
+			identity, err := workspacepkg.EnsureIdentity(ctx, workspaceRoot)
+			if err != nil {
+				t.Fatalf("EnsureIdentity() error = %v", err)
+			}
+			var repaired atomic.Bool
+			homeDir := t.TempDir()
+			pool, err := workspacedb.NewPool(homeDir, func(context.Context, string) (workspacedb.ResolvedRoot, error) {
+				if !repaired.Load() {
+					return workspacedb.ResolvedRoot{}, errors.New("database disk image is malformed")
+				}
+				return workspacedb.ResolvedRoot{RootDir: workspaceRoot, WorkspaceID: identity.WorkspaceID}, nil
+			})
+			if err != nil {
+				t.Fatalf("NewPool() error = %v", err)
+			}
+			var logs bytes.Buffer
+			service, err := New(runCtx, Options{
+				Databases: pool, HomeDir: homeDir, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+			})
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			info := terminalpkg.Info{ID: "term-damaged", WS: identity.WorkspaceID, ProfileID: "profile-a"}
+			service.RegisterTerminal(info, nil, nil)
+			terminalID := info.ID
+			result := service.lane(info).enqueue(terminalpkg.CommandRow{
+				ID: "cmd-damaged", TerminalID: &terminalID, ProfileID: info.ProfileID,
+				Actor:   terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: info.ProfileID},
+				Command: "pwd", Cwd: "/workspace", StartedAt: time.UnixMilli(1),
+				ExitCause: "exited", DetectedBy: "marker", Approval: "human",
+			})
+			// The bubble owns the clock, so ten minutes pass at once.
+			<-time.After(10 * time.Minute)
+			synctest.Wait()
+			assertJournalResultPending(t, "damaged store", result)
+			if attempts := service.WriteFailureCount(); attempts <= retryBlockAttempt || attempts > 40 {
+				t.Fatalf("append attempts in ten minutes = %d, want a slow retry", attempts)
+			}
+			if lines := strings.Count(logs.String(), "append failure"); lines < 2 || lines > 11 {
+				t.Fatalf("failure lines in ten minutes = %d, want about one for each minute:\n%s", lines, logs.String())
+			}
+			repaired.Store(true)
+			closeCtx, cancelClose := context.WithTimeout(ctx, laneCleanupTimeout)
+			defer cancelClose()
+			if err := service.CloseTerminal(closeCtx, info); err != nil {
+				t.Fatalf("CloseTerminal(repaired store) error = %v, want an immediate retry", err)
+			}
+			if err := receiveReadyJournalResult(t, "repaired store", result); err != nil {
+				t.Fatalf("retained row error = %v", err)
 			}
 			cancelRun(errors.New("test complete"))
 			if err := pool.Close(ctx); err != nil {
