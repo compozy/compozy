@@ -733,7 +733,12 @@ func TestManagerSessionHealthErrorPaths(t *testing.T) {
 
 		ctx := testutil.Context(t)
 		manager := newHarness(t).manager
-		if _, err := manager.storeSessionHealth(ctx, heartbeat.SessionHealth{}, heartbeat.SessionHealth{}, "profile-hook"); !errors.Is(
+		if _, err := manager.storeSessionHealth(
+			ctx,
+			heartbeat.SessionHealth{},
+			heartbeat.SessionHealth{},
+			"profile-hook",
+		); !errors.Is(
 			err,
 			heartbeat.ErrInvalidSessionHealth,
 		) {

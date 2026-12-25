@@ -205,7 +205,10 @@ func TestHostAPIRawRequestAndResultHelpers(t *testing.T) {
 			if delay, ok := compozysdk.RetryAfter(errors.Join(err, io.EOF)); !ok || delay != 42*time.Millisecond {
 				t.Fatalf("delay=%s, limited=%v", delay, ok)
 			}
-			if delay, ok := compozysdk.RetryAfter(compozysdk.NewRPCError(code, "Rate limited", nil)); !ok || delay != 0 {
+			if delay, ok := compozysdk.RetryAfter(
+				compozysdk.NewRPCError(code, "Rate limited", nil),
+			); !ok ||
+				delay != 0 {
 				t.Fatalf("missing delay=%s, limited=%v", delay, ok)
 			}
 		}

@@ -488,17 +488,38 @@ func TestHostAPIRejectsSensitiveParams(t *testing.T) {
 		tr := &recordingTransport{}
 		host := compozysdk.NewHostAPI(tr, nil)
 		for _, method := range []compozysdk.HostAPIMethod{"automation/triggers/create", "automation/triggers/update"} {
-			if err := host.Request(t.Context(), method, map[string]string{"webhook_secret_value": "example"}, nil); err != nil {
+			if err := host.Request(
+				t.Context(),
+				method,
+				map[string]string{"webhook_secret_value": "example"},
+				nil,
+			); err != nil {
 				t.Fatal(err)
 			}
-			if err := host.Request(t.Context(), method, map[string]string{"webhook_secret_value": "compozy_claim_hidden"}, nil); err == nil {
+			if err := host.Request(
+				t.Context(),
+				method,
+				map[string]string{"webhook_secret_value": "compozy_claim_hidden"},
+				nil,
+			); err == nil {
 				t.Fatal("claim token sent")
 			}
 		}
-		if err := host.Request(t.Context(), "resources/snapshot", map[string]any{"secret_env": map[string]string{"KEY": "ref"}}, nil); err != nil {
+		if err := host.Request(
+			t.Context(),
+			"resources/snapshot",
+			map[string]any{"secret_env": map[string]string{"KEY": "ref"}},
+			nil,
+		); err != nil {
 			t.Fatal(err)
 		}
-		if err := host.Request(t.Context(), "sessions/list", map[string]string{"webhook_secret_value": "example"}, nil); err == nil || tr.calls != 3 {
+		if err := host.Request(
+			t.Context(),
+			"sessions/list",
+			map[string]string{"webhook_secret_value": "example"},
+			nil,
+		); err == nil ||
+			tr.calls != 3 {
 			t.Fatalf("error=%v calls=%d", err, tr.calls)
 		}
 	})

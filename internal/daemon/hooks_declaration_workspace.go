@@ -126,8 +126,11 @@ func scopeWorkspaceHookDecls(
 				hookspkg.MatcherFieldAllowedForEvent(cloned.Event, "workspace_root") {
 				// The declaration already matched the registration. These events can carry only its ID.
 				switch cloned.Event {
-				case hookspkg.HookSessionPreCreate, hookspkg.HookSessionPreResume, hookspkg.HookSessionHealthUpdateAfter,
-					hookspkg.HookAgentHeartbeatWakeBefore, hookspkg.HookAgentHeartbeatWakeAfter:
+				case hookspkg.HookSessionPreCreate,
+					hookspkg.HookSessionPreResume,
+					hookspkg.HookSessionHealthUpdateAfter,
+					hookspkg.HookAgentHeartbeatWakeBefore,
+					hookspkg.HookAgentHeartbeatWakeAfter:
 					cloned.Matcher.WorkspaceRoot = ""
 				default:
 					cloned.Matcher.WorkspaceRoot = strings.TrimSpace(resolved.RootDir)

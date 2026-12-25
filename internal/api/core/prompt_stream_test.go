@@ -26,7 +26,14 @@ func TestDeliverPromptEventStream(t *testing.T) {
 			shutdown := make(chan struct{})
 			events := make(chan acp.AgentEvent)
 			time.AfterFunc(41*time.Second, func() { close(shutdown) })
-			core.DeliverPromptEventStream(t.Context(), shutdown, events, func() {}, core.NewPromptStreamEncoder(time.Now), writer)
+			core.DeliverPromptEventStream(
+				t.Context(),
+				shutdown,
+				events,
+				func() {},
+				core.NewPromptStreamEncoder(time.Now),
+				writer,
+			)
 			if got := writer.String(); got != ": keepalive\n\n: keepalive\n\n" {
 				t.Fatalf("idle stream = %q", got)
 			}

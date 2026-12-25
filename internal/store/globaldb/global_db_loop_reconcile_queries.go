@@ -80,7 +80,14 @@ func (g *LoopRepo) recoverLoopCandidate(
 		if _, rollbackErr := exec.ExecContext(ctx, "ROLLBACK TO loop_recovery"); rollbackErr != nil {
 			return execution.Execution{}, false, errors.Join(err, rollbackErr)
 		}
-		slog.WarnContext(ctx, "globaldb: cannot recover Loop coordinator", "loop_run_id", candidate.loopRunID, "error", err)
+		slog.WarnContext(
+			ctx,
+			"globaldb: cannot recover Loop coordinator",
+			"loop_run_id",
+			candidate.loopRunID,
+			"error",
+			err,
+		)
 		added = false
 	}
 	if _, releaseErr := exec.ExecContext(ctx, "RELEASE loop_recovery"); releaseErr != nil {

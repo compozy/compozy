@@ -49,7 +49,8 @@ func resolveSchemaPointer(raw json.RawMessage, pointer jsontext.Pointer) (map[st
 		if jsontext.Value(raw).Kind() == '[' {
 			var array []json.RawMessage
 			index, err := strconv.Atoi(token)
-			if err != nil || index < 0 || strconv.Itoa(index) != token || json.Unmarshal(raw, &array) != nil || index >= len(array) {
+			if err != nil || index < 0 || strconv.Itoa(index) != token || json.Unmarshal(raw, &array) != nil ||
+				index >= len(array) {
 				return nil, errors.New("invalid schema array reference")
 			}
 			raw = array[index]

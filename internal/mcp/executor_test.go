@@ -4147,7 +4147,10 @@ func TestConnectClientRejectsUnsupportedNegotiatedProtocol(t *testing.T) {
 		t.Parallel()
 		for _, version := range []string{"2025-06-18", "2025-03-26", "2024-11-05"} {
 			if !supportsNegotiatedProtocol(mcpStdioTransport{}, version) || supportedProtocolVersion(version) ||
-				supportsNegotiatedProtocol(&mcpsdk.StreamableClientTransport{}, version) != (version == protocolVersionJune2025) {
+				supportsNegotiatedProtocol(
+					&mcpsdk.StreamableClientTransport{},
+					version,
+				) != (version == protocolVersionJune2025) {
 				t.Fatalf("unexpected protocol support for %s", version)
 			}
 		}

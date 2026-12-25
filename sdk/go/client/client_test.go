@@ -693,17 +693,27 @@ func TestClientPrompt(t *testing.T) {
 				t.Errorf("decode prompt: %v", err)
 			}
 			if r.URL.Query().Get("profile") != "team+one" || len(body.Attachments) != 1 || body.Attachments[0].ID != "file" ||
-				len(body.Annotations) != 1 || body.Annotations[0].ID != "mark" || !body.Supersede ||
-				body.InReplyTo != "request" || body.Runtime.Provider != "codex" {
+				len(body.Annotations) != 1 || body.Annotations[0].ID != "mark" ||
+				!body.Supersede ||
+				body.InReplyTo != "request" ||
+				body.Runtime.Provider != "codex" {
 				t.Errorf("prompt options = %#v, query = %s", body, r.URL.RawQuery)
 			}
 			w.WriteHeader(http.StatusAccepted)
 			writeResponse(t, w, `{"prompt":{"status":"queued"}}`)
 		})
 		result, err := c.Prompt(t.Context(), PromptInput{
-			WorkspaceID: "ws", SessionID: "session", Message: "hello", Profile: "team+one",
-			Attachments: []PromptAttachmentRef{{ID: "file"}}, BrowserAnnotations: []PromptBrowserAnnotation{{ID: "mark"}},
-			Runtime: &PromptRuntimeSelectionPayload{Provider: "codex"}, Supersede: true, InReplyTo: "request",
+			WorkspaceID: "ws",
+			SessionID:   "session",
+			Message:     "hello",
+			Profile:     "team+one",
+			Attachments: []PromptAttachmentRef{
+				{ID: "file"},
+			},
+			BrowserAnnotations: []PromptBrowserAnnotation{{ID: "mark"}},
+			Runtime:            &PromptRuntimeSelectionPayload{Provider: "codex"},
+			Supersede:          true,
+			InReplyTo:          "request",
 		})
 		if err != nil {
 			t.Fatal(err)

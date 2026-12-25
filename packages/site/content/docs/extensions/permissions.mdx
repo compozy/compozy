@@ -135,11 +135,11 @@ forward from the highest `sequence`.
 
 The install source decides how much of the declared list can be granted.
 
-| Install source                                 | Persisted tier | Granted permissions                                                                                                       |
-| ---------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Dev link (`compozy extension dev`)             | `workspace`    | Every declared method.                                                                                                    |
-| Local path (`compozy extension install ./dir`) | `user`         | Every declared method.                                                                                                    |
-| Bundled with the daemon                        | `bundled`      | Every declared method.                                                                                                    |
+| Install source                                 | Persisted tier | Granted permissions                                                                                         |
+| ---------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Dev link (`compozy extension dev`)             | `workspace`    | Every declared method.                                                                                      |
+| Local path (`compozy extension install ./dir`) | `user`         | Every declared method.                                                                                      |
+| Bundled with the daemon                        | `bundled`      | Every declared method.                                                                                      |
 | Published (`curated`, `github`, `git`)         | `marketplace`  | Only methods inside the ceiling below. Everything else is dropped at grant time with a recorded diagnostic. |
 
 The published ceiling is `logs.read`, `observe.read`, `session.read`, `skills.read`, `tool.read`, and `view.write`. Marketplace extensions can request `view/patch` for their own view sessions. A published extension that declares `sessions/prompt`, `models/refresh`, or

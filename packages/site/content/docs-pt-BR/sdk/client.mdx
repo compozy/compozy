@@ -159,11 +159,12 @@ compozy.close(options?: { stopDaemon?: boolean }): Promise<void>
     seguido de `~/.compozy`.
   </SdkField>
   <SdkField name="timeoutMs" type="number">
-    Limite opcional em milissegundos. Sem limite, o cliente aguarda a inicialização ou a saída do processo.
+    Limite opcional em milissegundos. Sem limite, o cliente aguarda a inicialização ou a saída do
+    processo.
   </SdkField>
   <SdkField name="binaryPath" type="string">
-    Se o cliente precisar iniciar o daemon, um caminho inválido em `binaryPath` ou `COMPOZY_BIN` causa um erro.
-    Caminho do binário `compozy`.
+    Se o cliente precisar iniciar o daemon, um caminho inválido em `binaryPath` ou `COMPOZY_BIN`
+    causa um erro. Caminho do binário `compozy`.
   </SdkField>
 </SdkFields>
 
@@ -183,7 +184,6 @@ await compozy.close({ stopDaemon: true });
 </SdkSymbol>
 
 <SdkSymbol lang="go" none />
-
 
 Para esperar por um estado no Node, use `sessions.waitForSession` com `timeout_ms: 240000`.
 Se o tempo acabar, use o `resume_id` retornado na próxima chamada.

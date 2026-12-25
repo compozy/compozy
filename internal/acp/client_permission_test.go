@@ -828,7 +828,13 @@ func TestHomeRootEditPermissions(t *testing.T) {
 			if !policy.isAllowed(permissionReadTextFile) {
 				t.Fatal("read permission changed")
 			}
-			got := preferredSessionMode([]string{"default", "auto", "acceptEdits"}, policy.fileMode(mode), true, "claude", "auto")
+			got := preferredSessionMode(
+				[]string{"default", "auto", "acceptEdits"},
+				policy.fileMode(mode),
+				true,
+				"claude",
+				"auto",
+			)
 			if got != "default" {
 				t.Fatalf("provider mode = %q, want default", got)
 			}

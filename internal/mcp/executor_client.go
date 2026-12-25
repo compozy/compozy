@@ -171,7 +171,8 @@ func connectMCPClientWithCatalogChanges(
 func supportsNegotiatedProtocol(transport mcpsdk.Transport, version string) bool {
 	switch transport.(type) {
 	case mcpStdioTransport, *mcpStdioTransport:
-		return supportedProtocolVersion(version) || version == protocolVersionJune2025 || version == "2025-03-26" || version == "2024-11-05"
+		return supportedProtocolVersion(version) || version == protocolVersionJune2025 || version == "2025-03-26" ||
+			version == "2024-11-05"
 	case *mcpsdk.StreamableClientTransport:
 		return supportedProtocolVersion(version) || version == protocolVersionJune2025
 	}

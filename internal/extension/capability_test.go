@@ -67,7 +67,10 @@ func TestVerdictConsentAndMarketplaceCeiling(t *testing.T) {
 	if err != nil || !slices.Equal(areas, []ConsentArea{{Area: "sessions", Access: "verdict"}}) {
 		t.Fatalf("verdict consent = %#v, %v", areas, err)
 	}
-	grants := effectivePermissionGrants(SourceMarketplace, []string{"view/patch", "assets/register", "panels/badge", "sessions/verdict"})
+	grants := effectivePermissionGrants(
+		SourceMarketplace,
+		[]string{"view/patch", "assets/register", "panels/badge", "sessions/verdict"},
+	)
 	if !slices.Equal(grants, []string{"view/patch"}) {
 		t.Fatalf("marketplace grants = %v, want only view/patch", grants)
 	}

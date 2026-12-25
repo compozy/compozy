@@ -173,7 +173,9 @@ func scanSensitive(method HostAPIMethod, value any, path string) (string, bool) 
 	case map[string]any:
 		for key, entry := range typed {
 			childPath := path + "." + key
-			webhook := (method == "automation/triggers/create" || method == "automation/triggers/update") && path == "$" && key == "webhook_secret_value"
+			webhook := (method == "automation/triggers/create" || method == "automation/triggers/update") &&
+				path == "$" &&
+				key == "webhook_secret_value"
 			reference := method == HostAPIMethodResourcesSnapshot && key == "secret_env"
 			if !webhook && !reference && sensitiveKey(key) {
 				return childPath, true

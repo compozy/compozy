@@ -222,7 +222,9 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 	t.Run("Should validate local schema references and constants before dispatch", func(t *testing.T) {
 		t.Parallel()
 		d := validDispatchDescriptor()
-		d.InputSchema = json.RawMessage(`{"type":"object","$defs":{"a/b":{"properties":{"mode":{"const":"raw"}}},"b":{"properties":{"mode":{"const":"text"}}}},"oneOf":[{"$ref":"#/$defs/a~1b"},{"$ref":"#/$defs/b"}]}`)
+		d.InputSchema = json.RawMessage(
+			`{"type":"object","$defs":{"a/b":{"properties":{"mode":{"const":"raw"}}},"b":{"properties":{"mode":{"const":"text"}}}},"oneOf":[{"$ref":"#/$defs/a~1b"},{"$ref":"#/$defs/b"}]}`,
+		)
 		for _, mode := range []string{"raw", "text"} {
 			if err := validateCallInput(d, json.RawMessage(`{"mode":"`+mode+`"}`)); err != nil {
 				t.Fatal(err)
@@ -1627,7 +1629,9 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !result.Truncated || result.Bytes > limit || limit-result.Bytes > 12 || len(result.Content) != 1 ||
-			!utf8.ValidString(result.Preview) || !strings.HasPrefix(text, result.Preview) || result.Content[0].Text != result.Preview {
+			!utf8.ValidString(
+				result.Preview,
+			) || !strings.HasPrefix(text, result.Preview) || result.Content[0].Text != result.Preview {
 			t.Fatalf("invalid truncated result: size %d, preview %d bytes", result.Bytes, len(result.Preview))
 		}
 	})

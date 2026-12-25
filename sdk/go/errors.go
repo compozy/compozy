@@ -247,7 +247,9 @@ func RetryAfter(err error) (time.Duration, bool) {
 	if json.Unmarshal(rpc.Data, &data) != nil || data.RetryAfterMS <= 0 {
 		return 0, true
 	}
-	return time.Duration(min(data.RetryAfterMS, int64((time.Duration(1<<63-1))/time.Millisecond))) * time.Millisecond, true
+	return time.Duration(
+		min(data.RetryAfterMS, int64((time.Duration(1<<63-1))/time.Millisecond)),
+	) * time.Millisecond, true
 }
 
 type hostResponseError struct{ rpc *RPCError }

@@ -151,7 +151,8 @@ compozy.close(options?: { stopDaemon?: boolean }): Promise<void>
     The daemon home, created when missing. Defaults to `COMPOZY_HOME`, then `~/.compozy`.
   </SdkField>
   <SdkField name="timeoutMs" type="number">
-    Optional startup limit in milliseconds. By default, the client waits until the daemon starts or exits.
+    Optional startup limit in milliseconds. By default, the client waits until the daemon starts or
+    exits.
   </SdkField>
   <SdkField name="binaryPath" type="string">
     If the client must start the daemon, an invalid `binaryPath` or `COMPOZY_BIN` causes an error.
@@ -175,7 +176,6 @@ await compozy.close({ stopDaemon: true });
 </SdkSymbol>
 
 <SdkSymbol lang="go" none />
-
 
 For Node session waits, use `sessions.waitForSession` with `timeout_ms: 240000`.
 If the wait times out, pass the returned `resume_id` to the next call.

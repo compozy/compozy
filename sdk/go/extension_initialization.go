@@ -27,7 +27,8 @@ func (e *Extension) handleInitialize(params json.RawMessage) (InitializeResponse
 	if !slices.Contains(request.SupportedProtocolVersions, request.ProtocolVersion) ||
 		!slices.Contains(request.SupportedProtocolVersions, ProtocolVersion) {
 		return InitializeResponse{}, NewInvalidParamsError("unsupported protocol version", map[string]any{
-			"protocol_version": request.ProtocolVersion, "supported_protocol_versions": request.SupportedProtocolVersions,
+			"protocol_version":            request.ProtocolVersion,
+			"supported_protocol_versions": request.SupportedProtocolVersions,
 		})
 	}
 	requestedProvides := normalizeStrings(e.definition.Capabilities.Provides)

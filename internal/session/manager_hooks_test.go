@@ -71,7 +71,10 @@ func TestPreCreateMatchesRegisteredWorkspaceName(t *testing.T) {
 			),
 		},
 	))
-	_, err := h.manager.dispatchSessionPreCreate(testutil.Context(t), &CreateOpts{AgentName: "coder", Workspace: h.workspaceName})
+	_, err := h.manager.dispatchSessionPreCreate(
+		testutil.Context(t),
+		&CreateOpts{AgentName: "coder", Workspace: h.workspaceName},
+	)
 	if err == nil || !strings.Contains(err.Error(), "project denies creation") {
 		t.Fatalf("pre-create error = %v, want project denial", err)
 	}
