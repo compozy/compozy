@@ -11,8 +11,9 @@ import (
 )
 
 // profileMoveTimeout bounds the steps after the archive, which finish (or roll back)
-// on their own lifetime so a disconnected caller cannot strand a move halfway.
-const profileMoveTimeout = 5 * time.Minute
+// on their own lifetime so a disconnected caller cannot strand a move halfway. It
+// includes two copies of the ignored files on a volume that cannot share their blocks.
+const profileMoveTimeout = 15 * time.Minute
 
 // applyProfileMove journals the move, archives the source, moves its checkout, and
 // forks the copy into the target profile. Archive comes first: an archived session
@@ -45,19 +46,9 @@ func (m *Manager) applyProfileMove(ctx context.Context, plan *profileMovePlan) (
 	if err := m.requireProfileMoveBinding(execCtx, plan); err != nil {
 		return MoveToProfileResult{}, m.rollbackProfileMove(execCtx, plan, &move, err)
 	}
-	relocation := &deriveRelocation{profileID: plan.opts.TargetProfileID}
-	if plan.checkout != nil {
-		err := plan.worktree.ReleaseProfileMoveWorktree(execCtx, meta.WorkspaceID, plan.checkout.ID)
-		if err != nil {
-			return MoveToProfileResult{}, m.rollbackProfileMove(execCtx, plan, &move, err)
-		}
-		id, root, err := plan.worktree.CreateProfileMoveWorktree(
-			execCtx, meta.WorkspaceID, plan.opts.TargetProfileID, move.TargetWorktreeID, *plan.checkout,
-		)
-		if err != nil {
-			return MoveToProfileResult{}, m.rollbackProfileMove(execCtx, plan, &move, err)
-		}
-		relocation.worktreeID, relocation.cwd = id, root
+	relocation, err := relocateProfileMoveCheckout(execCtx, plan, &move)
+	if err != nil {
+		return MoveToProfileResult{}, m.rollbackProfileMove(execCtx, plan, &move, err)
 	}
 	derived, err := m.deriveSession(execCtx, deriveSpec{
 		kind: store.LineageKindFork, workspaceID: meta.WorkspaceID, profileID: plan.opts.ProfileID,
@@ -76,7 +67,7 @@ func (m *Manager) applyProfileMove(ctx context.Context, plan *profileMovePlan) (
 	if err := m.recordCompletedProfileMove(execCtx, &move); err != nil {
 		m.logger.Warn("session.profile_move.completion_record_failed", "session_id", meta.ID, "error", err)
 	} else {
-		m.closeProfileMove(execCtx, journal, meta.ID)
+		m.closeProfileMove(execCtx, journal, &move)
 	}
 	result := MoveToProfileResult{Copy: derived.Child, Original: original, WorktreeID: relocation.worktreeID}
 	if plan.checkout != nil {
@@ -94,6 +85,36 @@ func (m *Manager) applyProfileMove(ctx context.Context, plan *profileMovePlan) (
 		"worktree_id", result.WorktreeID,
 	)
 	return result, nil
+}
+
+// relocateProfileMoveCheckout releases the source checkout and checks its branch out
+// for the target profile. Git does not keep the ignored files, so they are copied
+// before the release, and the copy stays until the move closes.
+func relocateProfileMoveCheckout(
+	ctx context.Context, plan *profileMovePlan, move *store.SessionProfileMove,
+) (*deriveRelocation, error) {
+	relocation := &deriveRelocation{profileID: plan.opts.TargetProfileID}
+	if plan.checkout == nil {
+		return relocation, nil
+	}
+	port, workspaceID, kept := plan.worktree, plan.meta.WorkspaceID, move.TargetWorktreeID
+	if err := port.KeepProfileMoveFiles(ctx, workspaceID, plan.checkout.ID, kept); err != nil {
+		return nil, err
+	}
+	if err := port.ReleaseProfileMoveWorktree(ctx, workspaceID, plan.checkout.ID); err != nil {
+		return nil, err
+	}
+	id, root, err := port.CreateProfileMoveWorktree(
+		ctx, workspaceID, plan.opts.TargetProfileID, move.TargetWorktreeID, *plan.checkout,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := port.PlaceProfileMoveFiles(ctx, workspaceID, id, kept); err != nil {
+		return nil, err
+	}
+	relocation.worktreeID, relocation.cwd = id, root
+	return relocation, nil
 }
 
 // newProfileMoveRecord chooses every id the move may create before any of them is
@@ -144,7 +165,7 @@ func (m *Manager) rollbackFailedArchive(
 	switch {
 	case err == nil:
 		if journal, journalErr := m.profileMoveJournal(); journalErr == nil {
-			m.closeProfileMove(readCtx, journal, plan.meta.ID)
+			m.closeProfileMove(readCtx, journal, move)
 		}
 		return cause
 	case errors.Is(err, ErrSessionArchived):

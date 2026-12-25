@@ -497,6 +497,39 @@ type profileMoveWorktreeStub struct {
 	removes    int
 	createErrs []error
 	creates    []worktree.CreateOptions
+	ignored    worktree.IgnoredMoveInventory
+	filesErr   error
+	fileCalls  []string
+	// regenerable is the folder list that the last count or copy received.
+	regenerable []string
+}
+
+func (s *profileMoveWorktreeStub) MeasureKeptFiles(
+	_ context.Context, _, worktreeID string, regenerable []string,
+) (worktree.IgnoredMoveInventory, error) {
+	s.fileCalls, s.regenerable = append(s.fileCalls, "measure "+worktreeID), regenerable
+	return s.ignored, s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) KeepFiles(
+	_ context.Context, _, worktreeID, key string, regenerable []string,
+) error {
+	s.fileCalls, s.regenerable = append(s.fileCalls, "keep "+worktreeID+" "+key), regenerable
+	return s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) PlaceKeptFiles(_ context.Context, _, worktreeID, key string) error {
+	s.fileCalls = append(s.fileCalls, "place "+worktreeID+" "+key)
+	return s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) ListKeptFiles() ([]string, error) {
+	return []string{"wt-kept"}, s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) DropKeptFiles(key string) error {
+	s.fileCalls = append(s.fileCalls, "drop "+key)
+	return s.filesErr
 }
 
 func (s *profileMoveWorktreeStub) Get(context.Context, string, string) (*worktree.Worktree, error) {
@@ -574,6 +607,79 @@ func TestDaemonProfileMoveWorktrees(t *testing.T) {
 		refusal, ok := errors.AsType[*session.ProfileMoveError](err)
 		if !ok || refusal.Reason != session.ProfileMoveRefusalWorktreeDirty || stub.removes != 1 {
 			t.Fatalf("release error = %v removals = %d, want one worktree_dirty refusal", err, stub.removes)
+		}
+	})
+
+	t.Run("Should refuse ignored files that a move cannot copy", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name    string
+			ignored worktree.IgnoredMoveInventory
+			err     error
+			want    []string
+		}{
+			{name: "within the limits", ignored: worktree.IgnoredMoveInventory{Count: 2, Bytes: worktree.KeptFilesMaxBytes}},
+			{
+				name:    "above the size limit",
+				ignored: worktree.IgnoredMoveInventory{Count: 3, Bytes: worktree.KeptFilesMaxBytes + 1},
+				want:    []string{"3 ignored paths", "10240 MiB", "session.move.ignored_regenerable"},
+			},
+			{
+				name:    "counted in part",
+				ignored: worktree.IgnoredMoveInventory{Count: 4, Bytes: 5 << 20, BytesPartial: true},
+				want:    []string{"4 ignored paths", "at least 5 MiB"},
+			},
+			{name: "unreadable", err: errors.New("permission denied"), want: []string{"permission denied"}},
+		} {
+			stub := &profileMoveWorktreeStub{ignored: tt.ignored, filesErr: tt.err}
+			err := resolverFor(stub).CheckProfileMoveFiles(t.Context(), "ws", "wt-src")
+			if !slices.Contains(stub.regenerable, "node_modules") {
+				t.Fatalf("%s: regenerable folders = %v, want the defaults", tt.name, stub.regenerable)
+			}
+			if len(tt.want) == 0 {
+				if err != nil {
+					t.Fatalf("%s: CheckProfileMoveFiles() error = %v", tt.name, err)
+				}
+				continue
+			}
+			refusal, ok := errors.AsType[*session.ProfileMoveError](err)
+			if !ok || refusal.Reason != session.ProfileMoveRefusalWorktreeIgnoredFiles {
+				t.Fatalf("%s: CheckProfileMoveFiles() error = %v, want worktree_ignored_files", tt.name, err)
+			}
+			for _, text := range tt.want {
+				if !strings.Contains(refusal.Message, text) {
+					t.Fatalf("%s: message = %q, want %q", tt.name, refusal.Message, text)
+				}
+			}
+		}
+	})
+
+	t.Run("Should keep, return and delete the ignored files under the key of the move", func(t *testing.T) {
+		t.Parallel()
+		state := &bootState{}
+		state.cfg.Session.Move.IgnoredRegenerable = []string{"cache"}
+		stub := &profileMoveWorktreeStub{}
+		resolver := daemonSessionWorktreeResolver{state: state, lookup: func() sessionWorktreeLookup { return stub }}
+		keys, listErr := resolver.ListProfileMoveFiles(t.Context())
+		if err := errors.Join(
+			listErr,
+			resolver.KeepProfileMoveFiles(t.Context(), "ws", "wt-src", "wt-target"),
+			resolver.PlaceProfileMoveFiles(t.Context(), "ws", "wt-target", "wt-target"),
+			resolver.DropProfileMoveFiles(t.Context(), "wt-target"),
+		); err != nil {
+			t.Fatalf("move files error = %v", err)
+		}
+		if want := []string{"keep wt-src wt-target", "place wt-target wt-target", "drop wt-target"}; !slices.Equal(
+			stub.fileCalls, want,
+		) || !slices.Equal(stub.regenerable, []string{"cache"}) || !slices.Equal(keys, []string{"wt-kept"}) {
+			t.Fatalf("calls = %v, regenerable %v, keys %v", stub.fileCalls, stub.regenerable, keys)
+		}
+		stub.filesErr = errors.New("no space left on device")
+		err := resolver.KeepProfileMoveFiles(t.Context(), "ws", "wt-src", "wt-target")
+		refusal, ok := errors.AsType[*session.ProfileMoveError](err)
+		if !ok || refusal.Reason != session.ProfileMoveRefusalWorktreeIgnoredFiles ||
+			!strings.Contains(refusal.Message, "no space left on device") {
+			t.Fatalf("KeepProfileMoveFiles() error = %v, want worktree_ignored_files with the cause", err)
 		}
 	})
 

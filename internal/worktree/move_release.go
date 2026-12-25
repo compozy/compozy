@@ -76,19 +76,42 @@ func (s *Service) CountMoveIgnored(
 
 func (g moveGit) ignoredInventory(
 	ctx context.Context, regenerable []string, limit int,
-) (_ IgnoredMoveInventory, _ string, err error) {
+) (IgnoredMoveInventory, string, error) {
+	ignored, err := g.ignoredPaths(ctx)
+	if err != nil {
+		return IgnoredMoveInventory{}, "", err
+	}
+	paths := make([]string, 0, len(ignored))
+	seenRegenerable := make(map[string]bool)
+	for _, raw := range ignored {
+		path := strings.TrimSuffix(raw, "/")
+		top, _, _ := strings.Cut(path, "/")
+		if slices.Contains(regenerable, top) && (top != path || strings.HasSuffix(raw, "/")) {
+			seenRegenerable[top] = true
+			continue
+		}
+		paths = append(paths, path)
+	}
+	contents := sha256.New()
+	budget := moveInventoryBudget{expires: time.Now().Add(moveInventoryTimeout), remaining: limit}
+	inventory, err := measureIgnored(ctx, g.path, paths, budget, func(name string, info fs.FileInfo) {
+		fmt.Fprintf(contents, "%s\x00%d\x00%d\x00", name, info.Size(), info.ModTime().UnixNano())
+	})
+	if err != nil {
+		return IgnoredMoveInventory{}, "", err
+	}
+	inventory.RegenerablePresent = slices.Sorted(maps.Keys(seenRegenerable))
+	return inventory, hex.EncodeToString(contents.Sum(nil)), nil
+}
+
+// ignoredPaths lists the ignored entries as Git reports them: a slash ends the name of a folder
+// that Git ignores as a whole.
+func (g moveGit) ignoredPaths(ctx context.Context) ([]string, error) {
 	output, err := g.run(ctx, "status", "--porcelain=v2", "--ignored", "--untracked-files=normal", "-z", "--no-renames",
 		"--ignore-submodules=all")
 	if err != nil {
-		return IgnoredMoveInventory{}, "", err
+		return nil, err
 	}
-	root, err := os.OpenRoot(g.path)
-	if err != nil {
-		return IgnoredMoveInventory{}, "", err
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-
-	budget := moveInventoryBudget{expires: time.Now().Add(moveInventoryTimeout), remaining: limit}
 	var paths []string
 	for record := range strings.SplitSeq(output, "\x00") {
 		if path, ok := strings.CutPrefix(record, "! "); ok {
@@ -96,32 +119,33 @@ func (g moveGit) ignoredInventory(
 		}
 	}
 	slices.Sort(paths)
+	return paths, nil
+}
+
+func measureIgnored(
+	ctx context.Context, checkout string, paths []string, budget moveInventoryBudget, visit func(string, fs.FileInfo),
+) (_ IgnoredMoveInventory, err error) {
+	root, err := os.OpenRoot(checkout)
+	if err != nil {
+		return IgnoredMoveInventory{}, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+
 	inventory := IgnoredMoveInventory{Entries: []IgnoredMoveEntry{}, RegenerablePresent: []string{}}
-	contents := sha256.New()
-	seenRegenerable := make(map[string]bool)
-	for _, raw := range paths {
-		path := strings.TrimSuffix(raw, "/")
-		top, _, _ := strings.Cut(path, "/")
-		if slices.Contains(regenerable, top) && (top != path || strings.HasSuffix(raw, "/")) {
-			seenRegenerable[top] = true
-			continue
-		}
+	for _, path := range paths {
 		if _, err := movePath(path); err != nil {
-			return IgnoredMoveInventory{}, "", err
+			return IgnoredMoveInventory{}, err
 		}
-		size, partial, err := inventoryWalk(ctx, root, path, &budget, func(name string, info fs.FileInfo) {
-			fmt.Fprintf(contents, "%s\x00%d\x00%d\x00", name, info.Size(), info.ModTime().UnixNano())
-		})
+		size, partial, err := inventoryWalk(ctx, root, path, &budget, visit)
 		if err != nil {
-			return IgnoredMoveInventory{}, "", err
+			return IgnoredMoveInventory{}, err
 		}
 		inventory.Entries = append(inventory.Entries, IgnoredMoveEntry{Path: path, Bytes: size})
 		inventory.Bytes += size
 		inventory.BytesPartial = inventory.BytesPartial || partial
 	}
 	inventory.Count = len(inventory.Entries)
-	inventory.RegenerablePresent = slices.Sorted(maps.Keys(seenRegenerable))
-	return inventory, hex.EncodeToString(contents.Sum(nil)), nil
+	return inventory, nil
 }
 
 func inventoryWalk(
