@@ -97,6 +97,7 @@ remaining operator checks.
 1. Populate direct Gemini enrichment, stop the daemon and switch to Vertex. Restart with the enrichment service offline. Verify that direct rows are absent. Repeat with a previously cached Vertex route and verify that compatible rows remain available as stale data.
 2. Simulate a failed profile lookup for Gemini. List, inspect and refresh a different provider. Confirm its models remain available and no Gemini rows from another profile appear.
 3. Feed discovery a duplicated model ID, an empty page with a continuation token and an empty final page. Verify that each model appears once. Return invalid JSON on a later page and verify that partial results stay unpublished.
+4. Refresh the same Vertex provider in three workspaces. Remove one registration and temporarily unmount a second workspace. Edit the provider in the third workspace and confirm the change persists. Only the accessible workspace should run workspace discovery. Remount the second workspace and confirm a new refresh uses its own credential and directory.
 
 ## Missing ADC / missing Vault key diagnostics and secret redaction
 
