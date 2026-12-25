@@ -185,8 +185,8 @@ func TestPollingLifecycle(t *testing.T) {
 				return struct{}{}, true, nil
 			},
 		)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("pollUntil() error = %v, want context.Canceled", err)
+		if !errors.Is(err, context.Canceled) || err.Error() != "cli: stopped by the user" {
+			t.Fatalf("pollUntil() error = %v, want the stop of the user", err)
 		}
 		if called {
 			t.Fatal("pollUntil() called the polling step before its first tick")
@@ -540,6 +540,61 @@ func TestDaemonStopCommandSignalsAndWaitsForShutdown(t *testing.T) {
 			t.Fatalf("decoded = %#v, want stopped pid 42", decoded)
 		}
 	})
+
+	// Invariant: launchd starts its daemon again after a signal, so only the manager can stop it.
+	t.Run("Should stop a service daemon through the service manager", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newTestDeps(t, &stubClient{})
+		deps.pollInterval = time.Millisecond
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{PID: 42, StartedAt: fixedTestNow}, nil
+		}
+		alive := true
+		deps.processAlive = func(int) bool { return alive }
+		deps.signalProcess = func(int, syscall.Signal) error {
+			t.Error("daemon stop signaled a process that the service manager owns")
+			return nil
+		}
+		manager := &testUserService{enabled: true, mainPID: 42, onStop: func() { alive = false }}
+		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+
+		stdout, stderr, err := executeRootCommand(t, deps, "daemon", "stop", "-o", "json")
+		if err != nil {
+			t.Fatalf("daemon stop error = %v", err)
+		}
+		var decoded DaemonStatus
+		if err := json.Unmarshal([]byte(stdout), &decoded); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		if alive || decoded.Status != "stopped" || !strings.Contains(stderr, "compozy service uninstall") {
+			t.Fatalf("daemon stop = %#v, stderr %q; want a stopped service and its removal command", decoded, stderr)
+		}
+	})
+
+	t.Run("Should signal a daemon that runs outside the user service", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newTestDeps(t, &stubClient{})
+		deps.pollInterval = time.Millisecond
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{PID: 42, StartedAt: fixedTestNow}, nil
+		}
+		alive := true
+		deps.processAlive = func(int) bool { return alive }
+		deps.signalProcess = func(int, syscall.Signal) error {
+			alive = false
+			return nil
+		}
+		manager := &testUserService{enabled: true, mainPID: 43, onStop: func() {
+			t.Error("daemon stop stopped a service that does not own the daemon")
+		}}
+		deps.newUserService = func(compozyconfig.HomePaths, string) (userService, error) { return manager, nil }
+
+		if _, _, err := executeRootCommand(t, deps, "daemon", "stop", "-o", "json"); err != nil || alive {
+			t.Fatalf("daemon stop error = %v, alive = %t; want a stopped process", err, alive)
+		}
+	})
 }
 
 func TestDaemonStopCommandRejectsReusedPIDFromDaemonInfo(t *testing.T) {
@@ -583,6 +638,13 @@ func TestStatusOutputLanguage(t *testing.T) {
 				Daemon:         DaemonStatus{Status: "ready", PID: 1234, StartedAt: now()},
 				Sessions:       contract.SessionAggregatePayload{Active: 1, Total: 1234},
 				LoopExecutions: contract.LoopExecutionHealthPayload{ByStatus: map[string]int{"needs_attention": 1}},
+				Health: contract.ObserveHealthPayload{
+					Status: "degraded",
+					Reasons: []contract.ObserveHealthReasonPayload{{
+						Code: "session_timeout", Severity: contract.SeverityWarn, Count: 3, LastAt: new(now()),
+						Message: "Sessions failed in the last 24 hours: timeout",
+					}},
+				},
 				OTel: &contract.OTelStatusPayload{
 					State:        "degraded",
 					EndpointHost: "ready.example:4317",
@@ -602,6 +664,7 @@ func TestStatusOutputLanguage(t *testing.T) {
 			for _, want := range []string{
 				"pronto", "1234", "19/12/2026", "1 ativa / 1.234 no total", "1 execução de loop",
 				"ready.example:4317", "timeout (1 falha)", "amostragem 0,25",
+				"Sessões falharam nas últimas 24 horas: timeout",
 			} {
 				if !strings.Contains(output, want) {
 					t.Fatalf("human status = %q, want %q", output, want)
@@ -1091,6 +1154,72 @@ func TestRunDaemonDetachedIgnoresReusedPIDFromDaemonInfo(t *testing.T) {
 			t.Fatalf("runDaemonDetached() status = %#v, want running pid 84", status)
 		}
 	})
+}
+
+func TestDaemonStartFailureShowsTheStartLog(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name     string
+		childLog string
+		wantLog  bool
+	}{
+		{name: "Should show the lines that the failed start wrote", childLog: "listen: address in use\n", wantLog: true},
+		{name: "Should not blame the lines of an earlier start"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			child := &stubDaemonProcess{done: make(chan struct{})}
+			deps := newTestDeps(t, &stubClient{
+				daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+					return DaemonStatus{}, os.ErrNotExist
+				},
+			})
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				return compozydaemon.Info{}, os.ErrNotExist
+			}
+			homePaths, err := deps.resolveHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			logPath := daemonStdioLogPath(homePaths)
+			if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const earlier = "an earlier start failed\n"
+			if err := os.WriteFile(logPath, []byte(earlier), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cause := errors.New("exit status 1")
+			deps.spawnDetached = func(context.Context, compozyconfig.HomePaths) (daemonProcess, error) {
+				if err := os.WriteFile(logPath, []byte(earlier+testCase.childLog), 0o600); err != nil {
+					return nil, err
+				}
+				child.complete(cause)
+				return child, nil
+			}
+			deps.processAlive = func(int) bool { return true }
+			deps.pollInterval = time.Millisecond
+
+			_, stderr, err := executeRootCommand(t, deps, "daemon", "start")
+			if !errors.Is(err, cause) {
+				t.Fatalf("daemon start error = %v, want the exit of the child", err)
+			}
+			for _, want := range []string{"detached daemon exited before readiness", "compozy doctor", logPath} {
+				assertErrorContains(t, err, want)
+			}
+			if got := strings.Contains(err.Error(), "listen: address in use"); got != testCase.wantLog {
+				t.Fatalf("daemon start error shows the log = %t, want %t: %v", got, testCase.wantLog, err)
+			}
+			if got := strings.Contains(err.Error(), "an earlier start failed"); got != testCase.wantLog {
+				t.Fatalf("daemon start error shows the earlier lines = %t, want %t: %v", got, testCase.wantLog, err)
+			}
+			if !strings.Contains(stderr, "Starting the daemon.") {
+				t.Fatalf("daemon start stderr = %q, want progress", stderr)
+			}
+		})
+	}
 }
 
 func TestRunDaemonDetachedReprobesAfterAcquiringUpdateLock(t *testing.T) {
