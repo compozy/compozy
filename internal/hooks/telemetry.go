@@ -22,6 +22,12 @@ type TelemetrySink interface {
 	WriteHookRecord(ctx context.Context, sessionID string, record HookRunRecord) error
 }
 
+// hookRecordTimeout limits the write of one hook run record or completion event.
+const hookRecordTimeout = 3 * time.Second
+
+// ErrHookRunWriterClosed reports that the store of a hook run writer accepts no more records.
+var ErrHookRunWriterClosed = errors.New("hooks: hook run writer is closed")
+
 type hookRunWriterContextKey struct{}
 
 type dispatchMetricKey struct {
@@ -63,6 +69,7 @@ type dispatchReport struct {
 	DenyReason     string
 	FailedHook     string
 	FailedRequired bool
+	FailedCause    error
 }
 
 // WithHookRunWriter attaches a direct hook-run persistence writer to the context.
@@ -83,6 +90,12 @@ func HookRunWriterFromContext(ctx context.Context) HookRunWriter {
 		return nil
 	}
 	return writer
+}
+
+// hookRecordContext keeps the values of a hook context without its deadline and cancellation.
+// A hook that used all its time must still leave its record.
+func hookRecordContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), hookRecordTimeout)
 }
 
 func newHookMetrics() *hookMetrics {
@@ -213,26 +226,20 @@ func (h *Hooks) emitHookRun(
 }
 
 func (h *Hooks) persistHookRun(ctx context.Context, sessionID string, record HookRunRecord) {
-	if writer := HookRunWriterFromContext(ctx); writer != nil {
-		if writeErr := writer.RecordHookRun(ctx, record); writeErr != nil {
-			h.logger.WarnContext(
-				ctx,
-				"hook.dispatch.telemetry_write_failed",
-				"hook",
-				record.HookName,
-				"event",
-				record.Event.String(),
-				"error",
-				writeErr,
-			)
-		}
-		return
-	}
+	ctx, cancel := hookRecordContext(ctx)
+	defer cancel()
 
-	if h.telemetrySink == nil || sessionID == "" {
-		return
+	hasSink := h.telemetrySink != nil && sessionID != ""
+	var writeErr error
+	if writer := HookRunWriterFromContext(ctx); writer != nil {
+		writeErr = writer.RecordHookRun(ctx, record)
+		// A session can stop before its async hook ends. The sink opens the stored session.
+		hasSink = hasSink && errors.Is(writeErr, ErrHookRunWriterClosed)
 	}
-	if writeErr := h.telemetrySink.WriteHookRecord(ctx, sessionID, record); writeErr != nil {
+	if hasSink {
+		writeErr = h.telemetrySink.WriteHookRecord(ctx, sessionID, record)
+	}
+	if writeErr != nil {
 		h.logger.WarnContext(
 			ctx,
 			"hook.dispatch.telemetry_write_failed",

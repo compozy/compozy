@@ -28,7 +28,7 @@ func (n *hooksNotifier) dispatchAgentEvent(ctx context.Context, sess *session.Se
 		agentEventNotify.OnAgentEvent(ctx, sessionCtx.SessionID, event)
 	}
 	if dispatchesHook {
-		dispatchACPAgentHookEvent(ctx, n.logger, hooks, sessionCtx, event, n.timestamp())
+		dispatchACPAgentHookEvent(sess.HookRunContext(ctx), n.logger, hooks, sessionCtx, event, n.timestamp())
 	}
 }
 

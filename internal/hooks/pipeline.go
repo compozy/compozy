@@ -85,6 +85,7 @@ func (p pipeline[P, R]) executeWithDisposition(ctx context.Context, payload P) (
 		if err != nil {
 			report.FailedHook = hook.Name
 			report.FailedRequired = hook.Required
+			report.FailedCause = err
 			if hook.Required {
 				return current, report, fmt.Errorf(
 					"hooks: required hook %q failed for event %q: %w",
@@ -272,8 +273,10 @@ func (p pipeline[P, R]) finishHookRun(
 	timestamp time.Time,
 ) {
 	p.recordHookRun(ctx, payload, hook, outcome, duration, rawPatch, err, depth)
+	eventCtx, cancel := hookRecordContext(ctx)
+	defer cancel()
 	p.emitDispatchEvent(
-		ctx,
+		eventCtx,
 		payload,
 		hook,
 		DispatchPhaseComplete,
