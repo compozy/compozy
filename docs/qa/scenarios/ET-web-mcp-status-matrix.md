@@ -157,5 +157,6 @@ QA impact 2026-12-25: not walked. The server name now opens the detail directly 
 same name closes it. The detail shows the address or command, **Agents see**, **Sign-in**, **Connection**
 and **Tools**, then Edit and Delete. It no longer has the **Setup** signal, which was the same for each
 server, and it does not repeat the name, the source or a state that its label already names. At 390px each
-server is one card with the status and its actions on the same line. A long reason takes a line of its
-own. The loading state keeps the group heading of the loaded list.
+server is one card with the status and its actions on the same line. A long reason wraps beside the
+actions, and the status takes a line of its own only when the two do not fit, for example with
+**Autorizar de novo** in Portuguese. The loading state keeps the group heading of the loaded list.

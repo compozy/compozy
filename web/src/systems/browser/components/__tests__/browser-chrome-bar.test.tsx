@@ -344,25 +344,29 @@ it.each([
   }
 });
 
-it("gives the space of the locked history actions to the address in a tight bar", () => {
-  const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(366);
+it("gives the space of history actions to the address in a tight bar", async () => {
+  const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1040);
   onTestFinished(() => width.mockRestore());
   const history = () =>
     screen
       .queryAllByRole("button", { name: /^(Back|Forward|Reload)$/ })
       .map(button => button.getAttribute("aria-label"));
   const agent = { ...windowChrome, locked: true, control: chipFixtures.agent };
-  const { rerender, unmount } = render(<BrowserChromeBar {...agent} />);
+  const wide = render(<BrowserChromeBar {...agent} />);
+  expect(history()).toEqual(["Back", "Forward", "Reload"]);
+  wide.unmount();
+  width.mockReturnValue(366);
+  const { rerender } = render(<BrowserChromeBar {...agent} />);
   expect(history()).toEqual([]);
   expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue(windowChrome.url);
   expect(screen.getByRole("button", { name: "Take control" })).toBeEnabled();
-  // The operator took control, so the actions work again.
-  rerender(<BrowserChromeBar {...windowChrome} control={chipFixtures.you} />);
-  expect(history()).toEqual(["Back", "Forward", "Reload"]);
-  unmount();
-  width.mockReturnValue(1040);
-  render(<BrowserChromeBar {...agent} />);
-  expect(history()).toEqual(["Back", "Forward", "Reload"]);
+  // The operator took control, so the actions work again. Forward is in the menu.
+  const forward = vi.fn();
+  rerender(<BrowserChromeBar {...windowChrome} control={chipFixtures.you} forward={forward} />);
+  expect(history()).toEqual(["Back", "Reload"]);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Forward" }));
+  expect(forward).toHaveBeenCalledOnce();
 });
 
 it("adds a screenshot to the conversation while an agent has control, and only with a composer", async () => {

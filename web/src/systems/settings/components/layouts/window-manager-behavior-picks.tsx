@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import type { ComponentType, Dispatch, SetStateAction } from "react";
 
-import { HelpTip, PillGroup, Switch, cn } from "@compozy/ui";
+import { HelpTip, PillGroup, RadioCardGroup, Switch } from "@compozy/ui";
 
 import { SettingRow } from "../setting-row";
 import {
@@ -203,8 +203,6 @@ function DiagramPickRow<TKey extends keyof WindowManagerConfig>({
 }) {
   const locale = useLocale();
 
-  const current = draft[row.key];
-
   return (
     <div className="flex flex-col gap-3 border-t border-line-soft px-4 py-3.5 first:border-t-0 min-[720px]:flex-row min-[720px]:items-center min-[720px]:justify-between min-[720px]:gap-6">
       <div className="min-w-0 flex-1">
@@ -220,43 +218,27 @@ function DiagramPickRow<TKey extends keyof WindowManagerConfig>({
           </HelpTip>
         </div>
       </div>
-      <div
+      <RadioCardGroup
         aria-label={row.label}
         className="flex shrink-0 flex-wrap gap-1.5"
         data-testid={`window-manager-pick-${String(row.key)}`}
-        role="radiogroup"
-      >
-        {row.options.map(option => {
-          const Diagram = option.diagram;
-          const selected = current === option.value;
-          return (
-            <button
-              aria-checked={selected}
-              className={cn(
-                "flex w-26 flex-col items-start gap-1.5 rounded-lg px-2.5 pt-2 pb-2.5",
-                "text-left text-form-label font-medium text-muted-foreground",
-                "transition-colors duration-base ease-out",
-                "focus-visible:outline-none focus-visible:shadow-focus-ring",
-                selected
-                  ? "bg-selected text-fg"
-                  : "bg-card shadow-card hover:bg-surface-2 hover:text-fg"
-              )}
-              data-testid={`window-manager-pick-${String(row.key)}-${option.value}`}
-              key={option.value}
-              role="radio"
-              type="button"
-              onClick={() =>
-                setDraft(
-                  current => ({ ...current, [row.key]: option.value }) as WindowManagerConfig
-                )
-              }
-            >
+        onValueChange={next =>
+          setDraft(current => ({ ...current, [row.key]: next }) as WindowManagerConfig)
+        }
+        options={row.options.map(({ diagram: Diagram, label, value }) => ({
+          value,
+          title: (
+            <>
               <Diagram />
-              <span className={cn("leading-tight", selected && "text-fg")}>{option.label}</span>
-            </button>
-          );
-        })}
-      </div>
+              <span className="leading-tight">{label}</span>
+            </>
+          ),
+          titleClassName: "flex flex-col items-start gap-1.5 text-form-label",
+          className: "w-26 px-2.5 pt-2 pb-2.5",
+          "data-testid": `window-manager-pick-${String(row.key)}-${value}`,
+        }))}
+        value={row.options.find(option => option.value === draft[row.key])?.value ?? null}
+      />
     </div>
   );
 }

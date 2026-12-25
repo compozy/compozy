@@ -105,7 +105,9 @@ function ChipBody({ chip, text }: { chip: BrowserChipProps; text: ReturnType<typ
               tabIndex={0}
               className={cn(
                 "flex h-button-sm items-center gap-1.5 rounded-md px-2 text-small-body text-muted-foreground outline-none focus-visible:shadow-focus-ring",
-                state === "agent" && "bg-info-tint text-fg"
+                state === "agent" && "bg-info-tint text-fg",
+                // The return action already says who has control, so a narrow bar needs no mark.
+                state === "you" && waiting.length === 0 && "@max-md/browser-bar:hidden"
               )}
             />
           }

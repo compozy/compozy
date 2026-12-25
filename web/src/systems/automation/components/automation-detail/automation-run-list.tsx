@@ -156,8 +156,9 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
           <span className="min-w-0 truncate" data-tone="neutral">
             {view.meta.text}
           </span>
+          {/* In a tight column the id gives way before the words: the drawer shows it in full. */}
           {view.meta.monoId ? (
-            <span className="max-w-1/2 truncate font-mono text-mono-id text-subtle">
+            <span className="max-w-1/2 min-w-12 shrink-99 truncate font-mono text-mono-id text-subtle">
               {view.meta.monoId}
             </span>
           ) : null}

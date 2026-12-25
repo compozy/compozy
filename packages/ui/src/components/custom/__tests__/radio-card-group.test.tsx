@@ -13,7 +13,7 @@ const OPTIONS: RadioCardGroupOption<Level>[] = [
   { value: "all", title: "Allow everything" },
 ];
 
-function Harness({ initial = "ask" as Level | null, disabled = false }) {
+function Harness({ initial = "ask" as Level | null, disabled = false, readOnly = false }) {
   const [value, setValue] = useState<Level | null>(initial);
   return (
     <RadioCardGroup
@@ -21,6 +21,7 @@ function Harness({ initial = "ask" as Level | null, disabled = false }) {
       disabled={disabled}
       onValueChange={setValue}
       options={OPTIONS}
+      readOnly={readOnly}
       value={value}
     />
   );
@@ -77,6 +78,43 @@ describe("RadioCardGroup", () => {
     expect(fireEvent.keyDown(ask, chord)).toBe(true);
     expect(ask).toHaveAttribute("aria-checked", "true");
     expect(ask).toHaveFocus();
+  });
+
+  it("Should let the keys read a read-only group and keep its choice", () => {
+    render(<Harness initial="read" readOnly />);
+    const read = screen.getByRole("radio", { name: "Allow reading" });
+    const all = screen.getByRole("radio", { name: "Allow everything" });
+    expect(all).toHaveAttribute("aria-disabled", "true");
+    read.focus();
+    fireEvent.keyDown(read, { key: "ArrowDown" });
+    expect(all).toHaveFocus();
+    fireEvent.keyDown(all, { key: "Enter" });
+    fireEvent.click(all);
+    expect(all).toHaveAttribute("aria-checked", "false");
+    expect(read).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("Should name and describe a card with the text of its option", () => {
+    render(
+      <>
+        <RadioCardGroup
+          aria-label="Level"
+          onValueChange={() => undefined}
+          options={[
+            {
+              value: "ask",
+              title: "Ask first Default",
+              "aria-label": "Ask first",
+              "aria-describedby": "level-note",
+            },
+          ]}
+          value="ask"
+        />
+        <p id="level-note">A change clears the saved rules.</p>
+      </>
+    );
+    const card = screen.getByRole("radio", { name: "Ask first" });
+    expect(card).toHaveAccessibleDescription("A change clears the saved rules.");
   });
 
   it("Should disable every card when the group is disabled", () => {

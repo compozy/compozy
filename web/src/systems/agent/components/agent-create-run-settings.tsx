@@ -13,7 +13,7 @@ import {
   HelpTip,
   ImmutableIdentity,
   KindIcon,
-  RadioCard,
+  RadioCardGroup,
   providerKindIconRegistry,
 } from "@compozy/ui";
 
@@ -171,28 +171,32 @@ export function AgentCreateRunSettings({
   const whereId = `${ids}-where`;
   return (
     <>
-      <div aria-labelledby={modeId} className="flex flex-col gap-2" role="radiogroup">
+      <div className="flex flex-col gap-2">
         <FieldHeader>
           <Eyebrow id={modeId}>{m.agent_how_it_works({}, { locale })}</Eyebrow>
           <HelpTip label={m.agent_about_always_on_and_on_demand({}, { locale })}>
             {m.agent_always_on_agents_check_in_on_a_schedule({}, { locale })}
           </HelpTip>
         </FieldHeader>
-        <RadioCard
-          data-testid="agent-create-kind-on-demand"
-          icon={Clock3}
+        <RadioCardGroup
+          aria-labelledby={modeId}
           iconWellSize="lg"
-          onSelect={() => onDraftChange({ ...draft, kind: "on_demand" })}
-          selected={draft.kind === "on_demand"}
-          title={m.agent_on_demand({}, { locale })}
-        />
-        <RadioCard
-          data-testid="agent-create-kind-always-on"
-          icon={Eye}
-          iconWellSize="lg"
-          onSelect={() => onDraftChange({ ...draft, kind: "always_on" })}
-          selected={draft.kind === "always_on"}
-          title={m.agent_always_on({}, { locale })}
+          onValueChange={kind => onDraftChange({ ...draft, kind })}
+          options={[
+            {
+              value: "on_demand",
+              title: m.agent_on_demand({}, { locale }),
+              icon: Clock3,
+              "data-testid": "agent-create-kind-on-demand",
+            },
+            {
+              value: "always_on",
+              title: m.agent_always_on({}, { locale }),
+              icon: Eye,
+              "data-testid": "agent-create-kind-always-on",
+            },
+          ]}
+          value={draft.kind}
         />
       </div>
       {draft.kind === "always_on" ? (

@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { Ban, Hourglass, Info } from "@compozy/ui/icons";
 
-import { ConfirmDialog, Label, RadioCard, Textarea, useRelativeTick } from "@compozy/ui";
+import { ConfirmDialog, Label, RadioCardGroup, Textarea, useRelativeTick } from "@compozy/ui";
 
 import {
   loopNodeVerbCommitMode,
@@ -150,7 +150,7 @@ function LoopNodeControlDialogForm({
         <>
           {answer ? <LoopControlAnswerAlert answer={answer} /> : null}
           {request.verb === "pause" ? (
-            <PauseModeFieldset onSelect={setPauseMode} selected={pauseMode} />
+            <PauseModeField onSelect={setPauseMode} selected={pauseMode} />
           ) : null}
           {waitCheck ? (
             <WaitPayloadField
@@ -167,7 +167,7 @@ function LoopNodeControlDialogForm({
   );
 }
 
-function PauseModeFieldset({
+function PauseModeField({
   selected,
   onSelect,
 }: {
@@ -176,24 +176,21 @@ function PauseModeFieldset({
 }) {
   const locale = useLocale();
 
+  const copy = pauseModeCopyForLocale(locale);
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="sr-only">
-        {m.loops_what_happens_to_the_attempt_already_in_flight({}, { locale })}
-      </legend>
-      {(Object.keys(pauseModeCopyForLocale(locale)) as LoopNodePauseMode[]).map(mode => (
-        <RadioCard
-          data-testid={`loop-node-pause-mode-${mode}`}
-          description={pauseModeCopyForLocale(locale)[mode].description}
-          icon={pauseModeCopyForLocale(locale)[mode].icon}
-          iconWellSize="lg"
-          key={mode}
-          onSelect={() => onSelect(mode)}
-          selected={selected === mode}
-          title={pauseModeCopyForLocale(locale)[mode].title}
-        />
-      ))}
-    </fieldset>
+    <RadioCardGroup
+      aria-label={m.loops_what_happens_to_the_attempt_already_in_flight({}, { locale })}
+      iconWellSize="lg"
+      onValueChange={onSelect}
+      options={(Object.keys(copy) as LoopNodePauseMode[]).map(mode => ({
+        value: mode,
+        title: copy[mode].title,
+        description: copy[mode].description,
+        icon: copy[mode].icon,
+        "data-testid": `loop-node-pause-mode-${mode}`,
+      }))}
+      value={selected}
+    />
   );
 }
 

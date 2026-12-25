@@ -124,16 +124,16 @@ function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
   ];
 }
 
-/** Below this width the control of an agent leaves the address too short to name the site. */
+/** Below this width the control action leaves the address too short to name the site. */
 const TIGHT_WIDTH = 480;
 
 /**
- * Under the lock of an agent, Back, Forward and Reload do nothing. A tight bar gives their space to
- * the address, because the operator reads it before a change of control. The width is zero until the
- * bar has a layout.
+ * A tight bar gives the space of history actions to the address. Under the lock of an agent, Back,
+ * Forward and Reload do nothing, so all three go. While the operator has control, only Forward goes
+ * to the menu. The width is zero until the bar has a layout.
  */
-function hidesHistory({ locked, control }: BrowserChromeBarProps, width: number) {
-  return locked && Boolean(control?.onAction) && width > 0 && width < TIGHT_WIDTH;
+function isTight({ control }: BrowserChromeBarProps, width: number) {
+  return Boolean(control?.onAction) && width > 0 && width < TIGHT_WIDTH;
 }
 
 /** The part of the bar that the chip and a slow load take. The page actions give their space first. */
@@ -153,6 +153,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
     (named && width >= 540 ? 96 : 0) -
     (props.downloads ? 60 : 0) -
     statusWidth(props, width);
+  const tight = isTight(props, width);
   const actions = pageActions(props, locale);
   const visible: typeof actions = [];
   const overflow: typeof actions = [];
@@ -164,7 +165,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const afterScreenshot = overflow.findIndex(item => item.id === "screenshot") + 1;
   return (
     <div ref={row} className="@container/browser-bar flex h-10 min-w-0 flex-1 items-center gap-1">
-      {!hidesHistory(props, width) && <BrowserHistoryButtons {...props} />}
+      {!(tight && props.locked) && <BrowserHistoryButtons {...props} tight={tight} />}
       {named && width >= 540 && (
         <Pill form="hollow" className="max-w-24 truncate">
           {props.profile}
@@ -240,6 +241,12 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
               <DropdownMenuLabel>{props.profile}</DropdownMenuLabel>
             </DropdownMenuGroup>
           )}
+          {tight && !props.locked && (
+            <DropdownMenuItem disabled={!props.forward || !props.active} onClick={props.forward}>
+              <ArrowRight />
+              {m.browser_forward({}, { locale })}
+            </DropdownMenuItem>
+          )}
           <BrowserOverflowItems items={overflow.slice(0, afterScreenshot)} more={props.more} />
           {props.onAddScreenshot && (
             <DropdownMenuItem disabled={!props.active} onClick={props.onAddScreenshot}>
@@ -270,7 +277,13 @@ function BrowserOverflowItems({
   ));
 }
 
-function BrowserHistoryButtons(props: BrowserChromeBarProps) {
+function BrowserHistoryButtons({
+  tight,
+  ...props
+}: BrowserChromeBarProps & {
+  /** Forward is in the menu. */
+  tight: boolean;
+}) {
   const locale = useLocale();
 
   const { shortcuts = fixedBrowserShortcuts } = props;
@@ -298,7 +311,8 @@ function BrowserHistoryButtons(props: BrowserChromeBarProps) {
       run: props.loading ? props.stop : props.reload,
     },
   ];
-  return actions.map(({ id, label, key, icon: Icon, run }) => (
+  const shown = tight ? actions.filter(({ id }) => id !== "forward") : actions;
+  return shown.map(({ id, label, key, icon: Icon, run }) => (
     <Tooltip key={id}>
       <TooltipTrigger
         render={

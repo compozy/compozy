@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { AlertTriangle } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, Field, FieldLabel, RadioCard } from "@compozy/ui";
+import { Alert, AlertDescription, Field, FieldLabel, RadioCardGroup } from "@compozy/ui";
 
 import { agentWorkspaceAccessCopy } from "../lib/agent-access-copy";
 import {
@@ -36,30 +36,23 @@ export function AgentSettingsWorkspaceAccessField({
   ];
 
   const editable = agentWorkspaceAccessEditable(draft);
-  const locked = readOnly || !editable;
   return (
     <Field data-testid="agent-settings-workspace-access">
       <FieldLabel id="agent-settings-workspace-access-label">{copy.label}</FieldLabel>
-      <div
+      <RadioCardGroup
         aria-labelledby="agent-settings-workspace-access-label"
-        className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-2"
-        role="radiogroup"
-      >
-        {options.map(option => (
-          <RadioCard
-            key={option.value || "default"}
-            aria-disabled={locked || undefined}
-            data-testid={`agent-settings-workspace-access-${option.value || "default"}`}
-            description={option.copy.description}
-            disabled={disabled}
-            onSelect={() => {
-              if (!locked) onPatch({ workspaceAccess: option.value });
-            }}
-            selected={draft.workspaceAccess === option.value}
-            title={option.copy.title}
-          />
-        ))}
-      </div>
+        className="grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]"
+        disabled={disabled}
+        onValueChange={workspaceAccess => onPatch({ workspaceAccess })}
+        options={options.map(option => ({
+          value: option.value,
+          title: option.copy.title,
+          description: option.copy.description,
+          "data-testid": `agent-settings-workspace-access-${option.value || "default"}`,
+        }))}
+        readOnly={readOnly || !editable}
+        value={draft.workspaceAccess}
+      />
       {!editable ? (
         <p
           className="text-small-body text-muted-foreground"

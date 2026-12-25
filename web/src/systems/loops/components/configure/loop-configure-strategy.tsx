@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
-import { Pill, RadioCard } from "@compozy/ui";
+import { Pill, RadioCardGroup } from "@compozy/ui";
 
 import type { LoopReattemptStrategy } from "../../lib/loop-config-draft";
 
@@ -48,34 +48,30 @@ export function LoopConfigureStrategy({ value, disabled, onChange }: LoopConfigu
   const locale = useLocale();
 
   return (
-    <div
-      className="grid grid-cols-1 gap-2.5 @lg/configure:grid-cols-3"
-      data-testid="loop-configure-strategy"
-      role="radiogroup"
+    <RadioCardGroup
       aria-label={m.loops_if_a_round_fails({}, { locale })}
-    >
-      {strategyCardsForLocale(locale).map(card => (
-        <RadioCard
-          key={card.value}
-          data-testid={`loop-configure-strategy-${card.testIdSuffix}`}
-          aria-label={card.label}
-          selected={value === card.value}
-          disabled={disabled}
-          onSelect={() => onChange(card.value)}
-          title={
-            <span className="flex items-center gap-2">
-              <span>{card.label}</span>
-              {card.isDefault ? (
-                <Pill size="xs" tone="neutral">
-                  {m.loops_default_3({}, { locale })}
-                </Pill>
-              ) : null}
-            </span>
-          }
-          titleClassName="whitespace-normal"
-          description={card.description}
-        />
-      ))}
-    </div>
+      className="grid-cols-1 gap-2.5 @lg/configure:grid-cols-3"
+      data-testid="loop-configure-strategy"
+      disabled={disabled}
+      onValueChange={onChange}
+      options={strategyCardsForLocale(locale).map(card => ({
+        value: card.value,
+        "aria-label": card.label,
+        title: (
+          <span className="flex items-center gap-2">
+            <span>{card.label}</span>
+            {card.isDefault ? (
+              <Pill size="xs" tone="neutral">
+                {m.loops_default_3({}, { locale })}
+              </Pill>
+            ) : null}
+          </span>
+        ),
+        titleClassName: "whitespace-normal",
+        description: card.description,
+        "data-testid": `loop-configure-strategy-${card.testIdSuffix}`,
+      }))}
+      value={value}
+    />
   );
 }

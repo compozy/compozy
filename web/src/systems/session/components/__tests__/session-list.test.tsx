@@ -8151,13 +8151,13 @@ describe("Always-on unified session list (IT-006)", () => {
       }),
     });
 
-    const tabs = screen.getByTestId("session-sidebar-priority-tabs");
-    expect(within(tabs).getByRole("tab", { name: /Needs you/i })).toHaveAttribute(
-      "aria-selected",
+    const tabs = screen.getByRole("group", { name: "Priority views" });
+    expect(within(tabs).getByRole("button", { name: /Needs you/i })).toHaveAttribute(
+      "aria-pressed",
       "true"
     );
-    expect(within(tabs).getByRole("tab", { name: /Pinned/i })).toHaveAttribute(
-      "aria-selected",
+    expect(within(tabs).getByRole("button", { name: /Pinned/i })).toHaveAttribute(
+      "aria-pressed",
       "false"
     );
     // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
@@ -8165,9 +8165,9 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
 
     // Switching to Pinned hides Needs you rows and shows Pinned rows.
-    await user.click(within(tabs).getByRole("tab", { name: /Pinned/i }));
-    expect(within(tabs).getByRole("tab", { name: /Pinned/i })).toHaveAttribute(
-      "aria-selected",
+    await user.click(within(tabs).getByRole("button", { name: /Pinned/i }));
+    expect(within(tabs).getByRole("button", { name: /Pinned/i })).toHaveAttribute(
+      "aria-pressed",
       "true"
     );
     expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();

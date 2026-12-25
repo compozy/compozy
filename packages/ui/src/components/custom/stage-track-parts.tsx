@@ -118,13 +118,13 @@ export function StageProgressRail({ stages }: { stages: readonly StageTrackStage
     >
       {activePct > 0 ? (
         <span
-          className="absolute inset-y-0 left-0 rounded-pill bg-indicator/55 transition-all duration-base ease-out motion-reduce:transition-none"
+          className="absolute inset-y-0 left-0 rounded-pill bg-indicator/55 transition-[width] duration-base ease-out motion-reduce:transition-none"
           style={{ width: `${activePct}%` }}
         />
       ) : null}
       {donePct > 0 ? (
         <span
-          className="absolute inset-y-0 left-0 rounded-pill bg-fg-2 transition-all duration-base ease-out motion-reduce:transition-none"
+          className="absolute inset-y-0 left-0 rounded-pill bg-fg-2 transition-[width] duration-base ease-out motion-reduce:transition-none"
           style={{ width: `${donePct}%` }}
         />
       ) : null}

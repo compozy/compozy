@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 import { KeyRound, ShieldOff, TerminalSquare } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, Eyebrow, FormSection, Input, RadioCard } from "@compozy/ui";
+import { Alert, AlertDescription, Eyebrow, FormSection, Input, RadioCardGroup } from "@compozy/ui";
 
 import { providerAuthStateLabel } from "../lib/provider-copy";
 import { withProviderAuthMode } from "../lib/provider-draft";
@@ -92,26 +92,23 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
       )}
       title={m.settings_providers_who_owns_authentication({}, { locale })}
     >
-      <div
+      <RadioCardGroup
         aria-label={m.settings_providers_authentication_ownership({}, { locale })}
-        className="grid gap-2 @xl/provider:grid-cols-3"
+        className="@xl/provider:grid-cols-3"
         data-testid="settings-providers-editor-auth-mode"
-        role="radiogroup"
-      >
-        {AUTH_CARDS(locale).map(card => (
-          <RadioCard
-            data-testid={card.testId}
-            aria-describedby={warning && draft.auth_mode !== card.value ? warningId : undefined}
-            description={card.description}
-            icon={card.icon}
-            key={card.value}
-            onSelect={() => onChange(current => withProviderAuthMode(current, card.value))}
-            selected={draft.auth_mode === card.value}
-            title={card.title}
-            titleClassName="text-pretty wrap-anywhere"
-          />
-        ))}
-      </div>
+        onValueChange={next => onChange(current => withProviderAuthMode(current, next))}
+        options={AUTH_CARDS(locale).map(card => ({
+          value: card.value,
+          title: card.title,
+          titleClassName: "text-pretty wrap-anywhere",
+          description: card.description,
+          icon: card.icon,
+          // An arrow key changes the mode at once, so the chosen card also carries the warning.
+          "aria-describedby": warning ? warningId : undefined,
+          "data-testid": card.testId,
+        }))}
+        value={draft.auth_mode}
+      />
 
       {warning ? (
         <Alert variant="warning" role="note" id={warningId}>

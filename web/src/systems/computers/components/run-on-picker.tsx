@@ -311,6 +311,7 @@ export function RunOnPicker({
         data-slot="run-on-picker-trigger"
         data-testid={testId}
         disabled={disabled}
+        variant={variant === "inline" ? "quiet" : "outline"}
         id={triggerId}
         onKeyDown={event => {
           if (open || !isTypeAheadKey(event)) return;
