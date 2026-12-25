@@ -26,6 +26,9 @@ type bootSessionWatermark struct {
 	Settled  bool                    `json:"settled"`
 	// RewindClear is a claim about a receipt in the events database, so a commit of one ends it.
 	RewindClear bool `json:"rewind_clear"`
+	// recent marks files that were modified just before they were stamped, which every schema
+	// upgrade does. The proof holds only after a later stamp of the settled files is equal.
+	recent bool
 }
 
 // bootSessionWatermarks carries proofs from the previous boot and collects this boot's. A proof
@@ -101,7 +104,7 @@ func (w *bootSessionWatermarks) verified(sessionID string) bool {
 }
 
 // recordVerified stamps a session whose database this boot just verified or upgraded. Files
-// modified too recently for their timestamps to be trusted stay unrecorded.
+// modified too recently for their timestamps to be trusted are stamped again before any use.
 func (w *bootSessionWatermarks) recordVerified(sessionID string) {
 	if w == nil {
 		return
@@ -109,11 +112,13 @@ func (w *bootSessionWatermarks) recordVerified(sessionID string) {
 	stamp, found := w.stamp(sessionID)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !found || !stamp.Settled(time.Now()) {
+	if !found {
 		delete(w.next, sessionID)
 		return
 	}
-	w.next[sessionID] = bootSessionWatermark{Files: stamp, Verified: true}
+	w.next[sessionID] = bootSessionWatermark{
+		Files: stamp, Verified: true, recent: !stamp.Settled(time.Now()),
+	}
 }
 
 // settled reports whether restart capture and history repair already proved to be a no-op for
@@ -142,7 +147,12 @@ func (w *bootSessionWatermarks) current(sessionID string) (bootSessionWatermark,
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	proof, ok := w.next[sessionID]
-	return proof, ok && proof.Files.Equal(stamp)
+	if !ok || !proof.Files.Equal(stamp) || (proof.recent && !stamp.Settled(time.Now())) {
+		return bootSessionWatermark{}, false
+	}
+	// The caller gets a proof of settled files. The stored one stays recent until a save writes it.
+	proof.recent = false
+	return proof, true
 }
 
 // recordRewindClear marks a session that was read after before was taken and held no pending
@@ -175,14 +185,70 @@ func (w *bootSessionWatermarks) recordSettled(sessionID string) {
 	w.next[sessionID] = proof
 }
 
-// save persists this boot's proofs. A failed write only costs the next boot its shortcuts.
+// recentSessions returns the sessions whose proofs wait for their files to settle.
+func (w *bootSessionWatermarks) recentSessions() []string {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ids := make([]string, 0)
+	for id, proof := range w.next {
+		if proof.recent {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// settleRecent stamps the recent files again.
+func (w *bootSessionWatermarks) settleRecent() {
+	var group sync.WaitGroup
+	slots := make(chan struct{}, bootSessionWorkers)
+	for _, id := range w.recentSessions() {
+		slots <- struct{}{}
+		group.Go(func() {
+			defer func() { <-slots }()
+			w.settle(id)
+		})
+	}
+	group.Wait()
+}
+
+// settle ends a recent proof whose files changed, and makes it ready to store when its unchanged
+// files are now settled.
+func (w *bootSessionWatermarks) settle(sessionID string) {
+	stamp, found := w.stamp(sessionID)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	proof, ok := w.next[sessionID]
+	switch {
+	case !ok || !proof.recent:
+	case !found || !proof.Files.Equal(stamp):
+		delete(w.next, sessionID)
+	case stamp.Settled(time.Now()):
+		proof.recent = false
+		w.next[sessionID] = proof
+	}
+}
+
+// save persists this boot's proofs. A failed write only costs the next boot its shortcuts, and a
+// proof of files that are still too recent stays in memory for a later save.
 func (w *bootSessionWatermarks) save(logger *slog.Logger) {
 	if w == nil {
 		return
 	}
+	w.settleRecent()
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if err := store.WriteBootWatermarks(w.path, w.profile, w.next); err != nil {
+	entries := make(map[string]bootSessionWatermark, len(w.next))
+	for id, proof := range w.next {
+		if !proof.recent {
+			entries[id] = proof
+		}
+	}
+	if err := store.WriteBootWatermarks(w.path, w.profile, entries); err != nil {
 		logger.Warn("daemon: persist boot session watermarks failed", "error", err)
 	}
 }

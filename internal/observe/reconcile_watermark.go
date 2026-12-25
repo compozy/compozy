@@ -70,8 +70,8 @@ func (o *Observer) loadReconcileWatermarks(ctx context.Context) *reconcileWaterm
 	}
 }
 
-// sessionRowDigests fingerprints every catalog row, so a row changed by anything other than the
-// reconcile that recorded it is noticed without comparing columns one by one.
+// sessionRowDigests fingerprints every catalog row, so a reconciled column changed by anything other
+// than the reconcile that recorded it is noticed without comparing columns one by one.
 func (o *Observer) sessionRowDigests(ctx context.Context) (map[string]string, error) {
 	rows, err := o.registry.ListSessions(ctx, store.SessionListQuery{
 		ReadScope: store.ReadScope{AllProfiles: true}, Archive: store.SessionArchiveInclude,
@@ -82,12 +82,12 @@ func (o *Observer) sessionRowDigests(ctx context.Context) (map[string]string, er
 	return sessionRowDigestsOf(rows), nil
 }
 
-// sessionRowDigestsOf fingerprints catalog rows by id. A row that cannot be encoded gets no
-// digest, which keeps its session out of every proof.
+// sessionRowDigestsOf fingerprints the reconciled columns of catalog rows by id. A row that cannot be
+// encoded gets no digest, which keeps its session out of every proof.
 func sessionRowDigestsOf(rows []store.SessionInfo) map[string]string {
 	digests := make(map[string]string, len(rows))
 	for index := range rows {
-		payload, err := json.Marshal(&rows[index])
+		payload, err := json.Marshal(reconciledColumns(&rows[index]))
 		if err != nil {
 			continue
 		}
@@ -95,6 +95,16 @@ func sessionRowDigestsOf(rows []store.SessionInfo) map[string]string {
 		digests[rows[index].ID] = hex.EncodeToString(sum[:])
 	}
 	return digests
+}
+
+// reconciledColumns drops the state that people and clients keep on a row: seen, parked, pinned,
+// archived, annotated, and attached. A reconcile never writes these columns, so their change gives
+// no reason to read the session again.
+func reconciledColumns(row *store.SessionInfo) *store.SessionInfo {
+	reconciled := *row
+	reconciled.Annotation, reconciled.SessionAttachState, reconciled.Attention = nil, nil, nil
+	reconciled.ArchivedAt, reconciled.PinnedAt, reconciled.PinScope = nil, nil, nil
+	return &reconciled
 }
 
 // reconciled remembers the rows the reconcile wrote, as its write transaction left them.

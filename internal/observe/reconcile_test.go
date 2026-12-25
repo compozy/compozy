@@ -958,6 +958,14 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 				read, unchanged, result)
 		}
 
+		// The reconcile does not write the pin, so a pin is no reason to read the session again.
+		if _, err := h.registry.PinSession(ctx, h.workspaceID, "sess-idle"); err != nil {
+			t.Fatalf("PinSession() error = %v", err)
+		}
+		if _, read, unchanged := reconcile(); read != 0 || unchanged != 2 {
+			t.Fatalf("pinned session read=%d unchanged=%d, want nothing read", read, unchanged)
+		}
+
 		writeMeta("sess-busy", "Renamed", 30*time.Minute)
 		if _, read, unchanged := reconcile(); read != 1 || unchanged != 1 || catalogName("sess-busy") != "Renamed" {
 			t.Fatalf("changed metadata read=%d unchanged=%d name=%q, want only the renamed session read",

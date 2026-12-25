@@ -8380,6 +8380,8 @@ type databaseUpgradeManager struct {
 	*fakeSessionManager
 	upgraded      []string
 	upgradeErrors map[string]error
+	// onUpgrade writes the files that the migration of one database changes.
+	onUpgrade func(id string)
 	// readRewind answers a pending rewind read, and rewindReads lists the sessions that recovery opened.
 	readRewind  func(string) (bool, error)
 	rewindReads []string
@@ -8410,6 +8412,9 @@ func (m *databaseUpgradeManager) UpgradeSessionDatabase(_ context.Context, id st
 		return errors.New("database upgrade ran after read-only interaction recovery")
 	}
 	m.upgraded = append(m.upgraded, id)
+	if m.onUpgrade != nil {
+		m.onUpgrade(id)
+	}
 	return m.upgradeErrors[id]
 }
 
@@ -8843,6 +8848,81 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		expect("database inside the settle window", []string{"sess-idle"}, nil)
 		expect("settle window is never trusted", []string{"sess-idle"}, nil)
+	})
+
+	// Invariant: a schema upgrade writes each database just before its proof is taken. The proof waits
+	// until the files settle, and then it serves the rewind recovery of this boot and the next boot.
+	t.Run("Should keep the proofs of the databases that this boot upgraded", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("without an inode identity every session takes the full boot checks")
+		}
+		synctest.Test(t, func(t *testing.T) {
+			home := t.TempDir()
+			homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+			writeSessionFile := func(id, name, contents string) {
+				t.Helper()
+				path := filepath.Join(homePaths.SessionsDir, id, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, time.Now(), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manager := &databaseUpgradeManager{
+				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+					{ID: "sess-upgraded", State: session.StateStopped, StopReason: store.StopCompleted},
+					{ID: "sess-written", State: session.StateStopped, StopReason: store.StopCompleted},
+				}},
+				onUpgrade: func(id string) {
+					writeSessionFile(id, store.SessionDatabaseName, "history in the new schema")
+				},
+			}
+			for _, info := range manager.infos {
+				writeSessionFile(info.ID, store.SessionMetaName, `{"id":"`+info.ID+`"}`)
+				writeSessionFile(info.ID, store.SessionDatabaseName, "history")
+			}
+			state := &bootState{logger: discardLogger(), sessions: manager}
+			watermarks := loadBootSessionWatermarks(homePaths, state.logger)
+			if _, err := upgradeBootSessionDatabases(t.Context(), state, manager.infos, nil, watermarks); err != nil {
+				t.Fatal(err)
+			}
+			watermarks.save(state.logger)
+			if watermarks.rewindClear("sess-upgraded") ||
+				loadBootSessionWatermarks(homePaths, state.logger).verified("sess-upgraded") {
+				t.Fatal("a proof was used before its files settled")
+			}
+			writeSessionFile("sess-written", store.SessionDatabaseName, "history with a new turn")
+
+			worker := &sessionStorageWorker{
+				catalog: &storageWorkerFixture{}, sessionsDir: homePaths.SessionsDir,
+				watermarks: watermarks, logger: state.logger, draining: func() bool { return false },
+				startDelay: sessionStorageStartDelay, interval: sessionStorageInterval,
+				settleDelay: sessionStorageSettleDelay,
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				worker.run(ctx)
+			}()
+			time.Sleep(sessionStorageSettleDelay)
+			synctest.Wait()
+
+			next := loadBootSessionWatermarks(homePaths, state.logger)
+			if !watermarks.rewindClear("sess-upgraded") || !next.verified("sess-upgraded") {
+				t.Error("the proof of an upgraded database was lost")
+			}
+			if watermarks.rewindClear("sess-written") || next.verified("sess-written") {
+				t.Error("a proof survived a write after the upgrade")
+			}
+			cancel()
+			<-stopped
+		})
 	})
 
 	// Invariant: a proof covers only the files that maintenance wrote itself. The hooks of a real

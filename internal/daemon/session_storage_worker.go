@@ -91,6 +91,10 @@ func (d *Daemon) bootSessionStorage(ctx context.Context, state *bootState, clean
 }
 
 func (w *sessionStorageWorker) run(ctx context.Context) {
+	// A boot that upgraded databases could not store the proofs of the files it had just written.
+	if pauseFor(ctx, w.settleDelay) {
+		w.saveWatermarks()
+	}
 	for delay := w.startDelay; pauseFor(ctx, delay); delay = w.interval {
 		if !w.draining() {
 			w.pass(ctx)
@@ -244,7 +248,7 @@ func (w *sessionStorageWorker) finish(ctx context.Context, id string, err error)
 
 func (w *sessionStorageWorker) saveWatermarks() {
 	w.savedAt = time.Now()
-	if len(w.rewrites) == 0 {
+	if len(w.rewrites) == 0 && len(w.watermarks.recentSessions()) == 0 {
 		return
 	}
 	w.rewrites = w.watermarks.recordRewritten(w.rewrites)

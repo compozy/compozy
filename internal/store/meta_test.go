@@ -534,3 +534,44 @@ func BenchmarkReadSessionMeta(b *testing.B) {
 		}
 	}
 }
+
+type remountedFileInfo struct {
+	os.FileInfo
+	sys any
+}
+
+func (i remountedFileInfo) Sys() any { return i.sys }
+
+// Invariant: a restart of the machine does not end the proof of an unchanged session file. The
+// system assigns the device number at mount, so the number is no evidence of a change.
+func TestSessionFileStampAfterRemount(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should prove an unchanged file when only the device number differs", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), SessionMetaName)
+		if err := os.WriteFile(path, []byte(`{"id":"sess-remount"}`), 0o600); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatalf("Lstat() error = %v", err)
+		}
+		before := newFileStamp(info)
+		if before.Identity == "" {
+			t.Skip("this platform gives no inode identity")
+		}
+		remounted := reflect.New(reflect.TypeOf(info.Sys()).Elem())
+		remounted.Elem().Set(reflect.ValueOf(info.Sys()).Elem())
+		device := remounted.Elem().FieldByName("Dev")
+		if device.CanInt() {
+			device.SetInt(device.Int() + 1)
+		} else {
+			device.SetUint(device.Uint() + 1)
+		}
+		after := newFileStamp(remountedFileInfo{FileInfo: info, sys: remounted.Interface()})
+		if !before.proves(after) {
+			t.Fatalf("stamp after remount = %+v, want the proof of %+v", after, before)
+		}
+	})
+}
