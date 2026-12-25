@@ -20,6 +20,7 @@
     "session_api_failed_to_unarchive_session_id": "Falha ao desarquivar a sessão “{id}”",
     "session_api_failed_to_archive_stopped_threads": "Falha ao arquivar as conversas interrompidas",
     "session_api_couldnt_save_the_attachment": "Não foi possível salvar o anexo",
+    "session_api_couldnt_read_the_attachment": "Não foi possível ler o anexo",
     "session_api_couldnt_remove_the_attachment": "Não foi possível remover o anexo",
     "session_api_failed_to_fetch_attention_summary": "Falha ao obter o resumo de pendências",
     "session_api_failed_to_fetch_sessions": "Falha ao obter as sessões",

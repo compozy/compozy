@@ -137,6 +137,10 @@ that sending replaces this message and later replies without undoing files or to
    Open the `@` menu and the `/` menu during an edit. The first Escape closes the menu and keeps the
    text and the files. The second Escape cancels the edit. An Escape that ends an input method
    composition also keeps the edit. During an active turn, Escape cancels the edit and not the turn.
+   Send a message with text, an image and a PDF, then select its Edit action. Both files return to the
+   composer in their order. Send stays disabled until they are saved. Remove one, change the text and
+   send: the replacement carries the text and the file that you kept. If a file is no longer stored,
+   the composer names it and the edit continues without it.
 3. Select again, change the text, and submit with Enter and the send button. Verify one rewind before
    one prompt, the retained prefix, exactly one replacement message, and a fresh response in the same session.
 4. Hold the rewind response while the transcript removes the original row; the composer still completes

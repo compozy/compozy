@@ -9932,6 +9932,107 @@ describe("SessionThread composer attachments", () => {
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
 
+  // Invariant: an edited message keeps its files. Send waits for them, a lost file is named, and an
+  // edit that ended takes none. Owner: message edit state over the attachment adapter.
+  describe("files of an edited message", () => {
+    const bytesPath = (id: string) =>
+      `/api/workspaces/${fixtureWorkspaceId()}/sessions/${primarySessionFixture.id}/attachments/${id}/bytes`;
+    const pngBytes = () =>
+      new Response(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), {
+        headers: { "Content-Type": "image/png" },
+      });
+    const messageWithFiles = (id: string, text: string, files: { id: string; name: string }[]) =>
+      ({
+        id,
+        role: "user",
+        parts: [
+          { type: "text", text },
+          ...files.map(file => ({
+            type: "file" as const,
+            mediaType: file.name.endsWith(".png") ? "image/png" : "application/pdf",
+            url: `compozy://session-attachments/${file.id}`,
+            filename: file.name,
+          })),
+        ],
+      }) as SessionMessage;
+    const stubBytes = (answers: Record<string, () => Response | Promise<Response>>) => {
+      const baseFetch = createFetchMock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const pathname = getPathname(input);
+          const id = Object.keys(answers).find(key => pathname === bytesPath(key));
+          return id ? answers[id]!() : baseFetch(input, init);
+        })
+      );
+    };
+
+    it("Should bring the files back, hold Send until they are staged and name a lost one", async () => {
+      const shot = createDeferred<Response>();
+      stubBytes({
+        "att-shot": () => shot.promise,
+        "att-gone": () => jsonResponse({ error: "attachment not found" }, { status: 404 }),
+      });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-with-files", "What is wrong here?", [
+            { id: "att-shot", name: "shot.png" },
+            { id: "att-gone", name: "report.pdf" },
+          ]),
+        ]),
+        durableMessageIds: ["user-with-files"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      fireEvent.click(await screen.findByTestId("user-message-rewind"));
+
+      expect(await screen.findByText("Attaching the files of this message…")).toBeInTheDocument();
+      expect(composerText()).toBe("What is wrong here?");
+      expect(screen.getByTestId("composer-send-button")).toBeDisabled();
+
+      await act(async () => shot.resolve(pngBytes()));
+
+      const tile = await screen.findByTestId("composer-attachment-tile");
+      expect(tile).toHaveTextContent("shot.png");
+      await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
+      expect(await screen.findByTestId("composer-edit-missing-files")).toHaveTextContent(
+        "Couldn't attach report.pdf again."
+      );
+      expect(screen.queryByText("Attaching the files of this message…")).not.toBeInTheDocument();
+      expect(screen.getByTestId("composer-send-button")).toBeEnabled();
+    });
+
+    it("Should stage only the files of the open edit when an earlier one ended first", async () => {
+      const first = createDeferred<Response>();
+      const second = createDeferred<Response>();
+      stubBytes({ "att-first": () => first.promise, "att-second": () => second.promise });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-first", "First", [{ id: "att-first", name: "first.png" }]),
+          messageWithFiles("user-second", "Second", [{ id: "att-second", name: "second.png" }]),
+        ]),
+        durableMessageIds: ["user-first", "user-second"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      const [editFirst, editSecond] = await screen.findAllByTestId("user-message-rewind");
+      fireEvent.click(editFirst!);
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel edit" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+      fireEvent.click(editSecond!);
+      await waitFor(() => expect(composerText()).toBe("Second"));
+
+      await act(async () => first.resolve(pngBytes()));
+      await act(async () => second.resolve(pngBytes()));
+
+      await waitFor(() => expect(screen.getByTestId("composer-send-button")).toBeEnabled());
+      expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(1);
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("second.png");
+    });
+  });
+
   // Invariant: a paste loses neither the text nor the files that the operator copied. The files of
   // the clipboard that only repeat the text (a picture of the cells), and the text that only
   // repeats the files (their names), stay out.

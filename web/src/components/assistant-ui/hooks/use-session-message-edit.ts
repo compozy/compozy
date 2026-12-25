@@ -18,21 +18,45 @@ import {
   isSendAcknowledgmentLost,
   discardSessionTerminalQuote,
 } from "@/systems/session";
+import { readSessionAttachmentFile } from "@/systems/session/adapters/session-attachment-api";
 import { useSessionRewind } from "@/systems/session/hooks/use-session-rewind";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { subscribeSessionRewindCommitted } from "@/systems/session/lib/session-rewind-committed";
 import type { SessionMessageEdit } from "../session-message-edit-context";
+import { restageMessageFiles } from "../session-message-edit-files";
 import type { SessionComposerState } from "./use-session-composer-state";
 
 const editLogic = createStoreLogic({
-  context: { messageId: null as string | null, idempotencyKey: "", pending: false },
+  context: {
+    messageId: null as string | null,
+    idempotencyKey: "",
+    pending: false,
+    loadingFiles: false,
+    missingFiles: [] as readonly string[],
+  },
   on: {
-    selected: (context, event: { messageId: string; idempotencyKey: string }) =>
+    selected: (
+      context,
+      event: { messageId: string; idempotencyKey: string; loadingFiles: boolean }
+    ) =>
       context.pending
         ? undefined
-        : { ...context, messageId: event.messageId, idempotencyKey: event.idempotencyKey },
+        : {
+            ...context,
+            messageId: event.messageId,
+            idempotencyKey: event.idempotencyKey,
+            loadingFiles: event.loadingFiles,
+            missingFiles: [],
+          },
+    // The key names one selection, so files that arrive late never touch a newer edit.
+    filesSettled: (context, event: { idempotencyKey: string; missingFiles: readonly string[] }) =>
+      context.idempotencyKey === event.idempotencyKey
+        ? { ...context, loadingFiles: false, missingFiles: event.missingFiles }
+        : undefined,
     canceled: context =>
-      context.pending || context.messageId === null ? undefined : { ...context, messageId: null },
+      context.pending || context.messageId === null
+        ? undefined
+        : { ...context, messageId: null, loadingFiles: false },
     submitting: context => (context.pending ? undefined : { ...context, pending: true }),
     settled: (context, event: { accepted: boolean }) => ({
       ...context,
@@ -74,13 +98,32 @@ export function useSessionMessageEdit(
   return {
     active: state.messageId !== null,
     pending: state.pending,
-    start: (messageId, text) => {
+    loadingFiles: state.loadingFiles,
+    missingFiles: state.missingFiles,
+    start: (messageId, text, files) => {
       if (store.getSnapshot().context.pending) return;
-      store.trigger.selected({ messageId, idempotencyKey: createClientId() });
+      const idempotencyKey = createClientId();
+      const loadingFiles = runtime !== null && files.length > 0;
+      store.trigger.selected({ messageId, idempotencyKey, loadingFiles });
       void aui.composer.clearAttachments();
       if (runtime)
         discardSessionTerminalQuote(sessionRowKey({ sessionId: runtime.sessionId, computerId }));
       composer.replaceComposer(text);
+      if (!runtime || !loadingFiles) return;
+      const isCurrent = () => {
+        const current = store.getSnapshot().context;
+        return (
+          mounted.current && current.messageId !== null && current.idempotencyKey === idempotencyKey
+        );
+      };
+      void restageMessageFiles(
+        files,
+        file => readSessionAttachmentFile(runtime.workspaceId, runtime.sessionId, file, computerId),
+        file => aui.composer.addAttachment(file),
+        isCurrent
+      ).then(missingFiles => {
+        if (missingFiles) store.trigger.filesSettled({ idempotencyKey, missingFiles });
+      });
     },
     composerEmptied: () => store.trigger.canceled(),
     cancel: () => {
@@ -93,6 +136,7 @@ export function useSessionMessageEdit(
       if (
         !current.messageId ||
         current.pending ||
+        current.loadingFiles ||
         !runtime?.resetRuntime ||
         !runtime.sendDetachedPrompt
       )
