@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
 import { Download, Star } from "@compozy/ui/icons";
 
 import {
+  comparedValue,
   comparisonDate,
   COMPARE_COLUMNS,
   comparisonRows,
@@ -88,7 +89,7 @@ export function Comparison({ locale = "en" }: { locale?: Locale }) {
                       key={column === "DIY stack" ? m.site_landing_stack({}, { locale }) : column}
                       className="px-4 text-center font-mono text-[12.5px] text-site-dark-600"
                     >
-                      {row.competitors[column]}
+                      {comparedValue(row, column)}
                     </td>
                   ))}
                 </tr>

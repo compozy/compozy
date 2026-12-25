@@ -6,7 +6,7 @@ persona: Dora
 journey: J-evaluate-compozy-beta
 expected: / renders the approved landing draft section for section and in order at 1440 and 390 inside the shared floating header (logo, Docs, Marketplace, Blog, Changelog, Download, star button; compacts on scroll with the progress hairline; links in a menu below md) and the one-line footer. The hero equals the COPY.md Hero Lock. Star count, release count and provider count come from live site data, never the draft constants; an unavailable GitHub count hides its number instead of inventing one. The install tabs offer the desktop download and every terminal method with copy.
 entry_points: compozy.com /; draft web/src/drafts/landing (state default)
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -41,3 +41,9 @@ QA result 2026-11-10 (comparison table filled, dev server at 1440 and 390, dark)
 8. Reload with reduced motion. Check that the heading and tabs remain visible without hydration errors.
 
 QA impact 2026-12-24: the star count of the header comes from `/api/github-stars/` on the site, not from `api.github.com` in the browser. Check that the number shows on the landing and on a docs page, and that the header has no number when that route answers with an error.
+
+QA impact 2026-12-24 (landing facts): the comparison table was checked again on December 24, 2026. Each competitor cell in `packages/site/components/landing/content.ts` holds its value and the page that documents it, and the footnote shows that date. The feature tabs end with **Projects**, **Profiles** and **Remote access**. **Remote access** has no capture: the window shows an icon and one sentence. **And the details** starts with **Browser**. At 1440 and 390, in English and Portuguese:
+
+1. Open five cells of the table and compare them with their source page.
+2. Select **Remote access**. Check that the window keeps its size, that the sentence fits above the tab list, and that the change from and to a capture fades.
+3. Wait on the tabs without a click. Check that they advance through **Remote access** to **Sessions**.

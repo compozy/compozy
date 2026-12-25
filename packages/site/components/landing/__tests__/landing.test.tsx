@@ -11,12 +11,15 @@ import { DownloadHero } from "@/components/download/download-hero";
 import { AllDownloads } from "@/components/download/sections";
 import { ASSET } from "@/components/landing/assets";
 import {
+  comparedValue,
   comparisonDate,
   COMPARE_COLUMNS,
   comparisonRows,
   COMPARE_SOURCES,
+  featuresFor,
   installSteps,
 } from "@/components/landing/content";
+import { FeatureTabs } from "@/components/landing/feature-tabs";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { SiteMotionProvider } from "@/components/site/motion-provider";
 import { InstallCommand } from "@/components/site/primitives";
@@ -255,7 +258,9 @@ describe("Comparison", () => {
         expect(cells[1]?.textContent?.trim()).toBe(expected.compozy);
       }
       const competitorValues = cells.slice(2).map(cell => cell.textContent?.trim());
-      expect(competitorValues).toEqual(COMPARE_COLUMNS.map(column => expected.competitors[column]));
+      expect(competitorValues).toEqual(
+        COMPARE_COLUMNS.map(column => comparedValue(expected, column))
+      );
     });
 
     const text = document.body.textContent ?? "";
@@ -266,6 +271,21 @@ describe("Comparison", () => {
     expect(text).toContain(COMPARE_CHECKED_ON);
     for (const [name, href] of Object.entries(COMPARE_SOURCES)) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
+    }
+  });
+});
+
+describe("FeatureTabs", () => {
+  it("shows the capture of a feature, and states a feature that has no capture as text", () => {
+    render(<FeatureTabs />);
+    for (const feature of featuresFor("en")) {
+      fireEvent.click(screen.getByRole("tab", { name: feature.tab }));
+      expect(screen.getByRole("heading", { level: 3, name: feature.title })).toBeDefined();
+      const captures = screen.queryAllByRole("img").map(image => image.getAttribute("alt"));
+      expect(captures, feature.tab).toEqual(feature.shot ? [feature.alt] : []);
+      if (!feature.shot) {
+        expect(screen.getByText(feature.alt).closest("[aria-hidden=true]")).toBeNull();
+      }
     }
   });
 });
