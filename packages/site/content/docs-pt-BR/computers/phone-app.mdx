@@ -245,7 +245,10 @@ agentes e aprovar comandos nos seus computadores. Se você perder o celular, rev
 ## Saia da conta e revogue um celular
 
 - **Configurações → Conta → Sair** revoga o celular na conta e apaga as chaves e os dados locais
-  dele. O próximo login adiciona um dispositivo novo.
+  dele. O próximo login adiciona um dispositivo novo. O app espera pelo Compozy Cloud por no máximo
+  10 segundos. Sem resposta, ele apaga as chaves e os dados mesmo assim, e o celular ainda pode
+  aparecer na lista de dispositivos. Nesse caso, revogue-o em outro dispositivo. Se você fechar o app
+  durante a saída, ele a conclui na próxima vez que abrir.
 - Para remover um celular perdido, revogue-o em um dispositivo administrador: **Configurações → Conta
   → Dispositivos** no app para desktop ou `compozy remote devices revoke <device>` em um computador
   vinculado.
@@ -253,6 +256,18 @@ agentes e aprovar comandos nos seus computadores. Se você perder o celular, rev
 - Um celular revogado perde as conexões com um computador em até 60 segundos. Se o computador perdeu
   o vínculo com o Compozy Cloud, ele bloqueia todos os celulares em até 5 minutos depois da última
   confirmação de acesso.
+
+## Informe um problema do app
+
+Quando uma tela não abre, ela mostra **Algo deu errado** e **Tentar de novo**. As outras telas
+continuam funcionando. Quando o app não consegue mostrar uma parte da transcrição, uma linha aparece
+no lugar dela: **Esta parte não pode ser mostrada no celular.** Leia essa parte no computador.
+
+O app não envia relatórios de erro. Ele guarda só o último erro das telas, criptografado no celular.
+Para enviá-lo ao suporte, selecione **Configurações → Sobre → Copiar diagnóstico** e cole o texto em
+uma mensagem para support@compozy.com. O texto tem a versão do app e do sistema, a hora do erro e o
+lugar dele no código. Ele não tem conteúdo das suas sessões. Quando você sai da conta, o app apaga o
+erro.
 
 ## Exclua a conta pelo celular
 

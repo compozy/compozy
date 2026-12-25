@@ -2,11 +2,14 @@ import { render, screen, userEvent } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 
+import { DataSourceProvider } from "@/data/data-source-context";
+import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { agentMessage, fixtureTranscript, textPart, userMessage } from "@/data/fixture-transcripts";
+import { diagnosticsText } from "@/features/diagnostics/last-error";
 
 import { ComposerImageChip } from "../../composer/composer-image-chip";
 import { OutgoingMessage } from "../outgoing-message";
-import { transcriptRows } from "../transcript-model";
+import { transcriptRows, type TranscriptRow } from "../transcript-model";
 import { TranscriptPart, type TranscriptView } from "../transcript-part";
 
 // Images draw with native views and gestures that Jest does not have. No message here has one.
@@ -83,6 +86,43 @@ describe("a row of a live turn", () => {
     await screen.rerender(part("Another reply."));
     expect(screen.getByText("Another reply.")).toBeOnTheScreen();
     expect(screen.queryByText("First.")).toBeNull();
+  });
+});
+
+describe("a row that cannot draw", () => {
+  it("leaves the other rows on the screen, and draws again when its data changes", async () => {
+    // React writes each caught error to the console.
+    const report = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const source = createFixtureDataSource();
+    const view: TranscriptView = {
+      isOpen: () => false,
+      toggle: jest.fn(),
+      session: null,
+      loadAttachment: async () => ({ uri: "" }),
+      forkDisabled: false,
+    };
+    const rows = (second: TranscriptRow) => (
+      <DataSourceProvider value={source}>
+        <TranscriptPart
+          row={{ kind: "text", key: "msg_2:0", text: "Before the plan." }}
+          view={view}
+        />
+        <TranscriptPart row={second} view={view} />
+      </DataSourceProvider>
+    );
+    // The card has no words for this state, so it throws.
+    const steps = JSON.parse('[{ "text": "Pay the invoice", "state": "blocked" }]');
+    await render(rows({ kind: "plan", key: "msg_2:1", steps, live: false }));
+
+    expect(screen.getByText("Before the plan.")).toBeOnTheScreen();
+    expect(screen.getByText("This part can't be shown on the phone.")).toBeOnTheScreen();
+    expect(diagnosticsText(source.storage)).toContain("Part: transcript plan\nTypeError");
+    expect(diagnosticsText(source.storage)).not.toContain("invoice");
+
+    await screen.rerender(rows({ kind: "text", key: "msg_2:1", text: "The plan is complete." }));
+    expect(screen.getByText("The plan is complete.")).toBeOnTheScreen();
+    expect(screen.queryByText("This part can't be shown on the phone.")).toBeNull();
+    report.mockRestore();
   });
 });
 

@@ -116,6 +116,16 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     `compozy session history <session>` on the computer shows the prompt one time. Attach a photo and
     lock the phone at once. Unlock it: the photo is ready to send, with no error and no tap. Repeat
     both on a slow cellular connection.
+37. Select **Settings → About → Copy diagnostics** and paste the text into a note. It has the version of
+    the app and of the system, and "Last error: none" on a fresh install. If a part of a transcript
+    shows "This part can't be shown on the phone." in this walk, confirm that the other parts stay and
+    that **Copy diagnostics** now names the error. If a screen shows "Something went wrong", confirm
+    that the tabs stay, that **Back** leaves the screen, and that **Try again** opens it. The text never
+    has a title, a prompt, an answer, a path, or a command of a session. Attach it to the report.
+
+QA impact 2026-12-24: step 37 added. Before, one message that the app could not draw closed the whole
+app. Unit tests own the broken part and the broken screen, because a normal session cannot make one.
+Not walked.
 
 QA impact 2026-12-24: step 36 added for a prompt and a photo that finish after the app leaves the
 screen. Not walked.

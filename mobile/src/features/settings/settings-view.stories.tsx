@@ -51,6 +51,7 @@ const meta = {
     onAccount: noop,
     onDevices: noop,
     onNotifications: noop,
+    onCopyDiagnostics: noop,
   },
   parameters: { gallery: "screen" },
   decorators: [

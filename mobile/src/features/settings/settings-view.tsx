@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/mobile_settings";
 import { useLocale } from "@compozy/i18n/react";
 import Bell from "lucide-react-native/icons/bell";
 import CircleQuestionMark from "lucide-react-native/icons/circle-question-mark";
+import ClipboardCopy from "lucide-react-native/icons/clipboard-copy";
 import FileText from "lucide-react-native/icons/file-text";
 import Lock from "lucide-react-native/icons/lock";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
@@ -44,6 +45,8 @@ export interface SettingsViewProps {
   onAccount(): void;
   onDevices(): void;
   onNotifications(): void;
+  /** Copies the last error and the version for support. */
+  onCopyDiagnostics(): void;
 }
 
 /** M12 settings: the account and its plan, this phone, the subscription, and about. */
@@ -59,6 +62,7 @@ export function SettingsView({
   onAccount,
   onDevices,
   onNotifications,
+  onCopyDiagnostics,
 }: SettingsViewProps) {
   const locale = useLocale();
   return (
@@ -112,6 +116,11 @@ export function SettingsView({
           label={m.mobile_settings_help({}, { locale })}
           value={SUPPORT_EMAIL}
           onPress={openSupport}
+        />
+        <SettingsRow
+          icon={ClipboardCopy}
+          label={m.mobile_settings_copy_diagnostics({}, { locale })}
+          onPress={onCopyDiagnostics}
         />
         <SettingsRow
           icon={FileText}

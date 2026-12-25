@@ -207,5 +207,6 @@
     "mobile_transcript_uncommitted": "Uncommitted",
     "mobile_transcript_partial_totals": "Large or binary untracked files aren't fully counted, so these totals are a lower bound.",
     "mobile_transcript_couldnt_refresh": "Couldn't refresh",
-    "mobile_transcript_loading_changes": "Loading changes"
+    "mobile_transcript_loading_changes": "Loading changes",
+    "mobile_transcript_part_failed": "This part can't be shown on the phone."
 }

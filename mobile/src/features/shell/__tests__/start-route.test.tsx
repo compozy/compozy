@@ -1,15 +1,20 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { router, Slot, type Href } from "expo-router";
+import { router, Slot, Stack, type Href } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { useSyncExternalStore } from "react";
+import { Text } from "react-native";
 
 import { unstable_settings as tabsSettings } from "@/app/(tabs)/_layout";
 import { fixtureProducts } from "@/data/account-fixtures";
+import { DataSourceProvider } from "@/data/data-source-context";
+import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { fixtureFreeSession, fixtureSession } from "@/data/fixtures";
 import type { SessionState } from "@/features/auth/session-context";
 import { PaywallView } from "@/features/billing/paywall-view";
+import { diagnosticsText } from "@/features/diagnostics/last-error";
 
 import { RootStack } from "../root-stack";
+import { ScreenError } from "../screen-error";
 import { startRoute } from "../start-route";
 import { needsYouBadge, visibleTabs } from "../tabs";
 
@@ -200,6 +205,74 @@ describe("loss of access to the open screen", () => {
     expect(app.getPathname()).toBe(expected);
     expect(router.canGoBack()).toBe(false);
     expect(index).not.toHaveBeenCalled();
+  });
+});
+
+describe("a screen that cannot draw", () => {
+  // React writes each caught error to the console.
+  beforeEach(() => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  // `renderRouter` starts the fake timers.
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  /** A tab and a session above the tabs. Each one draws only while `broken` does not name it. */
+  async function renderScreens(broken: Set<string>) {
+    const source = createFixtureDataSource();
+    const screenOf = (name: string) =>
+      function Screen() {
+        if (broken.has(name)) throw new TypeError("Cannot read property 'map' of undefined");
+        return <Text>{`The ${name} screen`}</Text>;
+      };
+    const app = await renderRouter(
+      {
+        _layout: {
+          default: () => (
+            <DataSourceProvider value={source}>
+              <Stack screenOptions={{ headerShown: false }} />
+            </DataSourceProvider>
+          ),
+          unstable_settings: { screenErrorBoundary: ScreenError },
+        },
+        "(tabs)/_layout": () => (
+          <>
+            <Slot />
+            <Text>Tab bar</Text>
+          </>
+        ),
+        "(tabs)/computers": screenOf("computers"),
+        session: screenOf("session"),
+      },
+      { initialUrl: "/computers" }
+    );
+    return { app, storage: source.storage };
+  }
+
+  it("Should keep the tab bar, keep the error for support, and draw again", async () => {
+    const broken = new Set(["computers"]);
+    const { storage } = await renderScreens(broken);
+
+    expect(screen.getByText("Something went wrong")).toBeOnTheScreen();
+    expect(screen.getByText("Tab bar")).toBeOnTheScreen();
+    expect(diagnosticsText(storage)).toContain("Cannot read property 'map' of undefined");
+
+    broken.clear();
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByText("The computers screen")).toBeOnTheScreen();
+  });
+
+  it("Should let the user leave for the screen below", async () => {
+    const { app } = await renderScreens(new Set(["session"]));
+    await act(async () => router.push("/session" as Href));
+    expect(screen.getByText("Something went wrong")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+
+    expect(app.getPathname()).toBe("/computers");
+    expect(screen.getByText("The computers screen")).toBeOnTheScreen();
   });
 });
 
