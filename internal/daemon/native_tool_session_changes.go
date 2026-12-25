@@ -79,6 +79,9 @@ func (n *daemonNativeTools) sessionChanges(
 		root.Kind = projectfiles.RootKindWorktree
 		root.WorktreeID, root.AbsPath = item.ID, item.Path
 		root.Branch, root.BaseRef = item.Branch, item.BaseRef
+		if item.CreatedBranch {
+			root.CreatedHead = item.CreatedHead
+		}
 	}
 	root, err = projectfiles.CanonicalRoot(root)
 	if err != nil {

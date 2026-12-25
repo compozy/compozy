@@ -264,6 +264,9 @@ func (s *Service) prepareCreate(
 		taken := make(map[string]struct{}, len(rows))
 		for _, row := range rows {
 			taken[row.Name] = struct{}{}
+			if options.Branch == "" && options.ExistingBranch == "" {
+				taken[row.Branch] = struct{}{}
+			}
 		}
 		name = GenerateName(func(candidate string) bool { _, exists := taken[candidate]; return exists })
 	}

@@ -2,10 +2,11 @@ package worktree
 
 import (
 	"cmp"
-	"crypto/rand"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math/rand/v2"
 	"regexp"
 	"strings"
 
@@ -60,7 +61,13 @@ func discoveredLabel(entry GitWorktree) string {
 }
 
 func GenerateName(taken func(string) bool) string {
-	base := nameAdjectives[0] + "-" + nameNouns[0]
+	// #nosec G404 -- This selects a readable label, not a credential.
+	pair := rand.IntN(len(nameAdjectives) * len(nameNouns))
+	return availableName(pair, taken)
+}
+
+func availableName(pair int, taken func(string) bool) string {
+	base := nameAdjectives[pair/len(nameNouns)] + "-" + nameNouns[pair%len(nameNouns)]
 	if taken == nil || !taken(base) {
 		return base
 	}
@@ -94,7 +101,7 @@ func NewID() (string, error) {
 
 func generateID(prefix string) (string, error) {
 	var entropy [8]byte
-	if _, err := rand.Read(entropy[:]); err != nil {
+	if _, err := cryptorand.Read(entropy[:]); err != nil {
 		return "", fmt.Errorf("worktree: generate %s id: %w", prefix, err)
 	}
 	return prefix + "_" + hex.EncodeToString(entropy[:]), nil
