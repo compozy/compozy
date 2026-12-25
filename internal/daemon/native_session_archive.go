@@ -90,13 +90,9 @@ func (n *daemonNativeTools) setSessionArchived(
 		return toolspkg.ToolResult{}, n.sessionArchiveError(req.ToolID, input, members, err, archived)
 	}
 	if archived {
-		// Every member is attempted: the tree is archived and no later call retries it.
-		var cleanupErr error
-		for _, member := range append([]*session.Info{info}, members...) {
-			cleanupErr = errors.Join(cleanupErr, n.finishSessionProcessPolicy(ctx, member, input.Processes))
-		}
-		if cleanupErr != nil {
-			return toolspkg.ToolResult{}, cleanupErr
+		tree := append([]*session.Info{info}, members...)
+		if err := n.finishSessionProcessPolicy(ctx, input.Processes, tree...); err != nil {
+			return toolspkg.ToolResult{}, err
 		}
 	}
 	payload := core.SessionPayloadFromInfo(info)

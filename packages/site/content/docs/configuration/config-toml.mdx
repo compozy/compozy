@@ -986,7 +986,8 @@ all without line support.
 
 On Windows, point at the editor's `.exe`; `.cmd` and `.bat` shims cannot start without a shell.
 
-The value applies live: the desktop app reads it on every open. Operators set it with
+The value applies live: the desktop app reads it on every open. If the daemon does not answer within
+two seconds, the app uses the last value that it read from that daemon. Operators set it with
 `compozy config set desktop.editor_command '<template>'`, Settings → General, or
 `PATCH /api/settings/general` (`config.desktop.editor_command`). Agents can read it with
 `compozy__config_get`, but `compozy__config_set` refuses the path, so an agent limited to native

@@ -892,7 +892,7 @@ O aplicativo para desktop separa o modelo em argumentos pelos espaços. Aspas si
 
 No Windows, indique o `.exe` do editor. Os atalhos `.cmd` e `.bat` não iniciam sem um shell.
 
-O valor tem efeito imediato, porque o aplicativo o lê a cada abertura. Os operadores o definem com `compozy config set desktop.editor_command '<template>'`, em Configurações → Geral ou com `PATCH /api/settings/general` (`config.desktop.editor_command`). Os agentes podem ler o valor com `compozy__config_get`, mas `compozy__config_set` recusa esse caminho. Assim, um agente limitado às ferramentas nativas não consegue mudar o programa que o aplicativo executa.
+O valor tem efeito imediato, porque o aplicativo o lê a cada abertura. Se o daemon não responder em até dois segundos, o aplicativo usa o último valor que leu desse daemon. Os operadores o definem com `compozy config set desktop.editor_command '<template>'`, em Configurações → Geral ou com `PATCH /api/settings/general` (`config.desktop.editor_command`). Os agentes podem ler o valor com `compozy__config_get`, mas `compozy__config_set` recusa esse caminho. Assim, um agente limitado às ferramentas nativas não consegue mudar o programa que o aplicativo executa.
 
 ## `[attention]`
 
