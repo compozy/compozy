@@ -212,7 +212,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true') && 2 || 1 }}
+          # Compare message callers with the first parent, including Go and extension sources.
+          fetch-depth: 2
 
       - name: Install ripgrep
         run: |
@@ -249,12 +250,18 @@ jobs:
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true'
         run: node lint-plugins/reactive-locale.mjs
 
+      - name: Reject newly unused messages
+        id: message-usage
+        run: node lint-plugins/message-usage.mjs
+
       - name: Upload the UI text inventory
-        if: always() && (needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
+        if: always() && (steps.message-usage.outcome != 'skipped' || needs.changes.outputs.web == 'true' || needs.changes.outputs.desktop == 'true')
         uses: actions/upload-artifact@v7
         with:
           name: i18n-copy-inventory
-          path: .tmp/i18n-copy.json
+          path: |
+            .tmp/i18n-copy.json
+            .tmp/i18n-usage.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
