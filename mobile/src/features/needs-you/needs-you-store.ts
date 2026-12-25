@@ -144,6 +144,8 @@ export class NeedsYouStore {
   /** Requests with an answer from this phone. They stay visible after they leave the queue. */
   private readonly touched = new Map<string, NeedsYouEntry>();
   private readonly dismissed = new Set<string>();
+  /** Answers that wait for the app to return. They get false when the store stops first. */
+  private readonly interrupted = new Set<(returned: boolean) => void>();
   private queue: NeedsYouEntry[] = [];
   private offlineComputers: NeedsYouSnapshot["offlineComputers"] = [];
   private movedAt = Number.NEGATIVE_INFINITY;
@@ -309,7 +311,7 @@ export class NeedsYouStore {
     answer: string | null
   ): Promise<AnswerPhase> {
     try {
-      const result = await call(target);
+      const result = await this.deliver(() => call(target));
       const state = interactionAnswerState(result, await this.reader(result.resolved_by));
       if (state.kind === "queue-full") return { kind: "idle", problem: "queue-full" };
       return { kind: "settled", state, answer: state.kind === "answered" ? answer : null };
@@ -318,6 +320,31 @@ export class NeedsYouStore {
       if (state) return { kind: "settled", state, answer: null };
       return { kind: "idle", problem: problemOf(error) };
     }
+  }
+
+  /**
+   * Sends an answer one more time when the background stopped it. The user already gave it, and the
+   * computer knows an answer that it got before.
+   */
+  private async deliver<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (!isSuspended(error) || !(await this.returned())) throw error;
+    }
+    return call();
+  }
+
+  /** True when the app is active again. The error can arrive after the app is back. */
+  private returned(): Promise<boolean> {
+    if (!this.appState) return Promise.resolve(false);
+    if (AppState.currentState === "active") return Promise.resolve(true);
+    return new Promise(resolve => this.interrupted.add(resolve));
+  }
+
+  private releaseInterrupted(returned: boolean) {
+    for (const release of this.interrupted) release(returned);
+    this.interrupted.clear();
   }
 
   /** After a conflict, the stored outcome says who answered first (US-018.EC-1). */
@@ -440,11 +467,13 @@ export class NeedsYouStore {
     this.pause();
     this.appState?.remove();
     this.appState = null;
+    this.releaseInterrupted(false);
   }
 
   private resume() {
     this.unwatch ??= this.deps.api.watch(() => void this.reload());
     this.timer ??= setInterval(() => void this.load(), NEEDS_YOU_POLL_MS);
+    this.releaseInterrupted(true);
     void this.load();
   }
 
@@ -462,9 +491,7 @@ function refusedState(error: unknown): InteractionState | null {
   return interactionStateForRefusal({ status, code });
 }
 
-function problemOf(error: unknown): AnswerProblem | null {
-  // The app went to the background. The next load shows whether the answer arrived.
-  if (isSuspended(error)) return null;
+function problemOf(error: unknown): AnswerProblem {
   const { status, code } = toComputerApiError(error);
   if (code === "access_unconfirmed") return "access-unconfirmed";
   return status === 0 ? "unreachable" : "refused";

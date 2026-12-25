@@ -107,9 +107,13 @@ func requestTarget(path string) (string, error) {
 func (c *Client) roundTrip(computerID, target string, in bridgeRequest) (bridgeResponse, error) {
 	staleCredential := ""
 	idempotent := in.Method == http.MethodGet || in.Method == http.MethodHead
+	call, err := c.enter(computerID, !idempotent)
+	if err != nil {
+		return bridgeResponse{}, err
+	}
+	defer c.leave(call)
 	for attempt := 0; ; attempt++ {
-		// Only the first attempt is an app call. A retry must not undo a Suspend.
-		current, err := c.ensure(computerID, staleCredential, attempt == 0)
+		current, err := c.ensure(call, staleCredential)
 		if err != nil {
 			return bridgeResponse{}, err
 		}

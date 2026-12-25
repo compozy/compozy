@@ -1,6 +1,7 @@
 import type { PromptAttachmentRef } from "@compozy/client-core";
+import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
-import { ComputerApiError } from "@/data/api-error";
+import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
 import type { PreparedImage } from "@/data/sessions";
 
 import { canSendDraft, ComposerStore, MAX_IMAGE_BYTES } from "../composer-store";
@@ -93,6 +94,10 @@ beforeEach(() => {
   mockEncoded.bytes = jpeg(JFIF, GPS_EXIF, IMAGE_DATA);
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe("composer images (UT-055)", () => {
   it("Should upload a camera photo as a JPEG without EXIF and delete the original", async () => {
     const uploaded: Uint8Array[] = [];
@@ -170,5 +175,30 @@ describe("composer images (UT-055)", () => {
     composer.retryImage(failed.images[0]!.id);
     await settled(composer);
     expect(canSendDraft(composer.getSnapshot())).toBe(true);
+  });
+
+  it("Should upload an image again when the app returns from the background", async () => {
+    const listeners = new Set<(status: AppStateStatus) => void>();
+    jest.replaceProperty(AppState, "currentState", "background");
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) } as unknown as NativeEventSubscription;
+    });
+    const upload = jest
+      .fn<Promise<PromptAttachmentRef>, [PreparedImage]>()
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0, code: SUSPENDED_CODE }))
+      .mockResolvedValueOnce(ATTACHMENT);
+    const composer = createComposer(upload);
+    composer.addImages([PICKED]);
+    expect(await settled(composer)).toMatchObject({
+      images: [{ status: "uploading" }],
+      notice: null,
+    });
+
+    for (const listener of listeners) listener("active");
+    await settled(composer);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(canSendDraft(composer.getSnapshot())).toBe(true);
+    expect(listeners.size).toBe(0);
   });
 });

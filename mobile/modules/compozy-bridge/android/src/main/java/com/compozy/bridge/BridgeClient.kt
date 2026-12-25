@@ -128,6 +128,7 @@ object BridgeClientHolder {
     open.forEach { it?.close() }
   }
 
+  /** Go ends reads and streams at once and gives a write in progress some seconds to finish. */
   fun suspend() {
     synchronized(lock) { client }?.suspend()
   }
