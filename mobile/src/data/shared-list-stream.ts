@@ -35,7 +35,7 @@ export function sharedListStream(open: WatchList): WatchList {
       if (streams.get(computerId) === join) streams.delete(computerId);
     }
 
-    const source = open(computerId, {
+    const source: StreamHandle = open(computerId, {
       onEvent: change => {
         for (const { handlers } of owners) handlers.onEvent(change);
       },
