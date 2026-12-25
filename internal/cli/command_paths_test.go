@@ -4,14 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -226,7 +231,7 @@ func TestCommandPathsAndHelpers(t *testing.T) {
 			if query.WorkspaceRef != "ws-1" {
 				t.Fatalf("StreamLogs() workspaceRef = %q, want ws-1", query.WorkspaceRef)
 			}
-			return handler(
+			return endStream(handler(
 				SSEEvent{
 					Event: "done",
 					Data: mustJSON(
@@ -240,7 +245,7 @@ func TestCommandPathsAndHelpers(t *testing.T) {
 						},
 					),
 				},
-			)
+			))
 		},
 		getSessionFn: func(context.Context, string) (SessionRecord, error) {
 			getCalls++
@@ -368,6 +373,7 @@ func TestCommandPathsAndHelpers(t *testing.T) {
 		{"logs", "--workspace", "ws-1", "-o", "json"},
 		{"logs", "--workspace", "ws-1", "--follow", "-o", "json"},
 		{"status", "-o", "json"},
+		{"daemon", "status", "-o", "json"},
 		{"doctor", "-o", "json"},
 		{"session", "soul", "refresh", "sess-1", "--expected-digest", "sha256:old", "-o", "json"},
 		{"session", "health", "sess-1", "-o", "json"},
@@ -448,7 +454,7 @@ func TestLogsLanguage(t *testing.T) {
 		}
 		deps := newWorkspaceTestDeps(t, &stubClient{
 			streamLogsFn: func(_ context.Context, _ LogsListQuery, _ string, handler SSEHandler) error {
-				return handler(SSEEvent{Event: event.Type, Data: mustJSON(t, event)})
+				return endStream(handler(SSEEvent{Event: event.Type, Data: mustJSON(t, event)}))
 			},
 		})
 		follow, _, err := executeRootCommand(t, deps, "logs", "--follow", "--workspace", "workspace-1")
@@ -483,10 +489,10 @@ func TestLogsFollowIncludesWorkspaceResolution(t *testing.T) {
 					}, nil
 				},
 				streamLogsFn: func(_ context.Context, _ LogsListQuery, _ string, handler SSEHandler) error {
-					return handler(SSEEvent{
+					return endStream(handler(SSEEvent{
 						Event: "done",
 						Data:  mustJSON(t, LogEventRecord{ID: "log-1", Type: "done"}),
-					})
+					}))
 				},
 			})
 			deps.getwd = func() (string, error) { return "/workspace/project/nested", nil }
@@ -507,6 +513,104 @@ func TestLogsFollowIncludesWorkspaceResolution(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLogsFollowAfterTheStreamCloses(t *testing.T) {
+	t.Parallel()
+
+	logEvent := func(t *testing.T, id string) SSEEvent {
+		t.Helper()
+		return SSEEvent{ID: id, Event: "done", Data: mustJSON(t, LogEventRecord{ID: "log-" + id, Type: "done"})}
+	}
+
+	t.Run("Should connect again after the last event", func(t *testing.T) {
+		t.Parallel()
+
+		var cursors []string
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			streamLogsFn: func(_ context.Context, _ LogsListQuery, lastEventID string, handler SSEHandler) error {
+				cursors = append(cursors, lastEventID)
+				switch len(cursors) {
+				case 1:
+					return handler(logEvent(t, "1"))
+				case 2:
+					return io.ErrUnexpectedEOF
+				default:
+					return endStream(handler(logEvent(t, "2")))
+				}
+			},
+		})
+		deps.pollInterval = time.Microsecond
+		stdout, stderr, err := executeRootCommand(t, deps, "logs", "--follow", "--workspace", "workspace-1")
+		if err != nil {
+			t.Fatalf("logs --follow error = %v", err)
+		}
+		if !slices.Equal(cursors, []string{"", "1", "1"}) {
+			t.Fatalf("Last-Event-ID values = %q, want a resume after event 1", cursors)
+		}
+		if got := strings.Count(stdout, "done"); got != 2 {
+			t.Fatalf("stdout has %d events, want 2: %q", got, stdout)
+		}
+		if got := strings.Count(stderr, "connects again"); got != 1 {
+			t.Fatalf("stderr has %d reconnect notes, want 1: %q", got, stderr)
+		}
+	})
+
+	t.Run("Should end with exit 69 when the daemon does not come back", func(t *testing.T) {
+		t.Parallel()
+
+		connections := 0
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			streamLogsFn: func(_ context.Context, _ LogsListQuery, _ string, handler SSEHandler) error {
+				connections++
+				if connections == 1 {
+					return handler(logEvent(t, "1"))
+				}
+				return syscall.ECONNREFUSED
+			},
+		})
+		deps.pollInterval = time.Microsecond
+		code, _, stderr := executeRootCommandWithExit(
+			t, deps, "logs", "--follow", "--workspace", "workspace-1", "-o", "json",
+		)
+		if code != agentidentity.ExitUnavailable {
+			t.Fatalf("exit code = %d, want %d: %s", code, agentidentity.ExitUnavailable, stderr)
+		}
+		if connections < 3 {
+			t.Fatalf("connections = %d, want more than one new attempt", connections)
+		}
+		var failure contract.ErrorPayload
+		if err := json.Unmarshal([]byte(stderr), &failure); err != nil {
+			t.Fatalf("stderr is not one JSON error: %v: %q", err, stderr)
+		}
+		if failure.Code != "unavailable" {
+			t.Fatalf("error code = %q, want unavailable", failure.Code)
+		}
+	})
+
+	t.Run("Should stop when the daemon reports an error", func(t *testing.T) {
+		t.Parallel()
+
+		connections := 0
+		refusal := &daemonAPIError{
+			statusCode: http.StatusNotFound,
+			payload:    contract.ErrorPayload{Error: "workspace is gone"},
+		}
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			streamLogsFn: func(_ context.Context, _ LogsListQuery, _ string, handler SSEHandler) error {
+				connections++
+				if err := handler(logEvent(t, "1")); err != nil {
+					return err
+				}
+				return refusal
+			},
+		})
+		deps.pollInterval = time.Microsecond
+		_, _, err := executeRootCommand(t, deps, "logs", "--follow", "--workspace", "workspace-1")
+		if !errors.Is(err, refusal) || connections != 1 {
+			t.Fatalf("logs --follow = %v after %d connections, want the refusal after 1", err, connections)
+		}
+	})
 }
 
 func TestExecuteContextVersion(t *testing.T) {

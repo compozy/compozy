@@ -431,12 +431,12 @@ func TestExtensionLogsFollowEmitsAnEmptyResetRecord(t *testing.T) {
 						streamEpoch,
 					)
 				}
-				return handler(SSEEvent{
+				return endStream(handler(SSEEvent{
 					Event: "extension_log_reset",
 					Data: mustJSON(t, ExtensionLogsRecord{
 						Logs: []ExtensionLogRecord{}, StreamEpoch: "epoch-new",
 					}),
-				})
+				}))
 			},
 		}
 		deps, _ := newExtensionLocalDeps(t, client)

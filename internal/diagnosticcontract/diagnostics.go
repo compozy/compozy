@@ -71,6 +71,7 @@ const (
 	CodeCursorConflict                     = "cursor_conflict"
 	CodeDaemonHealthUnavailable            = "daemon_health_unavailable"
 	CodeDaemonDraining                     = "daemon_draining"
+	CodeDaemonRequestTimeout               = "daemon_request_timeout"
 	CodeDaemonStateSuspect                 = "daemon_state_suspect"
 	CodeDaemonStatusOK                     = "daemon_status_ok"
 	CodeDaemonUnavailable                  = "daemon_unavailable"
@@ -226,6 +227,7 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeCursorConflict, Category: CategoryDaemon},
 	{Code: CodeDaemonHealthUnavailable, Category: CategoryDaemon},
 	{Code: CodeDaemonDraining, Category: CategoryDaemon},
+	{Code: CodeDaemonRequestTimeout, Category: CategoryDaemon},
 	{Code: CodeDaemonStateSuspect, Category: CategoryDaemon},
 	{Code: CodeDaemonStatusOK, Category: CategoryDaemon},
 	{Code: CodeDaemonUnavailable, Category: CategoryDaemon},

@@ -225,9 +225,6 @@ func (c *daemonClient) StreamHostedMCPProjection(
 		query,
 		"",
 		func(event SSEEvent) error {
-			if event.Event == clientErrorKey {
-				return readAPIErrorBody(0, "", event.Data)
-			}
 			if event.Event == "projection_changed" {
 				snapshot, err := c.hostedMCPProjection(ctx, bindID, true)
 				if err != nil {

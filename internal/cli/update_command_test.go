@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -56,9 +58,9 @@ func TestUpdateCommandContract(t *testing.T) {
 			}, nil
 		}
 
-		stdout, _, err := executeRootCommand(t, deps, "update", "--check", "-o", "json")
-		if err != nil {
-			t.Fatalf("executeRootCommand() error = %v", err)
+		stdout, machineProgress, err := executeRootCommand(t, deps, "update", "--check", "-o", "json")
+		if err != nil || machineProgress != "" {
+			t.Fatalf("executeRootCommand() = %q, %v; want no progress for a script", machineProgress, err)
 		}
 		const want = "{\n" +
 			"  \"status\": \"available\",\n" +
@@ -84,9 +86,12 @@ func TestUpdateCommandContract(t *testing.T) {
 			t.Fatalf("update --check JSON =\n%s\nwant byte-identical:\n%s", stdout, want)
 		}
 
-		human, _, err := executeRootCommand(t, deps, "update", "--check")
+		human, progress, err := executeRootCommand(t, deps, "update", "--check")
 		if err != nil {
 			t.Fatalf("executeRootCommand(human) error = %v", err)
+		}
+		if progress != "Checking for updates.\n" {
+			t.Fatalf("update --check stderr = %q, want one progress line", progress)
 		}
 		toon, _, err := executeRootCommand(t, deps, "update", "--check", "-o", "toon")
 		if err != nil {
@@ -419,6 +424,31 @@ func TestUpdateCommandContract(t *testing.T) {
 		}
 		if record.Status != compozyupdate.StatusCanceled || record.OperationID != operation.ID {
 			t.Fatalf("cancel record = %#v, want canceled operation", record)
+		}
+	})
+}
+
+func TestRestartProgressLines(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should print each stage once for each ten percent", func(t *testing.T) {
+		t.Parallel()
+
+		var lines []string
+		deps := commandDeps{progress: func(pattern string, values ...any) {
+			lines = append(lines, fmt.Sprintf(pattern, values...))
+		}}
+		report := deps.reportRestartProgress()
+		report(contract.RestartProgress{Stage: "schema"})
+		for _, completed := range []int64{0, 5, 12, 13, 100} {
+			report(contract.RestartProgress{Stage: "events", Completed: completed, Total: 100})
+		}
+		want := []string{
+			"Upgrading CompozyOS data.", "Upgrading CompozyOS data (0%).",
+			"Upgrading CompozyOS data (12%).", "Upgrading CompozyOS data (100%).",
+		}
+		if !slices.Equal(lines, want) {
+			t.Fatalf("progress lines = %q, want %q", lines, want)
 		}
 	})
 }

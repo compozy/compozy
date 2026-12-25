@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -42,6 +44,7 @@ func newLogsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   logsLogsKey,
 		Short: "Read cross-session runtime logs",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -78,7 +81,7 @@ func newLogsCommand(deps commandDeps) *cobra.Command {
 			}
 
 			if opts.follow {
-				return streamLogs(cmd, client, query)
+				return streamLogs(cmd, client, deps.pollInterval, query)
 			}
 
 			events, err := client.ListLogs(cmd.Context(), query)
@@ -89,6 +92,7 @@ func newLogsCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	registerLogsFlags(cmd, &opts)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -133,69 +137,77 @@ func writeLogsOutput(cmd *cobra.Command, events []LogEventRecord) error {
 	return writeCommandOutput(cmd, logsBundle(events))
 }
 
-func streamLogs(cmd *cobra.Command, client logsStreamClient, query LogsListQuery) error {
+func streamLogs(
+	cmd *cobra.Command,
+	client logsStreamClient,
+	pollInterval time.Duration,
+	query LogsListQuery,
+) error {
 	mode, err := resolveOutputFormat(cmd)
 	if err != nil {
 		return err
 	}
 
-	return client.StreamLogs(cmd.Context(), query, "", func(event SSEEvent) error {
-		var payload LogEventRecord
-		if len(event.Data) > 0 {
-			if err := json.Unmarshal(event.Data, &payload); err != nil {
-				return wrapCLIError("cli: decode logs stream event", err)
-			}
+	lastEventID := ""
+	open := func(handler SSEHandler) error { return client.StreamLogs(cmd.Context(), query, lastEventID, handler) }
+	return followStream(cmd, pollInterval, open, func(event SSEEvent) error {
+		if err := writeLogStreamEvent(cmd, mode, event); err != nil {
+			return err
 		}
-		if payload.Type == "" {
-			payload.Type = event.Event
-		}
-
-		switch mode {
-		case OutputJSON, OutputJSONL:
-			if err := writeJSONLine(cmd, payload); err != nil {
-				return err
-			}
-		case OutputToon:
-			rendered := renderToonObject("log_event", []string{
-				"id",
-				automationSessionIDKey,
-				logsTypeKey,
-				logsAgentNameKey,
-				cliProviderKey,
-				cliComponentKey,
-				cliOutcomeKey,
-				cliSummaryKey,
-				cliOutputTimestampKey,
-			}, []string{
-				payload.ID,
-				payload.SessionID,
-				payload.Type,
-				payload.AgentName,
-				payload.Provider,
-				payload.Component,
-				payload.Outcome,
-				payload.Summary,
-				formatTime(payload.Timestamp),
-			})
-			if err := writeRawCommandOutput(cmd, outputToonWithWorkspaceResolution(cmd, rendered)); err != nil {
-				return err
-			}
-		default:
-			if err := writeRawCommandOutput(cmd, strings.Join([]string{
-				stringOrDash(humanTime(payload.Timestamp)),
-				stringOrDash(payload.Type),
-				stringOrDash(payload.SessionID),
-				stringOrDash(payload.AgentName),
-				stringOrDash(payload.Provider),
-				stringOrDash(payload.Component),
-				stringOrDash(payload.Outcome),
-				stringOrDash(payload.Summary),
-			}, "  ")); err != nil {
-				return err
-			}
-		}
+		lastEventID = cmp.Or(event.ID, lastEventID)
 		return nil
 	})
+}
+
+func writeLogStreamEvent(cmd *cobra.Command, mode OutputFormat, event SSEEvent) error {
+	var payload LogEventRecord
+	if len(event.Data) > 0 {
+		if err := json.Unmarshal(event.Data, &payload); err != nil {
+			return wrapCLIError("cli: decode logs stream event", err)
+		}
+	}
+	if payload.Type == "" {
+		payload.Type = event.Event
+	}
+
+	switch mode {
+	case OutputJSON, OutputJSONL:
+		return writeJSONLine(cmd, payload)
+	case OutputToon:
+		rendered := renderToonObject("log_event", []string{
+			"id",
+			automationSessionIDKey,
+			logsTypeKey,
+			logsAgentNameKey,
+			cliProviderKey,
+			cliComponentKey,
+			cliOutcomeKey,
+			cliSummaryKey,
+			cliOutputTimestampKey,
+		}, []string{
+			payload.ID,
+			payload.SessionID,
+			payload.Type,
+			payload.AgentName,
+			payload.Provider,
+			payload.Component,
+			payload.Outcome,
+			payload.Summary,
+			formatTime(payload.Timestamp),
+		})
+		return writeRawCommandOutput(cmd, outputToonWithWorkspaceResolution(cmd, rendered))
+	default:
+		return writeRawCommandOutput(cmd, strings.Join([]string{
+			stringOrDash(humanTime(payload.Timestamp)),
+			stringOrDash(payload.Type),
+			stringOrDash(payload.SessionID),
+			stringOrDash(payload.AgentName),
+			stringOrDash(payload.Provider),
+			stringOrDash(payload.Component),
+			stringOrDash(payload.Outcome),
+			stringOrDash(payload.Summary),
+		}, "  "))
+	}
 }
 
 func logsBundle(events []LogEventRecord) outputBundle {

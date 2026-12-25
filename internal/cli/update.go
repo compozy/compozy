@@ -102,6 +102,8 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		return cancelUpdateOperation(cmd, manager)
 	}
 
+	deps.progress = commandProgress(cmd)
+	deps.reportProgress("Checking for updates.")
 	state, _, checkErr := manager.CheckAll(cmd.Context(), compozyupdate.CheckOptions{
 		ForceRefresh: true,
 	})
@@ -154,6 +156,7 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		}
 		return writeUpdateFailure(cmd, record, err)
 	}
+	deps.reportProgress("Installing the update. The download can take some minutes.")
 	return runtime.runAcquiredUpdate(cmd, manager, operation, request, record)
 }
 
