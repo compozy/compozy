@@ -390,10 +390,7 @@ func TestHookRunObserver(t *testing.T) {
 		writer := &captureHookRunWriter{}
 		observer := &captureTelemetrySink{sessions: make(chan string, 2)}
 		hooks := newObservedHooks(t, HookModeAsync, WithHookRunObserver(observer))
-		ctx, err := ContinueDispatch(t.Context(), t.Context(), maxDispatchDepth)
-		if err != nil {
-			t.Fatalf("ContinueDispatch() error = %v", err)
-		}
+		ctx := context.WithValue(t.Context(), dispatchDepthContextKey{}, maxDispatchDepth)
 		if _, err := hooks.DispatchSessionPostCreate(WithHookRunWriter(ctx, writer), payload); err != nil {
 			t.Fatalf("DispatchSessionPostCreate() error = %v", err)
 		}
@@ -427,10 +424,10 @@ func TestContinueDispatch(t *testing.T) {
 		}
 	})
 
-	t.Run("Should refuse detached work past the nesting limit", func(t *testing.T) {
+	t.Run("Should refuse detached work that leaves no level for its own hooks", func(t *testing.T) {
 		t.Parallel()
 
-		if _, err := ContinueDispatch(t.Context(), t.Context(), maxDispatchDepth+1); !errors.Is(
+		if _, err := ContinueDispatch(t.Context(), t.Context(), maxDispatchDepth); !errors.Is(
 			err, ErrDispatchDepthExceeded,
 		) {
 			t.Fatalf("ContinueDispatch() error = %v, want %v", err, ErrDispatchDepthExceeded)
