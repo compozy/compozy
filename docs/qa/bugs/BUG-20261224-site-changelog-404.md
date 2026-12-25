@@ -1,6 +1,6 @@
 # BUG-20261224-site-changelog-404: The English changelog of compozy.com returns 404
 
-- **Status:** fixed, not retested
+- **Status:** fixed, retested
 - **Impact (user-side):** Blocks-Completion
 - **Severity:** High · **Priority:** P1
 - **Persona Affected:** Bruno
@@ -33,5 +33,5 @@ A visitor opens the changelog from the site navigation and gets the 404 page. A 
 
 ## Verification
 
-- **Retested:** not retested. Only the deployment can show the result.
-- **Result:** none
+- **Retested:** 2026-12-24 on https://compozy.com/, after the deployment of `65d4f3cde` (#2558).
+- **Result:** pass. All 2,874 sitemap pages answer 200 without a redirect. `/changelog/`, `/changelog/v0.8.17`, `/changelog/v0.3.0-beta.20` and the Portuguese pages open, and the canonical link of a release matches its address.

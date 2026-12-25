@@ -9,8 +9,8 @@ entry_points: compozy.com /changelog; /changelog/v0.5.5; /changelog/<a beta tag>
 qa_status: pass
 bug_ids: BUG-20261224-site-changelog-404
 fix_status: fixed
-retest_status: pending
-fix_commits:
+retest_status: pass
+fix_commits: 65d4f3cde
 evidence: .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/walk.jsonl; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/list-1440-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/list-1440-draft.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/betas-390-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/search-1440-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/empty-390-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/major-1440-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/patch-390-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/small-1440-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/release-expanded-1440-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/unavailable-1440-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/unavailable-390-site.jpg; .compozy/tasks/site-redesign/qa/R4/ET-site-changelog/release-error-390-site.jpg
 last_report: docs/qa/reports/2026-11-10-site-redesign-r4.md
 overlaps: SITE-changelog-release-receipts; REL-stable-changelog-hard-cut
@@ -25,3 +25,5 @@ QA impact 2026-11-10 (review fixes R2, R4): betas, search and loaded pages live 
 QA result 2026-11-10 (R4 walk, `next start`, 1440 and 390, dark): pass. List, betas, empty and the three release states match their drafts (height within 85px; the small release adds "Release files" and "Compare with", which keep the published assets); search lists 9 releases where the draft snapshot also lists pre-cutoff v0.2.x releases the site does not publish. The beam fills on scroll; two breaking releases are marked; "Older releases" goes from 12 to 15 entries; v0.5.5 matches its GitHub Release (26 PR links, 30 assets) and v0.5.0 keeps all 23 PR references among 46 changes; `/changelog/feed.xml` is valid RSS 2.0 with 49 items from an unchanged route. GitHub-down states were walked on a throwaway copy of the build with `api.github.com` failing: the list shows its unavailable state; a release page answers 500 with the error page above (the console logs React's production server-render error, which is the intended throw). Defect fixed during the walk: neighbouring pulse bars overlapped, so at 390 a click on v0.5.5 opened v0.5.4; each bar now opens itself at both widths.
 
 QA impact 2026-12-24: the English routes returned 404 on Vercel only. `next start` cannot show that difference, so also open `/changelog/`, one release and one beta release on https://compozy.com/ after the deployment.
+
+QA result 2026-12-24 (https://compozy.com/ after the deployment of `65d4f3cde`): pass for the routes. `/changelog/`, `/changelog/v0.8.17`, `/changelog/v0.3.0-beta.20`, their Portuguese pages and `/changelog/feed.xml` answer 200. A request for every sitemap page returned no error.
