@@ -35,9 +35,30 @@ func (s *Service) SweepAfterRestore(ctx context.Context) error {
 	for _, item := range remote {
 		saved := known[item.Hostname]
 		if saved.Generation == item.Generation && (saved.ID == "" || saved.ID == item.ID) {
+			delete(known, item.Hostname)
 			continue
 		}
 		if err := s.config.HostedTunnels.DeleteRestoreOrphan(ctx, item); err != nil {
+			return err
+		}
+	}
+	// A paged listing may omit a live tunnel. Confirm each missing ID before retiring its generation.
+	for _, row := range rows {
+		if _, missing := known[row.Hostname]; !missing || row.State != tunnelActive || row.CloudflareID == "" {
+			continue
+		}
+		_, err := s.config.HostedTunnels.Credentials(ctx, row.Hostname, row.Generation, row.CloudflareID, "")
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, cloudflare.ErrTunnelMissing) {
+			return err
+		}
+		computer, err := s.db.ControlComputer(ctx, row.ComputerID)
+		if err != nil {
+			return err
+		}
+		if err := s.retireMissingTunnel(ctx, computer, row.TunnelRef, row.CloudflareID); err != nil {
 			return err
 		}
 	}

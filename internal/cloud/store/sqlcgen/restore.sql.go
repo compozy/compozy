@@ -299,13 +299,15 @@ func (q *Queries) RestoreAdminTunnelTakedown(ctx context.Context, arg RestoreAdm
 }
 
 const restoreKnownTunnels = `-- name: RestoreKnownTunnels :many
-SELECT hostname, generation, cf_tunnel_id FROM tunnels WHERE state <> 'deleted' ORDER BY hostname
+SELECT computer_id, hostname, generation, cf_tunnel_id, state FROM tunnels WHERE state <> 'deleted' ORDER BY hostname
 `
 
 type RestoreKnownTunnelsRow struct {
+	ComputerID string
 	Hostname   string
 	Generation int64
 	CfTunnelID pgtype.Text
+	State      string
 }
 
 func (q *Queries) RestoreKnownTunnels(ctx context.Context) ([]RestoreKnownTunnelsRow, error) {
@@ -317,7 +319,13 @@ func (q *Queries) RestoreKnownTunnels(ctx context.Context) ([]RestoreKnownTunnel
 	items := []RestoreKnownTunnelsRow{}
 	for rows.Next() {
 		var i RestoreKnownTunnelsRow
-		if err := rows.Scan(&i.Hostname, &i.Generation, &i.CfTunnelID); err != nil {
+		if err := rows.Scan(
+			&i.ComputerID,
+			&i.Hostname,
+			&i.Generation,
+			&i.CfTunnelID,
+			&i.State,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

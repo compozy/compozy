@@ -6,6 +6,9 @@ Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environ
 
 ## Cut over
 
+A missing hosted tunnel can leave its CNAME in DNS. The finalizer confirms missing IDs with Cloudflare and retires those generations.
+The next authorized connector request provisions the same hostname again. Check the DNS target before you resolve a conflicting record.
+
 1. Put the cloud custom domain in maintenance and drain both cloud replicas. Refuse writes and close existing control links before changing the Neon endpoints. Pause the scheduled backups so the archive writer stays on the original database until it has shipped the final batch.
 2. Take a final security log shipment from the original branch. Run `compozy-cloud backup security-events` with the direct URL and R2 bindings. Save its RFC 3339 output as the archive cutoff. The command publishes coverage after every part is durable. Keep `security-events/` and `security-event-parts/` under the same retention and object-lock policy. If the original branch is unavailable and a verified archive cannot cover the last write window, keep ingress closed and account for the missing revocations before resuming service.
 3. Restore the chosen point to an isolated Neon branch. For R2 recovery, download the protected dump over TLS and restore it to an empty isolated database with `pg_restore --exit-on-error --no-owner --no-acl`. Use the UTC time embedded in the dump object key as the conservative restore point. Apply current cloud migrations with `compozy-cloud migrate up`.

@@ -83,7 +83,7 @@ WHERE d.id = sqlc.arg(device_id) AND d.account_id = sqlc.arg(account_id)
 ON CONFLICT (device_id, computer_id) DO UPDATE SET scopes = excluded.scopes;
 
 -- name: RestoreKnownTunnels :many
-SELECT hostname, generation, cf_tunnel_id FROM tunnels WHERE state <> 'deleted' ORDER BY hostname;
+SELECT computer_id, hostname, generation, cf_tunnel_id, state FROM tunnels WHERE state <> 'deleted' ORDER BY hostname;
 
 -- name: MarkRestoredTunnelDeleting :exec
 UPDATE tunnels t SET state = 'deleting'

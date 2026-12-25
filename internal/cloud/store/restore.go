@@ -401,8 +401,8 @@ func (q *Queries) invalidateRestoreCredentials(ctx context.Context, point, at ti
 }
 
 type RestoredTunnel struct {
-	Hostname, CloudflareID string
-	Generation             int64
+	TunnelRef
+	Hostname, CloudflareID, State string
 }
 
 func (s *Store) RestoreKnownTunnels(ctx context.Context) ([]RestoredTunnel, error) {
@@ -413,9 +413,10 @@ func (s *Store) RestoreKnownTunnels(ctx context.Context) ([]RestoredTunnel, erro
 	tunnels := make([]RestoredTunnel, len(rows))
 	for i, row := range rows {
 		tunnels[i] = RestoredTunnel{
+			TunnelRef:    TunnelRef{ComputerID: remoteproto.ComputerID(row.ComputerID), Generation: row.Generation},
 			Hostname:     row.Hostname,
 			CloudflareID: row.CfTunnelID.String,
-			Generation:   row.Generation,
+			State:        row.State,
 		}
 	}
 	return tunnels, nil

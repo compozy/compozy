@@ -63,7 +63,7 @@ func (c *Client) Credentials(
 		return "", err
 	}
 	if found == "" {
-		return "", errNotFound
+		return "", ErrTunnelMissing
 	}
 	if newOrigin != "" {
 		if err := c.configureTunnel(ctx, found, hostname, newOrigin); err != nil {
