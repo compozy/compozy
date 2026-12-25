@@ -169,7 +169,8 @@ export function useHeadlessBrowserSurface({
   const drawnPage = useRef<BrowserFrameViewport>(undefined);
   const display = useDisplayScale(surface, next => {
     pane.current = next;
-    if (canvas.current && drawnPage.current) fitCanvas(canvas.current, wrapper.current, drawnPage.current, next);
+    if (canvas.current && drawnPage.current)
+      fitCanvas(canvas.current, wrapper.current, drawnPage.current, next);
   });
   useEffect(() => {
     if (!surface || typeof IntersectionObserver === "undefined") return;

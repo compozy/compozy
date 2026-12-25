@@ -321,19 +321,37 @@ describe("BrowserDeviceToolbar", () => {
     expect(close).toHaveBeenCalledTimes(2);
   });
   it.each([1, 2])("keeps the page origin when a picture loses a pixel at DPR %i", async dpr => {
-    const { container } = render(<div><canvas /></div>);
+    const { container } = render(
+      <div>
+        <canvas />
+      </div>
+    );
     const wrapper = container.querySelector("div")!;
     const canvas = container.querySelector("canvas")!;
     const context = { drawImage: vi.fn() };
     Object.defineProperty(canvas, "getContext", { value: () => context });
     const decode = vi.fn();
     vi.stubGlobal("createImageBitmap", decode);
-    const display = { cssWidth: 800, cssHeight: 400, deviceWidth: 800 * dpr, deviceHeight: 400 * dpr, dpr };
+    const display = {
+      cssWidth: 800,
+      cssHeight: 400,
+      deviceWidth: 800 * dpr,
+      deviceHeight: 400 * dpr,
+      dpr,
+    };
     for (const delta of [0, -1, -2, 1, 2]) {
       const width = viewport.width * dpr + delta;
       const height = viewport.height * dpr + delta;
       decode.mockResolvedValueOnce({ width, height, close: vi.fn() });
-      await renderFrame(canvas, new ArrayBuffer(1), new AbortController().signal, viewport, display, 1, wrapper);
+      await renderFrame(
+        canvas,
+        new ArrayBuffer(1),
+        new AbortController().signal,
+        viewport,
+        display,
+        1,
+        wrapper
+      );
       expect(wrapper).toHaveStyle({ width: "640px", height: "320px" });
       expect(canvas.style.width).toBe(width / dpr + "px");
       expect(canvas.style.height).toBe(height / dpr + "px");

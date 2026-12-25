@@ -4116,7 +4116,9 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
 
     const { rerender } = render(buildApp(false));
     const sibling = queryClient.getQueryCache().findAll({
-      predicate: query => (query.queryKey[6] as SessionListFilters | undefined)?.label?.includes("pw-urgent") ?? false,
+      predicate: query =>
+        (query.queryKey[6] as SessionListFilters | undefined)?.label?.includes("pw-urgent") ??
+        false,
     })[0]!;
     await waitFor(() => {
       expect(siblingCalls).toBe(1);
