@@ -1,7 +1,7 @@
 import { isAgentEventPayload } from "@compozy/client-core";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
-import { useSelector, useStore } from "@xstate/store-react";
+import { useSelector } from "@xstate/store-react";
 import { use, useLayoutEffect } from "react";
 import { SessionActiveTurnContext } from "@/systems/session/lib/session-turn-outcomes-context-value";
 
@@ -19,7 +19,7 @@ import {
   stringField,
   toTimelineParts,
 } from "@/systems/session/lib/timeline-message-parts";
-import { timelineRowLogic } from "./use-timeline-row-context";
+import { useTimelineRowStore } from "./use-timeline-row-context";
 import { useSessionTurnOutcomes } from "@/systems/session/hooks/use-session-turn-outcomes";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
@@ -325,7 +325,7 @@ export function useAssistantMessageTimeline() {
   const goal = goalPromptMeta(message.content);
   // Fences render as blocks only inside a session transcript, where the daemon routes exist.
   const openUI = useSessionRuntimeRenderContext() ? sessionOpenUIMessage(message) : null;
-  const timelineStore = useStore(timelineRowLogic, undefined);
+  const timelineStore = useTimelineRowStore(message.id);
   const expandedWorkGroups = useSelector(timelineStore, state => state.context.expandedWorkGroups);
   const expandedChangedFiles = useSelector(
     timelineStore,

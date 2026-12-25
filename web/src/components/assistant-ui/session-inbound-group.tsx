@@ -12,6 +12,7 @@ import {
   SessionMessageJumpContext,
   type SessionMessageJump,
 } from "@/systems/session/contexts/session-message-jump-context-value";
+import { TranscriptDisclosuresContext } from "@/systems/session/contexts/transcript-disclosures-context-value";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
   sameInboundGroups,
@@ -23,6 +24,10 @@ import {
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import { createThreadStableValue } from "@/systems/session/lib/thread-stable-value";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import {
+  rememberInboundGroups,
+  type TranscriptDisclosures,
+} from "@/systems/session/lib/transcript-disclosures";
 
 import {
   notifyDisclosureToggled,
@@ -33,7 +38,9 @@ import { deriveSessionRows } from "./session-timeline.logic";
 
 /** Which inbound groups the reader opened; every group starts collapsed. */
 const inboundGroupLogic = createStoreLogic({
-  context: { expanded: new Set<string>() },
+  context: (remembered: ReadonlySet<string> | undefined): { expanded: ReadonlySet<string> } => ({
+    expanded: remembered ?? new Set<string>(),
+  }),
   on: {
     toggled: (context, event: { id: string }) => {
       const expanded = new Set(context.expanded);
@@ -49,6 +56,14 @@ const inboundGroupLogic = createStoreLogic({
 });
 
 type InboundGroupStore = ReturnType<typeof inboundGroupLogic.createStore>;
+
+function openInboundGroupStore(disclosures: TranscriptDisclosures | null): InboundGroupStore {
+  const store = inboundGroupLogic.createStore(disclosures?.inboundGroups);
+  if (disclosures) {
+    store.subscribe(({ context }) => rememberInboundGroups(disclosures, context.expanded));
+  }
+  return store;
+}
 
 const InboundGroupMembersContext = createContext<ReadonlyMap<
   string,
@@ -102,7 +117,8 @@ export function SessionInboundGroupsProvider({
   children: ReactNode;
 }) {
   const locale = useLocale();
-  const [store] = useState(() => inboundGroupLogic.createStore(undefined));
+  const disclosures = use(TranscriptDisclosuresContext);
+  const [store] = useState(() => openInboundGroupStore(disclosures));
   // Read the same snapshot as MessageById. The readonly thread publishes new
   // props in an effect. Grouping the incoming props earlier hides the previous
   // card for a commit before its replacement is available.

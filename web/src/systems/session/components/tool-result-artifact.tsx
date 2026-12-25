@@ -2,10 +2,10 @@ import type { ToolArtifactRef, ToolUseResult } from "@compozy/client-core";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { ToolArtifactApiError } from "../adapters/tool-artifact-api";
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useToolArtifact } from "../hooks/use-tool-artifact";
 import { DetailPre } from "./tool-renderers/detail-pre";
@@ -71,7 +71,8 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
 
   const context = useSessionRuntimeRenderContext();
   const artifact = retainedArtifact(result);
-  const [opened, setOpened] = useState(false);
+  const [choice, choose] = useDisclosureChoice("artifact");
+  const opened = choice === true;
   const artifactURI = artifact?.uri ?? "";
   const query = useToolArtifact(context?.workspaceId ?? "", artifactURI, opened && !!artifact);
   const canOpen = artifact !== undefined && context !== null;
@@ -90,7 +91,7 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
         {!opened && canOpen ? (
           <ArtifactAction
             label={m.transcript_cards_open_full_result({}, { locale })}
-            onClick={() => setOpened(true)}
+            onClick={() => choose(true)}
             testId="artifact-open"
           />
         ) : null}

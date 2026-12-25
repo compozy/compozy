@@ -4246,6 +4246,40 @@ describe("SessionThread transcript states", () => {
     }
   );
 
+  // Invariant: an image that did not load says so, and the reader can load it again without losing
+  // the focus. Owner: session attachment interaction, canonical SessionThread suite.
+  it("Should name an image that did not load and load it again on Retry", async () => {
+    const user = userEvent.setup();
+    const transcript = [
+      {
+        id: "failed-image",
+        role: "user",
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            url: "compozy://session-attachments/att-shot",
+            filename: "shot.png",
+          },
+        ],
+      } as SessionMessage,
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    fireEvent.error(await screen.findByRole("img", { name: "shot.png" }));
+    const failed = screen.getByTestId("user-message-attachment-failed");
+    expect(failed).toHaveTextContent("shot.png");
+    expect(failed).toHaveTextContent("Couldn't load the image");
+    expect(screen.queryByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+    const retry = within(failed).getByRole("button", { name: "Retry loading shot.png" });
+    expect(retry).not.toHaveFocus();
+
+    await user.click(retry);
+    expect(screen.getByRole("button", { name: "Preview shot.png" })).toHaveFocus();
+    fireEvent.error(screen.getByRole("img", { name: "shot.png" }));
+    expect(screen.getByRole("button", { name: "Retry loading shot.png" })).toHaveFocus();
+  });
+
   it("Should skip the empty bubble on an image-only user turn", async () => {
     const transcript = [
       {
@@ -6563,6 +6597,50 @@ describe("SessionThread transcript states", () => {
 
     expect(await screen.findByText(/\/tmp\/anchor-1\.ts/)).toBeInTheDocument();
     expect(viewport.scrollTop).toBe(300);
+  });
+
+  // Invariant: what the reader opened belongs to the transcript, not to its mounted rows. The
+  // virtual window and a session switch both unmount the rows. Owner: the thread composition.
+  it("Should come back with the groups and tool outputs that the reader opened", async () => {
+    const user = userEvent.setup();
+    const messages = toReadonlyThreadMessages([
+      {
+        id: "assistant-kept-open",
+        role: "assistant",
+        parts: Array.from({ length: 4 }, (_, index) => ({
+          type: "tool-Read",
+          toolCallId: `kept-tool-${index + 1}`,
+          state: "output-available",
+          turn_id: "turn-kept-open",
+          timestamp: `2026-07-07T12:00:0${index}Z`,
+          input: { file_path: `/tmp/kept-${index + 1}.ts` },
+          output: { type: "tool_result", title: "Read", raw: { content: `kept-${index + 1}` } },
+        })) as unknown as SessionMessage["parts"],
+      } as SessionMessage,
+    ]);
+    const group = () => screen.findByRole("button", { name: /Read 4 files/ });
+    const triggers = () =>
+      screen
+        .getAllByTestId("tool-call-row")
+        .map(row => row.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    const openRows = () => triggers().map(trigger => trigger.getAttribute("aria-expanded"));
+    const queryClient = createQueryClient();
+
+    const first = renderThreadState({ status: "success", messages }, queryClient);
+    await user.click(await group());
+    await user.click(triggers()[1]!);
+    expect(openRows()).toEqual(["false", "true", "false", "false"]);
+    first.unmount();
+
+    const second = renderThreadState({ status: "success", messages }, queryClient);
+    expect(await group()).toHaveAttribute("aria-expanded", "true");
+    expect(openRows()).toEqual(["false", "true", "false", "false"]);
+    second.unmount();
+
+    // Another app start holds nothing: the transcript opens folded.
+    renderThreadState({ status: "success", messages });
+    expect(await group()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryAllByTestId("tool-call-row")).toHaveLength(0);
   });
 
   it.each([false, true])(

@@ -13,6 +13,7 @@ import { SessionMessageTrail } from "@/systems/session/components/session-messag
 import { findMatchSender, TRAIL_MIN_ENTRIES } from "@/systems/session/lib/session-navigation";
 import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
 import { useSessionTranscriptOutline } from "@/systems/session/hooks/use-session-navigation";
+import { TranscriptDisclosuresProvider } from "@/systems/session/contexts/transcript-disclosures-provider";
 import type { SessionFailurePayload, SessionState } from "@/systems/session";
 
 type ThreadViewportProps = ComponentPropsWithoutRef<"div">;
@@ -130,28 +131,30 @@ export function ThreadViewport({
             className={cn("min-h-full", trailEnabled && trailExpected && "pr-12")}
           >
             <SessionNavigationTargetContext.Provider value={navigation.target}>
-              <ThreadMessages
-                agentName={agentName}
-                sessionId={sessionId}
-                isSessionRunning={isSessionRunning}
-                messageCount={messageCount}
-                transcriptStatus={transcript.status}
-                transcriptError={transcript.error}
-                retryTranscript={transcript.retry}
-                transcriptMessages={transcript.messages}
-                measureVirtualElement={scroll.measureVirtualElement}
-                virtualItems={scroll.virtualItems}
-                virtualTotalSize={scroll.virtualTotalSize}
-                leadingItemCount={scroll.leadingItemCount}
-                showLoadOlder={showLoadOlder}
-                isFetchingOlder={transcript.isFetchingOlder}
-                loadOlder={loadOlderWithAnchor}
-                sessionState={sessionState}
-                failure={failure}
-                startupFailed={startupFailed}
-                emptyState={emptyState}
-                onJumpToMessage={navigation.jumpToMessage}
-              />
+              <TranscriptDisclosuresProvider key={sessionId} sessionId={sessionId}>
+                <ThreadMessages
+                  agentName={agentName}
+                  sessionId={sessionId}
+                  isSessionRunning={isSessionRunning}
+                  messageCount={messageCount}
+                  transcriptStatus={transcript.status}
+                  transcriptError={transcript.error}
+                  retryTranscript={transcript.retry}
+                  transcriptMessages={transcript.messages}
+                  measureVirtualElement={scroll.measureVirtualElement}
+                  virtualItems={scroll.virtualItems}
+                  virtualTotalSize={scroll.virtualTotalSize}
+                  leadingItemCount={scroll.leadingItemCount}
+                  showLoadOlder={showLoadOlder}
+                  isFetchingOlder={transcript.isFetchingOlder}
+                  loadOlder={loadOlderWithAnchor}
+                  sessionState={sessionState}
+                  failure={failure}
+                  startupFailed={startupFailed}
+                  emptyState={emptyState}
+                  onJumpToMessage={navigation.jumpToMessage}
+                />
+              </TranscriptDisclosuresProvider>
             </SessionNavigationTargetContext.Provider>
           </ThreadContentRail>
         </div>

@@ -1,11 +1,12 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { Download, Maximize2, Scissors } from "@compozy/ui/icons";
-import { type ComponentProps, useState } from "react";
+import type { ComponentProps } from "react";
 
 import { Button } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
+import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
 import {
   formatPayloadSize,
   PAYLOAD_EXPANDED_MAX_CHARS,
@@ -84,7 +85,9 @@ export function DetailPayload({
 }: DetailPayloadProps) {
   const locale = useLocale();
 
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  // A payload that starts whole does so for a match: a choice from an earlier look does not hide it.
+  const [choice, choose] = useDisclosureChoice(defaultExpanded ? null : `payload:${downloadName}`);
+  const expanded = choice ?? defaultExpanded;
   const preview = truncatePayload(text, { maxLines });
   const model = expanded ? truncatePayload(text, { maxLines, expanded }) : preview;
   return (
@@ -114,7 +117,7 @@ export function DetailPayload({
           <Button
             data-testid="detail-payload-show-all"
             aria-expanded={expanded}
-            onClick={() => setExpanded(value => !value)}
+            onClick={() => choose(!expanded)}
             size="xs"
             type="button"
             variant="ghost"

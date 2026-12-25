@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
+
 // A long message clamps with a bottom mask at 176px: text is never truncated,
 // the mask lifts on "Show more". Slack beyond the cap avoids flapping on rounding.
 export const MESSAGE_CLAMP_MAX_PX = 44 * 4;
@@ -32,7 +34,8 @@ export interface MessageClamp {
 export function useMessageClamp(maxPx: number = MESSAGE_CLAMP_MAX_PX): MessageClamp {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [clampable, setClampable] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [choice, choose] = useDisclosureChoice("message");
+  const expanded = choice === true;
 
   useLayoutEffect(() => {
     const node = contentRef.current;
@@ -51,6 +54,6 @@ export function useMessageClamp(maxPx: number = MESSAGE_CLAMP_MAX_PX): MessageCl
     clampable,
     clamped: clampable && !expanded,
     expanded,
-    toggle: () => setExpanded(value => !value),
+    toggle: () => choose(!expanded),
   };
 }

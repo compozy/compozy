@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { Disclosure, Marker, type MarkerTone, Spinner } from "@compozy/ui";
 
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { MessageMarkdown } from "./message-markdown";
 
 export interface SessionCompactionItemProps {
@@ -74,6 +75,7 @@ function compactionView(status: string, locale: Locale): CompactionView {
  */
 export function SessionCompactionItem({ item }: SessionCompactionItemProps) {
   const locale = useLocale();
+  const [summaryOpen, setSummaryOpen] = useDisclosureChoice(`compaction:${item.compaction_id}`);
 
   const view = compactionView(item.status, locale);
   const failed = item.status === "failed";
@@ -101,6 +103,8 @@ export function SessionCompactionItem({ item }: SessionCompactionItemProps) {
       {summary ? (
         <Disclosure
           label={m.session_inspector_summary({}, { locale })}
+          open={summaryOpen === true}
+          onOpenChange={setSummaryOpen}
           size="md"
           className="ml-1"
           contentProps={{ className: "pt-0.5" }}

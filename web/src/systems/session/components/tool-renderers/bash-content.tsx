@@ -4,10 +4,10 @@ import { CopyIconButton, ToolCallRow } from "@compozy/ui";
 import { toolExitCode } from "../../lib/tool-exit-code";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 import { ChevronsUpDown } from "@compozy/ui/icons";
 
 import { PAYLOAD_PREVIEW_MAX_CHARS } from "../../lib/session-payload-truncation";
+import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
 import type { UIMessage } from "../../types";
 import { DetailPayload } from "./detail-payload";
 import { DetailPre } from "./detail-pre";
@@ -88,7 +88,8 @@ function CommandOutput({ message }: { message: UIMessage }) {
   const locale = useLocale();
   const command = message.toolInput?.command;
   const result = message.toolResult;
-  const [expanded, setExpanded] = useState(false);
+  const [choice, choose] = useDisclosureChoice("output");
+  const expanded = choice === true;
 
   const output = result ? formatBashOutput(result) : "";
   const stderr = result?.stderr ?? "";
@@ -131,7 +132,7 @@ function CommandOutput({ message }: { message: UIMessage }) {
       stderr={stderr}
       errorText={errorText}
       expanded={expanded}
-      onToggle={() => setExpanded(value => !value)}
+      onToggle={() => choose(!expanded)}
     />
   );
 }
