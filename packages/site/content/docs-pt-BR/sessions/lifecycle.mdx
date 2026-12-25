@@ -265,11 +265,11 @@ Uma sessão ativa continua processando um turno de prompt por vez. Os modos expl
 
 O editor de mensagens da Web fica disponível para sessões `user`, `system`, `coordinator` e `spawned` ativas ou paradas que atendam aos requisitos. Com a sessão ocupada, os controles da Web permitem enfileirar um prompt, orientar ou interromper o turno atual ou parar a geração. Esses controles atuam no turno. Sessões gerenciadas pelo daemon continuam sem as ações de ciclo de vida das sessões de usuário, como renomear, limpar, conectar, excluir ou parar a sessão. Na Web, as sessões de manutenção ocultas permanecem disponíveis apenas para leitura.
 
-| Modo        | CLI                                                                             | Formato HTTP                                                                                                                                                                                                              | Resultado                                                                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queue`     | `compozy session prompt <id> "<text>" --queue`                                  | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"queue","message":"...","message_id":"msg_queue_1234","idempotency_key":"idem_queue_1234","runtime":{...}}`                                            | Salva a entrada e a configuração do runtime na ordem de chegada (FIFO). O resultado informa `status: "queued"`, `delivery: "after_turn"`, ID da fila, posição e geração.    |
-| `interrupt` | `compozy session prompt <id> "<text>" --interrupt --expected-turn-id turn_1234` | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"interrupt","expected_turn_id":"turn_1234","message":"...","message_id":"msg_interrupt_1234","idempotency_key":"idem_interrupt_1234","runtime":{...}}` | Determina o turno esperado quando omitido ou valida o turno informado, avança a geração da fila e retorna `status: "interrupting"` com `delivery: "interrupt_then_prompt"`. |
-| `steer`     | `compozy session prompt <id> "<text>" --steer --expected-turn-id turn_1234`     | `POST /api/workspaces/:workspace/sessions/:id/steer` com `{"text":"...","message_id":"msg_steer_1234","idempotency_key":"idem_steer_1234","expected_turn_id":"turn_1234"}`                                                | Insere a instrução no turno ativo se houver suporte. Caso contrário, registra a interrupção como fallback. Informa `disposition` e `steer_delivery`.                        |
+| Modo        | CLI                                                                          | Formato HTTP                                                                                                                                                                                                              | Resultado                                                                                                                                                                   |
+| ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queue`     | `compozy session prompt <id> "<text>" --queue`                               | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"queue","message":"...","message_id":"msg_queue_1234","idempotency_key":"idem_queue_1234","runtime":{...}}`                                            | Salva a entrada e a configuração do runtime na ordem de chegada (FIFO). O resultado informa `status: "queued"`, `delivery: "after_turn"`, ID da fila, posição e geração.    |
+| `interrupt` | `compozy session prompt <id> "<text>" --interrupt --expected-turn turn_1234` | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"interrupt","expected_turn_id":"turn_1234","message":"...","message_id":"msg_interrupt_1234","idempotency_key":"idem_interrupt_1234","runtime":{...}}` | Determina o turno esperado quando omitido ou valida o turno informado, avança a geração da fila e retorna `status: "interrupting"` com `delivery: "interrupt_then_prompt"`. |
+| `steer`     | `compozy session prompt <id> "<text>" --steer --expected-turn turn_1234`     | `POST /api/workspaces/:workspace/sessions/:id/steer` com `{"text":"...","message_id":"msg_steer_1234","idempotency_key":"idem_steer_1234","expected_turn_id":"turn_1234"}`                                                | Insere a instrução no turno ativo se houver suporte. Caso contrário, registra a interrupção como fallback. Informa `disposition` e `steer_delivery`.                        |
 
 A resposta do prompt é a fonte oficial do resultado. Consulte `disposition` e `steer_delivery` para saber o que aconteceu. Os marcadores da transcrição preservam o histórico e não funcionam como um segundo canal de resultados da ação.
 
@@ -283,18 +283,18 @@ Use o ID da entrada que consta no resultado do enfileiramento ou em `session inp
 compozy session input list sess-1234
 compozy session input edit sess-1234 queue_entry_1234 "Run the focused test first."
 compozy session input steer sess-1234 queue_entry_1234 "Prefer the smaller patch." \
-  --expected-turn-id turn_1234
+  --expected-turn turn_1234
 compozy session input cancel sess-1234 queue_entry_1234
 ```
 
-`edit` e `steer` geram novos valores de `message_id` e `idempotency_key`. Informe os dois valores originais juntos somente para repetir exatamente a mesma alteração. `steer` exige `--expected-turn-id`, que rejeita requisições destinadas a um turno anterior. HTTP e UDS expõem as mesmas operações do daemon.
+`edit` e `steer` geram novos valores de `message_id` e `idempotency_key`. Informe os dois valores originais juntos somente para repetir exatamente a mesma alteração. Com a opção `--expected-turn`, `steer` rejeita requisições destinadas a um turno anterior. HTTP e UDS expõem as mesmas operações do daemon.
 
-| Operação                      | Endpoint                                                                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Listar                        | `GET /api/workspaces/:workspace/sessions/:id/prompt/queue`                                               |
-| Editar                        | `PUT /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`                               |
-| Usar como orientação do turno | `POST /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id/steer` com `expected_turn_id` |
-| Cancelar                      | `DELETE /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`                            |
+| Operação                      | Endpoint                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| Listar                        | `GET /api/workspaces/:workspace/sessions/:id/prompt/queue`                        |
+| Editar                        | `PUT /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`        |
+| Usar como orientação do turno | `POST /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id/steer` |
+| Cancelar                      | `DELETE /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`     |
 
 Use `POST /api/workspaces/:workspace/sessions/:id/prompt/cancel` para encerrar o turno atual sem substituição. Se o texto substituto precisar ser executado em seguida, use o modo de prompt `interrupt` ou `steer` com `expected_turn_id`. Cada transição de entrada com a sessão ocupada grava um marcador na transcrição para resumos, reprodução e auditoria.
 

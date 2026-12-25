@@ -76,7 +76,7 @@ Origens externas do navegador continuam sem acesso a recursos privilegiados. Iss
 
 Um token de app que permite enviar prompts autoriza a origem a pedir que um agente aja com as permissões da sessão. A lista de origens permitidas não isola a execução do agente. Use um workspace e um agente dedicados com as permissões de que o app precisa. Forneça tokens apenas a origens que você controla e considera confiáveis. Revogue-os quando o acesso deixar de ser necessário. O navegador precisa ter o token para enviá-lo. O código executado nessa origem também pode usá-lo. A lista de permissões não protege contra um app autorizado que tenha sido comprometido.
 
-O CompozyOS armazena um hash do segredo. O operador local pode ver IDs, nomes, origens e horários da última utilização dos tokens. Os tokens são independentes dos dispositivos pareados e não aparecem em `compozy device list`.
+O CompozyOS armazena um hash do segredo. O operador local pode ver IDs, nomes, origens e horários da última utilização dos tokens. Os tokens são independentes dos dispositivos pareados e não aparecem em `compozy remote devices list`.
 
 ## Revogue e recupere o acesso
 

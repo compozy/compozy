@@ -5,7 +5,7 @@
 A worktree belongs to one workspace and remains workspace-isolated across registry, status, event,
 HTTP, UDS, and CLI reads. Resolve it by id, name, or contained path. A ready worktree can host a
 session through `compozy session new --worktree <ref>`; create and bind one atomically with
-`--new-worktree [name]`. These selectors are mutually exclusive with `--cwd`.
+`--new-worktree[=name]`. These selectors are mutually exclusive with `--cwd`.
 
 ACP client file operations use the session `cwd` and the workspace's registered additional
 directories. Under `approve-all`, native Antigravity can request read and edit approval outside

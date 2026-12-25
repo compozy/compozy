@@ -60,7 +60,7 @@ ignoring it: agent definitions (`compozy__agent_list`), agent activity, skill re
 interactions. Session catalog initial state, replay, and live events follow the same
 scope. Agent-native calls derive their immutable session profile and cannot accept a caller-supplied
 replacement. Sessions an agent creates through `compozy__session_create`, `compozy__session_spawn`,
-`compozy__subagent_delegate`, or the in-session `compozy session create` bind the caller session's
+`compozy__subagent_delegate`, or the in-session `compozy session new` bind the caller session's
 profile.
 
 A session's profile never changes. To move work started in the wrong profile, use

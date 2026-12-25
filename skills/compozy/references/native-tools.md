@@ -1452,7 +1452,7 @@ population, and envelope):
 | Home overview                         | —                                                      | `GET /api/observe/overview` with `all_workspaces=true`                                                  |
 | Loop executions & outcomes summary    | `compozy loop executions --all-workspaces`             | `GET /api/loop-executions?all_workspaces=true`, `GET /api/loop-executions/summary`                      |
 | Loop runs (Goals: `--origin session`) | `compozy loop runs --all-workspaces`                   | `GET /api/loop-runs?all_workspaces=true`                                                                |
-| Loop attention nodes                  | `compozy loop nodes --all-workspaces`                  | `GET /api/loop-nodes?attention=true&all_workspaces=true`                                                |
+| Loop attention nodes                  | —                                                      | `GET /api/loop-nodes?attention=true&all_workspaces=true`                                                |
 | Loop requests                         | `compozy loop requests --all-workspaces`               | `GET /api/loop-requests?all_workspaces=true`                                                            |
 | Loop definitions                      | `compozy loop list --all-workspaces`                   | `GET /api/loops?all_workspaces=true`                                                                    |
 | Automation jobs, triggers             | `compozy automation jobs\|triggers --all-workspaces`   | `GET /api/automation/jobs\|triggers?all_workspaces=true`                                                |

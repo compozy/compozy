@@ -99,9 +99,9 @@ A workspace job targets the agent in that project. If you specify `target_instan
 Omit `loop_target`.
 
 ```bash
-compozy automation jobs create --name morning-calendar --scope global \\
-  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
-  --timezone America/Sao_Paulo --delivery-mode report_always \\
+compozy automation jobs create --name morning-calendar --scope global \
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \
+  --timezone America/Sao_Paulo --delivery-mode report_always \
   --prompt 'Summarize today’s meetings and flag conflicts.'
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```

@@ -125,7 +125,7 @@ explicitly forbidden. Every write/delete/rollback against an existing file requi
 | History  | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
 | Rollback | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
 | Refresh  | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | n/a                    |
-| Compact  | `compozy agent context`        | `GET /api/agent/context`                                               | `agent.context.get`            | n/a                    |
+| Compact  | n/a                            | `GET /api/agent/context`                                               | `agent.context.get`            | n/a                    |
 
 CAS contract: every mutating transport carries `expected_digest` in the request body. HTTP
 `If-Match` headers are not honored — the body field is the deterministic CAS shape across CLI,
@@ -147,7 +147,7 @@ success.
 ```bash
 compozy agent soul inspect reviewer --json
 compozy agent soul history reviewer --json
-compozy agent soul rollback reviewer --revision rev_01J... --expected-digest sha256:current... --json
+compozy agent soul rollback reviewer --revision-id rev_01J... --expected-digest sha256:current... --json
 ```
 
 Rollback runs through the same validation and CAS path as a managed write. It rejects revisions

@@ -192,7 +192,7 @@ For an operator-authored new definition, send `name` plus `command`/`args` for s
 
 ## Fleet Reads
 
-`compozy agent show <name> -o json` and `GET /api/agents/{name}` include effective
+`compozy agent info <name> -o json` and `GET /api/agents/{name}` include effective
 `session_env_status` metadata under `effective_runtime`: reference, source, presence, and whether
 the declaration is required. These reads never resolve Vault plaintext. The Web Configuration
 tab displays the same metadata; unrelated Settings edits preserve authored environment maps.
@@ -237,7 +237,7 @@ The `fallback_chain` frontmatter key holds the same route tables as `[[roles.<ro
 (`provider` and `model` required; optional `reasoning_effort`, `speed`, `acp_options`, `command`,
 `session_env`). Route environment declarations merge by name over the selected provider and agent
 defaults. Use frontmatter or the typed HTTP/UDS route objects to author route `session_env`.
-`compozy agent show` and `GET /api/agents/{name}` project it with `command_fingerprint` for routes that
+`compozy agent info` and `GET /api/agents/{name}` project it with `command_fingerprint` for routes that
 set `command`. Invalid routes fail with a path such as
 `agent "reviewer" fallback_chain[0].command: command is missing an executable`. Sessions a background
 role launches with this agent run the role's chain, never the agent's.

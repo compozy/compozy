@@ -307,7 +307,7 @@ You review pull requests…
 TOML frontmatter uses `[[fallback_chain]]` tables with the same keys. The chain is validated when the
 definition loads and on `compozy agent create|update` (`agent "reviewer" fallback_chain[0].command:
 command is missing an executable`, `agent "reviewer" fallback_chain[1].provider: … unknown provider
-"grokk"`), and it is projected by `compozy agent show` and `GET /api/agents/{name}` with a
+"grokk"`), and it is projected by `compozy agent info` and `GET /api/agents/{name}` with a
 `command_fingerprint` (`sha256:`) for every route that sets `command`. There is no limit on the number of
 routes or on command length.
 

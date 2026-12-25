@@ -215,7 +215,7 @@ You review pull requests…
 
 O cabeçalho TOML usa tabelas `[[fallback_chain]]` com as mesmas chaves. O sistema valida a sequência ao carregar a definição e em `compozy agent create|update` (`agent "reviewer" fallback_chain[0].command:
 command is missing an executable`, `agent "reviewer" fallback_chain[1].provider: … unknown provider
-"grokk"`). `compozy agent show` e `GET /api/agents/{name}` mostram a sequência com um `command_fingerprint` (`sha256:`) para cada rota que define `command`. Não há limite para a quantidade de rotas nem para o comprimento do comando.
+"grokk"`). `compozy agent info` e `GET /api/agents/{name}` mostram a sequência com um `command_fingerprint` (`sha256:`) para cada rota que define `command`. Não há limite para a quantidade de rotas nem para o comprimento do comando.
 
 O operador pode substituir a sequência de um agente integrado, de extensão ou global sem copiar `AGENT.md`. Use `[[agents.overrides.<name>.fallback_chain]]` em `config.toml`. A substituição troca a sequência inteira e `fallback_chain = []` a remove. As próximas inicializações de sessão, o primeiro vínculo por prompt de uma sessão sem runtime, `compozy session continue --route`, as ramificações e as retomadas usam a nova sequência. As consultas preservam a sequência original em `fallback_chain` e mostram em `effective_runtime.fallback_chain` a sequência das novas sessões, com `sources.fallback_chain` definido como `agent` ou `config_override`. Consulte [`[agents.overrides.<agent>]`](/docs/configuration/config-toml#agentsoverridesagent).
 

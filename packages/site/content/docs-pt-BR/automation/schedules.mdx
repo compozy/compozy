@@ -72,9 +72,9 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 Use o mesmo perfil e escopo da instância. Um job global aponta para o agente no escopo do usuário. Um job de workspace aponta para o agente desse projeto. Se especificar `target_instance_scope`, use o escopo do job. Omita `loop_target`.
 
 ```bash
-compozy automation jobs create --name morning-calendar --scope global \\
-  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
-  --timezone America/Sao_Paulo --delivery-mode report_always \\
+compozy automation jobs create --name morning-calendar --scope global \
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \
+  --timezone America/Sao_Paulo --delivery-mode report_always \
   --prompt 'Summarize today’s meetings and flag conflicts.'
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```

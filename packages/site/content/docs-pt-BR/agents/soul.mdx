@@ -102,7 +102,7 @@ Toda alteração em `SOUL.md` passa pelo serviço de edição gerenciada. Hooks,
 | Histórico       | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
 | Reverter        | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
 | Atualizar       | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | Não se aplica          |
-| Versão compacta | `compozy agent context`        | `GET /api/agent/context`                                               | `agent.context.get`            | Não se aplica          |
+| Versão compacta | Não se aplica                  | `GET /api/agent/context`                                               | `agent.context.get`            | Não se aplica          |
 
 O contrato de comparação e troca (CAS) exige `expected_digest` no corpo de toda requisição de alteração. O sistema ignora cabeçalhos HTTP `If-Match`. O campo no corpo mantém o mesmo contrato de CAS na CLI, em HTTP e UDS, na API do host e nos SDKs.
 
@@ -120,7 +120,7 @@ A resposta contém o novo digest, o digest anterior, o ID da revisão e metadado
 ```bash
 compozy agent soul inspect reviewer --json
 compozy agent soul history reviewer --json
-compozy agent soul rollback reviewer --revision rev_01J... --expected-digest sha256:current... --json
+compozy agent soul rollback reviewer --revision-id rev_01J... --expected-digest sha256:current... --json
 ```
 
 A reversão segue a mesma validação e o mesmo fluxo de CAS da gravação gerenciada. Ela rejeita revisões que violam as regras atuais de frontmatter. Para restaurar uma persona antes válida que agora contém um campo proibido, primeiro remova o campo.

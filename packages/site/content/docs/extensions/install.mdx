@@ -386,11 +386,11 @@ staging directory or backup, the result is still `status: "updated"` with an
 
 ## Inspect the kit
 
-Use inventory to compare every resource shipped by the installed extension with the selected live
-instance projection:
+Use inventory to compare every resource shipped by the installed extension with the resources that are
+live in the selected profile:
 
 ```bash
-compozy extension inventory hello --workspace <workspace-id> --profile default -o json
+compozy extension inventory hello --profile default -o json
 ```
 
 Portable inventory preserves the detected `format` and ingest diagnostics even when every MCP

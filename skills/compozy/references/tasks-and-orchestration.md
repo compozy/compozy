@@ -66,16 +66,17 @@ the node cell and surfaces it in **Needs you** / `compozy loop nodes --state qua
 
 Inspect quarantined nodes before recovering:
 
-- CLI: `compozy loop nodes --state quarantined [--workspace <ref>] [--all-workspaces] -o json`
+- CLI: `compozy loop nodes --state quarantined [--workspace <ref>] [--all-profiles] -o json`
 - Native tool: `compozy__loop_nodes`
 - HTTP/UDS: `GET /api/loop-nodes?attention=true` (all-projects attention aggregate) or
   `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes`
 
-Recover one node cell using its exact run, node, and optional `item_index` identity:
+Recover one node cell using its exact run and node. For one fan-out item, `cancel` and `amend` also
+accept `--item <n>`:
 
-- `compozy loop node requeue --run-id <run-id> --node <node-id> [--item-index <n>] [--note <note>] -o json` (`compozy__loop_node_requeue`) — clears quarantine and starts a bounded successor generation.
-- `compozy loop node cancel --run-id <run-id> --node <node-id> [--item-index <n>] [--note <note>] -o json` (`compozy__loop_node_cancel`) — immediately fences the node and stops owned sessions.
-- `compozy loop node amend --run-id <run-id> --node <node-id> ...` (`compozy__loop_node_amend`) — appends an effective-output amendment or updates a quarantined `watch-events` node's subscription.
+- `compozy loop node requeue --run-id <run-id> --node <node-id> [--reason <text>] -o json` (`compozy__loop_node_requeue`) — clears quarantine and starts a bounded successor generation.
+- `compozy loop node cancel --run-id <run-id> --node <node-id> [--item <n>] [--reason <text>] -o json` (`compozy__loop_node_cancel`) — immediately fences the node and stops owned sessions.
+- `compozy loop node amend --run-id <run-id> --node <node-id> [--item <n>] ...` (`compozy__loop_node_amend`) — appends an effective-output amendment or updates a quarantined `watch-events` node's subscription.
 
 When multiple nodes share a quarantine reason (for example `upgrade_quarantine` or a retired watch
 event), operate on them in bulk by passing `--reason <reason>` (with optional `--limit` and
@@ -269,7 +270,7 @@ Retired surfaces in v0.8.5 and their replacements:
 
 | Retired surface                                                                                                                   | Behavior in v0.8.5                                       | Replacement                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `compozy task ...`                                                                                                                | Hidden stub; exits 1 with migration pointer              | `compozy loop executions`, `compozy sessions`, `tasks-archive`                        |
+| `compozy task ...`                                                                                                                | Hidden stub; exits 1 with migration pointer              | `compozy loop executions`, `compozy session`, `compozy tasks-archive`                 |
 | `compozy scheduler backlog`                                                                                                       | Removed                                                  | `compozy loop executions --status queued`                                             |
 | `/api/tasks*`, `/api/task-runs*`, `/api/observe/tasks*`, `/api/agent/tasks*`, `/api/agent/coordinator*`, `/api/scheduler/backlog` | `410 Gone` (`task_surface_removed`)                      | `/api/workspaces/{ws}/loop-runs/{run}/executions*`, `/api/loop-executions*`           |
 | `compozy__task_*`, toolsets `compozy__tasks` and `compozy__autonomy`                                                              | Removed; saved `AGENT.md` entries dropped with warning   | `compozy__loop_executions`, `compozy__loop_execution_result`, `compozy__loop_nodes_*` |
