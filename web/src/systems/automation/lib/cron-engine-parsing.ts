@@ -59,10 +59,13 @@ function runsEveryDay(fields: ParsedCronFields): boolean {
     : everyMonthDay || everyWeekday;
 }
 
-/** Reads the `N` of `*\/N` back from its minutes, or `null` for other lists. */
+/**
+ * Reads the `N` of `*\/N` back from its minutes, or `null` for other lists. The minutes start
+ * again at each hour, so only a divisor of 60 runs every `N` minutes.
+ */
 function minuteStep(minutes: readonly number[]): number | null {
   const step = minutes[1];
-  if (step === undefined || minutes.length !== Math.ceil(60 / step)) return null;
+  if (step === undefined || minutes.length * step !== 60) return null;
   return minutes.every((minute, index) => minute === index * step) ? step : null;
 }
 
