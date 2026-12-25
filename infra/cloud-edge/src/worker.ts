@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import { Container } from "@cloudflare/containers";
+import { Readiness } from "./readiness";
 
 export class CloudContainer extends Container<Env> {
   override defaultPort = 8080;
@@ -27,7 +28,8 @@ interface Env {
 }
 
 const POOL_SIZE = 2;
-const HEALTH_URL = "http://container/healthz";
+const CHECK_TIMEOUT_MS = 2_000;
+const readiness = new Readiness();
 
 function computerId(request: Request): string | undefined {
   const url = new URL(request.url);
@@ -77,21 +79,6 @@ function forwardedRequest(request: Request): Request {
   return new Request(request, { headers, redirect: "manual" });
 }
 
-async function isReady(container: DurableObjectStub<CloudContainer>, timeoutMs: number) {
-  try {
-    const response = await container.fetch(
-      new Request(HEALTH_URL, {
-        signal: AbortSignal.timeout(timeoutMs),
-        redirect: "manual",
-      })
-    );
-    await response.body?.cancel();
-    return response.status === 200;
-  } catch {
-    return false;
-  }
-}
-
 function unavailable(): Response {
   return Response.json(
     { code: "cloud_unavailable" },
@@ -101,17 +88,30 @@ function unavailable(): Response {
 
 export default {
   async fetch(request, env) {
+    // Only a read can go to a second instance after the first one received it.
+    const isRead = request.method === "GET" || request.method === "HEAD";
     const first = firstInstance(computerId(request));
     for (let offset = 0; offset < POOL_SIZE; offset += 1) {
-      const index = (first + offset) % POOL_SIZE;
-      const container = env.CLOUD.getByName(`cloud-${index}`);
-      if (!(await isReady(container, 2_000))) continue;
+      const name = `cloud-${(first + offset) % POOL_SIZE}`;
+      const container = env.CLOUD.getByName(name);
+      const isRecent = isRead && readiness.isRecent(name);
+      if (!isRecent && !(await readiness.check(name, container, CHECK_TIMEOUT_MS))) continue;
 
-      // Retry only before dispatch. An interrupted write may already have committed.
       try {
-        return await container.fetch(forwardedRequest(request));
+        const response = await container.fetch(forwardedRequest(request));
+        // A 503 after an old check can come from an instance that closes. A ready instance sent its own answer.
+        if (
+          !isRecent ||
+          response.status !== 503 ||
+          (await readiness.check(name, container, CHECK_TIMEOUT_MS))
+        ) {
+          return response;
+        }
+        await response.body?.cancel();
       } catch {
-        return unavailable();
+        readiness.forget(name);
+        // An interrupted write may already have committed.
+        if (!isRead) return unavailable();
       }
     }
 
@@ -122,7 +122,7 @@ export default {
     await Promise.all(
       Array.from({ length: POOL_SIZE }, async (_, index) => {
         const name = `cloud-${index}`;
-        if (!(await isReady(env.CLOUD.getByName(name), 10_000))) {
+        if (!(await readiness.check(name, env.CLOUD.getByName(name), 10_000))) {
           console.warn("Cloud container failed its scheduled health check", { instance: name });
         }
       })
