@@ -34,7 +34,7 @@
     "mobile_transcript_compacted": "Context compacted",
     "mobile_transcript_compaction_failed": "Context compaction failed",
     "mobile_transcript_compaction_failed_reason": "Context compaction failed — {error}",
-    "mobile_transcript_compaction_canceled": "Context compaction cancelled",
+    "mobile_transcript_compaction_canceled": "Context compaction canceled",
     "mobile_transcript_report": "Report",
     "mobile_transcript_proposals_one": "{count} proposal",
     "mobile_transcript_proposals_other": "{count} proposals",
