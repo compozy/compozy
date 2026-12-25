@@ -174,6 +174,10 @@ Walk:
     dialog shows the destination picker without another click. No move should start.
     Repeat with a queued message and close the dialog while blocked. Confirm the periodic
     preview requests stop. Once the queue drains, reopen and confirm the picker is available.
+23. Set the display language to Português (Brasil). Open the move dialog with an active goal, then with a
+    computer that lacks the agent of the session, and make one move fail before the commit. Each reason is
+    in Portuguese in the dialog, in the computer list and in the failed step. A dirty nested repository also
+    shows its path after `Detalhes:`. In English, each reason keeps the text of the daemon.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.
 
