@@ -81,7 +81,7 @@ const (
 
 	defaultHostAPIRateLimit     = 10
 	defaultHostAPIBurst         = 20
-	defaultHostAPIDefaultLimit  = 100
+	hostEventPageSize           = 200
 	hostAPIUnknownExtensionName = "unknown"
 )
 

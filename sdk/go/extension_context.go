@@ -220,7 +220,11 @@ func (e *Extension) startReadyCallback(
 		return
 	}
 	e.readyLifecycle.start(func(ctx context.Context) error {
-		return e.runReadyCallback(ctx, callback, host, session)
+		err := e.runReadyCallback(ctx, callback, host, session)
+		if err != nil && e.stderr != nil {
+			fmt.Fprintf(e.stderr, "OnReady failed: %s\n", redactClaimTokens(err.Error()))
+		}
+		return err
 	})
 }
 

@@ -75,6 +75,19 @@ func (e *Extension) handleInitialize(params json.RawMessage) (InitializeResponse
 	}
 	e.initialized = true
 	e.session = &session
-	e.startReadyCallbacksLocked(e.session)
+	if _, stdio := e.transport.(*StdioTransport); !stdio {
+		e.readySent = true
+		e.startReadyCallbacksLocked(e.session)
+	}
 	return response, nil
+}
+
+func (e *Extension) acknowledgeInitialize() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.initialized || e.readySent || e.shutdownStarted || e.readyCallbacksClosed {
+		return
+	}
+	e.readySent = true
+	e.startReadyCallbacksLocked(e.session)
 }

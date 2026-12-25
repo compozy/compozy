@@ -127,6 +127,23 @@ func (p *Process) Initialize(ctx context.Context, request InitializeRequest) (In
 		return InitializeResponse{}, err
 	}
 
+	if p.transport == nil {
+		return InitializeResponse{}, ErrTransportDisabled
+	}
+	validated := make(chan struct{})
+	p.transport.pendingMu.Lock()
+	if p.transport.initializing != nil || p.currentState() != processStateStarting {
+		p.transport.pendingMu.Unlock()
+		return InitializeResponse{}, errors.New("subprocess: initialize may only be called once")
+	}
+	p.transport.initializing = validated
+	p.transport.pendingMu.Unlock()
+	defer func() {
+		p.transport.pendingMu.Lock()
+		p.transport.initializing = nil
+		close(validated)
+		p.transport.pendingMu.Unlock()
+	}()
 	var response InitializeResponse
 	if err := p.Call(ctx, initializeMethod, request, &response); err != nil {
 		return InitializeResponse{}, err

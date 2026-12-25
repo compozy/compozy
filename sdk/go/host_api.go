@@ -105,6 +105,7 @@ const (
 type HostAPI struct {
 	transport Transport
 	isReady   func() bool
+	readiness func() error
 }
 
 // NewHostAPI creates a Host API client over a transport.
@@ -120,7 +121,11 @@ func (h *HostAPI) Request(ctx context.Context, method HostAPIMethod, params any,
 	if h == nil || h.transport == nil {
 		return NewNotInitializedError()
 	}
-	if h.isReady != nil && !h.isReady() {
+	if h.readiness != nil {
+		if err := h.readiness(); err != nil {
+			return err
+		}
+	} else if h.isReady != nil && !h.isReady() {
 		return NewNotInitializedError()
 	}
 	if strings.TrimSpace(string(method)) == "" {

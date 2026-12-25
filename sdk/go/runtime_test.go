@@ -440,6 +440,9 @@ func TestTransportAndReadyCallbackBranches(t *testing.T) {
 		for !seenInitialize || !seenHostCall {
 			message := readMessage(t, reader)
 			if method, _ := message["method"].(string); method == "sessions/list" {
+				if !seenInitialize {
+					t.Fatal("Host API call preceded the initialize response")
+				}
 				seenHostCall = true
 				writeResponse(t, runtime.daemonWriter, message["id"], []map[string]string{{"id": "sess-1"}})
 				continue

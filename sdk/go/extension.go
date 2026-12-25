@@ -20,6 +20,17 @@ const (
 	extensionToolIDKey  = "tool_id"
 )
 
+type logWriter struct {
+	mu     sync.Mutex
+	output io.Writer
+}
+
+func (w *logWriter) Write(value []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.output.Write(value)
+}
+
 // ExtensionContext is passed to custom service handlers.
 type ExtensionContext struct {
 	Request   JSONRPCRequestEnvelope
@@ -58,6 +69,7 @@ type Extension struct {
 	panelSessions        map[string]*panelSessionState
 	readyCallbacks       []func(context.Context, *HostAPI, ExtensionSession) error
 	readyLifecycle       *readyCallbackLifecycle
+	readySent            bool
 	readyCallbacksClosed bool
 	initialized          bool
 	shutdownStarted      bool
@@ -116,11 +128,18 @@ func NewExtension(definition ExtensionDefinition, options ...Option) *Extension 
 		watchHandlers:     make(map[string]registeredWatchSource),
 		readyLifecycle:    newReadyCallbackLifecycle(),
 	}
+	extension.stderr = &logWriter{output: extension.stderr}
 	extension.host = newHostAPI(extension.transport, extension.ready)
 	for _, option := range options {
 		option(extension)
 	}
+	extension.stderr = &logWriter{output: extension.stderr}
 	extension.host = newHostAPI(extension.transport, extension.ready)
+	extension.host.readiness = extension.ensureReady
+	if transport, ok := extension.transport.(*StdioTransport); ok {
+		transport.initialized = extension.acknowledgeInitialize
+		transport.stderr = extension.stderr
+	}
 	extension.bindBuiltins()
 	return extension
 }
@@ -240,7 +259,7 @@ func (e *Extension) OnReady(callback func(context.Context, *HostAPI, ExtensionSe
 	}
 	e.readyCallbacks = append(e.readyCallbacks, callback)
 	session := e.session
-	initialized := e.initialized && session != nil
+	initialized := e.readySent && session != nil
 	host := e.host
 	e.mu.Unlock()
 	if initialized {

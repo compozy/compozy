@@ -107,6 +107,7 @@ type transport struct {
 	handlers   map[string]HandlerFunc
 
 	pendingMu    sync.Mutex
+	initializing <-chan struct{}
 	pending      map[string]chan callResult
 	idle         chan struct{}
 	inboundMu    sync.Mutex
@@ -257,13 +258,19 @@ func (t *transport) nextRequestID() rpcID {
 	return rpcID{raw: raw, key: "n:" + strconv.FormatInt(id, 10)}
 }
 
+type messageTooLargeError struct{ size, limit int }
+
+func (e *messageTooLargeError) Error() string {
+	return fmt.Sprintf("subprocess: message exceeds %d bytes (%d bytes)", e.limit, e.size)
+}
+
 func (t *transport) encodeJSONFrame(message any) ([]byte, error) {
 	encoded, err := json.Marshal(message)
 	if err != nil {
 		return nil, fmt.Errorf("subprocess: encode message: %w", err)
 	}
 	if len(encoded) > t.maxMessageBytes {
-		return nil, fmt.Errorf("subprocess: message exceeds %d bytes", t.maxMessageBytes)
+		return nil, &messageTooLargeError{size: len(encoded), limit: t.maxMessageBytes}
 	}
 	return append(encoded, '\n'), nil
 }
@@ -278,12 +285,23 @@ func (t *transport) readLoop() {
 
 	scanner := bufio.NewScanner(t.process.stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), t.maxMessageBytes+1)
+	warned := false
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
 			continue
 		}
 
+		if line[0] != '{' && line[0] != '[' {
+			if !warned {
+				t.process.logger.Warn("The extension wrote text to stdout. Use stderr for logs.")
+				warned = true
+			}
+			if err := t.process.stderrPipeline.logStdout(line); err != nil {
+				t.process.logger.Warn("Cannot record extension stdout", transportErrorKey, err)
+			}
+			continue
+		}
 		var envelope rpcEnvelope
 		if err := json.Unmarshal(line, &envelope); err != nil {
 			t.failTransport(fmt.Errorf("subprocess: decode frame: %w", err))
@@ -320,6 +338,7 @@ func (t *transport) handleResponse(envelope rpcEnvelope) {
 	}
 
 	t.pendingMu.Lock()
+	validated := t.initializing
 	responseCh, ok := t.pending[id.key]
 	if ok {
 		t.forgetPendingLocked(id.key)
@@ -334,6 +353,13 @@ func (t *transport) handleResponse(envelope rpcEnvelope) {
 		err:    redactedRPCError(envelope.Error),
 	}
 	close(responseCh)
+	// The next wire frame can be the first Host API call from OnReady.
+	if validated != nil {
+		select {
+		case <-validated:
+		case <-t.process.lifecycleCtx.Done():
+		}
+	}
 }
 
 func redactedRPCError(rpcErr *RPCError) *RPCError {
@@ -394,13 +420,21 @@ func (t *transport) failTransport(err error) {
 }
 
 func (t *transport) sendErrorOrFail(id json.RawMessage, rpcErr *RPCError, operation string) {
-	if err := t.sendError(id, rpcErr); err != nil {
+	err := t.sendError(id, rpcErr)
+	if _, large := errors.AsType[*messageTooLargeError](err); large {
+		err = t.sendError(id, NewRPCError(codeInternalError, "Error exceeds the message limit", nil))
+	}
+	if err != nil {
 		t.failTransport(fmt.Errorf("%s: %w", operation, err))
 	}
 }
 
 func (t *transport) sendResultOrFail(id json.RawMessage, result any, operation string) {
 	if err := t.sendResult(id, result); err != nil {
+		if size, large := errors.AsType[*messageTooLargeError](err); large {
+			t.sendErrorOrFail(id, NewRPCError(codeInternalError, fmt.Sprintf("The result is %d bytes. The limit is %d bytes. Request a smaller page.", size.size, size.limit), nil), operation)
+			return
+		}
 		t.failTransport(fmt.Errorf("%s: %w", operation, err))
 	}
 }

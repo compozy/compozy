@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,60 @@ import (
 
 func TestStdioTransportLifecycle(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should reject a canceled context before starting the transport", func(t *testing.T) {
+		t.Parallel()
+
+		var output bytes.Buffer
+		transport := NewStdioTransport(StdioTransportOptions{Input: strings.NewReader(""), Output: &output})
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := transport.Call(ctx, "patch", nil, nil); !errors.Is(err, context.Canceled) || output.Len() != 0 {
+			t.Fatalf("Call() error = %v, output = %q", err, output.String())
+		}
+	})
+
+	t.Run("Should isolate panics, early exits and oversized replies from later requests", func(t *testing.T) {
+		t.Parallel()
+
+		output, writer := io.Pipe()
+		defer closeTestPipe(t, output)
+		defer closeTestPipe(t, writer)
+		reader := bufio.NewReader(output)
+		transport := NewStdioTransport(StdioTransportOptions{Output: writer, MaxMessageBytes: 512})
+		transport.stderr = io.Discard
+		transport.Handle("example", func(_ context.Context, params json.RawMessage, _ JSONRPCRequestEnvelope) (any, error) {
+			switch string(params) {
+			case `"panic"`:
+				panic("private state")
+			case `"exit"`:
+				runtime.Goexit()
+			case `"large"`:
+				return strings.Repeat("a", 512), nil
+			case `"error"`:
+				return nil, NewInternalError(strings.Repeat("a", 512))
+			}
+			return "ok", nil
+		})
+		for id, action := range []string{"panic", "exit", "large", "error", "normal"} {
+			line := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"example","params":%q}`, id, action)
+			transport.processLine(t.Context(), []byte(line))
+			response := readTestMessage(t, reader)
+			if numericMessageID(t, response) != id {
+				t.Fatalf("%s reply id = %v, want %d", action, response["id"], id)
+			}
+			if action == "normal" {
+				if response["result"] != "ok" {
+					t.Fatalf("normal reply = %v", response)
+				}
+				continue
+			}
+			failure, ok := response["error"].(map[string]any)
+			if !ok || failure["code"] != float64(-32603) || strings.Contains(fmt.Sprint(failure), "private state") {
+				t.Fatalf("%s error reply = %v", action, response)
+			}
+		}
+	})
 
 	t.Run("Should keep lazy transport read loop alive after first call cancellation", func(t *testing.T) {
 		t.Parallel()

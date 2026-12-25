@@ -648,7 +648,7 @@ func TestHandleMethodRedactsClaimBearerFromSerializedErrors(t *testing.T) {
 				done:            make(chan struct{}),
 				state:           processStateReady,
 			}
-			process.transport = newTransport(process, defaultMaxMessageBytes)
+			process.transport = newTransport(process, DefaultMaxMessageBytes)
 			if err := process.HandleMethod("host/error", tt.handler); err != nil {
 				t.Fatalf("HandleMethod() error = %v", err)
 			}
@@ -698,7 +698,7 @@ func TestTransportInboundCancelHandleReuse(t *testing.T) {
 			done:            make(chan struct{}),
 			state:           processStateReady,
 		}
-		process.transport = newTransport(process, defaultMaxMessageBytes)
+		process.transport = newTransport(process, DefaultMaxMessageBytes)
 		firstStarted := make(chan struct{})
 		secondStarted := make(chan struct{})
 		firstDone := make(chan struct{})
@@ -890,7 +890,7 @@ func TestStopHealthMonitorCancelsInFlightProbe(t *testing.T) {
 		state:           processStateReady,
 		healthThreshold: 1,
 	}
-	process.transport = newTransport(process, defaultMaxMessageBytes)
+	process.transport = newTransport(process, DefaultMaxMessageBytes)
 
 	process.maybeStartHealthMonitor(InitializeRuntime{
 		HealthCheckIntervalMS: 1,
@@ -994,6 +994,44 @@ func TestJSONRPCFramingIgnoresBlankLines(t *testing.T) {
 	if response.Message != "blank-ok" {
 		t.Fatalf("Call(echo) response = %#v, want blank-ok", response)
 	}
+}
+
+func TestExtensionFrameIsolation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should accept an immediate host call and keep serving after oversized host results", func(t *testing.T) {
+		t.Parallel()
+		process := launchHelperProcess(t, "ready_stdout", LaunchConfig{MaxMessageBytes: 4096})
+		defer shutdownProcess(t, process)
+		ready := make(chan struct{}, 1)
+		if err := process.HandleMethod("host/ready", func(context.Context, json.RawMessage) (any, error) {
+			ready <- struct{}{}
+			return struct{}{}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := process.HandleMethod("host/large", func(context.Context, json.RawMessage) (any, error) {
+			return strings.Repeat("x", 4097), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		initializeProcess(t, process, InitializeRuntime{HealthCheckIntervalMS: 1000, HealthCheckTimeoutMS: 100, ShutdownTimeoutMS: 250, DefaultHookTimeoutMS: 100})
+		select {
+		case <-ready:
+		case <-testContext(t).Done():
+			t.Fatal("the first host call did not arrive")
+		}
+		err := process.Call(testContext(t), "relay_to_host", map[string]any{"method": "host/large", "params": struct{}{}}, nil)
+		rpc, ok := errors.AsType[*RPCError](err)
+		if !ok || !strings.Contains(string(rpc.Data), "smaller page") {
+			t.Fatalf("large host result = %v", err)
+		}
+		var echo struct {
+			Message string `json:"message"`
+		}
+		if err := process.Call(testContext(t), "echo", map[string]string{"message": "ok"}, &echo); err != nil || echo.Message != "ok" {
+			t.Fatalf("echo = %q, %v", echo.Message, err)
+		}
+	})
 }
 
 func TestMessagesExceedingTenMiBAreRejected(t *testing.T) {
@@ -1580,7 +1618,7 @@ func (h *helperServer) run() int {
 	}
 
 	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 0, 64*1024), defaultMaxMessageBytes+1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), DefaultMaxMessageBytes+1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -1679,6 +1717,15 @@ func (h *helperServer) handleInitialize(envelope rpcEnvelope) {
 	}
 	h.mustSendResult(envelope.ID, response)
 
+	if h.scenario == "ready_stdout" {
+		if _, err := os.Stdout.WriteString("diagnostic line between frames\n"); err != nil {
+			writeHelperDiagnostic("stdout: %v\n", err)
+			return
+		}
+		if _, err := h.callHost("host/ready", json.RawMessage(`{}`)); err != nil {
+			writeHelperDiagnostic("host/ready: %v\n", err)
+		}
+	}
 	if h.scenario == "crash_after_init" {
 		go func() {
 			time.Sleep(50 * time.Millisecond)
@@ -1806,7 +1853,7 @@ func appendShutdownMarker(path string) (err error) {
 }
 
 func (h *helperServer) handleOversize(envelope rpcEnvelope) {
-	payload := strings.Repeat("x", defaultMaxMessageBytes+1024)
+	payload := strings.Repeat("x", DefaultMaxMessageBytes+1024)
 	h.mustSendResult(envelope.ID, map[string]string{"message": payload})
 }
 
