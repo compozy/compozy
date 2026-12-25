@@ -878,8 +878,10 @@ workspace. Exactly one scope is required. The server applies the same scope to r
 events, so a workspace subscriber cannot receive another workspace's session. Each
 `session_catalog_changed` event identifies an `upserted` or `deleted` session and includes its
 authoritative `workspace_id`. The event is a wake signal, not a row delta: reconcile the counted
-catalog page after every event. `Last-Event-ID` resumes from a non-negative stream sequence within
-the selected scope.
+catalog page after every event. The optional `activity_only: true` field marks an `upserted` event of
+a running turn that only used a tool or made progress. A client can read that row later, because a new
+state or a new request sends its own event. `Last-Event-ID` resumes from a non-negative stream
+sequence within the selected scope.
 
 The catalog route also accepts a WebSocket upgrade. Each text message contains one complete SSE
 frame with the same event name, JSON data, and event id. Browser clients use this transport for the

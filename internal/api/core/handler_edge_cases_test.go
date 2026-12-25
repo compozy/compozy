@@ -2032,9 +2032,10 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 
 		events := make(chan session.CatalogEvent, 3)
 		events <- session.CatalogEvent{
-			Kind:        session.CatalogEventUpserted,
-			WorkspaceID: "ws_beta",
-			SessionID:   "sess_beta",
+			Kind:         session.CatalogEventUpserted,
+			WorkspaceID:  "ws_beta",
+			SessionID:    "sess_beta",
+			TurnProgress: true,
 		}
 		events <- session.CatalogEvent{
 			Kind:        session.CatalogEventDeleted,
@@ -2095,6 +2096,9 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 		body := resp.Body.String()
 		if strings.Contains(body, `"source_session_id"`) {
 			t.Fatalf("direct attention included a source session: %s", body)
+		}
+		if strings.Count(body, `"activity_only"`) != 1 || !strings.Contains(body, `"activity_only":true`) {
+			t.Fatalf("only the wake of a running turn must say activity_only: %s", body)
 		}
 		for _, want := range []string{
 			"event: session_catalog_changed",

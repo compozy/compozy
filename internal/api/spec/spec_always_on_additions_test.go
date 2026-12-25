@@ -94,6 +94,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"side"}},
 	{"#/components/schemas/SessionDeriveErrorPayload", []string{"child_session_id"}},
 	{"#/components/schemas/SessionCatalogEventPayload", []string{"name", "side_session_id"}},
+	// A catalog wake says when a running turn only made progress.
+	{"#/components/schemas/SessionCatalogEventPayload", []string{"activity_only"}},
 	// Structured wake classification is optional on durable inputs and their events.
 	{"#/components/schemas/SessionInputPayload", []string{"synthetic_kind"}},
 	{"#/components/schemas/SessionEventPayload", []string{"synthetic_kind"}},
