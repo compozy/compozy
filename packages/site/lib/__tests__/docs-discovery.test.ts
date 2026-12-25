@@ -89,9 +89,13 @@ describe("docs discovery", () => {
       for (const target of targets(readFileSync(resolve(docsRoot, page), "utf8"))) {
         const { hash, pathname } = new URL(target, `https://compozy.com/docs/${page}`);
         if (!hash || !/^\/docs(?:\/|$)/.test(pathname)) continue;
+        // The compiler removes `.mdx` from a relative link, see `remarkTranslatedHeadings`.
+        const route = target.startsWith(".")
+          ? pathname.replace(/(?:\/index)?\.mdx$/, "")
+          : pathname;
         const targetPage = target.startsWith("#")
           ? page
-          : pageByRoute.get(pathname.replace(/\/$/, ""));
+          : pageByRoute.get(route.replace(/\/$/, ""));
         if (targetPage && !idsByPage.has(targetPage)) {
           idsByPage.set(
             targetPage,
