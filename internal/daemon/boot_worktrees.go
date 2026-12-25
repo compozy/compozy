@@ -24,6 +24,7 @@ type worktreeRegistry interface {
 	worktree.EventSink
 	WorktreeStore() worktree.Store
 	HasActiveWorktreeSession(context.Context, string, string) (bool, error)
+	ActiveSessionWorktrees(context.Context) (map[string]bool, error)
 	HasUnarchivedWorktreeSession(context.Context, string, string) (bool, error)
 }
 
@@ -37,6 +38,10 @@ func (g daemonWorktreeSessionGuard) HasActiveSession(
 	worktreeID string,
 ) (bool, error) {
 	return g.registry.HasActiveWorktreeSession(ctx, workspaceID, worktreeID)
+}
+
+func (g daemonWorktreeSessionGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	return g.registry.ActiveSessionWorktrees(ctx)
 }
 
 func (g daemonWorktreeSessionGuard) HasUnarchivedSession(

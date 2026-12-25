@@ -28,6 +28,8 @@ type WorkspaceResolver interface {
 
 type SessionGuard interface {
 	HasActiveSession(context.Context, string, string) (bool, error)
+	// ActiveSessionWorktrees returns the IDs of all worktrees that a live session owns.
+	ActiveSessionWorktrees(context.Context) (map[string]bool, error)
 }
 
 // BoundSessionGuard reports whether any unarchived session, live or stopped, still

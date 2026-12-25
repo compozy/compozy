@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -12,6 +13,7 @@ func (s *Service) ListAggregate(
 	ctx context.Context,
 	scope store.ReadScope,
 	allowedWorkspaces map[string]bool,
+	includeRemoved bool,
 ) (*DetailedListing, error) {
 	if err := scope.Validate(); err != nil {
 		return nil, err
@@ -21,25 +23,24 @@ func (s *Service) ListAggregate(
 		return result, nil
 	}
 	reader, ok := s.store.(interface {
-		ListAggregate(context.Context) ([]Worktree, error)
+		ListAggregate(ctx context.Context, includeRemoved bool) ([]Worktree, error)
+		ListAggregateStatuses(ctx context.Context, includeRemoved bool) (map[string]Status, error)
 	})
 	if !ok {
 		return nil, fmt.Errorf("worktree aggregate store unavailable")
 	}
-	rows, err := reader.ListAggregate(ctx)
+	rows, err := reader.ListAggregate(ctx, includeRemoved)
 	if err != nil {
 		return nil, err
 	}
-	result.Worktrees = make([]Inspection, 0, len(rows))
-	for _, row := range rows {
-		if !scope.Matches(row.ProfileID) || !allowedWorkspaces[row.WorkspaceID] {
-			continue
-		}
-		item, err := s.inspectItem(ctx, row)
-		if err != nil {
-			return nil, err
-		}
-		result.Worktrees = append(result.Worktrees, item)
+	rows = slices.DeleteFunc(rows, func(row Worktree) bool {
+		return !scope.Matches(row.ProfileID) || !allowedWorkspaces[row.WorkspaceID]
+	})
+	result.Worktrees, err = s.inspectRows(ctx, rows, func() (map[string]Status, error) {
+		return reader.ListAggregateStatuses(ctx, includeRemoved)
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.hydrateDisplayPullRequests(ctx, result.Worktrees)
 	return result, nil

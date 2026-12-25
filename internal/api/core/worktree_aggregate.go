@@ -21,7 +21,9 @@ func (h *BaseHandlers) ListWorktreeAggregate(c *gin.Context) {
 		return
 	}
 	reader, ok := h.Worktrees.(interface {
-		ListAggregate(context.Context, store.ReadScope, map[string]bool) (*worktree.DetailedListing, error)
+		ListAggregate(
+			ctx context.Context, scope store.ReadScope, allowed map[string]bool, includeRemoved bool,
+		) (*worktree.DetailedListing, error)
 	})
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, fmt.Errorf("worktree aggregate unavailable"))
@@ -37,7 +39,7 @@ func (h *BaseHandlers) ListWorktreeAggregate(c *gin.Context) {
 		return
 	}
 
-	listing, err := reader.ListAggregate(c.Request.Context(), scope, allowed)
+	listing, err := reader.ListAggregate(c.Request.Context(), scope, allowed, includeRemoved)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
 		return

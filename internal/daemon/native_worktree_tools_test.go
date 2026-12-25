@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ type nativeWorktreeServiceStub struct {
 	preview        func(context.Context, string, worktree.RemovalTarget, bool) (worktree.RemovalRisk, *worktree.RemovalRefusal, error)
 	createAccepted func(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, error)
 	create         func(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, error)
-	list           func(context.Context, string, bool) (*worktree.DetailedListing, error)
+	list           func(context.Context, string, bool, bool) (*worktree.DetailedListing, error)
 	resolve        func(context.Context, string, string) (*worktree.Worktree, error)
 	inspect        func(context.Context, string, string) (*worktree.Inspection, error)
 	remove         func(context.Context, string, string, bool) (*worktree.RemovalRefusal, error)
@@ -82,12 +83,12 @@ func (s *nativeWorktreeServiceStub) Adopt(context.Context, string, string, strin
 func (s *nativeWorktreeServiceStub) ListDetails(
 	ctx context.Context,
 	workspaceID string,
-	refresh bool,
+	refresh, includeRemoved bool,
 ) (*worktree.DetailedListing, error) {
 	if s.list == nil {
 		return nil, fmt.Errorf("unexpected ListDetails call")
 	}
-	return s.list(ctx, workspaceID, refresh)
+	return s.list(ctx, workspaceID, refresh, includeRemoved)
 }
 
 func (s *nativeWorktreeServiceStub) Inspect(
@@ -252,10 +253,12 @@ func TestNativeWorktreeTools(t *testing.T) {
 	}
 	t.Run("Should exclude removed worktrees by default", func(t *testing.T) {
 		t.Parallel()
+		var readRemoved []bool
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 			Workspaces: nativeWorktreeWorkspaceService(),
 			Worktrees: &nativeWorktreeServiceStub{
-				list: func(context.Context, string, bool) (*worktree.DetailedListing, error) {
+				list: func(_ context.Context, _ string, _, includeRemoved bool) (*worktree.DetailedListing, error) {
+					readRemoved = append(readRemoved, includeRemoved)
 					return &worktree.DetailedListing{Worktrees: []worktree.Inspection{
 						{Worktree: worktree.Worktree{ID: "ready-worktree", State: worktree.StateReady}},
 						{Worktree: worktree.Worktree{ID: "removed-worktree", State: worktree.StateRemoved}},
@@ -283,6 +286,9 @@ func TestNativeWorktreeTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		requireNativeStructuredContains(t, included, []byte(`"removed-worktree"`))
+		if !slices.Equal(readRemoved, []bool{false, true}) {
+			t.Fatalf("removed rows read = %v, want only the explicit request", readRemoved)
+		}
 	})
 
 	// Invariant: acceptance survives cancellation and failure of the automatic link I/O boundary.
@@ -443,7 +449,7 @@ func TestNativeWorktreeTools(t *testing.T) {
 			service := &nativeWorktreeServiceStub{list: func(
 				_ context.Context,
 				workspaceID string,
-				refresh bool,
+				refresh, _ bool,
 			) (*worktree.DetailedListing, error) {
 				calls++
 				if refresh {

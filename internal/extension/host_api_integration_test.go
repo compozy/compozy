@@ -1625,6 +1625,10 @@ func (g hostWorktreeGuard) HasActiveSession(ctx context.Context, workspace, id s
 	return g.env.registry.HasActiveWorktreeSession(ctx, workspace, id)
 }
 
+func (g hostWorktreeGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	return g.env.registry.ActiveSessionWorktrees(ctx)
+}
+
 func (g hostWorktreeGuard) HasUnarchivedSession(ctx context.Context, workspace, id string) (bool, error) {
 	return g.env.registry.HasUnarchivedWorktreeSession(ctx, workspace, id)
 }

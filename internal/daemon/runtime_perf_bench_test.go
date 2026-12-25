@@ -308,7 +308,7 @@ func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
 	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 	b.ReportAllocs()
 	for b.Loop() {
-		list, err := service.ListAggregate(b.Context(), scope, allowed)
+		list, err := service.ListAggregate(b.Context(), scope, allowed, false)
 		if err != nil {
 			b.Fatal(err)
 		}

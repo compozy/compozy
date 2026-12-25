@@ -78,6 +78,14 @@ func ownedCheckoutPaths(rows []Worktree) map[string]struct{} {
 // List combines registered and discovered checkouts, reconciling vanished ready
 // rows without overwriting concurrent lifecycle changes or guessing on stat errors.
 func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*Listing, error) {
+	return s.list(ctx, workspaceID, refresh, true)
+}
+
+func (s *Service) list(
+	ctx context.Context,
+	workspaceID string,
+	refresh, includeRemoved bool,
+) (*Listing, error) {
 	workspace, err := s.resolveWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -87,7 +95,11 @@ func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*
 		return nil, err
 	}
 	listing := &Listing{Repo: repo}
-	rows, err := s.store.List(ctx, workspaceID)
+	readRows := s.store.ListUnremoved
+	if includeRemoved {
+		readRows = s.store.List
+	}
+	rows, err := readRows(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: list registry rows: %w", err)
 	}
