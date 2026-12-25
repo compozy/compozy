@@ -105,6 +105,13 @@ On a native page, count guard requests for one document with 500 resources on an
 3. Block eight hooks. Request a protected origin and its blob URL. Verify denial before any hook returns.
 4. Change the policy. Release the hooks. Confirm that all old decisions fail.
 
+On a streamed page, use the same document with 500 resources and an optional hook that waits 50 ms.
+
+1. Load the page. Expect 501 checks. Expect up to eight resource checks at the same time.
+2. Let the hook hold every image. Load the page again and select a link while the images wait.
+   Verify that the next document opens before the hook releases an image.
+3. Deny one image. Verify that only this image is missing and that the tab shows no error card.
+
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
 
 ## Check the desktop error after a window reload
