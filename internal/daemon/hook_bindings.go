@@ -186,9 +186,10 @@ func (s *hookBindingSourceSyncer) desiredBindings(
 				}
 				// One extension with an invalid hook must not stop the hooks of the others.
 				held = append(held, heldSource{
-					kind: heldSourceHook,
-					name: owner.ID + "/" + strings.TrimSpace(decl.Name),
-					err:  err,
+					kind:      heldSourceHook,
+					name:      owner.ID + "/" + strings.TrimSpace(decl.Name),
+					extension: owner.ID,
+					err:       err,
 				})
 				continue
 			}

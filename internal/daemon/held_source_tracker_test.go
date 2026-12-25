@@ -122,4 +122,20 @@ func TestHeldSourceTracker(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should keep the records of an extension that does not load completely", func(t *testing.T) {
+		t.Parallel()
+
+		held := heldSources{
+			{kind: heldSourceHook, name: "guard-kit/guard", extension: "guard-kit"},
+			{kind: heldSourceExtension, name: "unreadable-kit"},
+			project("site", t.TempDir(), "invalid value"),
+		}
+		scope := resources.ResourceScope{Kind: resources.ResourceScopeKindWorkspace, ID: "ws-site"}
+		for name, want := range map[string]bool{"guard-kit": true, "unreadable-kit": true, "healthy-kit": false} {
+			if got := held.keepsRecord(scope, *extensionOwner(name)); got != want {
+				t.Fatalf("keepsRecord(%q) = %v, want %v", name, got, want)
+			}
+		}
+	})
 }

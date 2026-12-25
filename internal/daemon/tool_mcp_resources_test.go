@@ -448,6 +448,11 @@ func TestToolMCPSourceSyncerReplacesCanonicalSnapshot(t *testing.T) {
 			sourceKey: "config/workspace/ws-held/local",
 			scope:     workspace,
 			spec:      compozyconfig.MCPServer{Name: "local", Command: "local-server"},
+		}, {
+			sourceKey: "extension/removed-kit/mcp/remote",
+			scope:     workspace,
+			owner:     extensionOwner("removed-kit"),
+			spec:      compozyconfig.MCPServer{Name: "remote", Command: "remote-server"},
 		}}}
 		syncer := newToolMCPSourceSyncer(
 			raw, toolStore, toolCodec, mcpStore, mcpCodec, toolMCPSyncActor(), discardLogger(), nil,
@@ -456,8 +461,9 @@ func TestToolMCPSourceSyncerReplacesCanonicalSnapshot(t *testing.T) {
 		if err := syncer.Sync(t.Context()); err != nil {
 			t.Fatalf("Sync() error = %v", err)
 		}
-		assertToolMCPStoreCounts(t, toolStore, mcpStore, 0, 1)
+		assertToolMCPStoreCounts(t, toolStore, mcpStore, 0, 2)
 
+		// The held scope keeps its own server. The server of the removed extension goes away.
 		desired = toolMCPDesiredResources{heldMCPScopes: []resources.ResourceScope{workspace}}
 		if err := syncer.Sync(t.Context()); err != nil {
 			t.Fatalf("Sync(held) error = %v", err)

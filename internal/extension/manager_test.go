@@ -600,6 +600,33 @@ path = "skills/shared"
 		t.Fatalf("broken package projection = %#v, enabled=%v, err=%v, want withdrawn", projected, enabled, err)
 	}
 
+	foreignHook := createManagerTestExtension(t, `[extension]
+name = "foreign-hook-kit"
+version = "1.0.0"
+min_compozy_version = "0.5.0"
+[[resources.hooks]]
+name = "foreign-hook"
+event = "turn.start"
+command = "/bin/sh"
+[resources.hooks.matcher]
+workspace_id = "ws-other"
+`, nil)
+	if err := env.registry.Install(
+		foreignHook.manifest,
+		foreignHook.dir,
+		foreignHook.checksum,
+		WithInstallScope(scope),
+	); err != nil {
+		t.Fatal(err)
+	}
+	projected, enabled, err = manager.ProjectForProfile(
+		t.Context(), InstanceKey{Name: foreignHook.manifest.Name, WorkspaceID: workspaceID}, lens,
+	)
+	if err != nil || enabled || projected == nil || len(projected.Hooks) != 0 ||
+		!strings.Contains(projected.Status.LastError, `declares workspace "ws-other"`) {
+		t.Fatalf("foreign hook projection = %#v, enabled=%v, err=%v, want withdrawn", projected, enabled, err)
+	}
+
 	if _, err := env.db.ExecContext(t.Context(), `DROP TABLE extension_dev_links`); err != nil {
 		t.Fatal(err)
 	}

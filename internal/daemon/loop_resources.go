@@ -238,7 +238,8 @@ func (s *loopSourceSyncer) desiredLoops(
 		}
 	}
 	s.held.report(ctx, "loops", slices.Concat(held, heldExtensions(projectionErr)))
-	return desired, held, joinExtensionProjectionErrors(projectionErr, held.extensionError())
+	projectionErr = joinExtensionProjectionErrors(projectionErr, held.extensionError())
+	return desired, slices.Concat(held, heldExtensions(projectionErr)), projectionErr
 }
 
 func (s *loopSourceSyncer) syncLoops(

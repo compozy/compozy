@@ -159,6 +159,7 @@ type loopWatcher struct {
 	lastRoots     []string
 	snapshots     map[string]filesnap.Snapshot
 	rootStates    map[string]*loopWatcherRootState
+	failedRoots   map[string]struct{}
 }
 
 func (w *loopWatcher) start(ctx context.Context) {
@@ -242,9 +243,14 @@ func (w *loopWatcher) allRootsUnchanged(ctx context.Context, roots []string) boo
 	return true
 }
 
+// snapshotRootsFor scans all roots. The first failure of a root can be temporary, so it fails the poll
+// and keeps the known state. A root that fails again in the next poll is left out, and the Loops of the
+// other roots reload.
 func (w *loopWatcher) snapshotRootsFor(ctx context.Context, roots []string) (map[string]filesnap.Snapshot, error) {
 	snapshots := map[string]filesnap.Snapshot{}
 	nextStates := make(map[string]*loopWatcherRootState, len(roots))
+	failedRoots := make(map[string]struct{})
+	var firstFailures error
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -252,13 +258,26 @@ func (w *loopWatcher) snapshotRootsFor(ctx context.Context, roots []string) (map
 		state := w.rootStates[root]
 		if !state.unchanged(ctx, root) {
 			fresh, err := scanLoopWatcherRootState(ctx, root)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			if err != nil {
-				return nil, fmt.Errorf("loops: scan watcher root %q: %w", root, err)
+				failedRoots[root] = struct{}{}
+				if _, repeated := w.failedRoots[root]; !repeated {
+					firstFailures = errors.Join(
+						firstFailures, fmt.Errorf("loops: scan watcher root %q: %w", root, err),
+					)
+				}
+				continue
 			}
 			state = fresh
 		}
 		nextStates[root] = state
 		maps.Copy(snapshots, state.fileSnapshots)
+	}
+	w.failedRoots = failedRoots
+	if firstFailures != nil {
+		return nil, firstFailures
 	}
 	w.rootStates = nextStates
 	return snapshots, nil

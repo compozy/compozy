@@ -106,17 +106,20 @@ func (s *extensionKitSourceSyncer) Sync(ctx context.Context) error {
 	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
 		return projectionErr
 	}
-	s.held.report(ctx, "extension kits", heldExtensions(projectionErr))
+	// The automation runtime deletes the enabled state that a person set when its job or trigger
+	// disappears, so an extension that does not load keeps its published records.
+	held := heldExtensions(projectionErr)
+	s.held.report(ctx, "extension kits", held)
 	jobChanged, err := syncManagedResources(
 		ctx, s.actor, s.jobs, s.jobCodec, jobs,
-		"extension automation job",
+		"extension automation job", held...,
 	)
 	if err != nil {
 		return err
 	}
 	triggerChanged, err := syncManagedResources(
 		ctx, s.actor, s.triggers, s.triggerCodec, triggers,
-		"extension automation trigger",
+		"extension automation trigger", held...,
 	)
 	if err != nil {
 		return err
@@ -128,6 +131,7 @@ func (s *extensionKitSourceSyncer) Sync(ctx context.Context) error {
 		s.layoutCodec,
 		layouts,
 		"extension window layout",
+		held...,
 	)
 	if err != nil {
 		return err

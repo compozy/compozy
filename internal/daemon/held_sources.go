@@ -94,22 +94,29 @@ func (h heldSources) holdsScope(scope resources.ResourceScope) bool {
 }
 
 // keepsRecord reports whether a published record stays although this pass does not declare it.
-// An extension declares its own records, so a held project never keeps them.
+// An extension declares its own records, so a held project never keeps them. They stay when the
+// extension itself does not load, because the absent record is then not a removed one.
 func (h heldSources) keepsRecord(scope resources.ResourceScope, owner resources.ResourceOwner) bool {
-	if len(h) == 0 || owner.Kind.Normalize() == extensionResourceOwnerKind {
-		return false
+	if owner.Kind.Normalize() == extensionResourceOwnerKind {
+		return h.holdsExtension(strings.TrimSpace(owner.ID))
 	}
 	return h.holdsScope(scope)
 }
 
+func (h heldSources) holdsExtension(name string) bool {
+	return name != "" && slices.ContainsFunc(h, func(item heldSource) bool {
+		return item.extension == name || (item.kind == heldSourceExtension && item.name == name)
+	})
+}
+
 // leavesOut reports whether a pass declares nothing for an item. The content of a daemon record is
-// part of its ID, so a partial set of a held scope would sit beside the records that stay.
+// part of its ID, so a partial set of a held scope would sit beside the records that stay. An
+// extension record has a stable ID, so its valid items are always declared.
 func (h heldSources) leavesOut(scope resources.ResourceScope, owner *resources.ResourceOwner) bool {
-	var declared resources.ResourceOwner
-	if owner != nil {
-		declared = *owner
+	if owner != nil && owner.Kind.Normalize() == extensionResourceOwnerKind {
+		return false
 	}
-	return h.keepsRecord(scope, declared)
+	return h.holdsScope(scope)
 }
 
 // heldInvalidItem leaves one invalid item out of a pass. An ended context is not a problem of the
