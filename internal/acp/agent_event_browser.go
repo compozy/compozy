@@ -117,7 +117,7 @@ func findBrowserPromptOutput(value any, depth int) (browserPromptOutput, bool) {
 			}
 		}
 		keys := [...]string{
-			"structuredContent", "structured", "raw_output", "rawOutput", "result", "content", textContentType,
+			"structuredContent", "structured", "raw_output", "rawOutput", "result", contentField, textContentType,
 		}
 		for _, key := range keys {
 			if output, ok := findBrowserPromptOutput(v[key], depth-1); ok {

@@ -130,6 +130,15 @@ interface FindState {
   mode: SessionTranscriptSearchMode;
 }
 
+/**
+ * The rows of the loaded transcript. The index has its own hook, because the React Compiler does not
+ * memoize a value that a function reads after another hook, nor the values derived from it. Then each
+ * token gives every mounted row a new navigation target.
+ */
+function useSequenceIndex(data: SessionTranscriptData | undefined): SessionSequenceIndex {
+  return useMemo(() => indexTranscriptSequences(flattenTranscriptEntries(data)), [data]);
+}
+
 function useStreamTick(active: boolean): number {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -202,7 +211,7 @@ export function useSessionNavigationHost({
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
-  const index = indexTranscriptSequences(flattenTranscriptEntries(transcriptData));
+  const index = useSequenceIndex(transcriptData);
   const streamTick = useStreamTick(isSessionRunning);
   const refreshKey = transcriptRefreshKey(transcriptData, index, streamTick, isSessionRunning);
 

@@ -392,19 +392,29 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 				continue
 			}
 			if slices.ContainsFunc(item.Targets, func(target monitor.TargetStatus) bool {
-				if target.SessionID != child.ID || !target.Matched || (settledMonitorState(target.State) != state) {
-					return false
-				}
-				if target.OccurrenceID != "" {
-					return target.OccurrenceID == monitorAttentionOccurrence(child, badge)
-				}
-				return child.AttentionChangedAt != nil && !item.FiredAt.Before(*child.AttentionChangedAt)
+				return firedMonitorCovers(&target, item.FiredAt, child, badge)
 			}) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func firedMonitorCovers(
+	target *monitor.TargetStatus,
+	firedAt time.Time,
+	child *session.Info,
+	badge session.Badge,
+) bool {
+	if target.SessionID != child.ID || !target.Matched ||
+		settledMonitorState(target.State) != settledMonitorState(string(badge)) {
+		return false
+	}
+	if target.OccurrenceID != "" {
+		return target.OccurrenceID == monitorAttentionOccurrence(child, badge)
+	}
+	return child.AttentionChangedAt != nil && !firedAt.Before(*child.AttentionChangedAt)
 }
 
 // Session watches select idle for both idle and unseen completed targets.

@@ -12,6 +12,8 @@ import (
 // releasedFields lists the names that one released object accepts. A nil value ends the check at that name.
 type releasedFields map[string]releasedFields
 
+const releasedNameField = "name"
+
 // releasedV3Documents freezes the v3 family. CompozyOS v0.5.5 to v0.8.17 read the live feed and refuse a
 // document with a field that is not in this list. Do not add a field here: a merge of the catalog reaches
 // those versions without a release. Put new data in a separate document or in a v4 family.
@@ -26,7 +28,7 @@ var releasedV3Documents = map[string]releasedFields{
 			"supersedes":       nil,
 			"category":         nil,
 			"entry_id":         nil,
-			"name":             nil,
+			releasedNameField:  nil,
 			"description":      nil,
 			"version":          nil,
 			"published_at":     nil,
@@ -38,7 +40,7 @@ var releasedV3Documents = map[string]releasedFields{
 				"type":     nil,
 				"required": nil,
 				"default":  nil,
-				"binding":  {"type": nil, "name": nil},
+				"binding":  {"type": nil, releasedNameField: nil},
 			},
 			"install_slug":  nil,
 			"artifact_url":  nil,
@@ -52,7 +54,7 @@ var releasedV3Documents = map[string]releasedFields{
 	"marketplaces.json": {
 		"manifest_version": nil,
 		"generated_at":     nil,
-		"entries":          {"name": nil, "source": nil, "description": nil, "default": nil},
+		"entries":          {releasedNameField: nil, "source": nil, "description": nil, "default": nil},
 	},
 	"compatibility.json": {
 		"feed_digest_sha256": nil,

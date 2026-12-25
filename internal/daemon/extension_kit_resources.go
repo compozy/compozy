@@ -272,6 +272,17 @@ func (s *extensionKitSourceSyncer) collectDesiredExtensionKitResources(
 			id: id, scope: scope, owner: owner, spec: value, encoded: encoded,
 		}
 	}
+	return append(failures, s.collectDesiredExtensionLayouts(ctx, ext, scope, layouts)...)
+}
+
+func (s *extensionKitSourceSyncer) collectDesiredExtensionLayouts(
+	ctx context.Context,
+	ext *extensionpkg.Extension,
+	scope resources.ResourceScope,
+	layouts map[string]managedResourceValue[windowmanager.LayoutResource],
+) []error {
+	owner := extensionOwner(ext.Info.Name)
+	var failures []error
 	for _, layout := range ext.Layouts {
 		id := "extension/" + ext.Info.Name + "/window_layout/" + strings.TrimSpace(layout.ID)
 		publicationID := managedPublicationID("", scope, id, nil, owner)

@@ -218,12 +218,10 @@ func redactAppDiagnosticBundleLogLine(
 		Level:     strings.ToLower(record.Level),
 		BootID:    record.BootID,
 		Message:   message,
-		appDiagnosticBundleLogDetails: appDiagnosticBundleLogDetails{
-			Error:  shareableAppDiagnosticBundleLogText(record.Error, homePaths, userHome),
-			Step:   shareableAppDiagnosticBundleLogText(record.Step, homePaths, userHome),
-			Phase:  shareableAppDiagnosticBundleLogText(record.Phase, homePaths, userHome),
-			Status: shareableAppDiagnosticBundleLogText(record.Status, homePaths, userHome),
-		},
+		Error:     shareableAppDiagnosticBundleLogText(record.Error, homePaths, userHome),
+		Step:      shareableAppDiagnosticBundleLogText(record.Step, homePaths, userHome),
+		Phase:     shareableAppDiagnosticBundleLogText(record.Phase, homePaths, userHome),
+		Status:    shareableAppDiagnosticBundleLogText(record.Status, homePaths, userHome),
 	})
 	if err != nil {
 		return "", false

@@ -182,9 +182,7 @@ func TestGlobalDBDeadEntityStore(t *testing.T) {
 		ctx := testutil.Context(t)
 		globalDB := openTestGlobalDB(t)
 		target := store.DeadEntity{
-			DeadEntityKey: store.DeadEntityKey{
-				ProfileID: store.DefaultProfileID, Kind: store.DeadEntityKindLoopTarget, EntityID: "run-agent:coder",
-			},
+			ProfileID: store.DefaultProfileID, Kind: store.DeadEntityKindLoopTarget, EntityID: "run-agent:coder",
 			Reason: "provider exited", MarkedAt: deadEntityTestTime(),
 		}
 		markDeadEntityForTest(t, globalDB, target)

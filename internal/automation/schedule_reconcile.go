@@ -40,12 +40,9 @@ func (s *Scheduler) reconcileSchedulerState(
 	}
 	if loadErr == nil {
 		state = s.mergeSchedulerState(existing, job, plan, now, defaultPolicy)
-		// A deferred job returns below without another save, so a refreshed policy persists here too.
-		if state.ScheduleHash != existing.ScheduleHash || state.CatchUpPolicy != existing.CatchUpPolicy {
-			state, err = s.store.SaveSchedulerState(ctx, state)
-			if err != nil {
-				return SchedulerState{}, err
-			}
+		state, err = s.saveRefreshedPolicy(ctx, existing, state)
+		if err != nil {
+			return SchedulerState{}, err
 		}
 	}
 
@@ -65,6 +62,18 @@ func (s *Scheduler) reconcileSchedulerState(
 	}
 	if !signedOut && !state.NextRunAt.After(now) {
 		return s.reconcileMissedSchedulerState(ctx, job, state, now)
+	}
+	return s.store.SaveSchedulerState(ctx, state)
+}
+
+// saveRefreshedPolicy saves a changed schedule or policy, because a deferred job has no later save.
+func (s *Scheduler) saveRefreshedPolicy(
+	ctx context.Context,
+	existing SchedulerState,
+	state SchedulerState,
+) (SchedulerState, error) {
+	if state.ScheduleHash == existing.ScheduleHash && state.CatchUpPolicy == existing.CatchUpPolicy {
+		return state, nil
 	}
 	return s.store.SaveSchedulerState(ctx, state)
 }

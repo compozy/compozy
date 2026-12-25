@@ -255,6 +255,7 @@ func (s *Service) runWorktreeCommand(
 	if err := setupCtx.Err(); err != nil {
 		return SetupFailed, err.Error()
 	}
+	// #nosec G204 -- the worktree setup command is explicit operator configuration for this shell.
 	cmd := execabs.CommandContext(context.WithoutCancel(setupCtx), shell, "-c", command)
 	cmd.WaitDelay = gitOutputDrainLimit
 	cmd.Dir = item.Path

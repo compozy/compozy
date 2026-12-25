@@ -71,17 +71,9 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		return scheduledRun, err
 	}
 	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
-		retiredErr := req.Job.ValidateForWrite("dispatch.job")
-		d.logger.Warn(
-			"automation.dispatch.retired_target_skipped",
-			"job_id", strings.TrimSpace(req.Job.ID),
-			"job_name", strings.TrimSpace(req.Job.Name),
-			"target", "task",
-		)
-		return d.finishRun(ctx, scheduledRun, RunCancelled, retiredErr)
+		return d.refuseRetiredTarget(ctx, req.Job, scheduledRun)
 	}
-	if (req.Trigger != nil && req.Trigger.TargetKind.Normalize() == TargetKindAgentInstance) ||
-		(req.Job != nil && req.Job.TargetKind.Normalize() == TargetKindAgentInstance) {
+	if req.targetsAgentInstance() {
 		return d.dispatchInstanceEvent(ctx, req, scheduledRun, attempt)
 	}
 	if req.loopTarget() != nil {
@@ -93,6 +85,26 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	}
 
 	return d.dispatchAgentSession(ctx, req, scheduledRun, attempt)
+}
+
+func (r *DispatchRequest) targetsAgentInstance() bool {
+	return (r.Trigger != nil && r.Trigger.TargetKind.Normalize() == TargetKindAgentInstance) ||
+		(r.Job != nil && r.Job.TargetKind.Normalize() == TargetKindAgentInstance)
+}
+
+// refuseRetiredTarget cancels the reserved run of a job that still has a retired task target.
+func (d *Dispatcher) refuseRetiredTarget(ctx context.Context, job *Job, reserved *Run) (*Run, error) {
+	retiredErr := job.ValidateForWrite("dispatch.job")
+	d.logger.Warn(
+		"automation.dispatch.retired_target_skipped",
+		"job_id", strings.TrimSpace(job.ID),
+		"job_name", strings.TrimSpace(job.Name),
+		"target", "task",
+	)
+	if reserved == nil {
+		return nil, retiredErr
+	}
+	return d.finishRun(ctx, reserved, RunCancelled, retiredErr)
 }
 
 func (d *Dispatcher) recordSignInSkip(ctx context.Context, req DispatchRequest) (*Run, error) {

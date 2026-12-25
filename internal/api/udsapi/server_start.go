@@ -96,10 +96,8 @@ func (s *Server) Start(ctx context.Context) error {
 
 	go func() {
 		defer close(serveDone)
-		if err := httpServer.Serve(
-			ln,
-		); err != nil && !errors.Is(err, http.ErrServerClosed) &&
-			!errors.Is(err, net.ErrClosed) {
+		err := httpServer.Serve(ln)
+		if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			s.mu.Lock()
 			s.serveErr = fmt.Errorf("udsapi: serve socket %q: %w", socketPath, err)
 			s.mu.Unlock()

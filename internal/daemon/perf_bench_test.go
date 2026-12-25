@@ -61,7 +61,7 @@ func BenchmarkDisplayedLinkedWork(b *testing.B) {
 	}
 	service := worktree.NewPullRequestService(ctx, db.Worktrees, nil, git, nil)
 	b.Cleanup(service.Close)
-	resolver := daemonWorktreeWorkspaceResolver{resolver: &daemonWorktreeResolverStub{
+	resolver := &daemonWorktreeWorkspaceResolver{resolver: &daemonWorktreeResolverStub{
 		resolved: workspacepkg.ResolvedWorkspace{Workspace: ws},
 	}}
 	manager := &session.Manager{}

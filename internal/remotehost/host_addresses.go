@@ -13,7 +13,7 @@ import (
 const (
 	// maxPublishedAddresses is the limit of Compozy Cloud for one computer.
 	maxPublishedAddresses = 16
-	publishRetryMin       = 5 * time.Second
+	publishRetryBase      = 5 * time.Second
 	publishRetryMax       = 2 * time.Minute
 )
 
@@ -40,7 +40,7 @@ func (h *Host) updateRemoteAccess(ctx context.Context, run *hostRun, enabled boo
 
 // publishLoop tells the cloud about the direct addresses that change without a change of the settings.
 func (h *Host) publishLoop(run *hostRun) {
-	delay := publishRetryMin
+	delay := publishRetryBase
 	var retry <-chan time.Time
 	for {
 		select {
@@ -55,7 +55,7 @@ func (h *Host) publishLoop(run *hostRun) {
 		retry = nil
 		changed, err := h.publishDirectAddresses(run)
 		if err == nil {
-			delay = publishRetryMin
+			delay = publishRetryBase
 			if changed {
 				// The addresses can change during the request.
 				run.published.notify()
@@ -66,7 +66,7 @@ func (h *Host) publishLoop(run *hostRun) {
 			return
 		}
 		wait := max(delay, cloudclient.RetryDelay(h.opts.Now(), err))
-		if delay == publishRetryMin {
+		if delay == publishRetryBase {
 			h.opts.Logger.WarnContext(run.ctx, "Could not publish the direct addresses of this computer",
 				"code", hostFailureCode(err), "retry_in", wait)
 		}

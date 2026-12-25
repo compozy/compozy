@@ -17,8 +17,8 @@ const (
 	startKeyStore           = "remote_key_store_unavailable"
 	startFailed             = "remote_start_failed"
 
-	startRetryMin = 5 * time.Second
-	startRetryMax = time.Minute
+	startRetryBase = 5 * time.Second
+	startRetryMax  = time.Minute
 	// keyStoreRetry is longer because each read of a locked keychain can open an unlock dialog.
 	keyStoreRetry = 5 * time.Minute
 
@@ -103,7 +103,7 @@ func (h *Host) faultLocked(ctx context.Context, err error) {
 // recoverLoop starts remote access again after a start error at boot. It ends when remote access runs or is off,
 // because each later change of the settings reports its own error.
 func (h *Host) recoverLoop() {
-	delay := startRetryMin
+	delay := startRetryBase
 	for {
 		h.mu.Lock()
 		fault, identity := h.fault, h.identity

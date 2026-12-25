@@ -149,7 +149,7 @@ func readFrameHead(line []byte) frameHead {
 		}
 		switch key {
 		case "id":
-			if string(value) != "null" {
+			if string(value) != jsonNull {
 				head.id = value
 			}
 		case "method":
@@ -189,7 +189,7 @@ func trimToolUpdate(line []byte) []byte {
 	if _, isToolCall := update["toolCallId"]; !isToolCall {
 		return nil
 	}
-	for _, field := range []string{"rawOutput", "content", "rawInput", "_meta"} {
+	for _, field := range []string{"rawOutput", contentField, "rawInput", "_meta"} {
 		if _, exists := update[field]; !exists {
 			continue
 		}

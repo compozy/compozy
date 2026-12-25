@@ -115,7 +115,7 @@ describe("WorktreeRemoveDialog", () => {
 
     expect(screen.queryByText("Branch")).toBeNull();
     expect(screen.getByText("The worktree directory is deleted.")).toBeInTheDocument();
-    expect(screen.getByText("Run history stays in the workspace.")).toBeInTheDocument();
+    expect(screen.getByText("Run history stays in the project.")).toBeInTheDocument();
   });
 });
 

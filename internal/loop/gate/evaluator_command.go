@@ -15,15 +15,7 @@ func (e *Evaluator) evaluateCommand(
 	in GateInput,
 ) CriterionResult {
 	if e.commands == nil {
-		return CriterionResult{
-			ID:      criterion.ID,
-			Type:    criterion.Type,
-			Outcome: VerdictOutcomeError,
-			BlockingIssues: []BlockingIssue{{
-				ID:   blockerCommandFailed,
-				Note: "command runner is not configured",
-			}},
-		}
+		return commandFailedResult(&criterion, "command runner is not configured")
 	}
 	expect := strings.TrimSpace(criterion.Expect)
 	if expect == "" {
@@ -47,15 +39,7 @@ func (e *Evaluator) evaluateCommand(
 			timedOut.Stdout, timedOut.Stderr = result.Stdout, result.Stderr
 			return timedOut
 		}
-		return CriterionResult{
-			ID:      criterion.ID,
-			Type:    criterion.Type,
-			Outcome: VerdictOutcomeError,
-			BlockingIssues: []BlockingIssue{{
-				ID:   blockerCommandFailed,
-				Note: err.Error(),
-			}},
-		}
+		return commandFailedResult(&criterion, err.Error())
 	}
 	exitCode := result.ExitCode
 	criterionResult := CriterionResult{
@@ -145,6 +129,15 @@ func normalizeCommandExpectation(expect string) string {
 		return commandExpectExitNonZero
 	default:
 		return expect
+	}
+}
+
+func commandFailedResult(criterion *dsl.GateCriterion, note string) CriterionResult {
+	return CriterionResult{
+		ID:             criterion.ID,
+		Type:           criterion.Type,
+		Outcome:        VerdictOutcomeError,
+		BlockingIssues: []BlockingIssue{{ID: blockerCommandFailed, Note: note}},
 	}
 }
 

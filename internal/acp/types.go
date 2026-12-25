@@ -136,7 +136,6 @@ type StartOpts struct {
 	ForwardTraceParent bool
 
 	launchIdentity *preparedLaunchIdentity
-	trace          *startTrace
 }
 
 // SystemPromptDeliveryMode records how Compozy delivered startup system guidance to

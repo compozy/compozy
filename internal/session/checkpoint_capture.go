@@ -17,6 +17,7 @@ import (
 const (
 	statusUnavailable          = "unavailable"
 	checkpointFileReady        = "ready"
+	checkpointFilesFailed      = "failed"
 	checkpointFilesUnavailable = "files_unavailable"
 	checkpointCaptureDegraded  = "session.checkpoint.capture_degraded"
 )
@@ -202,7 +203,7 @@ func (m *Manager) queueCheckpointTimeout(
 	failed := store.SessionCheckpoint{
 		MessageID: row.MessageID, TurnID: row.TurnID, Sequence: row.Sequence,
 		CreatedAt: row.CreatedAt, UpdatedAt: m.now().UTC(),
-		FileState: "failed", UnavailableReason: "capture_timeout",
+		FileState: checkpointFilesFailed, UnavailableReason: "capture_timeout",
 	}
 	m.startTrackedPromptTask(func() {
 		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -235,7 +236,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		row.UnavailableReason = "managed_session"
 	default:
 		if err := m.awaitCheckoutRecords(capture, c.root); err != nil {
-			row.FileState, row.UnavailableReason = "failed", checkpointFailure(capture, err)
+			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			break
 		}
 		row.CreatedAt = m.now().UTC()
@@ -248,7 +249,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		)
 		switch {
 		case captureErr != nil:
-			row.FileState, row.UnavailableReason = "failed", checkpointFailure(capture, captureErr)
+			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, captureErr)
 		case result.UnavailableReason != "":
 			row.UnavailableReason = result.UnavailableReason
 		default:

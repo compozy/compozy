@@ -327,6 +327,6 @@ func npxDiagnostic(stage string, cause error) error {
 		Category: contract.CategoryProvider, Severity: contract.SeverityWarn,
 		Title: "ACP adapter " + stage + " failed", Message: message,
 		DataFreshness: contract.FreshnessLive,
-	}, diagnostics.WithEvidence(map[string]any{"stage": stage, "runner": "npx"}))
+	}, diagnostics.WithEvidence(map[string]any{stageLogKey: stage, "runner": "npx"}))
 	return diagnostics.NewStructuredError(item, fmt.Errorf("acp: npx %s: %w", stage, cause))
 }

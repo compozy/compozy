@@ -182,10 +182,7 @@ func (s *Server) authenticateAppToken(
 		core.RespondAppTokenError(c, apptoken.ErrOriginNotAllowed, true)
 		return apptoken.Token{}, false
 	}
-	if c.Request.Method == http.MethodPost &&
-		(c.FullPath() == "/api/session-moves" || c.FullPath() == "/api/session-moves/preflight" ||
-			c.FullPath() == "/api/session-moves/:move_id/cancel" || c.FullPath() == "/api/session-moves/:move_id/confirm" ||
-			c.FullPath() == "/api/session-moves/requests/:request_id/dismiss") {
+	if isOperatorSessionMove(c) {
 		c.AbortWithStatusJSON(
 			http.StatusForbidden,
 			contract.ErrorPayload{Code: "move_operator_only", Error: "Only the operator can move a session."},
@@ -200,6 +197,23 @@ func (s *Server) authenticateAppToken(
 		return apptoken.Token{}, false
 	}
 	return token, true
+}
+
+// isOperatorSessionMove names the session moves that only the operator can start or decide.
+func isOperatorSessionMove(c *gin.Context) bool {
+	if c.Request.Method != http.MethodPost {
+		return false
+	}
+	switch c.FullPath() {
+	case "/api/session-moves",
+		"/api/session-moves/preflight",
+		"/api/session-moves/:move_id/cancel",
+		"/api/session-moves/:move_id/confirm",
+		"/api/session-moves/requests/:request_id/dismiss":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Server) serveAppTokenRequest(c *gin.Context, token apptoken.Token, foreign bool, origin string) {

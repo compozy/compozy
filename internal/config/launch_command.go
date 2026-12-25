@@ -59,7 +59,7 @@ func SplitCommand(command string) ([]string, error) {
 }
 
 func splitCommandFor(command string, goos string) ([]string, error) {
-	if goos == "windows" {
+	if goos == windowsGOOS {
 		command = keepWindowsSeparators(command)
 	}
 	return shellquote.Split(command)

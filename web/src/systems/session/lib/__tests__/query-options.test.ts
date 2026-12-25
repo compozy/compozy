@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { createDeferred } from "@/test/event-recorder";
 
 import { SessionLabelApiError } from "../../adapters/session-labels-api";
 import { SessionApiError } from "../../adapters/session-api-errors";
@@ -711,7 +712,7 @@ describe("session read invalidation", () => {
     async ({ key, invalidate }) => {
       const client = new QueryClient();
       const reads: Array<{ signal: AbortSignal; resolve: (value: string) => void }> = [];
-      const secondRead = Promise.withResolvers<void>();
+      const secondRead = createDeferred<void>();
       client.setQueryData(key, "before");
       const unsubscribe = new QueryObserver(client, {
         queryKey: key,

@@ -134,7 +134,7 @@ func (m *Manager) prepareRuntimeMCPStartup(
 	if runtimeMCPNeedsDigest(descriptor, runtime.activationMode) {
 		runtime.activationDigest = snapshot.ActivationDigest
 	}
-	if descriptor.Runtime == "claude" {
+	if descriptor.Runtime == runtimeProviderClaude {
 		opts.ManagedProviderMCP = !snapshot.RuntimeMCP.CanDisable
 		if runtime.activationMode == runtimeMCPOff && !opts.ManagedProviderMCP {
 			opts.IsolateProviderMCP = true

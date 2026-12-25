@@ -76,6 +76,7 @@ func (d *Driver) prepareLaunchIdentity(
 		return next, nil
 	}
 	baseSpec := launchSpecFromStartOpts(next)
+	baseSpec.trace = startTraceFrom(ctx)
 	preparer, ok := next.Launcher.(LaunchPreparer)
 	if !ok {
 		next.launchIdentity = &preparedLaunchIdentity{prepared: true, spec: baseSpec}
@@ -128,7 +129,6 @@ func launchSpecFromStartOpts(opts StartOpts) LaunchSpec {
 		Cwd:            opts.Cwd,
 		AdditionalDirs: append([]string(nil), opts.AdditionalDirs...),
 		Env:            slices.Clone(opts.Env),
-		trace:          opts.trace,
 	}
 }
 

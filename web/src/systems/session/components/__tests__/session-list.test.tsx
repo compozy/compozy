@@ -791,13 +791,13 @@ describe("SessionList selection", () => {
   });
 
   // Invariant: hovering a row swaps its compact time for the actions, so the row
-  // target itself still reveals the full timestamp to mouse users.
-  it("keeps the full timestamp on the row target while hover hides the compact time", () => {
+  // target itself still reveals the full title and timestamp to mouse users.
+  it("keeps the full title and timestamp on the row target while hover hides the compact time", () => {
     renderList();
     const running = sessions.find(session => session.id === "running")!;
     expect(screen.getByTestId("session-sidebar-session-running")).toHaveAttribute(
       "title",
-      formatAbsoluteTime(running.updated_at)
+      `Running work\n${formatAbsoluteTime(running.updated_at)}`
     );
   });
 

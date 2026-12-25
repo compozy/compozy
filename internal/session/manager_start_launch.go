@@ -182,7 +182,7 @@ func claudeHostedProvider(provider *compozyconfig.ProviderConfig, goos string) *
 
 func usesHostedCatalog(provider, command string, triage bool) bool {
 	name := compozyconfig.CanonicalProviderName(provider)
-	return triage || name == "agy" || name == "codex" ||
+	return triage || name == "agy" || name == runtimeProviderCodex ||
 		compozyconfig.IsNativeAgyACPCommand(command) || providerexec.IsCodexAgentBridge(command)
 }
 

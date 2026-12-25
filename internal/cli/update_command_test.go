@@ -1059,7 +1059,7 @@ func TestSettingsRestartTimeout(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err := waitForSettingsRestart(ctx, commandDeps{pollInterval: time.Hour}, &stubClient{}, "restart", nil)
+		err := waitForSettingsRestart(ctx, commandDeps{pollInterval: time.Hour}, &stubClient{}, "restart", nil)
 		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "timeout") {
 			t.Fatalf("waitForSettingsRestart() error = %v, want a canceled wait", err)
 		}

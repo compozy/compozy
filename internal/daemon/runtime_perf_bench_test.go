@@ -170,7 +170,7 @@ func BenchmarkRuntimeSessionRepositories(b *testing.B) {
 	}
 	prs := worktree.NewPullRequestService(b.Context(), nil, nil, git, nil)
 	b.Cleanup(prs.Close)
-	adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+	adapter := sessionPullRequestAdapter{service: prs, resolver: &daemonWorktreeWorkspaceResolver{
 		resolver: resolver, homePaths: home,
 	}}
 	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
@@ -304,7 +304,7 @@ func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
 	prs := worktree.NewPullRequestService(b.Context(), registry.Worktrees, nil, git, nil)
 	b.Cleanup(prs.Close)
 	service := worktree.NewService(registry.Worktrees, git, worktree.WithPullRequests(prs),
-		worktree.WithWorkspaceResolver(daemonWorktreeWorkspaceResolver{resolver: resolver, homePaths: home}))
+		worktree.WithWorkspaceResolver(&daemonWorktreeWorkspaceResolver{resolver: resolver, homePaths: home}))
 	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -341,7 +341,7 @@ func runtimeCatalogFixture(
 		}
 	})
 	manager.ConfigurePullRequests(sessionPullRequestAdapter{
-		service: prs, resolver: daemonWorktreeWorkspaceResolver{resolver: resolver, homePaths: home},
+		service: prs, resolver: &daemonWorktreeWorkspaceResolver{resolver: resolver, homePaths: home},
 	}, registry.GlobalDB)
 	query := session.ListQuery{ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, AllWorkspaces: true}
 	for _, row := range rows {

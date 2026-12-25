@@ -3234,7 +3234,7 @@ func addSessionLabelFields(t *testing.T, baseline, components map[string]any) {
 		component         string
 		signature, fields []string
 	}{
-		{"SessionPayload", []string{"agent_name", "attachable", "runtime", "state"}, []string{
+		{"SessionPayload", []string{"id", "agent_name", "attachable", "runtime", "state"}, []string{
 			"label_root_id", "session_labels", "label_revision", "label_sort_key", "label_last_activity_at",
 		}},
 		{"SessionCatalogResponse", []string{"sessions", "page", "ancestors"}, []string{"label_buckets", "label_catalog_revision"}},
@@ -5899,7 +5899,7 @@ func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
 func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[string]any) {
 	t.Helper()
 	source := components["SessionPayload"].(map[string]any)["properties"].(map[string]any)
-	if addSchemaPropertiesBySignature(baseline, []string{"agent_name", "attachable", "runtime", "state"}, 0,
+	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
 		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
 		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
 	}
@@ -7871,7 +7871,7 @@ func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string
 		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
 		{
 			"SessionPayload",
-			[]string{"agent_name", "attachable", "runtime", "state"},
+			[]string{"id", "agent_name", "attachable", "runtime", "state"},
 			[]string{"computer_move", "computer_move_request"},
 			0,
 		},

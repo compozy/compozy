@@ -296,6 +296,8 @@ describe("the notifications that the system shows", () => {
 
   it("Should go away when the user reads their session, and not behind the app lock", async () => {
     const listeners = new Set<(state: AppStateStatus) => void>();
+    // The setup of React Native mocks this function, and a restore would remove that mock.
+    const setupListen = jest.mocked(AppState.addEventListener).getMockImplementation();
     const listen = jest
       .spyOn(AppState, "addEventListener")
       .mockImplementation((_event, listener) => {
@@ -318,7 +320,7 @@ describe("the notifications that the system shows", () => {
     });
     await settle();
     expect(shown()).toEqual([PENDING]);
-    listen.mockRestore();
+    listen.mockImplementation(setupListen);
   });
 });
 

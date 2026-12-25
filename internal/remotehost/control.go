@@ -24,7 +24,7 @@ const (
 	controlHandshake = 5 * time.Second
 	controlWrite     = 2 * time.Second
 	controlPing      = 20 * time.Second
-	controlRetryMin  = 250 * time.Millisecond
+	controlRetryBase = 250 * time.Millisecond
 	controlRetryMax  = time.Minute
 	// controlDrainSpread raises the first wait after a replica closes, because all its links end at the same moment.
 	controlDrainSpread = time.Second
@@ -84,7 +84,7 @@ func (c *controlLink) signalMint() {
 
 func (c *controlLink) run(ctx context.Context) {
 	next := retry.DecorrelatedJitter(retry.DecorrelatedJitterConfig{
-		BaseDelay: controlRetryMin, MaxDelay: controlRetryMax,
+		BaseDelay: controlRetryBase, MaxDelay: controlRetryMax,
 	})
 	var wait time.Duration
 	for ctx.Err() == nil {

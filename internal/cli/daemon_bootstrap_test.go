@@ -1383,7 +1383,6 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 }
 
 type testUserService struct {
-	userService
 	result      service.Result
 	enabled     bool
 	usesBinary  bool

@@ -234,7 +234,7 @@ export function queuedPromptsFromInputs(
       ...(sender ? { sender } : {}),
       ...(component ? { componentTitle: component.titleAtSend } : {}),
       ...(input.held
-        ? { held: true, heldReason: input.held_reason, heldUntil: input.held_until }
+        ? { held: true, heldReason: input.held_reason, heldUntil: input.held_until ?? undefined }
         : {}),
       ...(input.steer_delivery ? { steerDelivery: input.steer_delivery } : {}),
       ...(input.synthetic_kind ? { syntheticKind: input.synthetic_kind } : {}),

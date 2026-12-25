@@ -136,6 +136,9 @@ async function approveOnce(harness: AgentHarness, appPage: Page): Promise<void> 
 
 /** The operator lets this agent type into every terminal of the workspace, for example from Settings. */
 async function allowTerminalInput(harness: AgentHarness, runtime: BrowserRuntime): Promise<void> {
+  if (!runtime.requestOperatorJSON) {
+    throw new Error("this runtime does not accept operator requests");
+  }
   await runtime.requestOperatorJSON(
     `/api/tool-approval-grants?workspace_id=${encodeURIComponent(harness.workspace.id)}`,
     {

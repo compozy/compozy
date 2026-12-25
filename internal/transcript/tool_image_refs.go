@@ -122,12 +122,10 @@ func decodeToolImage(declared, encoded string) (ToolImage, bool) {
 	}
 	digest := sha256.Sum256(data)
 	return ToolImage{
-		ToolImageRef: ToolImageRef{
-			MIME:   toolImageType(declared, data),
-			Digest: hex.EncodeToString(digest[:]),
-			Bytes:  len(data),
-		},
-		Data: data,
+		MIME:   toolImageType(declared, data),
+		Digest: hex.EncodeToString(digest[:]),
+		Bytes:  len(data),
+		Data:   data,
 	}, true
 }
 

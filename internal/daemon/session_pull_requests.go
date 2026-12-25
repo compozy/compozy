@@ -30,11 +30,11 @@ type worktreeRootResolver interface {
 	ResolveWorktreeWorkspaceRoot(context.Context, string) (string, error)
 }
 
-var _ worktreeRootResolver = daemonWorktreeWorkspaceResolver{}
+var _ worktreeRootResolver = (*daemonWorktreeWorkspaceResolver)(nil)
 
 // ResolveWorktreeWorkspaceRoot applies the same registration, root, and identity checks as
 // ResolveWorktreeWorkspace. Catalog reads repeat it, so it must not load runtime resources.
-func (r daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspaceRoot(
+func (r *daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspaceRoot(
 	ctx context.Context,
 	workspaceID string,
 ) (string, error) {

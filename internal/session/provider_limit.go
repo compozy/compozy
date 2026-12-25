@@ -126,7 +126,7 @@ func (m *Manager) logPromptFailure(
 ) {
 	level := slog.LevelWarn
 	summary := event.Error
-	attrs := []any{"turn_id", turnState.turnID, "model", model}
+	attrs := []any{"turn_id", turnState.turnID, sessionModelConfigKey, model}
 	if event.Failure != nil {
 		if event.Failure.Kind == store.FailureCanceled {
 			level = slog.LevelInfo

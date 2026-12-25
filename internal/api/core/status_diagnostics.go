@@ -10,6 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
+const (
+	configValidateDiagnosticID = "doctor.config.validate"
+	applyStateEvidenceKey      = "apply_state"
+)
+
 func splitStatusFilter(values []string, raw string) []string {
 	values = append(values, raw)
 	out := make([]string, 0, len(values))
@@ -103,7 +108,7 @@ func providerDiagnosticItems(providers []contract.ProviderStatusPayload) []contr
 func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.DiagnosticItem {
 	if status.Validated && status.RestartRequired {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
-			ID:            "doctor.config.validate",
+			ID:            configValidateDiagnosticID,
 			Code:          contract.CodeConfigRestartRequired,
 			Category:      contract.CategoryConfig,
 			Title:         "Config changes wait for a restart",
@@ -112,12 +117,12 @@ func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.D
 			DataFreshness: contract.FreshnessLive,
 		},
 			diagnostics.WithSuggestedCommand("compozy daemon restart"),
-			diagnostics.WithEvidence(map[string]any{"apply_state": status.ApplyState}),
+			diagnostics.WithEvidence(map[string]any{applyStateEvidenceKey: status.ApplyState}),
 		)
 	}
 	if status.Validated {
 		return diagnostics.NewItem(diagnostics.ItemSpec{
-			ID:            "doctor.config.validate",
+			ID:            configValidateDiagnosticID,
 			Code:          contract.CodeConfigValidated,
 			Category:      contract.CategoryConfig,
 			Title:         "Config validates",
@@ -125,7 +130,7 @@ func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.D
 			Severity:      contract.SeverityOK,
 			DataFreshness: contract.FreshnessLive,
 		},
-			diagnostics.WithEvidence(map[string]any{"apply_state": status.ApplyState}),
+			diagnostics.WithEvidence(map[string]any{applyStateEvidenceKey: status.ApplyState}),
 		)
 	}
 	message := strings.TrimSpace(status.ValidationError)
@@ -138,7 +143,7 @@ func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.D
 		severity = contract.SeverityError
 	}
 	return diagnostics.NewItem(diagnostics.ItemSpec{
-		ID:            "doctor.config.validate",
+		ID:            configValidateDiagnosticID,
 		Code:          contract.CodeConfigValidateFailed,
 		Category:      contract.CategoryConfig,
 		Title:         "Config validation failed",
@@ -147,6 +152,6 @@ func configDiagnosticItem(status contract.ConfigRuntimeStatusPayload) contract.D
 		DataFreshness: contract.FreshnessLive,
 	},
 		diagnostics.WithSuggestedCommand("compozy config validate"),
-		diagnostics.WithEvidence(map[string]any{"apply_state": status.ApplyState}),
+		diagnostics.WithEvidence(map[string]any{applyStateEvidenceKey: status.ApplyState}),
 	)
 }

@@ -85,24 +85,14 @@ func (s *service) ApplyProviderModelCuration(
 	if err != nil {
 		return ProviderModelCurationResult{}, err
 	}
-	if _, err := compozyconfig.EditConfigOverlay(
-		s.homePaths,
-		"",
-		target,
+	if _, err := compozyconfig.EditConfigOverlay(s.homePaths, "", target,
 		func(editor *compozyconfig.OverlayEditor) error {
-			return editor.UpsertArrayTableItem(
-				[]string{"providers", providerID, "models", "curated"},
-				"id",
-				modelID,
-				values[0],
-			)
+			path := []string{"providers", providerID, "models", "curated"}
+			return editor.UpsertArrayTableItem(path, "id", modelID, values[0])
 		},
 	); err != nil {
 		return ProviderModelCurationResult{}, fmt.Errorf(
-			"settings: curate provider model %q/%q: %w",
-			providerID,
-			modelID,
-			err,
+			"settings: curate provider model %q/%q: %w", providerID, modelID, err,
 		)
 	}
 

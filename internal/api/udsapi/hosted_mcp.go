@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -166,11 +165,12 @@ func (h *Handlers) logHostedMCPProjectionFailure(ctx context.Context, err error)
 	if h.Logger == nil {
 		return
 	}
-	class, level := mcppkg.HostedProjectionFailureClass(err), slog.LevelWarn
+	class := mcppkg.HostedProjectionFailureClass(err)
 	if class == hostedMCPCanceledClass || errors.Is(ctx.Err(), context.Canceled) {
-		level = slog.LevelDebug
+		h.Logger.DebugContext(ctx, "udsapi: hosted MCP projection ended by the client", "cause_class", class)
+		return
 	}
-	h.Logger.Log(ctx, level, "udsapi: hosted MCP projection failed",
+	h.Logger.WarnContext(ctx, "udsapi: hosted MCP projection failed",
 		"status", hostedMCPStatus(err), "cause_class", class)
 }
 

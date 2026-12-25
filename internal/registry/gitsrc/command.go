@@ -49,6 +49,7 @@ func (g gitCommand) run(ctx context.Context, args ...string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	messages := diagnostics.NewTailBuffer(gitMessagesLimit)
+	// #nosec G204 -- the executable is the resolved Git binary and the arguments go without a shell.
 	command := exec.CommandContext(ctx, g.executable, args...)
 	command.Env = isolatedGitEnvironment()
 	command.Stdout = g.stdout

@@ -115,22 +115,9 @@ func upgradeBootSessionDatabases(
 	tracker := startBootSessionProgress(progress, globaldb.MigrationStageSessionHistoryUpgrade, len(infos))
 	defer tracker.finish()
 
-	outcomes := make([]bootSessionUpgradeOutcome, len(infos))
 	refusals := make([]error, len(infos))
-	pending := make([]int, 0, len(infos))
-	var settled int64
-	for index, info := range infos {
-		switch {
-		case info == nil || strings.TrimSpace(info.ID) == "":
-			settled++
-		case watermarks.verified(info.ID):
-			outcomes[index] = bootSessionUpgradeUnchanged
-			settled++
-		default:
-			pending = append(pending, index)
-		}
-	}
-	tracker.advance(settled)
+	outcomes, pending := planBootSessionUpgrades(infos, watermarks)
+	tracker.advance(int64(len(infos) - len(pending)))
 
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(bootSessionWorkers)
@@ -184,6 +171,25 @@ func upgradeBootSessionDatabases(
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
+}
+
+// planBootSessionUpgrades returns the positions of the sessions that this boot must open.
+func planBootSessionUpgrades(
+	infos []*session.Info,
+	watermarks *bootSessionWatermarks,
+) ([]bootSessionUpgradeOutcome, []int) {
+	outcomes := make([]bootSessionUpgradeOutcome, len(infos))
+	pending := make([]int, 0, len(infos))
+	for index, info := range infos {
+		switch {
+		case info == nil || strings.TrimSpace(info.ID) == "":
+		case watermarks.verified(info.ID):
+			outcomes[index] = bootSessionUpgradeUnchanged
+		default:
+			pending = append(pending, index)
+		}
+	}
+	return outcomes, pending
 }
 
 // recordUpgradedBootSession records what this boot proved about a session it opened. The recovery reads

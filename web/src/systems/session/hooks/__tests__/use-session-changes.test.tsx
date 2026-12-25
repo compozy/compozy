@@ -11,7 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { DiffViewerHandle } from "@compozy/ui";
 
@@ -181,6 +181,18 @@ function expandControls(path: string): number {
   const header = document.querySelector(`[data-testid="changes-file-header"][data-path="${path}"]`);
   const host = header?.closest("diffs-container");
   return host?.shadowRoot?.querySelectorAll("[data-expand-button]").length ?? 0;
+}
+
+/** jsdom has no layout, so the diff list gets a height that keeps two loaded files in its window. */
+function giveDiffListHeight() {
+  const measure = Element.prototype.getBoundingClientRect;
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element
+  ) {
+    const list = this.parentElement?.getAttribute("data-testid") === "changes-diff-list";
+    return list ? new DOMRect(0, 0, 800, 800) : measure.call(this);
+  });
+  onTestFinished(() => spy.mockRestore());
 }
 
 /** Reports the Changes tab as narrower than its split breakpoint; other observers stay idle. */
@@ -726,6 +738,7 @@ describe("SessionChangesTab", () => {
   // Invariant: a refresh loads the patches that can be different. A commit moves HEAD and the
   // summary revision, not the diff of a file against the merge base.
   it("Should keep the diff of an unchanged file when a commit moves the revision", async () => {
+    giveDiffListHeight();
     vi.mocked(getSessionChanges)
       .mockResolvedValueOnce(changesSummary(["a.go"]))
       .mockResolvedValue(

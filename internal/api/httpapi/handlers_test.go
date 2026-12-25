@@ -1522,7 +1522,7 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 			wantStatus: http.StatusNotFound,
 			assertBody: func(t *testing.T, recorder *httptest.ResponseRecorder) {
 				t.Helper()
-				if !strings.Contains(recorder.Body.String(), "404") {
+				if !strings.Contains(recorder.Body.String(), `"code":"route_not_found"`) {
 					t.Fatalf("removed install body: %s", recorder.Body.String())
 				}
 			},
@@ -3852,8 +3852,8 @@ func TestSessionTranscriptImageHandler(t *testing.T) {
 				return transcript.ToolImage{}, false, nil
 			}
 			return transcript.ToolImage{
-				ToolImageRef: transcript.ToolImageRef{MIME: "image/svg+xml", Digest: digest, Bytes: 6},
-				Data:         []byte("<svg/>"),
+				MIME: "image/svg+xml", Digest: digest, Bytes: 6,
+				Data: []byte("<svg/>"),
 			}, true, nil
 		},
 	}

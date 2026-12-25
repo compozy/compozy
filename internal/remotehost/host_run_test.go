@@ -377,7 +377,7 @@ func TestControlLinkReconnectSpread(t *testing.T) {
 		{
 			name:    "Should spread the links that a closing replica ended",
 			failure: func() error { return errControlGoingAway },
-			floor:   controlRetryMin, spread: 500 * time.Millisecond,
+			floor:   controlRetryBase, spread: 500 * time.Millisecond,
 		},
 		{
 			name: "Should spread the links after the time that the cloud gave",
@@ -387,7 +387,7 @@ func TestControlLinkReconnectSpread(t *testing.T) {
 					RetryAt: time.Now().Add(5 * time.Second),
 				}
 			},
-			floor: 5*time.Second + controlRetryMin, spread: 100 * time.Millisecond,
+			floor: 5*time.Second + controlRetryBase, spread: 100 * time.Millisecond,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

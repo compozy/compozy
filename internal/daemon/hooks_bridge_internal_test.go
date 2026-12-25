@@ -246,8 +246,8 @@ func TestWorkspaceDeclarationProviderIsolatesProfilesWhenOneDoesNotLoad(t *testi
 			stubHookWorkspaceRegistry{workspaces: []workspacepkg.Workspace{{ID: "ws-1", RootDir: root}}},
 			resolver,
 			extensionHookProfileCatalogStub{profiles: []profilepkg.WithCounts{
-				{Profile: profilepkg.Profile{ID: "profile-broken", Name: "broken", State: profilepkg.StateActive}},
-				{Profile: profilepkg.Profile{ID: "profile-healthy", Name: "healthy", State: profilepkg.StateActive}},
+				{ID: "profile-broken", Name: "broken", State: profilepkg.StateActive},
+				{ID: "profile-healthy", Name: "healthy", State: profilepkg.StateActive},
 			}},
 			nil,
 			discardLogger(),

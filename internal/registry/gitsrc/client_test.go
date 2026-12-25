@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -264,8 +265,8 @@ func TestGitCommandStop(t *testing.T) {
 	t.Run("Should accept a slow transfer while it reports progress", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			stalled := false
-			silence := time.AfterFunc(gitStallLimit, func() { stalled = true })
+			var stalled atomic.Bool
+			silence := time.AfterFunc(gitStallLimit, func() { stalled.Store(true) })
 			watch := &progressWatch{messages: io.Discard, silence: silence, limit: gitStallLimit}
 			for range 10 {
 				<-time.After(gitStallLimit / 2)
@@ -274,12 +275,12 @@ func TestGitCommandStop(t *testing.T) {
 				}
 			}
 			synctest.Wait()
-			if stalled {
+			if stalled.Load() {
 				t.Fatal("the transfer stopped while it reported progress")
 			}
 			<-time.After(gitStallLimit + time.Second)
 			synctest.Wait()
-			if !stalled {
+			if !stalled.Load() {
 				t.Fatal("the silent transfer did not stop")
 			}
 		})

@@ -6,6 +6,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createDeferred } from "@/test/event-recorder";
 import { ConfirmDialog } from "@compozy/ui";
 
 import { installChunkReloadGuard } from "../chunk-reload-guard";
@@ -112,7 +113,7 @@ describe("installChunkReloadGuard", () => {
     reportFailedChunk();
     openDialog();
     // The guard looks for a dialog again when it has the answer, and decides at once.
-    const lookedAgain = Promise.withResolvers<void>();
+    const lookedAgain = createDeferred<void>();
     const query = document.querySelector.bind(document);
     const lookup = vi.spyOn(document, "querySelector").mockImplementation((selector: string) => {
       if (selector.includes('role="dialog"')) lookedAgain.resolve();

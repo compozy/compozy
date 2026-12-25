@@ -7,7 +7,8 @@ const automationScheduleInputSchema = `{
 		"mode":{"type":"string","enum":["cron","every","at"]},
 		"expr":{
 			"type":"string",
-			"description":"Cron expression with five fields: minute, hour, day of month, month, weekday. Weekdays are 0 to 6 or SUN to SAT."
+			"description":
+				"Cron expression with five fields: minute, hour, day of month, month, weekday. Weekdays are 0 to 6 or SUN to SAT."
 		},
  "timezone":{"type":"string","description":"IANA time zone for calendar schedules. The daemon zone is the default."},
 		"interval":{"type":"string"},

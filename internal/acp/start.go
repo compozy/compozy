@@ -26,8 +26,9 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 	if ctx == nil {
 		return nil, errors.New("acp: context is required")
 	}
-	opts.trace = d.newStartTrace(opts)
-	defer func() { opts.trace.finish(ctx, process, startErr) }()
+	trace := d.newStartTrace(opts)
+	ctx = withStartTrace(ctx, trace)
+	defer func() { trace.finish(ctx, process, startErr) }()
 
 	normalized, err := normalizeStartOpts(opts)
 	if err != nil {
@@ -40,7 +41,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 
 	stageStartedAt := time.Now()
 	err = d.runProviderPreStart(ctx, normalized)
-	normalized.trace.stage("provider_pre_start", stageOutcome(err, normalized.ProviderName == ""), stageStartedAt)
+	trace.stage("provider_pre_start", stageOutcome(err, normalized.ProviderName == ""), stageStartedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +55,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 
 	stageStartedAt = time.Now()
 	err = validateReasoningApplication(normalized)
-	normalized.trace.stage("reasoning_validation", stageOutcome(err, normalized.ReasoningEffort == ""), stageStartedAt)
+	trace.stage("reasoning_validation", stageOutcome(err, normalized.ReasoningEffort == ""), stageStartedAt)
 	if err != nil {
 		return nil, WrapFailure(store.FailureProtocol, "ACP reasoning strategy validation failed", err)
 	}
@@ -72,7 +73,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 			!d.failedStartProcessExited(process) {
 			return nil, startErr
 		}
-		normalized.trace.logger.Warn("acp: retry session/new on a fresh process", "attempt", attempt+2)
+		trace.logger.Warn("acp: retry session/new on a fresh process", "attempt", attempt+2)
 	}
 	return nil, startErr
 }
@@ -92,13 +93,13 @@ func (d *Driver) failedStartProcessExited(process *AgentProcess) bool {
 func (d *Driver) startInitializedProcess(ctx context.Context, normalized StartOpts) (*AgentProcess, error) {
 	stageStartedAt := time.Now()
 	process, err := d.launchAgentProcess(ctx, normalized)
-	normalized.trace.stage("process_launch", stageOutcome(err, false), stageStartedAt)
+	startTraceFrom(ctx).stage("process_launch", stageOutcome(err, false), stageStartedAt)
 	if err != nil {
 		return process, WrapFailure(store.FailureStartup, "agent subprocess startup failed", err)
 	}
 	stageStartedAt = time.Now()
 	err = d.initializeConnection(ctx, process, normalized.AgentName, normalized.ProviderConfig)
-	normalized.trace.stage("initialize", stageOutcome(err, false), stageStartedAt)
+	startTraceFrom(ctx).stage("initialize", stageOutcome(err, false), stageStartedAt)
 	return process, err
 }
 
@@ -112,13 +113,13 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 	}
 	stageStartedAt := time.Now()
 	err = activateMCPServers(ctx, normalized)
-	normalized.trace.stage("mcp_activation", stageOutcome(err, normalized.ActivateMCPServers == nil), stageStartedAt)
+	startTraceFrom(ctx).stage("mcp_activation", stageOutcome(err, normalized.ActivateMCPServers == nil), stageStartedAt)
 	if err != nil {
 		return process, err
 	}
 	stageStartedAt = time.Now()
 	err = d.prepareSessionMCPServers(ctx, process, normalized)
-	normalized.trace.stage("mcp_bridge", stageOutcome(err, len(normalized.MCPServers) == 0), stageStartedAt)
+	startTraceFrom(ctx).stage("mcp_bridge", stageOutcome(err, len(normalized.MCPServers) == 0), stageStartedAt)
 	if err != nil {
 		return process, err
 	}
@@ -128,7 +129,7 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 	if normalized.FinalizeStartup != nil {
 		stageStartedAt = time.Now()
 		prompt, manifest, err := normalized.FinalizeStartup(ctx)
-		normalized.trace.stage("runtime_tools", stageOutcome(err, false), stageStartedAt)
+		startTraceFrom(ctx).stage("runtime_tools", stageOutcome(err, false), stageStartedAt)
 		if err != nil {
 			return process, WrapAcceptedStart(process.SessionID,
 				WrapFailure(store.FailureStartup, "runtime tool readiness failed", err))

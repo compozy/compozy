@@ -586,10 +586,10 @@ func TestRouteRefresh(t *testing.T) {
 			ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
 		}, pair, clock, false, func() bool { return true })
 		active, other := probeURL(t, host.URL).Host, "127.0.0.1:1"
-		storage := &directoryStore{routingStore: routingStore{computers: []store.Computer{{
+		storage := &directoryStore{computers: []store.Computer{{
 			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
 			Routes: []store.ComputerRoute{{ID: "direct", Kind: remoteproto.RouteDirect, Address: active}},
-		}}}}
+		}}}
 		cloud := &directoryCloud{}
 		registry := New(t.Context(), storage, newRoutingAccount(t), cloud, WithClock(clock))
 		t.Cleanup(registry.Close)
@@ -659,13 +659,13 @@ func TestRouteRefresh(t *testing.T) {
 			}
 			return true
 		})
-		storage := &directoryStore{routingStore: routingStore{computers: []store.Computer{{
+		storage := &directoryStore{computers: []store.Computer{{
 			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
 			Routes: []store.ComputerRoute{
 				{ID: "better", Kind: remoteproto.RouteDirect, Address: better.Listener.Addr().String()},
 				{ID: "active", Kind: remoteproto.RouteDirect, Address: active.Listener.Addr().String(), Position: 1},
 			},
-		}}}}
+		}}}
 		registry := New(t.Context(), storage, newRoutingAccount(t), cloud, WithClock(clock))
 		t.Cleanup(registry.Close)
 		waitUnitRoute(t, registry, remoteproto.RouteDirect)
@@ -726,7 +726,7 @@ func newOfflineProbe(t *testing.T) *offlineProbe {
 		ID: probeComputer, AccountID: probeAccount, Enabled: true,
 		Routes: []store.ComputerRoute{{ID: "direct", Kind: remoteproto.RouteDirect, Address: offline.address}},
 	}}
-	offline.registry = New(t.Context(), &directoryStore{routingStore: routingStore{computers: rows}},
+	offline.registry = New(t.Context(), &directoryStore{computers: rows},
 		newRoutingAccount(t), offline.cloud, WithClock(offline.clock))
 	t.Cleanup(offline.registry.Close)
 	return offline

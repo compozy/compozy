@@ -249,8 +249,8 @@ func (m *Manager) startPackage(ctx context.Context, name, profileID string, enab
 	return infoErr == nil, errors.Join(errs...)
 }
 
-// startPackageDevLink starts one development link again. A development operation can run at the same time as the reload,
-// so the workspace coordinator decides which of them owns the instance.
+// startPackageDevLink starts one development link again. A development operation can run at the same time as
+// the reload, so the workspace coordinator decides which of them owns the instance.
 func (m *Manager) startPackageDevLink(ctx context.Context, link DevLink) {
 	key := InstanceKey{Name: link.ExtensionName, WorkspaceID: link.WorkspaceID}.Normalize()
 	coordinator := m.coordinatorFor(key)

@@ -178,16 +178,16 @@ func (w *deletedSessionWorker) finish(deletions ...*deletedSession) (string, err
 	}
 	timer := time.NewTimer(deletedSessionFinishTimeout)
 	defer timer.Stop()
-	for i, result := range results {
+	for i, deletion := range deletions {
 		select {
-		case err := <-result:
+		case err := <-results[i]:
 			if err != nil {
-				return deletions[i].id, err
+				return deletion.id, err
 			}
 		case <-timer.C:
-			return deletions[i].id, errDeletedSessionCleanupContinues
+			return deletion.id, errDeletedSessionCleanupContinues
 		case <-w.done:
-			return deletions[i].id, errDeletedSessionCleanupContinues
+			return deletion.id, errDeletedSessionCleanupContinues
 		}
 	}
 	return "", nil

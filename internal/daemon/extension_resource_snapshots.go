@@ -449,7 +449,7 @@ func onlyExtensionsFailed(err error) (*extensionProjectionError, bool) {
 // ignoreHeldExtensions serves a caller that does not change an extension. The publisher published the
 // healthy resources, and it reported the extensions that failed.
 func ignoreHeldExtensions(err error) error {
-	if _, only := onlyExtensionsFailed(err); only {
+	if held, only := onlyExtensionsFailed(err); only && held != nil {
 		return nil
 	}
 	return err

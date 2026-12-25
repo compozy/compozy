@@ -223,52 +223,14 @@ func RetireParkedWatches(
 				LoopRunID:   sub.LoopRunID,
 				NodeID:      sub.NodeID,
 			}
-			if sub.Broken != nil {
+			quarantined, err := retireParkedWatch(ctx, store, &sub, at)
+			if err != nil {
 				report.Errors = append(report.Errors, ParkedWatchRetirementError{
-					WorkspaceID: sub.WorkspaceID, LoopRunID: sub.LoopRunID, NodeID: sub.NodeID, Err: sub.Broken,
+					WorkspaceID: sub.WorkspaceID, LoopRunID: sub.LoopRunID, NodeID: sub.NodeID, Err: err,
 				})
 				continue
 			}
-			hit, retiredFound := DetectRetiredWatchSubscriptions(sub.Subscriptions)
-			if !retiredFound {
-				continue
-			}
-			itemIndex := 0
-			if sub.Wait != nil {
-				itemIndex = sub.Wait.ItemIndex
-			}
-			entry, buildErr := buildRetiredWatchQuarantineEntry(
-				RunID(sub.LoopRunID),
-				max(1, sub.Generation),
-				NodeID(sub.NodeID),
-				itemIndex,
-				*hit,
-				nil,
-				at,
-			)
-			if buildErr != nil {
-				report.Errors = append(report.Errors, ParkedWatchRetirementError{
-					WorkspaceID: sub.WorkspaceID, LoopRunID: sub.LoopRunID, NodeID: sub.NodeID, Err: buildErr,
-				})
-				continue
-			}
-			applied, qErr := store.QuarantineParkedWatchNode(ctx, ParkedWatchQuarantineRequest{
-				WorkspaceID:     WorkspaceID(sub.WorkspaceID),
-				LoopRunID:       RunID(sub.LoopRunID),
-				Generation:      max(1, sub.Generation),
-				NodeID:          NodeID(sub.NodeID),
-				ItemIndex:       itemIndex,
-				Reason:          hit.Reason,
-				QuarantineEntry: entry,
-				At:              at,
-			})
-			if qErr != nil {
-				report.Errors = append(report.Errors, ParkedWatchRetirementError{
-					WorkspaceID: sub.WorkspaceID, LoopRunID: sub.LoopRunID, NodeID: sub.NodeID, Err: qErr,
-				})
-				continue
-			}
-			if applied {
+			if quarantined {
 				report.Quarantined++
 			}
 		}
@@ -276,6 +238,48 @@ func RetireParkedWatches(
 			return report, nil
 		}
 	}
+}
+
+// retireParkedWatch reports whether it quarantined the node of a retired subscription.
+func retireParkedWatch(
+	ctx context.Context,
+	store ParkedWatchRetirementStore,
+	sub *ParkedWatchEventSubscription,
+	at time.Time,
+) (bool, error) {
+	if sub.Broken != nil {
+		return false, sub.Broken
+	}
+	hit, retiredFound := DetectRetiredWatchSubscriptions(sub.Subscriptions)
+	if !retiredFound {
+		return false, nil
+	}
+	itemIndex := 0
+	if sub.Wait != nil {
+		itemIndex = sub.Wait.ItemIndex
+	}
+	entry, err := buildRetiredWatchQuarantineEntry(
+		RunID(sub.LoopRunID),
+		max(1, sub.Generation),
+		NodeID(sub.NodeID),
+		itemIndex,
+		*hit,
+		nil,
+		at,
+	)
+	if err != nil {
+		return false, err
+	}
+	return store.QuarantineParkedWatchNode(ctx, ParkedWatchQuarantineRequest{
+		WorkspaceID:     WorkspaceID(sub.WorkspaceID),
+		LoopRunID:       RunID(sub.LoopRunID),
+		Generation:      max(1, sub.Generation),
+		NodeID:          NodeID(sub.NodeID),
+		ItemIndex:       itemIndex,
+		Reason:          hit.Reason,
+		QuarantineEntry: entry,
+		At:              at,
+	})
 }
 
 func buildRetiredWatchQuarantineEntry(

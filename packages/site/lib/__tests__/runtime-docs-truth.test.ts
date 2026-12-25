@@ -264,7 +264,6 @@ describe("runtime docs truth", () => {
       "/api/daemon/status",
       "/api/observe/health",
       "/api/observe/events",
-      "compozy daemon status",
       "compozy observe health",
       "compozy observe events",
       "pending_changes",

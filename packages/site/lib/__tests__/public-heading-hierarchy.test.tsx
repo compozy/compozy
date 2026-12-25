@@ -125,7 +125,7 @@ describe("public heading hierarchy", () => {
     cleanup();
 
     render(<ErrorPage error={new Error("render failed")} retry={vi.fn()} />);
-    expectSingleH1("The site hit a recoverable boundary.");
+    expectSingleH1("This page didn't load.");
   });
 
   it("keeps pricing and legal pages to one primary heading without skipped levels", async () => {

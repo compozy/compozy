@@ -434,11 +434,11 @@ func waitForSettingsRestart(
 	client settingsRestartStatusClient,
 	operationID string,
 	progress *restartProgressWatch,
-) (SettingsRestartStatusRecord, error) {
+) error {
 	if err := requirePollingContext(ctx); err != nil {
-		return SettingsRestartStatusRecord{}, err
+		return err
 	}
-	status, err := pollUntil(
+	_, err := pollUntil(
 		ctx,
 		settingsRestartTimeout(deps),
 		deps.pollInterval,
@@ -470,9 +470,9 @@ func waitForSettingsRestart(
 	)
 	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		// The caller stopped the wait. The restart can still complete, so this is not a timeout.
-		return status, wrapCLIError("cli: the wait for the daemon restart was canceled", context.Canceled)
+		return wrapCLIError("cli: the wait for the daemon restart was canceled", context.Canceled)
 	}
-	return status, err
+	return err
 }
 
 type settingsRestartStatusClient interface {

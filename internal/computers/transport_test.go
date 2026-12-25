@@ -363,8 +363,14 @@ func TestTunnelTransport(t *testing.T) {
 			}
 
 			redirect, err := registry.RoundTrip(t.Context(), probeComputer, request("/api/redirect"))
-			if redirect != nil || !errors.Is(err, ErrRequestFailed) {
-				t.Fatalf("redirect = (%v, %v), want only %s", redirect, err, ErrRequestFailed.Code)
+			if redirect != nil {
+				t.Errorf("redirect = HTTP %d, want no response", redirect.StatusCode)
+				if closeErr := redirect.Body.Close(); closeErr != nil {
+					t.Errorf("close the redirect: %v", closeErr)
+				}
+			}
+			if !errors.Is(err, ErrRequestFailed) {
+				t.Fatalf("redirect error = %v, want %s", err, ErrRequestFailed.Code)
 			}
 
 			for path, status := range map[string]int{

@@ -69,32 +69,28 @@ vi.mock("@/lib/og/templates/docs", () => ({
   renderDocsOG: mockedOG.renderDocs,
 }));
 
-vi.mock("@/lib/source", () => ({
-  docsSource: {
-    getPages: () => [...mockedDocs.runtimePages, ...mockedDocs.protocolPages],
-    generateParams: () =>
-      [...mockedDocs.runtimePages, ...mockedDocs.protocolPages].map(page => ({ slug: page.slugs })),
-    getPage: (slug: string[]) => {
-      const page = [...mockedDocs.runtimePages, ...mockedDocs.protocolPages].find(
-        candidate => candidate.slugs.join("/") === slug.join("/")
-      );
-      if (!page) return undefined;
-
-      return {
-        ...page,
-        data: {
-          ...page.data,
-          // Only the processed text is what the llms output may read.
-          getText: async (type: string) =>
-            type === "processed" ? (page.body ?? `# ${page.data.title}`) : "RAW MDX",
-          _exports: { rawSource: page.rawSource },
-          info: { fullPath: `${page.slugs.join("/")}.mdx` },
-        },
-        path: `${page.slugs.join("/")}.mdx`,
-      };
+vi.mock("@/lib/source", () => {
+  const pages = () =>
+    [...mockedDocs.runtimePages, ...mockedDocs.protocolPages].map(page => ({
+      ...page,
+      data: {
+        ...page.data,
+        // Only the processed text is what the llms output may read.
+        getText: async (type: string) =>
+          type === "processed" ? (page.body ?? `# ${page.data.title}`) : "RAW MDX",
+        _exports: { rawSource: page.rawSource },
+        info: { fullPath: `${page.slugs.join("/")}.mdx` },
+      },
+      path: `${page.slugs.join("/")}.mdx`,
+    }));
+  return {
+    docsSource: {
+      getPages: pages,
+      generateParams: () => pages().map(page => ({ slug: page.slugs })),
+      getPage: (slug: string[]) => pages().find(page => page.slugs.join("/") === slug.join("/")),
     },
-  },
-}));
+  };
+});
 
 vi.mock("@/lib/marketplace-catalog", () => ({
   extensionEntries: [{ entry_id: "example-extension" }],

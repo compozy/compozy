@@ -5,6 +5,50 @@ import (
 	"fmt"
 )
 
+// upsertGenerationOutputSQL fences stale same-epoch snapshots while it preserves completed run-loop await
+// refinement.
+const upsertGenerationOutputSQL = `INSERT INTO loop_generation_outputs (
+		loop_run_id, generation, node_id, item_index, status, output_id, artifact_name,
+		output_ref, execution_id, child_loop_run_id, resolved_runtime_json, attempt, next_attempt_at,
+		first_scheduled_at, epoch
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(loop_run_id, generation, node_id, item_index) DO UPDATE SET
+		status = excluded.status,
+		output_id = excluded.output_id,
+		artifact_name = excluded.artifact_name,
+		output_ref = excluded.output_ref,
+		execution_id = excluded.execution_id,
+		child_loop_run_id = excluded.child_loop_run_id,
+		resolved_runtime_json = COALESCE(
+			excluded.resolved_runtime_json,
+			loop_generation_outputs.resolved_runtime_json
+		),
+		attempt = excluded.attempt,
+		next_attempt_at = excluded.next_attempt_at,
+		first_scheduled_at = COALESCE(
+			loop_generation_outputs.first_scheduled_at,
+			excluded.first_scheduled_at
+		),
+		epoch = excluded.epoch
+	WHERE loop_generation_outputs.epoch = ? AND NOT (
+		loop_generation_outputs.epoch = excluded.epoch
+		AND loop_generation_outputs.status IN ('succeeded', 'partial', 'failed', 'canceled', 'quarantined')
+		AND excluded.status IN ('pending', 'enqueued', 'running', 'retrying', 'waiting',
+			'paused', 'awaiting_child', 'control_pending', 'awaiting_goal')
+		AND NOT (
+			loop_generation_outputs.status = 'succeeded'
+			AND excluded.status = 'awaiting_child'
+			AND excluded.execution_id IS NOT NULL
+			AND loop_generation_outputs.execution_id IS excluded.execution_id
+			AND loop_generation_outputs.child_loop_run_id IS NULL AND excluded.child_loop_run_id IS NOT NULL
+		)
+	) AND NOT (
+		loop_generation_outputs.epoch = excluded.epoch
+		AND loop_generation_outputs.status = 'control_pending'
+		AND excluded.status IN ('enqueued', 'running')
+		AND loop_generation_outputs.execution_id IS excluded.execution_id
+	)`
+
 func writeGenerationOutput(
 	ctx context.Context,
 	tx Tx,
@@ -16,50 +60,9 @@ func writeGenerationOutput(
 	if output.ExpectedEpoch != nil {
 		expectedEpoch = *output.ExpectedEpoch
 	}
-	// Fence stale same-epoch snapshots while preserving completed run-loop await refinement.
 	result, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO loop_generation_outputs (
-			loop_run_id, generation, node_id, item_index, status, output_id, artifact_name,
-			output_ref, execution_id, child_loop_run_id, resolved_runtime_json, attempt, next_attempt_at,
-			first_scheduled_at, epoch
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(loop_run_id, generation, node_id, item_index) DO UPDATE SET
-			status = excluded.status,
-			output_id = excluded.output_id,
-			artifact_name = excluded.artifact_name,
-			output_ref = excluded.output_ref,
-			execution_id = excluded.execution_id,
-			child_loop_run_id = excluded.child_loop_run_id,
-			resolved_runtime_json = COALESCE(
-				excluded.resolved_runtime_json,
-				loop_generation_outputs.resolved_runtime_json
-			),
-			attempt = excluded.attempt,
-			next_attempt_at = excluded.next_attempt_at,
-			first_scheduled_at = COALESCE(
-				loop_generation_outputs.first_scheduled_at,
-				excluded.first_scheduled_at
-			),
-			epoch = excluded.epoch
-		WHERE loop_generation_outputs.epoch = ? AND NOT (
-			loop_generation_outputs.epoch = excluded.epoch
-			AND loop_generation_outputs.status IN ('succeeded', 'partial', 'failed', 'canceled', 'quarantined')
-			AND excluded.status IN ('pending', 'enqueued', 'running', 'retrying', 'waiting',
-				'paused', 'awaiting_child', 'control_pending', 'awaiting_goal')
-			AND NOT (
-				loop_generation_outputs.status = 'succeeded'
-				AND excluded.status = 'awaiting_child'
-				AND excluded.execution_id IS NOT NULL
-				AND loop_generation_outputs.execution_id IS excluded.execution_id
-				AND loop_generation_outputs.child_loop_run_id IS NULL AND excluded.child_loop_run_id IS NOT NULL
-			)
-		) AND NOT (
-			loop_generation_outputs.epoch = excluded.epoch
-			AND loop_generation_outputs.status = 'control_pending'
-			AND excluded.status IN ('enqueued', 'running')
-			AND loop_generation_outputs.execution_id IS excluded.execution_id
-		)`,
+		upsertGenerationOutputSQL,
 		loopRunID,
 		generation,
 		output.NodeID,

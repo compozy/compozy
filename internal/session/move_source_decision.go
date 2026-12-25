@@ -142,7 +142,7 @@ func (s *MoveService) decideSource(
 			return "", err
 		}
 		next.BundlePath, next.RetainedUntil = s.bundlePath(row, decision.Attempt), now.Add(s.options.Retention)
-		next.WorktreeDisposition = "none"
+		next.WorktreeDisposition = moveWorktreeNone
 		if snapshot.Checkout.ID != "" {
 			next.WorktreeDisposition = store.MovePending
 		}

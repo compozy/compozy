@@ -245,8 +245,7 @@ func TestHumanTableLayout(t *testing.T) {
 		t.Parallel()
 
 		rendered := humanTableLayout{columns: 80}.render("Sessions", headers, rows)
-		lines := strings.Split(rendered, "\n")
-		for _, line := range lines {
+		for line := range strings.SplitSeq(rendered, "\n") {
 			if width := humanTableCellWidth(line); width > 80 {
 				t.Fatalf("line has %d cells, want at most 80: %q", width, line)
 			}

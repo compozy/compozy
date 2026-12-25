@@ -33,7 +33,7 @@ type hostedMCPGate struct {
 // command.
 func connectsToolsAtStart(provider string) bool {
 	name := compozyconfig.CanonicalProviderName(provider)
-	return name == "claude" || name == "codex"
+	return name == runtimeProviderClaude || name == runtimeProviderCodex
 }
 
 // awaitHostedMCPBind waits for the bind of this start. An agent with a custom command can connect its tools

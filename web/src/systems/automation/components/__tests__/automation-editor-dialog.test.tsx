@@ -477,7 +477,7 @@ describe("AutomationEditorDialog", () => {
     expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
   });
 
-  it("Should insert the workspace template unchanged from a localized event chip", () => {
+  it("Should insert the project template unchanged from a localized event chip", () => {
     const previous = getLocalePreference();
     try {
       render(<EditorHarness draft={readyDraft()} />);
@@ -487,7 +487,7 @@ describe("AutomationEditorDialog", () => {
       });
       const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
       prompt.setSelectionRange(prompt.value.length, prompt.value.length);
-      fireEvent.click(screen.getByRole("button", { name: "Inserir workspace" }));
+      fireEvent.click(screen.getByRole("button", { name: "Inserir projeto" }));
       expect(prompt).toHaveValue("Summarize yesterday's sessions.{{ .WorkspaceID }}");
     } finally {
       act(() => {
@@ -506,7 +506,7 @@ describe("AutomationEditorDialog", () => {
       within(details)
         .getAllByRole("button")
         .map(chip => chip.textContent)
-    ).toEqual(["session_id", "agent_name", "stop_reason", "workspace"]);
+    ).toEqual(["session_id", "agent_name", "stop_reason", "project"]);
     const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
     prompt.setSelectionRange(prompt.value.length, prompt.value.length);
     fireEvent.click(within(details).getByRole("button", { name: "Insert stop_reason" }));

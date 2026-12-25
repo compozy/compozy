@@ -151,8 +151,8 @@ func accountCommandClass(cmd *cobra.Command, deps commandDeps) cliAccountClass {
 		return accountCommandBootstrap
 	case "config reload", "config apply-history":
 		return accountCommandLocal
-	case "whoami", "skill create", "extension init", "extension build", "extension validate", "extension list",
-		"extension install", "extension enable", "extension disable":
+	case "whoami", "skill create", "extension init", extensionBuildCommand, extensionValidateCommand, "extension list",
+		extensionInstallCommand, "extension enable", "extension disable":
 		return accountCommandOffline
 	case "me", "notify":
 		if credentials := agentCredentialsFromEnv(deps); credentials.SessionID != "" &&

@@ -7,14 +7,17 @@ import (
 	"fmt"
 )
 
+// uniqueSummaryStatistics describes an index with one row for each value.
+const uniqueSummaryStatistics = "4000000 1"
+
 // eventSummaryStatistics describes the ledger of a busy computer to the query planner: the rows of
 // each index, and then the average rows for each longer prefix of its columns. An analysis of the
 // real table holds the write lock for many seconds, so these values replace it. They do not need to
 // be exact. They only keep the order of the indexes, from the most to the least selective.
 var eventSummaryStatistics = map[string]string{
 	// The unique index on id has another name in a database from before the declarative schema.
-	"event_summaries_id":                 "4000000 1",
-	"sqlite_autoindex_event_summaries_1": "4000000 1",
+	"event_summaries_id":                 uniqueSummaryStatistics,
+	"sqlite_autoindex_event_summaries_1": uniqueSummaryStatistics,
 	"idx_summaries_activity":             "4000000 2000000 500000 250000 1",
 	"idx_summaries_actor":                "400000 100000 400",
 	"idx_summaries_failures_timestamp":   "40000 1 1",
@@ -22,7 +25,7 @@ var eventSummaryStatistics = map[string]string{
 	"idx_summaries_profile_timestamp":    "4000000 2000000 1",
 	"idx_summaries_run":                  "400000 2000",
 	"idx_summaries_session":              "4000000 4000",
-	"idx_summaries_timestamp":            "4000000 1",
+	"idx_summaries_timestamp":            uniqueSummaryStatistics,
 	"idx_summaries_type":                 "4000000 50000",
 	"idx_summaries_workspace":            "4000000 1000000",
 	"idx_summaries_worktree":             "1000000 10000",

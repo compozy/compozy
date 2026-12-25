@@ -156,13 +156,9 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	if err != nil {
 		return toolspkg.PolicyInputs{}, err
 	}
-	inputs, err := nativeToolPolicyInputs(cfg)
+	inputs, err := r.configuredPolicyInputs(cfg)
 	if err != nil {
 		return toolspkg.PolicyInputs{}, err
-	}
-	inputs.ApprovalAvailable = r.approvalAvailable
-	if r.mcpResourceNames != nil {
-		inputs.MCPResourceNames = r.mcpResourceNames()
 	}
 	if err := r.applyScopedSourceGrants(ctx, &inputs, resolvedScope, resolvedWorkspace); err != nil {
 		return toolspkg.PolicyInputs{}, err
@@ -194,6 +190,18 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 		if err := r.resolveCheckInPolicy(ctx, &inputs, info, resolvedScope, resolvedWorkspace, cfg); err != nil {
 			return inputs, err
 		}
+	}
+	return inputs, nil
+}
+
+func (r *nativeToolPolicyResolver) configuredPolicyInputs(cfg *compozyconfig.Config) (toolspkg.PolicyInputs, error) {
+	inputs, err := nativeToolPolicyInputs(cfg)
+	if err != nil {
+		return toolspkg.PolicyInputs{}, err
+	}
+	inputs.ApprovalAvailable = r.approvalAvailable
+	if r.mcpResourceNames != nil {
+		inputs.MCPResourceNames = r.mcpResourceNames()
 	}
 	return inputs, nil
 }

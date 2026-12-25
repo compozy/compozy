@@ -20,6 +20,8 @@ const (
 	startOutcomeCanceled  = "canceled"
 
 	startErrorLogBytes = 2048
+
+	stageLogKey = "stage"
 )
 
 // startTrace describes one agent start in the daemon log. Each stage is a debug line. One line reports the result
@@ -53,6 +55,22 @@ func (d *Driver) newStartTrace(opts StartOpts) *startTrace {
 	}
 }
 
+type startTraceKey struct{}
+
+// withStartTrace gives the steps of one start their trace.
+func withStartTrace(ctx context.Context, trace *startTrace) context.Context {
+	return context.WithValue(ctx, startTraceKey{}, trace)
+}
+
+// startTraceFrom returns nil outside a start.
+func startTraceFrom(ctx context.Context) *startTrace {
+	trace, ok := ctx.Value(startTraceKey{}).(*startTrace)
+	if !ok {
+		return nil
+	}
+	return trace
+}
+
 // loggerOr returns the logger of the start, or fallback outside a start.
 func (t *startTrace) loggerOr(fallback *slog.Logger) *slog.Logger {
 	if t == nil {
@@ -79,7 +97,7 @@ func (t *startTrace) stage(name, outcome string, startedAt time.Time, attrs ...a
 	}
 	t.mu.Unlock()
 	t.logger.Debug("acp.start.stage", append([]any{
-		"stage", name, "outcome", outcome, "duration_ms", duration.Milliseconds(),
+		stageLogKey, name, "outcome", outcome, "duration_ms", duration.Milliseconds(),
 	}, attrs...)...)
 }
 

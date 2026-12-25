@@ -188,7 +188,7 @@ func TestConfigLoadCacheInvalidationAndIsolation(t *testing.T) {
 		var first, second int
 		load(&first)
 		key := configLoadCacheKey{homePaths: homePaths, warningSink: true}
-		stored, ok := defaultConfigLoadCache.get(key)
+		stored, ok := defaultConfigLoadCache.get(&key)
 		if !ok || stored.Defaults.Agent != "cached" {
 			t.Fatalf("cached load = %q, %t, want a reusable entry", stored.Defaults.Agent, ok)
 		}

@@ -133,7 +133,7 @@ func (m *Manager) reportPromptDispatchIndeterminate(
 	summary string,
 ) {
 	session, _ := m.Get(admission.SessionID)
-	attrs := []any{promptEvidenceMessageIDKey, admission.MessageID, "turn_id", admission.TurnID, "error", cause}
+	attrs := []any{promptEvidenceMessageIDKey, admission.MessageID, turnIDFieldKey, admission.TurnID, "error", cause}
 	if session == nil {
 		// sessionLogger names the session itself only when it is live.
 		attrs = append([]any{sessionIDFieldKey, admission.SessionID}, attrs...)

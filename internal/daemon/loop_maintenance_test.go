@@ -402,7 +402,7 @@ func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
 		}
 		for _, id := range executionIDs {
 			lab.queued = append(lab.queued, execution.QueuedCoordinator{
-				Key: execution.Key{WorkspaceID: "ws-1", RunID: "run-" + id, ExecutionID: id},
+				WorkspaceID: "ws-1", RunID: "run-" + id, ExecutionID: id,
 			})
 		}
 		logs := &bytes.Buffer{}
@@ -452,7 +452,7 @@ func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
 		attempt("end of the wait", 1)
 		lab.busy = true
 		lab.queued = append(lab.queued, execution.QueuedCoordinator{
-			Key: execution.Key{WorkspaceID: "ws-1", RunID: "run-exec-3", ExecutionID: "exec-3"},
+			WorkspaceID: "ws-1", RunID: "run-exec-3", ExecutionID: "exec-3",
 		})
 		attempt("start of a new wait", 1)
 		lab.now = lab.now.Add(loopCoordinatorWaitReportDelay)

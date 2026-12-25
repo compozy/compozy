@@ -99,7 +99,7 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 func (d *Daemon) sessionMoveTargetResolver(
 	state *bootState,
 ) func(context.Context, string, string) (worktree.Workspace, string, error) {
-	workspaces := daemonWorktreeWorkspaceResolver{
+	workspaces := &daemonWorktreeWorkspaceResolver{
 		resolver: state.workspaceResolver, homePaths: d.homePaths, profileNames: bootProfileNameResolver{state: state},
 	}
 	return func(ctx context.Context, repository, requestedProfile string) (worktree.Workspace, string, error) {

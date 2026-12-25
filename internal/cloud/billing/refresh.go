@@ -107,7 +107,7 @@ func (s *Service) refreshOnce(ctx context.Context, refresh subscriptionRefresh) 
 			}
 		}
 		if refresh.id != "" {
-			outcome.ended, err = s.saveFetchedSubscription(ctx, q, refresh, fetched)
+			outcome.ended, err = s.saveFetchedSubscription(ctx, q, refresh, &fetched)
 			if err != nil {
 				return err
 			}
@@ -201,7 +201,7 @@ func bindSubscriptionAccount(current *plan.Subscription, previous, expected stri
 // saveFetchedSubscription runs with the lock of the subscription. It returns errSubscriptionChanged when the
 // row changed after the read began, because the answer can be older than that change.
 func (s *Service) saveFetchedSubscription(
-	ctx context.Context, q *store.Queries, refresh subscriptionRefresh, fetched fetchedSubscription,
+	ctx context.Context, q *store.Queries, refresh subscriptionRefresh, fetched *fetchedSubscription,
 ) (ended string, err error) {
 	old, savedAt, err := q.BillingSubscriptionVersion(ctx, refresh.id)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {

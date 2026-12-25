@@ -128,7 +128,7 @@ func (m *Manager) recordRefusedAttemptMarker(
 		"phase":                           seq.phase,
 		"attempt":                         attempt,
 		runtimeChangedEvidenceProviderKey: strings.TrimSpace(route.Provider),
-		"model":                           strings.TrimSpace(route.Model),
+		sessionModelConfigKey:             strings.TrimSpace(route.Model),
 	}
 	if failure != nil {
 		evidence["failure_kind"] = string(failure.Kind)

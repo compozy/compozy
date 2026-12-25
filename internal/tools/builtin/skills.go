@@ -113,11 +113,13 @@ const skillViewInputSchema = `{
 		},
 		"section":{
 			"type":"string",
-			"description":"Heading of the document. Returns this heading with its text and subsections instead of the complete document."
+			"description":
+				"Heading of the document. Returns this heading with its text and subsections instead of the complete document."
 		},
 		"outline":{
 			"type":"boolean",
-			"description":"Returns the headings of the document and their sizes in bytes, without the text. Do not combine with section."
+			"description":
+				"Returns the headings of the document and their sizes in bytes, without the text. Do not combine with section."
 		}
 	},
 	"not":{"required":["name","command_id"]},

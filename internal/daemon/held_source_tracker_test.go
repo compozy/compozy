@@ -85,11 +85,11 @@ func TestHeldSourceTracker(t *testing.T) {
 		requireDue("a change of the user config", true)
 
 		tracker.report(t.Context(), "hooks", held)
-		now = now.Add(heldSourceRetryMin)
+		now = now.Add(heldSourceRetryBase)
 		requireDue("the first delay", true)
-		now = now.Add(heldSourceRetryMin)
+		now = now.Add(heldSourceRetryBase)
 		requireDue("the first delay again", false)
-		now = now.Add(heldSourceRetryMin)
+		now = now.Add(heldSourceRetryBase)
 		requireDue("the double delay", true)
 
 		tracker.report(t.Context(), "hooks", nil)

@@ -5796,7 +5796,7 @@ describe("SessionThread transcript states", () => {
     try {
       vi.setSystemTime(new Date("2026-07-07T12:12:00Z"));
       const session = runningStatusSession("2026-07-07T12:00:00Z");
-      const row = (supervision?: typeof session.supervision) => (
+      const row = (supervision: typeof session.supervision = null) => (
         <SessionThinkingRow
           session={{ ...session, supervision }}
           running

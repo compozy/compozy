@@ -95,6 +95,14 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 		target.InputCommand = strings.TrimSpace(*req.LoopInputCommand)
 		next.LoopTarget = target
 	}
+	applyAutomationJobPolicyPatch(&next, &req)
+	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
+		return automationpkg.Job{}, err
+	}
+	return next, nil
+}
+
+func applyAutomationJobPolicyPatch(next *automationpkg.Job, req *UpdateJobRequest) {
 	if req.Enabled != nil {
 		next.Enabled = *req.Enabled
 	}
@@ -107,10 +115,6 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 	if req.FailureLimit != nil {
 		next.FailureLimit = *req.FailureLimit
 	}
-	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
-		return automationpkg.Job{}, err
-	}
-	return next, nil
 }
 
 // ValidateAutomationManagedJobUpdate accepts only an enabled update for a job that config.toml or an

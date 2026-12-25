@@ -336,9 +336,10 @@ func setExtensionEnablementOperationSpec() OperationSpec {
 				Body:        contract.ExtensionOperationErrorPayload{},
 			},
 			{
-				Status:      422,
-				Description: "Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet",
-				Body:        contract.ExtensionOperationErrorPayload{},
+				Status: 422,
+				Description: "Extension inputs are required, the extension did not start, " +
+					"or experimental: its dependencies are unmet",
+				Body: contract.ExtensionOperationErrorPayload{},
 			},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specExtensionNotFoundDescription, Body: contract.ErrorPayload{}},

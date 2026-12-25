@@ -354,17 +354,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 		return nil, errors.New("automation: dispatch context is required")
 	}
 	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
-		retiredErr := req.Job.ValidateForWrite("dispatch.job")
-		d.logger.Warn(
-			"automation.dispatch.retired_target_skipped",
-			"job_id", strings.TrimSpace(req.Job.ID),
-			"job_name", strings.TrimSpace(req.Job.Name),
-			"target", "task",
-		)
-		if req.ReservedRun != nil {
-			return d.finishRun(ctx, req.ReservedRun, RunCancelled, retiredErr)
-		}
-		return nil, retiredErr
+		return d.refuseRetiredTarget(ctx, req.Job, req.ReservedRun)
 	}
 	if err := req.Validate("dispatch"); err != nil {
 		return nil, err

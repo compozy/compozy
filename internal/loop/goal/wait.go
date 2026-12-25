@@ -57,15 +57,7 @@ func (e *Executor) waitBeforeWork(ctx context.Context, segment *segmentState) (*
 			return e.waitFailureBoundary(ctx, segment, loop.ReasonCodeGoalWaitUnavailable)
 		}
 		if !waiting {
-			if err := loop.AcquireActionSlot(ctx); err != nil {
-				return nil, err
-			}
-			if segment.checkpoint.Phase == checkpointPhaseWaiting || segment.checkpoint.WaitStartedAt != nil {
-				segment.checkpoint, err = e.store.SetWaitState(ctx, WaitCheckpointRequest{
-					Checkpoint: segment.checkpoint,
-				})
-			}
-			return nil, err
+			return nil, e.continueAfterWait(ctx, segment)
 		}
 		if segment.checkpoint.Phase != checkpointPhaseWaiting {
 			segment.checkpoint, err = e.store.SetWaitState(ctx, WaitCheckpointRequest{
@@ -103,6 +95,18 @@ func (e *Executor) waitBeforeWork(ctx context.Context, segment *segmentState) (*
 			return &turnBoundary{checkpoint: checkpoint, control: control}, err
 		}
 	}
+}
+
+func (e *Executor) continueAfterWait(ctx context.Context, segment *segmentState) error {
+	if err := loop.AcquireActionSlot(ctx); err != nil {
+		return err
+	}
+	if segment.checkpoint.Phase != checkpointPhaseWaiting && segment.checkpoint.WaitStartedAt == nil {
+		return nil
+	}
+	checkpoint, err := e.store.SetWaitState(ctx, WaitCheckpointRequest{Checkpoint: segment.checkpoint})
+	segment.checkpoint = checkpoint
+	return err
 }
 
 // checkWaitBudget fences the budget of a waiting Goal. The first check of a wait records the

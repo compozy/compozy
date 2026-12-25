@@ -66,7 +66,7 @@ func (c DesktopConfig) validateForOS(goos string) error {
 		return desktopEditorCommandError("the executable cannot contain a placeholder")
 	}
 	// Node refuses to spawn a batch file without a shell, and the opener never uses one.
-	if goos == "windows" {
+	if goos == windowsGOOS {
 		lower := strings.ToLower(executable)
 		if strings.HasSuffix(lower, ".cmd") || strings.HasSuffix(lower, ".bat") {
 			return desktopEditorCommandError("use the editor's .exe path, not a .cmd or .bat shim")

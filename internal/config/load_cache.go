@@ -69,6 +69,8 @@ type envRecorder struct {
 	observed []observedEnvVar
 }
 
+const windowsGOOS = "windows"
+
 func newEnvRecorder() *envRecorder {
 	r := &envRecorder{
 		seen: make(map[string]struct{}, 16),
@@ -76,7 +78,7 @@ func newEnvRecorder() *envRecorder {
 	// Record ambient process variables read directly outside the lookup callback.
 	r.lookup("HOME")
 	r.lookup("TZ")
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsGOOS {
 		r.lookup("USERPROFILE")
 	}
 	return r
@@ -145,9 +147,9 @@ var defaultConfigLoadCache = &configLoadCache{
 	entries: make(map[configLoadCacheKey]*configLoadCacheEntry),
 }
 
-func (c *configLoadCache) get(key configLoadCacheKey) (Config, bool) {
+func (c *configLoadCache) get(key *configLoadCacheKey) (Config, bool) {
 	c.mu.RLock()
-	entry := c.entries[key]
+	entry := c.entries[*key]
 	c.mu.RUnlock()
 	if entry == nil || !entry.matches() {
 		return Config{}, false
@@ -156,9 +158,9 @@ func (c *configLoadCache) get(key configLoadCacheKey) (Config, bool) {
 	return CloneConfig(&entry.cfg), true
 }
 
-func (c *configLoadCache) getSkills(key configLoadCacheKey) (SkillsConfig, bool) {
+func (c *configLoadCache) getSkills(key *configLoadCacheKey) (SkillsConfig, bool) {
 	c.mu.RLock()
-	entry := c.entries[key]
+	entry := c.entries[*key]
 	c.mu.RUnlock()
 	if entry == nil || !entry.matches() {
 		return SkillsConfig{}, false
@@ -170,7 +172,7 @@ func (c *configLoadCache) getSkills(key configLoadCacheKey) (SkillsConfig, bool)
 // LoadSkillsForHome returns only the Skills section of the effective global config,
 // avoiding a full Config deep-clone on cache hits in workspace scanning hot paths.
 func LoadSkillsForHome(homePaths HomePaths) (SkillsConfig, error) {
-	key := configLoadCacheKey{homePaths: homePaths}
+	key := &configLoadCacheKey{homePaths: homePaths}
 	if cached, ok := defaultConfigLoadCache.getSkills(key); ok {
 		return cached, nil
 	}
@@ -200,7 +202,7 @@ func allCachedFilesMatch(files []cachedFileState) bool {
 }
 
 func (c *configLoadCache) put(
-	key configLoadCacheKey,
+	key *configLoadCacheKey,
 	files []cachedFileState,
 	envObserved []observedEnvVar,
 	cfg *Config,
@@ -215,10 +217,10 @@ func (c *configLoadCache) put(
 	entry.accessSeq.Store(c.seq.Add(1))
 
 	c.mu.Lock()
-	if _, exists := c.entries[key]; !exists && len(c.entries) >= maxConfigLoadCacheEntries {
+	if _, exists := c.entries[*key]; !exists && len(c.entries) >= maxConfigLoadCacheEntries {
 		c.evictOldestLocked()
 	}
-	c.entries[key] = entry
+	c.entries[*key] = entry
 	c.mu.Unlock()
 }
 

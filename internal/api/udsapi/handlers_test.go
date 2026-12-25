@@ -1373,7 +1373,7 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			assert: func(t *testing.T, recorder *httptest.ResponseRecorder) {
 				t.Helper()
-				if !strings.Contains(recorder.Body.String(), "404") {
+				if !strings.Contains(recorder.Body.String(), `"code":"route_not_found"`) {
 					t.Fatalf("removed install body: %s", recorder.Body.String())
 				}
 			},
@@ -3656,7 +3656,8 @@ func TestDaemonProfiles(t *testing.T) {
 		if active.observedRate != 1 {
 			t.Fatalf("capture never enabled mutex sampling: %d", active.observedRate)
 		}
-		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "canceled") {
+		// The client ended the request, so the answer is not a server error.
+		if response.Code != 499 || !strings.Contains(response.Body.String(), "canceled") {
 			t.Fatalf("cancel: %d %s", response.Code, response.Body)
 		}
 		if rate := runtime.SetMutexProfileFraction(-1); rate != 0 {

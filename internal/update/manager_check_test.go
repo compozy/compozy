@@ -758,7 +758,7 @@ func TestManagerCheck(t *testing.T) {
 		t.Parallel()
 
 		goBinDir := filepath.Join("dora's code", "bin")
-		quotedGoBinDir := "'" + filepath.Join(`dora'\''s code`, "bin") + "'"
+		quotedGoBinDir := "'" + strings.ReplaceAll(goBinDir, "'", `'\''`) + "'"
 		manager := &Manager{
 			currentVersion: "v1.0.0", runtimeOS: runtimeOSLinux, runtimeArch: runtimeArchAMD64,
 			executablePath: filepath.Join(goBinDir, "compozy"),

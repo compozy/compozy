@@ -16,6 +16,28 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+// nativeRuntimeStartToolError returns nil when the error is not a refusal of the agent runtime.
+func nativeRuntimeStartToolError(id toolspkg.ToolID, err error) error {
+	if refusal, ok := errors.AsType[*session.MCPReloadError](err); ok {
+		result := toolspkg.NewToolError(toolspkg.ErrorCode(session.MCPReloadFailedCode), id, refusal.Error(), err)
+		result.HTTPStatus = http.StatusConflict
+		result.PublicMessage = refusal.Error()
+		result.Retryable = true
+		result.ClientMessageID = refusal.ClientMessageID
+		result.ProviderError = diagnostics.RedactAndBound(refusal.Cause.Error(), 2048)
+		return result
+	}
+	if refusal, ok := errors.AsType[*session.ProviderStartError](err); ok {
+		result := toolspkg.NewToolError(toolspkg.ErrorCode(session.ProviderStartFailedCode), id, refusal.Error(), err)
+		result.HTTPStatus = http.StatusConflict
+		result.PublicMessage = refusal.Error()
+		result.Retryable = true
+		result.ProviderError = refusal.ProviderError()
+		return result
+	}
+	return nil
+}
+
 func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error {
 	if _, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 		return core.NativeToolError(id, err)
@@ -39,22 +61,8 @@ func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error 
 		result.Retryable = true
 		return result
 	}
-	if refusal, ok := errors.AsType[*session.MCPReloadError](err); ok {
-		result := toolspkg.NewToolError(toolspkg.ErrorCode(session.MCPReloadFailedCode), id, refusal.Error(), err)
-		result.HTTPStatus = http.StatusConflict
-		result.PublicMessage = refusal.Error()
-		result.Retryable = true
-		result.ClientMessageID = refusal.ClientMessageID
-		result.ProviderError = diagnostics.RedactAndBound(refusal.Cause.Error(), 2048)
-		return result
-	}
-	if refusal, ok := errors.AsType[*session.ProviderStartError](err); ok {
-		result := toolspkg.NewToolError(toolspkg.ErrorCode(session.ProviderStartFailedCode), id, refusal.Error(), err)
-		result.HTTPStatus = http.StatusConflict
-		result.PublicMessage = refusal.Error()
-		result.Retryable = true
-		result.ProviderError = refusal.ProviderError()
-		return result
+	if refusal := nativeRuntimeStartToolError(id, err); refusal != nil {
+		return refusal
 	}
 	if errors.Is(err, workspace.ErrWorkspaceRootMissing) {
 		return toolspkg.NewToolError(

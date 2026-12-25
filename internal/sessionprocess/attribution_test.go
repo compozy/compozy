@@ -1153,7 +1153,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The scan must keep each byte of the path.
-		root = filepath.Join(root, "work tree\nsecond line")
+		root = root + string(filepath.Separator) + "work tree\nsecond line"
 		if err := os.Mkdir(root, 0o700); err != nil {
 			t.Fatal(err)
 		}

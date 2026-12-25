@@ -62,7 +62,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 			{ID: "ws-archived", Name: "Archived", RootDir: t.TempDir(), ArchivedAt: &archivedAt},
 		},
 	}
-	resolver := daemonWorktreeWorkspaceResolver{resolver: stub, homePaths: homePaths}
+	resolver := &daemonWorktreeWorkspaceResolver{resolver: stub, homePaths: homePaths}
 
 	got, err := resolver.ResolveWorktreeWorkspace(t.Context(), resolved.ID, "")
 	if err != nil {
@@ -88,7 +88,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 			profileStub := &daemonWorktreeResolverStub{resolved: resolved, profiled: workspacepkg.ResolvedWorkspace{
 				ID: resolved.ID, Name: resolved.Name, RootDir: workspaceRoot, Config: profileConfig,
 			}}
-			profileResolver := daemonWorktreeWorkspaceResolver{resolver: profileStub, homePaths: homePaths,
+			profileResolver := &daemonWorktreeWorkspaceResolver{resolver: profileStub, homePaths: homePaths,
 				profileNames: loopProfileNameResolverStub{"profile-owner": "owner"}}
 			got, err := profileResolver.ResolveWorktreeWorkspace(t.Context(), resolved.ID, "profile-owner")
 			if err != nil || profileStub.profileName != "owner" || got.Root != workspaceRoot ||
@@ -128,7 +128,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 			profileStub := &daemonWorktreeResolverStub{
 				listed: []workspacepkg.Workspace{{ID: resolved.ID, Name: resolved.Name, RootDir: root}},
 			}
-			profileResolver := daemonWorktreeWorkspaceResolver{
+			profileResolver := &daemonWorktreeWorkspaceResolver{
 				resolver: profileStub, homePaths: paths,
 				trashProfiles: func(context.Context) ([]profilepkg.Profile, error) {
 					return []profilepkg.Profile{
@@ -155,7 +155,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 		},
 	)
 
-	empty := daemonWorktreeWorkspaceResolver{homePaths: homePaths}
+	empty := &daemonWorktreeWorkspaceResolver{homePaths: homePaths}
 	if _, err := empty.ResolveWorktreeWorkspace(t.Context(), "missing", ""); !errors.Is(
 		err, worktree.ErrNotFound,
 	) {
@@ -1432,7 +1432,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		prs := worktree.NewPullRequestService(t.Context(), nil, nil, git, nil)
 		t.Cleanup(prs.Close)
-		adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+		adapter := sessionPullRequestAdapter{service: prs, resolver: &daemonWorktreeWorkspaceResolver{
 			resolver: stub, homePaths: testHomePaths(t),
 		}}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
@@ -1477,7 +1477,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		prs := worktree.NewPullRequestService(ctx, nil, nil, git, nil)
 		t.Cleanup(prs.Close)
-		adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+		adapter := sessionPullRequestAdapter{service: prs, resolver: &daemonWorktreeWorkspaceResolver{
 			resolver: stub, homePaths: testHomePaths(t),
 		}}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
@@ -1531,7 +1531,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				stub.listed = append(stub.listed, workspacepkg.Workspace{ID: id, RootDir: "/" + id})
 			}
 			adapter := sessionPullRequestAdapter{
-				service: prs, resolver: daemonWorktreeWorkspaceResolver{resolver: stub},
+				service: prs, resolver: &daemonWorktreeWorkspaceResolver{resolver: stub},
 			}
 			started := time.Now()
 			keys, defaults := adapter.CatalogRepositories(t.Context(), store.ReadScope{AllProfiles: true}, nil)
@@ -1574,7 +1574,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			}
 		}
 		paths := testHomePaths(t)
-		resolver := daemonWorktreeWorkspaceResolver{
+		resolver := &daemonWorktreeWorkspaceResolver{
 			homePaths: paths,
 			resolver: &daemonWorktreeResolverStub{
 				resolved: workspacepkg.ResolvedWorkspace{
@@ -1645,7 +1645,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				t.Fatal(err)
 			}
 			paths := testHomePaths(t)
-			resolver := daemonWorktreeWorkspaceResolver{homePaths: paths, resolver: &daemonWorktreeResolverStub{
+			resolver := &daemonWorktreeWorkspaceResolver{homePaths: paths, resolver: &daemonWorktreeResolverStub{
 				resolved: workspacepkg.ResolvedWorkspace{
 					ID:      "ws",
 					RootDir: root,

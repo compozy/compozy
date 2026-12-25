@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	heldSourceRetryMin     = time.Minute
+	heldSourceRetryBase    = time.Minute
 	heldSourceRetryMax     = time.Hour
 	heldSourceMessageBytes = 1024
 )
@@ -102,7 +102,7 @@ func (t *heldSourceTracker) report(ctx context.Context, publisher string, held h
 	}
 	if found {
 		t.files = nil
-		t.retryDelay = heldSourceRetryMin
+		t.retryDelay = heldSourceRetryBase
 		t.retryAt = t.now().Add(t.retryDelay)
 	}
 }
@@ -128,7 +128,7 @@ func (t *heldSourceTracker) due() bool {
 	now := t.now()
 	switch {
 	case previous != nil && !filesnap.Equal(previous, current):
-		t.retryDelay = heldSourceRetryMin
+		t.retryDelay = heldSourceRetryBase
 	case !now.Before(t.retryAt):
 		t.retryDelay = min(t.retryDelay*2, heldSourceRetryMax)
 	default:

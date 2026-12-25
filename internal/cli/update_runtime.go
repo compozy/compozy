@@ -113,7 +113,7 @@ func (r *cliUpdateRuntime) restartRunningDaemon(ctx context.Context) error {
 	progress := newRestartProgressWatch(r.deps, r.restartProgress)
 	progress.onStatus, progress.acceptServing = r.restartStatus, r.acceptServing
 	for {
-		_, err = waitForSettingsRestart(
+		err = waitForSettingsRestart(
 			ctx,
 			r.deps,
 			localRestartStatusClient{homePaths: r.homePaths, remote: client},

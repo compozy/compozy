@@ -125,6 +125,11 @@ function expectNoSkippedHeadingLevels() {
   expect(levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1)).toEqual([]);
 }
 
+// The page keeps one request for the notes, so each case starts without it.
+afterEach(() => {
+  resetReleaseSearchTexts();
+});
+
 describe("changelog release page", () => {
   it("keeps every published section, the migration and each pull request link", async () => {
     const current = release("v0.5.0", {
@@ -451,7 +456,6 @@ describe("changelog index", () => {
       Array.from(document.querySelectorAll("li[id^='v']"), item => item.getAttribute("id"));
 
     afterEach(() => {
-      resetReleaseSearchTexts();
       releaseSearch.loadReleaseSearchTexts.mockReset().mockResolvedValue({});
       window.history.replaceState(null, "", "/");
     });
