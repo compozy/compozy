@@ -3742,6 +3742,10 @@ func TestSessionToolPageIntegration(t *testing.T) {
 	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
 	mustExecuteRoot(t, h.deps, "workspace", "add", h.workspace, "--name", "alpha", "-o", "json")
 	created := createIntegrationSession(t, h, "tool-page", "alpha")
+	answer := mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, "Say this.")
+	if !strings.Contains(answer, "Say this.") || strings.Contains(answer, "Prompt Events") {
+		t.Fatalf("session prompt answer = %q, want the text of the agent without an event table", answer)
+	}
 	for _, msg := range []string{"__tool_call__", "__tool_result__"} {
 		mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, msg, "-o", "json")
 	}

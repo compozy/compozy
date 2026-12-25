@@ -579,6 +579,45 @@ func TestUnixSocketClientSessionPromptTerminalContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report an event before the turn ends", func(t *testing.T) {
+		t.Parallel()
+
+		seen := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			if _, err := io.WriteString(w, "data: {\"type\":\"agent_message\",\"text\":\"first\"}\n\n"); err != nil {
+				t.Errorf("write the first event: %v", err)
+			}
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("flush the first event: %v", err)
+			}
+			select {
+			case <-seen:
+			case <-r.Context().Done():
+				return
+			}
+			if _, err := io.WriteString(w, "data: {\"type\":\"done\"}\n\n"); err != nil {
+				t.Errorf("write the last event: %v", err)
+			}
+		}))
+		t.Cleanup(server.Close)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		ctx = withSessionPromptObserver(ctx, func(event *AgentEventRecord) error {
+			if event.Text == "first" {
+				close(seen)
+			}
+			return nil
+		})
+		record, err := testDaemonHTTPClient(t, server).doSessionPrompt(
+			ctx, http.MethodPost, "/api/workspaces/ws-1/sessions/sess-1/prompt", SessionPromptRequest{Message: "hello"},
+		)
+		if err != nil || len(record.Events) != 2 {
+			t.Fatalf("doSessionPrompt() = %#v, %v, want both events", record.Events, err)
+		}
+	})
+
 	t.Run("Should forward streamed frames before returning the terminal error", func(t *testing.T) {
 		t.Parallel()
 
@@ -4785,6 +4824,68 @@ func TestDoRequestSetsHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("doSSE() error = %v", err)
 	}
+}
+
+func TestDoSSEStreamEvents(t *testing.T) {
+	t.Parallel()
+
+	stream := func(t *testing.T, body string, handler SSEHandler) error {
+		t.Helper()
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return newHTTPResponse(http.StatusOK, body), nil
+			})},
+		}
+		return client.doSSE(t.Context(), "/api/logs/stream", nil, "", handler)
+	}
+
+	t.Run("Should fail when the daemon ends the stream with an error", func(t *testing.T) {
+		t.Parallel()
+
+		var seen []string
+		body := "id: 1\nevent: done\ndata: {}\n\nevent: error\ndata: {\"error\":\"log store is closed\"}\n\n"
+		err := stream(t, body, func(event SSEEvent) error {
+			seen = append(seen, event.Event)
+			return nil
+		})
+		if err == nil || err.Error() != "log store is closed" {
+			t.Fatalf("doSSE() error = %v, want the error of the daemon", err)
+		}
+		if got := cliExitCodeForError(err); got != agentidentity.ExitUnavailable {
+			t.Fatalf("exit code = %d, want %d", got, agentidentity.ExitUnavailable)
+		}
+		if !slices.Equal(seen, []string{"done"}) {
+			t.Fatalf("handled events = %q, want only done", seen)
+		}
+	})
+
+	t.Run("Should deliver a session event with the name error", func(t *testing.T) {
+		t.Parallel()
+
+		var seen SSEEvent
+		err := stream(t, "id: 7\nevent: error\ndata: {\"type\":\"error\"}\n\n", func(event SSEEvent) error {
+			seen = event
+			return nil
+		})
+		if err != nil || seen.ID != "7" {
+			t.Fatalf("doSSE() = %#v, %v, want event 7", seen, err)
+		}
+	})
+
+	t.Run("Should deliver a tool result larger than one mebibyte", func(t *testing.T) {
+		t.Parallel()
+
+		const size = 3 << 20
+		delivered := 0
+		err := stream(t, "id: 1\ndata: "+strings.Repeat("r", size)+"\n\n", func(event SSEEvent) error {
+			delivered = len(event.Data)
+			return nil
+		})
+		if err != nil || delivered != size {
+			t.Fatalf("doSSE() delivered %d bytes and %v, want %d", delivered, err, size)
+		}
+	})
 }
 
 func TestClientCallersShouldOwnResponseBodies(t *testing.T) {

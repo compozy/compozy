@@ -66,6 +66,10 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			request.Message, err = messageFromFile(cmd, request.Message)
+			if err != nil {
+				return err
+			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
 				return err
@@ -92,6 +96,8 @@ func newSessionContinueCommand(deps commandDeps) *cobra.Command {
 		"1-based declared route of the agent's fallback_chain (excludes every runtime flag)")
 	cmd.Flags().StringVar(&flags.name, "name", "", "Name of the new session (defaults to the source title)")
 	cmd.Flags().StringVar(&flags.message, "message", "", "First message for the new session")
+	addMessageFileFlag(cmd)
+	mustMarkFlagsMutuallyExclusive(cmd, "message", messageFileFlagName)
 	addDeriveFenceFlags(cmd, &flags.epoch, &flags.generation, &flags.maxSequence)
 	const replaceSourceHelp = "Stop and hide the source after the new session takes its place"
 	cmd.Flags().BoolVar(&flags.replaceSource, "replace-source", false, replaceSourceHelp)
