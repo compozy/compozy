@@ -1759,6 +1759,13 @@ When a session behaves unexpectedly:
 
 Do not treat stale UI state or chat messages as runtime authority.
 
+On a network with a proxy, extensions, hooks, stdio MCP servers and isolated providers receive the proxy
+and CA variables of the daemon. They do not receive a proxy address with a user name or a password: the
+daemon log has one `network.proxy_variable_withheld` warning with the variable name. Set `secret_env` in the
+definition of a program that needs that address. Remote MCP servers and extension downloads never use the
+proxy. `compozy service status -o json` lists the names of these variables in the user service under
+`environment`.
+
 For the `agy` built-in, the runtime is the official Antigravity CLI launched as `agy acp`, and
 authentication is protocol-owned: sign in explicitly with
 `compozy provider auth login agy`, verify with `compozy provider list` (or `compozy provider auth status agy --remote`),
