@@ -4935,9 +4935,12 @@ describe("SessionThread transcript states", () => {
     expect(within(row).getByTestId("tool-call-state-word")).toHaveTextContent("failed");
     expect(row.querySelector('[data-slot="tool-call-row-preview"]')).toHaveTextContent("deploy");
     await user.click(row.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
-    expect(row.querySelector('[data-slot="tool-call-row-error"]')).toHaveTextContent(
-      "terminal/create denied before writing workspace marker"
-    );
+    const command = within(row).getByTestId("bash-content");
+    const diagnostic = "terminal/create denied before writing workspace marker";
+    expect(within(command).getByText(diagnostic)).toBeVisible();
+    expect(within(row).getAllByText(diagnostic)).toHaveLength(1);
+    expect(within(command).getByTestId("bash-stderr")).toHaveTextContent("provider diagnostic");
+    expect(command).not.toHaveTextContent("stale nested provider error");
   });
 
   // Suite: oversized tool-result normalization.
