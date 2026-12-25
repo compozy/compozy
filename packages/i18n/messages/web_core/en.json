@@ -98,7 +98,7 @@
     "web_core_failed_to_load_provider_usage": "Failed to load provider usage",
     "web_core_failed_to_load_usage_for_id": "Failed to load usage for \"{id}\"",
     "web_core_couldnt_refresh_provider_usage": "Couldn't refresh provider usage",
-    "web_core_daemon_unavailable": "Daemon unavailable",
+    "web_core_daemon_unavailable": "CompozyOS unavailable",
     "web_core_fallback_unexpected_response": "{fallback}: unexpected response",
     "web_core_format_amount_of_format_amount_1": "{format_amount} of {format_amount_1}",
     "web_core_format_amount_used": "{format_amount} used",

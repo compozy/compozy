@@ -384,7 +384,7 @@ describe("Provider usage components", () => {
       });
       await user.click(screen.getByRole("button", { name: /^Cursor/ }));
       expect(within(row("Cursor")).getByText("Couldn't load usage")).toBeInTheDocument();
-      expect(screen.getByRole("alert")).toHaveTextContent("Daemon unavailable");
+      expect(screen.getByRole("alert")).toHaveTextContent("CompozyOS unavailable");
       expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       expect(within(row("Codex")).getByText("72% used")).toBeInTheDocument();
@@ -446,6 +446,9 @@ describe("Provider usage components", () => {
       expect(screen.queryByRole("status")).toBeNull();
       expect(screen.getByText("Provider usage is turned off")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
+      // One way to the settings: the body's action replaces the footer link.
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument();
     });
   });
 });
