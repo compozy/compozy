@@ -206,16 +206,8 @@ func TestCrashBundleRetention(t *testing.T) {
 		if err := SweepCrashBundles(t.Context(), logsDir, now); err != nil {
 			t.Fatalf("SweepCrashBundles() error = %v", err)
 		}
-		if got, want := storedNames(
-			t,
-			logsDir,
-		), []string{
-			"operator-notes.txt",
-			"recent.json",
-		}; !slices.Equal(
-			got,
-			want,
-		) {
+		want := []string{"operator-notes.txt", "recent.json"}
+		if got := storedNames(t, logsDir); !slices.Equal(got, want) {
 			t.Fatalf("stored files = %v, want %v", got, want)
 		}
 	})

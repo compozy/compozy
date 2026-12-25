@@ -81,7 +81,7 @@ func (h *BaseHandlers) DownloadSupportBundle(c *gin.Context) {
 
 func supportBundleConsentError() error {
 	detail := "Support bundle creation requires explicit consent because bundles include redacted config, " +
-		"log tails, provider metadata, event summaries, and status artifacts."
+		"log tails, crash reports, update history, provider metadata, event summaries, and status artifacts."
 	item := diagnostics.NewItem(diagnostics.ItemSpec{
 		ID:            "support.bundle.consent_required",
 		Code:          contract.CodeBundleConsentRequired,
