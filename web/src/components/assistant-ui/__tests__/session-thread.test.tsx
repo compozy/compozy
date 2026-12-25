@@ -571,6 +571,7 @@ interface ThreadStateOptions {
   /** The Rewind dialog host's request; absent outside a host ("Rewind to here" hides). */
   rewindRequest?: SessionRewindRequestHandler | null;
   submitInterceptor?: ComponentProps<typeof SessionThread>["submitInterceptor"];
+  commandCatalog?: ComponentProps<typeof SessionThread>["commandCatalog"];
   subagentNavigation?: ComponentProps<typeof SessionThread>["subagentNavigation"];
   /** Rendered as a side chat's thread inside the main window's derive hosts (S6). */
   sideChat?: boolean;
@@ -601,6 +602,7 @@ function threadStateElement(
     forkRequest = null,
     rewindRequest = null,
     submitInterceptor,
+    commandCatalog,
     subagentNavigation = null,
     sideChat = false,
   }: ThreadStateOptions
@@ -652,6 +654,7 @@ function threadStateElement(
       subagentControl={subagentControl}
       mcpControl={mcpControl}
       submitInterceptor={submitInterceptor}
+      commandCatalog={commandCatalog}
       subagentNavigation={subagentNavigation}
     />
   );
@@ -9685,6 +9688,82 @@ describe("SessionThread composer attachments", () => {
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
 
+  // Invariant: a paste loses neither the text nor the files that the operator copied. The files of
+  // the clipboard that only repeat the text (a picture of the cells), and the text that only
+  // repeats the files (their names), stay out.
+  it.each<[string, string[], Record<string, string>, string, string[]]>([
+    [
+      "files with their names",
+      ["shot.png", "second.png"],
+      { "text/plain": "shot.png\n/work/second.png" },
+      "Read: ",
+      ["shot.png", "second.png"],
+    ],
+    [
+      "a copied image",
+      ["shot.png"],
+      {
+        "text/plain": "https://example.com/shot.png",
+        "text/html": '<meta charset="utf-8"><img src="https://example.com/shot.png">',
+      },
+      "Read: ",
+      ["shot.png"],
+    ],
+    [
+      "a message with a picture",
+      ["shot.png"],
+      {
+        "text/plain": "the header overlaps",
+        "text/html": '<p>the header overlaps</p><img src="https://example.com/shot.png">',
+      },
+      "Read: the header overlaps",
+      ["shot.png"],
+    ],
+    [
+      "spreadsheet cells with a picture of them",
+      ["cells.png"],
+      {
+        "text/plain": "Total 42",
+        "text/html": "<table><tr><td>Total</td><td>42</td></tr></table>",
+      },
+      "Read: Total 42",
+      [],
+    ],
+    [
+      "text beside a file",
+      ["shot.png"],
+      { "text/plain": "the header overlaps" },
+      "Read: the header overlaps",
+      ["shot.png"],
+    ],
+  ])(
+    "Should keep the text and the files of a paste of %s",
+    async (_label, fileNames, data, expectedText, expectedFiles) => {
+      // jsdom has no ClipboardEvent, and the editor reads its text paste from one.
+      vi.stubGlobal("ClipboardEvent", class ClipboardEventShim extends Event {});
+      renderComposer({ promptImageCapability: "supported" });
+      const editable = await findComposerEditable();
+      await setComposerText("Read: ");
+      await waitFor(() => expect(editable).toHaveTextContent("Read:"));
+      await placeComposerCursor("Read: ".length);
+
+      await act(async () => {
+        fireEvent.paste(editable, {
+          clipboardData: {
+            files: fileNames.map(name => pngFile(name)),
+            types: ["Files", ...Object.keys(data)],
+            getData: (type: string) => data[type] ?? "",
+          },
+        });
+      });
+
+      await waitFor(() => expect(composerText()).toBe(expectedText));
+      expect(
+        screen.queryAllByTestId("composer-attachment-tile").map(tile => tile.textContent)
+      ).toEqual(expectedFiles.map(name => expect.stringContaining(name)));
+    }
+  );
+
   it.each([
     ["close", false],
     ["escape", false],
@@ -10045,6 +10124,18 @@ describe("SessionThread composer attachments", () => {
       })
     ).toBe(true);
     expect(onAttach).toHaveBeenCalledTimes(2);
+    // Copied text with a picture brings both: the picture is staged and the default runs.
+    const picture = pngFile("header.png");
+    expect(
+      fireEvent.paste(input, {
+        clipboardData: {
+          files: [picture],
+          types: ["Files", "text/plain"],
+          getData: () => "the header overlaps",
+        },
+      })
+    ).toBe(true);
+    expect(onAttach).toHaveBeenLastCalledWith([picture]);
   });
 
   it("Should clear an active file drag when prompting becomes unavailable", async () => {
@@ -12755,6 +12846,71 @@ describe("SessionThread composer mentions", () => {
     await setComposerText("@Override @");
     expect(await screen.findByRole("listbox", { name: "Mentions" })).toBeInTheDocument();
   });
+
+  // Invariant: one Escape does one thing. The key that closes a menu, or that an input method
+  // takes, never cancels the edit under it. Owner: composer key handling.
+  it.each([
+    ["@", "Look at @read", "composer-mention-menu"],
+    ["/", "/", "composer-command-menu"],
+  ] as const)(
+    "Should keep an edit and its files when Escape closes the %s menu",
+    async (_trigger, text, menuTestId) => {
+      onTestFinished(() => {
+        sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
+      });
+      vi.stubGlobal(
+        "fetch",
+        createMentionFetchMock({
+          files: [{ path: "README.md", name: "README.md", kind: "file" }],
+        })
+      );
+      const command = {
+        id: "frontend-qa",
+        token: "/frontend-qa",
+        label: "Frontend QA",
+        lane: "skill" as const,
+      };
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+        durableMessageIds: ["transcript_user_001"],
+        contextControl: <ComposerAuiProbe />,
+        commandCatalog: {
+          standaloneSections: [{ id: "skills", label: "Skills", commands: [command] }],
+          inlineSkills: [command],
+        },
+      });
+      const edit = await screen.findByTestId("user-message-rewind");
+      await waitFor(() => expect(edit).toBeEnabled());
+      fireEvent.click(edit);
+      await screen.findByRole("button", { name: "Cancel edit" });
+      await act(async () => {
+        await requireComposerAui().composer.addAttachment(pngFile());
+      });
+      const editable = await findComposerEditable();
+      await setComposerText(text);
+      expect(await screen.findByTestId(menuTestId)).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape" });
+      });
+      await waitFor(() => expect(screen.queryByTestId(menuTestId)).not.toBeInTheDocument());
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape", isComposing: true, keyCode: 229 });
+      });
+      expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+      expect(composerText()).toBe(text);
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("shot.png");
+
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape" });
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+      expect(composerText()).toBe("");
+    }
+  );
 
   it("Should report each failing source in its own group", async () => {
     vi.stubGlobal("fetch", createMentionFetchMock({ filesStatus: 500, sessionsStatus: 500 }));

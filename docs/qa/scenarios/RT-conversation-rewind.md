@@ -134,6 +134,9 @@ that sending replaces this message and later replies without undoing files or to
 1. In an idle or stopped user session, type an unsent draft and select a durable message's Edit action.
    Verify exact multiline text, focus in the composer, no dialog, and unchanged active history.
 2. Cancel through **Cancel edit**, Escape, and clearing the text; verify the conversation is unchanged.
+   Open the `@` menu and the `/` menu during an edit. The first Escape closes the menu and keeps the
+   text and the files. The second Escape cancels the edit. An Escape that ends an input method
+   composition also keeps the edit. During an active turn, Escape cancels the edit and not the turn.
 3. Select again, change the text, and submit with Enter and the send button. Verify one rewind before
    one prompt, the retained prefix, exactly one replacement message, and a fresh response in the same session.
 4. Hold the rewind response while the transcript removes the original row; the composer still completes

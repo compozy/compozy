@@ -24,6 +24,7 @@ import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent } from "react";
 
 import { claimSessionComposerFocus, sessionComposerFocusStore } from "@/systems/session";
+import { readClipboardPaste } from "@/systems/session/lib/session-attachment-paste";
 
 import { readCursorSnapshot, type EditorCursorSnapshot } from "./session-composer-cursor-snapshot";
 import { detectMentionTrigger, type SessionMentionTrigger } from "./session-mention-model";
@@ -332,7 +333,7 @@ export function SessionMentionTriggerPlugin({
 
 /**
  * Clipboard files become composer attachments. Binary never enters the editor;
- * text/markdown clipboard content keeps the default paste path.
+ * text of the same clipboard keeps the default paste path.
  */
 export function SessionComposerPastePlugin() {
   const [editor] = useLexicalComposerContext();
@@ -348,11 +349,11 @@ export function SessionComposerPastePlugin() {
     return editor.registerCommand(
       PASTE_COMMAND,
       event => {
-        if (!isClipboardEvent(event)) return false;
-        const files = Array.from(event.clipboardData?.files ?? []);
-        if (files.length === 0) return false;
-        event.preventDefault();
+        if (!isClipboardEvent(event) || !event.clipboardData) return false;
+        const { files, keepsText } = readClipboardPaste(event.clipboardData);
         addFiles(files);
+        if (keepsText) return false;
+        event.preventDefault();
         return true;
       },
       COMMAND_PRIORITY_HIGH

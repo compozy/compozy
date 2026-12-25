@@ -78,3 +78,16 @@ emptied, and the agent answered. Before: two image tiles loading
 provider.
 
 On a touch device inspect the filename over a pasted image without hovering. With a keyboard, focus the image and verify the same name appears before opening the preview.
+
+## Text and files in one clipboard
+
+A clipboard can hold text and files together. Paste each of these into a session composer that
+already has text, and into the draft of a new side chat:
+
+1. Cells of a spreadsheet, or a paragraph of a text document. The text arrives. No picture tile appears.
+2. A chat message or a web page selection with a picture. The text and the picture both arrive.
+3. An image from **Copy image** in a browser. Only the picture arrives, without its address.
+4. Two files copied in the file manager. Both files arrive, without their names as text.
+
+Component coverage: `session-thread.test.tsx`, the paste cases of the attachments suite. The
+clipboards of real applications still need a walk.
