@@ -169,7 +169,7 @@ func (m *Manager) executeTurnStop(ctx context.Context, run *turnStopRun, cause S
 		err = errors.Join(err, m.rebindCanceledTurn(run))
 	}
 	if result.Verified && run.checkpoint != nil && run.checkpoint.turnID == run.turnID {
-		m.finalizeTurnCheckpoint(run.checkpoint)
+		m.settleTurnCheckpoint(run.checkpoint)
 	}
 	receiptLost := false
 	if err == nil && result.Verified {

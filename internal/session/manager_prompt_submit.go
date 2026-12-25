@@ -211,7 +211,7 @@ func (m *Manager) submitPromptInReservedSlot(
 	pumpStarted := false
 	defer func() {
 		if !pumpStarted {
-			m.finalizeTurnCheckpoint(turnState.checkpoint)
+			m.settleTurnCheckpoint(turnState.checkpoint)
 		}
 	}()
 	dispatchMessage, reserved, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput, turnState)

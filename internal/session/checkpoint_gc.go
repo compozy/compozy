@@ -109,7 +109,8 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 		owners: owners, known: m.checkpoints.emptySessions, empty: make(map[string]store.SessionFilesStamp),
 	}
 	err := m.walkCheckpointSessions(ctx, nil, sweep, func(ctx context.Context, id string) (retErr error) {
-		if active, ok := m.Get(id); ok && active.CurrentTurnID() != "" {
+		// The record of a turn continues for a moment after the turn ends.
+		if active, ok := m.Get(id); (ok && active.CurrentTurnID() != "") || m.checkpoints.captures(id) {
 			owners.KeepSession(id)
 			return nil
 		}
@@ -318,6 +319,12 @@ func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutR
 	}
 	_, err = m.releaseRecoveryPin(ctx, &row)
 	return err
+}
+
+func (c *checkpointServices) captures(id string) bool {
+	c.captureMu.Lock()
+	defer c.captureMu.Unlock()
+	return c.capturing[id] != 0
 }
 
 // A pin can precede its database row. Protect the entire session from the

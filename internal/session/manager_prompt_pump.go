@@ -300,7 +300,8 @@ func (m *Manager) finishPromptPump(
 		m.dispatchTurnEnd(lifecycleCtx, turnState, time.Time{})
 	}
 	if turnState != nil {
-		m.finalizeTurnCheckpoint(turnState.checkpoint)
+		// Before the slot is free, so that the next dispatch waits for the record of this turn.
+		m.settleTurnCheckpoint(turnState.checkpoint)
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)

@@ -34,6 +34,9 @@ func (m *Manager) RewindConversation(
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
+	if err := m.awaitTurnRecord(ctx, request.sessionID); err != nil {
+		return ConversationRewindResult{}, err
+	}
 	ctx, releaseMove, err := m.guardMove(ctx, request.sessionID, moveWrite)
 	if err != nil {
 		return ConversationRewindResult{}, err

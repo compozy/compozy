@@ -192,6 +192,9 @@ func (m *Manager) ListCheckpoints(
 	if opts.Limit < 1 || opts.Limit > 200 {
 		return out, fmt.Errorf("%w: limit must be between 1 and 200", ErrValidation)
 	}
+	if err := m.awaitTurnRecord(ctx, id); err != nil {
+		return out, err
+	}
 	ctx, unlock, err := m.lockConversationOperation(ctx, id)
 	if err != nil {
 		return out, err
@@ -318,6 +321,9 @@ func (m *Manager) PreviewRewind(
 	}
 	if opts.FilesLimit < 1 || opts.FilesLimit > 500 {
 		return out, fmt.Errorf("%w: files_limit must be between 1 and 500", ErrValidation)
+	}
+	if err := m.awaitTurnRecord(ctx, id); err != nil {
+		return out, err
 	}
 	ctx, unlock, err := m.lockConversationOperation(ctx, id)
 	if err != nil {

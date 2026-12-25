@@ -32,7 +32,9 @@ type CheckpointDependencies struct {
 type checkpointServices struct {
 	captureMu sync.Mutex
 	capturing map[string]int
-	sweep     *sessioncheckpoint.RefOwners
+	// settling holds the ended turns whose files are not on record yet.
+	settling map[*turnCheckpoint]chan struct{}
+	sweep    *sessioncheckpoint.RefOwners
 	// emptySessions belongs to the one active retention pass.
 	emptySessions map[string]store.SessionFilesStamp
 	settings      atomic.Pointer[config.SessionCheckpointsConfig]
@@ -76,6 +78,7 @@ type turnCheckpoint struct {
 	once    sync.Once
 	release func()
 	session *Session
+	root    string
 	turnID  string
 	row     store.SessionCheckpoint
 	options sessioncheckpoint.CaptureOptions
@@ -89,6 +92,15 @@ func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *pro
 	cwd := meta.CWDValue()
 	if cwd == "" {
 		return nil
+	}
+	root, err := checkoutPath(cwd)
+	if err != nil {
+		return err
+	}
+	// Each turn that can write files passes here. The files of the previous turn must be on record
+	// before this turn can change them.
+	if err := m.awaitTurnRecord(ctx, s.ID); err != nil {
+		return err
 	}
 	release, err := m.enterCheckout(ctx, cwd)
 	if err != nil {
@@ -108,6 +120,7 @@ func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *pro
 			finish()
 		},
 		session: s,
+		root:    root,
 		turnID:  turn.turnID,
 		options: checkpointOptions(m.checkpoints.settings.Load()),
 	}
@@ -221,6 +234,11 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 	case s.Info().Type != SessionTypeUser:
 		row.UnavailableReason = "managed_session"
 	default:
+		if err := m.awaitCheckoutRecords(capture, c.root); err != nil {
+			row.FileState, row.UnavailableReason = "failed", checkpointFailure(capture, err)
+			break
+		}
+		row.CreatedAt = m.now().UTC()
 		identity := captureCheckoutIdentity(capture, meta.CWDValue())
 		result, captureErr := m.checkpoints.shadow.CaptureBaseline(
 			capture,
@@ -314,31 +332,17 @@ func (m *Manager) logCapture(
 	)
 }
 
-func (m *Manager) finalizeTurnCheckpoint(c *turnCheckpoint) {
-	if c == nil {
-		return
+// recordTurnFiles pins the checkout at the end of a turn and counts the changes since its baseline.
+func (m *Manager) recordTurnFiles(c *turnCheckpoint) {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.fallbackLifecycleContext()), c.options.Timeout)
+	defer cancel()
+	err := m.captureAfter(ctx, c)
+	reason := ""
+	if err != nil {
+		reason = checkpointFailure(ctx, err)
 	}
-	c.once.Do(func() {
-		defer c.release()
-		s := c.session
-		s.mu.Lock()
-		if s.currentCheckpoint == c {
-			s.currentCheckpoint = nil
-		}
-		s.mu.Unlock()
-		if c.row.FileState != checkpointFileReady {
-			return
-		}
-		start := time.Now()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.fallbackLifecycleContext()), c.options.Timeout)
-		defer cancel()
-		err := m.captureAfter(ctx, c)
-		reason := ""
-		if err != nil {
-			reason = checkpointFailure(ctx, err)
-		}
-		m.logCapture(ctx, s.ID, c.row, "after", start, reason)
-	})
+	m.logCapture(ctx, c.session.ID, c.row, "after", start, reason)
 }
 
 func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
