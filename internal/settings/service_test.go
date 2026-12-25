@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -6097,6 +6098,46 @@ func TestCollectionMutationsProviderAndHook(t *testing.T) {
 	if strings.Contains(configPayload, `name = "ship"`) {
 		t.Fatalf("hook declaration still present after delete:\n%s", configPayload)
 	}
+}
+
+// Invariant: saving a hook keeps each field that config.toml accepts, because the writer replaces the
+// complete declaration. A lost matcher field makes the hook run for more events.
+// Owner: settings hook persistence; canonical suite: service_test.go.
+func TestPutHookKeepsEachDeclaredField(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should store the loop matcher, the secret references and the metadata", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		want := hookspkg.HookDecl{
+			Name:      "claim-policy",
+			Event:     hookspkg.HookLoopExecutionPreClaim,
+			Mode:      hookspkg.HookModeSync,
+			Command:   "/bin/claim-policy",
+			Matcher:   hookspkg.HookMatcher{Autonomy: &hookspkg.AutonomyMatcher{LoopName: "release-*"}},
+			SecretEnv: map[string]string{"CLAIM_TOKEN": "vault:hooks/claims/token"},
+			Metadata:  map[string]string{"owner": "platform"},
+		}
+		if _, err := service.PutCollectionItem(t.Context(), CollectionItemPutRequest{
+			Collection: CollectionHooks, Name: want.Name, Hook: &want,
+		}); err != nil {
+			t.Fatalf("PutCollectionItem(hook) error = %v", err)
+		}
+		stored, err := service.ListCollection(t.Context(), CollectionRequest{Collection: CollectionHooks})
+		if err != nil {
+			t.Fatalf("ListCollection(hooks) error = %v", err)
+		}
+		got := findHookItem(t, stored.Hooks, want.Name).Declaration
+		if got.Matcher.Autonomy == nil || *got.Matcher.Autonomy != *want.Matcher.Autonomy {
+			t.Errorf("stored matcher = %#v, want the loop name", got.Matcher)
+		}
+		if !maps.Equal(got.SecretEnv, want.SecretEnv) || !maps.Equal(got.Metadata, want.Metadata) {
+			t.Errorf("stored secret_env = %v metadata = %v, want the saved values", got.SecretEnv, got.Metadata)
+		}
+	})
 }
 
 func TestProviderACPMethodMutationSemantics(t *testing.T) {

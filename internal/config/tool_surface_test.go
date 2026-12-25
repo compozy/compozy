@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -830,6 +831,8 @@ func TestConfigOverlayHookDeclarationsAndValues(t *testing.T) {
 		Env: map[string]string{
 			"PHASE": "test",
 		},
+		SecretEnv: map[string]string{"AUDIT_TOKEN": "vault:hooks/audit/token"},
+		Metadata:  map[string]string{"owner": "platform"},
 	}
 	if _, err := EditConfigOverlay(homePaths, "", target, func(editor *OverlayEditor) error {
 		return editor.UpsertArrayTableItem(
@@ -861,7 +864,9 @@ func TestConfigOverlayHookDeclarationsAndValues(t *testing.T) {
 		got.Enabled == nil ||
 		!*got.Enabled ||
 		got.Matcher.ToolReadOnly == nil ||
-		!*got.Matcher.ToolReadOnly {
+		!*got.Matcher.ToolReadOnly ||
+		!maps.Equal(got.SecretEnv, decl.SecretEnv) ||
+		!maps.Equal(got.Metadata, decl.Metadata) {
 		t.Fatalf("OverlayHookDeclarations() = %#v, want round-tripped hook", got)
 	}
 }

@@ -191,31 +191,56 @@ func coerceConfigStringSlice(value any) ([]string, error) {
 	}
 }
 
-func hookMatcherOverlayValues(matcher hookspkg.HookMatcher) map[string]any {
+// HookMatcherOverlayValues converts a hook matcher to TOML overlay values.
+func HookMatcherOverlayValues(matcher hookspkg.HookMatcher) map[string]any {
 	values := map[string]any{}
-	addString := func(key string, value string) {
-		if strings.TrimSpace(value) != "" {
-			values[key] = strings.TrimSpace(value)
-		}
-	}
-	addString("agent_name", matcher.AgentName)
-	addString("agent_type", matcher.AgentType)
-	addString("workspace_id", matcher.WorkspaceID)
-	addString("workspace_root", matcher.WorkspaceRoot)
-	addString("session_type", matcher.SessionType)
-	addString("input_class", matcher.InputClass)
-	addString("acp_event_type", matcher.ACPEventType)
-	addString("turn_id", matcher.TurnID)
-	addString("tool_id", matcher.ToolID)
-	addString("tool_name", matcher.ToolName)
-	addString("decision_class", matcher.DecisionClass)
-	addString("message_role", matcher.MessageRole)
-	addString("message_delta_type", matcher.MessageDeltaType)
+	setOverlayString(values, "agent_name", matcher.AgentName)
+	setOverlayString(values, "agent_type", matcher.AgentType)
+	setOverlayString(values, "workspace_id", matcher.WorkspaceID)
+	setOverlayString(values, "workspace_root", matcher.WorkspaceRoot)
+	setOverlayString(values, "session_type", matcher.SessionType)
+	setOverlayString(values, "input_class", matcher.InputClass)
+	setOverlayString(values, "acp_event_type", matcher.ACPEventType)
+	setOverlayString(values, "turn_id", matcher.TurnID)
+	setOverlayString(values, "tool_id", matcher.ToolID)
+	setOverlayString(values, "tool_name", matcher.ToolName)
+	setOverlayString(values, "decision_class", matcher.DecisionClass)
+	setOverlayString(values, "message_role", matcher.MessageRole)
+	setOverlayString(values, "message_delta_type", matcher.MessageDeltaType)
 	if matcher.CompactionMatcher != nil {
-		addString("compaction_trigger", matcher.Trigger)
+		setOverlayString(values, "compaction_trigger", matcher.Trigger)
 	}
 	if matcher.ToolReadOnly != nil {
 		values["tool_read_only"] = *matcher.ToolReadOnly
 	}
+	if autonomy := autonomyMatcherOverlayValues(matcher.Autonomy); len(autonomy) > 0 {
+		values["autonomy"] = autonomy
+	}
 	return values
+}
+
+func autonomyMatcherOverlayValues(matcher *hookspkg.AutonomyMatcher) map[string]any {
+	values := map[string]any{}
+	if matcher == nil {
+		return values
+	}
+	setOverlayString(values, "task_id", matcher.TaskID)
+	setOverlayString(values, "run_id", matcher.RunID)
+	setOverlayString(values, "loop_run_id", matcher.LoopRunID)
+	setOverlayString(values, "loop_name", matcher.LoopName)
+	setOverlayString(values, "node_id", matcher.NodeID)
+	setOverlayString(values, "workflow_id", matcher.WorkflowID)
+	setOverlayString(values, "coordinator_session_id", matcher.CoordinatorSessionID)
+	setOverlayString(values, "parent_session_id", matcher.ParentSessionID)
+	setOverlayString(values, "root_session_id", matcher.RootSessionID)
+	setOverlayString(values, "child_session_id", matcher.ChildSessionID)
+	setOverlayString(values, "spawn_role", matcher.SpawnRole)
+	setOverlayString(values, "release_reason", matcher.ReleaseReason)
+	return values
+}
+
+func setOverlayString(values map[string]any, key string, value string) {
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		values[key] = trimmed
+	}
 }
