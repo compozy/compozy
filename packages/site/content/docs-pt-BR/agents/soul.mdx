@@ -115,6 +115,8 @@ compozy agent soul write reviewer --file SOUL.md --expected-digest sha256:1234..
 
 A resposta contém o novo digest, o digest anterior, o ID da revisão e metadados limitados sobre o autor e a origem. Cada alteração bem-sucedida adiciona um registro a `agent_soul_revisions` antes de confirmar o sucesso.
 
+O histórico também guarda o texto que você escreve em um editor. Antes que uma gravação, exclusão ou reversão gerenciada substitua um `SOUL.md` alterado fora do CompozyOS, o serviço salva o texto atual como uma revisão com o autor `system`. Reverta para essa revisão para recuperar seu texto. Se o serviço não conseguir salvar o texto, a operação falha e o arquivo não muda.
+
 ### Inspeção, histórico e reversão
 
 ```bash

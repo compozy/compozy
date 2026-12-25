@@ -167,7 +167,8 @@ func (s *CheckService) pollSourceTarget(
 						state.InstanceID,
 						target.Policy.Preferences,
 					),
-					ExpiresAt: s.now().Add(s.config.Retention),
+					EventWakeAt: s.eventWakeAt(target, state.InstanceID, checkHookCancelled, s.now()),
+					ExpiresAt:   s.now().Add(s.config.Retention),
 				},
 			)
 			return CheckResult{Gate: checkHookCancelled}, err
@@ -236,7 +237,8 @@ func (s *CheckService) skipPolledSourceTarget(
 			state.InstanceID,
 			target.Policy.Preferences,
 		),
-		ExpiresAt: now.Add(s.config.Retention),
+		EventWakeAt: s.eventWakeAt(target, state.InstanceID, gate, now),
+		ExpiresAt:   now.Add(s.config.Retention),
 	})
 	return result, err
 }

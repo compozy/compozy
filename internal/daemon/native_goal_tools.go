@@ -40,12 +40,13 @@ func (n *daemonNativeTools) goalControl(
 		return toolspkg.ToolResult{}, err
 	}
 
-	workspaceID, err := n.nativeLoopWorkspaceID(ctx, req.ToolID, input.WorkspaceID, scope)
+	workspaceID, err := n.nativeGoalWorkspaceID(ctx, req.ToolID, input.WorkspaceID, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	callerWorkspace := nativeCallerWorkspaceInput("", scope)
 	if explicit := strings.TrimSpace(input.WorkspaceID); explicit != "" &&
-		strings.TrimSpace(scope.WorkspaceID) != "" && explicit != strings.TrimSpace(scope.WorkspaceID) {
+		callerWorkspace != "" && explicit != callerWorkspace {
 		return toolspkg.ToolResult{}, nativeScopeMismatchError(req.ToolID, "workspace")
 	}
 	callerSessionID := strings.TrimSpace(scope.SessionID)
@@ -138,7 +139,7 @@ func (n *daemonNativeTools) goalGet(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	workspaceID, err := n.nativeLoopWorkspaceID(ctx, req.ToolID, input.WorkspaceID, scope)
+	workspaceID, err := n.nativeGoalWorkspaceID(ctx, req.ToolID, input.WorkspaceID, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -180,7 +181,7 @@ func (n *daemonNativeTools) goalReport(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	workspaceID, err := n.nativeLoopWorkspaceID(ctx, req.ToolID, input.WorkspaceID, scope)
+	workspaceID, err := n.nativeGoalWorkspaceID(ctx, req.ToolID, input.WorkspaceID, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -314,10 +315,29 @@ func (n *daemonNativeTools) goalRuntime() nativeGoalRuntime {
 	return runtime
 }
 
+// nativeGoalWorkspaceID returns the workspace that owns the Goal session. It is empty in the User scope.
+func (n *daemonNativeTools) nativeGoalWorkspaceID(
+	ctx context.Context,
+	id toolspkg.ToolID,
+	workspaceID string,
+	scope toolspkg.Scope,
+) (string, error) {
+	ref, err := n.nativeLoopWorkspaceID(ctx, id, workspaceID, scope)
+	if err != nil {
+		return "", err
+	}
+	owner, err := normalizeLoopWorkspaceID(ref)
+	if err != nil {
+		return "", nativeInputError(id, err)
+	}
+	return string(owner), nil
+}
+
+// nativeGoalScope returns the calling session. An empty workspace is the User scope.
 func nativeGoalScope(scope toolspkg.Scope) (string, string, bool) {
 	workspaceID := strings.TrimSpace(scope.WorkspaceID)
 	sessionID := strings.TrimSpace(scope.SessionID)
-	return workspaceID, sessionID, workspaceID != "" && sessionID != ""
+	return workspaceID, sessionID, sessionID != ""
 }
 
 func nativeGoalSessionID(id toolspkg.ToolID, scope toolspkg.Scope) (string, error) {

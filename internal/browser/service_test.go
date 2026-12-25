@@ -3336,6 +3336,91 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, a, view.TabID)
 		requireOK(t, err)
 	})
+	t.Run("Should let a hook check eight resources together and not hold the next document", func(t *testing.T) {
+		t.Parallel()
+		m, _, a, _ := loginService(t)
+		page := &runtimeTestPage{events: make(chan CDPEvent), runtime: RuntimeHeadless}
+		const resources = 10
+		release, checked := make(chan struct{}), make(chan struct{}, resources)
+		continued := make(chan string, resources)
+		m.cfg.Runtime.Policy = func(string, string) (int64, NavigationHook) {
+			return 1, NavigationHook{Name: "browser.pre_navigate"}
+		}
+		m.cfg.PreNavigate = func(ctx context.Context, req NavigationRequest, _ bool) error {
+			if req.TopLevel {
+				return nil
+			}
+			checked <- struct{}{}
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if args, ok := params.(map[string]string); ok && method == "Fetch.continueRequest" {
+					continued <- args["requestId"]
+					return nil
+				}
+				return page.Call(ctx, sid, epoch, method, params, result)
+			}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		send := func(id, kind string) {
+			t.Helper()
+			params := fmt.Sprintf(
+				`{"requestId":%q,"resourceType":%q,"request":{"url":"https://example.org/"}}`, id, kind,
+			)
+			select {
+			case page.events <- CDPEvent{Method: cdpFetchRequestPaused, Params: json.RawMessage(params)}:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		next := func() string {
+			t.Helper()
+			select {
+			case id := <-continued:
+				return id
+			case <-ctx.Done():
+				t.Fatal("A request did not pass the guard.")
+				return ""
+			}
+		}
+		pending := make(map[string]bool)
+		for i := range resources {
+			id := strconv.Itoa(i)
+			pending[id] = true
+			send(id, "Image")
+		}
+		for range 8 {
+			select {
+			case <-checked:
+			case <-ctx.Done():
+				t.Fatal("The hook checks did not run together.")
+			}
+		}
+		send("document", resourceDocument)
+		if id := next(); id != "document" || len(checked) != 0 {
+			t.Fatalf("Request %s passed first, and %d more checks started.", id, len(checked))
+		}
+		close(release)
+		for range resources {
+			delete(pending, next())
+		}
+		if len(pending) != 0 {
+			t.Fatalf("The requests %v did not pass the guard.", pending)
+		}
+		_, err = m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
+	})
 	t.Run("Should close only the tab whose event queue is full", func(t *testing.T) {
 		t.Parallel()
 		m, _, a, _ := loginService(t)

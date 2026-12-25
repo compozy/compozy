@@ -387,8 +387,11 @@ An operator close adds `close_reason: "closed_by_user"` to the monitor result an
 ## Browser hooks
 
 Use [hook declarations](/docs/hooks/declaration) to register `browser.pre_navigate` as a synchronous guard.
-The guard runs once before each navigation request, including redirects, form submissions and popups.
+The guard runs once before each network request of a page.
+This includes documents, redirects, form submissions, popups, and resources such as images and scripts.
 It receives `tab_id`, `workspace_id`, `profile_id`, `actor`, `from_url`, `to_url` and `is_redirect`.
+For the main document of a tab, it also receives `top_level: true`. Use this field to return early for a resource.
+The daemon checks up to eight resources of a tab at the same time. A slow guard still delays the page.
 Denial stops the request with `browser_navigation_blocked`.
 If a required hook fails or times out, the daemon blocks navigation. An optional failure leaves navigation available and records the error.
 Static scheme and product origin restrictions still apply without hooks.

@@ -89,6 +89,8 @@ Bursts coalesce while respecting the minimum check interval. Paused and quiet-wi
 pending: the newest 200 are retained, with older omissions counted. Each check reads at most 20
 events and 8 KiB, with each summary capped at 2 KiB. Successful checks consume only their admitted
 batch; failed or cancelled checks retain it. Events are collected even with `context.include: []`.
+An event that waits for a quiet window starts a check at the first allowed minute. When the main
+session is busy, the check runs again after `agents.heartbeat.min_interval`.
 A run identifies disabled or unsupported checks. A missing instance fails that run with
 `trigger_target_instance_not_found` and leaves the trigger enabled.
 

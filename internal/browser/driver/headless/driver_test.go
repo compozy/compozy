@@ -752,6 +752,71 @@ func testPageObserverBacklog(t *testing.T) {
 }
 
 func TestPoolAcquire(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile string
+		limit         int
+		waits         bool
+	}{
+		{"Should open another profile while the browser of a profile stops", "b", 2, false},
+		{"Should open a profile again only after its browser leaves the folder", "a", 2, true},
+		{"Should wait for the slot of a browser that stops", "b", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: tc.limit})
+				cfg := p.launchConfig()
+				launched := make(chan *process, 2)
+				for range cap(launched) {
+					proc, _ := pagePipe(t)
+					exit := make(chan error)
+					close(exit)
+					proc.done = exit
+					launched <- proc
+				}
+				p.launch = func(context.Context, string, string, bool, int) (*process, error) { return <-launched, nil }
+				t.Cleanup(func() {
+					if err := p.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				first := Profile{ProfileID: "a"}
+				slow, err := p.acquire(t.Context(), first, "", cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				leave := make(chan struct{})
+				slow.workers.Go(func() {
+					select {
+					case <-leave:
+					case <-t.Context().Done():
+					}
+				})
+				if err := p.release(first, slow, false); err != nil {
+					t.Fatal(err)
+				}
+				reaped, removed, opened := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+				go func() { reaped <- p.ReapIdle(time.Now().Add(time.Hour)) }()
+				synctest.Wait()
+				go func() { removed <- p.CloseIdleProcess(first) }()
+				go func() {
+					_, err := p.acquire(t.Context(), Profile{ProfileID: tc.profile}, "", cfg)
+					opened <- err
+				}()
+				synctest.Wait()
+				if len(reaped) != 0 || len(removed) != 0 {
+					t.Fatal("The browser did not hold its folder.")
+				}
+				if waits := len(opened) == 0; waits != tc.waits {
+					t.Fatalf("The open waits = %t, want %t", waits, tc.waits)
+				}
+				close(leave)
+				if err := errors.Join(<-reaped, <-removed, <-opened); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 	t.Run("Should reserve a process slot without blocking other profiles during launch", func(t *testing.T) {
 		t.Parallel()
 		p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: 1})

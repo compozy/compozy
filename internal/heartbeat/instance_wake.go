@@ -65,6 +65,8 @@ type SkipRequest struct {
 	ManualCheck                             bool
 	InstanceID, ExpectedDue, Reason, Detail string
 	Now, NextWakeAt, ExpiresAt              time.Time
+	// EventWakeAt is the earliest time a waiting event may wake the agent. The zero value uses NextWakeAt.
+	EventWakeAt time.Time
 }
 type InstanceWakeStore interface {
 	Due(context.Context, time.Time, int) ([]InstanceWakeState, error)

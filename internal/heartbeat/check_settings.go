@@ -87,6 +87,22 @@ func (s *CheckService) checkGate(target *CheckTarget, dryRun bool, now time.Time
 	return "", nil
 }
 
+// eventWakeAt returns the earliest time a waiting event may wake the agent after a refused check.
+// A time gate opens at its first allowed minute. A busy session, and a check without news that the
+// event arrived too late for, are tried again at the minimum interval. Every other refusal needs a
+// change, so it waits for the normal interval.
+func (s *CheckService) eventWakeAt(target *CheckTarget, instanceID, reason string, now time.Time) time.Time {
+	delay := s.checkInterval(&target.Policy)
+	switch reason {
+	case string(WakeReasonQuietWindow), string(WakeReasonOutsideActiveDays):
+		delay = 0
+	case string(WakeReasonSessionPromptActive),
+		string(WakeReasonDigestEmpty), string(WakeReasonDigestUnchanged):
+		delay = s.config.MinInterval
+	}
+	return NextAllowedCheckTime(now, delay, instanceID, target.Policy.Preferences)
+}
+
 func (s *CheckService) skipTarget(
 	ctx context.Context, state InstanceWakeState, target *CheckTarget, req SkipRequest, dryRun, busyOverride bool,
 ) (CheckResult, error) {
@@ -103,6 +119,7 @@ func (s *CheckService) skipTarget(
 		prefs := target.Policy.Preferences
 		cadence := s.checkBackoff(s.checkInterval(&target.Policy), state, len(prefs.Context.Sources) > 0)
 		req.NextWakeAt = NextAllowedCheckTime(req.Now, cadence, state.InstanceID, prefs)
+		req.EventWakeAt = s.eventWakeAt(target, state.InstanceID, req.Reason, req.Now)
 	}
 	_, err := s.store.Skip(ctx, req)
 	return CheckResult{Gate: req.Reason}, err

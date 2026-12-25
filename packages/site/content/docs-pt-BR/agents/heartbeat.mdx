@@ -200,6 +200,8 @@ compozy agent heartbeat write reviewer --file HEARTBEAT.md --if-match sha256:123
 compozy agent heartbeat status reviewer --json
 ```
 
+Você também pode editar `HEARTBEAT.md` em um editor. Antes que uma gravação, exclusão ou reversão gerenciada substitua um arquivo alterado fora do CompozyOS, o serviço salva o texto atual como uma revisão com o autor `system`. Reverta para essa revisão para recuperar seu texto. Se o serviço não conseguir salvar o texto, a operação falha e o arquivo não muda.
+
 O MVP não inclui o comando `compozy agent heartbeat refresh`. As gravações gerenciadas criam snapshots. A ativação manual lê o arquivo atual mesmo que nenhuma gravação gerenciada tenha criado um snapshot.
 
 Os eventos recentes de ativação incluem as verificações proativas. `timer` identifica as agendadas e `instance_check` identifica as verificações manuais de instâncias. O histórico preserva os resultados dessas verificações (`quiet`, `reported`, `cancelled`, `skipped` ou `failed`) e os das ativações anteriores do Heartbeat (`scheduler`, `manual` e `harness_reentry`). Os registros de auditoria anteriores continuam disponíveis após a atualização.

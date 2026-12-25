@@ -268,6 +268,8 @@ Agents can control a Goal without composing prompt text. `compozy__goal_control`
 `operation` (`set`, `replace`, `status`, `pause`, `resume`, `stop`, or `clear`), a required target
 `session_id`, and an optional `runtime` selection for `set` or `replace`. Its caller is the
 authenticated agent session: the target must be that session or a descendant in the same workspace.
+In a session without a project, the Loop and Goal tools use the User scope of the session profile.
+Omit `workspace` there, or use `@user`.
 The daemon preserves the Goal's immutable creation identity while
 applying the per-run worker runtime. `session goal set|replace|status|pause|resume|stop|clear` and
 `POST /api/workspaces/{workspace_id}/sessions/{session_id}/goal` expose the same typed contract over
@@ -709,6 +711,7 @@ stops the running command, judge, or extension tool, and the criterion gets the 
 Without an `on_result.timeout` route, the run halts as `failed` with reason `gate_timeout`. A `human`
 criterion does not use this limit. A command result keeps the last 1 MiB of each output stream and
 adds the warning `command_output_truncated`; `stdout_contains` still reads the complete output.
+A `metric` command whose stdout is over this limit gets `metric_score_invalid`.
 The daemon evaluates the gates of one Loop run at a time, so a long gate delays the next step of other
 Loop runs. Nodes that already run and proactive checks continue. Give each gate that can be slow a
 `timeout`.

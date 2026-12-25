@@ -195,7 +195,7 @@ func (i *Installer) install(ctx context.Context) (_ string, err error) {
 	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
 	}
-	staging, err := os.MkdirTemp(base, ".install-")
+	staging, err := os.MkdirTemp(base, stagingDirPrefix)
 	if err != nil {
 		return "", err
 	}

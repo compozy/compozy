@@ -15,6 +15,8 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const nativeLoopApprovalHashLen = len("sha256:") + 64
@@ -40,6 +42,7 @@ func retiredNativeLoopRuntimePath(raw json.RawMessage) (string, bool) {
 	return looppkg.RetiredRuntimeKeyPath(raw)
 }
 
+// nativeLoopWorkspaceID returns the workspace reference for the Loop API. The User scope is `@user`.
 func (n *daemonNativeTools) nativeLoopWorkspaceID(
 	ctx context.Context,
 	id toolspkg.ToolID,
@@ -51,6 +54,9 @@ func (n *daemonNativeTools) nativeLoopWorkspaceID(
 		return "", nativeRequiredInputError(id, nativeWorkspaceInputKey)
 	}
 	resolved = strings.TrimSpace(resolved)
+	if workspacepkg.ParseRef(resolved).Kind == workspacepkg.RefUser {
+		return workspaceaccess.UserSelector, nil
+	}
 	if n == nil || n.deps == nil || n.deps.Workspaces == nil {
 		return resolved, nil
 	}

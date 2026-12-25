@@ -408,6 +408,73 @@ func TestPipe(t *testing.T) {
 			pass(script)
 		},
 	)
+	t.Run("Should fail only the command whose reply is above the limit", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, 4096)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		const evaluate = "Runtime.evaluate"
+		run := func(result any) error {
+			done := async(func() error { return c.Call(ctx, "page", 1, evaluate, nil, result) })
+			value, err := json.Marshal(
+				map[string]any{"list": []int{1, 2}, "text": strings.Repeat(`}],"result":`, 1000)},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.send(t, fmt.Sprintf(`{"id":%d,"result":{"value":%s},"sessionId":"page"}`, p.next(t, evaluate).ID, value))
+			return <-done
+		}
+		var result struct{ Value any }
+		if err := run(&result); !errors.Is(err, ErrFrameTooLarge) {
+			t.Fatalf("Large reply = %v", err)
+		}
+		if err := run(nil); err != nil {
+			t.Fatalf("Command without a result = %v", err)
+		}
+		done := async(func() error { return c.Call(ctx, "other", 0, "Page.enable", nil, nil) })
+		p.ack(t, p.next(t, "Page.enable"))
+		if err := <-done; err != nil {
+			t.Fatalf("Command of another tab = %v", err)
+		}
+	})
+	t.Run("Should deliver an event above the limit without the end of its long texts", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, 4096)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		events, err := c.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for encoded, text := range map[string]string{
+			"x": "x", `\"`: `"`, `\\`: `\`, `\u00e9`: "é", "€": "€", `{\"result\":[`: `{"result":[`,
+		} {
+			p.send(t, fmt.Sprintf(
+				`{"method":"Fetch.requestPaused","params":{"request":{"postData":"%s","url":"https://example.test/"},`+
+					`"requestId":"held"},"sessionId":"page"}`, strings.Repeat(encoded, 5000)))
+			select {
+			case e := <-events:
+				var paused struct {
+					RequestID string
+					Request   struct{ PostData, URL string }
+				}
+				if err := json.Unmarshal(e.Params, &paused); err != nil {
+					t.Fatal(err)
+				}
+				body := paused.Request.PostData
+				if e.SessionID != "page" || paused.RequestID != "held" ||
+					paused.Request.URL != "https://example.test/" {
+					t.Fatalf("The event lost its request: %s %+v", e.SessionID, paused)
+				}
+				if len(body) >= 4096 || body == "" || !strings.HasPrefix(strings.Repeat(text, 5000), body) {
+					t.Fatalf("%s: the text is not a short prefix: %q", encoded, body)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	})
 	t.Run("Should reject large requests and disconnect on oversized events", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, 16)

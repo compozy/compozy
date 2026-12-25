@@ -595,6 +595,147 @@ func TestManagedSoulAuthoringServiceDeleteRollbackAndHistory(t *testing.T) {
 		assertRevisionCount(t, fixture, 3)
 	})
 
+	for _, tc := range []struct {
+		name   string
+		mutate func(authoringFixture, string) (soul.MutationResult, error)
+	}{
+		{
+			name: "write",
+			mutate: func(fixture authoringFixture, digest string) (soul.MutationResult, error) {
+				return fixture.service.Put(fixture.ctx, soul.PutRequest{
+					Target:         fixture.target,
+					Body:           validSoulBody("coder", "One line changed in the web app."),
+					ExpectedDigest: digest,
+				})
+			},
+		},
+		{
+			name: "delete",
+			mutate: func(fixture authoringFixture, digest string) (soul.MutationResult, error) {
+				return fixture.service.Delete(fixture.ctx, soul.DeleteRequest{
+					Target:         fixture.target,
+					ExpectedDigest: digest,
+				})
+			},
+		},
+	} {
+		t.Run("Should restore hand-written SOUL text after a managed "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fixture := newAuthoringFixture(t)
+			handWritten := validSoulBody("coder", "Written in an editor.")
+			if err := os.WriteFile(fixture.soulPath, []byte(handWritten), 0o600); err != nil {
+				t.Fatalf("WriteFile(SOUL.md) error = %v", err)
+			}
+			current, err := fixture.service.Validate(fixture.ctx, soul.ValidateRequest{Target: fixture.target})
+			if err != nil {
+				t.Fatalf("Validate(current) error = %v", err)
+			}
+			changed, err := tc.mutate(fixture, current.Soul.Digest)
+			if err != nil {
+				t.Fatalf("%s error = %v", tc.name, err)
+			}
+
+			history, err := fixture.service.History(fixture.ctx, soul.HistoryRequest{Target: fixture.target})
+			if err != nil {
+				t.Fatalf("History() error = %v", err)
+			}
+			if len(history.Revisions) != 2 || history.Revisions[0].ID != changed.Revision.ID {
+				t.Fatalf("History().Revisions = %#v, want the change over the hand-written text", history.Revisions)
+			}
+			preserved := history.Revisions[1]
+			if preserved.Body != handWritten || preserved.NewDigest != current.Soul.Digest ||
+				preserved.ActorKind != "system" {
+				t.Fatalf("preserved revision = %#v, want the hand-written text", preserved)
+			}
+			if _, err := fixture.service.Rollback(fixture.ctx, soul.RollbackRequest{
+				Target:         fixture.target,
+				RevisionID:     preserved.ID,
+				ExpectedDigest: changed.Soul.Digest,
+			}); err != nil {
+				t.Fatalf("Rollback(hand-written) error = %v", err)
+			}
+			assertFileContent(t, fixture.soulPath, handWritten)
+			assertRevisionCount(t, fixture, 3)
+		})
+	}
+
+	t.Run("Should leave hand-written SOUL text in place when the history refuses it", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newAuthoringFixture(t)
+		handWritten := validSoulBody("coder", "Written in an editor.")
+		if err := os.WriteFile(fixture.soulPath, []byte(handWritten), 0o600); err != nil {
+			t.Fatalf("WriteFile(SOUL.md) error = %v", err)
+		}
+		current, err := fixture.service.Validate(fixture.ctx, soul.ValidateRequest{Target: fixture.target})
+		if err != nil {
+			t.Fatalf("Validate(current) error = %v", err)
+		}
+		refused := errors.New("history is not available")
+		service, err := soul.NewManagedSoulAuthoringService(authoringStoreHook{
+			AuthoringStore: fixture.db,
+			appendRevision: func(context.Context, soul.Revision) (soul.Revision, error) {
+				return soul.Revision{}, refused
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewManagedSoulAuthoringService() error = %v", err)
+		}
+		if _, err := service.Put(fixture.ctx, soul.PutRequest{
+			Target:         fixture.target,
+			Body:           validSoulBody("coder", "Must not replace the original."),
+			ExpectedDigest: current.Soul.Digest,
+		}); !errors.Is(err, refused) {
+			t.Fatalf("Put() error = %v, want %v", err, refused)
+		}
+		assertFileContent(t, fixture.soulPath, handWritten)
+		if _, err := service.Delete(fixture.ctx, soul.DeleteRequest{
+			Target:         fixture.target,
+			ExpectedDigest: current.Soul.Digest,
+		}); !errors.Is(err, refused) {
+			t.Fatalf("Delete() error = %v, want %v", err, refused)
+		}
+		assertFileContent(t, fixture.soulPath, handWritten)
+	})
+
+	t.Run("Should reject a write when the SOUL file is edited while its text is stored", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newAuthoringFixture(t)
+		if err := os.WriteFile(
+			fixture.soulPath, []byte(validSoulBody("coder", "Written in an editor.")), 0o600,
+		); err != nil {
+			t.Fatalf("WriteFile(SOUL.md) error = %v", err)
+		}
+		current, err := fixture.service.Validate(fixture.ctx, soul.ValidateRequest{Target: fixture.target})
+		if err != nil {
+			t.Fatalf("Validate(current) error = %v", err)
+		}
+		newer := validSoulBody("coder", "Saved again in the editor.")
+		service, err := soul.NewManagedSoulAuthoringService(authoringStoreHook{
+			AuthoringStore: fixture.db,
+			appendRevision: func(ctx context.Context, revision soul.Revision) (soul.Revision, error) {
+				if err := os.WriteFile(fixture.soulPath, []byte(newer), 0o600); err != nil {
+					return soul.Revision{}, err
+				}
+				return fixture.db.AppendSoulRevision(ctx, revision)
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewManagedSoulAuthoringService() error = %v", err)
+		}
+		_, err = service.Put(fixture.ctx, soul.PutRequest{
+			Target:         fixture.target,
+			Body:           validSoulBody("coder", "Must not replace the newer text."),
+			ExpectedDigest: current.Soul.Digest,
+		})
+		if !errors.Is(err, soul.ErrAuthoringConflict) {
+			t.Fatalf("Put() error = %v, want ErrAuthoringConflict", err)
+		}
+		assertFileContent(t, fixture.soulPath, newer)
+	})
+
 	t.Run("Should reject missing rollback revisions without mutating history", func(t *testing.T) {
 		t.Parallel()
 
@@ -991,6 +1132,19 @@ func (c *cancelAfterFirstErrContext) Err() error {
 		return context.Canceled
 	}
 	return nil
+}
+
+// authoringStoreHook replaces the revision append of a real store.
+type authoringStoreHook struct {
+	soul.AuthoringStore
+	appendRevision func(context.Context, soul.Revision) (soul.Revision, error)
+}
+
+func (s authoringStoreHook) AppendSoulRevision(
+	ctx context.Context,
+	revision soul.Revision,
+) (soul.Revision, error) {
+	return s.appendRevision(ctx, revision)
 }
 
 func newAuthoringFixture(t *testing.T) authoringFixture {

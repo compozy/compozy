@@ -265,6 +265,9 @@ func (s *ManagedSoulAuthoringService) Put(ctx context.Context, req PutRequest) (
 	if err != nil {
 		return MutationResult{}, err
 	}
+	if err := s.preserveCurrent(ctx, target, &current); err != nil {
+		return MutationResult{}, err
+	}
 	if err := target.managedPath.Write([]byte(req.Body), s.mode); err != nil {
 		return MutationResult{}, authoringDiagnosticError(
 			diagnosticSoulPathError,
@@ -321,6 +324,9 @@ func (s *ManagedSoulAuthoringService) Delete(
 	revisionID, err := s.newID("srev")
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("soul: generate delete revision id: %w", err)
+	}
+	if err := s.preserveCurrent(ctx, target, &current); err != nil {
+		return MutationResult{}, err
 	}
 	if err := target.managedPath.Remove(); err != nil {
 		return MutationResult{}, authoringDiagnosticError(
@@ -431,6 +437,9 @@ func (s *ManagedSoulAuthoringService) Rollback(
 	}
 	snapshotID, revisionID, err := s.newPostWriteIDs()
 	if err != nil {
+		return MutationResult{}, err
+	}
+	if err := s.preserveCurrent(ctx, target, &current); err != nil {
 		return MutationResult{}, err
 	}
 	if err := target.managedPath.Write([]byte(selected.Body), s.mode); err != nil {

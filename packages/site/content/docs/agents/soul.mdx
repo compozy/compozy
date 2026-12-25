@@ -142,6 +142,11 @@ The response returns the new digest, previous digest, revision id, and bounded a
 metadata. Every successful mutation appends an `agent_soul_revisions` row before returning
 success.
 
+Text that you write in an editor stays in the history too. Before a managed write, delete, or
+rollback replaces a `SOUL.md` that changed outside CompozyOS, the service stores the current text as
+a revision with the actor `system`. Roll back to that revision to restore your text. If the service
+cannot store the text, the operation fails and the file does not change.
+
 ### Inspect, history, and rollback
 
 ```bash

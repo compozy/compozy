@@ -444,3 +444,14 @@ groups with the same reasons and counts as `compozy agent instance quiet`, that 
 also when another source brought work, and that a heartbeat which called a model and reported nothing keeps its own
 row. Return two items with one `case_key` and one with `status: resolved`: confirm one case for the pair, and that the
 resolved item starts no model turn. See `RT-web-quiet-heartbeats`.
+
+## Waiting events and results that cannot be saved
+
+1. Set a quiet window that includes the current time. Fire a trigger with `target_kind = "agent_instance"`.
+   Expect one skipped check with the reason `quiet_window`, not one check for each minimum interval. The
+   next check must be due at the first minute after the window, and that check must read the event.
+2. Keep the main session busy and fire the trigger again. Expect one skipped check with the reason
+   `session_prompt_active` and a new attempt after `agents.heartbeat.min_interval`.
+3. Remove a project while a check of its agent runs. The other agents must keep their checks. Restart the
+   daemon: it must start, and the log must not repeat a failed recovery of the removed project.
+4. Stop the daemon during a check that does not end. The daemon must stop inside its shutdown limit.

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
@@ -85,9 +84,7 @@ func (s *CheckService) dispatch(
 		Report:              outcome.Report,
 	}
 	if err := s.finish(settleCtx, req); err != nil {
-		s.mu.Lock()
-		s.pending[occurrence] = req
-		s.mu.Unlock()
+		s.retainFinish(req)
 	}
 }
 
@@ -154,76 +151,6 @@ func failedTriage(reason string) TriageOutcome {
 		Reason: reason,
 		Report: &agentinstance.ReportInput{Kind: reportKindFailure, Payload: []byte(payload)},
 	}
-}
-
-// Recover runs before traffic and preserves already committed outcomes.
-func (s *CheckService) Recover(ctx context.Context) error {
-	s.recoveryMu.Lock()
-	defer s.recoveryMu.Unlock()
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return errors.New("heartbeat: checks are stopped")
-	}
-	if s.ready {
-		s.mu.Unlock()
-		return nil
-	}
-	s.mu.Unlock()
-	if s.config.WakeSnoozes != nil {
-		if err := s.config.WakeSnoozes(ctx, s.now()); err != nil {
-			return err
-		}
-	}
-	if err := s.recoverPreviews(ctx); err != nil {
-		return err
-	}
-	inflight, err := s.store.Inflight(ctx)
-	if err != nil {
-		return err
-	}
-	for _, state := range inflight {
-		if state.TriageSessionID != "" {
-			if err := s.dispatcher.Stop(ctx, state.TriageSessionID); err != nil {
-				return err
-			}
-		}
-		now := s.now()
-		source := checkTimerSource
-		if strings.HasPrefix(state.OccurrenceID, "instance_check-") {
-			source = checkManualSource
-		}
-		// Keep the cadence already committed at admission, including per-agent policy.
-		var nextWake time.Time
-		if state.NextWakeAt != "" {
-			nextWake, err = store.ParseTimestamp(state.NextWakeAt)
-			if err != nil {
-				return err
-			}
-		}
-		outcome := failedTriage(string(WakeReasonTriageInterrupted))
-		if err := s.finish(ctx, &FinishRequest{
-			ReadStatus:          string(WakeResultFailed),
-			UnattendedTurnLimit: s.config.UnattendedTurnLimit,
-			QuietBackoffCap:     s.config.QuietBackoffCap,
-			FatigueLimit:        int64(s.config.FatigueLimit),
-			NextWakeAt:          nextWake,
-			InstanceID:          state.InstanceID,
-			OccurrenceID:        state.OccurrenceID,
-			Source:              source,
-			Result:              outcome.Result,
-			Reason:              outcome.Reason,
-			Report:              outcome.Report,
-			Now:                 now,
-			ExpiresAt:           now.Add(s.config.Retention),
-		}); err != nil {
-			return err
-		}
-	}
-	s.mu.Lock()
-	s.ready = !s.closed
-	s.mu.Unlock()
-	return nil
 }
 
 func (s *CheckService) admitCheck(

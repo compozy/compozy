@@ -105,31 +105,36 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	source := newBrowserLoginSource(d.homePaths.HomeDir, logins.appFolder(), s.logger)
 	s.startBrowserLogins(worker, b, logins, source, journal)
 	cleanup.add(b.shutdown)
-	go func() {
-		defer close(b.stopped)
-		ticker := time.NewTicker(b.settings.sweepInterval())
-		defer ticker.Stop()
-		var drain <-chan time.Time
-		for {
-			select {
-			case <-worker.Done():
-				return
-			case <-b.changes.wake:
-				drain = time.After(100 * time.Millisecond)
-			case <-drain:
-				drain = nil
-				if err := b.changes.drain(worker, mgr); err != nil && worker.Err() == nil {
-					s.logger.WarnContext(worker, "Cannot update browser sessions", "error", err)
-				}
-			case now := <-ticker.C:
-				ticker.Reset(b.settings.sweepInterval())
-				if err := mgr.Sweep(worker, now); err != nil && worker.Err() == nil {
-					s.logger.WarnContext(worker, "Cannot close idle browsers", "error", err)
-				}
+	go s.maintainBrowsers(worker, b, installer)
+	return nil
+}
+
+func (s *bootState) maintainBrowsers(ctx context.Context, b *browserRuntime, installer *headless.Installer) {
+	defer close(b.stopped)
+	if err := headless.RemoveLeftovers(ctx, installer, time.Now()); err != nil && ctx.Err() == nil {
+		s.logger.WarnContext(ctx, "Cannot remove the browser files of an earlier daemon", "error", err)
+	}
+	ticker := time.NewTicker(b.settings.sweepInterval())
+	defer ticker.Stop()
+	var drain <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.changes.wake:
+			drain = time.After(100 * time.Millisecond)
+		case <-drain:
+			drain = nil
+			if err := b.changes.drain(ctx, b.Manager); err != nil && ctx.Err() == nil {
+				s.logger.WarnContext(ctx, "Cannot update browser sessions", "error", err)
+			}
+		case now := <-ticker.C:
+			ticker.Reset(b.settings.sweepInterval())
+			if err := b.Sweep(ctx, now); err != nil && ctx.Err() == nil {
+				s.logger.WarnContext(ctx, "Cannot close idle browsers", "error", err)
 			}
 		}
-	}()
-	return nil
+	}
 }
 
 func (s *bootState) browserOrigins() []string {

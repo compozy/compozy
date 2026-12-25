@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -151,6 +152,11 @@ func TestEvaluate(t *testing.T) {
 		req.Expression += "a"
 		requireCode(t, ValidateEvaluateRequest(req, false), ErrorCodeResultTooLarge)
 		_, err = ScrubEvaluateResult(json.RawMessage(req.Expression), nil)
+		requireCode(t, err, ErrorCodeResultTooLarge)
+		driver := mockPage{call: func(context.Context, string, uint64, string, any, any) error {
+			return cdp.ErrFrameTooLarge
+		}}
+		_, err = Evaluate(t.Context(), driver, 1, EvaluateRequest{Expression: "document.body.outerHTML"}, false, nil)
 		requireCode(t, err, ErrorCodeResultTooLarge)
 	})
 	t.Run("Should retry top level await only after a syntax error and redact nested results", func(t *testing.T) {

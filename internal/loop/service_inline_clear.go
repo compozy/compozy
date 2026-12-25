@@ -15,7 +15,7 @@ func (s *service) ClearInlineGoal(
 	originSessionID string,
 	principal actor.Context,
 ) error {
-	if strings.TrimSpace(string(ws)) == "" || strings.TrimSpace(originSessionID) == "" {
+	if strings.TrimSpace(originSessionID) == "" {
 		return fmt.Errorf("%w: inline Goal clear identity is incomplete", ErrValidation)
 	}
 	if err := principal.Validate(); err != nil {

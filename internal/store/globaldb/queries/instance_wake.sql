@@ -28,15 +28,13 @@ AND i.archived_at IS NULL AND i.checks_enabled=1)
 AND (sqlc.arg(manual_check)=1 OR next_wake_at<=sqlc.arg(now) OR (sqlc.arg(expected_due)<>'' AND next_wake_at=sqlc.arg(expected_due)));
 
 -- name: SkipInstanceWake :execrows
+-- A waiting event stays unconsumed. It moves the next check to event_wake_at and never keeps the refused one due.
 UPDATE agent_instance_wake_state SET next_wake_at=CASE
-WHEN next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
-AND EXISTS (
+WHEN EXISTS (
   SELECT 1 FROM agent_instance_events e
-  WHERE e.instance_id=agent_instance_wake_state.instance_id
-    AND e.consumed_at IS NULL
-    AND (e.source_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > sqlc.arg(now))
+  WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
 )
-THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
+THEN CAST(sqlc.arg(event_wake_at) AS TEXT) ELSE CAST(sqlc.arg(next_wake_at) AS TEXT) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=sqlc.arg(expected_due)
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
 AND (next_wake_at<=sqlc.arg(now) OR sqlc.arg(deferred)=1);
@@ -63,6 +61,7 @@ THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id=sqlc.arg(occurrence_id);
 
 -- name: InsertInstanceWakeEvent :exec
+-- A check can end after the removal of its workspace. History rows need the workspace, so none is written.
 INSERT INTO agent_heartbeat_wake_events
 (id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status,read_status,unsatisfied_reads,read_evidence,sources_asked,source_outcomes_failed)
 SELECT sqlc.arg(id),workspace_id,agent_name,sqlc.arg(source),sqlc.arg(result),sqlc.arg(reason),
@@ -71,7 +70,8 @@ coalesce(sqlc.narg(sources_asked), (SELECT sources_asked FROM agent_instance_wak
 CASE WHEN sqlc.arg(source_outcomes_failed)=1 OR (sqlc.arg(occurrence_id)<>'' AND EXISTS (
  SELECT 1 FROM agent_instance_wake_state WHERE instance_id=sqlc.arg(instance_id) AND source_outcomes_failed=1
 )) THEN 1 ELSE 0 END AS source_outcomes_failed
-FROM agent_instances WHERE agent_instances.id=sqlc.arg(instance_id);
+FROM agent_instances WHERE agent_instances.id=sqlc.arg(instance_id)
+AND (agent_instances.workspace_id='' OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id=agent_instances.workspace_id));
 
 -- name: SetInstanceChecks :execrows
 UPDATE agent_instances SET checks_enabled=sqlc.arg(enabled), updated_at=sqlc.arg(now)

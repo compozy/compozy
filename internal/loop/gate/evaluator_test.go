@@ -1221,11 +1221,13 @@ func TestEvaluatorMetricScoreContracts(t *testing.T) {
 		t.Parallel()
 
 		cases := []struct {
-			name   string
-			stdout string
+			name      string
+			stdout    string
+			truncated bool
 		}{
 			{name: "Should reject missing metric score", stdout: `{}`},
 			{name: "Should reject non-numeric metric score", stdout: `{"score":"high"}`},
+			{name: "Should reject a score from output that lost its start", stdout: `{"score":1}`, truncated: true},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1235,7 +1237,7 @@ func TestEvaluatorMetricScoreContracts(t *testing.T) {
 				gate.Criteria[0].Metric = metricSpec(dsl.MetricMaximize, nil)
 				verdict, err := NewEvaluator(WithCommandRunner(commandRunnerFunc(
 					func(context.Context, CommandRequest) (CommandResult, error) {
-						return CommandResult{ExitCode: 0, Stdout: tc.stdout}, nil
+						return CommandResult{ExitCode: 0, Stdout: tc.stdout, StdoutTruncated: tc.truncated}, nil
 					},
 				))).Evaluate(t.Context(), gate, GateInput{Placement: PlacementInBody})
 				if err != nil {

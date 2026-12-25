@@ -87,6 +87,7 @@ type liveTab struct {
 	iconVersion             uint64
 	iconRequests            chan iconRequest
 	pointers                chan PointerEvent
+	resourceChecks          chan func() // Only the event worker uses this field.
 	findMu                  sync.Mutex
 	findOverlay             bool
 	findViewer              findViewer // Protected by mu.

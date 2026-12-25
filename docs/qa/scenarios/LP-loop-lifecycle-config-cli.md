@@ -46,3 +46,9 @@ the integrated CLI journey remains pending.
 QA impact 2026-12-24: `loops.breaker.threshold` and `loops.breaker.probe_interval` report
 `lifecycle: "live"` and apply without a restart. All `loops.defaults.*` paths,
 `loops.reconcile_interval` and `loops.max_active_executions_per_workspace` stay restart-required.
+
+QA impact 2026-12-25: the User scope leg now covers all controls. Cancel a run, pause and resume a
+node, resume a wait, and answer a request with `@user`. Before, these commands failed with an
+incomplete identity. Confirm that the canceled run closes its sessions, that its effects run, and
+that the commands in the run briefing contain `--workspace @user`. A request without a workspace must
+still fail with `workspace_id is required`. The config walk above keeps its result.

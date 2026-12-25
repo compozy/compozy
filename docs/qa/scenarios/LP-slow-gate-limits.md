@@ -30,6 +30,9 @@ last line, has the warning `command_output_truncated`, and that the daemon memor
 complete output. Print the `contains` text first and 50 MiB after it, with `expect: stdout_contains`.
 The gate must pass.
 
+Add a `metric` to a command criterion that prints 50 MiB and then `{"score": 1}`. The gate must refuse
+the score with `metric_score_invalid`, because the complete output is not one JSON object.
+
 ### Judge tokens and the token budget
 
 Run a Loop whose gate uses an `agent-judge` criterion that reports its token use. Confirm that the

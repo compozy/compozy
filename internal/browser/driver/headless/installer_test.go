@@ -170,6 +170,58 @@ func TestInstaller(t *testing.T) {
 	})
 }
 
+func TestRemoveLeftovers(t *testing.T) {
+	folders := func(t *testing.T, dir string, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := os.MkdirAll(filepath.Join(dir, name, "Default"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	names := func(t *testing.T, dir string) string {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(entries)
+	}
+	t.Run("Should delete only the partial downloads that no installation can use", func(t *testing.T) {
+		t.Parallel()
+		i, _, _ := fixture(t, "chrome-headless-shell", nil, nil)
+		base := filepath.Join(i.dir, i.archive.platform)
+		folders(t, base, ".install-new", Version)
+		kept := names(t, base)
+		folders(t, base, ".install-old")
+		now := time.Now()
+		for name, age := range map[string]time.Duration{".install-old": 3 * time.Hour, Version: 90 * 24 * time.Hour} {
+			if err := os.Chtimes(filepath.Join(base, name), time.Time{}, now.Add(-age)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := i.removeAbandonedStaging(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+		if got := names(t, base); got != kept {
+			t.Fatalf("got %s, want %s", got, kept)
+		}
+	})
+	t.Run("Should delete only the private profiles of a daemon that has ended", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		folders(t, dir, fmt.Sprintf("%s%d-1", privateDirPrefix, os.Getpid()), privateDirPrefix+"2147483647", "other")
+		kept := names(t, dir)
+		folders(t, dir, privateDirPrefix+"2147483647-1")
+		if err := removeAbandonedProfiles(t.Context(), dir); err != nil {
+			t.Fatal(err)
+		}
+		if got := names(t, dir); got != kept {
+			t.Fatalf("got %s, want %s", got, kept)
+		}
+	})
+}
+
 func TestClassifyHostFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name, arch, msg string

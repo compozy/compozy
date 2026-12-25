@@ -1,6 +1,7 @@
 package headless
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,10 +36,12 @@ type Config struct {
 }
 
 type Pool struct {
-	cfg           Config
-	mu            sync.Mutex
-	processes     map[Profile]*process
-	starting      map[Profile]chan struct{}
+	cfg       Config
+	mu        sync.Mutex
+	processes map[Profile]*process
+	starting  map[Profile]chan struct{}
+	// A profile stays here until its old Chromium has left the profile folder.
+	stopping      map[Profile]chan struct{}
 	launch        func(context.Context, string, string, bool, int) (*process, error)
 	closed        bool
 	ownsInstaller bool
@@ -61,6 +65,7 @@ func NewPool(cfg Config) *Pool {
 		ownsInstaller: own,
 		processes:     make(map[Profile]*process),
 		starting:      make(map[Profile]chan struct{}),
+		stopping:      make(map[Profile]chan struct{}),
 		launch:        cfg.launch,
 	}
 }
@@ -162,37 +167,37 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg Launch
 			p.mu.Unlock()
 			return nil, err
 		}
-		if done := p.starting[key]; done != nil {
+		if done := cmp.Or(p.starting[key], p.stopping[key]); done != nil {
 			p.mu.Unlock()
-			select {
-			case <-done:
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			if err := waitFor(ctx, done); err != nil {
+				return nil, err
 			}
+			continue
 		}
 		if proc := p.processes[key]; proc != nil {
 			select {
 			case <-proc.client.Done():
-				delete(p.processes, key)
-				if err := proc.stop(); err != nil {
-					p.mu.Unlock()
+				stop := p.retire(key, proc)
+				p.mu.Unlock()
+				if err := stop(); err != nil {
 					return nil, err
 				}
+				continue
 			default:
 				proc.refs++
 				p.mu.Unlock()
 				return proc, nil
 			}
 		}
-		count := len(p.processes) + len(p.starting)
-		private := Profile{Ephemeral: true}
-		if p.processes[private] != nil || p.starting[private] != nil {
-			count--
-		}
-		if !key.Ephemeral && count >= cfg.MaxBrowserProcesses {
+		if used, leaving := p.slots(); !key.Ephemeral && used >= cfg.MaxBrowserProcesses {
 			p.mu.Unlock()
-			return nil, ErrProcessLimitReached
+			if leaving == nil {
+				return nil, ErrProcessLimitReached
+			}
+			if err := waitFor(ctx, leaving); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		done := make(chan struct{})
 		p.starting[key] = done
@@ -217,6 +222,58 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg Launch
 	}
 }
 
+func waitFor(ctx context.Context, done <-chan struct{}) error {
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// slots counts the processes of the named profiles. The private browser has its own process and no slot. The
+// channel closes when a process that stops now gives its slot back. The caller holds p.mu.
+func (p *Pool) slots() (int, <-chan struct{}) {
+	private := Profile{Ephemeral: true}
+	used := len(p.processes) + len(p.starting) + len(p.stopping)
+	// The private browser can be in only one of the three states.
+	if p.processes[private] != nil || p.starting[private] != nil || p.stopping[private] != nil {
+		used--
+	}
+	for key, done := range p.stopping {
+		if key != private {
+			return used, done
+		}
+	}
+	return used, nil
+}
+
+// retire removes a process from the pool. The caller holds p.mu, releases it, and then calls the returned
+// function. A Chromium that does not obey needs seconds to stop, and the other profiles must not wait for it.
+func (p *Pool) retire(key Profile, proc *process) func() error {
+	done := make(chan struct{})
+	delete(p.processes, key)
+	p.stopping[key] = done
+	return func() error {
+		err := proc.stop()
+		p.mu.Lock()
+		delete(p.stopping, key)
+		p.mu.Unlock()
+		close(done)
+		return err
+	}
+}
+
+func stopAll(stops []func() error) error {
+	errs := make([]error, len(stops))
+	var group sync.WaitGroup
+	for i, stop := range stops {
+		group.Go(func() { errs[i] = stop() })
+	}
+	group.Wait()
+	return errors.Join(errs...)
+}
+
 func (p *Pool) start(
 	ctx context.Context,
 	key Profile,
@@ -226,7 +283,7 @@ func (p *Pool) start(
 ) (*process, error) {
 	dir := p.ProfileDir(key)
 	if key.Ephemeral {
-		temp, err := os.MkdirTemp("", "compozy-chromium-")
+		temp, err := os.MkdirTemp("", privateDirPrefix+strconv.Itoa(os.Getpid())+"-")
 		if err != nil {
 			return nil, err
 		}
@@ -247,18 +304,20 @@ func (p *Pool) start(
 
 func (p *Pool) release(key Profile, proc *process, failed bool) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.processes[key] != proc {
+		p.mu.Unlock()
 		return nil
 	}
 	proc.refs--
 	// An open jar can hold the last reference, so each page that leaves sets the idle time.
 	proc.idle = time.Now()
-	if proc.refs == 0 && (key.Ephemeral || failed) {
-		delete(p.processes, key)
-		return proc.stop()
+	if proc.refs != 0 || !key.Ephemeral && !failed {
+		p.mu.Unlock()
+		return nil
 	}
-	return nil
+	stop := p.retire(key, proc)
+	p.mu.Unlock()
+	return stop()
 }
 
 // OpenJar returns the cookie store of a browser that runs without a page. It never starts a browser. The
@@ -283,30 +342,37 @@ func (p *Pool) OpenJar(profile Profile) (*Jar, bool) {
 	}}, true
 }
 
-// CloseIdleProcess lets the daemon reaper close a profile only if its last tab has left.
+// CloseIdleProcess lets the daemon reaper close a profile only if its last tab has left. The caller can delete
+// the profile folder next, so a stop that another caller started ends first.
 func (p *Pool) CloseIdleProcess(profile Profile) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	key := profile.key()
-	if proc := p.processes[key]; proc != nil && proc.refs == 0 {
-		delete(p.processes, key)
-		return proc.stop()
+	p.mu.Lock()
+	for done := p.stopping[key]; done != nil; done = p.stopping[key] {
+		p.mu.Unlock()
+		<-done
+		p.mu.Lock()
 	}
-	return nil
+	proc := p.processes[key]
+	if proc == nil || proc.refs != 0 {
+		p.mu.Unlock()
+		return nil
+	}
+	stop := p.retire(key, proc)
+	p.mu.Unlock()
+	return stop()
 }
 
 func (p *Pool) ReapIdle(now time.Time) error {
 	idleTimeout := p.launchConfig().IdleBrowserTimeout
+	var stops []func() error
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	var err error
 	for key, proc := range p.processes {
 		if proc.refs == 0 && now.Sub(proc.idle) >= idleTimeout {
-			delete(p.processes, key)
-			err = errors.Join(err, proc.stop())
+			stops = append(stops, p.retire(key, proc))
 		}
 	}
-	return err
+	p.mu.Unlock()
+	return stopAll(stops)
 }
 
 func (p *Pool) Close() error {
@@ -317,15 +383,20 @@ func (p *Pool) Close() error {
 	for _, done := range starting {
 		<-done
 	}
+	var stops []func() error
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	leaving := slices.Collect(maps.Values(p.stopping))
+	for key, proc := range p.processes {
+		stops = append(stops, p.retire(key, proc))
+	}
+	p.mu.Unlock()
 	var err error
 	if p.ownsInstaller {
 		err = p.cfg.Installer.Close()
 	}
-	for key, proc := range p.processes {
-		delete(p.processes, key)
-		err = errors.Join(err, proc.stop())
+	err = errors.Join(err, stopAll(stops))
+	for _, done := range leaving {
+		<-done
 	}
 	return err
 }

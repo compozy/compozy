@@ -3,7 +3,6 @@ package heartbeat
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -90,7 +89,7 @@ type CheckService struct {
 	cancel             context.CancelFunc
 	mu                 sync.Mutex
 	ready, closed      bool
-	pending            map[string]*FinishRequest
+	pending            map[string]pendingFinish
 	wg                 sync.WaitGroup
 }
 
@@ -129,34 +128,22 @@ func NewCheckService(
 		now:         now,
 		ctx:         lifetime,
 		cancel:      cancel,
-		pending:     map[string]*FinishRequest{},
+		pending:     map[string]pendingFinish{},
 		running:     map[string]checkRun{},
 	}, nil
 }
-func (s *CheckService) Shutdown(context.Context) error {
-	s.mu.Lock()
-	s.closed = true
-	for _, cancel := range s.collecting {
-		cancel()
-	}
-	s.cancel()
-	s.mu.Unlock()
-	s.wg.Wait()
-	return nil
-}
+
+// Tick runs the checks that are due. A result that cannot be saved does not hold the other agents.
 func (s *CheckService) Tick(ctx context.Context) error {
-	var wakeErr error
+	failures := []error{s.recoverUnready(ctx)}
 	if s.config.WakeSnoozes != nil {
-		wakeErr = s.config.WakeSnoozes(ctx, s.now())
+		failures = append(failures, s.config.WakeSnoozes(ctx, s.now()))
 	}
-	if err := s.flush(ctx); err != nil {
-		return errors.Join(wakeErr, err)
-	}
+	failures = append(failures, s.flush(ctx))
 	due, err := s.store.Due(ctx, s.now(), s.config.BatchSize)
 	if err != nil {
-		return errors.Join(wakeErr, err)
+		return errors.Join(append(failures, err)...)
 	}
-	failures := []error{wakeErr}
 	for _, state := range due {
 		if _, err := s.check(ctx, state, false, false); err != nil {
 			failures = append(failures, err)
@@ -164,6 +151,7 @@ func (s *CheckService) Tick(ctx context.Context) error {
 	}
 	return errors.Join(failures...)
 }
+
 func (s *CheckService) Check(ctx context.Context, id string, dryRun bool) (CheckResult, error) {
 	return s.CheckWithOptions(ctx, CheckRequest{InstanceID: id, DryRun: dryRun})
 }
@@ -349,24 +337,6 @@ func (s *CheckService) collectTarget(
 	}, source)
 }
 
-func (s *CheckService) flush(ctx context.Context) error {
-	s.mu.Lock()
-	pending := make([]*FinishRequest, 0, len(s.pending))
-	for _, req := range s.pending {
-		pending = append(pending, req)
-	}
-	s.mu.Unlock()
-	for _, req := range pending {
-		if err := s.finish(ctx, req); err != nil {
-			return fmt.Errorf("finish proactive check: %w", err)
-		}
-		s.mu.Lock()
-		delete(s.pending, req.OccurrenceID)
-		s.mu.Unlock()
-	}
-	return nil
-}
-
 func (s *CheckService) rescheduleCheckFailure(
 	ctx context.Context,
 	state InstanceWakeState,
@@ -392,6 +362,7 @@ func (s *CheckService) rescheduleCheckFailure(
 		Detail:       "The check could not be prepared; retry scheduled.",
 		Now:          now,
 		NextWakeAt:   NextCheckTime(now, s.checkBackoff(cadence, state, hasSources), state.InstanceID),
+		EventWakeAt:  NextCheckTime(now, cadence, state.InstanceID),
 		ExpiresAt:    now.Add(s.config.Retention),
 	})
 	return errors.Join(cause, err)
@@ -487,6 +458,7 @@ func (s *CheckService) skipCollectedTarget(
 			Reason:       reason,
 			Now:          now,
 			NextWakeAt:   NextAllowedCheckTime(now, delay, state.InstanceID, target.Policy.Preferences),
+			EventWakeAt:  s.eventWakeAt(target, state.InstanceID, reason, now),
 			ExpiresAt:    now.Add(s.config.Retention),
 			Sources:      batch.Sources,
 			SourcesAsked: batch.Asked,

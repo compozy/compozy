@@ -43,6 +43,11 @@ another profile and verify run/request lists and `@user&all_profiles=true` retai
 and owner labels. Worker coverage lives in the canonical Goal command and SQLite loop suites; the
 full User-session transport journey waits for U2 integration.
 
+QA impact 2026-12-25: in the same User session, pause, resume, stop, and clear the Goal. Then ask the
+agent to use `compozy__goal_get`, `compozy__goal_control`, and `compozy__goal_report`. The three tools
+must be available without a `workspace` input, and a project workspace in `compozy__goal_control` must
+be refused.
+
 ### Verified external waits (#1149)
 
 Use a provider-free acpmock worker that calls the real `compozy__monitor_create` tool during its

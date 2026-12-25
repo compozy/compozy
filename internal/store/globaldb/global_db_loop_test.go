@@ -8519,6 +8519,52 @@ func TestGlobalDBLoopUserScope(t *testing.T) {
 			t.Fatalf("foreign queue was changed: %+v, %v", foreignQueued, err)
 		}
 	})
+
+	t.Run("Should cancel a User run and never a project run without its workspace", func(t *testing.T) {
+		t.Parallel()
+		db := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+		for _, seed := range []struct {
+			id        string
+			workspace looppkg.WorkspaceID
+		}{{"user-cancel", ""}, {"project-cancel", "ws-1"}} {
+			run := testLoopRun(seed.id, now, looppkg.StatusRunning)
+			run.WorkspaceID = seed.workspace
+			if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+				t.Fatalf("CreateLoopRunForStart(%s) error = %v", seed.id, err)
+			}
+		}
+		seedLoopCancellationBindingForTest(t, db, "user-cancel", "", "work", 1, "session-user-cancel", now)
+		mutation := looppkg.CancellationMutation{
+			RunID: "user-cancel", Reason: "operator request",
+			Actor: operatorActorContextForTest("operator:cancel"), RequestedAt: now.Add(time.Minute),
+		}
+		result, err := db.RequestRunCancellation(ctx, mutation)
+		if err != nil {
+			t.Fatalf("RequestRunCancellation(User run) error = %v", err)
+		}
+		if !result.Terminal || result.Run.Status != looppkg.StatusCanceled ||
+			!slices.Equal(result.SessionIDs, []string{"session-user-cancel"}) {
+			t.Fatalf("RequestRunCancellation(User run) = %#v, want one canceled run and its session", result)
+		}
+		cleanups, err := db.ClaimLoopSessionCleanup(ctx, 10)
+		if err != nil {
+			t.Fatalf("ClaimLoopSessionCleanup(User run) error = %v", err)
+		}
+		if len(cleanups) != 1 || cleanups[0].WorkspaceID != "" || cleanups[0].SessionID != "session-user-cancel" {
+			t.Fatalf("User run cleanups = %#v, want the session of the User run", cleanups)
+		}
+
+		mutation.RunID = "project-cancel"
+		if _, err := db.RequestRunCancellation(ctx, mutation); !errors.Is(err, looppkg.ErrRunNotFound) {
+			t.Fatalf("RequestRunCancellation(project run, no workspace) error = %v, want ErrRunNotFound", err)
+		}
+		project, err := db.GetLoopRun(ctx, "ws-1", "project-cancel")
+		if err != nil || project.Status != looppkg.StatusRunning {
+			t.Fatalf("project run = %#v, error = %v, want it to continue", project, err)
+		}
+	})
 }
 
 // Invariant (rule 10): instance-owned pause records commit with the winning pause actor;

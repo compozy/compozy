@@ -77,16 +77,7 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 				}
 				t.control.Refs().HandleEvent(e)
 				t.loginEvent(e)
-				if err := t.handle(life, cfg, e); err != nil {
-					if t.survives(life, e, err) {
-						continue
-					}
-					cause := pageFailure(err)
-					if life.Err() == nil {
-						slog.WarnContext(life, "Cannot process the browser event.", fieldTabID, t.id,
-							"method", e.Method, "error", cause)
-					}
-					t.failEventWorker(life, cause)
+				if err := t.handle(life, cfg, e); err != nil && !t.continuesAfter(life, e, err) {
 					return
 				}
 			}
@@ -200,10 +191,13 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 
 func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDPEvent, p pageEvent) error {
 	sid, life := e.SessionID, ctx
-	ctx, stop := context.WithTimeout(ctx, 32*time.Second)
+	ctx, stop := context.WithTimeout(ctx, requestTimeout)
 	defer stop()
 	switch e.Method {
 	case cdpFetchRequestPaused:
+		if t.startResourceCheck(life, cfg, e, p) {
+			return nil
+		}
 		return t.continueRequest(ctx, cfg, sid, p)
 	case cdpNetworkResponseReceived:
 		if err := cfg.Guard.checkResponse(ctx, p.Response.URL, p.Response.RemoteIPAddress); err != nil {
@@ -218,43 +212,6 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 	}
 	t.observePageEvent(e, p)
 	return t.updatePageEvent(e, p)
-}
-
-func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid string, p pageEvent) error {
-	req := NavigationRequest{
-		URL:          p.Request.URL,
-		ResourceType: p.ResourceType,
-		TopLevel:     p.ResourceType == resourceDocument,
-		IsRedirect:   p.RedirectedRequestID != "",
-	}
-	method := "Fetch.continueRequest"
-	args := map[string]string{fieldRequestID: p.RequestID}
-	denied := false
-	if err := t.checkNavigation(ctx, cfg, req); err != nil {
-		t.mu.Lock()
-		denied = t.mainDocumentLocked(sid, p.ResourceType, p.FrameID)
-		main := denied && p.FrameID != ""
-		if denied {
-			t.blocked++
-		}
-		if main {
-			t.blockDocumentLocked(req.URL)
-		}
-		t.mu.Unlock()
-		if main {
-			t.notifyNavigation()
-		}
-		method = cdpFailRequest
-		args["errorReason"] = "BlockedByClient"
-	}
-	err := t.driver.Call(ctx, sid, 0, method, args, nil)
-	if err == nil && method != cdpFailRequest && req.TopLevel && sid == "" {
-		t.releaseGuardedOpen(p.FrameID)
-	}
-	if denied && t.snapshot().OpenerTabID != "" {
-		t.retirePopupAt(CloseBlocked, req.URL)
-	}
-	return err
 }
 
 func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {

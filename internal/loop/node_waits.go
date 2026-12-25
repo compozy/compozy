@@ -176,7 +176,7 @@ func (i NodeWaitIntent) hasResumeProvenance() bool {
 
 // Validate rejects wait admissions that cannot preserve identity and provenance.
 func (m WaitResumeMutation) Validate() error {
-	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
+	if strings.TrimSpace(string(m.RunID)) == "" ||
 		m.Generation < 1 || strings.TrimSpace(string(m.NodeID)) == "" || m.ItemIndex < 0 ||
 		strings.TrimSpace(m.ClaimedByKind) == "" || strings.TrimSpace(m.ClaimedByID) == "" ||
 		m.AdmissionAttempts < 1 || m.RequestedAt.IsZero() {

@@ -196,8 +196,7 @@ func validateGoalReactivationRequest(req looppkg.GoalReactivationRequest) error 
 }
 
 func goalReactivationStateValid(state looppkg.GoalControlState) bool {
-	return strings.TrimSpace(string(state.WorkspaceID)) != "" &&
-		strings.TrimSpace(string(state.LoopRunID)) != "" &&
+	return strings.TrimSpace(string(state.LoopRunID)) != "" &&
 		state.Generation >= 1 &&
 		strings.TrimSpace(string(state.NodeID)) != "" &&
 		state.ItemIndex >= 0 &&

@@ -40,5 +40,8 @@ Integrated Browser · S3 · US-007–US-010 · E2E-006
 16. Embed a page that never answers in a frame. Read a snapshot. Expect the page content and `frame:` with the origin in `omitted`.
 17. Open a page that requests an extension address. Expect a normal result from `navigate` and `evaluate`.
     Expect the denied request in `logs --failed-only` with `net::ERR_BLOCKED_BY_CLIENT`.
+18. Open two headless tabs in one browser profile. In the first tab, evaluate `"x".repeat(80 * 1024 * 1024)`.
+    Expect `browser_result_too_large`. Evaluate `console.log("x".repeat(80 * 1024 * 1024))`. Expect a normal result.
+    Read a snapshot of both tabs. Expect that both stay open.
 
 2026-12-19 · Local scope. CLI checkout returned receipt 817. The old reference returned 409. The PNG and log sequence matched. No live transcript card.

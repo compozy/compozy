@@ -90,7 +90,7 @@ func (g *WatchEventsRepo) openSessionWatchEventsReader(
 	sessions, err := g.sessions.ListSessions(ctx, store.SessionListQuery{
 		ReadScope:   query.readScope,
 		ID:          sessionID,
-		WorkspaceID: query.workspaceID,
+		WorkspaceID: looppkg.WorkspaceID(query.workspaceID).Selector(),
 		Limit:       1,
 	})
 	if err != nil {
@@ -102,14 +102,32 @@ func (g *WatchEventsRepo) openSessionWatchEventsReader(
 	if g.openSessionEventMetadata == nil {
 		return nil, false, errors.New("store: session watch-events metadata opener is required")
 	}
-	reader, err := g.openSessionEventMetadata(ctx, store.SessionDBOwner{
-		SessionID:   sessionID,
-		WorkspaceID: query.workspaceID,
-	})
+	owner, err := g.sessionWatchEventsOwner(ctx, query.workspaceID, sessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	reader, err := g.openSessionEventMetadata(ctx, owner)
 	if err != nil {
 		return nil, false, fmt.Errorf("store: open session watch-events db %q: %w", sessionID, err)
 	}
 	return reader, true, nil
+}
+
+// sessionWatchEventsOwner names the owner of one session event database. The catalog row of a User
+// session has no workspace, so its creation record gives the owner.
+func (g *WatchEventsRepo) sessionWatchEventsOwner(
+	ctx context.Context,
+	workspaceID string,
+	sessionID string,
+) (store.SessionDBOwner, error) {
+	if workspaceID != "" {
+		return store.SessionDBOwner{SessionID: sessionID, WorkspaceID: workspaceID}, nil
+	}
+	owner, err := store.LookupSessionOwner(ctx, g.sessions, g.sessions, sessionID)
+	if err != nil {
+		return store.SessionDBOwner{}, fmt.Errorf("store: resolve session watch-events owner %q: %w", sessionID, err)
+	}
+	return owner.DatabaseOwner, nil
 }
 
 func sessionWatchEventRequested(kinds []string) bool {
