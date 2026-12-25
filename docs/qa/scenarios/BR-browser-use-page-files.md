@@ -43,6 +43,7 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
       Verify that each file saves and that the page stays visible.
     - Start a slow download and select five more links. Open **Downloads**. Verify a progress bar for the first file
       and **Waiting to download** for the others. Reconnect the tab. Verify the same list.
+    - Keep a file in transfer for 30 minutes with slow, continuous data. Check that it fails and the next file starts.
     - Stop the server during a download. Wait one minute. Verify the reason in the row and that the next file starts.
     - Let an agent download two files. Verify that nothing saves until you select **Save**.
     - Check the toolbar count, file names and sizes. Save one and select **Clear list**.

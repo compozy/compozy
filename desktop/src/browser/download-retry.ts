@@ -9,6 +9,8 @@ const longestPause = 30_000;
  * its own limit of attempts never applies.
  */
 export function downloadRetry(item: DownloadItem) {
+  // Small bursts can reset the stall counter forever. Bound each transfer independently.
+  const deadline = setTimeout(() => item.cancel(), 30 * 60_000);
   let attempts = 0;
   let most = 0;
   let abandoned = false;
@@ -39,6 +41,7 @@ export function downloadRetry(item: DownloadItem) {
       if (timer) item.cancel();
     },
     stop() {
+      clearTimeout(deadline);
       clearTimeout(timer);
       timer = undefined;
     },

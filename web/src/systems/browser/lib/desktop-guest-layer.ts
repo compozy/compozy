@@ -211,13 +211,19 @@ class DesktopGuest {
       else this.#releaseKeyboard();
     }
     stage.style.pointerEvents = locked ? "none" : "auto";
-    if (!active || active.covered || this.#failure) {
+    const covered = !active || active.covered || !!this.#failure;
+    // Chromium throttles an undrawn webview, including screenshot requests. Keep its surface
+    // composited at its original position while an agent uses it. Never expose it to input.
+    const drawing = covered && this.#agentActive && this.#ready && !this.#failure;
+    stage.style.opacity = drawing ? "0.001" : "";
+    if (covered) {
       if (document.fullscreenElement && stage.contains(document.fullscreenElement)) {
         void document.exitFullscreen().catch(() => undefined);
       }
       // Keep the place of the page. After a move out of the screen and back, Chromium can send the
       // pointer to the main document only, and a frame of another site gets no input.
-      stage.style.visibility = "hidden";
+      stage.style.visibility = drawing ? "visible" : "hidden";
+      if (drawing) stage.style.clipPath = "inset(0 calc(100% - 1px) calc(100% - 1px) 0)";
       return;
     }
     const el = active.element;

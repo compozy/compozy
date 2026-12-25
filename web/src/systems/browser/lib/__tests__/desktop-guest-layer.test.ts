@@ -120,6 +120,15 @@ it("hides the page below an opaque card and shows the same guest again", async (
   release();
   release = leaseVisible(bridge, "expired", element, true);
   expect(stage.style.visibility).toBe("hidden");
+  const place = stage.getBoundingClientRect();
+  notice("turn")({ tab_id: "expired", active: true });
+  expect(stage.style.visibility).toBe("visible");
+  expect(stage.getBoundingClientRect()).toEqual(place);
+  expect(stage.inert).toBe(true);
+  expect(stage.style.pointerEvents).toBe("none");
+  notice("turn")({ tab_id: "expired", active: false });
+  expect(stage.style.visibility).toBe("hidden");
+  expect(stage.style.opacity).toBe("");
   release();
   release = leaseVisible(bridge, "expired", element);
   expect(stage.style.visibility).toBe("visible");

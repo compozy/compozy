@@ -608,6 +608,7 @@
     "browser_still_loading_host": "Ainda carregando {host}",
     "browser_still_loading_this_page": "Ainda carregando esta página",
     "browser_waiting_to_download": "Aguardando para baixar",
+    "browser_download_expired": "O download atingiu o limite de 30 minutos. Inicie-o novamente.",
     "browser_the_site_stopped_sending_the_file": "O site parou de enviar o arquivo. Inicie o download novamente.",
     "browser_the_file_is_too_large_to_download": "O arquivo é grande demais. O limite é 1 GiB, ou 64 MiB em uma aba anônima.",
     "browser_the_page_changed_before_the_download_ended": "A página mudou antes do fim do download. Inicie o download novamente.",

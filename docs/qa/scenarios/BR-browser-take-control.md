@@ -187,3 +187,9 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 ## Previous evidence
 
 2026-12-19 · Local scope. The operator took and released control. TestFenceTakeover covered stale input. No concurrent agent drag.
+
+## Capture a background page
+
+- Open two pages on **This computer**. Let an agent take control of the first while you use the second.
+- Ask the agent to include an image in a snapshot. Verify that the image shows the first page.
+- Check that the second page stays selected and receives your keyboard and pointer input.

@@ -608,6 +608,7 @@
     "browser_still_loading_host": "Still loading {host}",
     "browser_still_loading_this_page": "Still loading this page",
     "browser_waiting_to_download": "Waiting to download",
+    "browser_download_expired": "The download reached the 30-minute limit. Start it again.",
     "browser_the_site_stopped_sending_the_file": "The site stopped sending the file. Start the download again.",
     "browser_the_file_is_too_large_to_download": "The file is too large. The limit is 1 GiB, or 64 MiB in an Incognito tab.",
     "browser_the_page_changed_before_the_download_ended": "The page changed before the download ended. Start the download again.",
