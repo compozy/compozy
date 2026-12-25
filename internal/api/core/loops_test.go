@@ -220,6 +220,20 @@ func TestLoopHandlersExposeCatalogRunConfigAnnotationsAndEvents(t *testing.T) {
 			t.Fatalf("PUT /config payload = %#v", putConfigPayload)
 		}
 
+		service.putLoopConfigFn = func(_ context.Context, _, _ string, req contract.PutLoopConfigRequest) (contract.LoopConfigResponse, error) {
+			if !req.Cleared["budget_tokens"] || !req.Cleared["environment"] || req.Cleared["iteration_cap"] ||
+				req.Config.NoProgressWindow == nil || *req.Config.NoProgressWindow != 0 {
+				t.Fatalf("partial config = %#v", req)
+			}
+			return contract.LoopConfigResponse{}, nil
+		}
+		resetResp := performRequest(t, engine, http.MethodPut, "/workspaces/ws-1/loops/alpha/config",
+			[]byte(`{"config":{"budget_tokens":null,"environment":null,"no_progress_window":0}}`))
+		assertLoopStatus(t, resetResp.Code, http.StatusOK, resetResp.Body.String())
+		unknownResp := performRequest(t, engine, http.MethodPut, "/workspaces/ws-1/loops/alpha/config",
+			[]byte(`{"config":{"unknown_limit":null}}`))
+		assertLoopStatus(t, unknownResp.Code, http.StatusBadRequest, unknownResp.Body.String())
+
 		annotationsResp := performRequest(t, engine, http.MethodGet, "/workspaces/ws-1/loops/alpha/annotations", nil)
 		assertLoopStatus(t, annotationsResp.Code, http.StatusOK, annotationsResp.Body.String())
 		var annotationsPayload contract.LoopAnnotationsResponse

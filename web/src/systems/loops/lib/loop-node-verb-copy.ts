@@ -60,7 +60,11 @@ export function loopNodeStateStrip(
       return withAttention(
         [
           m.loops_label_needs_a_decision({ label: node.label }, { locale }),
-          attempts > 0 ? m.loops_attempts_tries({ attempts }, { locale }) : null,
+          attempts === 1
+            ? m.loops_attempts_one({}, { locale })
+            : attempts > 0
+              ? m.loops_attempts_tries({ attempts }, { locale })
+              : null,
           episodes > 1 ? m.loops_episodes_times({ episodes }, { locale }) : null,
         ]
           .filter(Boolean)

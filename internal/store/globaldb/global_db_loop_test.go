@@ -4183,6 +4183,41 @@ func TestValidateLoopCoordinatorReactivation(t *testing.T) {
 	})
 }
 
+func TestLoopBudgetBoundary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		tokens  int64
+		elapsed time.Duration
+	}{
+		{"token", 100, time.Second}, {"wall clock", 1, time.Minute},
+	} {
+		t.Run("Should defer the "+tc.name+" limit until active steps finish", func(t *testing.T) {
+			t.Parallel()
+			run := looppkg.Run{
+				Status:        looppkg.StatusRunning,
+				BudgetTokens:  100,
+				BudgetWallSec: 60,
+				StartedAt:     time.Unix(1000, 0),
+			}
+			at := run.StartedAt.Add(tc.elapsed)
+			exceeded := loopBudgetExceeded(run, tc.tokens, at, false)
+			plan := looppkg.CoordinatorCompletionPlan{GenerationInFlight: true}
+			if !exceeded || !shouldDeferCoordinatorBoundary(&plan, &run, exceeded) {
+				t.Fatal("the active generation lost its running step")
+			}
+			plan.GenerationInFlight = false
+			if shouldDeferCoordinatorBoundary(&plan, &run, exceeded) ||
+				!shouldApplyCoordinatorBudgetExceededBoundary(&plan, exceeded) {
+				t.Fatal("the next generation can start over budget")
+			}
+			if loopBudgetExceeded(run, tc.tokens, at, true) != (tc.tokens == 100) {
+				t.Fatal("only a wall clock budget can wait for a parked step")
+			}
+		})
+	}
+}
+
 func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 	t.Parallel()
 
@@ -4248,6 +4283,21 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 		}
 		if got.Environment == nil || got.Environment.Mode != dsl.EnvironmentPerRun {
 			t.Fatalf("Environment = %#v, want per_run", got.Environment)
+		}
+		patch := looppkg.LoopConfig{Cleared: map[string]bool{
+			"iteration_cap": true, "environment": true, "budget_wall_sec": true, "enabled_checks_json": true,
+		}}
+		if err := globalDB.UpsertLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery", patch); err != nil {
+			t.Fatal(err)
+		}
+		updated, err := globalDB.GetLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.IterationCap != nil || updated.BudgetWallSec != nil || updated.Environment != nil ||
+			string(updated.EnabledChecks) != "{}" || updated.BudgetTokens == nil || *updated.BudgetTokens != 2000 ||
+			updated.RuntimeDefaults == nil || updated.RuntimeDefaults.Judge.Model != "stored-judge" {
+			t.Fatalf("config after clearing selected fields = %#v", updated)
 		}
 		_, err = globalDB.GetLoopConfig(ctx, "ws-2", storepkg.DefaultProfileID, "delivery")
 		if !errors.Is(err, looppkg.ErrConfigNotFound) {

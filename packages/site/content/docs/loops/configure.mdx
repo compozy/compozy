@@ -9,6 +9,8 @@ overlay — the Loop's structure is untouched.
 
 ## What you can tune
 
+To remove a stored limit, clear its field and save. In `PUT /config`, `null` clears an override. Omitted fields keep their values.
+
 The sheet has four groups, all scoped to the checks and limits the Loop already declares:
 
 - **Verification checks** — enable or disable each declared check, and for a generic `command`

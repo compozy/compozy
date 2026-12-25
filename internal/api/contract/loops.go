@@ -262,9 +262,39 @@ type LoopConfigResponse struct {
 	EffectiveConfig LoopEffectiveConfig `json:"effective_config"`
 }
 
-// PutLoopConfigRequest replaces the stored no-fork config override.
+// PutLoopConfigRequest updates only the specified overrides. A null value restores inheritance.
 type PutLoopConfigRequest struct {
-	Config LoopConfig `json:"config"`
+	Config  LoopConfig      `json:"config"`
+	Cleared map[string]bool `json:"-"`
+}
+
+// UnmarshalJSON keeps explicit nulls separate from omitted settings on partial updates.
+func (r *PutLoopConfigRequest) UnmarshalJSON(data []byte) error {
+	type request PutLoopConfigRequest
+	var next request
+	if err := decodeStrictBulkJSON(data, &next); err != nil {
+		return err
+	}
+	var fields struct {
+		Config map[string]json.RawMessage `json:"config"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for key, raw := range fields.Config {
+		if !isJSONNull(raw) {
+			continue
+		}
+		if next.Cleared == nil {
+			next.Cleared = make(map[string]bool)
+		}
+		next.Cleared[key] = true
+	}
+	if next.Cleared["enabled_checks_json"] {
+		next.Config.EnabledChecks = nil
+	}
+	*r = PutLoopConfigRequest(next)
+	return nil
 }
 
 // LoopEnvironmentMode selects the execution root for Loop agent actions.

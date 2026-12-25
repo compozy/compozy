@@ -4,7 +4,7 @@ import type { LoopEffectiveConfig, LoopEnvironmentSpec, RunLoopRequest } from ".
 import { resolveLoopEffectiveConfig } from "./loop-effective-config";
 import { LOOP_CEILINGS, LOOP_LIMIT_LABELS } from "./loop-limits";
 
-/** The six per-run numeric overrides. Most clamp to a daemon ceiling. */
+/** The six per-run numeric overrides. Two have a daemon ceiling. */
 export type LoopOverrideKey =
   | "iteration_cap"
   | "budget_tokens"
@@ -21,7 +21,7 @@ export interface LoopOverrideField {
   label: string;
   /** Hard numeric ceiling (minutes for wall clock); absent when the field has no fixed cap. */
   ceiling?: number;
-  /** Right-hand ceiling hint (`max 100`, `max 20M`, `max 7d`). */
+  /** The daemon ceiling hint. */
   ceilingLabel: string;
   /** Placeholder shown when the override is unset (`off`, `≤ tasks`). */
   placeholder: string;
@@ -40,25 +40,19 @@ export function buildOverrideFields(
   const effective = resolveLoopEffectiveConfig(effectiveConfig);
   const iterationDefault = effective.iteration_cap > 0 ? effective.iteration_cap : null;
   const tokensDefault = effective.budget_tokens > 0 ? effective.budget_tokens : null;
-  const wallDefaultMin =
-    effective.budget_wall_sec > 0 ? Math.round(effective.budget_wall_sec / 60) : null;
+  const wallDefaultMin = effective.budget_wall_sec > 0 ? effective.budget_wall_sec / 60 : null;
   return [
     {
       key: "iteration_cap",
       label: LOOP_LIMIT_LABELS(locale).iteration_cap,
-      ceiling: LOOP_CEILINGS.iterationCap,
-      ceilingLabel: m.loops_max_iterationcap(
-        { iterationCap: LOOP_CEILINGS.iterationCap },
-        { locale }
-      ),
+      ceilingLabel: m.loops_no_fixed_limit({}, { locale }),
       placeholder: "∞",
       defaultValue: iterationDefault,
     },
     {
       key: "budget_tokens",
       label: LOOP_LIMIT_LABELS(locale).budget_tokens,
-      ceiling: LOOP_CEILINGS.tokensMax,
-      ceilingLabel: m.loops_max_tokens({ tokens: LOOP_CEILINGS.tokens }, { locale }),
+      ceilingLabel: m.loops_no_fixed_limit({}, { locale }),
       placeholder: m.loops_off({}, { locale }),
       defaultValue: tokensDefault,
     },
@@ -68,8 +62,7 @@ export function buildOverrideFields(
         { budget_wall_sec: LOOP_LIMIT_LABELS(locale).budget_wall_sec },
         { locale }
       ),
-      ceiling: LOOP_CEILINGS.wallClockMinutes,
-      ceilingLabel: m.loops_max_wallclock({ wallClock: LOOP_CEILINGS.wallClock }, { locale }),
+      ceilingLabel: m.loops_no_fixed_limit({}, { locale }),
       placeholder: m.loops_off({}, { locale }),
       defaultValue: wallDefaultMin,
     },
@@ -109,6 +102,7 @@ export function buildOverrideFields(
 export interface LoopOverrideDraft {
   values: Partial<Record<LoopOverrideKey, number>>;
   budgetOnExceeded: LoopBudgetPolicy;
+  inheritBudgetPolicy?: boolean;
   /** `null` follows the Loop default; a value overrides only this run. */
   environment: LoopEnvironmentSpec | null;
 }
@@ -152,6 +146,7 @@ export function isLoopEnvironmentOverrideValid(
 /** Normalizes a typed override and applies its ceiling when one exists. */
 export function clampOverrideValue(field: LoopOverrideField, raw: number): number {
   if (!Number.isFinite(raw)) return 0;
+  if (field.key === "budget_wall_sec") return Math.max(0, Math.round(raw * 60) / 60);
   const floored = Math.max(0, Math.trunc(raw));
   return field.ceiling === undefined ? floored : Math.min(floored, field.ceiling);
 }
@@ -238,7 +233,7 @@ export function buildConfigOverrides(
     const value = draft.values[field.key];
     if (value === undefined || isFieldDefault(field, value)) continue;
     if (field.key === "budget_wall_sec") {
-      overrides.budget_wall_sec = value * 60;
+      overrides.budget_wall_sec = Math.round(value * 60);
     } else {
       overrides[field.key] = value;
     }
