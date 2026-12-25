@@ -588,6 +588,7 @@
     "CompozyOS provider id": "ID do provider no CompozyOS",
     "Invalid curation payload": "Dados de curadoria inválidos",
     "Unknown model or unsupported effort": "Modelo desconhecido ou nível de esforço sem suporte",
+    "Unknown probe id or category": "ID ou categoria de verificação desconhecido",
     "Profile whose model sources are listed": "Perfil cujas fontes de modelos serão listadas",
     "Profile owning acknowledgement receipts, including aggregate reads": "Perfil ao qual pertencem as confirmações de recebimento, inclusive nas leituras agregadas",
     "Home workspace scope; empty selects global tasks": "Escopo do workspace na tela inicial. Um valor vazio seleciona as tarefas globais",
