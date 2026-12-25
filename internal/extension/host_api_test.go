@@ -3540,6 +3540,220 @@ func TestHostAPIHandlerAutomationTriggerCRUDAndConfigGuardrails(t *testing.T) {
 			t.Fatalf("Handle(automation/triggers/delete) error = %v", err)
 		}
 	})
+
+	t.Run("Should let a client only turn a package automation on or off", func(t *testing.T) {
+		t.Parallel()
+
+		env := newHostAPITestEnv(t)
+		extName := "ext-automation-package"
+		env.grant(
+			extName,
+			[]string{
+				"automation/jobs/update",
+				"automation/jobs/delete",
+				"automation/triggers/update",
+				"automation/triggers/delete",
+			},
+			[]string{"automation.write"},
+		)
+		job, err := env.registry.CreateJob(testutil.Context(t), automationpkg.Job{
+			ProfileID:   store.DefaultProfileID,
+			ID:          "job-package-host-api",
+			Scope:       automationpkg.AutomationScopeWorkspace,
+			Name:        "package-host-api-job",
+			AgentName:   "coder",
+			WorkspaceID: env.workspaceID,
+			Prompt:      "Package prompt",
+			Schedule: &automationpkg.ScheduleSpec{
+				Mode:     automationpkg.ScheduleModeEvery,
+				Interval: "1h",
+			},
+			Enabled:   true,
+			Retry:     automationpkg.DefaultRetryConfig(),
+			FireLimit: automationpkg.DefaultFireLimitConfig(),
+			Source:    automationpkg.JobSourcePackage,
+		})
+		if err != nil {
+			t.Fatalf("CreateJob(package) error = %v", err)
+		}
+		trigger, err := env.registry.CreateTrigger(testutil.Context(t), automationpkg.Trigger{
+			ProfileID:   store.DefaultProfileID,
+			ID:          "trigger-package-host-api",
+			Scope:       automationpkg.AutomationScopeWorkspace,
+			Name:        "package-host-api-trigger",
+			AgentName:   "coder",
+			WorkspaceID: env.workspaceID,
+			Prompt:      `Package {{ index .Data "repo" }}`,
+			Event:       "ext.github.push",
+			Enabled:     true,
+			Retry:       automationpkg.DefaultRetryConfig(),
+			FireLimit:   automationpkg.DefaultFireLimitConfig(),
+			Source:      automationpkg.JobSourcePackage,
+		})
+		if err != nil {
+			t.Fatalf("CreateTrigger(package) error = %v", err)
+		}
+
+		for _, refused := range []struct {
+			method string
+			params map[string]any
+		}{
+			{
+				method: "automation/jobs/update",
+				params: map[string]any{"id": job.ID, "enabled": false, "expires_at": "2099-01-01T00:00:00Z"},
+			},
+			{
+				method: "automation/triggers/update",
+				params: map[string]any{
+					"id": trigger.ID, "enabled": false, "target_instance_scope": env.workspaceID,
+				},
+			},
+			{method: "automation/jobs/delete", params: map[string]any{"id": job.ID}},
+			{method: "automation/triggers/delete", params: map[string]any{"id": trigger.ID}},
+		} {
+			_, err := env.call(t, extName, refused.method, refused.params)
+			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+			assertErrorContains(t, err, "managed automation")
+		}
+
+		for method, id := range map[string]string{
+			"automation/jobs/update":     job.ID,
+			"automation/triggers/update": trigger.ID,
+		} {
+			result, err := env.call(t, extName, method, map[string]any{"id": id, "enabled": false})
+			if err != nil {
+				t.Fatalf("Handle(%s package enabled-only) error = %v", method, err)
+			}
+			var updated struct {
+				Enabled bool `json:"enabled"`
+			}
+			decodeResult(t, result, &updated)
+			if updated.Enabled {
+				t.Fatalf("Handle(%s package enabled-only) enabled = true, want false", method)
+			}
+		}
+	})
+}
+
+func TestHostAPIHandlerAutomationInstanceSettings(t *testing.T) {
+	t.Parallel()
+
+	const extName = "ext-automation-instance"
+	grantWrites := func(env *hostAPITestEnv) {
+		env.grant(
+			extName,
+			[]string{
+				"automation/jobs/create",
+				"automation/jobs/update",
+				"automation/triggers/create",
+				"automation/triggers/update",
+			},
+			[]string{"automation.write"},
+		)
+	}
+
+	t.Run("Should store every setting of an agent instance job", func(t *testing.T) {
+		t.Parallel()
+
+		env := newHostAPITestEnv(t)
+		grantWrites(env)
+		createResult, err := env.call(t, extName, "automation/jobs/create", map[string]any{
+			"name":                  "host-api-instance-job",
+			"scope":                 "workspace",
+			"workspace_id":          env.workspace.RootDir,
+			"target_kind":           "agent_instance",
+			"target_instance_scope": env.workspace.RootDir,
+			"agent_name":            "coder",
+			"schedule":              map[string]any{"mode": "every", "interval": "5m"},
+			"expires_at":            "2099-01-01T00:00:00Z",
+			"delivery_mode":         "report_always",
+			"respect_quiet_window":  false,
+			"required_reads": []map[string]any{{
+				"id":            "thread",
+				"tool":          "mcp__mail__get_thread",
+				"expected_args": map[string]string{"threadId": "A"},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("Handle(automation/jobs/create instance settings) error = %v", err)
+		}
+		var created automationpkg.Job
+		decodeResult(t, createResult, &created)
+		stored, err := env.automation.GetJob(testutil.Context(t), created.ID)
+		if err != nil {
+			t.Fatalf("GetJob(created) error = %v", err)
+		}
+		if got, want := stored.TargetInstanceScope, env.workspaceID; got != want {
+			t.Fatalf("created target_instance_scope = %q, want the resolved workspace %q", got, want)
+		}
+		wantExpiry := time.Date(2099, time.January, 1, 0, 0, 0, 0, time.UTC)
+		if stored.ExpiresAt == nil || !stored.ExpiresAt.Equal(wantExpiry) {
+			t.Fatalf("created expires_at = %v, want %v", stored.ExpiresAt, wantExpiry)
+		}
+		if got, want := stored.DeliveryMode, "report_always"; got != want {
+			t.Fatalf("created delivery_mode = %q, want %q", got, want)
+		}
+		if stored.RespectsQuietWindow() {
+			t.Fatal("created respect_quiet_window = true, want false")
+		}
+		if len(stored.RequiredReads) != 1 || stored.RequiredReads[0].ID != "thread" ||
+			stored.RequiredReads[0].ExpectedArgs["threadId"] != "A" {
+			t.Fatalf("created required_reads = %#v, want the thread read", stored.RequiredReads)
+		}
+
+		if _, err := env.call(t, extName, "automation/jobs/update", map[string]any{
+			"id":                   created.ID,
+			"clear_expires_at":     true,
+			"delivery_mode":        "check",
+			"respect_quiet_window": true,
+			"required_reads":       []map[string]any{},
+		}); err != nil {
+			t.Fatalf("Handle(automation/jobs/update instance settings) error = %v", err)
+		}
+		stored, err = env.automation.GetJob(testutil.Context(t), created.ID)
+		if err != nil {
+			t.Fatalf("GetJob(updated) error = %v", err)
+		}
+		if stored.ExpiresAt != nil || stored.EffectiveDeliveryMode() != "check" || !stored.RespectsQuietWindow() ||
+			len(stored.RequiredReads) != 0 {
+			t.Fatalf("updated job settings = %#v, want them cleared", stored)
+		}
+	})
+
+	t.Run("Should store the instance scope of a trigger and refuse a change of it", func(t *testing.T) {
+		t.Parallel()
+
+		env := newHostAPITestEnv(t)
+		grantWrites(env)
+		createResult, err := env.call(t, extName, "automation/triggers/create", map[string]any{
+			"name":                  "host-api-instance-trigger",
+			"scope":                 "workspace",
+			"workspace_id":          env.workspaceID,
+			"target_kind":           "agent_instance",
+			"target_instance_scope": env.workspaceID,
+			"agent_name":            "coder",
+			"event":                 "ext.github.push",
+		})
+		if err != nil {
+			t.Fatalf("Handle(automation/triggers/create instance scope) error = %v", err)
+		}
+		var created apicontract.TriggerPayload
+		decodeResult(t, createResult, &created)
+		stored, err := env.automation.GetTrigger(testutil.Context(t), created.ID)
+		if err != nil {
+			t.Fatalf("GetTrigger(created) error = %v", err)
+		}
+		if got, want := stored.TargetInstanceScope, env.workspaceID; got != want {
+			t.Fatalf("created target_instance_scope = %q, want %q", got, want)
+		}
+
+		_, err = env.call(t, extName, "automation/triggers/update", map[string]any{
+			"id":                    created.ID,
+			"target_instance_scope": "global",
+		})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		assertErrorContains(t, err, "target identity is immutable")
+	})
 }
 
 func TestDescribeExtensionProjectsHealthAndState(t *testing.T) {
