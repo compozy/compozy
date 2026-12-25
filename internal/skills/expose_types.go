@@ -32,7 +32,6 @@ const (
 	ExposureCodeRolledBack               = "rolled_back"
 	ExposureCodeNotApplied               = "expose_not_applied"
 	ExposureCodeCleanupFailed            = "exposure_cleanup_failed"
-	ExposureCodeSkillRemoveBlocked       = "skill_remove_blocked"
 )
 
 // ExposureRecord is the durable ownership proof for one link.

@@ -406,63 +406,43 @@ func TestExposeManager(t *testing.T) {
 		}
 	})
 
-	t.Run(
-		"Should clean every recorded target including a disabled preset before canonical removal",
-		func(t *testing.T) {
-			t.Parallel()
-			fixture := newExposureFixture(t, "agents", "claude")
-			_, err := fixture.manager.Expose(t.Context(), fixture.skill, []string{"agents", "claude"})
-			if err != nil {
-				t.Fatalf("Expose() error = %v", err)
-			}
-			records := fixture.store.recordsSnapshot()
-			fixture.manager.roots = fixture.manager.roots[:1]
-			if err := fixture.manager.CleanupCanonicalDir(t.Context(), fixture.skill.Dir); err != nil {
-				t.Fatalf("CleanupCanonicalDir() error = %v", err)
-			}
-			for _, record := range records {
-				if _, err := os.Lstat(record.LinkPath); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("link %q remains, error = %v", record.LinkPath, err)
-				}
-			}
-			if fixture.store.recordCount() != 0 {
-				t.Fatal("cleanup left exposure records")
-			}
-			if _, err := os.Stat(fixture.skill.Dir); err != nil {
-				t.Fatalf("cleanup removed canonical dir: %v", err)
-			}
-		},
-	)
-
-	t.Run("Should block removal on an uncleanable owned link and complete on retry", func(t *testing.T) {
+	t.Run("Should remove the links of a deleted skill and keep a foreign link", func(t *testing.T) {
 		t.Parallel()
-		fixture := newExposureFixture(t, "agents")
-		_, err := fixture.manager.Expose(t.Context(), fixture.skill, []string{"agents"})
-		if err != nil {
+		fixture := newExposureFixture(t, "agents", "claude")
+		if _, err := fixture.manager.Expose(t.Context(), fixture.skill, []string{"agents", "claude"}); err != nil {
 			t.Fatalf("Expose() error = %v", err)
 		}
-		record := fixture.store.onlyRecord(t)
-		fixture.manager.fs = &faultExposureFS{exposureFS: osExposureFS{}, failRemovePath: record.LinkPath}
-		err = fixture.manager.CleanupCanonicalDir(t.Context(), fixture.skill.Dir)
-		assertExposureCode(t, err, ExposureCodeSkillRemoveBlocked)
-		if exposureErr, ok := errors.AsType[*ExposureError](
-			err,
-		); !ok || !exposureErr.Retryable ||
-			exposureErr.Path != record.LinkPath {
-			t.Fatalf("cleanup error = %#v", exposureErr)
+		if _, found, err := fixture.manager.RemovedSkill(t.Context(), "review"); err != nil || found {
+			t.Fatalf("RemovedSkill(present skill) found = %t, error = %v; want no removed skill", found, err)
 		}
-		if fixture.store.recordCount() != 1 {
-			t.Fatal("blocked cleanup deleted ownership record")
+		links := recordsByTarget(fixture.store.recordsSnapshot())
+		if err := os.RemoveAll(fixture.skill.Dir); err != nil {
+			t.Fatalf("RemoveAll(skill) error = %v", err)
 		}
-		if _, err := os.Stat(fixture.skill.Dir); err != nil {
-			t.Fatalf("blocked cleanup removed canonical dir: %v", err)
+		if err := os.Remove(links["claude"].LinkPath); err != nil {
+			t.Fatalf("Remove(claude link) error = %v", err)
 		}
-		fixture.manager.fs = osExposureFS{}
-		if err := fixture.manager.CleanupCanonicalDir(t.Context(), fixture.skill.Dir); err != nil {
-			t.Fatalf("retry CleanupCanonicalDir() error = %v", err)
+		if err := os.Symlink(t.TempDir(), links["claude"].LinkPath); err != nil {
+			t.Fatalf("Symlink(foreign claude link) error = %v", err)
 		}
-		if fixture.store.recordCount() != 0 {
-			t.Fatal("retry cleanup left record")
+
+		removed, found, err := fixture.manager.RemovedSkill(t.Context(), "review")
+		if err != nil || !found {
+			t.Fatalf("RemovedSkill() found = %t, error = %v; want the deleted skill", found, err)
+		}
+		results, err := fixture.manager.Unexpose(t.Context(), removed, []string{"agents", "claude"})
+		assertExposureCode(t, err, ExposureCodeForeignLink)
+		if len(results) != 2 || !results[0].OK || results[1].OK {
+			t.Fatalf("Unexpose() results = %#v, want only the owned link removed", results)
+		}
+		if _, err := os.Lstat(links["agents"].LinkPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("owned link remains, error = %v", err)
+		}
+		if _, err := os.Lstat(links["claude"].LinkPath); err != nil {
+			t.Fatalf("foreign link was removed: %v", err)
+		}
+		if record := fixture.store.onlyRecord(t); record.TargetSlug != "claude" {
+			t.Fatalf("remaining record target = %q, want claude", record.TargetSlug)
 		}
 	})
 

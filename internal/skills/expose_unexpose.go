@@ -6,7 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/resources"
 )
 
 // Unexpose removes only links proven by durable ownership records.
@@ -65,6 +70,49 @@ func (m *ExposeManager) Unexpose(
 		}
 	}
 	return results, errors.Join(failures...)
+}
+
+// RemovedSkill identifies a skill whose file is gone but whose links are still recorded, so that
+// Unexpose can remove them. The workspace owner comes first, as in the skill catalog.
+func (m *ExposeManager) RemovedSkill(ctx context.Context, name string) (*Skill, bool, error) {
+	if ctx == nil {
+		return nil, false, errors.New("skills: exposure context is required")
+	}
+	if m == nil || m.store == nil {
+		return nil, false, errors.New("skills: exposure repository is required")
+	}
+	for _, candidate := range []struct {
+		kind   resources.ResourceScopeKind
+		source SkillSource
+	}{
+		{kind: resources.ResourceScopeKindWorkspace, source: SourceWorkspace},
+		{kind: resources.ResourceScopeKindUser, source: SourceUser},
+	} {
+		index := slices.IndexFunc(m.roots, func(root compozyconfig.SkillRootSpec) bool {
+			return root.ResourceScope.Kind.Normalize() == candidate.kind
+		})
+		if index < 0 {
+			continue
+		}
+		scope := m.roots[index].ResourceScope.Normalize()
+		owner, err := exposureOwnerFromScope(scope)
+		if err != nil {
+			return nil, false, err
+		}
+		records, err := m.store.ListSkillExposuresByOwner(ctx, name, owner.scope, owner.workspaceID)
+		if err != nil {
+			return nil, false, fmt.Errorf("skills: list exposures of removed skill %q: %w", name, err)
+		}
+		if slices.ContainsFunc(records, m.skillFileRemoved) {
+			return &Skill{Meta: SkillMeta{Name: name}, Source: candidate.source, ResourceScope: scope}, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+func (m *ExposeManager) skillFileRemoved(record ExposureRecord) bool {
+	_, err := m.fs.Stat(filepath.Join(record.CanonicalDir, skillFileName))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 func (m *ExposeManager) unexposeTarget(

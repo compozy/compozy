@@ -538,6 +538,7 @@ enable/disable. Profile- and workspace-profile-owned skills refuse with `profile
 before any filesystem write, and custom sources are never valid targets. Every failure is one
 `expose_failed` envelope carrying per-target `results[]`; a multi-target expose rolls completed
 targets back. CompozyOS never copies skill content and never removes a link it does not own.
+Links of a deleted skill stay until `unexpose`, which still accepts the name of that skill.
 
 Skills whose winning copy already lives in a root the session's own provider reads natively are
 omitted from that session's injected catalog only — `claude` reads the `claude` origin. No provider

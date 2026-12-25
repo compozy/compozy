@@ -324,7 +324,9 @@ compozy skill unexpose review-checklist --to agents
 unexposed review-checklist ← /repo/.agents/skills/review-checklist
 ```
 
-A remoção é idempotente. O CompozyOS nunca remove um link que não criou. Se o link não constar do registro de propriedade, a operação retorna `expose_foreign_link`. Ao remover a skill, o CompozyOS primeiro limpa todos os links registrados. Se um link passar a pertencer a outro responsável ou a limpeza falhar, a remoção para com o erro `skill_remove_blocked`, que permite nova tentativa. A skill e o registro de propriedade ficam preservados para reparo.
+A remoção é idempotente. O CompozyOS nunca remove um link que não criou. Se o link não constar do registro de propriedade, a operação retorna `expose_foreign_link`.
+
+Se você apagar a pasta da skill, os links continuam nas pastas dos provedores e apontam para um destino que não existe. O mesmo comando ainda remove esses links, porque usa o registro de propriedade.
 
 ## Verificação
 

@@ -83,7 +83,7 @@ func (m *ExposeManager) emitExposureCleanupFailure(
 	linkPath string,
 	err error,
 ) {
-	m.emitSkillExposureFailure(ctx, eventspkg.SkillExposureCleanupFailed, skill, target, linkPath, err)
+	m.emitSkillExposureFailure(ctx, exposureEventCleanupFailure, skill, target, linkPath, err)
 }
 
 func (m *ExposeManager) emitSkillExposureFailure(
