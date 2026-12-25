@@ -219,8 +219,9 @@ function ImageZoomControls({ view }: { view: ReturnType<typeof useImageZoom> }) 
         <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
         <Button
           type="button"
-          variant="quiet"
+          variant="ghost"
           size="xs"
+          className="text-muted-foreground hover:text-fg"
           aria-pressed={zoom === "fit"}
           onClick={() => view.zoomTo("fit")}
         >
@@ -228,8 +229,9 @@ function ImageZoomControls({ view }: { view: ReturnType<typeof useImageZoom> }) 
         </Button>
         <Button
           type="button"
-          variant="quiet"
+          variant="ghost"
           size="xs"
+          className="text-muted-foreground hover:text-fg"
           aria-pressed={zoom === 1}
           onClick={() => view.zoomTo(1)}
         >

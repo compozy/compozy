@@ -98,13 +98,7 @@ function NoWorkRow({ model }: { model: CaseListModel }) {
         <span className="px-3 text-small-body text-muted-foreground tabular-nums">
           {plural(total, m.cases_no_work_one, m.cases_no_work_other, locale)}
         </span>
-        <Button
-          aria-pressed={model.showsNoWork}
-          onClick={model.toggleNoWork}
-          size="sm"
-          type="button"
-          variant="quiet"
-        >
+        <Button onClick={model.toggleNoWork} size="sm" type="button" variant="quiet">
           {model.showsNoWork
             ? m.cases_no_work_hide({}, { locale })
             : m.cases_no_work_show({}, { locale })}
