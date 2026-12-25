@@ -3,6 +3,8 @@ import { CompozyStreamError, responseError } from "./errors.js";
 import { createSseClient } from "./generated/sdk/core/serverSentEvents.gen.js";
 import type { OperationRequestBody, OperationResponse } from "./operation-types.js";
 
+type PromptBody = OperationRequestBody<"sendSessionPrompt">;
+
 export interface PromptInput {
   workspaceId: string;
   sessionId: string;
@@ -10,6 +12,12 @@ export interface PromptInput {
   mode?: "queue" | "interrupt" | "steer";
   idempotencyKey?: string;
   expectedTurnId?: string;
+  attachments?: PromptBody["attachments"];
+  browserAnnotations?: PromptBody["browser_annotations"];
+  runtime?: PromptBody["runtime"];
+  supersede?: boolean;
+  inReplyTo?: string;
+  profile?: string;
   signal?: AbortSignal;
 }
 
@@ -156,12 +164,29 @@ function sendPrompt(
     mode: input.mode,
     idempotency_key: key,
     expected_turn_id: input.expectedTurnId,
+    attachments: input.attachments?.map(
+      ({ id, bytes, height, kind, mime_type, name, sha256, width }) => ({
+        id,
+        bytes,
+        height,
+        kind,
+        mime_type,
+        name,
+        sha256,
+        width,
+      })
+    ),
+    browser_annotations: input.browserAnnotations,
+    runtime: input.runtime,
+    supersede: input.supersede,
+    in_reply_to: input.inReplyTo,
   };
   const headers = new Headers(state.headers);
   headers.set("Content-Type", "application/json");
   headers.set("Accept", "text/event-stream, application/json");
+  const query = input.profile === undefined ? "" : `?profile=${encodeURIComponent(input.profile)}`;
   return state.fetch(
-    `${state.baseUrl}/api/workspaces/${encodeURIComponent(input.workspaceId)}/sessions/${encodeURIComponent(input.sessionId)}/prompt`,
+    `${state.baseUrl}/api/workspaces/${encodeURIComponent(input.workspaceId)}/sessions/${encodeURIComponent(input.sessionId)}/prompt${query}`,
     {
       method: "POST",
       headers,

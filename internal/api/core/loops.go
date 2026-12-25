@@ -253,6 +253,8 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 	currentInterval := pollInterval
 	timer := time.NewTimer(currentInterval)
 	defer timer.Stop()
+	keepAlive := newSSEKeepAlive()
+	defer keepAlive.Stop()
 	for {
 		events, err := service.ListLoopRunEvents(
 			c.Request.Context(),
@@ -287,6 +289,10 @@ func (h *BaseHandlers) StreamLoopRunEvents(c *gin.Context) {
 		}
 		timer.Reset(currentInterval)
 		select {
+		case <-keepAlive.C:
+			if err := WriteSSEComment(writer, sessionStreamKeepAliveComment); err != nil {
+				return
+			}
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():

@@ -32,6 +32,9 @@ No navegador, o cliente usa `baseUrl` ou `http://localhost:2123`.
     Diretório do daemon com prioridade sobre `COMPOZY_HOME` e `~/.compozy`. Navegadores não leem
     esse diretório.
   </SdkField>
+  <SdkField name="signal" type="AbortSignal">
+    Cancele a conexão ou a inicialização com este sinal.
+  </SdkField>
   <SdkField name="timeoutMs" type="number">
     Tempo limite da verificação de identidade. O padrão é 5000.
   </SdkField>
@@ -156,9 +159,10 @@ compozy.close(options?: { stopDaemon?: boolean }): Promise<void>
     seguido de `~/.compozy`.
   </SdkField>
   <SdkField name="timeoutMs" type="number">
-    Tempo limite para iniciar. O padrão é 30000.
+    Limite opcional em milissegundos. Sem limite, o cliente aguarda a inicialização ou a saída do processo.
   </SdkField>
   <SdkField name="binaryPath" type="string">
+    Se o cliente precisar iniciar o daemon, um caminho inválido em `binaryPath` ou `COMPOZY_BIN` causa um erro.
     Caminho do binário `compozy`.
   </SdkField>
 </SdkFields>
@@ -179,3 +183,7 @@ await compozy.close({ stopDaemon: true });
 </SdkSymbol>
 
 <SdkSymbol lang="go" none />
+
+
+Para esperar por um estado no Node, use `sessions.waitForSession` com `timeout_ms: 240000`.
+Se o tempo acabar, use o `resume_id` retornado na próxima chamada.
