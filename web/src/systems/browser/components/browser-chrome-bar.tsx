@@ -124,6 +124,18 @@ function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
   ];
 }
 
+/** Below this width the control of an agent leaves the address too short to name the site. */
+const TIGHT_WIDTH = 480;
+
+/**
+ * Under the lock of an agent, Back, Forward and Reload do nothing. A tight bar gives their space to
+ * the address, because the operator reads it before a change of control. The width is zero until the
+ * bar has a layout.
+ */
+function hidesHistory({ locked, control }: BrowserChromeBarProps, width: number) {
+  return locked && Boolean(control?.onAction) && width > 0 && width < TIGHT_WIDTH;
+}
+
 /** The part of the bar that the chip and a slow load take. The page actions give their space first. */
 function statusWidth({ control, load }: BrowserChromeBarProps, width: number) {
   const chip = control ? (width >= 576 ? 120 : 32) + (control.onAction ? 100 : 0) : 0;
@@ -152,7 +164,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const afterScreenshot = overflow.findIndex(item => item.id === "screenshot") + 1;
   return (
     <div ref={row} className="@container/browser-bar flex h-10 min-w-0 flex-1 items-center gap-1">
-      <BrowserHistoryButtons {...props} />
+      {!hidesHistory(props, width) && <BrowserHistoryButtons {...props} />}
       {named && width >= 540 && (
         <Pill form="hollow" className="max-w-24 truncate">
           {props.profile}

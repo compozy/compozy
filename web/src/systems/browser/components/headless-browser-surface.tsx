@@ -126,7 +126,14 @@ function StreamStatus({
   const locale = useLocale();
 
   if (redacted)
-    return <StreamCover>{m.browser_vault_protected_page_hidden({}, { locale })}</StreamCover>;
+    return (
+      <div role="status" className="absolute inset-0 z-20" data-state="protected">
+        <BrowserViewportState
+          state="protected"
+          title={m.browser_vault_protected_page_hidden({}, { locale })}
+        />
+      </div>
+    );
   // An open dialog stops the pictures, so an attached page does not wait for one.
   const answers = stream.attached && dialogOpen;
   switch (stream.state) {

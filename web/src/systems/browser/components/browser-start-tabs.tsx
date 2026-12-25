@@ -66,7 +66,8 @@ export function BrowserStartTabs({
   return (
     <>
       {tabs.length > 1 && closable.length > 0 && (
-        <div className="-mb-5 flex items-center gap-1 ps-4">
+        // The last label ends at the inset of the rows, not the plate that a hover shows.
+        <div className="-mb-5 flex items-center gap-1 ps-4 pe-1.25">
           <h2 className="min-w-0 flex-1 truncate text-small-body font-medium text-fg">
             {m.browser_count_open_tabs({ count: tabs.length }, { locale })}
           </h2>
@@ -232,9 +233,21 @@ function TabRow({ tab, divided = false, onOpenTab, onJournal, onClose }: TabRowP
           </ListingRow.Description>
         </ListingRow.Main>
         <ListingRow.Trail className="relative">
-          {/* One child: a narrow row moves two or more to a second line, and this row has a fixed height. */}
-          <span className="flex items-center gap-2">
-            {mark && <BrowserTabMarkGlyph mark={mark} label={browserMarkText([tab], locale)} />}
+          {/* One child: a narrow row moves two or more to a second line, and this row has a fixed height.
+              The mark and Close share one cell, so the mark stays at the edge until Close shows. A
+              device without a hover shows both. */}
+          <span className="grid items-center justify-items-end *:col-start-1 *:row-start-1 [@media(hover:none)]:flex [@media(hover:none)]:gap-2">
+            {mark && (
+              <span
+                className={cn(
+                  "inline-flex transition-opacity duration-fast",
+                  tab.canClose &&
+                    "group-focus-within/tab:opacity-0 group-hover/tab:opacity-0 [@media(hover:none)]:opacity-100!"
+                )}
+              >
+                <BrowserTabMarkGlyph mark={mark} label={browserMarkText([tab], locale)} />
+              </span>
+            )}
             {tab.canClose && (
               <Tooltip>
                 <TooltipTrigger

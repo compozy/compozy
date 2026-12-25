@@ -45,9 +45,11 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 ## Choose sites
 
 1. Select **Choose sites**. Verify that every site is selected. Search for one site.
-2. Clear every site. Verify that the import action is not available.
+   Search for a site that is not in the list. Verify that the dialog keeps its height.
+2. Clear every site. Verify that the import action stays in place and is disabled.
 3. Select all sites except one, then import. Verify that the cleared site asks for a sign-in in both destinations.
 4. Stay in **Settings** and select **Choose sites** again. Verify that the list loads again and that the import waits for it.
+   Verify that the dialog shows the shape of the list, **Keep in sync** and **Cancel** while it loads.
    Verify that the site of step 3 is still cleared.
 5. Sign in to a chosen site with a different account and import it again. Verify that the Chrome account replaces it.
 6. Add a new site to the synthetic Chrome folder. Verify that the sync does not add it.

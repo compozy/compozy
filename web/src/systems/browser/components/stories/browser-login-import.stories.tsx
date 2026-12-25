@@ -74,7 +74,7 @@ export const NoSiteFound: Story = {
   },
 };
 
-/** The import action is absent. */
+/** The import action stays in place and waits for a site. */
 export const NoSiteSelected: Story = story(LOGIN_SITES_STATES["none-selected"]);
 
 export const SitesReadError: Story = story(LOGIN_SITES_STATES.error);

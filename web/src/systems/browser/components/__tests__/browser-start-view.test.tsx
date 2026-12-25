@@ -591,7 +591,7 @@ describe("Chrome login import", () => {
     expect(dialog).toHaveTextContent("They replace the accounts in use there.");
     expect(within(dialog).getByText(notice)).toBeVisible();
     await user.click(within(dialog).getByRole("checkbox", { name: "Select all" }));
-    expect(within(dialog).queryByRole("button", { name: /^Import/ })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: /^Import/ })).toBeDisabled();
     fireEvent.change(within(dialog).getByRole("searchbox", { name: "Search sites" }), {
       target: { value: "SITE-4999." },
     });
