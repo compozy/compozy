@@ -51,3 +51,12 @@ Shift+F10 opens its menu, ⌘/Ctrl-click and Shift-click select, Space toggles t
 selection mode, ⌘A includes loaded subagent rows, Delete or ⌘Backspace opens the delete confirmation for
 the selection, and Esc clears it. ⌘/Ctrl-click on a delegated row now selects it instead of opening
 a new window; a provider-native row keeps the old open behavior.
+
+qa-impact: 2026-12-25 choice groups. Each group of radio cards is one tab stop, and an arrow key
+moves and selects in it. Walk with the keyboard only: the sign-in step of the first-run setup, Starts
+and Does in the automation editor, How it works in New agent, the authentication cards of a provider,
+the window behavior picks in Settings › Layouts, the failed-round choice of a Loop, a Loop decision,
+Fork from here and Pause on a Loop step. A blocked card is dim, has no hover and is skipped. In the
+workspace access field of an agent from an extension, the arrow keys move the focus and the choice
+stays. In the session sidebar, Needs you and Pinned are two buttons that report which one is pressed,
+and so are the desktops of a saved layout.

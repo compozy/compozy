@@ -33,7 +33,7 @@ export function LayoutDesktopTabs({
       aria-label={m.settings_layout_desktops({}, { locale })}
       className="flex flex-wrap items-center gap-1 border-b border-line-soft px-2.5 py-2"
       data-testid="layout-desktop-tabs"
-      role="tablist"
+      role="group"
     >
       {desktops.map((desktop, index) => {
         const active = index === activeIndex;
@@ -51,7 +51,7 @@ export function LayoutDesktopTabs({
         }
         return (
           <button
-            aria-selected={active}
+            aria-pressed={active}
             className={cn(
               "inline-flex h-control-compact items-center gap-1.5 rounded-pill px-2.5",
               "text-small-body font-medium text-muted-foreground transition-colors duration-base ease-out",
@@ -61,7 +61,6 @@ export function LayoutDesktopTabs({
             )}
             data-testid={`layout-desktop-tab-${desktop.id}`}
             key={desktop.id}
-            role="tab"
             type="button"
             onClick={() => (active ? setRenaming(index) : onSelect(index))}
             onDoubleClick={() => setRenaming(index)}

@@ -7,7 +7,7 @@ import {
   FieldError,
   FieldLabel,
   Input,
-  RadioCard,
+  RadioCardGroup,
   RequiredMark,
   Textarea,
 } from "@compozy/ui";
@@ -332,25 +332,21 @@ function LoopRequestChoiceList({
   onChange: (name: string, value: string) => void;
 }) {
   return (
-    <div
+    <RadioCardGroup
       aria-describedby={describedBy}
       aria-invalid={invalid || undefined}
       aria-labelledby={labelledBy}
-      className="flex flex-col gap-1.5"
+      className="gap-1.5"
       data-testid={`loop-request-field-${name}`}
-      role="radiogroup"
-    >
-      {options.map(option => (
-        <RadioCard
-          data-testid={`loop-request-option-${name}-${option.token}`}
-          disabled={disabled}
-          key={option.token}
-          onSelect={() => onChange(name, option.token)}
-          selected={value === option.token}
-          title={option.label}
-        />
-      ))}
-    </div>
+      disabled={disabled}
+      onValueChange={next => onChange(name, next)}
+      options={options.map(option => ({
+        value: option.token,
+        title: option.label,
+        "data-testid": `loop-request-option-${name}-${option.token}`,
+      }))}
+      value={value}
+    />
   );
 }
 

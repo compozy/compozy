@@ -93,10 +93,10 @@ function PriorityTabsBar({
       <div
         aria-label={m.session_sidebar_priority_views({}, { locale })}
         className="flex min-w-0 flex-1 items-center gap-0.5 p-0.5"
-        role="tablist"
+        role="group"
       >
         <button
-          aria-selected={effectiveTab === "needs_you"}
+          aria-pressed={effectiveTab === "needs_you"}
           className={cn(
             "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
             effectiveTab === "needs_you"
@@ -105,7 +105,6 @@ function PriorityTabsBar({
           )}
           data-testid={`${testIdPrefix}-tab-needs-you`}
           onClick={() => selectTab("needs_you")}
-          role="tab"
           type="button"
         >
           <StateGlyph size="sm" state="attention" still />
@@ -117,7 +116,7 @@ function PriorityTabsBar({
 
         {hasPinned ? (
           <button
-            aria-selected={effectiveTab === "pinned"}
+            aria-pressed={effectiveTab === "pinned"}
             className={cn(
               "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
               effectiveTab === "pinned"
@@ -126,7 +125,6 @@ function PriorityTabsBar({
             )}
             data-testid={`${testIdPrefix}-tab-pinned`}
             onClick={() => selectTab("pinned")}
-            role="tab"
             type="button"
           >
             <Icon aria-hidden="true" as={Pin} className="shrink-0 text-subtle" size="sm" />
@@ -316,7 +314,6 @@ function SessionListPriorityTabsSection({
           data-testid={
             effectiveTab === "pinned" ? `${testIdPrefix}-pinned` : `${testIdPrefix}-needs-you`
           }
-          role="tabpanel"
         >
           <PriorityTabPanel
             effectiveTab={effectiveTab}

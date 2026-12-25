@@ -15,6 +15,10 @@ export interface RadioCardGroupOption<V extends string> {
   disabled?: boolean;
   className?: string;
   titleClassName?: string;
+  /** Names the card when its title holds more than the name, such as a pill. */
+  "aria-label"?: string;
+  /** Points at more text about this card, such as what a change discards. */
+  "aria-describedby"?: string;
   "data-testid"?: string;
 }
 
@@ -28,6 +32,8 @@ export interface RadioCardGroupProps<V extends string> extends Omit<
   onValueChange: (next: V) => void;
   /** Disables every card. */
   disabled?: boolean;
+  /** Shows the choice and refuses a change. The cards keep the focus, and the keys only move it. */
+  readOnly?: boolean;
   iconWellSize?: RadioCardProps["iconWellSize"];
 }
 
@@ -62,6 +68,7 @@ function RadioCardGroup<V extends string>({
   value,
   onValueChange,
   disabled = false,
+  readOnly = false,
   iconWellSize,
   className,
   ...props
@@ -78,7 +85,7 @@ function RadioCardGroup<V extends string>({
     const next = nextEnabledIndex(enabled, from, key, rtl);
     const option = options[next];
     if (next === from || next < 0 || !option) return;
-    onValueChange(option.value);
+    if (!readOnly) onValueChange(option.value);
     cardRefs.current[next]?.focus();
   };
 
@@ -91,6 +98,9 @@ function RadioCardGroup<V extends string>({
     >
       {options.map((option, index) => (
         <RadioCard
+          aria-describedby={option["aria-describedby"]}
+          aria-disabled={readOnly || undefined}
+          aria-label={option["aria-label"]}
           badge={option.badge}
           className={option.className}
           data-testid={option["data-testid"]}
@@ -104,7 +114,9 @@ function RadioCardGroup<V extends string>({
             event.preventDefault();
             move(index, event.key);
           }}
-          onSelect={() => onValueChange(option.value)}
+          onSelect={() => {
+            if (!readOnly) onValueChange(option.value);
+          }}
           ref={element => {
             cardRefs.current[index] = element;
           }}

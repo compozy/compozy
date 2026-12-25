@@ -2725,6 +2725,14 @@ describe("Loop run dialogs and diff", () => {
       inputs: props.sourceInputs,
       reason: "",
     });
+    const rounds = within(screen.getByRole("radiogroup", { name: "Round" }));
+    fireEvent.keyDown(rounds.getByRole("radio", { checked: true }), { key: "ArrowDown" });
+    fireEvent.click(screen.getByTestId("loop-fork-submit"));
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      generation: 1,
+      inputs: props.sourceInputs,
+      reason: "",
+    });
 
     rerender(
       <LoopForkDialog {...props} fieldErrors={{ services: "At least one service is required." }} />
