@@ -74,6 +74,8 @@ Serve both files as `application/json`, with no redirect.
 
 Use a separate Linux host with no other data on it. The fixture account can open a terminal there. The host needs Go, Bun, `make`, Git, and outgoing HTTPS. It needs no open incoming port.
 
+Use a separate filesystem with a size limit for the two state directories. Limit outbound traffic to HTTPS and DNS. Set a cost alarm. The unit blocks private networks. If DNS uses a private address, allow only that resolver with an `IPAddressAllow` override. Check that systemd enforces IP filters and resource limits on this host.
+
 1. Make the user and the directories, then clone the repository.
 
    ```sh
@@ -101,7 +103,9 @@ Use a separate Linux host with no other data on it. The fixture account can open
    sudo systemctl enable --now compozy-demo.service compozy-demo-restart.timer
    ```
 
-`compozy-demo.service` runs `demo-seed --live` with the mock agent driver, so no model provider account is necessary. It holds one permission request and one question for E2E-006. It creates an answered or expired request again 3 minutes after it ended. The daily restart puts all demo states back.
+`compozy-demo.service` runs `demo-seed --live` with the mock agent driver, so no model provider account is necessary. It holds one permission request and one question for E2E-006. A new session replaces each answered request after 3 minutes. The next poll replaces an expired permission request. The driver treats an answer in the last polling interval as an expiry.
+
+Each service start replaces the marked demo projects. It keeps the account link and files outside the seed manifest. Use this service only on a dedicated demo host. Three consecutive failures to read sessions restart the service. A persistent timer schedules the daily reset at 05:30 UTC.
 
 E2E-006 answers both requests, so two runs at the same time disturb each other. The flow has only the `ios` tag, because the nightly workflow runs both platforms in parallel. If the flow fails while another run is active, run it again.
 

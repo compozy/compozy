@@ -1217,3 +1217,49 @@ func TestNativeToolMCPServerProcess(_ *testing.T) {
 	}
 	os.Exit(0)
 }
+
+func TestDriverDecisionText(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return a refusal message instead of the raw decision or an error", func(t *testing.T) {
+		t.Parallel()
+		driverPath, err := DefaultDriverPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, "fixture.json")
+		const raw = `{"version":2,"agents":[{"name":"golden","provider":"claude","permissions":"approve-reads","turns":[{"match":{"turn_source":"user","user_text":"choose"},"steps":[{"kind":"permission","tool_call_id":"edit","title":"Edit","path":"file.txt","tool_kind":"edit","decision_text":{"reject-once":"I left it unchanged.","allow-once":"I changed it."}}]}]}]}`
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		driver := acp.New(acp.WithPermissionTimeout(2 * time.Second))
+		proc, err := driver.Start(testutil.Context(t), acp.StartOpts{
+			AgentName: "golden", Command: BuildCommand(driverPath, path, "golden", filepath.Join(dir, "diagnostics.jsonl")),
+			Cwd: dir, Permissions: compozyconfig.PermissionModeApproveReads,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stopDriverProcess(t, driver, proc)
+		eventsCh, err := driver.Prompt(testutil.Context(t), proc, acp.PromptRequest{TurnID: "decision-text", Message: "choose", Meta: acp.PromptMeta{TurnSource: acp.PromptTurnSourceUser}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := collectPromptEvents(t, eventsCh, func(event acp.AgentEvent) {
+			if event.Type == acp.EventTypePermission && event.Decision == "" && event.RequestIDValue() != "" {
+				if err := driver.ApprovePermission(testutil.Context(t), proc, acp.ApproveRequest{RequestID: event.RequestIDValue(), Decision: "reject-once"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		var reply string
+		for _, event := range events {
+			if event.Type == "agent_message" {
+				reply += event.Text
+			}
+		}
+		if reply != "I left it unchanged." || len(events) == 0 || events[len(events)-1].Type != "done" {
+			t.Fatalf("events: %#v", normalizeEvents(events))
+		}
+	})
+}
