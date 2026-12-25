@@ -266,8 +266,14 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 				} else {
 					worker, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, workerID, now)
 					svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return settledAt })
+					workerResult := json.RawMessage(`{"ok":true}`)
+					if tc.controlPending {
+						workerResult = json.RawMessage(
+							`{"kind":"` + looppkg.CoordinatorControlKindLoopAction + `","payload":{"ok":true}}`,
+						)
+					}
 					if _, err := svc.Complete(ctx, claimFenceForTest(worker), execution.Completion{
-						Result: json.RawMessage(`{"ok":true}`), ControlPending: tc.controlPending, At: settledAt,
+						Result: workerResult, ControlPending: tc.controlPending, At: settledAt,
 					}, coordinatorActorContextForTest()); err != nil {
 						t.Fatalf("Complete(worker) error = %v", err)
 					}
