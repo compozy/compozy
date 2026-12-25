@@ -18,9 +18,11 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/gin-gonic/gin"
 )
 
@@ -895,6 +897,63 @@ func TestProviderInventoryEnabled(t *testing.T) {
 		})
 	}
 
+	t.Run("Should report the credential that the selected profile uses", func(t *testing.T) {
+		t.Parallel()
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := providerAuthTestConfig(t)
+		cfg.Providers["bound"] = compozyconfig.ProviderConfig{
+			Command:  "bound-provider acp",
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			CredentialSlots: []compozyconfig.ProviderCredentialSlot{
+				{
+					Name:      "api_key",
+					TargetEnv: "BOUND_PROVIDER_KEY",
+					SecretRef: "vault:providers/bound/api_key",
+					Required:  true,
+				},
+			},
+		}
+		handlers := NewBaseHandlers(&BaseHandlerConfig{
+			Config:    cfg,
+			HomePaths: homePaths,
+			Profiles:  providerCredentialProfiles{},
+			Vault:     providerCredentialVault{refs: []string{"vault:profiles/marketing/providers/bound/api_key"}},
+		})
+		router := gin.New()
+		router.GET("/providers", handlers.ListProviders)
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+
+		for _, tc := range []struct{ query, want string }{
+			{query: "?profile=marketing", want: string(authproviders.ProviderAuthStateAuthenticated)},
+			{query: "?profile=sales", want: string(authproviders.ProviderAuthStateMissingCredential)},
+			{query: "", want: string(authproviders.ProviderAuthStateMissingCredential)},
+			{query: "?all_profiles=true", want: string(authproviders.ProviderAuthStateMissingCredential)},
+		} {
+			var inventory contract.ProviderListResponse
+			serveProviderJSON(t, router, "/providers"+tc.query, &inventory)
+			listed := slices.IndexFunc(inventory.Providers, func(provider contract.ProviderSummaryPayload) bool {
+				return provider.Name == "bound"
+			})
+			if listed < 0 || inventory.Providers[listed].AuthStatus.State != tc.want {
+				t.Fatalf("list bound for %q = %#v, want state %s", tc.query, inventory.Providers, tc.want)
+			}
+			var single contract.ProviderSummaryPayload
+			serveProviderJSON(t, router, "/providers/bound"+tc.query, &single)
+			if single.AuthStatus.State != tc.want {
+				t.Fatalf("get bound for %q = %q, want %s", tc.query, single.AuthStatus.State, tc.want)
+			}
+		}
+
+		unresolved := resolvedProfileReadScope{Scope: profilepkg.ReadScope{ProfileID: "profile-unresolved"}}
+		_, err = handlers.providerListResponse(t.Context(), unresolved)
+		if !errors.Is(err, profilepkg.ErrUnavailable) {
+			t.Fatalf("list for a profile without a name = %v, want ErrUnavailable instead of the user credential", err)
+		}
+	})
+
 	t.Run("Should list a provider defined only in the profile with its enabled state", func(t *testing.T) {
 		t.Parallel()
 		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
@@ -1130,6 +1189,32 @@ type providerAuthRecoveryCatalog struct {
 
 func (s *providerAuthRecoveryCatalog) RetryProviderLiveFailures(profileID, providerID string, before time.Time) {
 	s.retry(profileID, providerID, before)
+}
+
+type providerCredentialProfiles struct{ ProfileService }
+
+func (providerCredentialProfiles) Resolve(
+	_ context.Context,
+	input profilepkg.ResolveInput,
+) (profilepkg.Resolution, error) {
+	id := "profile-" + input.Flag
+	if input.Flag == profileDefaultName {
+		id = store.DefaultProfileID
+	}
+	return profilepkg.Resolution{Profile: profilepkg.Profile{ID: id, Name: input.Flag}}, nil
+}
+
+// providerCredentialVault holds metadata only for its refs.
+type providerCredentialVault struct {
+	VaultService
+	refs []string
+}
+
+func (v providerCredentialVault) GetMetadata(_ context.Context, ref string) (vault.Metadata, error) {
+	if slices.Contains(v.refs, ref) {
+		return vault.Metadata{Ref: ref, Present: true}, nil
+	}
+	return vault.Metadata{}, vault.ErrSecretNotFound
 }
 
 type providerAuthRecoverySessions struct {

@@ -18,7 +18,7 @@ func (h *BaseHandlers) providerStatusPayloads(
 	if err != nil {
 		return nil, err
 	}
-	entries, err := h.providerInventory(ctx, &cfg)
+	entries, err := h.providerInventory(ctx, defaultProfileReadScope, &cfg)
 	if err != nil {
 		return nil, err
 	}

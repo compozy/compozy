@@ -699,6 +699,67 @@ func TestLiveProviderSources(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send only the credential that the profile resolves", func(t *testing.T) {
+		t.Parallel()
+
+		var authorizations []string
+		server := liveJSONServer(t, func(r *http.Request) string {
+			authorizations = append(authorizations, r.Header.Get("Authorization"))
+			return `{"data":[{"id":"fixture-model"}]}`
+		})
+		provider := boundSecretProvider("OPENROUTER_API_KEY", "vault:providers/openrouter/api_key")
+		provider.Models.Discovery.Endpoint = server.URL
+		configured := newLiveSourceForTest(t, "openrouter", provider, &LiveProviderSourcesConfig{
+			BaseEnv: []string{"PATH=/bin"},
+			SecretResolver: mapSecretResolver{
+				"vault:providers/openrouter/api_key":                    "user-key",
+				"vault:profiles/marketing/providers/openrouter/api_key": "marketing-key",
+				"vault:profiles/research/providers/openrouter/api_key":  "research-key",
+			},
+			CredentialSlots: profileSlotResolver{
+				"profile-marketing": "vault:profiles/marketing/providers/openrouter/api_key",
+				"profile-research":  "vault:profiles/research/providers/openrouter/api_key",
+				"profile-sales":     "vault:providers/openrouter/api_key",
+			},
+		})
+		// A configuration reload clones the source, and the clone keeps the credentials of each profile.
+		source, _, err := configured.CloneWithProvider(provider)
+		if err != nil {
+			t.Fatal(err)
+		}
+		discover := func(profileID string) error {
+			_, err := source.ListModels(testutil.Context(t), ListOptions{
+				ProviderID: "openrouter", Now: testTime(0),
+				ExecutionContext: CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: profileID},
+			})
+			return err
+		}
+		for _, profileID := range []string{"profile-marketing", "profile-research", "profile-sales"} {
+			if err := discover(profileID); err != nil {
+				t.Fatalf("ListModels(%s) error = %v", profileID, err)
+			}
+		}
+		want := []string{"Bearer marketing-key", "Bearer research-key", "Bearer user-key"}
+		if !slices.Equal(authorizations, want) {
+			t.Fatalf("Authorization headers = %v, want %v", authorizations, want)
+		}
+
+		discoveryErr := discover("profile-missing")
+		if !errors.Is(discoveryErr, errProfileFixtureMissing) || !IsPermanentSourceFailure(discoveryErr) {
+			t.Fatalf("ListModels(missing profile) error = %v, want a permanent profile failure", discoveryErr)
+		}
+		if !slices.Equal(authorizations, want) {
+			t.Fatalf("Authorization headers = %v, want no request for a missing profile", authorizations)
+		}
+		held := SourceStatus{LastError: RedactString(discoveryErr.Error())}
+		if !held.HeldCauseUnchanged(source.ProfileDiscoveryPreflight(testutil.Context(t), "profile-missing")) {
+			t.Fatal("HeldCauseUnchanged(missing profile) = false, want the source parked")
+		}
+		if err := source.ProfileDiscoveryPreflight(testutil.Context(t), "profile-marketing"); err != nil {
+			t.Fatalf("ProfileDiscoveryPreflight(marketing) error = %v, want nil", err)
+		}
+	})
+
 	t.Run("Should recover HTTP discovery at the next transient backoff", func(t *testing.T) {
 		t.Parallel()
 
@@ -3181,6 +3242,26 @@ func newLiveSourceForTest(
 	return source
 }
 
+var errProfileFixtureMissing = errors.New("profile was not found")
+
+// profileSlotResolver maps a profile ID to the secret ref that its sessions use.
+type profileSlotResolver map[string]string
+
+func (r profileSlotResolver) ResolveCredentialSlots(
+	_ context.Context,
+	_ string,
+	profileID string,
+	slots []compozyconfig.ProviderCredentialSlot,
+) ([]compozyconfig.ProviderCredentialSlot, error) {
+	ref, ok := r[profileID]
+	if !ok {
+		return nil, errProfileFixtureMissing
+	}
+	resolved := slices.Clone(slots)
+	resolved[0].SecretRef = ref
+	return resolved, nil
+}
+
 type mapSecretResolver map[string]string
 
 // ResolveRef supplies configured discovery credentials at the secret-store I/O boundary.
@@ -3652,7 +3733,7 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := compozyconfig.BuiltinProviders()["cursor"]
 			source := newLiveSourceForTest(t, "cursor", provider, &LiveProviderSourcesConfig{BaseEnv: tc.env})
-			env, err := source.discoveryEnv(t.Context(), provider)
+			env, err := source.discoveryEnv(t.Context(), provider, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3725,7 +3806,7 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 			provider,
 			&LiveProviderSourcesConfig{BaseEnv: []string{}, WorkingDir: root},
 		)
-		env, err := source.discoveryEnv(t.Context(), provider)
+		env, err := source.discoveryEnv(t.Context(), provider, "")
 		if err != nil {
 			t.Fatal(err)
 		}
