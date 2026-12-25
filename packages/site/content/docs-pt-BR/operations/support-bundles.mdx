@@ -11,7 +11,7 @@ Se o aplicativo para desktop falhar ao iniciar, use o arquivo de diagnóstico lo
 compozy app diagnose --bundle --yes -o json
 ```
 
-O comando funciona mesmo se o daemon estiver indisponível. Ele consulta o socket de controle do aplicativo ou o último relatório salvo do desktop. O pacote contém `manifest.json` com os dados sensíveis de `DiagnosticReport` ocultos. Também pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual, com tamanho limitado e dados sensíveis ocultos. Ele sempre exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições. O comando não cria uma operação de pacote de suporte, não envia arquivos e não exclui dados. Use `compozy support bundle` apenas quando o daemon estiver ativo e você precisar de um diagnóstico mais amplo do runtime.
+O comando funciona mesmo se o daemon estiver indisponível. Ele consulta o socket de controle do aplicativo ou o último relatório salvo do desktop. O pacote contém `manifest.json` com os dados sensíveis de `DiagnosticReport` ocultos. Também pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual e da que falhou antes dela, com tamanho limitado e dados sensíveis ocultos. Ele sempre exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições. O comando não cria uma operação de pacote de suporte, não envia arquivos e não exclui dados. Use `compozy support bundle` apenas quando o daemon estiver ativo e você precisar de um diagnóstico mais amplo do runtime.
 
 ## Como criar um pacote
 

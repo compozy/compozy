@@ -33,17 +33,24 @@ describe("recovery prompt", () => {
   /** Message boxes that the test answers. Escape and an abort report the cancel button. */
   function prompt() {
     const boxes: { press: (label: string) => void; escape: () => void }[] = [];
+    const second = Promise.withResolvers<void>();
     const showMessageBox = (_window: BrowserWindow, options: MessageBoxOptions) => {
       const box = Promise.withResolvers<MessageBoxReturnValue>();
       const close = (response: number) => box.resolve({ response, checkboxChecked: false });
       const escape = () => close(options.cancelId ?? 0);
       options.signal?.addEventListener("abort", escape);
       boxes.push({ press: label => close(options.buttons?.indexOf(label) ?? -1), escape });
+      if (boxes.length === 2) second.resolve();
       return box.promise;
     };
     const openLogs = vi.fn(async () => {});
     const dialog = { showMessageBox } as unknown as Dialog;
-    return { boxes, openLogs, recovery: new RecoveryPrompt(dialog, openLogs) };
+    return {
+      boxes,
+      second: second.promise,
+      openLogs,
+      recovery: new RecoveryPrompt(dialog, openLogs),
+    };
   }
 
   it("Should reopen on Escape and quit only on Quit", async () => {
@@ -57,10 +64,10 @@ describe("recovery prompt", () => {
   });
 
   it("Should ask again after it opens the logs", async () => {
-    const { boxes, openLogs, recovery } = prompt();
+    const { boxes, second, openLogs, recovery } = prompt();
     const answer = recovery.askReopen(window, "crash");
     boxes[0]?.press("Open logs");
-    await expect.poll(() => boxes.length).toBe(2);
+    await second;
     expect(openLogs).toHaveBeenCalledOnce();
     boxes[1]?.press("Reopen window");
     expect(await answer).toBe("reopen");

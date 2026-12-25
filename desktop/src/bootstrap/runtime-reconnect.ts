@@ -109,11 +109,12 @@ export function monitorProductRuntime(
     runtime.pid === undefined ? undefined : { pid: runtime.pid, recordedAt: Date.now() };
   /** The runtime version that served the page. A reload moves it to the version that answers. */
   let pageVersion = runtime.version;
+  const servedPage = (identity: RuntimeIdentity): boolean =>
+    pageVersion !== undefined && releaseVersion(identity.version) === releaseVersion(pageVersion);
   /** True when the loaded page is this runtime version's own and can refresh its data itself. */
   const keepsPage = async (identity: RuntimeIdentity | null): Promise<boolean> =>
     identity !== null &&
-    pageVersion !== undefined &&
-    releaseVersion(identity.version) === releaseVersion(pageVersion) &&
+    servedPage(identity) &&
     shell.productLoaded?.() === true &&
     (await refreshesItself(runtime.origin, monitorOptions.fetcher ?? fetch));
   return new RuntimeHealthMonitor({
@@ -146,7 +147,7 @@ export function monitorProductRuntime(
       // Shutdown may have begun while the publish was pending; it must not start window work.
       if (soft || shell.stopped()) return;
       const replaced = await shell.reloadProduct();
-      if (!replaced || identity === null || identity.version === pageVersion) return;
+      if (!replaced || identity === null || servedPage(identity)) return;
       pageVersion = identity.version;
       try {
         await shell.followVersion?.(identity.version);

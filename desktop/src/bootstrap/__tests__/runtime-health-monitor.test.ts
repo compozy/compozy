@@ -797,7 +797,7 @@ describe("product runtime follower", () => {
     let failed = false;
     const steps: string[] = [];
     const monitor = monitorProductRuntime(
-      { origin: ORIGIN, owned: true, version: "1.0.0", pid: 42 },
+      { origin: ORIGIN, owned: true, version: "v1.0.0", pid: 42 },
       shell(steps, {
         productLoaded: () => !failed,
         productFailed: () => failed,
@@ -806,6 +806,8 @@ describe("product runtime follower", () => {
           failed = false;
           return true;
         },
+        // The same release spelled without its `v` is not another version to follow.
+        followVersion: async version => void steps.push(`follow:${version}`),
       }),
       {
         intervalMs: 2,
