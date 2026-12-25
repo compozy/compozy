@@ -38,9 +38,8 @@ type browserLoginSource struct {
 	id        string
 	reader    *chrome.Reader
 	installed func() bool
-
-	mu      sync.Mutex
-	cleaned bool
+	// clean deletes the copies of an earlier process one time. A failure stops each read until it works.
+	clean func() error
 }
 
 var _ importer.Source = (*browserLoginSource)(nil)
@@ -77,12 +76,17 @@ func newBrowserLoginSources(
 	}
 	// A proof that gives the folder of one browser must not open the real folder of the other one.
 	proof := os.Getenv(browserChromeFolderEnv) != "" || os.Getenv(browserDiaFolderEnv) != ""
+	// The sources share the folder, so no source can delete the copy that another one uses.
+	clean := cleanBrowserLoginCopies(filepath.Join(compozyHome, browserLoginCopyFolder))
+	if err := clean(); err != nil {
+		logger.Warn("Cannot delete the old copies of the login import. The next read tries again.", "error", err)
+	}
 	sources := make(map[string]importer.Source)
 	for _, spec := range []browserLoginSourceSpec{chromeSpec, diaSpec} {
 		if proof && os.Getenv(spec.folderEnv) == "" {
 			continue
 		}
-		sources[spec.id] = newBrowserLoginSource(&spec, compozyHome, userHome, logger)
+		sources[spec.id] = newBrowserLoginSource(&spec, compozyHome, userHome, clean)
 	}
 	return sources
 }
@@ -90,7 +94,7 @@ func newBrowserLoginSources(
 func newBrowserLoginSource(
 	spec *browserLoginSourceSpec,
 	compozyHome, userHome string,
-	logger *slog.Logger,
+	clean func() error,
 ) *browserLoginSource {
 	folder, app := os.Getenv(spec.folderEnv), spec.app
 	installed := func() bool { return userHome != "" && spec.browser.Installed(userHome) }
@@ -100,22 +104,41 @@ func newBrowserLoginSource(
 		installed = func() bool { return browserLoginFolderExists(folder) }
 	}
 	keys := config.NewVaultKeyProvider(compozyHome, os.LookupEnv)
-	source := openBrowserLoginSource(spec.id, chrome.Config{
+	return openBrowserLoginSource(spec.id, chrome.Config{
 		Browser:        spec.browser,
 		UserDataDir:    cmp.Or(folder, spec.browser.UserDataDir(userHome)),
 		App:            app,
 		PrivateDir:     filepath.Join(compozyHome, spec.copyFolder),
 		Keychain:       macsec.Default(),
 		FingerprintKey: func() ([]byte, error) { return browserLoginFingerprintKey(keys) },
-	}, installed)
-	if err := source.clean(); err != nil {
-		logger.Warn("Cannot delete the old copies of the login import. The next read tries again.", "error", err)
-	}
-	return source
+	}, installed, clean)
 }
 
-func openBrowserLoginSource(id string, reader chrome.Config, installed func() bool) *browserLoginSource {
-	return &browserLoginSource{id: id, reader: chrome.New(reader), installed: installed}
+func openBrowserLoginSource(
+	id string,
+	reader chrome.Config,
+	installed func() bool,
+	clean func() error,
+) *browserLoginSource {
+	return &browserLoginSource{id: id, reader: chrome.New(reader), installed: installed, clean: clean}
+}
+
+// cleanBrowserLoginCopies deletes the folder one time. No source reads before that, so no copy is in use.
+func cleanBrowserLoginCopies(folder string) func() error {
+	var mu sync.Mutex
+	cleaned := false
+	return func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if cleaned {
+			return nil
+		}
+		if err := os.RemoveAll(folder); err != nil {
+			return fmt.Errorf("delete old private copies: %w", err)
+		}
+		cleaned = true
+		return nil
+	}
 }
 
 // browserLoginFolderExists answers for a given folder, which does not need the application.
@@ -133,20 +156,6 @@ func browserLoginFingerprintKey(keys vault.KeyProvider) ([]byte, error) {
 	}
 	defer clear(master)
 	return hkdf.Key(sha256.New, master, nil, browserLoginFingerprintLabel, sha256.Size)
-}
-
-// clean deletes the copies of an earlier process one time. A failure stops each read until it works.
-func (s *browserLoginSource) clean() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cleaned {
-		return nil
-	}
-	if err := s.reader.Clean(); err != nil {
-		return err
-	}
-	s.cleaned = true
-	return nil
 }
 
 func (s *browserLoginSource) Installed() bool { return s.installed() }

@@ -260,7 +260,7 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 
 // reads says if the stored import has the same source as this plan.
 func (p importPlan) reads(row browserdata.LoginImport) bool {
-	return recordSource(row.Source, row.SourceProfile) == recordSource(p.source, p.sourceProfile)
+	return row.SourceProfile == recordSource(p.source, p.sourceProfile)
 }
 
 func (s *Service) sourceProfile(ctx context.Context, source, id string) (SourceProfile, error) {
@@ -295,7 +295,7 @@ func (p importPlan) imported(
 			row.OfferDismissedAt = now.UnixMilli()
 		}
 	}
-	row.Source, row.SourceProfile, row.SourceProfileName = p.source, source.ID, source.Name
+	row.Source, row.SourceProfile, row.SourceProfileName = p.source, recordSource(p.source, source.ID), source.Name
 	row.KeepInSync, row.LastSyncedAt = keep, now.UnixMilli()
 	return settled(row, granted)
 }

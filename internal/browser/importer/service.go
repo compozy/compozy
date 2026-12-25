@@ -215,7 +215,7 @@ func (s *Service) status(ctx context.Context, profileID string) (LoginImportStat
 	}
 	if row.State != browserdata.LoginImportNone {
 		details.Source = row.Source
-		details.SourceProfile = &LoginImportSourceProfile{ID: row.SourceProfile, Name: row.SourceProfileName}
+		details.SourceProfile = &LoginImportSourceProfile{ID: storedProfile(row), Name: row.SourceProfileName}
 		details.AllSites = &row.AllSites
 		details.SiteCount, details.KeptCount = int(counts.Sites), int(row.KeptCount)
 		if last := s.lastSynced(row); last > 0 {

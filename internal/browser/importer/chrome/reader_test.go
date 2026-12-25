@@ -340,18 +340,6 @@ func TestReaderCopy(t *testing.T) {
 			t.Fatalf("Cookies() returned %d sites, want the two new ones", len(got))
 		}
 	})
-
-	t.Run("Should delete the copy of a stopped process", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		if err := os.MkdirAll(filepath.Join(f.privateDir, "read-old"), 0o700); err != nil {
-			t.Fatalf("create the old copy: %v", err)
-		}
-		if err := f.Clean(); err != nil {
-			t.Fatalf("Clean() error = %v", err)
-		}
-		f.requireNoCopies(t)
-	})
 }
 
 // fileState has the parts of a file that a read must not change.

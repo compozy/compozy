@@ -447,7 +447,8 @@ func TestServiceSources(t *testing.T) {
 			change(func(row *browserdata.LoginImport) { row.Source = SourceDia })
 		}}
 		_, err := h.service.Update(t.Context(), testWindow, LoginImportUpdate{
-			Source: SourceChrome, KeepInSync: new(true), PromptAnnounced: true,
+			// A request without a source means Chrome.
+			KeepInSync: new(true), PromptAnnounced: true,
 		})
 		requireCode(t, err, browser.ErrorCodeLoginImportPromptRequired)
 		if got := h.keychain.Prompts(); got != prompts {
@@ -471,6 +472,11 @@ func TestServiceSources(t *testing.T) {
 		}
 		if status := h.status(t); status.Source != SourceDia || status.State != StateActive || status.NeedsMacOSPrompt {
 			t.Fatalf("status = %+v, details = %+v, want an active import from Dia", status, status.LoginImportDetails)
+		}
+		// A version that knows only Chrome must not read the Chrome profile with the same ID.
+		if row, profile := h.row(t), h.status(t).SourceProfile; row.SourceProfile != "dia/"+testSourceID ||
+			profile.ID != testSourceID {
+			t.Fatalf("stored profile = %q, public profile = %q", row.SourceProfile, profile.ID)
 		}
 	})
 

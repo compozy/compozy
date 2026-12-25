@@ -69,7 +69,8 @@ type Config struct {
 	UserDataDir string
 	// App reads the same folder if macOS denies it to this process. It is optional.
 	App Folder
-	// PrivateDir holds copies while a read runs. The Reader owns the folder and its content.
+	// PrivateDir holds copies while a read runs. The caller deletes the copies of a stopped process before the
+	// first read.
 	PrivateDir string
 	Keychain   macsec.Keychain
 	// FingerprintKey returns a secret of this CompozyOS home. The Reader clears it.
@@ -98,14 +99,6 @@ func New(config Config) *Reader {
 		fingerprintKey: config.FingerprintKey,
 		now:            time.Now,
 	}
-}
-
-// Clean deletes copies that a stopped process left. Call it at the start, before the first read.
-func (r *Reader) Clean() error {
-	if err := os.RemoveAll(r.privateDir); err != nil {
-		return fmt.Errorf("chrome: delete old private copies: %w", err)
-	}
-	return nil
 }
 
 // Sites lists the sites with live cookies. It needs no key.

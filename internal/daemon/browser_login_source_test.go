@@ -37,7 +37,7 @@ func newBrowserLoginSourceForTest(
 		PrivateDir:     filepath.Join(t.TempDir(), "private"),
 		Keychain:       macsec.New(backend),
 		FingerprintKey: func() ([]byte, error) { return bytes.Repeat([]byte{7}, 32), nil },
-	}, func() bool { return true }), folder, backend
+	}, func() bool { return true }, func() error { return nil }), folder, backend
 }
 
 func TestBrowserLoginSourceCookies(t *testing.T) {

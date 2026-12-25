@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -29,8 +30,9 @@ func (s *Service) Update(ctx context.Context, caller Caller, update LoginImportU
 		}
 	}
 	saved, err := s.edit(ctx, caller.ProfileID, func(row *browserdata.LoginImport) (bool, error) {
-		// An import can end after the first read, so only this row says which key the prompt opens.
-		if allow && update.Source != "" && update.Source != s.currentSource(*row) {
+		// An import can end after the first read, so only this row says which key the prompt opens. A notice
+		// without a source named Chrome.
+		if allow && update.PromptAnnounced && cmp.Or(update.Source, SourceChrome) != s.currentSource(*row) {
 			return false, errOtherSource()
 		}
 		dismissed := s.dismiss(row, update.OfferDismissed)

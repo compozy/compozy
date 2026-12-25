@@ -3,8 +3,10 @@ package importer
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
 // Browsers that can be the source of an import. A request without a source means Chrome.
@@ -30,13 +32,19 @@ func sourceName(id string) (name, app string) {
 	return "Chrome", "Google Chrome"
 }
 
-// recordSource identifies a source profile in a login record. Two browsers can both have a profile "Default". A
-// Chrome record has no prefix, because the records before the second source have none. A profile never has a slash.
+// recordSource identifies a source profile in an import and in a login record. Two browsers can both have a profile
+// "Default". Chrome has no prefix, because the rows before the second source have none. A profile never has a slash,
+// so a version that knows only Chrome finds no profile for the other rows and pauses the sync.
 func recordSource(source, profile string) string {
 	if source == "" || source == SourceChrome {
 		return profile
 	}
 	return source + "/" + profile
+}
+
+// storedProfile returns the profile ID that the browser of the import uses.
+func storedProfile(row browserdata.LoginImport) string {
+	return strings.TrimPrefix(row.SourceProfile, recordSource(row.Source, ""))
 }
 
 // KeyAccess says if macOS may ask the operator.

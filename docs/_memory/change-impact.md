@@ -161,9 +161,9 @@
 
 - **Behavior.** The operator chooses Chrome or Dia as the source of a login import. With one browser installed, no choice appears. One
   CompozyOS profile still has one import, so a new source replaces the earlier one. The logins that came from the earlier source stay.
-- **User state / SQLite (L-040).** No migration. `browser_login_imports.source` exists and has no list of values. Records from Dia use the
-  source `dia/<profile>`. Records from Chrome keep the plain profile ID. An earlier version ignores `source` and reads an import from Dia as
-  the Chrome profile with the same ID. After a downgrade, turn off the sync or import again.
+- **User state / SQLite (L-040).** No migration. `browser_login_imports.source` exists and has no list of values. An import and its records
+  from Dia store the source profile as `dia/<profile>`. Chrome keeps the plain profile ID. An earlier version knows only Chrome and refuses
+  a profile with a slash, so after a downgrade it pauses the sync with `source_missing`. The imported logins stay, and no account changes.
 - **HTTP, UDS and CLI.** `source` is a new optional field of the import, source, site and sync requests. A request without it means Chrome. An
   unknown value is a validation error. The status gains `sources`, and its `source` can be `dia`. `compozy browser logins status` shows the browser. No route
   or code is new.

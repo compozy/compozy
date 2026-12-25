@@ -73,7 +73,7 @@ func (s *Service) storedState(ctx context.Context, row browserdata.LoginImport) 
 	prints, needed := make(map[string][]byte), make(map[string]bool)
 	for id, rows := range stored.Profiles {
 		for _, record := range rows.Records {
-			same := record.SourceProfile == recordSource(row.Source, row.SourceProfile)
+			same := record.SourceProfile == row.SourceProfile
 			if !same && !slices.Contains(destinationProfiles(), id) {
 				continue
 			}
@@ -116,7 +116,7 @@ func (s *Service) syncTargets(
 	for _, id := range slices.Sorted(maps.Keys(stored.Profiles)) {
 		if !slices.Contains(targets, id) &&
 			slices.ContainsFunc(stored.Profiles[id].Records, func(record browserdata.LoginRecord) bool {
-				return sites[record.Site] && record.SourceProfile == recordSource(row.Source, row.SourceProfile)
+				return sites[record.Site] && record.SourceProfile == row.SourceProfile
 			}) {
 			targets = append(targets, id)
 		}
@@ -136,7 +136,7 @@ func (s *Service) changedSites(
 		// A newer version of CompozyOS can store a source that this version does not have.
 		return prev, nil, &SourceError{Source: id, Err: ErrSourceUnsupported}
 	}
-	state, sites, err := source.Changed(ctx, row.SourceProfile, prev)
+	state, sites, err := source.Changed(ctx, storedProfile(row), prev)
 	if err != nil {
 		return prev, nil, err
 	}
@@ -161,7 +161,7 @@ func (s *Service) checkSync(ctx context.Context, row browserdata.LoginImport, pr
 	}
 	var logins []browser.LoginSiteCookies
 	if len(sites) > 0 {
-		if logins, _, err = s.readLogins(ctx, s.currentSource(row), row.SourceProfile, sites, false); err != nil {
+		if logins, _, err = s.readLogins(ctx, s.currentSource(row), storedProfile(row), sites, false); err != nil {
 			return prev, s.pause(ctx, row, err)
 		}
 	}
@@ -216,7 +216,7 @@ func (s *Service) applyChanges(
 		Targets:       targets,
 		Kind:          browser.LoginChangeSync,
 		Set:           logins,
-		SourceProfile: recordSource(read.Source, read.SourceProfile),
+		SourceProfile: read.SourceProfile,
 		AddSites:      read.AllSites,
 		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
 			row, err := synced(row)
@@ -309,7 +309,7 @@ func (s *Service) runAllowSync(ctx context.Context, profileID, source string, an
 	if sites == nil {
 		sites = []string{}
 	}
-	logins, granted, err := s.readLogins(ctx, s.currentSource(row), row.SourceProfile, sites, announced)
+	logins, granted, err := s.readLogins(ctx, s.currentSource(row), storedProfile(row), sites, announced)
 	if err != nil {
 		return err
 	}
