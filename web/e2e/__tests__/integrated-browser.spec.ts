@@ -1001,8 +1001,9 @@ test.describe("Browser of a session", () => {
         );
         await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
         const area = (await browserPageOnScreen(browser, blue)).locator("..");
-        // The window grows while it opens, so the reference is its size after that motion.
-        let free = await area.boundingBox();
+        // The window grows while it opens, so the reference is its size after that motion. The first
+        // attempt has nothing to compare, so two equal sizes are always one interval apart.
+        let free: Awaited<ReturnType<Locator["boundingBox"]>> = null;
         await expect
           .poll(
             async () => {
