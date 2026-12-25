@@ -227,9 +227,13 @@ func removeWorktreeOperationSpec() OperationSpec {
 		Summary:     "Remove a worktree",
 		Tags:        []string{specWorktreesKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters: withWorktreeCleanupProfile(append(worktreeRouteParams(),
+		Parameters: withWorktreeCleanupProfile(append(
+			worktreeRouteParams(),
 			boolQueryParam("force", "Confirm destructive removal; with delete_branch, also delete an unmerged branch"),
-			boolQueryParam("confirm_submodules", "Remove populated submodules only on a clean checkout. Excludes force and delete_branch."),
+			boolQueryParam(
+				"confirm_submodules",
+				"Remove populated submodules only on a clean checkout. Excludes force and delete_branch.",
+			),
 			worktreeDeleteBranchParam(),
 		)...),
 		Responses: []ResponseSpec{

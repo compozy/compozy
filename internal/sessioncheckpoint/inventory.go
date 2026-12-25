@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	regular    = "100644"
-	executable = "100755"
-	symlink    = "120000"
-	gitlink    = "160000"
+	gitIgnoreFile = ".gitignore"
+	regular       = "100644"
+	executable    = "100755"
+	symlink       = "120000"
+	gitlink       = "160000"
 )
 
 type treeEntry struct {
@@ -138,7 +139,7 @@ func (c checkout) inventory(
 		if !ok || len(fields) != 4 || !validOID(fields[2]) {
 			return files, nil, nil, errors.New("invalid checkpoint index record")
 		}
-		if path.Base(name) == ".gitignore" {
+		if path.Base(name) == gitIgnoreFile {
 			ruleDirs[path.Dir(name)] = true
 		}
 		entry := treeEntry{fields[1], fields[2]}

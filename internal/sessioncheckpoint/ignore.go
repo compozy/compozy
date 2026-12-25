@@ -34,7 +34,7 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		name := path.Join(dir, ".gitignore")
+		name := path.Join(dir, gitIgnoreFile)
 		local, err := localPath(name)
 		if err != nil {
 			return nil, err
@@ -229,7 +229,7 @@ func (g *gitRepo) ruleFile(scratch, name string, index int) (string, error) {
 		}
 	}
 	local, err := localPath(name)
-	if err != nil || path.Base(name) != ".gitignore" {
+	if err != nil || path.Base(name) != gitIgnoreFile {
 		return "", ErrSkippedPathConflict
 	}
 	return filepath.Join(g.workTree, local), nil

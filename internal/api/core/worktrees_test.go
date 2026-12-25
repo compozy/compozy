@@ -697,7 +697,10 @@ func (s worktreeServiceStub) Remove(
 	return s.remove(ctx, workspaceID, worktreeID, force)
 }
 
-func (s worktreeServiceStub) RemoveWithSubmodules(ctx context.Context, workspaceID, id string) (*worktree.RemovalRefusal, error) {
+func (s worktreeServiceStub) RemoveWithSubmodules(
+	ctx context.Context,
+	workspaceID, id string,
+) (*worktree.RemovalRefusal, error) {
 	if s.removeModules == nil {
 		return nil, errors.New("unexpected RemoveWithSubmodules call")
 	}
@@ -1710,8 +1713,14 @@ func TestRemoveWorktreeRefusal(t *testing.T) {
 							}, nil
 						},
 						removeModules: func(_ context.Context, workspaceID, id string) (*worktree.RemovalRefusal, error) {
-							if tc.query != "?confirm_submodules=true" || workspaceID != "registry-alpha" || id != "wt-a" {
-								t.Fatalf("unexpected submodule confirmation for %s/%s with %s", workspaceID, id, tc.query)
+							if tc.query != "?confirm_submodules=true" || workspaceID != "registry-alpha" ||
+								id != "wt-a" {
+								t.Fatalf(
+									"unexpected submodule confirmation for %s/%s with %s",
+									workspaceID,
+									id,
+									tc.query,
+								)
 							}
 							return nil, nil
 						},

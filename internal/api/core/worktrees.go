@@ -352,7 +352,11 @@ func (h *BaseHandlers) RemoveWorktree(c *gin.Context) {
 	var err error
 	if confirm {
 		if force || deleteBranch {
-			h.respondError(c, http.StatusBadRequest, errors.New("api: confirm_submodules cannot include force or delete_branch"))
+			h.respondError(
+				c,
+				http.StatusBadRequest,
+				errors.New("api: confirm_submodules cannot include force or delete_branch"),
+			)
 			return
 		}
 		remover, supported := h.Worktrees.(worktreeSubmoduleRemover)

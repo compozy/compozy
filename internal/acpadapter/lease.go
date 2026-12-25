@@ -88,8 +88,7 @@ func (m *Manager) selectLocked(u *unit, req Request) *Lease {
 			continue
 		}
 		if _, blocked := u.rec.Blocked[version]; blocked {
-			if blockedFallback == nil ||
-				(!supportsNode(blockedFallback.NodeEngine, req.NodeVersion) && supportsNode(r.NodeEngine, req.NodeVersion)) {
+			if preferBlockedReceipt(blockedFallback, r, req.NodeVersion) {
 				blockedFallback = &r
 			}
 			continue
@@ -119,6 +118,10 @@ func (m *Manager) selectLocked(u *unit, req Request) *Lease {
 		return m.leaseLocked(u, *fallback)
 	}
 	return nil
+}
+
+func preferBlockedReceipt(previous *receipt, candidate receipt, node string) bool {
+	return previous == nil || (!supportsNode(previous.NodeEngine, node) && supportsNode(candidate.NodeEngine, node))
 }
 
 func (m *Manager) leaseLocked(u *unit, r receipt) *Lease {

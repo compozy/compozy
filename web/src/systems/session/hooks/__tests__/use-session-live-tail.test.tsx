@@ -901,7 +901,7 @@ describe("useSessionLiveTail", () => {
       }
     });
     await waitFor(() =>
-      expect(result.current.messages[0]?.parts).toMatchObject([{ text: "first second third" }])
+      expect(result.current.messages[0]?.content).toMatchObject([{ text: "first second third" }])
     );
   });
 
@@ -938,7 +938,7 @@ describe("useSessionLiveTail", () => {
     );
     await act(async () => vi.advanceTimersByTimeAsync(16));
     await act(async () => vi.advanceTimersByTimeAsync(250));
-    expect(result.current.messages[0]?.parts).toMatchObject([{ text: "first" }]);
+    expect(result.current.messages[0]?.content).toMatchObject([{ text: "first" }]);
     expect(sources[1]?.url).toBe(`${STREAM_URL}&after_sequence=1&epoch=1&generation=1`);
   });
 

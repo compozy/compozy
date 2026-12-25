@@ -401,7 +401,12 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if err := os.Remove(draft); err != nil {
 			t.Fatal(err)
 		}
-		if refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err != nil || refused != nil {
+		if refused, err := f.service.RemoveWithSubmodules(
+			t.Context(),
+			f.workspace.ID,
+			item.ID,
+		); err != nil ||
+			refused != nil {
 			t.Fatalf("RemoveWithSubmodules(clean) = %#v, %v", refused, err)
 		}
 		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {

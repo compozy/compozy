@@ -67,7 +67,7 @@ func (c checkout) statusPaths(raw []byte, files *inventory) (map[string]bool, ma
 			}
 		}
 		name = strings.TrimSuffix(name, "/")
-		if path.Base(name) == ".gitignore" {
+		if path.Base(name) == gitIgnoreFile {
 			rules[path.Dir(name)] = true
 		}
 		switch record[:2] {

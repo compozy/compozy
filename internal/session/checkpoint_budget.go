@@ -3,8 +3,9 @@ package session
 import "time"
 
 const (
-	checkpointProbeBudget = 500 * time.Millisecond
-	checkpointProbeWindow = 30 * time.Second
+	checkpointCaptureTimeout = "capture_timeout"
+	checkpointProbeBudget    = 500 * time.Millisecond
+	checkpointProbeWindow    = 30 * time.Second
 )
 
 // A slow checkout must not consume the full prompt budget on every turn.
@@ -26,7 +27,7 @@ func (c *checkpointServices) recordCapture(root string, now time.Time, reason st
 	switch reason {
 	case "":
 		delete(c.slowUntil, root)
-	case "capture_timeout":
+	case checkpointCaptureTimeout:
 		if c.slowUntil == nil {
 			c.slowUntil = make(map[string]time.Time)
 		}

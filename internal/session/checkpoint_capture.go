@@ -148,7 +148,7 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 	row, found, err := repo.CheckpointForTurn(capture, c.turnID)
 	if err != nil || !found {
 		if errors.Is(capture.Err(), context.DeadlineExceeded) {
-			m.checkpoints.recordCapture(c.root, m.now(), "capture_timeout")
+			m.checkpoints.recordCapture(c.root, m.now(), checkpointCaptureTimeout)
 		}
 		m.logger.WarnContext(
 			ctx,
@@ -175,7 +175,7 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 	}
 	if err != nil {
 		if capture.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
-			m.logCapture(ctx, c, row, "baseline", start, "capture_timeout", errors.Join(err, cause))
+			m.logCapture(ctx, c, row, "baseline", start, checkpointCaptureTimeout, errors.Join(err, cause))
 			m.queueCheckpointTimeout(ctx, repo, row)
 			return
 		}
@@ -211,7 +211,7 @@ func (m *Manager) queueCheckpointTimeout(
 	failed := store.SessionCheckpoint{
 		MessageID: row.MessageID, TurnID: row.TurnID, Sequence: row.Sequence,
 		CreatedAt: row.CreatedAt, UpdatedAt: m.now().UTC(),
-		FileState: checkpointFilesFailed, UnavailableReason: "capture_timeout",
+		FileState: checkpointFilesFailed, UnavailableReason: checkpointCaptureTimeout,
 	}
 	m.startTrackedPromptTask(func() {
 		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -317,7 +317,7 @@ func (m *Manager) baselineWriterConflict(ctx context.Context, c *turnCheckpoint,
 
 func checkpointFailure(ctx context.Context, err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "capture_timeout"
+		return checkpointCaptureTimeout
 	}
 	return "capture_failed"
 }

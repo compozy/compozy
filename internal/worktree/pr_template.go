@@ -114,6 +114,14 @@ func (s *Service) loadPRTemplate(
 		}
 		args = append([]string{"--literal-pathspecs", "ls-tree", "-z", base, "--"}, children...)
 	}
+	name := selectPRTemplate(groups, entries, directoryCandidates)
+	if name == "" {
+		return "", nil
+	}
+	return s.readPRTemplateBlob(ctx, worktreePath, base, name)
+}
+
+func selectPRTemplate(groups [][]string, entries map[string]string, directoryCandidates []string) string {
 	for _, group := range groups {
 		candidates := make([]string, 0, len(group))
 		for _, candidate := range group {
@@ -122,16 +130,16 @@ func (s *Service) loadPRTemplate(
 			}
 		}
 		if len(candidates) > 1 {
-			return "", nil
+			return ""
 		}
 		if len(candidates) == 1 {
-			return s.readPRTemplateBlob(ctx, worktreePath, base, candidates[0])
+			return candidates[0]
 		}
 	}
 	if len(directoryCandidates) != 1 {
-		return "", nil
+		return ""
 	}
-	return s.readPRTemplateBlob(ctx, worktreePath, base, directoryCandidates[0])
+	return directoryCandidates[0]
 }
 
 func prTemplatePathGroups(templatePaths []string) [][]string {
