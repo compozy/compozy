@@ -244,30 +244,7 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 			At:       m.now().UTC(),
 			Logs:     supervisorLogs(ring),
 		}
-		data, err := failure.encode()
-		disabled := false
-		if err == nil {
-			disabled, err = m.registry.disableProfileIfLifecycleToken(
-				ctx,
-				identity.key.Name,
-				identity.key.ProfileID,
-				lifecycleToken,
-				data,
-			)
-		}
-		if disabled && err == nil {
-			event := LifecycleEvent{Type: eventspkg.ExtensionDisabled, ExtensionName: identity.key.Name,
-				ProfileID: identity.key.ProfileID, ConsecutiveFailures: failures, Reason: supervisorFailureCode}
-			if eventErr := recordExtensionLifecycleEvent(ctx, m.lifecycleEventSink, event); eventErr != nil {
-				m.logger.Error(
-					"extension: record automatic disable",
-					managerExtensionKey,
-					identity.key.Name,
-					"error",
-					eventErr,
-				)
-			}
-		}
+		err := m.recordSupervisorDisable(ctx, identity.key, lifecycleToken, failure)
 		if err != nil {
 			reason = errors.Join(reason, err)
 			safeReason = safeExtensionFailure(reason)
@@ -279,6 +256,28 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 			m.mu.Unlock()
 		}
 	}
+}
+
+func (m *Manager) recordSupervisorDisable(
+	ctx context.Context,
+	key InstanceKey,
+	token string,
+	failure supervisorFailure,
+) error {
+	data, err := failure.encode()
+	if err != nil {
+		return err
+	}
+	disabled, err := m.registry.disableProfileIfLifecycleToken(ctx, key.Name, key.ProfileID, token, data)
+	if !disabled || err != nil {
+		return err
+	}
+	event := LifecycleEvent{Type: eventspkg.ExtensionDisabled, ExtensionName: key.Name,
+		ProfileID: key.ProfileID, ConsecutiveFailures: failure.Failures, Reason: supervisorFailureCode}
+	if eventErr := recordExtensionLifecycleEvent(ctx, m.lifecycleEventSink, event); eventErr != nil {
+		m.logger.Error("extension: record automatic disable", managerExtensionKey, key.Name, "error", eventErr)
+	}
+	return nil
 }
 
 func (m *Manager) matchesInstanceIdentityLocked(identity managedInstanceIdentity) bool {

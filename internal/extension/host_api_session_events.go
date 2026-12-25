@@ -65,17 +65,8 @@ func (h *HostAPIHandler) sessionEventPage(
 		if remaining > 0 {
 			remaining -= len(events)
 		}
-		cursor := events[len(events)-1].Sequence
-		if tail {
-			if cursor <= 0 || query.BeforeSequence != 0 && cursor >= query.BeforeSequence {
-				return nil, errors.New("session event cursor did not advance")
-			}
-			query.BeforeSequence = cursor
-		} else {
-			if cursor <= query.AfterSequence {
-				return nil, errors.New("session event cursor did not advance")
-			}
-			query.AfterSequence = cursor
+		if err := advanceHostEventCursor(&query, tail, events[len(events)-1].Sequence); err != nil {
+			return nil, err
 		}
 	}
 	if tail {
@@ -89,7 +80,22 @@ func (h *HostAPIHandler) sessionEventPage(
 }
 
 func sessionEventLimitError() error {
-	return invalidParamsRPCError(
-		errors.New("The session events exceed the message limit. Request smaller pages with limit and offset."),
-	)
+	return invalidParamsRPCError(errors.New(
+		"session events exceed the message limit. Request smaller pages with limit and offset",
+	))
+}
+
+func advanceHostEventCursor(query *store.EventQuery, tail bool, cursor int64) error {
+	if tail {
+		if cursor <= 0 || query.BeforeSequence != 0 && cursor >= query.BeforeSequence {
+			return errors.New("session event cursor did not advance")
+		}
+		query.BeforeSequence = cursor
+		return nil
+	}
+	if cursor <= query.AfterSequence {
+		return errors.New("session event cursor did not advance")
+	}
+	query.AfterSequence = cursor
+	return nil
 }

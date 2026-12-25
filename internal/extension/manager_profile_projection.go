@@ -50,35 +50,9 @@ func (m *Manager) ProjectForProfile(
 	if err != nil {
 		return nil, false, err
 	}
-	enabled := extension.Info.Enabled
-	if m.registry != nil {
-		enabled, err = m.registry.IsEnabledForProfile(key.Name, profile.ID)
-		if err != nil {
-			return nil, false, fmt.Errorf(
-				"extension: resolve %q enablement for profile %q: %w",
-				key.Name,
-				profile.Name,
-				err,
-			)
-		}
-	}
-	extension.Info.Enabled = enabled
-	extension.Status.Enabled = enabled
-	if !enabled && m.registry != nil && extension.DevLink == nil {
-		failure, err := m.registry.supervisorFailure(
-			ctx,
-			InstanceKey{Name: key.Name, ProfileID: profile.ID, WorkspaceID: extension.Status.WorkspaceID},
-		)
-		if err != nil {
-			return nil, false, err
-		}
-		if failure.Failures > 0 {
-			extension.Status.ConsecutiveFailures = failure.Failures
-			extension.Status.FailureCode = supervisorFailureCode
-			extension.Status.LastError = failure.Reason
-			extension.Status.LastExitedAt = failure.At
-			extension.Status.RestartBackoff = 0
-		}
+	enabled, err := m.projectProfileEnablement(ctx, key, profile, extension)
+	if err != nil {
+		return nil, false, err
 	}
 	if extension.Manifest == nil {
 		return extension, enabled && !withdrawn, nil
@@ -117,6 +91,44 @@ func (m *Manager) ProjectForProfile(
 	extension.AutomationTriggers = loaded.automationTriggers
 	extension.Layouts = loaded.layouts
 	return extension, enabled, nil
+}
+
+func (m *Manager) projectProfileEnablement(
+	ctx context.Context,
+	key InstanceKey,
+	profile ProfileLens,
+	extension *Extension,
+) (bool, error) {
+	enabled := extension.Info.Enabled
+	var err error
+	if m.registry != nil {
+		enabled, err = m.registry.IsEnabledForProfile(key.Name, profile.ID)
+		if err != nil {
+			return false, fmt.Errorf(
+				"extension: resolve %q enablement for profile %q: %w",
+				key.Name,
+				profile.Name,
+				err,
+			)
+		}
+	}
+	extension.Info.Enabled = enabled
+	extension.Status.Enabled = enabled
+	if !enabled && m.registry != nil && extension.DevLink == nil {
+		key.WorkspaceID = extension.Status.WorkspaceID
+		failure, err := m.registry.supervisorFailure(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		if failure.Failures > 0 {
+			extension.Status.ConsecutiveFailures = failure.Failures
+			extension.Status.FailureCode = supervisorFailureCode
+			extension.Status.LastError = failure.Reason
+			extension.Status.LastExitedAt = failure.At
+			extension.Status.RestartBackoff = 0
+		}
+	}
+	return enabled, nil
 }
 
 // loadProfileProjectionSource reads the package behind one projection. The boolean reports that

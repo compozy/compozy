@@ -188,7 +188,8 @@ func (r *Registry) disableIfLifecycleToken(ctx context.Context, name, expectedTo
 			ctx,
 			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled, supervisor_failure_json)
 			 VALUES (?, ?, 0, ?)
-			 ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0, supervisor_failure_json = excluded.supervisor_failure_json`,
+			 ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0,
+			 supervisor_failure_json = excluded.supervisor_failure_json`,
 			trimmedName,
 			store.DefaultProfileID, failure,
 		); err != nil {
@@ -263,7 +264,8 @@ func (r *Registry) disableProfileIfLifecycleToken(
 			LEFT JOIN extension_profile_lifecycle l ON l.extension_name = e.name AND l.profile_id = ?1
 			LEFT JOIN extension_profile_enablement p ON p.extension_name = e.name AND p.profile_id = ?1
 			WHERE e.name = ?2 AND COALESCE(p.enabled, 1) = 1 AND `+profileLifecycleExpression+` = ?3
-			ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0, supervisor_failure_json = excluded.supervisor_failure_json`,
+			ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0,
+			 supervisor_failure_json = excluded.supervisor_failure_json`,
 			profileID, name, strings.TrimSpace(expectedToken), failure,
 		)
 		if err != nil {
