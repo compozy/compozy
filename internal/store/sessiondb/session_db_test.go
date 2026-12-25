@@ -57,6 +57,33 @@ func testSessionDBOwner(sessionID string) store.SessionDBOwner {
 }
 
 func TestOpenSessionDBCreatesSchemaAndEnablesWAL(t *testing.T) {
+	t.Run("Should allow a read burst and release its extra SQLite connections", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-burst")
+		var readers []*sql.Conn
+		for range 4 {
+			reader, err := db.readDB.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			readers = append(readers, reader)
+		}
+		if used := db.readDB.Stats().InUse; used != 4 {
+			t.Fatalf("active readers = %d, want 4", used)
+		}
+		for _, reader := range readers {
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if idle := db.readDB.Stats().Idle; idle > 1 {
+			t.Fatalf("retained %d SQLite readers after a burst", idle)
+		}
+		if err := db.readDB.PingContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("Should classify snapshot creation failure as unavailable storage", func(t *testing.T) {
 		source := openTestSessionDB(t, "sess-snapshot-storage-failure")
 		if _, err := source.db.ExecContext(t.Context(), "CREATE TABLE snapshot_fixture (value TEXT)"); err != nil {

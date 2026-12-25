@@ -1148,6 +1148,36 @@ func assertSupervisionEventCorrelation(t *testing.T, manager *Manager, target *S
 }
 
 func TestPromptActivitySupervisorEventBatch(t *testing.T) {
+	t.Run("Should coalesce repeated prose snapshots without delaying live activity or tool changes", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+		h := newHarness(t, WithNow(func() time.Time { return now }))
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		s := newPromptActivitySupervisor(testutil.Context(t), h.manager, sess,
+			newPromptTurnDispatchState(sess, "turn-stream", TurnSourceUser, "stream"), testSupervisionConfig())
+		defer s.cancel()
+		message := func(at time.Duration, text string) {
+			s.observeEventBatch([]acp.AgentEvent{{Type: acp.EventTypeAgentMessage, Text: text, Timestamp: now.Add(at)}})
+		}
+		message(0, "first")
+		message(100*time.Millisecond, "latest")
+		if detail := s.runtimeActivity(now.Add(100 * time.Millisecond)).LastActivityDetail; detail != "latest" {
+			t.Fatalf("live detail = %q", detail)
+		}
+		if detail := readMeta(t, sess.MetaPath()).Liveness.Activity.LastActivityDetail; detail != "first" {
+			t.Fatalf("metadata changed between checkpoints: %q", detail)
+		}
+		message(time.Second, "checkpoint")
+		if detail := readMeta(t, sess.MetaPath()).Liveness.Activity.LastActivityDetail; detail != "checkpoint" {
+			t.Fatalf("checkpoint detail = %q", detail)
+		}
+		s.observeEvent(acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: "tool", Timestamp: now.Add(1100 * time.Millisecond)})
+		if id := readMeta(t, sess.MetaPath()).Liveness.Activity.ToolCallID; id != "tool" {
+			t.Fatalf("missing tool transition: %q", id)
+		}
+	})
+
 	t.Run("Should preserve tool transitions and latest activity across a batch", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 9, 6, 0, 0, 0, 0, time.UTC)

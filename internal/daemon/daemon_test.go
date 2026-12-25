@@ -108,6 +108,29 @@ func TestAcquireLockSucceedsWithoutExistingLock(t *testing.T) {
 }
 
 func TestRuntimeMemoryMonitor(t *testing.T) {
+	t.Run("Should reclaim only sustained unreleased heap and respect the cooldown", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+		calls := 0
+		monitor := newRuntimeMemoryMonitor(time.Minute, now, nil, func(opts *runtimeMemoryMonitorOptions) {
+			opts.releaseMemory = func() { calls++ }
+		})
+		high := &runtime.MemStats{HeapIdle: 768 << 20, HeapReleased: 256 << 20, HeapInuse: 512 << 20}
+		low := &runtime.MemStats{HeapIdle: 768 << 20, HeapReleased: 720 << 20}
+		for _, sample := range []struct {
+			minute int
+			stats  *runtime.MemStats
+			want   bool
+		}{{0, high, false}, {1, low, false}, {2, high, false}, {3, high, true}, {4, high, false}, {5, high, false}, {8, high, true}} {
+			if got := monitor.releaseIdleMemory(now.Add(time.Duration(sample.minute)*time.Minute), sample.stats); got != sample.want {
+				t.Fatalf("release at minute %d = %t, want %t", sample.minute, got, sample.want)
+			}
+		}
+		if calls != 2 {
+			t.Fatalf("heap release calls = %d, want 2", calls)
+		}
+	})
+
 	t.Run("Should report baseline periodic and joined shutdown snapshots", func(t *testing.T) {
 		// not parallel: UT-061 compares the process-wide goroutine count around shutdown.
 		baselineGoroutines := runtime.NumGoroutine()
