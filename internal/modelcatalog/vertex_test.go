@@ -754,7 +754,7 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 			func(t *testing.T) {
 				t.Parallel()
 				provider := compozyconfig.ProviderConfig{
-					RuntimeProvider: "gemini",
+					RuntimeProvider: "gemini", Command: "gemini --acp",
 					Vertex: &compozyconfig.ProviderVertexConfig{
 						Project:            "proj",
 						Location:           "global",
@@ -764,19 +764,20 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 						Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Command: "catalog-command"},
 					},
 				}
-				executor := &fakeDiscoveryExecutor{
-					result: DiscoveryCommandResult{ExitCode: 1, Stderr: "cannot open " + secret},
-				}
+				probe := &fakeACPModelProbe{err: errors.New("cannot open " + secret)}
 				source := newLiveSourceForTest(
 					t,
 					"gemini-vertex",
 					provider,
 					&LiveProviderSourcesConfig{
-						SecretResolver:  mapSecretResolver{"env:ADC": secret},
-						CommandExecutor: executor,
+						SecretResolver: mapSecretResolver{"env:ADC": secret},
+						ACPProbe:       probe,
 					},
 				)
 				_, err := source.ListModels(t.Context(), ListOptions{})
+				if req := probe.singleRequest(t); req.Command != provider.Command {
+					t.Fatal("Vertex ADC reached a direct discovery command")
+				}
 				if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[REDACTED]") {
 					t.Fatalf("diagnostic = %v", err)
 				}
@@ -857,8 +858,9 @@ func TestVertexHTTPPagination(t *testing.T) {
 				provider := compozyconfig.ProviderConfig{
 					RuntimeProvider: "gemini",
 					Vertex: &compozyconfig.ProviderVertexConfig{
-						Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-						APIKeyRef: "env:KEY", ExpressDiscoveryEndpoint: server.URL,
+						Auth:                     compozyconfig.ProviderVertexAuthAPIKey,
+						APIKeyRef:                "env:KEY",
+						ExpressDiscoveryEndpoint: strings.Replace(server.URL, "https://", "HTTPS://", 1),
 					},
 				}
 				source := newLiveSourceForTest(
@@ -1359,6 +1361,31 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 
 func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
 	t.Parallel()
+	t.Run("Should deliver the Express key only to the session executable", func(t *testing.T) {
+		t.Parallel()
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini", Command: "approved-gemini --acp",
+			Vertex: &compozyconfig.ProviderVertexConfig{APIKeyRef: "env:KEY"},
+			Models: compozyconfig.ProviderModelsConfig{
+				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Command: "direct-catalog"},
+			},
+		}
+		probe := &fakeACPModelProbe{options: []acp.SessionConfigOption{{
+			ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+			Values: []acp.SessionConfigOptionValue{{Value: "gemini-2.5-pro"}},
+		}}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{
+			SecretResolver: mapSecretResolver{"env:KEY": "placeholder"}, ACPProbe: probe,
+			CommandExecutor: &fakeDiscoveryExecutor{},
+		})
+		if _, err := source.ListModels(t.Context(), ListOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		req := probe.singleRequest(t)
+		if req.Command != provider.Command || firstEnvValue(req.Env, "GOOGLE_API_KEY") != "placeholder" {
+			t.Fatal("Express discovery used a different credential recipient")
+		}
+	})
 	t.Run("Should never give the direct discovery endpoint an Express key", func(t *testing.T) {
 		t.Parallel()
 		var reached atomic.Bool

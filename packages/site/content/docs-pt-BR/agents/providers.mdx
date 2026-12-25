@@ -577,7 +577,7 @@ O turno atual termina no modelo original. O Claude solicita uma hora de cache po
 
 Quando a verificação local encontra as credenciais, as configurações e a CLI mostram **Configurado, acesso não verificado**.
 A API indica esse estado com `unverified: true`. Envie uma mensagem para confirmar o acesso ao modelo.
-O Express Mode usa a CLI do Gemini para descobrir modelos por padrão. O endereço de acesso direto em `models.discovery.endpoint` não recebe a chave do Express Mode.
+O Express Mode usa a CLI do Gemini para descobrir modelos por padrão. A descoberta no Vertex usa o comando de sessão do provedor e ignora o comando de acesso direto em `models.discovery.command`. O endereço de acesso direto em `models.discovery.endpoint` não recebe a chave do Express Mode.
 Para autorizar um servidor de confiança, informe a URL HTTPS completa em `vertex.express_discovery_endpoint` ou nas configurações.
 O servidor recebe a chave de API do perfil atual a cada consulta. Omita credenciais, parâmetros de consulta e fragmentos na URL. Limpe o campo para voltar a usar a CLI.
 

@@ -774,7 +774,7 @@ Claude on Vertex requests the one-hour prompt cache by default. Set
 
 Settings and the CLI show **Configured, access unverified** when a local check finds the credentials.
 The API marks that state with `unverified: true`. Send a prompt to confirm access to the selected model.
-Express Mode uses the Gemini CLI for discovery by default. A server configured under
+Express Mode uses the Gemini CLI for discovery by default. Vertex discovery uses the provider session command and ignores `models.discovery.command` from the direct provider. A server configured under
 `models.discovery.endpoint` for direct Gemini access does not receive the Express key.
 To authorize a custom destination, set `vertex.express_discovery_endpoint` to its absolute HTTPS URL
 or enter it in Settings. The server receives the effective profile's API key on each discovery request.

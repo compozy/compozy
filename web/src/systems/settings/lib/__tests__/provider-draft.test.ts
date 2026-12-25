@@ -312,6 +312,27 @@ describe("providerDraft Google Vertex AI", () => {
     expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["claude"] })).toBe(true);
   });
 
+  it.each([
+    ["HTTPS://models.example.com/v1/@team", true],
+    ["https://@models.example.com/list", false],
+    ["https://user:pass@models.example.com/list", false],
+    ["https://models.example.com/list?key=private", false],
+    ["https:///models.example.com/list", false],
+  ] as const)("checks Express destination %s", (endpoint, accepted) => {
+    const draft = withProviderVertexAuth(
+      withProviderVertexEnabled(providerDraftFromEntry(vertexProviderEntry("gemini")), true),
+      "api_key"
+    );
+    const edited = updateProviderVertexField(
+      updateProviderVertexField(draft, "vertex_api_key_ref", "env:GOOGLE_API_KEY"),
+      "vertex_express_discovery_endpoint",
+      endpoint
+    );
+    expect(providerDraftIsValid(edited, { mode: "edit", existingNames: ["gemini"] })).toBe(
+      accepted
+    );
+  });
+
   it("validates Gemini Express Mode api_key_ref with optional project and location", () => {
     let draft = withProviderVertexEnabled(
       providerDraftFromEntry(vertexProviderEntry("gemini")),

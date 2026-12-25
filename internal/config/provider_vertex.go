@@ -255,7 +255,7 @@ func validateProviderVertex(name string, provider ProviderConfig) error {
 	if ref := strings.TrimSpace(vertex.APIKeyRef); ref != "" && !validProviderSecretRef(ref) {
 		return fmt.Errorf("%s.api_key_ref must be env:VAR or vault:providers/<provider>/<slot>", basePath)
 	}
-	if err := vertex.ValidateExpressDiscoveryEndpoint(); err != nil {
+	if _, err := vertex.ApprovedExpressEndpoint(); err != nil {
 		return fmt.Errorf("%s.express_discovery_endpoint: %w", basePath, err)
 	}
 	if !vertex.EffectiveEnabled() {
@@ -413,19 +413,22 @@ func vertexReservedEnvironment(key string) bool {
 	return false
 }
 
-// ValidateExpressDiscoveryEndpoint accepts an explicit credential destination without embedded credentials or parameters.
-func (c *ProviderVertexConfig) ValidateExpressDiscoveryEndpoint() error {
+// ApprovedExpressEndpoint returns the same URL representation used by an outgoing HTTP request.
+func (c *ProviderVertexConfig) ApprovedExpressEndpoint() (string, error) {
+	if c == nil {
+		return "", nil
+	}
 	raw := strings.TrimSpace(c.ExpressDiscoveryEndpoint)
 	if raw == "" {
-		return nil
+		return "", nil
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme != urlSchemeHTTPS || parsed.Hostname() == "" || parsed.User != nil ||
-		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
-		return fmt.Errorf("use an absolute HTTPS URL without user information, query or fragment")
+		parsed.RawQuery != "" || parsed.ForceQuery || strings.ContainsAny(raw, "#\\") {
+		return "", fmt.Errorf("use an absolute HTTPS URL without user information, query or fragment")
 	}
 	if c.EffectiveAuth() != ProviderVertexAuthAPIKey {
-		return fmt.Errorf("only Gemini Express Mode accepts a custom discovery endpoint")
+		return "", fmt.Errorf("only Gemini Express Mode accepts a custom discovery endpoint")
 	}
-	return nil
+	return parsed.String(), nil
 }

@@ -26,10 +26,7 @@ func (s *LiveProviderSource) discoveryEndpoint(provider compozyconfig.ProviderCo
 	if !s.isGeminiVertexAPIKey(provider) {
 		return strings.TrimSpace(provider.Models.Discovery.Endpoint), nil
 	}
-	if err := provider.Vertex.ValidateExpressDiscoveryEndpoint(); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(provider.Vertex.ExpressDiscoveryEndpoint), nil
+	return provider.Vertex.ApprovedExpressEndpoint()
 }
 
 func defaultEndpointPath(endpoint string) string {

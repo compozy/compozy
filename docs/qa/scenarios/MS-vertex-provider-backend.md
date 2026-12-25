@@ -143,5 +143,5 @@ remaining operator checks.
 ## Readiness and rollback
 
 1. With a disposable configured key, check that Settings and the CLI distinguish unverified access from a successful live check. The local check must leave recovery callbacks untouched.
-2. Configure a direct Gemini endpoint, then enable Express Mode. Confirm that the direct endpoint receives no requests. Verify that `vertex.express_discovery_endpoint` rejects HTTP before any request. Repeat with an approved HTTPS server and confirm cross-origin redirects remain blocked.
+2. Configure a direct Gemini endpoint, then enable Express Mode. Confirm that the direct endpoint receives no requests. Repeat with a discovery-only command and verify only the approved session command runs. Verify that `vertex.express_discovery_endpoint` rejects HTTP before any request. Repeat with an approved HTTPS server and confirm cross-origin redirects remain blocked.
 3. Back up the complete disposable home before upgrading. After the two migrations, confirm the previous release rejects the migrated home even with Vertex disabled. Restore the backup with its matching release using [Update and roll back](/docs/operations/upgrade-and-rollback). Restore compatible workspace overlays or remove the full Vertex tables. Verify startup and unrelated providers.

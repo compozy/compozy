@@ -160,8 +160,8 @@ func (s *LiveProviderSource) discoveryTarget(
 	provider compozyconfig.ProviderConfig,
 ) (liveDiscoveryTarget, error) {
 	discovery := provider.Models.Discovery
-	configuredCommand := strings.TrimSpace(discovery.Command)
-	if err := applyVertexDiscoveryCommand(&provider, &configuredCommand); err != nil {
+	configuredCommand := discoveryCommandOverride(provider)
+	if err := prepareVertexSessionCommand(&provider); err != nil {
 		return liveDiscoveryTarget{}, err
 	}
 	configuredEndpoint, err := s.discoveryEndpoint(provider)
@@ -405,7 +405,6 @@ func (s *LiveProviderSource) discoveryFingerprintTarget(
 	provider compozyconfig.ProviderConfig,
 	discoveryErr error,
 ) liveDiscoveryTarget {
-	discovery := provider.Models.Discovery
 	endpoint, err := s.discoveryEndpoint(provider)
 	if err != nil {
 		endpoint = "invalid-vertex-endpoint"
@@ -413,7 +412,7 @@ func (s *LiveProviderSource) discoveryFingerprintTarget(
 	target := liveDiscoveryTarget{
 		kind:     s.adapter.defaultKind,
 		endpoint: endpoint,
-		command:  strings.TrimSpace(discovery.Command),
+		command:  discoveryCommandOverride(provider),
 	}
 	if target.endpoint != "" {
 		target.kind = liveDiscoveryHTTP
@@ -477,21 +476,23 @@ func joinEndpoint(baseURL string, path string) string {
 	return trimmedBase + "/" + trimmedPath
 }
 
-func applyVertexDiscoveryCommand(provider *compozyconfig.ProviderConfig, configuredCommand *string) error {
+// A direct provider discovery override has no authority to receive Vertex credentials.
+func discoveryCommandOverride(provider compozyconfig.ProviderConfig) string {
+	if provider.VertexEnabled() {
+		return ""
+	}
+	return strings.TrimSpace(provider.Models.Discovery.Command)
+}
+
+func prepareVertexSessionCommand(provider *compozyconfig.ProviderConfig) error {
 	selectors := provider.VertexADCDeclarations()
-	if len(selectors) == 0 {
+	if len(selectors) == 0 || provider.Command == "" {
 		return nil
 	}
-	if *configuredCommand == "" {
-		configuredCommand = &provider.Command
-	}
-	if *configuredCommand == "" {
-		return nil
-	}
-	command, err := selectors.LaunchCommand(*configuredCommand)
+	command, err := selectors.LaunchCommand(provider.Command)
 	if err != nil {
 		return fmt.Errorf("model catalog: prepare Vertex discovery command: %w", err)
 	}
-	*configuredCommand = command
+	provider.Command = command
 	return nil
 }
