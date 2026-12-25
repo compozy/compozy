@@ -20,12 +20,8 @@ var latencyBounds = [...]time.Duration{
 
 // MetricsSnapshot is a low-cardinality runtime view of client-state health.
 type MetricsSnapshot struct {
-	ActiveConnections     int64
 	ActiveSubscriptions   int64
-	OutboundQueueDepthMax int
-	OutboundQueueDepthP95 int
 	SlowConsumerEvictions uint64
-	Reconnects            uint64
 	Snapshots             uint64
 	SnapshotEntries       uint64
 	SnapshotBytes         uint64
@@ -40,12 +36,8 @@ type MetricsSnapshot struct {
 type runtimeMetrics struct {
 	mu sync.Mutex
 
-	activeConnections     int64
 	activeSubscriptions   int64
-	queueDepthMax         int
-	queueDepthSamples     [SubscriptionBufferSize + 1]uint64
 	slowConsumerEvictions uint64
-	reconnects            uint64
 	snapshots             uint64
 	snapshotEntries       uint64
 	snapshotBytes         uint64
@@ -61,12 +53,8 @@ func (m *runtimeMetrics) snapshot() MetricsSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return MetricsSnapshot{
-		ActiveConnections:     m.activeConnections,
 		ActiveSubscriptions:   m.activeSubscriptions,
-		OutboundQueueDepthMax: m.queueDepthMax,
-		OutboundQueueDepthP95: percentileIndex(m.queueDepthSamples[:], 95),
 		SlowConsumerEvictions: m.slowConsumerEvictions,
-		Reconnects:            m.reconnects,
 		Snapshots:             m.snapshots,
 		SnapshotEntries:       m.snapshotEntries,
 		SnapshotBytes:         m.snapshotBytes,
@@ -77,26 +65,6 @@ func (m *runtimeMetrics) snapshot() MetricsSnapshot {
 		RevConflicts:          m.revConflicts,
 		PurgeFailures:         m.purgeFailures,
 	}
-}
-
-func (m *runtimeMetrics) connectionOpened() {
-	m.mu.Lock()
-	m.activeConnections++
-	m.mu.Unlock()
-}
-
-func (m *runtimeMetrics) connectionClosed() {
-	m.mu.Lock()
-	if m.activeConnections > 0 {
-		m.activeConnections--
-	}
-	m.mu.Unlock()
-}
-
-func (m *runtimeMetrics) reconnectRecorded() {
-	m.mu.Lock()
-	m.reconnects++
-	m.mu.Unlock()
 }
 
 func (m *runtimeMetrics) subscriptionOpened() {
@@ -113,15 +81,6 @@ func (m *runtimeMetrics) subscriptionsClosed(count int) {
 	m.mu.Lock()
 	m.activeSubscriptions -= int64(count)
 	m.activeSubscriptions = max(m.activeSubscriptions, 0)
-	m.mu.Unlock()
-}
-
-func (m *runtimeMetrics) observeQueueDepth(depth int) {
-	depth = max(depth, 0)
-	depth = min(depth, SubscriptionBufferSize)
-	m.mu.Lock()
-	m.queueDepthMax = max(m.queueDepthMax, depth)
-	m.queueDepthSamples[depth]++
 	m.mu.Unlock()
 }
 

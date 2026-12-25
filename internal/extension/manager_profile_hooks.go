@@ -141,7 +141,7 @@ func appendProfileHookDeclarations(
 	}
 	workspaceID = strings.TrimSpace(workspaceID)
 	for _, declaration := range projected.Hooks {
-		declaration = cloneHookDecl(declaration)
+		declaration = declaration.Clone()
 		declaration = declaration.WithPlacement(profileID, shadowedWorkspaces)
 		if workspaceID != "" {
 			declaredWorkspaceID := strings.TrimSpace(declaration.Matcher.WorkspaceID)

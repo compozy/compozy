@@ -250,7 +250,7 @@ func TestCloneHookDeclDeepCopiesMatcherPointers(t *testing.T) {
 			},
 		}
 
-		cloned := cloneHookDecl(decl)
+		cloned := decl.Clone()
 		cloned.Matcher.Trigger = "requested"
 		cloned.Matcher.Autonomy.TaskID = "task-2"
 		*cloned.Matcher.ToolReadOnly = false

@@ -92,7 +92,7 @@ func (h *Hooks) Catalog(filter CatalogFilter) ([]CatalogEntry, error) {
 				Priority:     hook.Priority,
 				Timeout:      hook.Timeout,
 				ExecutorKind: executorKind,
-				Matcher:      cloneHookMatcher(hook.Matcher),
+				Matcher:      hook.Matcher.Clone(),
 				Metadata:     cloneStringMap(hook.Metadata),
 			})
 		}
@@ -163,7 +163,8 @@ func catalogStringMatches(filter string, value string) bool {
 	return matchStringField(value, filter)
 }
 
-func cloneHookMatcher(src HookMatcher) HookMatcher {
+// Clone isolates the optional matcher constraints.
+func (src HookMatcher) Clone() HookMatcher {
 	cloned := src
 	if src.ToolReadOnly != nil {
 		cloned.ToolReadOnly = new(*src.ToolReadOnly)

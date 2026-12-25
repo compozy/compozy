@@ -352,21 +352,6 @@ func TestEngineShouldValidateConstructionAndTransportMetrics(t *testing.T) {
 		}
 	})
 
-	t.Run("Should bound connection gauges and count reconnects", func(t *testing.T) {
-		t.Parallel()
-		engine, _, _ := newTestEngine(t, testLimits())
-		engine.ConnectionOpened()
-		engine.ConnectionOpened()
-		engine.ConnectionClosed()
-		engine.ConnectionClosed()
-		engine.ConnectionClosed()
-		engine.RecordReconnect()
-		metrics := engine.Metrics()
-		if metrics.ActiveConnections != 0 || metrics.Reconnects != 1 {
-			t.Fatalf("Metrics() = %#v, want active_connections=0 reconnects=1", metrics)
-		}
-	})
-
 	t.Run("Should report zero latency percentiles before observing operations", func(t *testing.T) {
 		t.Parallel()
 		engine, _, _ := newTestEngine(t, testLimits())

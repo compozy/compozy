@@ -215,7 +215,7 @@ func appendRetiredCatalogEntries(
 			Priority:              record.Decl.Priority,
 			Timeout:               record.Decl.Timeout,
 			ExecutorKind:          record.Decl.ExecutorKind,
-			Matcher:               cloneHookMatcher(record.Decl.Matcher),
+			Matcher:               record.Decl.Matcher.Clone(),
 			Metadata:              cloneStringMap(record.Decl.Metadata),
 			Retired:               true,
 			RetirementReplacement: record.Replacement,

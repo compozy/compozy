@@ -298,39 +298,6 @@ func TestHookMatcherMatchesAutonomyPayloads(t *testing.T) {
 		t.Fatal("MatchesCoordinator() = false, want true")
 	}
 
-	taskMatcher := HookMatcher{
-		WorkspaceID: "ws-1",
-		Autonomy: &AutonomyMatcher{
-			TaskID:        "task-1",
-			RunID:         "run-1",
-			ReleaseReason: "blocked",
-		},
-	}
-	t.Run("Should match task contexts with autonomy fields", func(t *testing.T) {
-		t.Parallel()
-
-		if !taskMatcher.MatchesTask(TaskContext{
-			WorkspaceID:   "ws-1",
-			TaskID:        "task-1",
-			RunID:         "run-1",
-			ReleaseReason: "blocked",
-		}) {
-			t.Fatal("MatchesTask() = false, want true")
-		}
-	})
-	t.Run("Should reject task contexts with mismatched task id", func(t *testing.T) {
-		t.Parallel()
-
-		if taskMatcher.MatchesTask(TaskContext{
-			WorkspaceID:   "ws-1",
-			TaskID:        "task-2",
-			RunID:         "run-1",
-			ReleaseReason: "blocked",
-		}) {
-			t.Fatal("MatchesTask() = true, want false for task mismatch")
-		}
-	})
-
 	spawnMatcher := HookMatcher{
 		WorkspaceID: "ws-1",
 		Autonomy: &AutonomyMatcher{

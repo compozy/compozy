@@ -145,7 +145,7 @@ func (m *Manager) ArchiveWithChildren(
 		return nil, err
 	}
 	tree := &Tree{
-		Root:        sessionInfoFromCatalog(&archived.Root),
+		Root:        InfoFromCatalog(&archived.Root),
 		Descendants: sessionInfosFromCatalog(archived.Descendants),
 	}
 	// The archive is committed, so a failed watch release does not fail it.
@@ -458,7 +458,7 @@ func (m *Manager) sessionTreeStore() (store.SessionTreeStore, error) {
 func sessionInfosFromCatalog(rows []store.SessionInfo) []*Info {
 	infos := make([]*Info, 0, len(rows))
 	for i := range rows {
-		infos = append(infos, sessionInfoFromCatalog(&rows[i]))
+		infos = append(infos, InfoFromCatalog(&rows[i]))
 	}
 	return infos
 }

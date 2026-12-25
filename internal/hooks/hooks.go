@@ -323,7 +323,7 @@ func (h *Hooks) collectDeclarations(ctx context.Context) ([]HookDecl, error) {
 			if !decl.EnabledValue() {
 				continue
 			}
-			normalized := cloneHookDecl(decl)
+			normalized := decl.Clone()
 			normalized.Source = source.source
 			collected = append(collected, normalized)
 		}
@@ -451,18 +451,20 @@ func cloneHookDecls(decls []HookDecl) []HookDecl {
 
 	cloned := make([]HookDecl, 0, len(decls))
 	for _, decl := range decls {
-		cloned = append(cloned, cloneHookDecl(decl))
+		cloned = append(cloned, decl.Clone())
 	}
 	return cloned
 }
 
-func cloneHookDecl(decl HookDecl) HookDecl {
+// Clone isolates mutable hook settings, placement, and all matcher fields.
+func (decl HookDecl) Clone() HookDecl {
 	cloned := decl
+	cloned.HookPlacement = decl.ClonePlacement()
 	cloned.Args = append([]string(nil), decl.Args...)
 	cloned.Env = cloneStringMap(decl.Env)
 	cloned.SecretEnv = cloneStringMap(decl.SecretEnv)
 	cloned.Metadata = cloneStringMap(decl.Metadata)
 	cloned.Enabled = cloneBoolPtr(decl.Enabled)
-	cloned.Matcher = cloneHookMatcher(decl.Matcher)
+	cloned.Matcher = decl.Matcher.Clone()
 	return cloned
 }

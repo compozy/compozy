@@ -32,7 +32,7 @@ func (m *Manager) cloneExtension(ext *managedExtension) *Extension {
 		clone.Manifest = cloneManifest(ext.manifest)
 	}
 	for _, decl := range ext.hooks {
-		clone.Hooks = append(clone.Hooks, cloneHookDecl(decl))
+		clone.Hooks = append(clone.Hooks, decl.Clone())
 	}
 	for _, agent := range ext.agents {
 		clone.Agents = append(clone.Agents, compozyconfig.CloneAgentDef(agent))

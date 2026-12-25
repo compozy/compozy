@@ -292,7 +292,7 @@ func TestOpen(t *testing.T) {
 		})
 	}
 
-	t.Run("Should reuse and close per-workspace pool handles", func(t *testing.T) {
+	t.Run("Should reuse a workspace handle until the pool closes", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
@@ -326,16 +326,6 @@ func TestOpen(t *testing.T) {
 		}
 		if first != second {
 			t.Fatal("Pool.Open() did not reuse the workspace handle")
-		}
-		if err := pool.CloseWorkspace(ctx, registrationID); err != nil {
-			t.Fatalf("Pool.CloseWorkspace() error = %v", err)
-		}
-		reopened, err := pool.Open(ctx, registrationID)
-		if err != nil {
-			t.Fatalf("Pool.Open(reopen) error = %v", err)
-		}
-		if reopened == first {
-			t.Fatal("Pool.Open(reopen) reused a closed handle")
 		}
 	})
 

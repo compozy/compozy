@@ -41,7 +41,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 		if resumed.StoppedBy != "human" || resumed.StopSeq == nil || *resumed.StopSeq != 2 {
 			t.Fatalf("resumed session stop facts = %+v", resumed)
 		}
-		fresh := core.SessionPayloadFromStoreInfo(&store.SessionInfo{}, 0)
+		fresh := core.SessionPayloadFromInfo(session.InfoFromCatalog(&store.SessionInfo{}), 0)
 		if fresh.StoppedBy != "" || fresh.StopSeq == nil || *fresh.StopSeq != 0 {
 			t.Fatalf("fresh session stop facts = %+v", fresh)
 		}
@@ -455,10 +455,10 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 	t.Run("Should retain recorded runtime identity without claiming an active binding", func(t *testing.T) {
 		t.Parallel()
 		for _, state := range []session.State{session.StateActive, session.StateStopped} {
-			payload := core.SessionPayloadFromStoreInfo(&store.SessionInfo{
+			payload := core.SessionPayloadFromInfo(session.InfoFromCatalog(&store.SessionInfo{
 				ID: "sess-released", State: string(state), Provider: "codex", Model: "gpt-test",
 				ReasoningEffort: "high", RuntimeStatus: session.RuntimeStatusUnbound,
-			}, 0)
+			}), 0)
 			if payload.Runtime.Effective != nil {
 				t.Fatalf("effective = %#v, want no current binding", payload.Runtime.Effective)
 			}
@@ -533,7 +533,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 		}
 		info.StopEscalated = true
 		info.StopVerificationFailed = true
-		payload := core.SessionPayloadFromStoreInfo(&info, 0)
+		payload := core.SessionPayloadFromInfo(session.InfoFromCatalog(&info), 0)
 		if payload.Escalated == nil || !*payload.Escalated {
 			t.Fatal("catalog lost durable stop escalation")
 		}

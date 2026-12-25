@@ -148,7 +148,7 @@ func (i hookMutationInput) apply(decl hookspkg.HookDecl) (hookspkg.HookDecl, err
 		decl.Timeout = timeout
 	}
 	if i.Matcher != nil {
-		matcher := cloneHookMatcher(*i.Matcher)
+		matcher := i.Matcher.Clone()
 		if hookMatcherHasUnsupportedConfigFields(matcher) {
 			return hookspkg.HookDecl{}, errors.New("hook matcher contains fields not supported by config overlays")
 		}

@@ -3018,7 +3018,7 @@ func (c *multiPagedRecordingSessionCatalog) SessionCatalogFacets(
 			(query.SessionType != "" && info.SessionType != query.SessionType) {
 			continue
 		}
-		badge := BadgeForInfo(sessionInfoFromCatalog(info))
+		badge := BadgeForInfo(InfoFromCatalog(info))
 		addSessionFacet(&result.Facets, badge)
 		counts := workspaces[info.WorkspaceID]
 		addSessionFacet(&counts, badge)
@@ -3058,7 +3058,7 @@ func (c *multiPagedRecordingSessionCatalog) PageSessions(
 			(query.SessionType != "" && info.SessionType != query.SessionType) {
 			continue
 		}
-		badge := BadgeForInfo(sessionInfoFromCatalog(info))
+		badge := BadgeForInfo(InfoFromCatalog(info))
 		if query.AttentionOnly && ClassForBadge(badge) != AttentionNeedsYou {
 			continue
 		}
@@ -5642,7 +5642,7 @@ func TestSessionInfoFromCatalogKeepsEffectiveWorkspaceAccess(t *testing.T) {
 	t.Parallel()
 	t.Run("Should project the persisted grant for a session that is not loaded", func(t *testing.T) {
 		t.Parallel()
-		info := sessionInfoFromCatalog(&store.SessionInfo{ID: "sess-granted", EffectiveWorkspaceAccess: "unrestricted"})
+		info := InfoFromCatalog(&store.SessionInfo{ID: "sess-granted", EffectiveWorkspaceAccess: "unrestricted"})
 		if info.EffectiveWorkspaceAccess != "unrestricted" {
 			t.Fatalf(
 				"EffectiveWorkspaceAccess = %q, want the persisted unrestricted grant (USW BR-13)",
@@ -8514,7 +8514,7 @@ func TestCatalogSortProjection(t *testing.T) {
 			&store.SessionRuntimeRecovery{Reason: store.SessionRuntimeRecoveryProviderAuth},
 		)
 		for i := range rows {
-			want := BadgeForInfo(sessionInfoFromCatalog(&rows[i]))
+			want := BadgeForInfo(InfoFromCatalog(&rows[i]))
 			if got := sessionCatalogBadge(&rows[i]); got != want {
 				t.Fatalf("row %d: badge=%s, want %s", i, got, want)
 			}

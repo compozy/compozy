@@ -102,7 +102,7 @@ func BenchmarkRuntimeCatalogProjection(b *testing.B) {
 		row.State = "active"
 		row.Lineage = &store.SessionLineage{PermissionPolicy: store.SessionPermissionPolicy{Tools: tools}}
 		row.Attention = &store.SessionAttention{LastSettledRevision: int64(i % 2)}
-		active[row.ID] = sessionInfoFromCatalog(row)
+		active[row.ID] = InfoFromCatalog(row)
 	}
 	for _, sort := range []string{ListSortName, ListSortNavigator, ListSortAttention} {
 		b.Run(sort, func(b *testing.B) {

@@ -348,16 +348,3 @@ func secretLikeText(value string) bool {
 	}
 	return strings.HasPrefix(lower, "sk-")
 }
-
-func cloneHookMatcher(src hookspkg.HookMatcher) hookspkg.HookMatcher {
-	cloned := src
-	if src.ToolReadOnly != nil {
-		value := *src.ToolReadOnly
-		cloned.ToolReadOnly = &value
-	}
-	if src.Autonomy != nil {
-		value := *src.Autonomy
-		cloned.Autonomy = &value
-	}
-	return cloned
-}

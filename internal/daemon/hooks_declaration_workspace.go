@@ -97,7 +97,7 @@ func filterHookDeclsBySource(decls []hookspkg.HookDecl, source hookspkg.HookSour
 		if decl.Source != source {
 			continue
 		}
-		filtered = append(filtered, cloneDaemonHookDecl(decl))
+		filtered = append(filtered, decl.Clone())
 	}
 	return filtered
 }
@@ -113,7 +113,7 @@ func scopeWorkspaceHookDecls(
 		if resolved != nil && !hookMatchesProject(decl, resolved) {
 			continue
 		}
-		cloned := cloneDaemonHookDecl(decl)
+		cloned := decl.Clone()
 		if resolved != nil {
 			if strings.TrimSpace(cloned.WorkingDir) == "" {
 				cloned.WorkingDir = strings.TrimSpace(resolved.RootDir)
@@ -162,20 +162,6 @@ func scopeWorkspaceAgentHookDecls(
 		}
 	}
 	return scoped
-}
-
-func cloneDaemonHookDecl(src hookspkg.HookDecl) hookspkg.HookDecl {
-	cloned := src
-	cloned.HookPlacement = src.ClonePlacement()
-	cloned.Args = append([]string(nil), src.Args...)
-	cloned.Env = cloneStringMap(src.Env)
-	cloned.SecretEnv = cloneStringMap(src.SecretEnv)
-	cloned.Metadata = cloneStringMap(src.Metadata)
-	if src.Matcher.ToolReadOnly != nil {
-		value := *src.Matcher.ToolReadOnly
-		cloned.Matcher.ToolReadOnly = &value
-	}
-	return cloned
 }
 
 func cloneStringMap(src map[string]string) map[string]string {

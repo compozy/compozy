@@ -195,32 +195,6 @@ func (p *Pool) finishOpening(
 	p.mu.Unlock()
 }
 
-// CloseWorkspace closes and forgets one workspace handle.
-func (p *Pool) CloseWorkspace(ctx context.Context, workspaceID string) error {
-	if p == nil {
-		return nil
-	}
-	workspaceID, err := normalizeWorkspaceID(workspaceID)
-	if err != nil {
-		return err
-	}
-	if err := p.waitForWorkspaceOpening(ctx, workspaceID); err != nil {
-		return err
-	}
-	p.mu.Lock()
-	if _, removing := p.removing[workspaceID]; removing {
-		p.mu.Unlock()
-		return workspaceRemovalPendingError(workspaceID)
-	}
-	db := p.entries[workspaceID]
-	delete(p.entries, workspaceID)
-	p.mu.Unlock()
-	if db == nil {
-		return nil
-	}
-	return db.Close(ctx)
-}
-
 // Close closes every open workspace database exactly once.
 func (p *Pool) Close(ctx context.Context) error {
 	if p == nil {
