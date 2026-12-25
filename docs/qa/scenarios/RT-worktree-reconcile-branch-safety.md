@@ -128,3 +128,8 @@ one APFS volume, an isolated lab and a mock ACP provider. The repository had 30,
 | 4 | pass | Both new members had `method=clone`, 29,999 cloned files, one Git file and an empty status. `duration_ms` was 11034 and 7363. The daemon deleted older checkouts at the same time, so do not use these times. |
 
 Existing behavior outside this change: the interrupted member stays in the Swarm roster as `adding` after the restart.
+
+2026-12-24 impact: in a repository whose only remote is `upstream` with the default branch `trunk`,
+`remove --delete-branch` must keep `trunk` with the reason `default_branch` and must delete a merged feature
+branch. Delete the symbolic reference `refs/remotes/upstream/HEAD` and repeat. The deletion must fail with
+`delete_failed`, and `detail` must give the `git remote set-head` command.

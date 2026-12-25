@@ -54,3 +54,8 @@ untimed. Profile/workspace overrides are denied. A combined timeout/log change m
 restart requirement. Existing config reload/profile and CLI timeout suites own automated coverage,
 including the default loader's typed rejection. Local verification and the scenario walk are
 prohibited by release mode; main CI owns execution and the live scenario remains unverified.
+
+QA impact 2026-12-24: a text editor can put a UTF-8 byte order mark at the start of a file. Save the user
+`config.toml`, a project `.compozy/config.toml`, a `.mcp.json` and a `.env` with the mark. The daemon must
+load each file. Change one key with `compozy config set` and add one MCP server. Both writes must succeed,
+and the comments and the other keys must stay in the file.

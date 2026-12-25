@@ -40,7 +40,16 @@ O sistema aceita a solicitação antes de terminar as operações no sistema de 
 }
 ```
 
-Use `--branch <branch>` para escolher a nova branch, `--existing-branch <branch>` para vincular uma branch existente ou `--path <absolute-path>` para substituir o caminho gerenciado. Para escolher a base de uma branch nova, o sistema considera `--base`, o padrão remoto do repositório e a branch atual, nessa ordem.
+Use `--branch <branch>` para escolher a nova branch, `--existing-branch <branch>` para vincular uma branch existente ou `--path <absolute-path>` para substituir o caminho gerenciado. Para escolher a base de uma branch nova, o sistema considera `--base`, a branch padrão do remoto e a branch atual, nessa ordem.
+
+O CompozyOS não acessa o remoto. Ele usa o estado do último `git fetch`.
+
+- A base é a branch do remoto, como `origin/main`, quando a sua `main` local não tem commits próprios ou não existe.
+- A base é a sua `main` local quando ela tem commits que o remoto não tem.
+
+A sua `main` local não muda de posição. Execute `git fetch` antes quando o trabalho precisar dos commits mais novos. Se nenhum remoto se chamar `origin` e o repositório tiver só um remoto, o CompozyOS usa esse remoto.
+
+Um nome com acentos mantém as letras. `Correção de frete` vira `correcao-de-frete` na branch e no caminho.
 
 Uma branch nova não rastreia uma base com outro nome, como `origin/main`. O primeiro push cria `origin/<branch>` e a define como upstream. Para trazer mudanças posteriores da base, informe o nome dela, por exemplo `git pull origin main`.
 
@@ -77,6 +86,24 @@ Só é possível cancelar enquanto a criação estiver pendente.
 
 ```bash
 compozy worktree cancel feature-auth --workspace . -o json
+```
+
+## Preencha os submódulos Git
+
+O Git deixa as pastas dos submódulos vazias em uma worktree nova, e o CompozyOS não as preenche. Os detalhes da worktree e `compozy worktree inspect` informam cada pasta de submódulo que tem arquivos na pasta do projeto e nenhum na worktree. O campo JSON é `empty_submodules`.
+
+Para obter os arquivos, execute este comando na worktree.
+
+```bash
+git submodule update --init --recursive
+```
+
+Para preencher os submódulos de cada worktree nova, adicione o comando a [`setup_command`](/docs/worktrees/configuration#worktree-fields).
+
+Depois disso, o Git recusa a remoção normal da worktree, mesmo quando os submódulos não têm alterações. Envie o trabalho que você quer manter, inclusive o de cada submódulo. Em seguida, force a remoção da worktree.
+
+```bash
+compozy worktree remove feature-auth --workspace . --force -o json
 ```
 
 ## Use o checkout em uma sessão existente

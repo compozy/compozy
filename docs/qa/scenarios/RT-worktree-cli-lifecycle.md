@@ -94,3 +94,16 @@ checkout, `remove <ref>` and `remove --path <listed path>` must refuse with
 `worktree_dirty_requires_force` and keep the file. Cancel a creation while its setup command holds a
 lock file. The setup command gets time to delete the file before it stops. Start the daemon without Git
 on the PATH, install Git, and verify that worktree commands work without a daemon restart.
+
+2026-12-24 impact: the default base of a new worktree is the newest default branch. In a repository with
+a remote, fetch new commits and keep the local `main` old. `create <name>` without `--base` must start at
+the tip of `origin/main`, record `base_ref: origin/main` and leave the local `main` in place. Add one
+commit to the local `main` and create again. The new worktree must start from the local `main`. Repeat the
+first case in a repository whose only remote is `upstream`. After a merge of `origin/main` into the branch,
+`status` must count only the commits of the branch in `ahead_of_base`.
+
+2026-12-24 impact: submodules. In a project with two submodules, empty one of them in the project folder.
+`create` and wait for `ready`. `inspect -o json` and `list -o json` must name only the submodule in use in
+`empty_submodules`. The text output of `inspect` must show an Empty Submodules section with the folder and
+the command. Run the command in the worktree. The section and the field must disappear. `remove` must then
+fail without `--force` and must succeed with it.

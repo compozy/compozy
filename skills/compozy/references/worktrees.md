@@ -35,8 +35,19 @@ Use structured output for reads and mutations:
     compozy worktree inspect feature-auth -o json
     compozy worktree status feature-auth --refresh --forge -o json
 
+Without `--base`, a new branch starts from the default branch of the remote. The base is the remote
+branch, such as `origin/main`, when the local branch has no commits of its own or is absent. The base is
+the local branch when it has commits that the remote does not have. CompozyOS does not contact the remote
+and does not move the local branch. Run `git fetch` first when the work needs the newest commits.
+
 Adopting the same path again is idempotent. If a registered path is `missing`, adoption revalidates
 its Git identity and restores the existing record to `ready`; a different repository remains refused.
+
+Git leaves submodule folders empty in a new worktree, and CompozyOS does not fill them. `inspect`, `list`,
+`compozy__worktree_inspect` and `compozy__worktree_list` return `empty_submodules`: the folders that have
+files in the project folder and none in the worktree. When a build needs them, run
+`git submodule update --init --recursive` in the worktree. Git then refuses a removal without force, also
+when the submodules have no changes. Push the work in each submodule before a forced removal deletes it.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked
@@ -156,9 +167,9 @@ Local branch deletion is an explicit opt-in: `compozy worktree remove <ref> --de
 missing record, `compozy worktree dismiss <ref> --delete-branch` (HTTP/UDS `delete_branch=true`;
 native `compozy__worktree_remove` input `delete_branch`). It runs only after the checkout removal or
 dismissal succeeds and uses Git's merged-only delete; `--force` also deletes unmerged commits. The
-root checkout's HEAD branch and the default branch (`origin/HEAD`, or `main` without a remote) are always kept.
-If a remote exists but its default branch is unknown, deletion is refused with `delete_failed`
-and diagnostic detail until `origin/HEAD` is available. The
+root checkout's HEAD branch and the default branch of the remote (`main` without a remote) are always kept.
+If a remote exists but its default branch is unknown, deletion is refused with `delete_failed`.
+Run `git remote set-head <remote> --auto`, then repeat the command. The
 receipt's `branch` object reports `deleted: true` or a kept `reason` (`root_checkout_branch`,
 `default_branch`, `not_fully_merged`, `checked_out_elsewhere`, `checkout_present`,
 `registration_present`, `branch_absent`, `no_branch`, `delete_failed`) — a kept branch is not a

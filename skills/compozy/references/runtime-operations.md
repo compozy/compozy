@@ -2230,7 +2230,8 @@ no link. Provider failures retain cached facts and expose a sanitized lookup cau
 
 Use `compozy session changes <session-id> [-o json]` to read what a session changed in its bound
 worktree, else its project root. `--scope branch` (default) compares the working tree, untracked files included,
-with its merge base against `--base <ref>` (omitted: the worktree's base ref, then `origin/HEAD`, then `main`/`master`);
+with its merge base against `--base <ref>` (omitted: the worktree's base ref, then the remote default branch,
+then `main`/`master`; the remote default branch when the branch already has newer commits of it);
 `--scope uncommitted` compares it with HEAD. Repeat
 `--patch <root-relative-path>` (at most 20) to add bounded patches; sensitive files print
 `(sensitive)` unless `--reveal` is set. Human output is a status/`+`/`−`/path table with totals;
