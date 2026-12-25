@@ -17031,7 +17031,8 @@ export interface components {
       unsupported_reason?:
         | "browser_unsupported_platform"
         | "browser_login_import_unprotected"
-        | "browser_login_import_custom_browser";
+        | "browser_login_import_custom_browser"
+        | "browser_login_import_unsigned_daemon";
       waiting_destinations?: components["schemas"]["LoginImportDestination"][];
     };
     LoginImportSummary: {

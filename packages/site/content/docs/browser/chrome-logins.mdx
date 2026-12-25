@@ -208,25 +208,25 @@ The status also names the browsers that receive the logins in three lists:
 `DELETE /api/browser/logins` removes the imported logins. With `?outstanding=true`, it finishes only the open removals.
 If there is no open removal, it returns `200` with empty lists.
 
-| Error                                  | Action                                                                              |
-| -------------------------------------- | ----------------------------------------------------------------------------------- |
-| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                                       |
-| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins.             |
-| `browser_login_removal_pending`        | Select **Try again** in **Settings → Browser**. An agent asks the operator.         |
-| `permission_denied`                    | Use the identity of a running session. The call names an unknown agent.             |
-| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                                    |
-| `browser_unsupported_platform`         | Use a Mac with Google Chrome or Dia.                                                |
+| Error                                  | Action                                                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                                                            |
+| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins.                                  |
+| `browser_login_removal_pending`        | Select **Try again** in **Settings → Browser**. An agent asks the operator.                              |
+| `permission_denied`                    | Use the identity of a running session. The call names an unknown agent.                                  |
+| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                                                         |
+| `browser_unsupported_platform`         | Use a Mac with Google Chrome or Dia.                                                                     |
 | `browser_login_import_unsigned_daemon` | macOS cannot verify this daemon. Stop it with compozy daemon stop. Open the CompozyOS desktop app again. |
-| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                                      |
-| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                                    |
-| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                              |
-| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.               |
-| `browser_login_import_missing`         | Import your logins first.                                                           |
-| `browser_login_import_busy`            | Wait until the other import ends.                                                   |
-| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.                          |
-| `browser_import_empty`                 | Choose a different browser, profile or site.                                        |
-| `browser_import_format_unknown`        | Update CompozyOS.                                                                   |
-| `browser_import_file_access`           | Open the app and [allow the browser folder](#allow-the-browser-folder-on-macos-27). |
+| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                                                           |
+| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                                                         |
+| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                                                   |
+| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.                                    |
+| `browser_login_import_missing`         | Import your logins first.                                                                                |
+| `browser_login_import_busy`            | Wait until the other import ends.                                                                        |
+| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.                                               |
+| `browser_import_empty`                 | Choose a different browser, profile or site.                                                             |
+| `browser_import_format_unknown`        | Update CompozyOS.                                                                                        |
+| `browser_import_file_access`           | Open the app and [allow the browser folder](#allow-the-browser-folder-on-macos-27).                      |
 
 ### Replace the earlier cookie import
 
