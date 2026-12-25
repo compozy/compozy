@@ -240,7 +240,9 @@ func (m *Manager) ForgeCreatePR(
 		request,
 		&response,
 	); err != nil {
-		return extensioncontract.ForgePRCreateResponse{}, fmt.Errorf("extension: forge PR create via %q: %w", name, err)
+		return extensioncontract.ForgePRCreateResponse{}, fmt.Errorf(
+			"extension: forge PR create via %q: %w", name, forgeCallError(err),
+		)
 	}
 	if response.Cause != "" {
 		return extensioncontract.ForgePRCreateResponse{}, forgeProviderFailure(response.Cause)

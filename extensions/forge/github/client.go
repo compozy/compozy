@@ -2,6 +2,7 @@ package github
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,10 +11,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 )
 
@@ -21,6 +24,8 @@ const (
 	githubAPIRoot       = "https://api.github.com"
 	githubRequestLimit  = 10 * time.Second
 	githubResponseLimit = 1 << 20
+	// githubValidationLimit bounds the reason that a refused request adds to an error message.
+	githubValidationLimit = 512
 )
 
 type githubClient struct {
@@ -32,11 +37,16 @@ type githubClient struct {
 type githubAPIError struct {
 	retryAfter *time.Time
 	cause      string
+	detail     string
 	status     int
 }
 
 func (e *githubAPIError) Error() string {
-	return fmt.Sprintf("github forge: request failed with status %d", e.status)
+	message := fmt.Sprintf("github forge: request failed with status %d", e.status)
+	if e.detail != "" {
+		message += ": " + e.detail
+	}
+	return message
 }
 
 func newGitHubClient() githubClient {
@@ -136,8 +146,40 @@ func classifyGitHubResponse(status int, header http.Header, payload []byte, now 
 		(status == http.StatusForbidden && githubRateLimitSignalled(header, payload)):
 		failure.cause = extensioncontract.ForgeCauseRateLimited
 		failure.retryAfter = githubRetryAfter(header, now)
+	case status == http.StatusUnprocessableEntity:
+		failure.detail = githubValidationDetail(payload)
 	}
 	return failure
+}
+
+// githubValidationDetail returns why GitHub refused a request as invalid. An entry of errors is a
+// sentence, an object with a message, or an object with only a field and a code.
+func githubValidationDetail(payload []byte) string {
+	var refusal struct {
+		Message string            `json:"message"`
+		Errors  []json.RawMessage `json:"errors"`
+	}
+	if err := json.Unmarshal(payload, &refusal); err != nil {
+		return ""
+	}
+	reasons := []string{refusal.Message}
+	for _, raw := range refusal.Errors {
+		var entry struct {
+			Field   string `json:"field"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		var sentence string
+		if err := json.Unmarshal(raw, &sentence); err != nil {
+			if err := json.Unmarshal(raw, &entry); err != nil {
+				continue
+			}
+			sentence = cmp.Or(entry.Message, strings.TrimSpace(entry.Field+" "+entry.Code))
+		}
+		reasons = append(reasons, sentence)
+	}
+	reasons = slices.DeleteFunc(reasons, func(reason string) bool { return strings.TrimSpace(reason) == "" })
+	return diagnostics.RedactAndBound(strings.Join(reasons, "; "), githubValidationLimit)
 }
 
 func githubRateLimitSignalled(header http.Header, payload []byte) bool {

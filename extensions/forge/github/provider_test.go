@@ -825,6 +825,40 @@ func TestProvider(t *testing.T) {
 		}
 	})
 
+	t.Run("Should say why GitHub refused a pull request as invalid", func(t *testing.T) {
+		t.Parallel()
+		secret := "ghp_" + strings.Repeat("a1B2", 9)
+		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				writeJSON(t, w, http.StatusOK, []pullPayload{})
+				return
+			}
+			writeJSON(t, w, http.StatusUnprocessableEntity, map[string]any{
+				"message": "Validation Failed",
+				"errors": []any{
+					map[string]string{"resource": "PullRequest", "field": "base", "code": "invalid"},
+					map[string]string{"code": "custom", "message": "No commits between main and feature/exit"},
+					"Head was refused with " + secret,
+				},
+			})
+		})
+		defer closeServer()
+		_, err := provider.CreatePR(t.Context(), createRequest())
+		if err == nil {
+			t.Fatal("CreatePR(invalid) error = nil, want the refusal")
+		}
+		for _, want := range []string{
+			"status 422", "Validation Failed", "base invalid", "No commits between main and feature/exit",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("CreatePR(invalid) error = %q, want %q", err, want)
+			}
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Error("CreatePR(invalid) error kept a credential")
+		}
+	})
+
 	t.Run("Should reject an empty successful pull request response", func(t *testing.T) {
 		t.Parallel()
 		provider, closeServer := testProvider(t, func(w http.ResponseWriter, r *http.Request) {
