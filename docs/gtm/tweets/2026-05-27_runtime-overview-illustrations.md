@@ -1,6 +1,6 @@
 # Runtime Overview Illustrations — Tweets
 
-One tweet per runtime overview illustration in `packages/site/public/images/runtime/`. Each post pairs with its `*-overview-storyboard-*.png` poster and links the reader to the matching docs section under `/runtime/core/<topic>`.
+One tweet per runtime overview illustration in `docs/gtm/assets/runtime/`. Each post pairs with its `*-overview-storyboard-*.png` poster and links the reader to the matching docs section under `/runtime/core/<topic>`.
 
 Voice: Pedro on X — informational opening (what Compozy does differently at a product level), then a tight mechanism paragraph with concrete file paths, CLI verbs, and exact numbers. Each opener has a different shape (imperative, declarative, gerund, numeric subject, product name, etc.) so the 14-post series doesn't read as one template.
 
@@ -104,7 +104,7 @@ three-signal triage clears most fires before going deeper: `compozy status`, `co
 
 ## Posting notes
 
-- Attach the matching PNG from `packages/site/public/images/runtime/` to each tweet.
+- Attach the matching PNG from `docs/gtm/assets/runtime/` to each tweet.
 - Suggested doc link to append in the reply tweet (one per post):
   - 1 → `https://compozy.com/runtime`
   - 2 → `https://compozy.com/runtime/core/agents`
