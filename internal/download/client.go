@@ -76,7 +76,7 @@ type InterruptedError struct {
 
 func (e *InterruptedError) Error() string {
 	size := ""
-	if e.Expected >= 0 {
+	if e.Expected > 0 {
 		size = fmt.Sprintf(" of %d", e.Expected)
 	}
 	return fmt.Sprintf(

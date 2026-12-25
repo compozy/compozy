@@ -107,7 +107,7 @@ func (c *Client) DownloadRevision(
 	if !commitPattern.MatchString(commit) {
 		return nil, errors.New("github: archive download requires a pinned commit")
 	}
-	response, err := c.doRequest(ctx, c.repositoryEndpoint(repo)+"/tarball/"+commit, acceptJSON)
+	response, err := c.openArchive(ctx, c.repositoryEndpoint(repo)+"/tarball/"+commit, acceptJSON)
 	if err != nil {
 		return nil, err
 	}

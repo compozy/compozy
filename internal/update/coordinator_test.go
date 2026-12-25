@@ -66,6 +66,7 @@ func TestCoordinatorRuntimeLifecycle(t *testing.T) {
 		assertEventOrder(t, events.snapshot(), []OperationEventName{
 			EventOperationAcquired,
 			EventDownloadProgress,
+			EventDownloadProgress,
 			EventVerifyCompleted,
 			EventSwapCompleted,
 			EventRestartCompleted,
@@ -273,6 +274,7 @@ func (s *coordinatorManagerStub) ApplyReleaseObserved(
 	}
 	steps := []ApplyStep{
 		{Phase: PhaseDownloading, Percent: 0},
+		{Phase: PhaseDownloading, Percent: 50},
 		{Phase: PhaseVerifying, Percent: -1},
 		{Phase: PhaseSwapping, Percent: -1, BackupPath: "/tmp/compozy.backup", Compatibility: &compatibility},
 	}

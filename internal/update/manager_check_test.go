@@ -1016,7 +1016,7 @@ func TestManagerCheck(t *testing.T) {
 		if assets.archive.Name != "" {
 			t.Fatalf("app-only archive = %#v, want omitted", assets.archive)
 		}
-		if _, err := manager.downloadReleaseArtifacts(t.Context(), t.TempDir(), assets); err != nil {
+		if _, err := manager.downloadReleaseArtifacts(t.Context(), t.TempDir(), assets, nil); err != nil {
 			t.Fatalf("downloadReleaseArtifacts(app-only) error = %v", err)
 		}
 		if len(requested) != 3 {
@@ -1184,13 +1184,12 @@ func TestManagerCheck(t *testing.T) {
 					t.Errorf("planned targets = %v, want %v", request.Targets, tc.wantTargets)
 				}
 				wantRuntime := slices.Contains(tc.wantTargets, TargetRuntime)
-				var wantArchiveRequests int32
-				if wantRuntime {
-					wantArchiveRequests = 1
-				}
-				if (request.Runtime != nil) != wantRuntime || archiveRequests.Load() != wantArchiveRequests {
-					t.Errorf("runtime plan = %#v, archive requests = %d, want runtime=%t",
+				if (request.Runtime != nil) != wantRuntime || archiveRequests.Load() != 0 {
+					t.Errorf("runtime plan = %#v, archive requests = %d, want runtime=%t and no archive download",
 						request.Runtime, archiveRequests.Load(), wantRuntime)
+				}
+				if wantRuntime && request.Runtime != nil && request.Runtime.Digest != "sha256:"+sha256Hex(archiveBody) {
+					t.Errorf("runtime digest = %q, want the digest of the signed catalog", request.Runtime.Digest)
 				}
 				if verifier.calls != 1 || supportRequests.Load() != 3 {
 					t.Errorf(

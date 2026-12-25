@@ -8,7 +8,9 @@ import (
 	"strings"
 )
 
-// ApplyStep reports the next journal phase immediately before its work begins.
+const downloadProgressStep = 5
+
+// ApplyStep reports the next journal phase immediately before its work begins, and then the download progress.
 type ApplyStep struct {
 	Phase         OperationPhase
 	Percent       int
@@ -137,7 +139,7 @@ func (m *Manager) prepareReleaseBinary(
 	if err := notifyApplyObserver(ctx, observer, ApplyStep{Phase: PhaseDownloading, Percent: 0}); err != nil {
 		return "", 0, Compatibility{}, err
 	}
-	downloaded, err := m.downloadReleaseArtifacts(ctx, tempDir, assets)
+	downloaded, err := m.downloadReleaseArtifacts(ctx, tempDir, assets, reportArchiveProgress(ctx, observer))
 	if err != nil {
 		return "", 0, Compatibility{}, err
 	}
@@ -194,6 +196,22 @@ func (m *Manager) desktopProvenanceMetadata(install installInfo) (DesktopProvena
 		return DesktopProvenanceMetadata{}, err
 	}
 	return marker.metadata(), nil
+}
+
+// reportArchiveProgress skips the reads inside one step, because the coordinator writes each report to its journal.
+func reportArchiveProgress(ctx context.Context, observer ApplyObserver) downloadProgress {
+	if observer == nil {
+		return nil
+	}
+	reported := 0
+	return func(received int64, total int64) error {
+		percent := int(min(received*100/total, 100))
+		if percent < reported+downloadProgressStep {
+			return nil
+		}
+		reported = percent
+		return observer(ctx, ApplyStep{Phase: PhaseDownloading, Percent: percent})
+	}
 }
 
 func notifyApplyObserver(ctx context.Context, observer ApplyObserver, step ApplyStep) error {

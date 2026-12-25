@@ -199,6 +199,11 @@ check. Managed installs defer to their package manager and return the command to
 mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, or
 the hosted installer (<CurrentReleaseTag />). Windows direct-binary installs remain manual in this
 first cut.
+
+A slow connection does not stop an update. The download continues while data arrives, for up to
+30 minutes, and it continues from the last received byte after a lost connection. It stops when no
+data arrives for 30 seconds.
+
 `compozy uninstall` removes runtime launch artifacts and preserves `~/.compozy` unless you
 explicitly pass `--purge --force`. You can uninstall while signed out or with the daemon stopped.
 
