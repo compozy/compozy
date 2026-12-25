@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
@@ -280,7 +282,14 @@ func (m *Manager) delayCheckpoint(l *ProfileLease, due time.Time) {
 			ctx, cancel := context.WithTimeout(m.ending, 5*time.Second)
 			defer cancel()
 			if err := m.checkpointLease(ctx, tabs, time.Now()); err != nil {
-				slog.WarnContext(ctx, "Cannot save the browser checkpoint.", fieldTabID, tabs[0].id)
+				slog.WarnContext(
+					ctx,
+					"Cannot save the browser checkpoint.",
+					fieldTabID,
+					tabs[0].id,
+					"cause",
+					diagnostics.FailureReason(err),
+				)
 			}
 		})
 	})

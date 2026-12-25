@@ -13,6 +13,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 type mediaResponse struct {
@@ -99,7 +101,7 @@ func (t *liveTab) sendDownload(event mediaNotice, cause *pageCause) {
 			err = v.window.Control(data)
 		}
 		if err != nil {
-			slog.Debug("Cannot send the download.", fieldTabID, t.id)
+			slog.Debug("Cannot send the download.", fieldTabID, t.id, "cause", diagnostics.FailureReason(err))
 		}
 	}
 }

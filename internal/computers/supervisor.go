@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/jonboulle/clockwork"
 
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -430,7 +432,14 @@ func (s *supervisor) install(link, previous *connection) bool {
 	}
 	at := r.clock.Now().UTC()
 	if err := r.store.RecordComputerConnection(s.ctx, scope.accountID, link.descriptor, at); err != nil {
-		r.logger.WarnContext(s.ctx, "Could not record remote computer connection", "computer_id", entry.view.ID)
+		r.logger.WarnContext(
+			s.ctx,
+			"Could not record remote computer connection",
+			"computer_id",
+			entry.view.ID,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 	}
 	if s.ctx.Err() != nil {
 		return false

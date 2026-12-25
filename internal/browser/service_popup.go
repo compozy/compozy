@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -144,7 +146,14 @@ func (p *popupPage) Close(ctx context.Context) error {
 		p.opener.workers.Go(func() {
 			err := headless.ClosePausedPage(context.WithoutCancel(ctx), p.targetDriver(), p.sid, p.closeTarget)
 			if err != nil && !errors.Is(err, os.ErrClosed) {
-				slog.WarnContext(ctx, "Cannot close the rejected browser popup.", fieldTabID, p.opener.id)
+				slog.WarnContext(
+					ctx,
+					"Cannot close the rejected browser popup.",
+					fieldTabID,
+					p.opener.id,
+					"cause",
+					diagnostics.FailureReason(err),
+				)
 				p.opener.failEventWorker(p.opener.media.life, pageFailure(err))
 			}
 		})
@@ -347,7 +356,14 @@ func (t *liveTab) startDependent(p *popupPage, resumed bool) {
 		clean, stop := context.WithTimeout(context.WithoutCancel(ctx), popupTimeout)
 		defer stop()
 		if closeErr := p.Close(clean); closeErr != nil {
-			slog.WarnContext(ctx, "Cannot close the rejected popup.", fieldTabID, t.id)
+			slog.WarnContext(
+				ctx,
+				"Cannot close the rejected popup.",
+				fieldTabID,
+				t.id,
+				"cause",
+				diagnostics.FailureReason(closeErr),
+			)
 		}
 		return
 	}

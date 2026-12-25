@@ -355,6 +355,10 @@ The daemon writes at most 300 lines per minute with the same level and message. 
 writes one `logger: repeated message limited` warning with the message and the number of dropped lines.
 This limit does not apply to `debug` lines.
 
+The daemon records a `session.stopped` event after it saves the stop receipt. Check `stop_reason` and `stop_cause`.
+A crash also records the failure kind. Restore warnings include the failed step and a cause code.
+Browser, credential, and remote connection warnings use cause codes to keep private content out of the log.
+
 The structured log is the only file that `[log]` controls. Raw process output goes to other files:
 
 | Daemon process                                      | Raw stdout and stderr                  |

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 )
@@ -77,7 +79,7 @@ func (s *browserRelaySocket) Close() error {
 
 func (s *browserRelaySocket) stop() {
 	if err := s.Close(); err != nil {
-		slog.Warn("Cannot close the desktop relay.")
+		slog.Warn("Cannot close the desktop relay.", "cause", diagnostics.FailureReason(err))
 	}
 }
 
@@ -388,7 +390,14 @@ func (s *browserRelaySession) detach(parent context.Context) {
 	s.mu.Unlock()
 	for _, b := range tabs {
 		if err := b.tab.Notify(ctx, "disconnected", false, 0, s.cfg.OperatorID); err != nil {
-			slog.WarnContext(ctx, "Cannot restore the desktop tab.", "tab_id", b.tab.ID)
+			slog.WarnContext(
+				ctx,
+				"Cannot restore the desktop tab.",
+				"tab_id",
+				b.tab.ID,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 	}
 }

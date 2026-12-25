@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 type windowOpen struct {
@@ -119,7 +121,14 @@ func (t *liveTab) discardPopup(p *popupPage) bool {
 	clean, cancel := context.WithTimeout(context.WithoutCancel(t.media.life), 3*time.Second)
 	defer cancel()
 	if err := p.Close(clean); err != nil {
-		slog.WarnContext(clean, "Cannot close the browser target.", fieldTabID, t.id)
+		slog.WarnContext(
+			clean,
+			"Cannot close the browser target.",
+			fieldTabID,
+			t.id,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 		return false
 	}
 	return true
@@ -185,7 +194,7 @@ func (t *liveTab) retirePopupAt(reason CloseReason, address string) {
 			opener.popupNotice(open, "")
 		}
 		if err != nil {
-			slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id)
+			slog.WarnContext(ctx, "Cannot close the popup.", fieldTabID, t.id, "cause", diagnostics.FailureReason(err))
 		}
 	})
 }

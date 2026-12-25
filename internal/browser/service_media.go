@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
@@ -99,7 +101,7 @@ func (t *liveTab) closeMedia() error {
 func (t *liveTab) broadcastMedia(msg any) {
 	data, err := json.Marshal(msg)
 	if err != nil {
-		slog.Warn("Cannot encode the browser event", fieldTabID, t.id)
+		slog.Warn("Cannot encode the browser event", fieldTabID, t.id, "cause", diagnostics.FailureReason(err))
 		return
 	}
 	for _, viewer := range t.hub.Viewers() {
@@ -466,7 +468,14 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 		t.control.invalidateFrameInput(e, p)
 	}
 	if err := t.annotationEvent(ctx, e, p, main); err != nil {
-		slog.WarnContext(ctx, "Cannot restore browser styles after navigation", fieldTabID, t.id)
+		slog.WarnContext(
+			ctx,
+			"Cannot restore browser styles after navigation",
+			fieldTabID,
+			t.id,
+			"cause",
+			diagnostics.FailureReason(err),
+		)
 	}
 	t.mu.Lock()
 	wasWaiting := t.waitingForInputLocked()

@@ -1,10 +1,30 @@
 package diagnostics
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+func TestFailureReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{&fs.PathError{Op: "read", Path: "private-name", Err: fs.ErrPermission}, "permission_denied"},
+		{fmt.Errorf("private-token: %w", context.DeadlineExceeded), "deadline"},
+		{errors.New("https://private-host.example/private-path"), "*errors.errorString"},
+	} {
+		if got := FailureReason(tc.cause); got != tc.want {
+			t.Errorf("reason=%q, want %q", got, tc.want)
+		}
+	}
+}
 
 func TestRedactHandlesQuotedJSONSecretsAndBounds(t *testing.T) {
 	t.Parallel()

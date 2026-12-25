@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 )
@@ -112,7 +114,14 @@ func (s *browserRelaySession) runPageOpens(ctx context.Context, b *browserRelayB
 		open := b.pageOpens[0].open
 		s.mu.Unlock()
 		if err := open(ctx); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "Cannot open a desktop browser page.", "tab_id", b.tab.ID)
+			slog.WarnContext(
+				ctx,
+				"Cannot open a desktop browser page.",
+				"tab_id",
+				b.tab.ID,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 		s.mu.Lock()
 		b.pageOpens = slices.Delete(b.pageOpens, 0, 1)

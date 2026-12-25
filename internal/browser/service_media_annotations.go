@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 // Only targets that the daemon picked in this document may receive preview writes.
@@ -411,7 +413,12 @@ func (s *mediaAnnotation) checkRemovals(ctx context.Context) {
 		s.mu.Lock()
 		if detached && s.engine == engine && s.doc == doc {
 			if err := s.invalidate(); err != nil {
-				slog.WarnContext(ctx, "Cannot restore styles after an annotation target detached")
+				slog.WarnContext(
+					ctx,
+					"Cannot restore styles after an annotation target detached",
+					"cause",
+					diagnostics.FailureReason(err),
+				)
 			}
 		}
 		if len(s.removed) == 0 {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
@@ -280,6 +282,7 @@ func (m *Manager) applyRewindPlan(
 	}
 	old, found, err := journal.CheckoutRecovery(execCtx, info.ID, cut.IdempotencyKey)
 	if err != nil {
+		m.logRewindFailure(ctx, &row, "read_journal", err)
 		return zero, ErrRewindRecoveryIncomplete
 	}
 	if found &&
@@ -287,31 +290,37 @@ func (m *Manager) applyRewindPlan(
 		return zero, store.ErrConversationRewindIdempotencyConflict
 	}
 	if err := shadow.PinTree(execCtx, row.CheckoutRoot, ref, row.PreRestoreTreeOID); err != nil {
+		m.logRewindFailure(ctx, &row, "pin_tree", err)
 		return zero, restoreFailedError(true)
 	}
 	if err := m.persistRecovery(execCtx, &row); err != nil {
 		// An uncertain journal write must keep its pin.
+		m.logRewindFailure(ctx, &row, "prepare_journal", err)
 		return zero, restoreFailedError(false)
 	}
 	if err := m.applyJournalPaths(execCtx, &row, paths, cut.MessageID); err != nil {
 		return zero, err
 	}
 	if _, err := verifiedCheckpointIdentity(execCtx, plan.CheckoutRoot, identityJSON); err != nil {
+		m.logRewindFailure(ctx, &row, "verify_checkout", err)
 		return zero, m.requireCheckoutInspection(execCtx, &row)
 	}
 	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer stop()
 	if errors.Is(err, ErrRewindOutcomeUnknown) {
+		m.logRewindFailure(ctx, &row, "unknown_commit", err)
 		// Keep files_restored and its safety pin until the writer settles.
 		return zero, ErrRewindOutcomeUnknown
 	}
 	if err != nil {
 		receipt, committed, readErr := m.confirmRewindCommit(recoveryCtx, row)
 		if readErr != nil {
+			m.logRewindFailure(ctx, &row, "confirm_commit", readErr)
 			return zero, ErrRewindOutcomeUnknown
 		}
 		if !committed {
+			m.logRewindFailure(ctx, &row, "commit", err)
 			return zero, restoreFailedError(m.compensateRewind(ctx, &row) == nil)
 		}
 		stored = receipt
@@ -380,6 +389,7 @@ func (m *Manager) applyJournalPaths(
 				row.SessionID,
 				"target_message_id",
 				messageID,
+				"cause", rewindFailureReason(err),
 				"rolled_back",
 				rolledBack,
 				"safety_ref",
@@ -396,9 +406,23 @@ func (m *Manager) applyJournalPaths(
 	}
 	row.Phase = checkoutRecoveryRestored
 	if err := m.persistRecovery(ctx, row); err != nil {
+		m.logRewindFailure(ctx, row, "record_restore", err)
 		return restoreFailedError(m.compensateRewind(ctx, row) == nil)
 	}
 	return nil
+}
+
+func rewindFailureReason(err error) string {
+	switch {
+	case errors.Is(err, sessioncheckpoint.ErrPreimageChanged):
+		return "preimage_changed"
+	case errors.Is(err, sessioncheckpoint.ErrSkippedPathConflict):
+		return "skipped_path_conflict"
+	case errors.Is(err, sessioncheckpoint.ErrUnreadableRecoveryRef):
+		return "recovery_ref_unreadable"
+	default:
+		return diagnostics.FailureReason(err)
+	}
 }
 
 func (m *Manager) compensateFailedChange(

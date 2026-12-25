@@ -261,6 +261,10 @@ export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 tail -F "$COMPOZY_HOME/logs/compozy.log"
 ```
 
+O daemon registra `session.stopped` após salvar o comprovante da parada. Consulte `stop_reason` e `stop_cause`.
+Uma falha do processo também registra o tipo da falha. Avisos de restauração indicam a etapa e o código da causa.
+Avisos do navegador, de credenciais e de conexões remotas usam códigos para preservar o conteúdo privado.
+
 O nível padrão de log é `info`. Os níveis disponíveis são `debug`, `info`, `warn` e `error`. Configure-os em [config.toml](/docs/configuration/config-toml). A mesma seção `[log]` controla a rotação de `compozy.log` pelo daemon.
 
 O daemon grava no máximo 300 linhas por minuto com o mesmo nível e a mesma mensagem. Quando descarta linhas, ele grava um aviso `logger: repeated message limited` com a mensagem e o número de linhas descartadas. Esse limite não se aplica às linhas `debug`.

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 const (
@@ -212,7 +214,7 @@ func (a *AnnotationEngine) expire(run *annotationRun, idle bool) {
 		return
 	}
 	if err := a.rollback(run); err != nil {
-		slog.Warn("Browser annotation rollback failed", fieldTabID, run.TabID)
+		slog.Warn("Browser annotation rollback failed", fieldTabID, run.TabID, "cause", diagnostics.FailureReason(err))
 	}
 }
 

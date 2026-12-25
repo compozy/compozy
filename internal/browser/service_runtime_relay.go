@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 type RelayTicketRequest struct {
@@ -388,7 +390,14 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 		operator.LoopRunID = d.loopRunID
 		d.request.Reveal = false
 		if _, err := m.open(ctx, operator, id, d.request, true); err != nil {
-			slog.WarnContext(ctx, "Cannot restore the desktop browser tab.", fieldTabID, id)
+			slog.WarnContext(
+				ctx,
+				"Cannot restore the desktop browser tab.",
+				fieldTabID,
+				id,
+				"cause",
+				diagnostics.FailureReason(err),
+			)
 		}
 	}
 }

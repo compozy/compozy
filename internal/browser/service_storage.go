@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
+
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -98,7 +100,14 @@ func (m *Manager) writeTab(
 				save = catalog.UpdateVisitTitle
 			}
 			if err := save(ctx, row.ProfileID, row.BrowserProfile, t.profileGeneration, visit); err != nil {
-				slog.WarnContext(ctx, "Cannot save the recent browser visit.", "profile_id", row.ProfileID)
+				slog.WarnContext(
+					ctx,
+					"Cannot save the recent browser visit.",
+					"profile_id",
+					row.ProfileID,
+					"cause",
+					diagnostics.FailureReason(err),
+				)
 			}
 		}
 	}
