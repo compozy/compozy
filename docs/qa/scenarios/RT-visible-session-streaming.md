@@ -126,3 +126,10 @@ current-head CI owns the final committed runtime/Web verdict. See the
 [main-integration browser receipt](../reports/2026-11-01-performance/browser.md#main-integration-correctness-walk).
 
 qa-impact: 2026-11-13 window-tabs-split S10. Minimize and tab stacks are retired; two windows are "side by side" when they share a split in one tab. Expected and entry points rewritten. Walk: split two live sessions in one tab (Split with ▸), move focus between them and confirm both stream; use Move to new tab on one, then switch between the two tabs (only the window in the inactive tab suspends), switch desktops, and return to confirm each catches up once without a duplicate connection. The minimized-window note dated 2026-08-11 is history. Reset for the current build.
+
+QA impact 2026-12-24 (automatic recovery): a live view that gave up comes back without the
+operator. Exhaust the retries, then return the connection and check each exit: focus the window,
+return the network, wake the computer, and wait 30 s without input. For a session on a linked
+computer, connect that computer again. The notice and Try again stay until the first update
+arrives, and the composer then accepts a send. Try again still reopens at once. The notice reads as
+complete sentences in English and Portuguese.

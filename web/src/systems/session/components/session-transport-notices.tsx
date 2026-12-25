@@ -12,7 +12,8 @@ import { describeSessionHistoryReset } from "../lib/session-transport";
  * Loaded, then lost (US-018.AC-2): retries ran out while the conversation was
  * on screen. What is shown is saved up to the last applied frame; the danger
  * glyph is earned — this is a real failure of the live view — and Try again
- * is the same recovery the sync-failed pane offers.
+ * is the same recovery the sync-failed pane offers. The live view also tries by
+ * itself; the notice stays until an update arrives.
  */
 export function SessionTransportFailureNotice() {
   const locale = useLocale();
@@ -21,6 +22,8 @@ export function SessionTransportFailureNotice() {
   if (transport.phase !== "failed" || transport.failure === null) return null;
   const lostAt =
     transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt, locale);
+  const { attempts } = transport.failure;
+  const one = new Intl.PluralRules(locale).select(attempts) === "one";
   return (
     <Marker
       role="alert"
@@ -33,8 +36,9 @@ export function SessionTransportFailureNotice() {
           ? m.transcript_live_updates_stopped_at_lost_at({ lost_at: lostAt }, { locale })
           : m.transcript_live_updates_stopped({}, { locale })}
       </b>{" "}
-      {m.transcript_couldnt_reconnect_after({}, { locale })} {transport.failure.attempts}{" "}
-      {m.transcript_tries_what_you_see_is_saved_up_to({}, { locale })}{" "}
+      {one
+        ? m.transcript_reconnect_gave_up_one({ attempts }, { locale })
+        : m.transcript_reconnect_gave_up_other({ attempts }, { locale })}{" "}
       <Button
         type="button"
         variant="link"
