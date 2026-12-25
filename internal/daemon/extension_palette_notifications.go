@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/store"
@@ -201,6 +202,9 @@ func (n *extensionPaletteNotifier) invalidateViewSessions(
 }
 
 type extensionPaletteLifecycleEventSink struct {
+	outbox interface {
+		EnqueueOperatorNotice(context.Context, notifications.OperatorNotice) error
+	}
 	primary  extensionpkg.LifecycleEventSink
 	notifier *extensionPaletteNotifier
 }
@@ -209,22 +213,33 @@ func (s extensionPaletteLifecycleEventSink) RecordExtensionLifecycleEvent(
 	ctx context.Context,
 	event extensionpkg.LifecycleEvent,
 ) error {
+	var result error
 	if s.primary != nil {
-		if err := s.primary.RecordExtensionLifecycleEvent(ctx, event); err != nil {
-			return err
-		}
+		result = s.primary.RecordExtensionLifecycleEvent(ctx, event)
 	}
-	if event.Type != eventspkg.ExtensionCrashLoopBackoff {
-		return nil
+	if event.Type != eventspkg.ExtensionCrashLoopBackoff && event.Type != eventspkg.ExtensionDisabled {
+		return result
 	}
 	profileID := strings.TrimSpace(event.ProfileID)
 	if profileID == "" {
 		profileID = store.DefaultProfileID
 	}
-	if s.notifier == nil {
-		return nil
+	if s.notifier != nil {
+		result = errors.Join(result, s.notifier.notifyExtensionCrash(ctx, event, cmdpalette.ProfileLensID(profileID)))
 	}
-	return s.notifier.notifyExtensionCrash(ctx, event, cmdpalette.ProfileLensID(profileID))
+	if event.Type == eventspkg.ExtensionDisabled && s.outbox != nil {
+		id, err := store.NewID("onot") //nolint:misspell // Preserve the opaque notice ID prefix.
+		if err != nil {
+			return errors.Join(result, err)
+		}
+		err = s.outbox.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
+			NotificationID: id, ProfileID: profileID, WorkspaceID: event.WorkspaceID, Kind: "extension_disabled",
+			Action: "restart_limit_reached", Resource: event.ExtensionName, Title: "Extension disabled",
+			Body: fmt.Sprintf("%s failed %d times. Review its logs and enable it in Marketplace.", event.ExtensionName, event.ConsecutiveFailures), At: time.Now().UTC(),
+		})
+		result = errors.Join(result, err)
+	}
+	return result
 }
 
 func (n *extensionPaletteNotifier) notifyExtensionCrash(

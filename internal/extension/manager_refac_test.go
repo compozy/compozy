@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -562,10 +563,12 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 				t.Fatal(err)
 			}
 			key := InstanceKey{Name: fixture.manifest.Name, ProfileID: store.DefaultProfileID}
+			sink := &recordingLifecycleEventSink{}
 			newManager := func(registry *Registry, launcher *fakeLauncher) *Manager {
 				m := NewManager(
 					registry,
 					WithProfileNameResolver(fixedProfileNameResolver{store.DefaultProfileID: "default"}),
+					WithLifecycleEventSink(sink),
 				)
 				m.launch = launcher.launch
 				m.restartFailureThreshold = 1
@@ -589,6 +592,9 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			if !ok {
 				t.Fatal("the explicit default attachment is missing")
 			}
+			for range 21 {
+				owner.logRing.append("failure detail", "")
+			}
 			if _, recovered := manager.recoverOwnedInstance(
 				key,
 				owner,
@@ -611,8 +617,23 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			if second.launchCount() != 0 {
 				t.Fatal("the disabled default attachment restarted")
 			}
+			events := sink.snapshot()
+			if len(events) != 1 || events[0].Type != eventspkg.ExtensionDisabled || events[0].ConsecutiveFailures != 1 {
+				t.Fatalf("supervisor events = %#v", events)
+			}
+			projected, on, err := restarted.ProjectForProfile(ctx, key, ProfileLens{ID: store.DefaultProfileID, Name: "default"})
+			if err != nil || on || projected.Status.FailureCode != supervisorFailureCode || projected.Status.ConsecutiveFailures != 1 || !strings.Contains(projected.Status.LastError, "candidate crashed") || projected.Status.LastExitedAt.IsZero() {
+				t.Fatalf("projected disable = %+v, enabled = %v, error = %v", projected, on, err)
+			}
+			logs, err := restarted.Logs(key, ExtensionLogCursor{})
+			if err != nil || len(logs.Entries) != 20 || logs.Entries[0].Message != "failure detail" {
+				t.Fatalf("retained logs = %+v, error = %v", logs, err)
+			}
 			if err := reopened.Enable(key.Name); err != nil {
 				t.Fatal(err)
+			}
+			if failure, err := reopened.supervisorFailure(ctx, key); err != nil || failure.Failures != 0 {
+				t.Fatalf("supervisor failure after enable = %+v, error = %v", failure, err)
 			}
 			if err := restarted.RestartInstance(ctx, key); err != nil {
 				t.Fatal(err)

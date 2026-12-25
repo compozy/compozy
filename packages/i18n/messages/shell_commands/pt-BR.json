@@ -1,4 +1,6 @@
 {
+    "shell_commands_extension_auto_disabled": "{name} parou após várias falhas",
+    "shell_commands_extension_auto_disabled_recovery": "Consulte os logs da extensão e ative-a no Marketplace.",
     "shell_commands_failed_to_load_approval": "Não foi possível carregar a aprovação",
     "shell_commands_failed_to_record_approval_decision": "Não foi possível registrar a decisão de aprovação",
     "shell_commands_empty_response": "{fallback}: resposta vazia ({status})",

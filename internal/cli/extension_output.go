@@ -45,7 +45,7 @@ func extensionListBundle(items []ExtensionRecord) outputBundle {
 				stringOrDash(item.Version),
 				stringOrDash(humanLabel(extensionUpdateLabel(item.UpdateAvailable, item.RemoteVersion))),
 				stringOrDash(item.Type),
-				stringOrDash(humanLabel(item.State)),
+				extensionListState(&item),
 				stringOrDash(item.Source),
 				stringOrDash(strings.Join(item.MissingEnv, ", ")),
 				stringOrDash(strings.Join(item.Capabilities, ", ")),
@@ -268,8 +268,18 @@ func (format OutputFormat) extensionBackoff(milliseconds int64) string {
 	return duration
 }
 
+func extensionListState(item *ExtensionRecord) string {
+	if !item.Enabled && item.FailureCode == "restart_limit_reached" {
+		return extensionRuntimeSummary(item, OutputHuman)
+	}
+	return stringOrDash(humanLabel(item.State))
+}
+
 func extensionRuntimeSummary(item *ExtensionRecord, format OutputFormat) string {
 	localized := format == OutputHuman && usePortuguese()
+	if !item.Enabled && item.FailureCode == "restart_limit_reached" && format == OutputHuman {
+		return fmt.Sprintf(humanLabel("Disabled after %s failures. %s. Run compozy extension enable %s."), humanNumber(int64(item.ConsecutiveFailures)), item.LastError, item.Name)
+	}
 	if item.ConsecutiveFailures > 0 {
 		wait := format.extensionBackoff(item.RestartBackoffMS)
 		if !localized {

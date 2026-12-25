@@ -210,7 +210,12 @@ function notificationRow(
         reason: item.detail,
         occurredAt: item.occurred_at,
         stale,
-        ...browserLoginNoticeText(item, locale),
+        ...(item.action === "restart_limit_reached" && item.resource && !item.redacted
+          ? {
+              title: m.shell_commands_extension_auto_disabled({ name: item.resource }, { locale }),
+              reason: m.shell_commands_extension_auto_disabled_recovery({}, { locale }),
+            }
+          : browserLoginNoticeText(item, locale)),
       };
     case "automation-job-failure":
     case "automation-trigger-failure":

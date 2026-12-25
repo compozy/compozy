@@ -1,4 +1,6 @@
 {
+    "shell_commands_extension_auto_disabled": "{name} stopped after repeated failures",
+    "shell_commands_extension_auto_disabled_recovery": "Review the extension logs and enable it in Marketplace.",
     "shell_commands_failed_to_load_approval": "Failed to load approval",
     "shell_commands_failed_to_record_approval_decision": "Failed to record approval decision",
     "shell_commands_empty_response": "{fallback}: empty response ({status})",

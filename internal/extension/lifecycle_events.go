@@ -28,6 +28,8 @@ type LifecycleEventSink interface {
 
 // LifecycleEvent carries only the correlation values allowed by the public event matrix.
 type LifecycleEvent struct {
+	ConsecutiveFailures int
+	Reason              string
 	Enabled             bool
 	EnableErrorClass    string
 	Type                string
@@ -72,6 +74,13 @@ func (e LifecycleEvent) RequiredFields() (map[string]any, error) {
 			return nil, err
 		}
 	case eventspkg.ExtensionPublishCompleted, eventspkg.ExtensionPublishFailed:
+	case eventspkg.ExtensionDisabled:
+		if e.Reason != supervisorFailureCode || e.ConsecutiveFailures <= 0 {
+			return nil, errors.New("extension: automatic disable requires a reason and a failure count")
+		}
+		fields["actor"] = "supervisor"
+		fields["reason"] = e.Reason
+		fields["consecutive_failures"] = e.ConsecutiveFailures
 	case eventspkg.ExtensionCrashLoopBackoff:
 		if workspaceID := strings.TrimSpace(e.WorkspaceID); workspaceID != "" {
 			fields[lifecycleEventWorkspaceIDKey] = workspaceID
