@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-extension-kit-lifecycle
 expected: A declared environment key binds to an existing Vault reference or hidden input at the exact extension instance scope, while list and every transport expose only bound key names.
 entry_points: /docs/extensions/secrets, /docs/extensions/install and CLI extension secrets reference; compozy extension install (TTY input prompt); compozy extension secrets set --value-stdin|bind|list|unset [--workspace] -o json|jsonl|toon; GET|PUT|DELETE /api/extensions/:name/secrets[/env] over HTTP and UDS; compozy doctor --only extension
-qa_status: fail
+qa_status: untested
 bug_ids: [BUG-20261122-install-enable-500, BUG-20261122-unset-input-binding-resurrected, BUG-20261122-workspace-enable-reads-global-inputs]
 fix_status: fixed
 retest_status: pass
@@ -48,6 +48,17 @@ Steps:
 Pass: the value never appears in CLI output, logs, events, SSE or transcripts; the daemon's own
 `ACME_TOKEN` environment variable never reaches the subprocess.
 
+QA impact 2026-12-24: CompozyOS keeps `COMPOZY_VAULT_KEY` and `COMPOZY_INTERNAL_*` away from
+extensions. Status reset to `untested` until step 6 is walked.
+
+6. Start the daemon with `COMPOZY_VAULT_KEY`, `LOOKUP_MODE=fast` and `SIGNING_KEY=qa` in its
+   environment. Install two local extensions, each with one MCP server. `key-reader` sets
+   `env = { KEY = "{{env:COMPOZY_VAULT_KEY}}" }`. `neighbor` sets
+   `env = { MODE = "{{env:LOOKUP_MODE}}", KEY = "{{env:SIGNING_KEY}}" }`. Restart the daemon. It starts,
+   the server of `neighbor` is available and the server of `key-reader` is not. The daemon log names
+   `key-reader` and the refused variable, and it holds a warning about `SIGNING_KEY`.
+   `compozy extension provenance neighbor` lists `daemon_env:LOOKUP_MODE` and `daemon_env:SIGNING_KEY`.
+
 src: .compozy/tasks/extension-inputs-setup-deps/_tests.md
 
 QA 2026-11-22 (#1845 subprocess inputs): steps 2–4 pass, with no value in any transcript or log
@@ -69,3 +80,7 @@ QA 2026-11-22 (GH-1845 PR B re-walk, head `0cb8b750d`, `[automation] enabled = f
 no-input fixture `acme-plain` installed with `--enable` and started in one step, so
 BUG-20261122-install-enable-500 (compozy/compozy#1959) is verified (report `docs/qa/reports/2026-11-22-gh-1845-pr-b-extension-dependencies-rewalk.md`). The input-bearing
 install in this scenario's step 1 was not re-walked.
+
+QA impact 2026-12-25: a program that prints its bound secret and ends before the handshake gives
+`422 extension_activation_failed` with the cause. Check that the message, `compozy extension status` and the
+daemon log show `[REDACTED]` in place of the secret. Not walked yet.

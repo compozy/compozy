@@ -4,8 +4,10 @@ import type { BootstrapEvent } from "../bootstrap/bootstrap-event";
 import type { BootProgress, ShellSnapshot } from "../state/app-state";
 import { publicSafeText } from "../state/public-safe-text";
 
+/** The stage that checks interrupted sessions after the data upgrade. */
+const SESSION_RECOVERY = "session_recovery";
 /** Migration stages whose unit is a session database; every other stage counts records. */
-const SESSION_MIGRATIONS = new Set(["session_history_upgrade"]);
+const SESSION_MIGRATIONS = new Set(["session_history_upgrade", SESSION_RECOVERY]);
 
 function skewSnapshot(event: BootstrapEvent): ShellSnapshot | null {
   if (!event.compatibility) return null;
@@ -98,7 +100,8 @@ function failureCode(event: BootstrapEvent): string {
       return "provision_permission";
     }
     if (/no space|disk full/iu.test(event.message)) return "provision_disk_space";
-    return "provision_network";
+    // The app brings the runtime, so no other failure of this phase is about the network. An
+    // older CLI refuses an app record with a new code, so the failure keeps a known one.
   }
   if (event.phase === "attach" || event.phase === "ready") return "runtime_unhealthy";
   return "runtime_start_failed";
@@ -158,7 +161,20 @@ function migrationWork(event: BootstrapEvent): Partial<ShellSnapshot> {
     ...(event.migration === undefined
       ? {}
       : { work: SESSION_MIGRATIONS.has(event.migration) ? "sessions" : "records" }),
+    // The check is a runtime step and no upgrade, so the window names the step.
+    ...(event.migration === SESSION_RECOVERY
+      ? { boot: { readiness: "starting", step: "bootSessionRepair" } }
+      : {}),
   };
+}
+
+/** An announced data upgrade stays the current step while the new runtime replaces the previous one. */
+function provisionStage(
+  event: BootstrapEvent,
+  previous: ShellSnapshot | undefined
+): "verify" | "migrate" | "install" {
+  if (event.status === "completed") return "verify";
+  return event.readiness && previous?.stage === "migrate" ? "migrate" : "install";
 }
 
 export function bootstrapSnapshot(
@@ -233,8 +249,9 @@ export function bootstrapSnapshot(
       }
       return {
         state: "provisioning",
-        stage: event.status === "completed" ? "verify" : "install",
+        stage: provisionStage(event, previous),
         ...versions(event, previous),
+        ...bootProgress(event),
       };
     case "start":
       return {

@@ -22,10 +22,13 @@ type ProviderErrorDiagnostic struct {
 	OccurrenceCount uint64                `json:"occurrence_count"`
 	FirstSeenAt     time.Time             `json:"first_seen_at"`
 	LastSeenAt      time.Time             `json:"last_seen_at"`
+	// RetryAt is the time at which the provider accepts work again. It is absent when the provider
+	// did not give one.
+	RetryAt *time.Time `json:"retry_at,omitempty"`
 }
 
 func (p *AgentProcess) promptErrorEvent(req PromptRequest, err error, timestamp time.Time) AgentEvent {
-	failure, _ := FailureFromError(err, store.FailurePrompt)
+	failure, _ := failureFromErrorAt(err, store.FailurePrompt, timestamp)
 	providerError := p.providerErrorDiagnostic(err, failure, timestamp)
 	if providerError != nil && providerError.Code == ProviderErrorAuthRequired {
 		diagnostic := providerFailureDiagnostic(
@@ -53,7 +56,7 @@ func (p *AgentProcess) providerErrorDiagnostic(
 	if failure == nil || failure.Kind != store.FailurePrompt {
 		return nil
 	}
-	diagnostic, ok := ProviderFailureDiagnosticFromError(err)
+	diagnostic, ok := providerFailureDiagnosticAt(err, timestamp)
 	if !ok {
 		return nil
 	}
@@ -84,6 +87,11 @@ func (p *AgentProcess) providerErrorDiagnostic(
 		occurrence.OccurrenceCount++
 	}
 	occurrence.LastSeenAt = timestamp
+	// Each refusal states its own reset time, so an old time never survives a refusal without one.
+	occurrence.RetryAt = nil
+	if !diagnostic.RetryAt.IsZero() {
+		occurrence.RetryAt = new(diagnostic.RetryAt)
+	}
 	p.providerFailures[code] = occurrence
 	return &occurrence
 }
@@ -93,7 +101,11 @@ func CloneProviderErrorDiagnostic(diagnostic *ProviderErrorDiagnostic) *Provider
 	if diagnostic == nil {
 		return nil
 	}
-	return new(*diagnostic)
+	clone := *diagnostic
+	if diagnostic.RetryAt != nil {
+		clone.RetryAt = new(*diagnostic.RetryAt)
+	}
+	return &clone
 }
 
 func (p *AgentProcess) providerAuthRecovery(diagnostic ProviderFailureDiagnostic) ProviderFailureDiagnostic {

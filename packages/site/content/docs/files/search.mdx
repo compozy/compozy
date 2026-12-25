@@ -61,8 +61,11 @@ options and history are remembered per root.
 ### What Search covers
 
 Search reads tracked and untracked files with `git grep`, and skips Git-ignored files. In a folder
-that isn't a Git repository, it reads the files on disk and notes **Not a git repository · searched
-files on disk**. It skips binary files, files over 1 MB, symlinks, and the `.git` folder.
+that isn't a Git repository, or on a computer without Git, it reads the files on disk and notes **Not a
+git repository · searched files on disk**. It skips binary files, files over 1 MB, symlinks, and the
+`.git` folder.
+
+Without **Match case**, accented letters match in both cases too: `ação` finds `Ação`.
 
 | Note under the summary                                    | Meaning                                               |
 | --------------------------------------------------------- | ----------------------------------------------------- |

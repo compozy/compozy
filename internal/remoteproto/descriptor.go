@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"strconv"
 	"sync/atomic"
+	"time"
 )
 
 const descriptorBodyLimit = 64 << 10
@@ -22,6 +24,13 @@ var (
 	ErrDescriptorTLS          = errors.New("computer descriptor TLS handshake failed")
 	ErrDescriptorDNS          = errors.New("computer descriptor hostname has no DNS address")
 )
+
+// DescriptorRefusal reports a rate-limited or overloaded route and the wait that it asked for.
+type DescriptorRefusal struct{ RetryAfter time.Duration }
+
+func (*DescriptorRefusal) Error() string { return "computer descriptor route asked for a later retry" }
+
+func (*DescriptorRefusal) Unwrap() error { return ErrDescriptorUnavailable }
 
 // FetchDescriptor reads the public, unauthenticated preflight from the supplied origin.
 // The client must refuse redirects to keep the request bound to that origin.
@@ -47,19 +56,40 @@ func FetchDescriptor(ctx context.Context, origin *url.URL, client *http.Client) 
 		return Descriptor{}, ErrDescriptorUnavailable
 	}
 	defer resp.Body.Close()
+	// A complete read of each answer lets the client reuse the connection for the next probe.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, descriptorBodyLimit))
+	if err != nil {
+		return Descriptor{}, ErrDescriptorUnavailable
+	}
 	if resp.StatusCode == http.StatusPaymentRequired {
 		var failure struct {
 			Code string `json:"code"`
 		}
-		if json.UnmarshalRead(io.LimitReader(resp.Body, descriptorBodyLimit), &failure) == nil &&
-			failure.Code == "plan_required" {
+		if json.Unmarshal(body, &failure) == nil && failure.Code == "plan_required" {
 			return Descriptor{}, ErrDescriptorPlanRequired
 		}
 	}
+	if wait := retryAfter(resp); wait > 0 {
+		return Descriptor{}, &DescriptorRefusal{RetryAfter: wait}
+	}
 	var descriptor Descriptor
-	if resp.StatusCode != http.StatusOK ||
-		json.UnmarshalRead(io.LimitReader(resp.Body, descriptorBodyLimit), &descriptor) != nil {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &descriptor) != nil {
 		return Descriptor{}, ErrDescriptorUnavailable
 	}
 	return descriptor, nil
+}
+
+// retryAfter reads the wait of a 429 or 503 answer. It returns zero when the answer names none.
+func retryAfter(resp *http.Response) time.Duration {
+	if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusServiceUnavailable {
+		return 0
+	}
+	value := resp.Header.Get("Retry-After")
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return time.Until(at)
+	}
+	return 0
 }

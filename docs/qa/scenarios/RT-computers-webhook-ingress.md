@@ -29,3 +29,7 @@ qa_status: pending
 
 IT-075 and IT-078 cover routing and address confirmation in the integration suite. Walk on the
 integrated release build.
+
+QA impact 2026-12-25: on the public address, send unsigned requests until the answer is `429`. Then
+send a signed delivery to the same trigger and expect `200` with exactly one run. TA-060 owns the
+delivery contract.

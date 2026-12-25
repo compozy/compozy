@@ -71,7 +71,9 @@ func (n *daemonNativeTools) sessionSpawn(
 		watchEventsPayloadSessionIDKey: info.ID, "spawn_role": info.Lineage.SpawnRole,
 		"spawn_depth": info.Lineage.SpawnDepth, "ttl_expires_at": info.Lineage.TTLExpiresAt.UTC(),
 		"permissions": contract.NormalizeSpawnPermissionPolicyPayload(
-			contract.SessionLineagePayloadFromStore(info.Lineage).PermissionPolicy,
+			contract.SessionLineagePayloadWithSpawnDefault(
+				info.Lineage, n.deps.Config.Session.Spawn.MaxChildren,
+			).PermissionPolicy,
 		),
 	}
 	if worktreePayload := core.SpawnWorktreePayloadFromTarget(worktreeTarget); worktreePayload != nil {
@@ -218,6 +220,9 @@ func nativeSpawnLimitRecovery(err error) string {
 	}
 	if limitErr, ok := errors.AsType[*session.SpawnLimitError](err); ok {
 		return limitErr.Recovery()
+	}
+	if agentErr, ok := errors.AsType[*session.AgentLimitError](err); ok {
+		return agentErr.Recovery()
 	}
 	return "Stop a live child (compozy__session_stop) or wait for one to stop, then retry; " +
 		"use compozy__subagent_delegate for answers your current turn waits on."

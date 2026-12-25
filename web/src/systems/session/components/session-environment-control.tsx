@@ -122,6 +122,7 @@ export function SessionEnvironmentControl({
         <SessionWorktreeForkDialog
           blockedReason={binding.forkUnavailableReason}
           currentWorktreeId={binding.bound ? binding.worktreeId : undefined}
+          error={control.forkError}
           isPending={control.isPending}
           onConfirm={control.confirm}
           onNewWorktree={control.startNewWorktree}

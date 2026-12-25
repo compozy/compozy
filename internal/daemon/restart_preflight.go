@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
 
 const (
@@ -27,15 +28,15 @@ const (
 	RestartPreflightSchema = "compozy.daemon.preflight/v1"
 	// RestartPreflightStageConfig names a configuration the replacement cannot load or validate.
 	RestartPreflightStageConfig = "config"
-	// RestartPreflightStageMigrations names a global database the replacement refuses to migrate.
+	// RestartPreflightStageMigrations names a daemon-global database the replacement refuses to migrate.
 	RestartPreflightStageMigrations = "migration_plan"
 
 	defaultRestartPreflightTimeout = 5 * time.Second
 	restartPreflightKillWait       = time.Second
 	restartPreflightOutputLimit    = 64 << 10
 	// restartPreflightTextLimit bounds each free-text field of a report. JSON escaping can grow a
-	// field sixfold, so the error and the warning together still fit restartPreflightOutputLimit.
-	restartPreflightTextLimit      = 4 << 10
+	// field sixfold, so the error and one warning for each database still fit restartPreflightOutputLimit.
+	restartPreflightTextLimit      = 3 << 10
 	restartPreflightTextTruncation = " [truncated]"
 	restartPreflightFailureAction  = "restart pre-flight"
 )
@@ -72,10 +73,10 @@ type RestartPreflightConfig struct {
 	LoadLaunchConfig func() error
 }
 
-// RunRestartPreflight reports whether this binary can boot the home: it plans the global database
-// migrations through a read-only handle, then loads and validates the configuration as launch and
-// boot do. It never applies a migration, never creates the database, and never opens
-// per-session databases.
+// RunRestartPreflight reports whether this binary can boot the home: it plans the migrations of the
+// global and telemetry databases through read-only handles, then loads and validates the configuration
+// as launch and boot do. It never applies a migration, never creates a database, and never opens
+// per-session databases: a session that this binary refuses does not stop the boot.
 func RunRestartPreflight(ctx context.Context, cfg *RestartPreflightConfig) RestartPreflightReport {
 	report := RestartPreflightReport{Schema: RestartPreflightSchema}
 	if cfg == nil {
@@ -85,24 +86,9 @@ func RunRestartPreflight(ctx context.Context, cfg *RestartPreflightConfig) Resta
 		return report.failed(RestartPreflightStageConfig, errors.New("daemon: pre-flight context is required"))
 	}
 	// The config loaders apply the lossless retired-key migrations every CLI command applies, so the
-	// read-only database plan runs first: a refused plan leaves the config files untouched.
-	summary, err := store.PlanMigrationsAtPath(ctx, cfg.HomePaths.DatabaseFile, globaldb.MigrationStream())
-	switch {
-	case err == nil:
-		report.Migrations = []RestartPreflightMigration{{
-			Stream:      summary.Stream,
-			Version:     summary.Version,
-			HeadVersion: summary.HeadVersion,
-			Pending:     summary.Pending,
-		}}
-	case restartPreflightMigrationRefused(err):
+	// read-only database plans run first: a refused plan leaves the config files untouched.
+	if err := report.planMigrations(ctx, cfg.HomePaths.DatabaseFile); err != nil {
 		return report.failed(RestartPreflightStageMigrations, err)
-	default:
-		// A busy or unreadable database is not evidence that the replacement cannot boot.
-		report.Warnings = append(
-			report.Warnings,
-			boundRestartPreflightText("migration plan was not conclusive: "+err.Error()),
-		)
 	}
 	if cfg.LoadLaunchConfig != nil {
 		if err := cfg.LoadLaunchConfig(); err != nil {
@@ -119,6 +105,35 @@ func RunRestartPreflight(ctx context.Context, cfg *RestartPreflightConfig) Resta
 
 	report.OK = true
 	return report
+}
+
+// planMigrations plans each database that boot opens before it admits work. It returns only a refusal.
+func (r *RestartPreflightReport) planMigrations(ctx context.Context, globalPath string) error {
+	for _, database := range []struct {
+		path   string
+		stream store.MigrationStream
+	}{
+		{path: globalPath, stream: globaldb.MigrationStream()},
+		{path: telemetrydb.Path(globalPath), stream: telemetrydb.MigrationStream()},
+	} {
+		summary, err := store.PlanMigrationsAtPath(ctx, database.path, database.stream)
+		switch {
+		case err == nil:
+			r.Migrations = append(r.Migrations, RestartPreflightMigration{
+				Stream:      summary.Stream,
+				Version:     summary.Version,
+				HeadVersion: summary.HeadVersion,
+				Pending:     summary.Pending,
+			})
+		case restartPreflightMigrationRefused(err):
+			return err
+		default:
+			// A busy or unreadable database is not evidence that the replacement cannot boot.
+			r.Warnings = append(r.Warnings, boundRestartPreflightText(fmt.Sprintf(
+				"migration plan of the %s database was not conclusive: %v", database.stream.Name, err)))
+		}
+	}
+	return nil
 }
 
 // restartPreflightMigrationRefused keeps only the refusals boot repeats deterministically.

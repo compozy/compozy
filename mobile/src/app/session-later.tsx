@@ -1,5 +1,5 @@
 import { useLocale } from "@compozy/i18n/react";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 
 import { useDataSource } from "@/data/data-source-context";
 import { SessionLaterSheet, type LaterInput } from "@/features/sessions/list/session-later-sheet";
@@ -10,11 +10,12 @@ import {
 import { offerLaterUndo } from "@/features/sessions/list/use-session-actions";
 import { useSessionChange } from "@/features/sessions/list/use-session-change";
 import { untitledSession } from "@/features/sessions/session-status";
+import { useSheetClose } from "@/features/shell/use-sheet-close";
 import { useNow } from "@/lib/use-now";
 
 /** "Move to Later". `title` names the session in the text. */
 export default function SessionLaterRoute() {
-  const router = useRouter();
+  const { close } = useSheetClose();
   const { sessions } = useDataSource();
   const locale = useLocale();
   const params = useLocalSearchParams<SessionRouteParams & { title?: string }>();
@@ -23,7 +24,7 @@ export default function SessionLaterRoute() {
   const { busy, error, submit } = useSessionChange(ref);
   const move = async (input: LaterInput) => {
     if (!(await submit(api => api.moveToLater(ref, input)))) return;
-    router.back();
+    close();
     offerLaterUndo(sessions, ref);
   };
   return (

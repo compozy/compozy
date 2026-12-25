@@ -8,9 +8,12 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +24,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
+	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -136,7 +140,17 @@ func TestRouteSelection(t *testing.T) {
 		}
 		var directUp atomic.Bool
 		direct := serveProbeTunnel(t, descriptor, pair, clock, false, directUp.Load)
-		hosted := serveProbeTunnel(t, descriptor, pair, clock, true, func() bool { return true })
+		arrived, release := make(chan struct{}), make(chan struct{})
+		hosted := serveProbeTunnelApp(t, descriptor, pair, clock, true, func() bool { return true }, probeApp{
+			api: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				close(arrived)
+				select {
+				case <-release:
+					w.WriteHeader(http.StatusNoContent)
+				case <-req.Context().Done():
+				}
+			}),
+		})
 		directURL := probeURL(t, direct.URL)
 		hostedURL := probeURL(t, hosted.URL)
 		rows := []store.Computer{{
@@ -153,6 +167,16 @@ func TestRouteSelection(t *testing.T) {
 			func(r *Registry) { r.routeHTTP = testRouteHTTP(hosted.Client()) })
 		t.Cleanup(registry.Close)
 		waitUnitRoute(t, registry, remoteproto.RouteCloud)
+		answered := make(chan error, 1)
+		go func() {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/slow", nil)
+			response, err := registry.RoundTrip(t.Context(), probeComputer, request)
+			if err == nil {
+				err = response.Body.Close()
+			}
+			answered <- err
+		}()
+		<-arrived
 		directUp.Store(true)
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
@@ -161,6 +185,10 @@ func TestRouteSelection(t *testing.T) {
 		}
 		clock.Advance(betterRouteInterval)
 		waitUnitRoute(t, registry, remoteproto.RouteDirect)
+		close(release)
+		if err := <-answered; err != nil {
+			t.Fatalf("request that was open during the route switch = %v", err)
+		}
 		registry.Close()
 		if !bytes.Contains(log.Bytes(), []byte("from=cloud to=direct reason=better_route")) {
 			t.Fatalf("route switch event missing: %s", log.Bytes())
@@ -318,6 +346,449 @@ func TestRouteSelection(t *testing.T) {
 				view.Diagnosis.Code == "linger_off" && strings.Contains(view.Diagnosis.Message, "sudo loginctl enable-linger pedro")
 		})
 	})
+	t.Run("Should show an offline password computer and end the wait of its setup", func(t *testing.T) {
+		t.Parallel()
+		pin, _ := tunnelCertificates(t, time.Now())
+		rows := []store.Computer{{
+			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
+			Routes: []store.ComputerRoute{{ID: "ssh", Kind: remoteproto.RouteSSH, SSH: &store.ComputerSSHTarget{
+				Alias: "devbox", User: "pedro",
+			}}},
+		}}
+		refused := &sshsetup.Failure{
+			HTTPStatus: http.StatusServiceUnavailable, Code: sshsetup.CodeAuthFailed, Message: "add a key",
+		}
+		registry := New(
+			t.Context(),
+			&routingStore{computers: rows},
+			newRoutingAccount(t),
+			&routingCloud{},
+			WithClock(clockwork.NewFakeClock()),
+			WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return "", refused }),
+		)
+		t.Cleanup(registry.Close)
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+		defer cancel()
+		err := registry.WaitForSSHComputer(ctx, probeAccount, probeComputer)
+		failure, ok := errors.AsType[*sshsetup.Failure](err)
+		if !ok || failure.Code != refused.Code || failure.Message != refused.Message {
+			t.Fatalf("wait for the SSH route = %v, want %v", err, refused)
+		}
+		view, err := registry.Get(t.Context(), probeComputer)
+		if err != nil || view.Status != Offline || view.Diagnosis == nil || view.Diagnosis.Code != refused.Code {
+			t.Fatalf("computer = %#v, %v, want an offline computer that names the SSH authentication", view, err)
+		}
+	})
+}
+
+func TestLinkHealth(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name   string
+		second bool
+		limit  int32
+	}{
+		{"Should keep the only route and its streams until three checks in a row fail", false, 3},
+		{"Should leave a silent route after two checks when the computer has another route", true, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			clock := clockwork.NewFakeClock()
+			pin, pair := tunnelCertificates(t, clock.Now())
+			descriptor := remoteproto.Descriptor{
+				ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
+			}
+			var checks, silent atomic.Int32
+			release := make(chan struct{})
+			direct := serveProbeTunnelApp(t, descriptor, pair, clock, false, func() bool { return true }, probeApp{
+				api: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					select {
+					case <-release:
+						w.WriteHeader(http.StatusNoContent)
+					case <-req.Context().Done():
+					}
+				}),
+				health: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					defer checks.Add(1)
+					if silent.Add(-1) >= 0 {
+						dropProbeStream(t, w)
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+				}),
+			})
+			routes := []store.ComputerRoute{
+				{ID: "direct", Kind: remoteproto.RouteDirect, Address: probeURL(t, direct.URL).Host},
+			}
+			if test.second {
+				routes = append(routes, store.ComputerRoute{ID: "ssh", Kind: remoteproto.RouteSSH})
+			}
+			rows := []store.Computer{{
+				ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin, Routes: routes,
+			}}
+			var log bytes.Buffer
+			registry := New(t.Context(), &routingStore{computers: rows}, newRoutingAccount(t), &routingCloud{},
+				WithClock(clock), WithLogger(slog.New(slog.NewTextHandler(&log, nil))),
+				WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return "", ErrOffline }))
+			t.Cleanup(registry.Close)
+			waitUnitRoute(t, registry, remoteproto.RouteDirect)
+			scope, err := registry.current()
+			if err != nil {
+				t.Fatal(err)
+			}
+			link, err := scope.connection(t.Context(), probeComputer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answered := make(chan error, 1)
+			go func() {
+				request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/slow", nil)
+				response, err := registry.RoundTrip(t.Context(), probeComputer, request)
+				if err == nil {
+					err = response.Body.Close()
+				}
+				answered <- err
+			}()
+			check := func(count int32) {
+				t.Helper()
+				for range count {
+					ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+					err := clock.BlockUntilContext(ctx, 4)
+					cancel()
+					if err != nil {
+						t.Fatal(err)
+					}
+					before := checks.Load()
+					clock.Advance(healthInterval)
+					testutil.Eventually(t, "one health check", 5*time.Second, func() bool {
+						return checks.Load() > before
+					})
+				}
+			}
+			silent.Store(test.limit - 1)
+			check(test.limit)
+			close(release)
+			if err := <-answered; err != nil || link.IsClosed() {
+				t.Fatalf("request on the busy link = %v, link closed = %t", err, link.IsClosed())
+			}
+			silent.Store(test.limit)
+			check(test.limit)
+			testutil.Eventually(t, "a new link after the route drop", 5*time.Second, func() bool {
+				current, err := scope.connection(t.Context(), probeComputer)
+				return err == nil && current != link
+			})
+			registry.Close()
+			want := fmt.Sprintf("cause=health_check_transport_failed misses=%d ", test.limit)
+			if bytes.Count(log.Bytes(), []byte("computers.route_drop")) != 1 ||
+				!bytes.Contains(log.Bytes(), []byte(want)) {
+				t.Fatalf("want one route drop with %q, got %s", want, log.Bytes())
+			}
+		})
+	}
+}
+
+func TestReconnectPace(t *testing.T) {
+	t.Parallel()
+	t.Run("Should slow down the probes of an offline computer after thirty seconds", func(t *testing.T) {
+		t.Parallel()
+		offline := newOfflineProbe(t)
+		for range 600 {
+			offline.advance(t, time.Second)
+		}
+		offline.advance(t, 0)
+		attempts := offline.probes()
+		short := slices.IndexFunc(attempts, func(at time.Duration) bool { return at >= reconnectBurst })
+		last := attempts[len(attempts)-1] - attempts[len(attempts)-2]
+		if short != 30 || last < reconnectMaxDelay/2 || last > reconnectMaxDelay+time.Second {
+			t.Fatalf("attempts in the first 30 s = %d, last delay = %s", short, last)
+		}
+	})
+	for _, test := range []struct {
+		name string
+		wake func(*testing.T, *offlineProbe)
+	}{
+		{"Should probe an offline computer at once for a bridge request", func(t *testing.T, offline *offlineProbe) {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/sessions", nil)
+			response, err := offline.registry.RoundTrip(t.Context(), probeComputer, request)
+			if response != nil {
+				if closeErr := response.Body.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+			}
+			if !errors.Is(err, ErrOffline) {
+				t.Fatalf("RoundTrip() error = %v, want %v", err, ErrOffline)
+			}
+		}},
+		{"Should probe a computer at once when the account shows it online", func(t *testing.T, offline *offlineProbe) {
+			scope, err := offline.registry.current()
+			if err != nil {
+				t.Fatal(err)
+			}
+			offline.cloud.answer(remoteproto.AccountComputer{
+				ID: probeComputer, AccountID: probeAccount, Online: true, Endpoints: []string{offline.address},
+			})
+			scope.refreshRoutes()
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			offline := newOfflineProbe(t)
+			for range 10 {
+				offline.advance(t, reconnectMaxDelay)
+			}
+			// The next regular probe is now at least 30 seconds away.
+			offline.advance(t, 2*time.Second)
+			before := len(offline.probes())
+			test.wake(t, offline)
+			testutil.Eventually(t, "an early probe", 5*time.Second, func() bool {
+				return len(offline.probes()) == before+1
+			})
+		})
+	}
+	t.Run("Should leave a rate-limited route alone for the time that it asked for", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClock()
+		var hits atomic.Int32
+		relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		t.Cleanup(relay.Close)
+		route := store.ComputerRoute{ID: "relay", Kind: remoteproto.RouteDirect, Address: probeURL(t, relay.URL).Host}
+		s := supervisor{
+			scope:    &registryScope{registry: &Registry{clock: clock, routeHTTP: routeClient}},
+			ctx:      t.Context(),
+			computer: store.Computer{ID: probeComputer},
+			health:   make(map[string]routeHealth),
+			errors:   make(map[string]string),
+		}
+		for _, step := range []struct {
+			after time.Duration
+			want  int32
+		}{{0, 1}, {119 * time.Second, 1}, {time.Second, 2}} {
+			clock.Advance(step.after)
+			link, problem := s.connect(s.probe([]store.ComputerRoute{route}, false))
+			if link != nil || !errors.Is(problem.err, ErrOffline) || hits.Load() != step.want {
+				t.Fatalf("probe after %s = %v, requests = %d, want %d", step.after, problem.err, hits.Load(), step.want)
+			}
+		}
+	})
+}
+
+func TestRouteRefresh(t *testing.T) {
+	t.Parallel()
+	t.Run("Should close the active link only when the account removes its route", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClock()
+		pin, pair := tunnelCertificates(t, clock.Now())
+		host := serveProbeTunnel(t, remoteproto.Descriptor{
+			ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
+		}, pair, clock, false, func() bool { return true })
+		active, other := probeURL(t, host.URL).Host, "127.0.0.1:1"
+		storage := &directoryStore{computers: []store.Computer{{
+			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
+			Routes: []store.ComputerRoute{{ID: "direct", Kind: remoteproto.RouteDirect, Address: active}},
+		}}}
+		cloud := &directoryCloud{}
+		registry := New(t.Context(), storage, newRoutingAccount(t), cloud, WithClock(clock))
+		t.Cleanup(registry.Close)
+		waitUnitRoute(t, registry, remoteproto.RouteDirect)
+		scope, err := registry.current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, err := scope.connection(t.Context(), probeComputer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			endpoints []string
+			writes    int32
+			closed    bool
+		}{
+			{endpoints: []string{active, other}, writes: 1},
+			{endpoints: []string{active, other}, writes: 1},
+			{endpoints: []string{other}, writes: 2, closed: true},
+		} {
+			cloud.answer(remoteproto.AccountComputer{
+				ID: probeComputer, AccountID: probeAccount, Online: true, Endpoints: step.endpoints,
+			})
+			scope.refreshRoutes()
+			view, err := registry.Get(t.Context(), probeComputer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(view.Routes) != len(step.endpoints) || storage.learned.Load() != step.writes ||
+				link.IsClosed() != step.closed {
+				t.Fatalf("after %v: %d routes, %d route writes, active link closed = %t",
+					step.endpoints, len(view.Routes), storage.learned.Load(), link.IsClosed())
+			}
+		}
+	})
+	t.Run("Should keep the active link when the account removes a better route during its dial", func(t *testing.T) {
+		t.Parallel()
+		clock := clockwork.NewFakeClock()
+		pin, pair := tunnelCertificates(t, clock.Now())
+		descriptor := remoteproto.Descriptor{
+			ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
+		}
+		var checks, before, probes atomic.Int32
+		active := serveProbeTunnelApp(t, descriptor, pair, clock, false, func() bool { return true }, probeApp{
+			health: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				checks.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}),
+		})
+		cloud := &directoryCloud{}
+		var current atomic.Pointer[registryScope]
+		removed := make(chan struct{})
+		better := serveProbeTunnel(t, descriptor, pair, clock, false, func() bool {
+			switch probes.Add(1) {
+			case 1:
+				return false
+			case 2:
+				// The supervisor waits for this answer, so no health check runs now.
+				cloud.answer(remoteproto.AccountComputer{
+					ID: probeComputer, AccountID: probeAccount, Online: true,
+					Endpoints: []string{active.Listener.Addr().String()},
+				})
+				current.Load().refreshRoutes()
+				before.Store(checks.Load())
+				close(removed)
+			}
+			return true
+		})
+		storage := &directoryStore{computers: []store.Computer{{
+			ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
+			Routes: []store.ComputerRoute{
+				{ID: "better", Kind: remoteproto.RouteDirect, Address: better.Listener.Addr().String()},
+				{ID: "active", Kind: remoteproto.RouteDirect, Address: active.Listener.Addr().String(), Position: 1},
+			},
+		}}}
+		registry := New(t.Context(), storage, newRoutingAccount(t), cloud, WithClock(clock))
+		t.Cleanup(registry.Close)
+		waitUnitRoute(t, registry, remoteproto.RouteDirect)
+		scope, err := registry.current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		current.Store(scope)
+		link, err := scope.connection(t.Context(), probeComputer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+		defer cancel()
+		if err := clock.BlockUntilContext(ctx, 4); err != nil {
+			t.Fatal(err)
+		}
+		clock.Advance(betterRouteInterval)
+		select {
+		case <-removed:
+		case <-ctx.Done():
+			t.Fatal("the supervisor did not try the better route")
+		}
+		clock.Advance(healthInterval)
+		testutil.Eventually(t, "a health check after the dial", 5*time.Second, func() bool {
+			return link.IsClosed() || checks.Load() > before.Load()
+		})
+		if now, err := scope.connection(t.Context(), probeComputer); err != nil || now != link || link.IsClosed() {
+			t.Fatalf("active link closed = %t, connection error = %v, want the same link", link.IsClosed(), err)
+		}
+	})
+}
+
+// offlineProbe is a registry whose only computer refuses every descriptor probe.
+type offlineProbe struct {
+	registry *Registry
+	clock    *clockwork.FakeClock
+	cloud    *directoryCloud
+	address  string
+
+	mu       sync.Mutex
+	attempts []time.Duration
+}
+
+func newOfflineProbe(t *testing.T) *offlineProbe {
+	t.Helper()
+	offline := &offlineProbe{clock: clockwork.NewFakeClock(), cloud: &directoryCloud{}}
+	started := offline.clock.Now()
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		offline.mu.Lock()
+		offline.attempts = append(offline.attempts, offline.clock.Since(started))
+		offline.mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(host.Close)
+	offline.address = probeURL(t, host.URL).Host
+	rows := []store.Computer{{
+		ID: probeComputer, AccountID: probeAccount, Enabled: true,
+		Routes: []store.ComputerRoute{{ID: "direct", Kind: remoteproto.RouteDirect, Address: offline.address}},
+	}}
+	offline.registry = New(t.Context(), &directoryStore{computers: rows},
+		newRoutingAccount(t), offline.cloud, WithClock(offline.clock))
+	t.Cleanup(offline.registry.Close)
+	return offline
+}
+
+// advance moves the clock when the supervisor retry timer and the registry refresh ticker wait.
+func (o *offlineProbe) advance(t *testing.T, delay time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, 5*time.Second))
+	defer cancel()
+	if err := o.clock.BlockUntilContext(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	o.clock.Advance(delay)
+}
+
+func (o *offlineProbe) probes() []time.Duration {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.attempts)
+}
+
+// directoryCloud answers the account list that a test sets.
+type directoryCloud struct {
+	routingCloud
+	mu   sync.Mutex
+	rows []remoteproto.AccountComputer
+}
+
+func (c *directoryCloud) answer(rows ...remoteproto.AccountComputer) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rows = rows
+}
+
+func (c *directoryCloud) Computers(
+	context.Context, cloudclient.Credentials,
+) ([]remoteproto.AccountComputer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rows, nil
+}
+
+// directoryStore learns routes as the SQLite registry does: a known address keeps its ID.
+type directoryStore struct {
+	routingStore
+	learned atomic.Int32
+}
+
+func (s *directoryStore) LearnComputerRoutes(
+	_ context.Context, _ string, _ remoteproto.ComputerID, routes []store.ComputerRoute,
+) ([]store.ComputerRoute, error) {
+	s.learned.Add(1)
+	result := slices.Clone(routes)
+	for i := range result {
+		for _, known := range s.computers[0].Routes {
+			if known.Kind == result[i].Kind && known.Address == result[i].Address {
+				result[i].ID = known.ID
+			}
+		}
+	}
+	return result, nil
 }
 
 func testRouteHTTP(hosted *http.Client) func(remoteproto.RouteKind) *http.Client {

@@ -14,6 +14,7 @@ import { SessionComposer, type SessionComposerProps } from "./session-composer";
 import { SessionComposerSync } from "./session-composer-sync";
 import { SessionMessageEditContext } from "./session-message-edit-context";
 import { useSessionMessageEdit } from "./hooks/use-session-message-edit";
+import { SessionThreadDropPane } from "./session-thread-drop-pane";
 import { SessionThreadLiveDataProvider } from "./session-thread-live-data-provider";
 import { SessionThreadReadOnlyProvider } from "./session-thread-read-only-provider";
 import { useSessionThreadState } from "./hooks/use-session-thread-state";
@@ -382,7 +383,14 @@ export function SessionThread({
     <SubagentNavigationContext value={subagentNavigation}>
       <SubagentOriginContext value={subagentOrigin}>
         <SessionSubagentsProvider workspaceId={workspaceId ?? ""} sessionId={sessionId}>
-          {content}
+          <SessionThreadDropPane
+            canPrompt={thread.lifecycleCanPrompt}
+            edit={messageEdit}
+            readOnly={readOnly}
+            sessionId={sessionId}
+          >
+            {content}
+          </SessionThreadDropPane>
         </SessionSubagentsProvider>
       </SubagentOriginContext>
     </SubagentNavigationContext>

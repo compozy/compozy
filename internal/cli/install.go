@@ -88,6 +88,7 @@ func newInstallCommand(deps commandDeps) *cobra.Command {
 
   # Bootstrap non-interactively for automation
   compozy install --provider codex --model gpt-5.6-sol -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			homePaths, err := deps.resolveHome()
 			if err != nil {

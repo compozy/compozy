@@ -53,11 +53,30 @@ export const kitExtensionFixture = {
   version: "1.0.0",
 };
 
+/** The trust record of a listing that the CompozyOS catalog verified. */
+export const kitListingTrust = {
+  allow_unverified: false,
+  checksum_verified: false,
+  decision: "verified",
+  registry_tier: "official",
+  warnings: [],
+};
+
 export const kitInventoryItems = [
   { id: "agent:dep-reviewer", kind: "agent", live: false, name: "dep-reviewer" },
   { id: "agent:release-notes", kind: "agent", live: true, name: "release-notes" },
-  { id: "automation:weekly-audit", kind: "automation", live: false, name: "weekly-audit" },
-  { id: "layout:dep-board", kind: "layout", live: false, name: "dep-board" },
+  {
+    id: "extension/dep-kit-ops/automation/weekly-audit",
+    kind: "automation.job",
+    live: false,
+    name: "weekly-audit",
+  },
+  {
+    id: "extension/dep-kit-ops/layout/dep-board",
+    kind: "window_layout",
+    live: false,
+    name: "dep-board",
+  },
 ];
 
 /** One MSW group set per story: a second `storybookMswParameters` spread would replace the first. */
@@ -83,6 +102,8 @@ export function kitDetailHandlers() {
             update_available: false,
             source: "compozy-catalog",
             source_ref: "catalog:compozy",
+            tier: "official",
+            trust: kitListingTrust,
           },
         })
       ),

@@ -50,6 +50,9 @@ Diagrams render with strict security and HTML labels disabled. They are isolated
 than interactive SVG: diagram links and callbacks are not active. The renderer loads only when a
 completed Mermaid fence needs it; ordinary messages and streaming fences do not load Mermaid.
 
+A diagram never contacts another website. A diagram that names an external image, or a style that
+loads one, stays as source.
+
 ## Attach files to prompts
 
 Upload a file with [`compozy session attachments upload <session-id> <file>`](/docs/cli/session/attachments/upload)
@@ -61,9 +64,11 @@ and are opened only when the bound ACP agent advertises the negotiated capabilit
 kind.
 
 The v1 store accepts PNG, JPEG, WebP, PDF, Markdown, and plain text. Each file is limited to 10 MiB
-and each prompt to 10 files by default. CompozyOS ignores client-supplied `Content-Type` and detects
-MIME from file bytes. For valid UTF-8 text, a `.md`, `.markdown`, or `.mdown` name selects Markdown;
-otherwise CompozyOS uses plain text. Image bytes are preserved as received, including EXIF metadata.
+and each prompt to 10 files by default. The files of one prompt can have at most 22 MiB in total,
+because a larger message does not fit in the input of the coding agent. A larger prompt returns `413`
+with the code `prompt_attachments_too_large` and does not reach the agent. CompozyOS ignores
+client-supplied `Content-Type` and detects MIME from file bytes. For valid UTF-8 text, a `.md`,
+`.markdown`, or `.mdown` name selects Markdown; otherwise CompozyOS uses plain text. Image bytes are preserved as received, including EXIF metadata.
 Images require ACP image input and PDFs require embedded context. Markdown and plain text fall back to
 text blocks when embedded context is unavailable.
 
@@ -284,9 +289,9 @@ the session header.
 compozy session mark-seen sess-123
 ```
 
-- It clears a turn that ended early ("Stopped before delivering"), a return from Later, and the
-  failure of a stopped session. The session leaves Needs you, and that stays true after a reload
-  or a daemon restart.
+- It clears a failed turn ("Turn failed"), a turn that ended early ("Stopped before delivering"),
+  a return from Later, and the failure of a stopped session. The session leaves Needs you, and that
+  stays true after a reload or a daemon restart.
 - It acknowledges one occurrence; it does not mute the session. The next early stop, the next
   return from Later, or the next failure brings Needs you back.
 - A session waiting on a permission answer, a question, a sign-in, or a stop cannot be marked as
@@ -552,6 +557,12 @@ If the session has a worktree, the worktree moves too: the daemon removes the or
 checkout, keeps the branch and every commit, and checks the branch out again in a new worktree
 owned by the target profile. The copy runs in that new worktree.
 
+Git does not keep ignored files such as `.env.local` or a local database, so the daemon copies them
+to the new worktree. The version from the original replaces the version that `copy_list` or the setup
+command makes. Ignored folders with a name in
+[`session.move.ignored_regenerable`](/docs/configuration/config-toml#sessionmove), such as
+`node_modules`, are not copied. The setup command can make them again.
+
 The move is refused, with the reason in the dialog, when the session:
 
 - is running (stop it first)
@@ -559,16 +570,20 @@ The move is refused, with the reason in the dialog, when the session:
 - is archived, nested under another session (make it top-level first), or is a subagent or spawned worker
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
   detached checkout, or a worktree that belongs to a task run
+- has a worktree with ignored files that the move cannot read or copy, or with more than 200,000
+  ignored files or 10 GiB of them (delete them, move them out of the worktree, or add their folder
+  names to `session.move.ignored_regenerable`)
 - changed worktrees while the move was starting (try again)
 - continued the conversation through an agent switch that replaced an earlier session
 
 If a step fails after the original was archived, the daemon undoes the move: it releases the new
-checkout, checks the branch out again for the original profile, unarchives the original, and
-binds it to that worktree. If that recovery cannot finish, the error says what is left; the
-session and the branch are never deleted, and the rollback is retried the next time you move the
-session or the daemon starts. If the daemon stops in the middle of a move, it settles the move when
-it starts again: a move whose copy was already created is completed, and any other is undone, so the
-original ends up unarchived and bound to a checkout of its branch.
+checkout, checks the branch out again for the original profile, returns the ignored files,
+unarchives the original, and binds it to that worktree. If that recovery cannot finish, the error
+says what is left; the session, the branch and the copied files are never deleted, and the rollback
+is retried the next time you move the session or the daemon starts. If the daemon stops in the
+middle of a move, it settles the move when it starts again: a move whose copy was already created is
+completed, and any other is undone, so the original ends up unarchived and bound to a checkout of
+its branch with its ignored files.
 
 Stopped subagents in the original's archive family are archived with it.
 Archived, stopped descendants stay in the source profile with their lineage pointing to the
@@ -726,6 +741,13 @@ not restart.
 After the commit, the move always completes on the target, and cancel is refused. If the target
 is offline, the source shows **Waiting for \{computer\} to start the session** until it is back.
 
+If the agent cannot start on the target, for example because its provider is not signed in there,
+the session stops and your message waits in its queue. Correct the cause or select another
+provider, then resume the session. The agent receives the message once, with the notice about the
+new computer. If the provider fails again, the message stays in the queue. The move does not
+create pull request monitors in this case, and the notice tells the agent. Send or remove the
+queued message before you move the session again.
+
 The computer that runs the move is the one your app talks to. If it goes away before the commit,
 the source cancels the move at its own deadline. After the commit, any of your computers can finish
 the move. `compozy session move-to-computer list --open` shows the open moves on every reachable
@@ -742,10 +764,12 @@ Common refusals:
 | `move_queued_input`             | Clear or send the session's queued messages first.                  |
 | `move_live_descendants`         | Close side chats and stop subagents or child sessions.              |
 | `move_shallow_repository`       | Fetch the missing Git history on the source computer.               |
+| `move_operation_in_progress`    | Finish or abort the open merge or rebase on the source first.       |
 | `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
 | `move_policy_unsupported`       | The target cannot apply a workspace permission setting.             |
 | `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
 | `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
+| `move_timeout`                  | A step used all of `session.move.phase_timeout`. Set a longer time. |
 | `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
 | `move_committed`                | The move is committed and cannot be cancelled.                      |
 | `session_moved`                 | The session moved. Write to it on its new computer.                 |
@@ -780,7 +804,7 @@ compozy session release-checkout sess_1234 --preview
 The CLI prints the preflight facts and asks once. `--yes` skips the questions, `--no-wait` returns
 when the move is accepted, and `--add-project` clones the project on the target. Exit codes: `0`
 moved (or accepted with `--no-wait`), `1` failed after the start, `2` refused at preflight, `3`
-cancelled. `compozy session describe --json` shows the latest hop as `computer_move`, with its
+cancelled. `compozy session status <id> -o json` shows the latest hop as `computer_move`, with its
 `phase`, `source`, `target`, and `worktree.disposition`.
 
 HTTP and UDS expose the same operations: `POST /api/session-moves/preflight`,
@@ -816,6 +840,12 @@ an awaited reply, a Loop run, or a task lease (`waiting_on: "sessions"`), otherw
 [monitor](/docs/sessions/monitors) (`waiting_on: "monitor"`). It never raises a finished toast;
 `done` follows once the last of that work closes. The [sessions board](/docs/sessions/board) groups
 every badge into Needs you, Working, In review, and Done.
+
+A turn that ends with a provider error is not a finished result. The session stays active and reads
+`needs-attention` with `attention: "turn_failed"`. The row shows "Turn failed". The next prompt
+clears it. You also clear it when you open the session or choose **Mark as seen**. A turn that you
+cancel is not a failure. If the session is open in front of you while the turn fails, it reads
+`idle`. The session that created it still receives the failure.
 
 A child session can settle normally when its creator has an active session monitor that includes `idle`
 (the default includes it) or a reply watch for that turn. The unseen result reads `done`, and
@@ -878,8 +908,10 @@ workspace. Exactly one scope is required. The server applies the same scope to r
 events, so a workspace subscriber cannot receive another workspace's session. Each
 `session_catalog_changed` event identifies an `upserted` or `deleted` session and includes its
 authoritative `workspace_id`. The event is a wake signal, not a row delta: reconcile the counted
-catalog page after every event. `Last-Event-ID` resumes from a non-negative stream sequence within
-the selected scope.
+catalog page after every event. The optional `activity_only: true` field marks an `upserted` event of
+a running turn that only used a tool or made progress. A client can read that row later, because a new
+state or a new request sends its own event. `Last-Event-ID` resumes from a non-negative stream
+sequence within the selected scope.
 
 The catalog route also accepts a WebSocket upgrade. Each text message contains one complete SSE
 frame with the same event name, JSON data, and event id. Browser clients use this transport for the

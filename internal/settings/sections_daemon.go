@@ -2,18 +2,24 @@ package settings
 
 import (
 	"reflect"
+	"slices"
 	"strings"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 const (
-	sectionsDaemonKey         = "daemon"
-	sectionsReloadTimeoutsKey = "reload_timeouts"
-	sectionsTerminalKey       = "terminal"
-	sectionsDesktopKey        = "desktop"
-	sectionsEditorCommandKey  = "editor_command"
-	sectionsTimezoneKey       = "timezone"
+	sectionsDaemonKey        = "daemon"
+	sectionsTerminalKey      = "terminal"
+	sectionsDesktopKey       = "desktop"
+	sectionsEditorCommandKey = "editor_command"
+	sectionsTimezoneKey      = "timezone"
+
+	generalAgentLimitPath             = "limits.max_concurrent_agents"
+	generalSessionTimeoutPath         = "session.limits.timeout"
+	generalReloadTimeoutProvidersPath = "daemon.reload_timeouts.providers"
+	generalReloadTimeoutMCPPath       = "daemon.reload_timeouts.mcp"
 )
 
 func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []string {
@@ -22,10 +28,10 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 		changed = append(changed, "session.busy_input.default_mode")
 	}
 	if cfg.Limits.MaxConcurrentAgents != desired.Limits.MaxConcurrentAgents {
-		changed = append(changed, "limits.max_concurrent_agents")
+		changed = append(changed, generalAgentLimitPath)
 	}
 	if cfg.Session.Limits.Timeout != desired.SessionTimeout {
-		changed = append(changed, "session.limits.timeout")
+		changed = append(changed, generalSessionTimeoutPath)
 	}
 	if desired.IdleReleaseAfter != nil && cfg.Session.Supervision.IdleReleaseAfter != *desired.IdleReleaseAfter {
 		changed = append(changed, "session.supervision.idle_release_after")
@@ -46,10 +52,10 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 		changed = append(changed, "daemon.memory_report_interval")
 	}
 	if cfg.Daemon.ReloadTimeouts.Providers != desired.Daemon.ReloadTimeouts.Providers {
-		changed = append(changed, "daemon.reload_timeouts.providers")
+		changed = append(changed, generalReloadTimeoutProvidersPath)
 	}
 	if cfg.Daemon.ReloadTimeouts.MCP != desired.Daemon.ReloadTimeouts.MCP {
-		changed = append(changed, "daemon.reload_timeouts.mcp")
+		changed = append(changed, generalReloadTimeoutMCPPath)
 	}
 	if cfg.Redact.Enabled != desired.Redact.Enabled {
 		changed = append(changed, "redact.enabled")
@@ -81,13 +87,18 @@ func diffTerminalSettings(current, desired compozyconfig.TerminalConfig) []strin
 	return paths
 }
 
-func applyGeneralSettings(editor *compozyconfig.OverlayEditor, settings GeneralSettings) error {
+func applyGeneralSettings(
+	editor *compozyconfig.OverlayEditor,
+	settings GeneralSettings,
+	changed []string,
+) error {
+	if err := applyChangedGeneralSettings(editor, settings, changed); err != nil {
+		return err
+	}
 	updates := []struct {
 		path  []string
 		value any
 	}{
-		{path: []string{"limits", "max_concurrent_agents"}, value: settings.Limits.MaxConcurrentAgents},
-		{path: []string{sectionsSessionKey, "limits", sectionsTimeoutKey}, value: settings.SessionTimeout.String()},
 		{path: []string{"permissions", sectionsModeKey}, value: string(settings.Permissions.Mode)},
 		{path: []string{sectionsHTTPKey, "host"}, value: settings.HTTP.Host},
 		{path: []string{sectionsHTTPKey, "port"}, value: settings.HTTP.Port},
@@ -95,14 +106,6 @@ func applyGeneralSettings(editor *compozyconfig.OverlayEditor, settings GeneralS
 		{
 			path:  []string{sectionsDaemonKey, "memory_report_interval"},
 			value: settings.Daemon.MemoryReportInterval.String(),
-		},
-		{
-			path:  []string{sectionsDaemonKey, sectionsReloadTimeoutsKey, string(CollectionProviders)},
-			value: settings.Daemon.ReloadTimeouts.Providers.String(),
-		},
-		{
-			path:  []string{sectionsDaemonKey, sectionsReloadTimeoutsKey, "mcp"},
-			value: settings.Daemon.ReloadTimeouts.MCP.String(),
 		},
 		{path: []string{"redact", sectionsEnabledKey}, value: settings.Redact.Enabled},
 	}
@@ -146,6 +149,43 @@ func applyGeneralSettings(editor *compozyconfig.OverlayEditor, settings GeneralS
 		}
 	}
 	return applyValueUpdates(editor, updates)
+}
+
+// applyChangedGeneralSettings writes the fields for which the presence of the key has a meaning: the
+// agent limit applies only when the file sets it, and a deprecated key must not come back. A save
+// that changes other fields leaves these keys as they are.
+func applyChangedGeneralSettings(
+	editor *compozyconfig.OverlayEditor,
+	settings GeneralSettings,
+	changed []string,
+) error {
+	if slices.Contains(changed, generalAgentLimitPath) {
+		path := strings.Split(generalAgentLimitPath, ".")
+		limit := settings.Limits.MaxConcurrentAgents
+		if limit == 0 {
+			if err := editor.DeleteKeyPruningEmptyTable(path); err != nil {
+				return err
+			}
+		} else if err := editor.SetValue(path, limit); err != nil {
+			return err
+		}
+	}
+	for _, field := range []struct {
+		path  string
+		value time.Duration
+	}{
+		{path: generalSessionTimeoutPath, value: settings.SessionTimeout},
+		{path: generalReloadTimeoutProvidersPath, value: settings.Daemon.ReloadTimeouts.Providers},
+		{path: generalReloadTimeoutMCPPath, value: settings.Daemon.ReloadTimeouts.MCP},
+	} {
+		if !slices.Contains(changed, field.path) {
+			continue
+		}
+		if err := editor.SetValue(strings.Split(field.path, "."), field.value.String()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func terminalSettingUpdates(settings compozyconfig.TerminalConfig) []struct {

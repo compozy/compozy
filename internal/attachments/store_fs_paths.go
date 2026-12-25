@@ -232,19 +232,27 @@ func (s *FilesystemAttachmentStore) removePair(contentPath string) error {
 	return nil
 }
 
+// requireRegularAttachment refuses a symlink or a special file before an open can follow it or block on it.
+func requireRegularAttachment(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("inspect attachment: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: attachment is not a regular file", ErrCorrupt)
+	}
+	return nil
+}
+
 func readAttachmentFile(ctx context.Context, path string, id string) ([]byte, error) {
 	if err := attachmentContextErr(ctx); err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotFound
-		}
-		return nil, fmt.Errorf("read attachment: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("%w: attachment is not a regular file", ErrCorrupt)
+	if err := requireRegularAttachment(path); err != nil {
+		return nil, err
 	}
 	if err := attachmentContextErr(ctx); err != nil {
 		return nil, err

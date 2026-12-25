@@ -43,8 +43,6 @@ export interface AutomationDetailPanelProps {
   status: AutomationDetailStatus;
   /** The entity the route names; the loading skeleton holds the bands that kind has. */
   kind?: "job" | "trigger";
-  /** The routed id: the topbar names it until the automation's own name arrives. */
-  entityId?: string;
   /** Shown by the missing / other-project / error states. */
   statusMessage: string;
   entity: AutomationEntity | undefined;
@@ -77,7 +75,7 @@ export interface AutomationDetailPanelProps {
  */
 export function AutomationDetailPanel(props: AutomationDetailPanelProps) {
   // `status`/`statusMessage` belong to the unavailable states; the loaded page spreads the rest.
-  const { status, statusMessage, kind, entityId, ...loaded } = props;
+  const { status, statusMessage, kind, ...loaded } = props;
   const { entity, view, onBack } = loaded;
   // Transient overlays live above the branch that unmounts: a refetch that
   // briefly empties the record must not slam a sheet shut mid-read.
@@ -88,7 +86,7 @@ export function AutomationDetailPanel(props: AutomationDetailPanelProps) {
   if (status === "loading") {
     return (
       <>
-        <AutomationDetailLoadingChrome entityId={entityId} onBack={onBack} />
+        <AutomationDetailLoadingChrome onBack={onBack} />
         <AutomationDetailSkeleton kind={kind} />
       </>
     );
@@ -116,27 +114,21 @@ export function AutomationDetailPanel(props: AutomationDetailPanelProps) {
   );
 }
 
-/** The topbar while the automation loads: the way back and the routed id, as the router names it. */
-function AutomationDetailLoadingChrome({
-  entityId,
-  onBack,
-}: {
-  entityId?: string;
-  onBack: () => void;
-}) {
+/** The topbar while the automation loads: the way back and the kind of page, never the routed id. */
+function AutomationDetailLoadingChrome({ onBack }: { onBack: () => void }) {
   const locale = useLocale();
 
   useTopbarSlot({
     onBack,
     crumbs: [{ id: "catalog", label: m.automation_automations({}, { locale }), onSelect: onBack }],
-    crumb: entityId,
+    crumb: m.automation_automation({}, { locale }),
   });
   return null;
 }
 
 type LoadedProps = Omit<
   AutomationDetailPanelProps,
-  "entity" | "view" | "status" | "statusMessage" | "kind" | "entityId"
+  "entity" | "view" | "status" | "statusMessage" | "kind"
 > &
   Omit<ComponentProps<"section">, "children"> & {
     entity: AutomationEntity;
@@ -241,7 +233,7 @@ function AutomationDetailLoaded({
           updatedAt={entity.updated_at}
           view={view}
         />
-        <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
+        <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
           <main className="flex min-w-0 flex-col gap-6">
             <AutomationDetailSection
               data-testid="automation-rule-section"

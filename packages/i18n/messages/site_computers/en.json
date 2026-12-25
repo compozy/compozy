@@ -22,7 +22,7 @@
     "site_computers_remote": "Remote computers",
     "site_computers_headline": "Your agents, on all your computers.",
     "site_computers_lead": "Add a Linux box or desktop over SSH in one dialog, pick where each new session runs, and check in from your phone when you step away.",
-    "site_computers_plans": "Free includes one remote computer over LAN or SSH. Pro adds unlimited computers, hosted routes, and phone access.",
+    "site_computers_plans": "Free includes one remote computer over LAN or SSH. Pro adds unlimited computers, hosted routes, phone access, and moving a session to another computer.",
     "site_computers_docs": "Read the Computers docs",
     "site_computers_pricing": "See pricing",
     "site_computers_studio": "Auto → studio",

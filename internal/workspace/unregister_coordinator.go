@@ -136,7 +136,12 @@ func (r *Resolver) finishUnregister(ctx context.Context, finalization *unregiste
 	workspaceID := finalization.intent.Workspace.ID
 	if !finalization.staged && finalization.preparation != nil {
 		if err := finalization.preparation.BeforeDelete(ctx); err != nil {
-			return fmt.Errorf("workspace: restore unregister stage %q: %w", workspaceID, err)
+			// The preparation holds locks. The durable intent starts the next attempt.
+			delete(r.unregister.pending, workspaceID)
+			return errors.Join(
+				fmt.Errorf("workspace: restore unregister stage %q: %w", workspaceID, err),
+				r.rollbackUnregisterPreparation(ctx, workspaceID, finalization.preparation),
+			)
 		}
 		finalization.staged = true
 	}
@@ -172,7 +177,8 @@ func (r *Resolver) rollbackUnregisterPreparation(
 	return wrapUnregisterRollbackError(workspaceID, preparation.Rollback(rollbackCtx))
 }
 
-// ResumeUnregisters completes durable workspace deletions before runtime traffic is accepted.
+// ResumeUnregisters completes durable workspace deletions before runtime traffic is accepted. A deletion
+// that cannot finish keeps its intent for the next attempt and does not stop the daemon start.
 func (r *Resolver) ResumeUnregisters(ctx context.Context) error {
 	if err := checkContext(ctx); err != nil {
 		return err
@@ -181,7 +187,12 @@ func (r *Resolver) ResumeUnregisters(ctx context.Context) error {
 		return err
 	}
 	defer r.unregister.release()
-	return r.finishPersistedUnregisters(ctx)
+	failures, err := r.finishPersistedUnregisters(ctx)
+	for _, failure := range failures {
+		r.logger.Warn("workspace: unregister is not finished",
+			"workspace_id", failure.workspaceID, "error", failure.err)
+	}
+	return err
 }
 
 // DrainUnregisters closes admission and retries every owned workspace finalization.
@@ -194,32 +205,49 @@ func (r *Resolver) DrainUnregisters(ctx context.Context) error {
 		return err
 	}
 	defer r.unregister.release()
-	return r.finishPersistedUnregisters(ctx)
+	failures, err := r.finishPersistedUnregisters(ctx)
+	errs := make([]error, 0, len(failures)+1)
+	for _, failure := range failures {
+		errs = append(errs, failure.err)
+	}
+	return errors.Join(append(errs, err)...)
 }
 
-func (r *Resolver) finishPersistedUnregisters(ctx context.Context) error {
+type unregisterFailure struct {
+	workspaceID string
+	err         error
+}
+
+// finishPersistedUnregisters tries each durable deletion one time. The error reports that the pass itself
+// stopped.
+func (r *Resolver) finishPersistedUnregisters(ctx context.Context) ([]unregisterFailure, error) {
 	intents, err := r.store.ListWorkspaceDeletionIntents(ctx)
 	if err != nil {
-		return fmt.Errorf("workspace: list unregister intents: %w", err)
+		return nil, fmt.Errorf("workspace: list unregister intents: %w", err)
 	}
-	var errs []error
+	var failures []unregisterFailure
 	for _, intent := range intents {
 		if err := checkContext(ctx); err != nil {
-			errs = append(errs, err)
-			break
+			return failures, err
 		}
-		workspaceID := intent.Workspace.ID
-		finalization := r.unregister.pending[workspaceID]
-		if finalization == nil {
-			finalization, err = r.recoverUnregister(ctx, intent)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-		}
-		if err := r.finishUnregister(ctx, finalization); err != nil {
-			errs = append(errs, err)
+		if err := r.finishPersistedUnregister(ctx, intent); err != nil {
+			failures = append(failures, unregisterFailure{workspaceID: intent.Workspace.ID, err: err})
 		}
 	}
-	return errors.Join(errs...)
+	if len(failures) > 0 {
+		return failures, checkContext(ctx)
+	}
+	return nil, nil
+}
+
+func (r *Resolver) finishPersistedUnregister(ctx context.Context, intent DeletionIntent) error {
+	finalization := r.unregister.pending[intent.Workspace.ID]
+	if finalization == nil {
+		recovered, err := r.recoverUnregister(ctx, intent)
+		if err != nil {
+			return err
+		}
+		finalization = recovered
+	}
+	return r.finishUnregister(ctx, finalization)
 }

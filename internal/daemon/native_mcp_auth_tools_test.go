@@ -1360,7 +1360,7 @@ func TestRuntimeMCPCopy(t *testing.T) {
 		{"Should reject malformed arguments UT-064", `{"command":"echo","args":["kept",3]}`, "invalid-args", "mcp_import_unsupported_definition", "invalid-args has a definition CompozyOS can't represent"},
 		{"Should reject overlapping env aliases UT-064", `{"command":"echo","env":{"A":"x"},"environment":{"B":"y"}}`, "aliases", "mcp_import_unsupported_definition", "aliases has a definition CompozyOS can't represent"},
 		{"Should reject forbidden env UT-064", `{"command":"echo","env":{"NODE_OPTIONS":"--require=module"}}`, "forbidden", "mcp_import_unsupported_definition", "forbidden has a definition CompozyOS can't represent"},
-		{"Should reject runtime CWD UT-064", `{"command":"echo","cwd":"/tmp"}`, "local-scripts", "mcp_import_unsupported_definition", "local-scripts runs in its own working directory (cwd), which CompozyOS servers can't keep"},
+		{"Should reject a folder outside the project UT-064", `{"command":"echo","cwd":"../other"}`, "local-scripts", "mcp_import_unsupported_definition", "local-scripts has a definition CompozyOS can't represent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2367,6 +2367,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 				Args:             []string{"-y", "token=super-secret", "--token", "opaque-credential"},
 				URL:              "https://alice:password@example.test/mcp?custom=private-value",
 				DefinitionSource: "/project/.compozy/mcp.json",
+				Launch: &settingspkg.MCPLaunch{
+					Folder: "/project", Home: settingspkg.MCPLaunchHomeOperator, HomeFolder: "/srv/home",
+				},
 				SourceMetadata: settingspkg.SourceMetadata{
 					EffectiveSource: settingspkg.SourceRef{
 						Kind:  settingspkg.SourceKindWorkspaceMCPSidecar,
@@ -2393,6 +2396,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 			len(row.Args) != 4 || row.Args[3] != "[REDACTED]" ||
 			row.Source.Path != "/project/.compozy/mcp.json" ||
 			row.Source.Kind != string(settingspkg.SourceKindWorkspaceMCPSidecar) ||
+			row.Launch == nil ||
+			*row.Launch != (session.MCPServerLaunch{Folder: "/project", Home: "operator", HomeFolder: "/srv/home"}) ||
 			row.Approval == nil ||
 			row.Approval.Reason != "changed" ||
 			row.Approval.DefinitionDigest != "sha256:definition" {

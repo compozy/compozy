@@ -10,7 +10,7 @@ import { DOCS_PROSE, FOCUS, LINE } from "@/components/docs/docs-classes";
 import { DocsHomeSearch } from "@/components/docs/docs-search-trigger";
 import { InstallCommand } from "@/components/site/primitives";
 import type { DocsShell } from "@/lib/docs-shell";
-import { VERIFIED_INSTALLER_COMMAND } from "@/lib/release/install-commands";
+import { FIRST_RUN_COMMANDS, VERIFIED_INSTALLER_COMMAND } from "@/lib/release/install-commands";
 
 const SHORTCUTS = [
   "/docs/getting-started/installation",
@@ -20,12 +20,6 @@ const SHORTCUTS = [
 ];
 const QUICK_START = "/docs/getting-started/quick-start";
 const WIDE = "mx-auto w-full max-w-[1280px] px-5 md:px-10";
-/** The first three commands of the Quick Start page. */
-const FIRST_RUN = [
-  "compozy daemon start",
-  "compozy account login",
-  "compozy session new --workspace current --agent general",
-];
 
 function FirstRun({ title, locale }: { title: string; locale: Locale }) {
   return (
@@ -47,7 +41,7 @@ function FirstRun({ title, locale }: { title: string; locale: Locale }) {
         </Link>
       </div>
       <ol className="m-0 list-none px-4 py-3 font-mono text-[13px]/[1.6]">
-        {FIRST_RUN.map((command, order) => (
+        {FIRST_RUN_COMMANDS.map((command, order) => (
           <li key={command} className="flex gap-3 py-2">
             <span className="text-subtle tabular-nums select-none">{order + 1}</span>
             <span aria-hidden className="text-brand-strong select-none">

@@ -70,6 +70,8 @@ export function LoopDetailLocation({ name }: { name: string }) {
       graph={readGraph(loop.definition)}
       recentRuns={runsQuery.data?.runs ?? []}
       recentRunsLoading={runsQuery.isPending}
+      recentRunsError={runsQuery.data ? null : runsQuery.error}
+      onRetryRecentRuns={() => void runsQuery.refetch()}
       bindings={bindings.rows}
       bindingsLoading={bindings.isPending}
       bindingJobs={bindings.jobs}

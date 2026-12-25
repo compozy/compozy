@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/session"
@@ -25,6 +26,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 			CreatedAt:     now,
 			UpdatedAt:     now,
 		},
+		0,
 	)
 	payload.StopReason = "failed"
 	payload.StopDetail = "provider failed"
@@ -123,6 +125,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 				CreatedAt:     now,
 				UpdatedAt:     now,
 			},
+			0,
 		)
 		rows = append(
 			rows,
@@ -352,6 +355,11 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 		StopReason: "failed",
 		StopDetail: "provider failed",
 		Failure:    payload.Failure,
+		ProviderError: &acp.ProviderErrorDiagnostic{
+			Code: acp.ProviderErrorRateLimited, Provider: "claude", NextAction: acp.ProviderFailureActionRetry,
+			OccurrenceCount: 1, FirstSeenAt: payload.UpdatedAt, LastSeenAt: payload.UpdatedAt,
+			RetryAt: new(payload.UpdatedAt.Add(time.Hour)),
+		},
 		Origin: &contract.PromptOriginMeta{
 			Kind:        "session",
 			SessionID:   "sess-source",
@@ -378,6 +386,7 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 				"session.annotation.fold",
 				"events.0.content.provider_payload.unknown_key.0.text",
 				"events.0.failure",
+				"events.0.provider_error.retry_at",
 				"events.0.origin",
 				"events.0.goal",
 				"history.0.events.0.content.provider_payload.unknown_key.0.text",

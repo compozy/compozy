@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/marketplace"
+	"github.com/compozy/compozy/internal/redact"
 )
 
 // InputValueRecord holds a typed persisted value or a secret reference, never secret plaintext.
@@ -239,7 +240,7 @@ func effectiveInputValue(
 		}
 		return value, "", true, nil
 	}
-	if input.Binding.Type == manifestEnvKey {
+	if input.Binding.Type == manifestEnvKey && !redact.IsInternalName(input.Binding.Name) {
 		if getenv == nil {
 			getenv = os.Getenv
 		}

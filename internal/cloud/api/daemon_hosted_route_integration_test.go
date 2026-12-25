@@ -430,7 +430,8 @@ func deliverHostedWebhook(
 	trailers ...string,
 ) authReply {
 	t.Helper()
-	payload := []byte(`{"release":"ready"}`)
+	// A signature covers the second and the body, so an equal body in the same second is a replay.
+	payload := fmt.Appendf(nil, `{"release":"ready","message_id":%q}`, delivery)
 	now := time.Now().UTC()
 	sig, err := automation.SignWebhookPayload(ingressFixtureSecret, now, payload)
 	if err != nil {

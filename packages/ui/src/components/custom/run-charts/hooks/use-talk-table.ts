@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { pairsAt, sentCounts, type TalkData } from "../talk-model";
 import type { TalkDirection, TalkNode } from "../talk-types";
 
@@ -58,6 +59,7 @@ export function useTalkTable({
     return undefined;
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, from: string, to: string) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Escape" && selectedKey) {
       event.preventDefault();
       onSelect?.(null);

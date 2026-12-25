@@ -44,11 +44,25 @@ func (s *Service) withDevice(
 	if g.ctx.Err() != nil {
 		return ErrSignInRequired
 	}
-	if shouldRevalidate(err) {
-		s.expireAccess(g, creds.AccessToken)
-		if _, refreshErr := s.refresh(g, true); reauthReason(refreshErr) != "" {
-			return refreshErr
-		}
+	if !shouldRevalidate(err) {
+		return err
+	}
+	s.expireAccess(g, creds.AccessToken)
+	renewed, refreshErr := s.refresh(g, true)
+	if reauthReason(refreshErr) != "" {
+		return refreshErr
+	}
+	if cloudclient.FailureCode(err) != string(ReauthRequired) || ctx.Err() != nil {
+		return err
+	}
+	// Only the access token was too old. The session continues, also when the refresh must wait for the cloud.
+	if refreshErr != nil {
+		return refreshErr
+	}
+	// The cloud checks the token before it starts a request, so the second call cannot repeat a write.
+	err = call(ctx, g, renewed)
+	if g.ctx.Err() != nil {
+		return ErrSignInRequired
 	}
 	return err
 }

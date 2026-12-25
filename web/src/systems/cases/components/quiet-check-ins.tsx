@@ -61,7 +61,7 @@ export function QuietCheckIns({
   return (
     <div
       aria-label={m.cases_quiet_times({}, { locale })}
-      className="flex flex-col gap-3 rounded-md outline-none focus-visible:shadow-focus"
+      className="flex flex-col gap-3 rounded-md outline-none focus-visible:shadow-focus-ring"
       ref={list}
       role="group"
       tabIndex={-1}

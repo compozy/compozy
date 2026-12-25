@@ -8,15 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
 
 const (
 	pendingLaneCapacity = 64
-	retryBlockAttempt   = 3
-	retryMinInterval    = 50 * time.Millisecond
-	retryMaxInterval    = 400 * time.Millisecond
 	laneCleanupTimeout  = 5 * time.Second
 )
 
@@ -117,61 +113,9 @@ func (l *terminalLane) run(ctx context.Context) {
 			}
 			return
 		}
-		for attempt := 1; ; attempt++ {
-			attemptCtx, cancelAttempt := context.WithTimeout(ctx, laneCleanupTimeout)
-			err := l.service.Record(attemptCtx, l.info.WS, command.row)
-			cancelAttempt()
-			if err == nil {
-				l.completeRow()
-				command.result <- nil
-				break
-			}
-			if ctx.Err() != nil {
-				l.failAll(command, err, context.Cause(ctx))
-				return
-			}
-			l.service.writeFailures.Add(1)
-			failureKind := "permanent"
-			if terminalRecordErrorIsTransient(err) {
-				failureKind = "transient"
-			} else if store.IsSQLiteIdentityConstraint(err) {
-				failureKind = "identity_collision"
-			}
-			l.service.logger.Warn("terminal journal: append failure; retaining row",
-				"workspace_id", l.info.WS, "terminal_id", l.info.ID,
-				"command_id", command.row.ID, "attempt", attempt, "kind", failureKind, "error", err,
-			)
-			if attempt >= retryBlockAttempt {
-				l.setAuditBlocked()
-			}
-			if !waitForRecordRetry(ctx, recordRetryDelay(attempt)) {
-				l.failAll(command, err, context.Cause(ctx))
-				return
-			}
+		if !l.recordUntilDurable(ctx, command) {
+			return
 		}
-	}
-}
-
-func terminalRecordErrorIsTransient(err error) bool {
-	return store.IsSQLiteBusy(err) || errors.Is(err, context.DeadlineExceeded)
-}
-
-func recordRetryDelay(attempt int) time.Duration {
-	if attempt >= 4 {
-		return retryMaxInterval
-	}
-	delay := retryMinInterval << (attempt - 1)
-	return delay
-}
-
-func waitForRecordRetry(ctx context.Context, delay time.Duration) bool {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 

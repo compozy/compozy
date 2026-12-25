@@ -311,3 +311,22 @@ func TestResumeClearsRetainedCrashFailure(t *testing.T) {
 		}
 	})
 }
+
+// Invariant: a session that cannot be captured never hides the sessions after it.
+// Owner: session manager; restart qualification.
+func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name every session that cannot be captured", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		err := h.manager.CaptureRestartInterruptions(t.Context(), []*Info{
+			{ID: "sess-missing-a", StopReason: store.StopShutdown},
+			{ID: "sess-missing-b", StopReason: store.StopShutdown},
+		})
+		for _, id := range []string{"sess-missing-a", "sess-missing-b"} {
+			if !errors.Is(err, ErrSessionNotFound) || !strings.Contains(err.Error(), id) {
+				t.Fatalf("CaptureRestartInterruptions() error = %v, want it to name %s", err, id)
+			}
+		}
+	})
+}

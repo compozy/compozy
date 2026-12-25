@@ -18,7 +18,6 @@ import {
   permissionsPageChanges,
 } from "../../lib/agent-permissions-page";
 import { buildSettingsDraftFromAgent } from "../../lib/agent-settings-draft";
-import { formatAgentOwner } from "../../lib/agent-ownership";
 import type { AgentEditorProps } from "./agent-what-it-does-editor";
 import { EditorLoading } from "./editor-states";
 import { AgentPermissionsView } from "./permissions-view";
@@ -62,7 +61,6 @@ export function AgentPermissionsEditor({ agent, workspace, readOnly }: AgentEdit
         onSessionApprovalChange={approval =>
           page.patchDraft({ sessionApproval: nextSessionApproval(approval, baseline) })
         }
-        owner={readOnly ? formatAgentOwner(agent, locale) : undefined}
         readOnly={readOnly}
         rules={draft.permissionRules}
         saving={page.phase === "saving"}

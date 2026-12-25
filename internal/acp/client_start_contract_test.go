@@ -1123,6 +1123,32 @@ func TestInspectSessionConfigOptionsDoesNotMutateTheACPNewSession(t *testing.T) 
 	})
 }
 
+// not parallel: replaces the process-wide default slog logger.
+func TestInspectionKeepsRoutineProgressOutOfTheDaemonLog(t *testing.T) {
+	t.Run("Should log the disposable start only at debug", func(t *testing.T) {
+		var output lockedBuffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		if _, err := InspectSessionConfigOptions(testutil.Context(t), SessionInspectionRequest{
+			AgentName: "helper",
+			Command:   helperCommand(t),
+			Cwd:       t.TempDir(),
+			Env:       helperEnv("config_options", ""),
+		}); err != nil {
+			t.Fatalf("InspectSessionConfigOptions() error = %v", err)
+		}
+		logs := output.String()
+		if !strings.Contains(logs, `"level":"DEBUG","msg":"acp.start.stage"`) {
+			t.Fatalf("inspection logs = %s, want the start stages at debug", logs)
+		}
+		if strings.Contains(logs, `"level":"INFO"`) {
+			t.Fatalf("inspection logs = %s, want no information lines", logs)
+		}
+	})
+}
+
 // Invariant: discovery retains each model's acknowledged options without prompting.
 // Owning layer and canonical suite: ACP session lifecycle contract.
 func TestInspectSessionModels(t *testing.T) {
@@ -1564,6 +1590,70 @@ func TestStartNegotiatesRequestedSpeed(t *testing.T) {
 			t.Fatalf("speed resolution = %#v, want unsupported capability_absent", resolution)
 		}
 	})
+}
+
+// Invariant: one log line names the session of a start, its result and the stage that failed.
+// Owner: ACP start; canonical suite: start contract.
+func TestStartLogsOneResult(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		cause error
+		level string
+		want  []string
+	}{
+		{
+			name: "Should log a successful start", level: "INFO",
+			want: []string{"outcome=succeeded", "acp_session_id=sess-new", "stages.session_new_ms="},
+		},
+		{
+			name: "Should log the failed stage and a redacted cause", level: "WARN",
+			cause: errors.New("tool list failed: Authorization: Bearer secret-start-token"),
+			want:  []string{"outcome=failed", "failed_stage=runtime_tools", "tool list failed", "stages.session_new_ms="},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs lockedBuffer
+			driver := New(WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+			proc, err := driver.Start(testutil.Context(t), StartOpts{
+				AgentName:        "helper",
+				CompozySessionID: "sess-compozy",
+				WorkspaceID:      "ws-start",
+				Command:          helperCommand(t),
+				Cwd:              t.TempDir(),
+				Env:              helperEnv("initialize_contract", ""),
+				FinalizeStartup: func(context.Context) (string, StartupManifest, error) {
+					return "", StartupManifest{}, tc.cause
+				},
+			})
+			if !errors.Is(err, tc.cause) {
+				t.Fatalf("Start() error = %v, want %v", err, tc.cause)
+			}
+			defer stopProcess(t, driver, proc)
+			var results []string
+			for line := range strings.SplitSeq(logs.String(), "\n") {
+				if strings.Contains(line, "msg=acp.start ") {
+					results = append(results, line)
+				}
+			}
+			if len(results) != 1 {
+				t.Fatalf("start results = %q, want one line", results)
+			}
+			identity := []string{
+				"level=" + tc.level, "session_id=sess-compozy", "workspace_id=ws-start", "agent=helper",
+			}
+			for _, field := range slices.Concat(identity, tc.want) {
+				if !strings.Contains(results[0], field) {
+					t.Errorf("start result has no %q: %s", field, results[0])
+				}
+			}
+			if strings.Contains(logs.String(), "secret-start-token") {
+				t.Fatal("start log contains a credential")
+			}
+		})
+	}
 }
 
 func TestStartReportsAcceptanceInTheStartError(t *testing.T) { // UT-031
@@ -3033,6 +3123,68 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			err: loadFailure(&acpsdk.RequestError{
 				Code: -32603, Message: "Internal error",
 				Data: map[string]any{"details": "your current provider is cliproxyapi and it is overloaded"},
+			}),
+		},
+		{
+			name: "Should classify the mismatch reason of the current Codex adapter as permanent",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    -32600,
+				Message: "Invalid request: This chat uses model provider `openai` and cannot continue on `proxy`.",
+				Data:    map[string]any{"reason": "model_provider_mismatch"},
+			}),
+			wantMismatch: true,
+			wantFresh:    true,
+		},
+		{
+			name: "Should classify a stored model provider that the user removed as permanent",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    -32600,
+				Message: "Invalid request",
+				Data:    map[string]any{"reason": "model_provider_not_configured"},
+			}),
+			wantMismatch: true,
+			wantFresh:    true,
+		},
+		{
+			name: "Should classify the mismatch sentence of the Codex app server as permanent",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Internal error", Data: map[string]any{
+					"details": "Cannot change this thread's model provider from `openai` to `proxy` on resume",
+				},
+			}),
+			wantMismatch: true,
+			wantFresh:    true,
+		},
+		{
+			name: "Should replace a Codex thread without a rollout",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"details": "no rollout found for thread id sess-existing"},
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should replace a Codex thread that the app server does not know",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    -32603,
+				Message: "Internal error",
+				Data:    map[string]any{"details": "thread not loaded: sess-existing"},
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should replace a Claude conversation that no longer exists",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"details": "No conversation found with session ID: sess-existing"},
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should keep a thread that another Codex client uses",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32600, Message: "Invalid request: another client writes to this thread",
+				Data: map[string]any{"reason": "thread_active_writer"},
 			}),
 		},
 		{

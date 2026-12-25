@@ -154,6 +154,22 @@ export function userMessageHasAttachments(content: unknown): boolean {
   });
 }
 
+/** A file that the daemon keeps for a message. */
+export interface SessionMessageFile {
+  id: string;
+  filename: string;
+}
+
+/** The saved files of a message, in its order. */
+export function sessionMessageFiles(content: unknown): SessionMessageFile[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap(part => {
+    const fields = isRecord(part) ? filePartFields(part) : null;
+    const id = fields ? sessionAttachmentIdFromURI(fields.uri) : null;
+    return fields && id ? [{ id, filename: fields.filename }] : [];
+  });
+}
+
 export function userMessageAttachmentItems(
   content: unknown,
   metadata: unknown,

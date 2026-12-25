@@ -199,7 +199,53 @@ func TestPermissionRollupHandler(t *testing.T) {
 			t.Fatalf("response = %d %s", response.Code, response.Body.String())
 		}
 	})
-	for _, query := range []string{"days=0", "days=91", "days=bad", "unattended=bad"} {
+	for _, tc := range []struct {
+		name  string
+		query string
+		zone  string
+		since time.Time
+	}{
+		{
+			"Should read UTC days without a time zone", "days=7", "UTC",
+			time.Date(2026, 3, 28, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			"Should read the days of the requested time zone", "days=7&tz=Pacific%2FKiritimati", "Pacific/Kiritimati",
+			time.Date(2026, 3, 28, 10, 0, 0, 0, time.UTC),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var rollup, entries store.PermissionRollupQuery
+			observer := testutil.StubObserver{
+				QueryPermissionDailyRollupsFn: func(_ context.Context, q store.PermissionRollupQuery) ([]store.PermissionDailyRollup, error) {
+					rollup = q
+					return nil, nil
+				},
+				QueryPermissionEntriesFn: func(_ context.Context, q store.PermissionEntriesQuery) ([]store.PermissionLogEntry, error) {
+					entries = q.PermissionRollupQuery
+					return nil, nil
+				},
+			}
+			fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, observer, testutil.StubWorkspaceService{})
+			for _, path := range []string{"/permissions/rollup?", "/permissions?"} {
+				response := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(
+					response,
+					httptest.NewRequestWithContext(t.Context(), "GET", path+tc.query, nil),
+				)
+				if response.Code != http.StatusOK {
+					t.Fatalf("response = %d %s", response.Code, response.Body.String())
+				}
+			}
+			for _, q := range []store.PermissionRollupQuery{rollup, entries} {
+				if !q.Since.Equal(tc.since) || q.Location.String() != tc.zone {
+					t.Fatalf("query = %#v, want since %v in %s", q, tc.since, tc.zone)
+				}
+			}
+		})
+	}
+	for _, query := range []string{"days=0", "days=91", "days=bad", "unattended=bad", "tz=Mars%2FBase", "tz=Local"} {
 		t.Run("Should reject invalid query "+query, func(t *testing.T) {
 			t.Parallel()
 			fixture := newHandlerFixture(

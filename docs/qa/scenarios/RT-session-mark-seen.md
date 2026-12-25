@@ -31,7 +31,10 @@ Mark as seen acknowledges one occurrence; it never mutes a session. The payload 
    For the child, confirm the reason in the row, card and header tooltips. If the daemon reports
    both an early stop and a Later return, the tooltips explain both. The next early stop or the
    next return from Later raises Needs you again.
-5. Repeat the child's turn while its creator has a session monitor that watches for settlement.
+5. End a turn of a live session with a provider error while nobody views it. The row and card read
+   **Turn failed**. Mark the session as seen and verify that it reads Idle. Repeat, but open the session
+   instead. Verify the same result.
+6. Repeat the child's turn while its creator has a session monitor that watches for settlement.
    The unseen turn reads Done and the row, card and header offer no **Mark as seen** action.
 
 ## Refused sources

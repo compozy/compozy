@@ -121,6 +121,19 @@ describe("transcriptRows", () => {
     }
   );
 
+  it("warns in the language of the reader that the CompozyOS tools did not load", () => {
+    const kind = "transcript_marker.tools_unavailable";
+    const parts = [event({ type: "marker", marker: { kind, summary: "Tools unavailable." } })];
+    const rows = transcriptRows(fixtureTranscript([agentMessage("msg_1", parts)]), false, "pt-BR");
+
+    expect(rows).toEqual([
+      expect.objectContaining({
+        tone: "warning",
+        text: "As ferramentas do CompozyOS não carregaram. O agente trabalha sem elas até a sua próxima mensagem.",
+      }),
+    ]);
+  });
+
   it("says where to sign in when the provider needs it (US-016.EC-2)", () => {
     const parts = [
       event({
@@ -135,6 +148,23 @@ describe("transcriptRows", () => {
         tone: "error",
         text: "Claude is not signed in.\nSign in on Mac Studio.",
       }),
+    ]);
+  });
+
+  it("shows the cause of a provider failure without its JSON and its metadata", () => {
+    const parts = [
+      event({
+        type: "error",
+        failure: {
+          kind: "prompt_failure",
+          summary:
+            '{"code":-32603,"message":"Internal error","data":{"details":"Selected model is at capacity"}}; provider_failure_kind=transient; next_action=retry',
+        },
+      }),
+    ];
+
+    expect(rowsOf(parts, "Mac Studio")).toEqual([
+      expect.objectContaining({ tone: "error", text: "Selected model is at capacity" }),
     ]);
   });
 

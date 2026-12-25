@@ -91,6 +91,7 @@ type GetGlobalSessionInheritedTranscriptParams struct {
 	SessionID      string  `url:"session_id"`
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
+	ToolImages     *string `url:"tool_images"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -105,6 +106,9 @@ func (c *Client) GetGlobalSessionInheritedTranscript(ctx context.Context, params
 	}
 	if params.BeforeSequence != nil {
 		query.Set("before_sequence", strconv.FormatInt(*params.BeforeSequence, 10))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -203,6 +207,7 @@ type GetGlobalSessionTranscriptParams struct {
 	SessionID      string  `url:"session_id"`
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
+	ToolImages     *string `url:"tool_images"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -217,6 +222,9 @@ func (c *Client) GetGlobalSessionTranscript(ctx context.Context, params GetGloba
 	}
 	if params.BeforeSequence != nil {
 		query.Set("before_sequence", strconv.FormatInt(*params.BeforeSequence, 10))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -432,12 +440,4 @@ func (c *Client) GetLoopAnnotations(ctx context.Context, params GetLoopAnnotatio
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetLoopConfigParams carries the path, query, and header parameters.
-type GetLoopConfigParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Name        string  `url:"name"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

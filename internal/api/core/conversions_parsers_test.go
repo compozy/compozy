@@ -36,11 +36,12 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 		t.Parallel()
 		resumed := core.SessionPayloadFromInfo(
 			&session.Info{State: session.StateActive, StopActor: "human", StopSeq: 2},
+			0,
 		)
 		if resumed.StoppedBy != "human" || resumed.StopSeq == nil || *resumed.StopSeq != 2 {
 			t.Fatalf("resumed session stop facts = %+v", resumed)
 		}
-		fresh := core.SessionPayloadFromStoreInfo(&store.SessionInfo{})
+		fresh := core.SessionPayloadFromStoreInfo(&store.SessionInfo{}, 0)
 		if fresh.StoppedBy != "" || fresh.StopSeq == nil || *fresh.StopSeq != 0 {
 			t.Fatalf("fresh session stop facts = %+v", fresh)
 		}
@@ -50,7 +51,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 		t.Parallel()
 		payload := core.SessionPayloadFromInfo(&session.Info{
 			ID: "degraded", EffectivePermissions: "approve-edits", PermissionModeDegraded: true,
-		})
+		}, 0)
 		if payload.EffectivePermissions != "approve-edits" || !payload.PermissionModeDegraded {
 			t.Fatalf("permission payload=%+v", payload)
 		}
@@ -76,7 +77,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 				WorkSignals: []session.WorkSignal{{Kind: session.WorkSignalActiveMonitor}},
 			},
 		}
-		payload := core.SessionPayloadFromInfo(info)
+		payload := core.SessionPayloadFromInfo(info, 0)
 		if payload.Badge != session.BadgeWaiting || payload.WaitingOn != session.WaitingOnMonitor {
 			t.Fatalf("waiting payload = %#v", payload)
 		}
@@ -88,7 +89,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 				}, nil
 			},
 		}
-		payloads, err := core.SessionPayloadsWithPageHealth(t.Context(), []*session.Info{info}, reader)
+		payloads, err := core.SessionPayloadsWithPageHealth(t.Context(), []*session.Info{info}, 0, reader)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +97,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 			t.Fatalf("health-overridden payload = %#v", payloads[0])
 		}
 		info.State = session.StateStopped
-		if stopped := core.SessionPayloadFromInfo(info); stopped.WaitingOn != "" {
+		if stopped := core.SessionPayloadFromInfo(info, 0); stopped.WaitingOn != "" {
 			t.Fatalf("stopped waiting reason = %q", stopped.WaitingOn)
 		}
 	})
@@ -117,7 +118,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 				{"persisted deadline", session.Info{State: session.StateStopped, StopReason: store.StopTimeout, StopDetail: "prompt deadline"}, "timeout"},
 				{"completed race", session.Info{State: session.StateStopped, StopReason: store.StopCompleted}, "completed"},
 			} {
-				payload := core.SessionPayloadFromInfo(&tc.info)
+				payload := core.SessionPayloadFromInfo(&tc.info, 0)
 				if payload.StopCause != tc.want {
 					t.Fatalf("%s cause = %q, want %q", tc.name, payload.StopCause, tc.want)
 				}
@@ -134,7 +135,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 				StopEscalated:          true,
 				StopVerificationFailed: state == session.StateStopping,
 			}
-			payload := core.SessionPayloadFromInfo(info)
+			payload := core.SessionPayloadFromInfo(info, 0)
 			if (payload.Attention == session.StopVerificationFailedCode) != (state == session.StateStopping) {
 				t.Fatalf("attention for %s = %q", state, payload.Attention)
 			}
@@ -154,6 +155,13 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 			name: "Should name an early stop as the needs-attention cause on the session payload",
 			info: session.Info{ID: "sess-1", State: session.StateActive, EndedEarlyTurnID: "turn-1"},
 			want: session.EndedEarlyAttentionCode,
+		},
+		{
+			name: "Should name a failed turn as the needs-attention cause on the session payload",
+			info: session.Info{
+				ID: "sess-1", State: session.StateActive, EndedEarlyTurnID: store.FailedTurnMark("turn-1"),
+			},
+			want: session.TurnFailedAttentionCode,
 		},
 		{
 			name: "Should omit the early stop behind a running turn",
@@ -178,7 +186,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := core.SessionPayloadFromInfo(&tc.info).Attention; got != tc.want {
+			if got := core.SessionPayloadFromInfo(&tc.info, 0).Attention; got != tc.want {
 				t.Fatalf("attention = %q, want %q", got, tc.want)
 			}
 		})
@@ -290,7 +298,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 					},
 				},
 			},
-		})
+		}, 0)
 
 		if payload.Runtime.Status != session.RuntimeStatusReady ||
 			payload.Runtime.Transition != session.RuntimeTransitionLiveConfiguration ||
@@ -427,7 +435,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 			State:     session.StateActive,
 			CreatedAt: now,
 			UpdatedAt: now,
-		})
+		}, 0)
 
 		if payload.Runtime.Generation != 2 || payload.Runtime.Recovery == nil {
 			t.Fatalf("payload runtime = %#v, want generation 2 with recovery", payload.Runtime)
@@ -450,7 +458,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 			payload := core.SessionPayloadFromStoreInfo(&store.SessionInfo{
 				ID: "sess-released", State: string(state), Provider: "codex", Model: "gpt-test",
 				ReasoningEffort: "high", RuntimeStatus: session.RuntimeStatusUnbound,
-			})
+			}, 0)
 			if payload.Runtime.Effective != nil {
 				t.Fatalf("effective = %#v, want no current binding", payload.Runtime.Effective)
 			}
@@ -459,7 +467,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 				t.Fatalf("last known = %#v, want persisted runtime", got)
 			}
 		}
-		fresh := core.SessionPayloadFromInfo(&session.Info{RuntimeStatus: session.RuntimeStatusUnbound})
+		fresh := core.SessionPayloadFromInfo(&session.Info{RuntimeStatus: session.RuntimeStatusUnbound}, 0)
 		if fresh.Runtime.LastKnown != nil || fresh.Runtime.Effective != nil {
 			t.Fatalf("never-bound runtime = %#v, want no invented history", fresh.Runtime)
 		}
@@ -478,7 +486,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 				StallState:  store.SessionStallStateDetected,
 				StallReason: store.SessionStallReasonActivityTimeout,
 			},
-		})
+		}, 0)
 		if payload.Badge != session.BadgeHung {
 			t.Fatalf("payload.Badge = %q, want %q", payload.Badge, session.BadgeHung)
 		}
@@ -525,7 +533,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 		}
 		info.StopEscalated = true
 		info.StopVerificationFailed = true
-		payload := core.SessionPayloadFromStoreInfo(&info)
+		payload := core.SessionPayloadFromStoreInfo(&info, 0)
 		if payload.Escalated == nil || !*payload.Escalated {
 			t.Fatal("catalog lost durable stop escalation")
 		}
@@ -575,7 +583,7 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 			RuntimeStatus:     session.RuntimeStatusUnbound,
 			RuntimeTransition: session.RuntimeTransitionProcessReplacement,
 			State:             session.StateStopped,
-		})
+		}, 0)
 		if payload.Runtime.Effective == nil || payload.Runtime.Effective.Provider != "claude" ||
 			payload.Runtime.Effective.Model != "claude-fable-5" ||
 			payload.Runtime.Effective.ReasoningEffort != "max" {
@@ -1098,6 +1106,21 @@ func TestParseSessionEventQueryAndHelpers(t *testing.T) {
 		}
 		if value, err := core.ParseOptionalInt64("9"); err != nil || value != 9 {
 			t.Fatalf("ParseOptionalInt64() = %d, %v", value, err)
+		}
+		_, intErr := core.ParseOptionalInt("abc")
+		_, int64Err := core.ParseOptionalInt64("99999999999999999999")
+		_, boolErr := core.ParseOptionalBool("maybe")
+		for _, tc := range []struct {
+			err  error
+			want string
+		}{
+			{intErr, `"abc" is not a valid whole number`},
+			{int64Err, `"99999999999999999999" is not a valid whole number`},
+			{boolErr, `"maybe" is not true or false`},
+		} {
+			if tc.err == nil || tc.err.Error() != tc.want {
+				t.Fatalf("query value error = %v, want %q", tc.err, tc.want)
+			}
 		}
 		if _, err := core.ParseLogsCursor("2026-04-03T12:00:00Z|ev-1"); err != nil {
 			t.Fatalf("ParseLogsCursor() error = %v", err)

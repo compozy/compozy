@@ -26,3 +26,28 @@ UPDATE tool_processes
 SET state = sqlc.arg(state), exit_code = sqlc.narg(exit_code), error = sqlc.arg(error),
     updated_at = sqlc.arg(updated_at), completed_at = sqlc.narg(completed_at)
 WHERE id = sqlc.arg(id);
+
+-- name: HasFinishedToolProcessBefore :one
+SELECT CAST(EXISTS(
+  SELECT 1 FROM tool_processes
+  WHERE tool_processes.state IN ('interrupted', 'completed', 'failed', 'stale')
+    AND tool_processes.updated_at < sqlc.arg(cutoff)
+) AS INTEGER);
+
+-- name: DeleteFinishedToolProcessesBefore :execrows
+DELETE FROM tool_processes WHERE id IN (
+  SELECT p.id FROM tool_processes AS p
+  WHERE p.state IN ('interrupted', 'completed', 'failed', 'stale')
+    AND p.updated_at < sqlc.arg(cutoff)
+  LIMIT sqlc.arg(batch_size)
+);
+
+-- name: DeleteFinishedToolProcessesBySession :exec
+DELETE FROM tool_processes
+WHERE session_id = sqlc.arg(session_id)
+  AND state IN ('interrupted', 'completed', 'failed', 'stale');
+
+-- name: DeleteFinishedToolProcessesByWorkspace :exec
+DELETE FROM tool_processes
+WHERE session_id IN (SELECT s.id FROM sessions AS s WHERE s.workspace_id = sqlc.arg(workspace_id))
+  AND state IN ('interrupted', 'completed', 'failed', 'stale');

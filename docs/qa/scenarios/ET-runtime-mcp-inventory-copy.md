@@ -40,7 +40,7 @@ Steps:
 4. Copy `advos` to CompozyOS (Personal). Toast "advos copied. Sessions can use it from their next
    message."; the CompozyOS group lists `advos` (highlighted), needs sign-in. Vault holds the header
    value (`compozy vault list` shows the ref, never the value).
-5. The plugin row and the `cwd` row show no Copy button and their reason.
+5. The plugin row shows no Copy button and its reason. The copy of the `cwd` row starts in the same folder.
 6. Copy `savee` twice: the second shows the inline name-taken error; copying with a new name succeeds.
 7. Re-hash every fixture file: unchanged. Process list during the walk shows no runtime CLI or MCP
    server started by the inventory.
@@ -63,3 +63,7 @@ panel beside the button instead of a dialog: Use it in All projects (Personal) Â
 profile lens) Â· Only this project (needs a project in view), the vault note for its keys, and Add to
 CompozyOS. A taken name (409) keeps the panel open and shows "Name in CompozyOS" with the error; a
 source gone from its file warns inside the panel and blocks another try.
+
+QA impact 2026-12-24 (MCP calls): a server with a working directory can now be copied, and the copy keeps it.
+Copy a Codex server with `tool_timeout_sec` and check that the copy has the same limit in More options. Not
+walked.

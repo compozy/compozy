@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useState } from "react";
 
-import { formatRelativeTime } from "@compozy/ui";
+import { formatRelativeTime, toast, useRelativeTick } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
@@ -10,6 +10,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { WorktreeCommitDialog } from "../components/worktree-commit-dialog";
 import type { WorktreePrDialog } from "../components/worktree-pr-dialog";
 import type { WorktreeExitLadder, WorktreeExitLadderRow } from "../lib/worktree-exit-ladder";
+import { currentWorktreeExitProgress } from "../lib/worktree-exit-progress";
 import type { WorktreePrActionRow } from "../components/worktree-pr-action-rows";
 import type { WorktreeGitStatus, WorktreeForgeStatus, WorktreePayload } from "../types";
 import { useSessionPromptStaging } from "@/systems/session";
@@ -101,11 +102,16 @@ export function useWorktreeDetailContext({
   });
   const [dialog, setDialog] = useState<"commit" | "pr" | null>(null);
 
+  function openDialog(next: "commit" | "pr") {
+    if (run.isError) run.reset();
+    setDialog(next);
+  }
+
   function onAction(row: WorktreeExitLadderRow) {
     if (row.action === "open_pr") {
       if (prepare.isPending) return;
       prepare.mutate(undefined, {
-        onSuccess: () => setDialog("pr"),
+        onSuccess: () => openDialog("pr"),
         onError: error =>
           onPrepareError?.(
             error instanceof Error && error.message
@@ -119,26 +125,37 @@ export function useWorktreeDetailContext({
       window.open(row.url, "_blank", "noreferrer");
       return;
     }
-    if (COMMIT_ACTIONS.has(row.action)) return setDialog("commit");
-    run.mutate({ action: row.action });
+    if (COMMIT_ACTIONS.has(row.action)) return openDialog("commit");
+    // No dialog shows the refusal of these actions, and the stream carries none.
+    run.mutate(
+      { action: row.action },
+      {
+        onError: error =>
+          toast.error(error.message || m.workspace_failed_to_start_the_exit_action({}, { locale })),
+      }
+    );
   }
 
   const ladder = exit.ladder;
   const worktree = worktrees.data?.worktrees.find(entry => entry.id === worktreeId);
-  const progressRunning = exit.progress?.status === "running";
-  const waitingForProgress = Boolean(run.data) && exit.progress === undefined;
-  const progressOperationID = progressRunning ? exit.progress?.operationID : undefined;
-  const progressCtaRow = ladder?.rows.find(row => row.action === exit.progress?.cta?.action);
+  const progress = currentWorktreeExitProgress(exit.progress, run.data);
+  const progressRunning = progress?.status === "running";
+  // A later operation of another client can replace the progress of the operation started here.
+  const waitingForProgress =
+    run.data !== undefined && !exit.announcedOperationIDs.includes(run.data);
+  const progressOperationID = progressRunning ? progress.operationID : undefined;
+  const progressCtaRow = ladder?.rows.find(row => row.action === progress?.cta?.action);
   const onProgressCta =
-    exit.progress?.cta?.action === "remove"
+    progress?.cta?.action === "remove"
       ? onCleanUp
       : progressCtaRow
         ? () => onAction(progressCtaRow)
         : undefined;
   const forgeFetchedAt = status.data?.forge?.fetched_at;
+  const now = useRelativeTick(forgeFetchedAt ?? "");
   const staleLabel =
     ladder?.cleanup.stale && forgeFetchedAt
-      ? formatRelativeTime(forgeFetchedAt, undefined, locale)
+      ? formatRelativeTime(forgeFetchedAt, now, locale)
       : undefined;
   const prepareError = onPrepareError ? null : prepare.error;
   const detailError = worktrees.error ?? status.error ?? exit.error ?? prepareError;
@@ -150,6 +167,9 @@ export function useWorktreeDetailContext({
       : worktree
         ? "ready"
         : "missing";
+  const refusal = run.error
+    ? run.error.message || m.workspace_failed_to_start_the_exit_action({}, { locale })
+    : undefined;
   const retry = () => {
     prepare.reset();
     void worktrees.refetch();
@@ -171,10 +191,16 @@ export function useWorktreeDetailContext({
     onAction,
     onRemove,
     onCleanUp,
-    progress: exit.progress,
+    progress,
     onCancelProgress:
       progressOperationID && !cancel.isPending
-        ? () => cancel.mutate(progressOperationID)
+        ? () =>
+            cancel.mutate(progressOperationID, {
+              onError: error =>
+                toast.error(
+                  error.message || m.workspace_failed_to_cancel_the_exit_action({}, { locale })
+                ),
+            })
         : undefined,
     onDismissProgress: () => {
       exit.dismissProgress();
@@ -186,6 +212,8 @@ export function useWorktreeDetailContext({
         ? {
             open: true,
             onOpenChange: open => {
+              // The typed message lives in the dialog, so it stays until the daemon answers.
+              if (run.isPending) return;
               setDialog(open ? "commit" : null);
               if (!open) staging.reset();
             },
@@ -195,13 +223,20 @@ export function useWorktreeDetailContext({
             actions: ladder.rows.filter(row => COMMIT_ACTIONS.has(row.action)),
             blockedReason: ladder.rows.find(row => row.action === "commit")?.blockedReason,
             isSubmitting: run.isPending,
+            error: refusal,
             onStagePrompt: staging.stagePrompt,
             onStartSession: staging.startSession,
             promptStaged: staging.staged,
             onCommit: (row, message) => {
-              run.mutate({ action: row.action, ...(message.trim() ? { message } : {}) });
-              staging.reset();
-              setDialog(null);
+              run.mutate(
+                { action: row.action, ...(message.trim() ? { message } : {}) },
+                {
+                  onSuccess: () => {
+                    staging.reset();
+                    setDialog(null);
+                  },
+                }
+              );
             },
           }
         : undefined,
@@ -209,25 +244,32 @@ export function useWorktreeDetailContext({
       dialog === "pr" && ladder && worktree
         ? {
             open: true,
-            onOpenChange: open => setDialog(open ? "pr" : null),
+            onOpenChange: open => {
+              if (run.isPending) return;
+              setDialog(open ? "pr" : null);
+            },
             worktreeName: worktree.name,
             branch: status.data?.status.branch ?? undefined,
             ladder,
             prefill: exit.plan?.pr_prefill ?? undefined,
+            submittingKey: run.isPending ? (run.variables.draft ? "draft" : "create") : undefined,
+            error: refusal,
             onSubmit: (row: WorktreePrActionRow, fields) => {
               if (row.url) {
                 window.open(row.url, "_blank", "noreferrer");
                 setDialog(null);
                 return;
               }
-              run.mutate({
-                action: "open_pr",
-                draft: row.key === "draft",
-                ...(fields.title.trim() ? { title: fields.title } : {}),
-                ...(fields.body.trim() ? { body: fields.body } : {}),
-                ...(ladder.base ? { base: ladder.base } : {}),
-              });
-              setDialog(null);
+              run.mutate(
+                {
+                  action: "open_pr",
+                  draft: row.key === "draft",
+                  ...(fields.title.trim() ? { title: fields.title } : {}),
+                  ...(fields.body.trim() ? { body: fields.body } : {}),
+                  ...(ladder.base ? { base: ladder.base } : {}),
+                },
+                { onSuccess: () => setDialog(null) }
+              );
             },
           }
         : undefined,

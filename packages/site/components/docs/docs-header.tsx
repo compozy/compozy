@@ -13,6 +13,7 @@ import { usePathname } from "next/navigation";
 import { BEAM_X, FOCUS, LINE } from "@/components/docs/docs-classes";
 import { useCurrentTabInView } from "@/components/docs/hooks/use-current-tab-in-view";
 import { useDocsChrome } from "@/components/docs/hooks/use-docs-chrome";
+import { useSearchShortcut } from "@/components/docs/hooks/use-search-shortcut";
 import { useGithubStarCount } from "@/components/site/hooks/use-github-star-count";
 import { basePath } from "@/lib/site-locale";
 import { currentSectionId } from "@/lib/docs-navigation";
@@ -28,6 +29,7 @@ const ICON_BUTTON = cn(
 
 function SearchTrigger({ onSearch }: { onSearch: () => void }) {
   const locale = useSiteLocale();
+  const shortcut = useSearchShortcut();
   return (
     <button
       type="button"
@@ -40,7 +42,7 @@ function SearchTrigger({ onSearch }: { onSearch: () => void }) {
     >
       <Search className="size-4 shrink-0" aria-hidden />
       <span className="flex-1 truncate">{messages.site_search({}, { locale })}</span>
-      <Kbd>⌘K</Kbd>
+      <Kbd>{shortcut}</Kbd>
     </button>
   );
 }

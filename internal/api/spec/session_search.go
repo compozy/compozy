@@ -107,6 +107,7 @@ func sessionSearchParameters() []ParameterSpec {
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 		sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 		queryParam("agent", "Filter by exact agent definition name; cannot be combined with agents", false),
+		sessionIncludeCapabilitiesQueryParam(),
 	}
 	params = append(params, sessionCatalogKindAgentModelParameters()...)
 	for _, param := range sessionLabelParameters() {

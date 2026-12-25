@@ -2,16 +2,20 @@ package update
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -39,6 +43,40 @@ func TestRuntimeInstallPath(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestManagerFinalize(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove the copies that earlier failed updates of this binary kept", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		target := filepath.Join(dir, compozyBinaryName)
+		own := siblingBackupPath(target, time.Unix(200, 0))
+		older := siblingBackupPath(target, time.Unix(100, 0))
+		kept := []string{
+			target,
+			siblingBackupPath(target, time.Unix(300, 0)),
+			siblingBackupPath(filepath.Join(dir, "other"), time.Unix(100, 0)),
+		}
+		for _, path := range append([]string{own, older}, kept...) {
+			if err := os.WriteFile(path, []byte("runtime"), 0o700); err != nil {
+				t.Fatalf("WriteFile(%q) error = %v", path, err)
+			}
+		}
+		if err := (&Manager{}).Finalize(AppliedBinary{TargetPath: target, BackupPath: own}); err != nil {
+			t.Fatalf("Finalize() error = %v", err)
+		}
+		for _, path := range []string{own, older} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat %q error = %v, want a removed copy", path, err)
+			}
+		}
+		for _, path := range kept {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("stat %q error = %v, want an unrelated file kept", path, err)
+			}
+		}
+	})
 }
 
 func TestManagerApplyRelease(t *testing.T) {
@@ -489,6 +527,7 @@ func TestManagerDownloadFile(t *testing.T) {
 			"https://example.invalid/checksums.txt",
 			targetPath,
 			maxChecksumsBytes,
+			nil,
 		)
 		if err == nil {
 			t.Fatal("downloadFile() error = nil, want server and close failures")
@@ -534,7 +573,7 @@ func TestManagerDownloadFile(t *testing.T) {
 		manager.httpClient = server.Client()
 		targetPath := filepath.Join(t.TempDir(), checksumsAssetName)
 
-		err := manager.downloadFile(t.Context(), server.URL, targetPath, maxChecksumsBytes)
+		err := manager.downloadFile(t.Context(), server.URL, targetPath, maxChecksumsBytes, nil)
 		if err == nil {
 			t.Fatal("downloadFile() error = nil, want oversized chunked response failure")
 		}
@@ -544,6 +583,50 @@ func TestManagerDownloadFile(t *testing.T) {
 		if _, statErr := os.Stat(targetPath); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("os.Stat(%q) error = %v, want partial file removed", targetPath, statErr)
 		}
+	})
+}
+
+func TestManagerSlowArchive(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should finish an archive after the metadata timeout and report each step", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			manager, _ := newManagerWithExecutable(t, &Config{HTTPClient: &http.Client{
+				Timeout: defaultHTTPTimeout,
+				Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: http.StatusOK, Header: make(http.Header), ContentLength: 100,
+						Body: io.NopCloser(&pacedReader{request: request, remaining: 100, pause: 2 * time.Second}),
+					}, nil
+				}),
+			}})
+			var reported, want []int
+			for percent := downloadProgressStep; percent <= 100; percent += downloadProgressStep {
+				want = append(want, percent)
+			}
+			progress := reportArchiveProgress(t.Context(), func(_ context.Context, step ApplyStep) error {
+				if step.Phase != PhaseDownloading {
+					t.Errorf("progress phase = %q, want %q", step.Phase, PhaseDownloading)
+				}
+				reported = append(reported, step.Percent)
+				return nil
+			})
+			targetPath := filepath.Join(t.TempDir(), "archive")
+			err := manager.downloadFile(
+				t.Context(), "https://downloads.example/archive", targetPath, maxChecksumsBytes, progress,
+			)
+			if err != nil {
+				t.Fatalf("downloadFile() error = %v", err)
+			}
+			content, err := os.ReadFile(targetPath)
+			if err != nil || string(content) != strings.Repeat("x", 100) {
+				t.Fatalf("downloaded archive = %q, %v, want 100 bytes", content, err)
+			}
+			if !slices.Equal(reported, want) {
+				t.Fatalf("reported percents = %v, want %v", reported, want)
+			}
+		})
 	})
 }
 

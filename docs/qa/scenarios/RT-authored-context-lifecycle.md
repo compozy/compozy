@@ -21,6 +21,11 @@ and independently re-read distinctive SOUL.md and HEARTBEAT.md bodies through CL
 Confirm the returned digest, revision, source, and scope agree. A stale expected_digest must refuse
 without mutation. Exercise history, rollback, and deletion; package-owned sidecars remain read-only.
 
+Write SOUL.md and HEARTBEAT.md by hand in an editor, then change one line of each through the Web app.
+The history must show two rows: the managed change and, below it, the hand-written text with the actor
+`system`. Roll back to the lower row and compare the file with the original, byte for byte. Repeat with
+a managed delete. A second managed change must add one row only.
+
 With proactive checks enabled, let a timer check finish and run a manual instance check.
 Read heartbeat status with `include_recent_wake_events=true` over HTTP and UDS, and with
 `compozy__agent_heartbeat_status` and `compozy agent heartbeat status coder --json`.

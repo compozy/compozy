@@ -67,7 +67,8 @@ function UrlActionLink({
     <a
       className={cn(
         buttonVariants({ variant: primary ? "default" : "link", size: "sm" }),
-        !primary && "group/extlink px-2",
+        // The label starts on the text edge of the card: 8 px padding and 1 px border go outside.
+        !primary && "group/extlink px-2 first:-ml-[9px]",
         dimmed && DIMMED_CLASS
       )}
       data-slot="component-block-action"
@@ -87,7 +88,11 @@ function CopyActionButton({ action, dimmed, copied, onTrigger }: ActionButtonPro
   return (
     <Button
       aria-live="polite"
-      className={cn(copied && "text-success hover:text-success", dimmed && DIMMED_CLASS)}
+      className={cn(
+        "first:-ml-[11px]",
+        copied && "text-success hover:text-success",
+        dimmed && DIMMED_CLASS
+      )}
       data-slot="component-block-action"
       onClick={() => onTrigger(action)}
       size="sm"

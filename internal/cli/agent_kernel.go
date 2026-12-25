@@ -37,6 +37,7 @@ func newMeCommand(deps commandDeps) *cobra.Command {
 
   # Print machine-readable caller state
   compozy me -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -66,6 +67,7 @@ func newMeContextCommand(deps commandDeps) *cobra.Command {
 
   # Read the context payload as JSON
   compozy me context -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {

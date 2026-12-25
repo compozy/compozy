@@ -2,12 +2,14 @@ package automation
 
 import (
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestManagerAutomationSuggestions(t *testing.T) {
@@ -191,6 +193,38 @@ func TestManagerAutomationSuggestions(t *testing.T) {
 		}
 		if !profiles[store.DefaultProfileID] || !profiles[secondSuggestion.ProfileID] {
 			t.Fatalf("ListJobs() profiles = %#v, want default and %q", profiles, secondSuggestion.ProfileID)
+		}
+	})
+
+	t.Run("Should keep stored suggestions readable when the workspace folder is missing", func(t *testing.T) {
+		t.Parallel()
+
+		h := newManagerResourceHarness(t)
+		manager := h.newResourceManager(t)
+		readScope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		stored, err := manager.ListSuggestions(h.ctx, readScope, h.workspace.ID, SuggestionStatusPending)
+		if err != nil || len(stored) < 2 {
+			t.Fatalf("ListSuggestions(folder present) = %d suggestions, %v, want two or more", len(stored), err)
+		}
+		if err := os.RemoveAll(h.workspaceRoot); err != nil {
+			t.Fatalf("RemoveAll(workspace folder) error = %v", err)
+		}
+
+		if _, err := manager.AcceptSuggestion(
+			h.ctx, stored[0].ProfileID, h.workspace.ID, stored[0].ID,
+		); !errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
+			t.Fatalf("AcceptSuggestion(folder missing) error = %v, want ErrWorkspaceRootMissing", err)
+		}
+		dismissed, err := manager.DismissSuggestion(h.ctx, stored[0].ProfileID, h.workspace.ID, stored[0].ID)
+		if err != nil || dismissed.Status != SuggestionStatusDismissed {
+			t.Fatalf("DismissSuggestion(folder missing) = %q, %v, want dismissed", dismissed.Status, err)
+		}
+		pending, err := manager.ListSuggestions(h.ctx, readScope, h.workspace.ID, SuggestionStatusPending)
+		if err != nil {
+			t.Fatalf("ListSuggestions(folder missing) error = %v", err)
+		}
+		if got, want := len(pending), len(stored)-1; got != want || pending[0].ID != stored[1].ID {
+			t.Fatalf("ListSuggestions(folder missing) = %d suggestions, want the %d pending ones", got, want)
 		}
 	})
 

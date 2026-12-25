@@ -115,7 +115,7 @@ export function SessionLaterSheet({
               <ChoiceRow
                 key={preset}
                 label={laterPresetLabel(preset, locale)}
-                detail={formatReturnTime(laterPresetTime(preset, now), locale)}
+                detail={formatReturnTime(laterPresetTime(preset, now), now, locale)}
                 selected={choice === preset}
                 disabled={busy}
                 onPress={() => choose(preset)}

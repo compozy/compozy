@@ -21,8 +21,8 @@ interface WhereSectionProps {
  * Scheduled-job ownership selector (`_uiux.md` U4, UT-094).
  *
  * Jobs belong to one concrete computer and run there even when the controller
- * is closed — `Auto` is intentionally omitted (`allowAuto={false}`). Hidden when
- * only this computer exists.
+ * is closed — `Auto` is intentionally omitted (`allowAuto={false}`). The form
+ * shows this step only when `useAutomationComputerStep` finds a choice.
  */
 export function WhereSection({
   computerId,
@@ -36,11 +36,6 @@ export function WhereSection({
   const computers = useComputers();
   const upgradeSheet = useOptionalUpgradeSheetActions();
   const effectiveComputerId = normalizeComputerId(computerId);
-
-  const hasRemote = computers.computerViews.some(computer => computer.enabled);
-  const show = hasRemote || !computers.localView.localRunAgents;
-
-  if (!show) return null;
 
   const selectedRemote = findComputerById(computers.computers, effectiveComputerId);
   const isOffline = selectedRemote?.status === "offline";

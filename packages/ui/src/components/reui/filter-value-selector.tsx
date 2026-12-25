@@ -2,6 +2,8 @@ import * as m from "@compozy/i18n/messages/ui";
 import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
+import { isImeKey } from "../../lib/ime-key";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { ButtonGroupText } from "../button-group";
@@ -37,6 +39,7 @@ interface SelectOptionsMenuContentProps<T = unknown> {
   allFilteredOptions: FilterOption<T>[];
   onSearchInputChange: (value: string) => void;
   onHighlightOption: (index: number) => void;
+  onMoveHighlight: (index: number) => void;
   onRequestClose: () => void;
   onToggleOption: (option: FilterOption<T>) => void;
 }
@@ -56,11 +59,12 @@ function SelectOptionsMenuContent<T = unknown>({
   allFilteredOptions,
   onSearchInputChange,
   onHighlightOption,
+  onMoveHighlight,
   onRequestClose,
   onToggleOption,
 }: SelectOptionsMenuContentProps<T>) {
   const moveHighlight = (nextIndex: number) => {
-    if (allFilteredOptions.length > 0) onHighlightOption(nextIndex);
+    if (allFilteredOptions.length > 0) onMoveHighlight(nextIndex);
   };
 
   return (
@@ -88,6 +92,10 @@ function SelectOptionsMenuContent<T = unknown>({
             onBlur={() => open && searchInputRef.current?.focus()}
             onClick={event => event.stopPropagation()}
             onKeyDown={event => {
+              event.stopPropagation();
+              if (isImeKey(event)) return;
+              // A modified key edits the text or is a chord. It never moves the highlight.
+              if (hasKeyModifier(event)) return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 moveHighlight(
@@ -106,7 +114,6 @@ function SelectOptionsMenuContent<T = unknown>({
                 const option = allFilteredOptions[highlightedIndex];
                 if (option) onToggleOption(option);
               }
-              event.stopPropagation();
             }}
           />
           <DropdownMenuSeparator />
@@ -237,6 +244,7 @@ function SelectOptionsPopover<T = unknown>({
       allFilteredOptions={state.allFilteredOptions}
       onSearchInputChange={state.handleSearchInputChange}
       onHighlightOption={state.highlightOption}
+      onMoveHighlight={state.moveHighlight}
       onRequestClose={state.handleClose}
       onToggleOption={state.toggleOption}
     />

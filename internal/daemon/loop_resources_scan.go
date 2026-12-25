@@ -14,30 +14,77 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 )
 
-func scanLoopResourceDir(ctx context.Context, root string, source looppkg.Source) ([]looppkg.ResourceSpec, error) {
+// loopDefinitionProblem is one Loop definition that does not load. The name is the folder name,
+// because a Loop has the name of its folder.
+type loopDefinitionProblem struct {
+	name string
+	path string
+	err  error
+}
+
+// scanLoopResourceDir returns the valid Loops and one problem for each invalid definition. An
+// unreadable root is an error, because its Loops are then unknown.
+func scanLoopResourceDir(
+	ctx context.Context,
+	root string,
+	source looppkg.Source,
+) ([]looppkg.ResourceSpec, []loopDefinitionProblem, error) {
+	files, problems, err := findLoopDefinitionFiles(ctx, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	specs := make([]looppkg.ResourceSpec, 0, len(files))
+	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		name := filepath.Base(filepath.Dir(file))
+		spec, _, err := looppkg.ParseResourceFile(file, looppkg.ResourceParseOptions{
+			Source: source,
+		})
+		if err == nil && name != spec.Name {
+			err = fmt.Errorf("loop file %q defines name %q", file, spec.Name)
+		}
+		if err != nil {
+			problems = append(problems, loopDefinitionProblem{name: name, path: file, err: err})
+			continue
+		}
+		specs = append(specs, spec)
+	}
+	return specs, problems, nil
+}
+
+func findLoopDefinitionFiles(ctx context.Context, root string) ([]string, []loopDefinitionProblem, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if strings.TrimSpace(root) == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	info, err := os.Stat(root)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("loop resource root %q is not a directory", root)
+		return nil, nil, fmt.Errorf("loop resource root %q is not a directory", root)
 	}
 	files := make([]string, 0)
+	var problems []loopDefinitionProblem
 	if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if walkErr != nil {
-			return walkErr
+			if path == root {
+				return walkErr
+			}
+			if !errors.Is(walkErr, os.ErrNotExist) {
+				problems = append(problems, loopDefinitionProblem{name: filepath.Base(path), path: path, err: walkErr})
+			}
+			return nil
 		}
 		if entry.IsDir() {
 			return nil
@@ -47,27 +94,10 @@ func scanLoopResourceDir(ctx context.Context, root string, source looppkg.Source
 		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slices.Sort(files)
-
-	specs := make([]looppkg.ResourceSpec, 0, len(files))
-	for _, file := range files {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		spec, _, err := looppkg.ParseResourceFile(file, looppkg.ResourceParseOptions{
-			Source: source,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if filepath.Base(filepath.Dir(file)) != spec.Name {
-			return nil, fmt.Errorf("loop file %q defines name %q", file, spec.Name)
-		}
-		specs = append(specs, spec)
-	}
-	return specs, nil
+	return files, problems, nil
 }
 
 func appendLoopResources(

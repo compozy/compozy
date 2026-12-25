@@ -281,7 +281,7 @@ export const doneTimeline: LoopTimelinePage = {
       seq: 6,
       kind: "status_changed",
       generation: 1,
-      title: "run status: done",
+      title: "Run is now done",
       at: "2026-07-05T15:41:00Z",
     },
     {

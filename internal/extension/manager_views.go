@@ -196,19 +196,6 @@ func (m *Manager) ListForWorkspace(workspaceID string) []ExtensionInfo {
 	return infos
 }
 
-// StatusesForWorkspace returns effective status without leaking another workspace's dev instances.
-func (m *Manager) StatusesForWorkspace(workspaceID string) []ExtensionStatus {
-	infos := m.ListForWorkspace(workspaceID)
-	statuses := make([]ExtensionStatus, 0, len(infos))
-	for infoIndex := range infos {
-		snapshot, err := m.GetForInstance(InstanceKey{Name: infos[infoIndex].Name, WorkspaceID: workspaceID})
-		if err == nil {
-			statuses = append(statuses, snapshot.Status)
-		}
-	}
-	return statuses
-}
-
 // List returns every currently known registry row in name order.
 func (m *Manager) List() []ExtensionInfo {
 	if m == nil {

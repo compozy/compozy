@@ -28,6 +28,9 @@ type OutputRef struct {
 	EventKey      string                 `json:"event_key,omitempty"`
 	Payload       json.RawMessage        `json:"payload,omitempty"`
 	SettledAt     *time.Time             `json:"settled_at,omitempty"`
+	NextPollAt    *time.Time             `json:"next_poll_at,omitempty"`
+	PollFailures  int                    `json:"poll_failures,omitzero"`
+	PollError     string                 `json:"poll_error,omitempty"`
 	Subscriptions []EventSubscriptionRef `json:"subscriptions,omitempty"`
 	Cursors       map[string]int64       `json:"cursors,omitempty"`
 	CursorVersion int                    `json:"cursor_version,omitzero"`
@@ -48,13 +51,72 @@ type EventsPendingState struct {
 	CursorVersion int                    `json:"cursor_version"`
 }
 
+// PollSchedule is the durable poll state of a parked watch source. A zero NextPollAt is due now.
+type PollSchedule struct {
+	NextPollAt time.Time
+	// Failures counts the polls that failed in sequence.
+	Failures  int
+	LastError string
+}
+
 // PendingOutputRef stores the last observed source digest while a loop is watching.
-func PendingOutputRef(response PollResponse) (string, error) {
-	return marshalOutputRef(OutputRef{
+func PendingOutputRef(response PollResponse, schedule PollSchedule) (string, error) {
+	return marshalPendingOutputRef(OutputRef{
 		Kind:        outputKindPending,
 		EventKey:    strings.TrimSpace(response.EventKey),
 		StateDigest: strings.TrimSpace(response.StateDigest),
-	})
+	}, schedule)
+}
+
+// DeferredOutputRef keeps the last observed source state of ref and changes only its poll schedule.
+func DeferredOutputRef(ref string, schedule PollSchedule) (string, error) {
+	output, _, err := pendingOutputFromRef(ref)
+	if err != nil {
+		return "", err
+	}
+	output.Kind = outputKindPending
+	return marshalPendingOutputRef(output, schedule)
+}
+
+// PollScheduleFromOutputRef recovers the poll schedule of a parked watch source.
+func PollScheduleFromOutputRef(ref string) (PollSchedule, error) {
+	output, found, err := pendingOutputFromRef(ref)
+	if err != nil || !found {
+		return PollSchedule{}, err
+	}
+	schedule := PollSchedule{Failures: output.PollFailures, LastError: output.PollError}
+	if output.NextPollAt != nil {
+		schedule.NextPollAt = output.NextPollAt.UTC()
+	}
+	return schedule, nil
+}
+
+// marshalPendingOutputRef stores the poll time in whole seconds. The due scan compares it as text, so
+// its width must not change.
+func marshalPendingOutputRef(output OutputRef, schedule PollSchedule) (string, error) {
+	output.NextPollAt = nil
+	if !schedule.NextPollAt.IsZero() {
+		next := schedule.NextPollAt.UTC().Truncate(time.Second)
+		output.NextPollAt = &next
+	}
+	output.PollFailures = schedule.Failures
+	output.PollError = strings.TrimSpace(schedule.LastError)
+	return marshalOutputRef(output)
+}
+
+func pendingOutputFromRef(ref string) (OutputRef, bool, error) {
+	trimmed := strings.TrimSpace(ref)
+	if trimmed == "" {
+		return OutputRef{}, false, nil
+	}
+	var output OutputRef
+	if err := json.Unmarshal([]byte(trimmed), &output); err != nil {
+		return OutputRef{}, false, fmt.Errorf("loop watch output ref decode: %w", err)
+	}
+	if strings.TrimSpace(output.Kind) != outputKindPending {
+		return OutputRef{}, false, nil
+	}
+	return output, true, nil
 }
 
 // ConfirmedOutputRef stores the confirmed ready payload as the source node output.
@@ -70,16 +132,9 @@ func ConfirmedOutputRef(response PollResponse) (string, error) {
 
 // ExpectedStateDigestFromOutputRef recovers the prior state digest for the next poll.
 func ExpectedStateDigestFromOutputRef(ref string) (string, error) {
-	trimmed := strings.TrimSpace(ref)
-	if trimmed == "" {
-		return "", nil
-	}
-	var output OutputRef
-	if err := json.Unmarshal([]byte(trimmed), &output); err != nil {
-		return "", fmt.Errorf("loop watch output ref decode: %w", err)
-	}
-	if strings.TrimSpace(output.Kind) != outputKindPending {
-		return "", nil
+	output, _, err := pendingOutputFromRef(ref)
+	if err != nil {
+		return "", err
 	}
 	return strings.TrimSpace(output.StateDigest), nil
 }

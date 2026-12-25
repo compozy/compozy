@@ -31,3 +31,8 @@ canonical component suite; the `/worktree` action path is covered by the existin
 window/list row. Verify keyboard selection, daemon refusal, stale expected binding, creation then
 binding, and the unchanged fork flow. Historical evidence above covers the previous UI only;
 current implementation evidence is pending the focused browser and live-provider runs.
+
+QA impact 2026-12-24 (web sweep): a refused fork shows the reason in the fork dialog. Choose a
+target, remove that worktree from a second window, and confirm: the dialog stays open with the
+reason and the target, and Fork session tries again. The dialog does not close while the request
+runs. Automated owner: `use-change-session-worktree.test.tsx`.

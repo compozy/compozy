@@ -136,12 +136,15 @@ func (h *Handlers) serveStaticRoute(c *gin.Context) {
 	if c == nil {
 		return
 	}
+	requestPath := normalizedRequestPath(c.Request.URL.Path)
+	if isAPIPath(requestPath) {
+		core.RespondRouteNotFound(c)
+		return
+	}
 	if h == nil || h.staticFS == nil {
 		respondNotFound(c)
 		return
 	}
-
-	requestPath := normalizedRequestPath(c.Request.URL.Path)
 	if isStaticBypassPath(requestPath) || !isStaticRequestMethod(c.Request.Method) {
 		respondNotFound(c)
 		return
@@ -253,11 +256,12 @@ func normalizedRequestPath(rawPath string) string {
 	return clean
 }
 
+func isAPIPath(requestPath string) bool {
+	return requestPath == "/api" || strings.HasPrefix(requestPath, "/api/")
+}
+
 func isStaticBypassPath(requestPath string) bool {
-	return requestPath == "/api" ||
-		strings.HasPrefix(requestPath, "/api/") ||
-		requestPath == "/ws" ||
-		strings.HasPrefix(requestPath, "/ws/")
+	return requestPath == "/ws" || strings.HasPrefix(requestPath, "/ws/")
 }
 
 func isStaticRequestMethod(method string) bool {

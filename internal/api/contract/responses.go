@@ -165,9 +165,14 @@ type HookEventsResponse struct {
 	Events []HookEventPayload `json:"events"`
 }
 
-// LogsListResponse wraps the runtime logs payload.
+// LogsListResponse is one page of the runtime logs. A truncated page has more matching rows: read them
+// with the same filters and before_seq = next_before_seq, or after_seq = next_after_seq for a page that
+// used after_seq.
 type LogsListResponse struct {
-	Events []LogEventPayload `json:"events"`
+	Events        []LogEventPayload `json:"events"`
+	Truncated     bool              `json:"truncated"`
+	NextBeforeSeq int64             `json:"next_before_seq,omitzero"`
+	NextAfterSeq  int64             `json:"next_after_seq,omitzero"`
 }
 
 // WorkspacesResponse wraps the shared workspace list payload.

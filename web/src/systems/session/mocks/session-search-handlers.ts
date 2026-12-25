@@ -177,6 +177,8 @@ export interface SessionSearchHandlerOptions {
   readonly index?: SessionSearchIndexSummary;
   /** The answer never comes. */
   readonly loading?: boolean;
+  /** The daemon does not answer the search. */
+  readonly failed?: boolean;
   /** A linked computer has a version without this route. */
   readonly olderComputers?: boolean;
 }
@@ -196,11 +198,13 @@ export function sessionSearchHandler({
   sessions = TITLES_ONLY,
   index,
   loading = false,
+  failed = false,
   olderComputers = false,
 }: SessionSearchHandlerOptions = {}) {
   return compozyApiMock.get("/api/sessions/search", async ({ request }) => {
     const url = new URL(request.url);
     if (loading) await delay("infinite");
+    if (failed) return HttpResponse.json({ error: "unavailable" }, { status: 503 });
     if (olderComputers && url.pathname.startsWith("/c/")) {
       return HttpResponse.json({ error: "not found" }, { status: 404 });
     }

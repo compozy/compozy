@@ -50,15 +50,8 @@ func generateLifecycleMatrixMDX() []byte {
 		[]string{"Key path pattern", "Lifecycle", "Diff class", "Next action when not immediately active"},
 		matrixRows,
 	)
-	out.WriteString("\n## New Live Reload Budgets\n\n")
-	writeMarkdownTable(
-		&out,
-		[]string{"Key", "Default", "Validation"},
-		[][]string{
-			{"`daemon.reload_timeouts.providers`", "`5s`", "At least `1s` and at most `60s`."},
-			{"`daemon.reload_timeouts.mcp`", "`10s`", "At least `1s` and at most `60s`."},
-		},
-	)
+	out.WriteString("\n## Deprecated Live Keys\n\n")
+	out.WriteString("The `daemon.reload_timeouts` keys have no effect. CompozyOS v0.10.0 removes them.\n")
 	return []byte(out.String())
 }
 

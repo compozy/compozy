@@ -12,5 +12,7 @@
     "mobile_shell_forked_from": "Fork de {title}",
     "mobile_shell_cant_open_session": "Não foi possível abrir esta sessão",
     "mobile_shell_computer_no_answer": "{name} não responde.",
-    "mobile_shell_loading_session": "Carregando a sessão"
+    "mobile_shell_loading_session": "Carregando a sessão",
+    "mobile_shell_something_went_wrong": "Algo deu errado",
+    "mobile_shell_try_again": "Tentar de novo"
 }

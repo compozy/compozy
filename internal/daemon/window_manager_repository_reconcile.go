@@ -211,9 +211,11 @@ func (r *windowManagerRepository) migrateBrowserLayout(
 	ws windowmanager.WorkspaceID,
 	lookup windowmanager.BrowserHomeLookup,
 ) error {
-	lock := r.lockFor(ws)
-	lock.Lock()
-	defer lock.Unlock()
+	unlock, err := r.lockWorkspace(ctx, ws)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	r.writeMu.RLock()
 	defer r.writeMu.RUnlock()
 	if r.sealed {

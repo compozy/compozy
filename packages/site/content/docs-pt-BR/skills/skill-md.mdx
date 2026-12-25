@@ -55,7 +55,7 @@ metadata:
   compozy:
     when:
       platforms: [darwin, linux]
-      requires_tools: [compozy__browser_screenshot]
+      requires_tools: [compozy__browser_save_screenshot]
       requires_capabilities: [browser.operate]
 ```
 
@@ -132,6 +132,8 @@ O corpo após o delimitador de fechamento `---` contém as instruções. Escreva
 | Recursos        | Arquivos com caminhos relativos que um agente gerenciado lê com `compozy__skill_view`. Operadores usam `compozy skill view <name> --file <path>`. |
 
 O CompozyOS examina o corpo em busca de padrões críticos de injeção de prompt, comandos destrutivos e extração de credenciais. Problemas críticos bloqueiam o carregamento da skill. O sistema registra os avisos no log e permite o carregamento nesses casos. Conteúdo com mais de 50.000 caracteres gera um aviso informativo.
+
+Uma skill local pode proibir uma ação pelo nome. Uma regra como "Never print secrets" ou "Do not run `rm -rf`" não gera um problema quando a proibição vem antes da ação, na mesma frase ou no mesmo item de lista. O sistema reconhece as proibições escritas em inglês. As skills do marketplace e de extensões não têm essa exceção. Cada problema mostra o trecho encontrado. Quando ocorre no carregamento, ele também mostra a linha em `SKILL.md`.
 
 ## Arquivos auxiliares
 
@@ -270,15 +272,15 @@ Para skills instaladas pelo Marketplace, o servidor MCP do exemplo acima fica bl
 
 ## Falhas de validação
 
-| Falha                                      | Causa                                                                                                                 | Solução                                                                    |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `missing YAML frontmatter`                 | O arquivo não começa com `---`.                                                                                       | Adicione um bloco de frontmatter.                                          |
-| `unterminated YAML frontmatter`            | Falta o delimitador de fechamento.                                                                                    | Feche o frontmatter antes do corpo em Markdown.                            |
-| `skill name is required`                   | `name` está ausente ou em branco.                                                                                     | Informe um valor não vazio para `name`.                                    |
-| Erro de leitura de `metadata.compozy.when` | `when` contém uma chave desconhecida, um valor que não é um array, um item que não é uma string ou um item em branco. | Use apenas os quatro critérios documentados com strings não vazias.        |
-| Servidor MCP ignorado                      | Uma entrada de `metadata.compozy.mcp_servers` tem formato inválido ou não inclui `name` ou `command`.                 | Corrija a entrada ou mova o servidor para `mcp.json`.                      |
-| Falha na leitura do hook                   | Um hook contém um campo desconhecido, um evento inválido ou nenhum comando.                                           | Use os nomes de eventos atuais com pontos e os campos de hook compatíveis. |
-| Skill bloqueada                            | A verificação detectou conteúdo crítico ou o hash do marketplace não passou na verificação.                           | Restaure o conteúdo confiável da skill ou atualize a extensão responsável. |
+| Falha                                      | Causa                                                                                                                 | Solução                                                                                                                     |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `missing YAML frontmatter`                 | O arquivo não começa com `---`.                                                                                       | Adicione um bloco de frontmatter.                                                                                           |
+| `unterminated YAML frontmatter`            | Falta o delimitador de fechamento.                                                                                    | Feche o frontmatter antes do corpo em Markdown.                                                                             |
+| `skill name is required`                   | `name` está ausente ou em branco.                                                                                     | Informe um valor não vazio para `name`.                                                                                     |
+| Erro de leitura de `metadata.compozy.when` | `when` contém uma chave desconhecida, um valor que não é um array, um item que não é uma string ou um item em branco. | Use apenas os quatro critérios documentados com strings não vazias.                                                         |
+| Servidor MCP ignorado                      | Uma entrada de `metadata.compozy.mcp_servers` tem formato inválido ou não inclui `name` ou `command`.                 | Corrija a entrada ou mova o servidor para `mcp.json`.                                                                       |
+| Falha na leitura do hook                   | Um hook contém um campo desconhecido, um evento inválido ou nenhum comando.                                           | Use os nomes de eventos atuais com pontos e os campos de hook compatíveis.                                                  |
+| Skill bloqueada                            | A verificação detectou conteúdo crítico ou o hash do marketplace não passou na verificação.                           | Altere o trecho indicado no problema. Se o hash falhou, restaure os arquivos instalados ou atualize a extensão responsável. |
 
 ## Páginas relacionadas
 

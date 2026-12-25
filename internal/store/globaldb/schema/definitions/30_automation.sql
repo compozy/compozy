@@ -53,6 +53,7 @@ CREATE TABLE automation_jobs (
 		delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always')),
 		respect_quiet_window INTEGER NOT NULL DEFAULT 1 CHECK (respect_quiet_window IN (0, 1)),
 		required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'),
+		failure_limit INTEGER NOT NULL DEFAULT 0 CHECK (failure_limit >= 0),
 		CHECK (
 			(scope = 'global' AND workspace_id IS NULL) OR
 			(scope = 'workspace' AND workspace_id IS NOT NULL)

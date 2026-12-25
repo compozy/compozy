@@ -36,7 +36,7 @@ export const WATCH_FALLBACK_MS = 4_000;
 const CHANGE_DELAY_MS = 300;
 /**
  * The least time between two reports. A computer with agents at work reports changes all the time,
- * and each report reads the requests of every computer. So the phone starts the read for a change
+ * and each report reads the requests of that computer. So the phone starts the read for a change
  * within this time. The read itself is not in it, and a slow network can pass the 5 seconds.
  */
 export const REPORT_GAP_MS = 2_000;
@@ -45,7 +45,13 @@ const DETAILS_RETRY_MS = 1_000;
 const DETAILS_RETRY_MAX_MS = 30_000;
 /** The age at which a load reads the computers of the account again. */
 const COMPUTERS_MAX_AGE_MS = 8_000;
+/**
+ * The age at which a load reads a computer that reported no change. It is below the poll of the
+ * queue, so each poll covers a change that the stream missed.
+ */
+const ANSWER_MAX_AGE_MS = 20_000;
 const SESSION_LIMIT = 100;
+const ONLINE_COMPUTER_STATUS = "online";
 /** After this time, a computer that does not answer stops holding back the others. */
 const READ_LIMIT_MS = 10_000;
 
@@ -56,11 +62,20 @@ export interface ComputerNeedsYouDeps {
   account: Pick<AccountApi, "devices">;
 }
 
+/** What a computer answered last. Its next read is due at `dueAt`, or after a change. */
+interface Answer {
+  entry: NeedsYouComputer;
+  dueAt: number;
+}
+
 /** What `watch` holds. It ends with the last watcher, so an account never sees older computers. */
 interface Watch {
   snapshots: ComputerSnapshot[];
   readAt: number;
   streams: Map<string, StreamHandle>;
+  answers: Map<string, Answer>;
+  /** Computers that changed after their last read began. */
+  changed: Set<string>;
 }
 
 /** Rejects when the read takes too long. */
@@ -144,7 +159,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     const wait = last ? Math.min(last.wait * 2, DETAILS_RETRY_MAX_MS) : DETAILS_RETRY_MS;
     const timer = setTimeout(() => {
       missing.set(key, { wait, timer: null });
-      reports.request();
+      reportChange(watch, ref.computerId);
     }, wait);
     missing.set(key, { wait, timer });
     return null;
@@ -162,40 +177,67 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   async function readComputer(
-    { computer }: ComputerSnapshot,
+    { id, name }: ComputerSnapshot["computer"],
     readMissing: boolean
   ): Promise<NeedsYouComputer> {
-    const { id, name } = computer;
+    const rows = await withinLimit(waitingSessions(id));
+    const requests = new Map<string, PermissionRequest>();
+    const waiting = rows.flatMap(session =>
+      // The agent does not wait for the other questions. They show in the session only.
+      pendingInteractions(session)
+        .filter(interactionBlocksAgent)
+        .map(interaction => ({ session, interaction }))
+    );
+    await Promise.all(
+      waiting.map(async ({ session, interaction }) => {
+        const ref = {
+          computerId: id,
+          workspaceId: session.workspace_id,
+          sessionId: interaction.session_id,
+        };
+        const request = await listedPermission(ref, interaction, readMissing);
+        if (request) requests.set(needsYouItemKey(id, interaction), request);
+      })
+    );
+    return {
+      computer: { id, name, status: ONLINE_COMPUTER_STATUS },
+      interactions: waiting.map(({ interaction }) => interaction),
+      sessions: new Map(rows.map(session => [session.id, session])),
+      permissions: requests,
+    };
+  }
+
+  /**
+   * The requests of an online computer. It reads the computer only when its last answer can be old.
+   * After a failed read, the last answer stays, so a slow computer never looks like one that is
+   * offline or has no request.
+   */
+  async function requestsOf(
+    { computer }: ComputerSnapshot,
+    readNow: boolean
+  ): Promise<NeedsYouComputer> {
+    const { id } = computer;
+    const watch = active;
+    const last = watch?.answers.get(id);
+    // A computer that fails gets its pause, also when it reports changes all the time.
+    const changed = watch?.changed.has(id) && !last?.entry.stale;
+    if (last && !changed && !readNow && Date.now() < last.dueAt) return last.entry;
+    watch?.changed.delete(id);
+    const startedAt = Date.now();
     try {
-      const rows = await withinLimit(waitingSessions(id));
-      const requests = new Map<string, PermissionRequest>();
-      const waiting = rows.flatMap(session =>
-        // The agent does not wait for the other questions. They show in the session only.
-        pendingInteractions(session)
-          .filter(interactionBlocksAgent)
-          .map(interaction => ({ session, interaction }))
-      );
-      await Promise.all(
-        waiting.map(async ({ session, interaction }) => {
-          const ref = {
-            computerId: id,
-            workspaceId: session.workspace_id,
-            sessionId: interaction.session_id,
-          };
-          const request = await listedPermission(ref, interaction, readMissing);
-          if (request) requests.set(needsYouItemKey(id, interaction), request);
-        })
-      );
-      return {
-        computer: { id, name, status: "online" },
-        interactions: waiting.map(({ interaction }) => interaction),
-        sessions: new Map(rows.map(session => [session.id, session])),
-        permissions: requests,
-      };
+      const entry = await readComputer(computer, readNow);
+      watch?.answers.set(id, { entry, dueAt: startedAt + ANSWER_MAX_AGE_MS });
+      return entry;
     } catch (cause) {
-      if (isSuspended(cause)) throw cause;
+      if (isSuspended(cause)) {
+        watch?.changed.add(id);
+        throw cause;
+      }
       // The other computers still show their requests.
-      return unread(computer, OFFLINE_COMPUTER_STATUS);
+      const known = last?.entry ?? unread(computer, ONLINE_COMPUTER_STATUS);
+      const entry = { ...known, stale: true };
+      watch?.answers.set(id, { entry, dueAt: Date.now() + WATCH_FALLBACK_MS });
+      return entry;
     }
   }
 
@@ -216,7 +258,13 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       watch.streams.delete(id);
       stream.close();
     }
+    for (const id of watch.answers.keys()) if (!live.has(id)) watch.answers.delete(id);
     for (const id of live) if (!watch.streams.has(id)) openStream(watch, id);
+  }
+
+  function reportChange(watch: Watch, computerId: string) {
+    watch.changed.add(computerId);
+    reports.request();
   }
 
   function openStream(watch: Watch, computerId: string) {
@@ -225,8 +273,13 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       watch.streams.delete(computerId);
       handle.close();
     };
+    // The new stream does not repeat the changes that came before it.
+    watch.changed.add(computerId);
     const handle: StreamHandle = sessions.watchList(computerId, {
-      onEvent: reports.request,
+      onEvent: ({ activityOnly }) => {
+        // The progress of a turn neither opens nor closes a request.
+        if (!activityOnly) reportChange(watch, computerId);
+      },
       // The stream reports nothing while it is down, so the timer reads and opens a new one.
       onError: error => {
         if (!isSuspended(error)) drop();
@@ -244,7 +297,13 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   );
 
   function startWatch() {
-    const watch: Watch = { snapshots: [], readAt: Number.NEGATIVE_INFINITY, streams: new Map() };
+    const watch: Watch = {
+      snapshots: [],
+      readAt: Number.NEGATIVE_INFINITY,
+      streams: new Map(),
+      answers: new Map(),
+      changed: new Set(),
+    };
     active = watch;
     const stopChanges = computers.onChange(snapshots => {
       watch.snapshots = snapshots;
@@ -255,7 +314,10 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     const timer = setInterval(() => {
       const before = watch.streams.size;
       syncStreams(watch);
-      if (watch.streams.size !== before) reports.request();
+      const retry = [...watch.answers.values()].some(
+        ({ entry, dueAt }) => entry.stale && dueAt <= Date.now()
+      );
+      if (retry || watch.streams.size !== before) reports.request();
     }, WATCH_FALLBACK_MS);
     endWatch = () => {
       active = null;
@@ -271,11 +333,14 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
   }
 
   const send = (target: RequestTarget, path: string, body: unknown) =>
-    calls.read<InteractionAnswerResult>(
-      target.computerId,
-      `${sessionPath(target)}${path}`,
-      jsonPost(body)
-    );
+    calls
+      .read<InteractionAnswerResult>(
+        target.computerId,
+        `${sessionPath(target)}${path}`,
+        jsonPost(body)
+      )
+      // The caller reads the list next, often before the stream reports the answer.
+      .finally(() => active?.changed.add(target.computerId));
 
   /** Empty when the list has no such computer. The view then says "your computer". */
   async function computerName(computerId: string): Promise<string> {
@@ -290,7 +355,7 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
       const read = await Promise.all(
         snapshots.map(snapshot => {
           const access = computerListAccess(snapshot);
-          if (access === "live") return readComputer(snapshot, readMissing);
+          if (access === "live") return requestsOf(snapshot, readMissing);
           // A computer that refuses this phone is not offline, and the Computers tab says why.
           if (access === "none") return null;
           const connecting = deriveComputerStatus(snapshot) === CONNECTING_COMPUTER_STATUS;

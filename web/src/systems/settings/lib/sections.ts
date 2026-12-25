@@ -24,6 +24,7 @@ import {
   Wrench,
   Zap,
 } from "@compozy/ui/icons";
+import { foldSearchText } from "@compozy/ui";
 
 import type {
   SettingsSectionDescriptor,
@@ -229,7 +230,7 @@ function getSettingsSections(locale: Locale): readonly SearchableSection[] {
       ...section,
       label: title,
       keywords: terms,
-      searchText: searchTerm([title, terms, english].join(" ")),
+      searchText: foldSearchText([title, terms, english].join(" ")),
     };
   });
   sectionsByLocale.set(locale, sections);
@@ -275,11 +276,7 @@ export function filterSettingsSections(
   locale: Locale = getLocale()
 ): readonly SettingsSectionDescriptor[] {
   const sections = getSettingsSections(locale);
-  const normalized = searchTerm(query.trim());
+  const normalized = foldSearchText(query.trim());
   if (!normalized) return sections;
   return sections.filter(section => section.searchText.indexOf(normalized) !== -1);
-}
-
-function searchTerm(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }

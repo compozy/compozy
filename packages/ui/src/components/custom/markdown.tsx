@@ -5,8 +5,9 @@ import { Streamdown, type BlockProps, type Components } from "streamdown";
 
 import { cn } from "../../lib/utils";
 import { STREAMDOWN_SAFE_CONFIG } from "./markdown-config";
-import type { SafeMarkdownPlugins } from "./markdown-plugins";
+import { SAFE_MARKDOWN_PLUGINS, type SafeMarkdownPlugins } from "./markdown-plugins";
 import { MARKDOWN_PROSE_COMPONENTS } from "./markdown-components";
+import { MarkdownStreamingContext } from "./markdown-streaming-context";
 import { PROSE_TYPE } from "./markdown-prose-constants";
 
 /**
@@ -41,7 +42,7 @@ export interface MarkdownProps extends Omit<React.ComponentProps<"div">, "childr
   children: string;
   /** Dense surfaces keep the small heading tier; `"relaxed"` pairs it with prose paragraph breaks. */
   compact?: boolean | "relaxed";
-  /** Enable streamdown's incremental parser for partial markdown. */
+  /** The text is still arriving: close its open marks for now. Inherits the Markdown around it. */
   streaming?: boolean;
   /** Merge extra component overrides on top of the safe-mode defaults. */
   components?: Partial<Components>;
@@ -60,7 +61,7 @@ const PROSE_BASE = [
   PROSE_TYPE.body,
   "group/md min-w-0 leading-prose wrap-anywhere text-fg",
   "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-  "[&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-code-bg [&_pre]:p-3 [&_pre]:text-form-input [&_pre]:font-mono",
+  "[&_pre:not([data-slot=code-block-pre])]:overflow-x-auto [&_pre:not([data-slot=code-block-pre])]:rounded-lg [&_pre:not([data-slot=code-block-pre])]:bg-code-bg [&_pre:not([data-slot=code-block-pre])]:p-3 [&_pre:not([data-slot=code-block-pre])]:text-form-input [&_pre:not([data-slot=code-block-pre])]:font-mono",
   "[&_pre_code]:bg-transparent [&_pre_code]:px-0",
   "[&_blockquote>:first-child]:mt-0 [&_blockquote>:last-child]:mb-0",
 ].join(" ");
@@ -68,7 +69,7 @@ const PROSE_BASE = [
 // Block gaps exceed the prose line gap; headings sit closer to the text they introduce.
 const PROSE_NORMAL = [
   "[&_p]:my-3.5 [&_li>p]:my-1.5",
-  "[&_blockquote]:my-5 [&_pre]:my-3 [&_[data-slot=markdown-table]]:my-5",
+  "[&_blockquote]:my-5 [&_pre:not([data-slot=code-block-pre])]:my-3 [&_[data-slot=markdown-table]]:my-5",
   "[&_ol]:my-3.5 [&_ul]:my-3.5",
   "[&_p:has(+ol)]:mb-2 [&_p:has(+ul)]:mb-2 [&_p+ol]:mt-0 [&_p+ul]:mt-0",
   "[&_li>ol]:mt-1.5 [&_li>ol]:mb-2 [&_li>ul]:mt-1.5 [&_li>ul]:mb-2",
@@ -88,7 +89,7 @@ const PROSE_NORMAL = [
 // Dense-surface margins; sizes, weights, and padding switch inside each part via `group/md`.
 const PROSE_COMPACT = [
   "[&_p]:my-1",
-  "[&_blockquote]:my-2 [&_pre]:my-2 [&_[data-slot=markdown-table]]:my-2 [&_hr]:my-2",
+  "[&_blockquote]:my-2 [&_pre:not([data-slot=code-block-pre])]:my-2 [&_[data-slot=markdown-table]]:my-2 [&_hr]:my-2",
   "[&_[data-slot=code-block]]:my-2",
   "[&_ol]:my-1 [&_ul]:my-1 [&_li]:my-0",
   "[&_h1]:mt-3 [&_h1]:mb-1",
@@ -102,7 +103,7 @@ const PROSE_COMPACT = [
 // Small heading tier with prose paragraph breaks, for muted reading panels such as reasoning.
 const PROSE_COMPACT_RELAXED = [
   "[&_p]:my-2",
-  "[&_blockquote]:my-3 [&_pre]:my-3 [&_[data-slot=markdown-table]]:my-3 [&_hr]:my-4",
+  "[&_blockquote]:my-3 [&_pre:not([data-slot=code-block-pre])]:my-3 [&_[data-slot=markdown-table]]:my-3 [&_hr]:my-4",
   "[&_[data-slot=code-block]]:my-2",
   "[&_ol]:my-2 [&_ul]:my-2 [&_li]:my-0.5",
   "[&_h1]:mt-5 [&_h1]:mb-2",
@@ -135,21 +136,20 @@ function mergeMarkdownComponents(components: Partial<Components> | undefined): P
   return merged;
 }
 
-const STREAMING_PROPS = { mode: "streaming", parseIncompleteMarkdown: true } as const;
-
 function MarkdownInner({
   children,
   compact = false,
-  streaming = false,
+  streaming: providedStreaming,
   components,
-  plugins,
+  plugins = SAFE_MARKDOWN_PLUGINS,
   parseBlocks,
   blockComponent,
   className,
   ...props
 }: MarkdownProps) {
   const mergedComponents = mergeMarkdownComponents(components);
-  const streamingProps = streaming ? STREAMING_PROPS : undefined;
+  const inheritedStreaming = React.use(MarkdownStreamingContext);
+  const streaming = providedStreaming ?? inheritedStreaming;
   return (
     <div
       data-slot="markdown"
@@ -160,9 +160,12 @@ function MarkdownInner({
     >
       <Streamdown
         {...STREAMDOWN_SAFE_CONFIG}
-        {...streamingProps}
-        remarkPlugins={plugins?.remark}
-        rehypePlugins={plugins?.rehype}
+        // One mode keeps the mounted blocks when a stream ends. The repair of incomplete Markdown
+        // adds closing marks, so finished text, such as "**kwargs", must not go through it.
+        mode="streaming"
+        parseIncompleteMarkdown={streaming}
+        remarkPlugins={plugins.remark}
+        rehypePlugins={plugins.rehype}
         components={mergedComponents}
         parseMarkdownIntoBlocksFn={parseBlocks}
         BlockComponent={blockComponent}

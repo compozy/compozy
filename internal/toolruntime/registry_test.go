@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -69,6 +70,68 @@ func TestRegistryCheckpointsProcessLifecycle(t *testing.T) {
 			t.Fatal("record.CompletedAt = nil, want completion timestamp")
 		}
 	})
+
+	t.Run("Should checkpoint no secret of a command or its arguments", func(t *testing.T) {
+		t.Parallel()
+
+		const registered = "opaque-registered-credential"
+		t.Cleanup(redact.RegisterDynamicSecret(registered))
+
+		store := NewMemoryStore()
+		if _, err := NewRegistry(store).Register(t.Context(), RegisterConfig{
+			ID:      "proc-secrets",
+			Source:  ProcessSourceTerminal,
+			Owner:   ProcessOwner{SessionID: "sess-1"},
+			Command: "DEPLOY_TOKEN=opaque-command-credential",
+			Args: []string{
+				"-H", "Authorization: Bearer opaque-header-credential",
+				"-c", "export API_TOKEN=opaque-script-credential; make visible-target",
+				"SERVICE_TOKEN=opaque-variable-credential",
+				"-password", "opaque-flag-credential",
+				"upload " + registered,
+				strings.Repeat("x ", 118) + "API_TOKEN=opaque-credential-behind-the-size-bound",
+			},
+		}); err != nil {
+			t.Fatalf("Register() error = %v", err)
+		}
+
+		record := listAllRecords(t, store)[0]
+		persisted := strings.Join(append([]string{record.Command}, record.Args...), "\n")
+		if strings.Contains(persisted, "opaque") {
+			t.Fatalf("persisted command keeps a secret:\n%s", persisted)
+		}
+		if !strings.Contains(persisted, "make visible-target") {
+			t.Fatalf("persisted command lost its harmless text:\n%s", persisted)
+		}
+	})
+}
+
+// Invariant: a process record keeps no credential of the command line.
+func TestRegistryRedactsStoredArguments(t *testing.T) {
+	t.Parallel()
+
+	token := "glpat-" + strings.Repeat("a1", 10)
+	store := NewMemoryStore()
+	registry := NewRegistry(store, WithDaemonPID(4242))
+	if _, err := registry.Register(t.Context(), RegisterConfig{
+		ID: "proc-args", Source: ProcessSourceHook, Command: "curl",
+		Owner: ProcessOwner{SessionID: "sess-1", TurnID: "turn-1", HookName: "hook.alpha"},
+		Args: []string{
+			"-H", "Authorization: Bearer opaque-value", "--passphrase", "opaque-value",
+			strings.Repeat("x", maxCommandLength-10) + " " + token, "https://example.invalid/items",
+		},
+		Cwd: "/workspace",
+	}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+	args := listAllRecords(t, store)[0].Args
+	stored := strings.Join(args, " ")
+	if strings.Contains(stored, "opaque-value") || strings.Contains(stored, "glpat-") {
+		t.Fatalf("stored arguments = %q, want no credential", stored)
+	}
+	if args[0] != "-H" || args[len(args)-1] != "https://example.invalid/items" {
+		t.Fatalf("stored arguments = %q, want the harmless arguments", args)
+	}
 }
 
 func TestRegistryRegisterValidatesPIDStartTime(t *testing.T) {
@@ -215,6 +278,27 @@ func TestRegistryCompletionPersistsBeforeRetiringActiveHandle(t *testing.T) {
 		}
 		if records[0].CompletedAt == nil {
 			t.Fatal("CompletedAt after retry Complete() = nil, want timestamp")
+		}
+	})
+
+	t.Run("Should settle a process whose record left with its deleted session", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		registry := NewRegistry(&failOnceUpdateStore{MemoryStore: NewMemoryStore(), err: ErrProcessNotFound})
+		handle, err := registry.Register(ctx, RegisterConfig{
+			ID:     "proc-deleted-session",
+			Source: ProcessSourceTerminal,
+			Owner:  ProcessOwner{SessionID: "sess-deleted"},
+		})
+		if err != nil {
+			t.Fatalf("Register() error = %v", err)
+		}
+		if err := handle.Complete(ctx, ProcessCompletion{}); err != nil {
+			t.Fatalf("Complete(deleted record) error = %v, want nil", err)
+		}
+		if live := registry.SessionProcessObservations(); len(live) != 0 {
+			t.Fatalf("live processes after completion = %#v, want none", live)
 		}
 	})
 }

@@ -1,6 +1,7 @@
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { Archive, CircleOff, Plus, RotateCcw, TriangleAlert } from "@compozy/ui/icons";
+import { useId } from "react";
 
 import { Button, MonoId, Pill, TableCell, TableRow, cn } from "@compozy/ui";
 
@@ -64,6 +65,15 @@ function ShortcutChord({ row, recording }: { row: ShortcutTableRow; recording: b
     );
   if (row.unbound)
     return <RowFlag kind="unbound">{m.settings_layout_unbound({}, { locale })}</RowFlag>;
+  if (row.bindings.length === 0)
+    return (
+      <>
+        <span aria-hidden="true">
+          <ShortcutBindingKeys bindings={row.bindings} />
+        </span>
+        <span className="sr-only">{m.settings_layout_unbound({}, { locale })}</span>
+      </>
+    );
   return <ShortcutBindingKeys bindings={row.bindings} overridden={row.overridden} />;
 }
 
@@ -74,11 +84,15 @@ function ShortcutBindingCell({
   onRecord,
 }: Pick<WindowManagerShortcutRowProps, "row" | "recording" | "busy" | "onRecord">) {
   const locale = useLocale();
+  const recorderId = useId();
+  const chordId = `${recorderId}-chord`;
 
   return (
     <div className="flex flex-col items-start gap-1">
       <button
         aria-label={m.settings_layout_title_shortcut({ title: row.title }, { locale })}
+        // The command and then what the chip shows: its keys, "unbound", or "Press keys…".
+        aria-labelledby={`${recorderId} ${chordId}`}
         className={cn(
           "inline-flex min-h-control-compact shrink-0 items-center rounded-pill px-2.5",
           "bg-surface-2 transition-colors duration-base ease-out hover:bg-selected motion-reduce:transition-none",
@@ -89,10 +103,13 @@ function ShortcutBindingCell({
         )}
         data-testid={`shortcut-recorder-${row.commandId}`}
         disabled={busy || row.retired}
+        id={recorderId}
         type="button"
         onClick={() => onRecord(row.commandId)}
       >
-        <ShortcutChord recording={recording} row={row} />
+        <span className="contents" id={chordId}>
+          <ShortcutChord recording={recording} row={row} />
+        </span>
       </button>
       {row.retired ? (
         <>

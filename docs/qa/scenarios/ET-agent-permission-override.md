@@ -31,3 +31,8 @@ Not walked 2026-11-04: the workspace per-field merge and the native `compozy__co
 the lab (both covered by the owning config suites), an always-on instance started under the
 override, and a delegation that requests more than the overridden level. The Web Permissions page
 still shows the authored level, not the override (see MS-web-agent-permissions).
+
+QA impact 2026-12-24: set and unset of `agents.overrides.<agent>.permissions` report
+`lifecycle: "session-rebind"`, `applied: true` and `next_action: "new-session"`. Verify the new level in the
+next session with the same daemon PID. Verify that an open session keeps its level. Repeat with
+`permissions.mode`.

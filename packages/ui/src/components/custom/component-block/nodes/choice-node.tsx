@@ -89,6 +89,8 @@ function InteractiveChoice({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A chord belongs to the host. Shift alone does not: some layouts type a digit with it.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const pressed = Number(event.key);
     const byNumber = pressed >= 1 ? options[pressed - 1] : undefined;
     if (byNumber) choose(byNumber);

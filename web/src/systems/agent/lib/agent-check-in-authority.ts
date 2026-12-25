@@ -1,5 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
+
+import { stripAccents } from "@/lib/strip-accents";
 /**
  * HEARTBEAT.md's authority-bearing keys as the Heartbeat page edits them: the write tools a
  * check-in may call (`check_ins.allow_writes`) and the declared `actions`. Caps stay raw-only and
@@ -105,7 +107,7 @@ export function countAuthorityChanges(a: CheckInAuthorityForm, b: CheckInAuthori
  */
 export function actionIdFor(title: string, taken: readonly string[]) {
   const base =
-    title
+    stripAccents(title)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^[^a-z]+|-+$/g, "")

@@ -5,15 +5,19 @@ import { QuickLinks } from "./browser-start-links";
 import { useState } from "react";
 import {
   Alert,
+  AlertActions,
   AlertDescription,
   AlertTitle,
   Button,
   Empty,
+  foldSearchText,
+  searchTextIncludes,
   ListGroup,
   Pill,
   ListingRow,
   ListingRowSkeleton,
   formatRelativeTime,
+  useRelativeTick,
 } from "@compozy/ui";
 import { AlertCircle, Globe, History, KeyRound, ServerIcon, Upload } from "@compozy/ui/icons";
 import { AddressField } from "./browser-start-address";
@@ -71,10 +75,10 @@ export function BrowserStartPage(props: StartProps) {
 
   const [input, setInput] = useState(props.initialUrl ?? "");
 
-  const term = input.trim().toLowerCase();
+  const term = foldSearchText(input.trim());
   const matches = (item: StartTab | StartLink) =>
     [item.title, browserLocation(item.url).path, "session" in item ? item.session : ""].some(s =>
-      s?.toLowerCase().includes(term)
+      searchTextIncludes(s ?? "", term)
     );
 
   const first = !props.tabs.length && !props.loading && !props.listError;
@@ -149,6 +153,7 @@ function PagesThatNeedYou(props: StartProps) {
 
   const [expanded, setExpanded] = useState(false);
   const needs = props.tabs.flatMap(tab => (tab.need ? [{ ...tab, need: tab.need }] : []));
+  const now = useRelativeTick(needs.map(tab => tab.deadline ?? "").join());
   return (
     <>
       {needs.length > 0 && (
@@ -181,7 +186,7 @@ function PagesThatNeedYou(props: StartProps) {
                       ? m.browser_host_expires_time(
                           {
                             host: browserLocation(tab.url).host,
-                            time: formatRelativeTime(tab.deadline, undefined, locale),
+                            time: formatRelativeTime(tab.deadline, now, locale),
                           },
                           { locale }
                         )
@@ -231,14 +236,14 @@ function EngineNotice(props: StartProps) {
         <AlertCircle />
         <AlertTitle>{m.browser_browser_is_unavailable({}, { locale })}</AlertTitle>
         <AlertDescription>{props.error}</AlertDescription>
-        <div className="flex gap-2">
+        <AlertActions className="justify-start">
           <Button size="sm" variant="secondary" onClick={props.onRetry}>
             {m.browser_retry({}, { locale })}
           </Button>
           <Button size="sm" variant="ghost" onClick={props.onSettings}>
             {m.browser_open_settings({}, { locale })}
           </Button>
-        </div>
+        </AlertActions>
       </Alert>
     );
   if (props.installing)
@@ -277,14 +282,11 @@ function StartResults(props: StartProps & { first: boolean }) {
         <Alert variant="destructive">
           <AlertCircle />
           <AlertTitle>{m.browser_tabs_could_not_load({}, { locale })}</AlertTitle>
-          <Button
-            className="justify-self-start"
-            size="sm"
-            variant="secondary"
-            onClick={props.onReload}
-          >
-            {m.browser_retry({}, { locale })}
-          </Button>
+          <AlertActions className="justify-start">
+            <Button size="sm" variant="secondary" onClick={props.onReload}>
+              {m.browser_retry({}, { locale })}
+            </Button>
+          </AlertActions>
         </Alert>
       )}
       {props.limit && (

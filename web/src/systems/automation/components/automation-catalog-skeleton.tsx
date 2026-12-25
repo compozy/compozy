@@ -28,7 +28,7 @@ export function AutomationCatalogSkeleton({ view }: { view: ListingViewMode }) {
         </div>
       ) : (
         <div className={AUTOMATION_ROWS_CLASS}>
-          <ListingRowSkeleton count={6} description />
+          <ListingRowSkeleton actions={2} count={6} description />
         </div>
       )}
     </SkeletonRegion>

@@ -1,7 +1,7 @@
 /** Arrow keys over a windowed list: a row that is not mounted scrolls into view first. */
 import { useRef, useState, type KeyboardEvent } from "react";
 
-import type { VirtualListController } from "@compozy/ui";
+import { hasKeyModifier, type VirtualListController } from "@compozy/ui";
 
 import type { CaseSummary } from "../types";
 
@@ -38,6 +38,7 @@ export function useRowKeys(list: VirtualListController<CaseSummary>, rows: reado
     if (tries > 0) pending.current = requestAnimationFrame(() => focus(position, tries - 1));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (hasKeyModifier(event)) return;
     const moves: Record<string, number> = {
       ArrowDown: current + 1,
       ArrowUp: current - 1,

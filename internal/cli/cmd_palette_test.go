@@ -30,6 +30,7 @@ type cmdPaletteTestClient struct {
 	canceledID         string
 	resolvedID         string
 	approvalDecision   contract.ResolveToolApprovalRequest
+	approvalShell      any
 	personalization    contract.CmdPalettePersonalizationResponse
 	resetResponse      contract.CmdPalettePersonalizationResetResponse
 	resetWorkspace     string
@@ -141,6 +142,7 @@ func (c *cmdPaletteTestClient) ResolvePendingToolApproval(
 	c.approvalProfile = profileQueryValues(ctx, nil).Get(profileFlagName)
 	c.resolvedID = approvalID
 	c.approvalDecision = request
+	c.approvalShell = ctx.Value(clientAgentShellContextKey{})
 	return c.approvalStatus, nil
 }
 

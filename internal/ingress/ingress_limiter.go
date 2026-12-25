@@ -10,16 +10,16 @@ import (
 const maxTrackedIngressBudgets = 8192
 
 type ingressRateBucket struct {
-	fingerprint uint64
-	started     time.Time
-	count       int
-	occupied    bool
+	started time.Time
+	count   int
 }
 
 // RateLimiter bounds public requests independently for each endpoint and transport source.
 type RateLimiter struct {
 	mu      sync.Mutex
-	buckets []ingressRateBucket
+	buckets map[uint64]ingressRateBucket
+	// pruneAt is the first instant at which a tracked bucket can have expired.
+	pruneAt time.Time
 	maximum int
 	window  time.Duration
 	now     func() time.Time
@@ -31,7 +31,7 @@ func NewRateLimiter(maximum int, window time.Duration, now func() time.Time) *Ra
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return &RateLimiter{
-		buckets: make([]ingressRateBucket, maxTrackedIngressBudgets),
+		buckets: make(map[uint64]ingressRateBucket),
 		maximum: maximum,
 		window:  window,
 		now:     now,
@@ -48,25 +48,37 @@ func (l *RateLimiter) Allow(endpoint string, source string) (bool, time.Duration
 	defer l.mu.Unlock()
 
 	now := l.now()
-	bucket := &l.buckets[fingerprint%uint64(len(l.buckets))]
-	if bucket.occupied && now.Sub(bucket.started) >= l.window {
-		*bucket = ingressRateBucket{}
-	}
-	if !bucket.occupied {
-		*bucket = ingressRateBucket{fingerprint: fingerprint, started: now, count: 1, occupied: true}
+	bucket, tracked := l.buckets[fingerprint]
+	if !tracked || now.Sub(bucket.started) >= l.window {
+		if !tracked && !l.reserveBucket(now) {
+			return false, max(l.pruneAt.Sub(now), time.Second)
+		}
+		l.buckets[fingerprint] = ingressRateBucket{started: now, count: 1}
 		return true, 0
 	}
-	retryAfter := max(l.window-now.Sub(bucket.started), time.Second)
-	// A collision must not evict an active counter: doing so would let endpoint
-	// churn reset another sender's budget. Fail closed for the remainder of the window.
-	if bucket.fingerprint != fingerprint {
-		return false, retryAfter
-	}
 	if bucket.count >= l.maximum {
-		return false, retryAfter
+		return false, max(l.window-now.Sub(bucket.started), time.Second)
 	}
 	bucket.count++
+	l.buckets[fingerprint] = bucket
 	return true, 0
+}
+
+// reserveBucket makes room for a new key. It never evicts an active counter, because endpoint churn
+// could then reset the budget of another sender.
+func (l *RateLimiter) reserveBucket(now time.Time) bool {
+	if len(l.buckets) >= maxTrackedIngressBudgets && !now.Before(l.pruneAt) {
+		l.pruneAt = now.Add(l.window)
+		for key, bucket := range l.buckets {
+			expiresAt := bucket.started.Add(l.window)
+			if !expiresAt.After(now) {
+				delete(l.buckets, key)
+			} else if expiresAt.Before(l.pruneAt) {
+				l.pruneAt = expiresAt
+			}
+		}
+	}
+	return len(l.buckets) < maxTrackedIngressBudgets
 }
 
 func ingressRateFingerprint(endpoint string, source string) uint64 {

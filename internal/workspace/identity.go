@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	workspaceIdentityFileName = "workspace.toml"
+	// IdentityFileName is the name of the identity file in the .compozy folder of a project.
+	IdentityFileName = "workspace.toml"
+
 	workspaceIdentityFilePerm = 0o644
 	workspaceIdentityDirPerm  = 0o755
 )
@@ -159,7 +161,7 @@ func ensureIdentityAtCanonicalRoot(
 }
 
 func identityPath(rootDir string) string {
-	return filepath.Join(rootDir, compozyconfig.DirName, workspaceIdentityFileName)
+	return filepath.Join(rootDir, compozyconfig.DirName, IdentityFileName)
 }
 
 func loadIdentityFile(path string) (Identity, error) {

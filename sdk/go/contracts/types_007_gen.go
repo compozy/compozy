@@ -74,6 +74,53 @@ type ComponentRenderResponse struct {
 	Block TranscriptBlock `json:"block"`
 }
 
+type ComputerMoveErrorPayload struct {
+	Code           string                      `json:"code"`
+	Message        string                      `json:"message"`
+	StoppedWriters []ComputerMoveWriterPayload `json:"stopped_writers,omitempty"`
+}
+
+type ComputerMoveLocationPayload struct {
+	ComputerID   string `json:"computer_id"`
+	ComputerName string `json:"computer_name"`
+	SessionID    string `json:"session_id"`
+}
+
+type ComputerMovePayload struct {
+	MoveID        string                       `json:"move_id"`
+	Role          string                       `json:"role"`
+	Phase         string                       `json:"phase"`
+	PendingReason string                       `json:"pending_reason,omitempty"`
+	Writers       *ComputerMoveWritersPayload  `json:"writers,omitempty"`
+	PrepareStep   string                       `json:"prepare_step,omitempty"`
+	DeadlineAt    *time.Time                   `json:"deadline_at,omitempty"`
+	Generation    int64                        `json:"generation"`
+	Source        ComputerMoveLocationPayload  `json:"source"`
+	Target        ComputerMoveLocationPayload  `json:"target"`
+	Worktree      *ComputerMoveWorktreePayload `json:"worktree,omitempty"`
+	RetainedUntil *time.Time                   `json:"retained_until,omitempty"`
+	Error         *ComputerMoveErrorPayload    `json:"error,omitempty"`
+	UpdatedAt     time.Time                    `json:"updated_at"`
+}
+
+type ComputerMoveWorktreePayload struct {
+	Disposition string `json:"disposition"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+type ComputerMoveWriterPayload struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Command string `json:"command,omitempty"`
+}
+
+type ComputerMoveWritersPayload struct {
+	Revision  int64                       `json:"revision"`
+	Current   []ComputerMoveWriterPayload `json:"current"`
+	Confirmed []ComputerMoveWriterPayload `json:"confirmed"`
+}
+
 type Confirmation struct {
 	Title   string `json:"title"`
 	Body    string `json:"body,omitempty"`
@@ -155,95 +202,4 @@ type ContextPostCompactPayload struct {
 
 type ContextPreCompactPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type ContextPreCompactPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	CompactionID    string    `json:"compaction_id"`
-	Trigger         string    `json:"trigger"`
-	Status          string    `json:"status,omitempty"`
-	Summary         string    `json:"summary,omitempty"`
-	Error           string    `json:"error,omitempty"`
-}
-
-type ControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
-}
-
-type ControlState struct {
-	Owner      string `json:"owner"`
-	Epoch      uint64 `json:"epoch"`
-	Draining   bool   `json:"draining"`
-	Annotating bool   `json:"annotating"`
-	DevTools   bool   `json:"devtools"`
-	LoginReqID string `json:"login_req_id,omitempty"`
-}
-
-type CoordinatorContext struct {
-	ProfileID            string `json:"profile_id,omitempty"`
-	WorkspaceID          string `json:"workspace_id,omitempty"`
-	Workspace            string `json:"workspace,omitempty"`
-	AgentName            string `json:"agent_name,omitempty"`
-	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
-	TaskID               string `json:"task_id,omitempty"`
-	RunID                string `json:"run_id,omitempty"`
-	WorkflowID           string `json:"workflow_id,omitempty"`
-	Provider             string `json:"provider,omitempty"`
-	Model                string `json:"model,omitempty"`
-}
-
-type CoordinatorLifecyclePayload struct {
-	Event                HookEvent `json:"event"`
-	Timestamp            time.Time `json:"timestamp"`
-	ProfileID            string    `json:"profile_id,omitempty"`
-	WorkspaceID          string    `json:"workspace_id,omitempty"`
-	Workspace            string    `json:"workspace,omitempty"`
-	AgentName            string    `json:"agent_name,omitempty"`
-	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
-	TaskID               string    `json:"task_id,omitempty"`
-	RunID                string    `json:"run_id,omitempty"`
-	WorkflowID           string    `json:"workflow_id,omitempty"`
-	Provider             string    `json:"provider,omitempty"`
-	Model                string    `json:"model,omitempty"`
-	DecisionKind         string    `json:"decision_kind,omitempty"`
-	Decision             string    `json:"decision,omitempty"`
-	StopReason           string    `json:"stop_reason,omitempty"`
-	Error                string    `json:"error,omitempty"`
-}
-
-type CoordinatorPreSpawnPayload struct {
-	Event                HookEvent `json:"event"`
-	Timestamp            time.Time `json:"timestamp"`
-	ProfileID            string    `json:"profile_id,omitempty"`
-	WorkspaceID          string    `json:"workspace_id,omitempty"`
-	Workspace            string    `json:"workspace,omitempty"`
-	AgentName            string    `json:"agent_name,omitempty"`
-	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
-	TaskID               string    `json:"task_id,omitempty"`
-	RunID                string    `json:"run_id,omitempty"`
-	WorkflowID           string    `json:"workflow_id,omitempty"`
-	Provider             string    `json:"provider,omitempty"`
-	Model                string    `json:"model,omitempty"`
-	Reason               string    `json:"reason,omitempty"`
-	Denied               bool      `json:"denied,omitempty"`
-	DenyReason           string    `json:"deny_reason,omitempty"`
 }

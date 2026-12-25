@@ -40,11 +40,10 @@ func (m *Manager) migration(
 	if err := m.resolveWorkspace(ctx, workspace); err != nil {
 		return MigrationStatus{}, err
 	}
-	lock, err := m.lockFor(workspace)
+	lock, err := m.acquireWorkspaceLock(ctx, workspace)
 	if err != nil {
 		return MigrationStatus{}, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(workspace, lock)
 	if _, err := m.loadSnapshot(ctx, workspace); err != nil {
 		return MigrationStatus{}, err

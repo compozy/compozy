@@ -26,7 +26,7 @@ journey:
   value_statement: "As a newcomer outside the Compozy repository, I can follow the release-matched public guide verbatim and see my extension work before I need to understand the runtime internals."
   personas: [Lea]
   entry_points:
-    - url: https://compozy.com/runtime/guides/build-your-first-extension
+    - url: https://compozy.com/docs/guides/build-your-first-extension
       origin: external-share
     - url: compozy extension init <name> --template tool-provider-go
       origin: direct

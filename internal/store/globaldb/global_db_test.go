@@ -4390,6 +4390,66 @@ func TestPermissionDailyRollups(t *testing.T) {
 			t.Fatal("implicit profile scope accepted")
 		}
 	})
+	t.Run("Should count each decision in its calendar day of the requested zone", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		workspace, id := registerHeartbeatWorkspaceAndSession(t, db, "rollup-zone", "rollup-zone-session")
+		for i, at := range []time.Time{
+			time.Date(2026, 1, 1, 18, 14, 59, 0, time.UTC),
+			time.Date(2026, 1, 1, 18, 15, 0, 0, time.UTC),
+			time.Date(2026, 1, 2, 2, 59, 59, 0, time.UTC),
+			time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC),
+		} {
+			if err := db.WritePermissionLog(
+				t.Context(),
+				store.PermissionLogEntry{
+					ID:         fmt.Sprintf("rollup-zone-%d", i),
+					SessionID:  id,
+					AgentName:  "coder",
+					Action:     "execute",
+					Resource:   "terminal",
+					Decision:   "deny",
+					PolicyUsed: "interactive",
+					Timestamp:  at,
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, tc := range []struct {
+			zone          string
+			first, second int64
+		}{
+			{"", 2, 2},
+			{"America/Sao_Paulo", 3, 1},
+			{"Asia/Kathmandu", 1, 3},
+		} {
+			query := store.PermissionRollupQuery{
+				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: workspace,
+				Since:       time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				Until:       time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+			}
+			if tc.zone != "" {
+				loc, err := time.LoadLocation(tc.zone)
+				if err != nil {
+					t.Fatal(err)
+				}
+				query.Location = loc
+			}
+			rows, err := db.PermissionDailyRollups(t.Context(), query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []store.PermissionDailyRollup{
+				{Day: "2026-01-01", AgentName: "coder", Decision: "deny", Count: tc.first},
+				{Day: "2026-01-02", AgentName: "coder", Decision: "deny", Count: tc.second},
+			}
+			if !slices.Equal(rows, want) {
+				t.Fatalf("rollups in %q = %#v, want %#v", tc.zone, rows, want)
+			}
+		}
+	})
 }
 
 func withUpgradeTargetVersion(version int64) OpenOption {

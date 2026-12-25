@@ -7,6 +7,7 @@ import { toast } from "@compozy/ui";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import {
   automationJobsListOptions,
+  useAutomationTimeZone,
   useCreateAutomationJob,
   useDeleteAutomationJob,
   useUpdateAutomationJob,
@@ -50,6 +51,7 @@ export function useAgentInstanceSchedules(
   const createMutation = useCreateAutomationJob();
   const updateMutation = useUpdateAutomationJob();
   const deleteMutation = useDeleteAutomationJob();
+  const timeZone = useAutomationTimeZone(computerId);
 
   const expectedAgent = instance?.agent_name || agentName;
   const jobs = (query.data?.pages.flatMap(page => page.jobs) ?? []).filter(
@@ -108,6 +110,8 @@ export function useAgentInstanceSchedules(
 
   return {
     jobs,
+    /** The automation zone of the computer, which a schedule without a zone inherits. */
+    timeZone,
     isLoading: query.isLoading,
     isError: query.isError,
     hasNextPage: Boolean(query.hasNextPage),

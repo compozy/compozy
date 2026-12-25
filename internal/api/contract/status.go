@@ -123,9 +123,16 @@ type DoctorSummaryPayload struct {
 
 // ProviderStatusPayload reports one provider's auth readiness in the status surface.
 type ProviderStatusPayload struct {
-	Name          string                         `json:"name"`
-	DisplayName   string                         `json:"display_name,omitempty"`
-	Default       bool                           `json:"default"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+	Default     bool   `json:"default"`
+	// Enabled is false when the user switched the provider off.
+	Enabled bool `json:"enabled"`
+	// InUse is true for the default provider, the provider of an agent or role, and each provider that a
+	// session used in the last 30 days.
+	InUse bool `json:"in_use"`
+	// Unverified is true when no live check confirmed the reported state.
+	Unverified    bool                           `json:"unverified"`
 	Mode          string                         `json:"mode,omitempty"`
 	EnvPolicy     string                         `json:"env_policy,omitempty"`
 	HomePolicy    string                         `json:"home_policy,omitempty"`
@@ -174,7 +181,8 @@ type ConfigRuntimeStatusPayload struct {
 	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
 }
 
-// ConfigLayerDiagnosticPayload reports a dormant profile-owned config artifact.
+// ConfigLayerDiagnosticPayload reports a dormant profile config artifact, or an authored source that
+// does not load and that the daemon holds back.
 type ConfigLayerDiagnosticPayload struct {
 	Code    string `json:"code"`
 	Layer   string `json:"layer"`

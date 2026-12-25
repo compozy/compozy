@@ -4,7 +4,7 @@
 //            SessionDeriveContext already exists (e.g. inside SessionBoardWindow), no duplicate
 //            host is mounted. The head's start edge spans the open rail with the inline view
 //            controls, folds them into a menu while the rail is closed, and leaves them to the
-//            rail in a phone-width window.
+//            rail in a phone-width window. A row's rename dialog is there with its request.
 // Owning layer: OS session app (systems/os/apps/session)
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,11 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 import { SessionDeriveContext } from "@/systems/session";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 const hostSpy = vi.fn();
 const openSettingsSection = vi.fn();
 let railOpen = true;
 let savedRailWidth = 360;
+let renameOpen = false;
 let mockScope: { kind: "project"; workspaceId: string } | { kind: "all" } | null = {
   kind: "project",
   workspaceId: "ws-empty-test",
@@ -58,7 +60,13 @@ vi.mock("../use-session-window-sidebar", () => ({
     sessionActions: {},
     rowProcessDialog: { open: false },
     rowLaterDialog: { open: false },
-    rowRenameDialog: { open: false, session: null },
+    rowRenameDialog: {
+      open: renameOpen,
+      session: renameOpen ? primarySessionFixture : null,
+      isRenaming: false,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+    },
   }),
 }));
 
@@ -116,6 +124,7 @@ describe("SessionWindowEmpty", () => {
     openSettingsSection.mockClear();
     railOpen = true;
     savedRailWidth = 360;
+    renameOpen = false;
     mockScope = { kind: "project", workspaceId: "ws-empty-test" };
   });
 
@@ -148,6 +157,16 @@ describe("SessionWindowEmpty", () => {
     expect(screen.queryByTestId("os-sessions-derive-host")).not.toBeInTheDocument();
     expect(screen.getByTestId("mock-empty-sidebar")).toBeInTheDocument();
     expect(screen.getByTestId("session-window-empty")).toBeInTheDocument();
+  });
+
+  it("Should show the rename dialog in the same commit as a row's request", () => {
+    const view = render(<SessionWindowEmpty windowId="win-empty-rename" />);
+    expect(screen.queryByTestId("session-rename-dialog")).not.toBeInTheDocument();
+
+    renameOpen = true;
+    view.rerender(<SessionWindowEmpty windowId="win-empty-rename" />);
+
+    expect(screen.getByTestId("session-rename-dialog")).toBeInTheDocument();
   });
 
   describe("head", () => {

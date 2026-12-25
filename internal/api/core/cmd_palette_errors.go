@@ -20,10 +20,8 @@ func (h *BaseHandlers) respondCmdPaletteError(
 	err error,
 ) {
 	status, payload := cmdPaletteErrorPayload(err)
-	if status >= http.StatusInternalServerError && h.Logger != nil {
-		h.Logger.Error("cmd palette request failed", "workspace_id", workspaceID, "error", err)
-	}
-	c.JSON(status, payload)
+	addWorkspaceAttr(c, status, string(workspaceID))
+	c.JSON(FailureStatus(c, status, err), payload)
 }
 
 func cmdPaletteErrorPayload(err error) (int, contract.CmdPaletteError) {

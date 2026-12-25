@@ -50,7 +50,7 @@ func (m *Manager) startInstalledPackage(
 			instanceKey := InstanceKey{
 				Name: info.Name, ProfileID: installation.Scope.ProfileID, WorkspaceID: installation.Scope.WorkspaceID,
 			}
-			err := m.startScopedInstallation(ctx, instanceKey)
+			err := m.startInstalledInstance(ctx, instanceKey)
 			if includeStartupError(err, instanceKey, profileID, enabled) {
 				errs = append(errs, err)
 			}

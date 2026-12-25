@@ -128,7 +128,7 @@ func (s *daemonLoopAPIService) syncLoopResources(ctx context.Context) error {
 	if s.publisher == nil {
 		return nil
 	}
-	return s.publisher.Sync(ctx)
+	return ignoreHeldExtensions(s.publisher.Sync(ctx))
 }
 
 func (s *daemonLoopAPIService) loopResponseFromDefinitionFile(

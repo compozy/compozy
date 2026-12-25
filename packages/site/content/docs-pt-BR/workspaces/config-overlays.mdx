@@ -46,9 +46,6 @@ provider = "claude"
 [permissions]
 mode = "approve-reads"
 
-[limits]
-max_concurrent_agents = 12
-
 [skills]
 disabled_skills = ["public-cloud-deploy"]
 
@@ -167,9 +164,6 @@ provider = "codex"
 [permissions]
 mode = "approve-all"
 
-[limits]
-max_concurrent_agents = 20
-
 [skills]
 disabled_skills = ["legacy-notes"]
 ```
@@ -190,25 +184,25 @@ disabled_skills = ["deploy-production", "legacy-notes"]
 
 Resultado efetivo do workspace
 
-| Configuração                   | Valor final                             | Motivo                                                |
-| ------------------------------ | --------------------------------------- | ----------------------------------------------------- |
-| `defaults.agent`               | `reviewer`                              | O valor escalar do workspace substitui o global.      |
-| `defaults.provider`            | `codex`                                 | O workspace omitiu o campo e manteve o valor global.  |
-| `permissions.mode`             | `approve-reads`                         | O valor escalar do workspace substitui o global.      |
-| `limits.max_concurrent_agents` | `20`                                    | O workspace omitiu a tabela e manteve o valor global. |
-| `skills.disabled_skills`       | `["deploy-production", "legacy-notes"]` | O slice do workspace substitui o global.              |
+| Configuração             | Valor final                             | Motivo                                               |
+| ------------------------ | --------------------------------------- | ---------------------------------------------------- |
+| `defaults.agent`         | `reviewer`                              | O valor escalar do workspace substitui o global.     |
+| `defaults.provider`      | `codex`                                 | O workspace omitiu o campo e manteve o valor global. |
+| `permissions.mode`       | `approve-reads`                         | O valor escalar do workspace substitui o global.     |
+| `skills.disabled_skills` | `["deploy-production", "legacy-notes"]` | O slice do workspace substitui o global.             |
 
 `defaults.model` e `defaults.reasoning_effort` acompanham `defaults.provider`. Quando uma camada define outro `defaults.provider`, o sistema descarta o modelo e o nível de raciocínio herdados das camadas anteriores. Assim, o modelo escolhido para um provider nunca chega a outro. Uma camada que repete o mesmo provider ou define apenas `defaults.model` continua a refinar a escolha herdada.
 
 ## `.env` e `COMPOZY_HOME`
 
-Se a raiz do workspace contiver `.env`, o CompozyOS o carrega antes de determinar os diretórios locais dessa configuração. Assim, um workspace pode definir `COMPOZY_HOME` para as sessões que o utilizam.
+O daemon lê `COMPOZY_HOME` do ambiente do próprio processo. Um `COMPOZY_HOME` no arquivo `.env` de um workspace não muda o diretório de dados do daemon nem das sessões. Defina a variável antes de iniciar o daemon e use o mesmo valor em cada shell que executa a CLI.
 
-```dotenv
-COMPOZY_HOME=/Users/you/.compozy-checkout
+```bash
+export COMPOZY_HOME="$HOME/.compozy-checkout"
+compozy daemon start
 ```
 
-Use esse recurso com cuidado. Ele muda os locais da configuração global, dos agentes, das skills, das sessões, dos logs, do socket e do banco nessa resolução. Na maioria dos projetos, prefira `<workspace>/.compozy/config.toml` para o comportamento específico do projeto e mantenha `COMPOZY_HOME` estável.
+Os comandos `compozy config` ainda leem `COMPOZY_HOME` do `.env` de um workspace quando o shell não define a variável. Nesse caso eles mostram um aviso, porque o daemon usa outro diretório de dados. Eles ignoram o arquivo a partir da v0.9.0. Use `<workspace>/.compozy/config.toml` para o comportamento específico do projeto.
 
 ## Comportamento em caso de falha
 
@@ -225,6 +219,17 @@ A configuração antiga da CLI não tem suporte. Se o erro mencionar chaves anti
 | Duração ou tipo TOML inválido                 | O carregamento falha na decodificação ou na validação.                                                                                                                                                                                                                                                                                                                                                                                   |
 | JSON de MCP inválido                          | O carregamento falha e informa o caminho.                                                                                                                                                                                                                                                                                                                                                                                                |
 | Configuração final inválida                   | O carregamento falha antes de retornar o snapshot do workspace.                                                                                                                                                                                                                                                                                                                                                                          |
+
+### Um projeto não interrompe os outros
+
+O CompozyOS retém um projeto com `config.toml`, `mcp.json` ou `workspace.toml` inválido, com um hook inválido ou com uma pasta de skills que não pode ler. O daemon inicia e todos os outros projetos funcionam.
+
+- Os agentes, skills, hooks e Loops que o projeto já publicou permanecem. Uma sessão em execução mantém seus hooks de proteção.
+- Enquanto a configuração dele é inválida, uma nova sessão no projeto falha.
+- `compozy doctor` mostra o projeto, o caminho e a causa. `compozy status -o json` mostra os mesmos itens em `config.diagnostics`, e `config.status` tem o valor `warn`.
+- O CompozyOS lê o projeto novamente depois que você altera um dos arquivos de configuração dele. Não é necessário reiniciar o daemon.
+
+A mesma regra vale para um perfil. O CompozyOS deixa de fora um agente pessoal ou uma skill com arquivo inválido e mantém a última versão publicada de um Loop com arquivo inválido. Um `$COMPOZY_HOME/config.toml` inválido ainda impede o início do daemon, porque todos os projetos o utilizam.
 
 ## Páginas relacionadas
 

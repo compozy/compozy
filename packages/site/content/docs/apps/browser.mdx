@@ -89,6 +89,11 @@ management, tool invocation, agent kernel, case tracking, computer management, a
 foreign browser origins. The daemon's own CompozyOS web UI retains its existing same-origin access.
 App tokens authenticate only on the computer’s local HTTP listener.
 
+An image, a script, a frame or a link of another site also cannot reach the API. The daemon answers
+`403` to each API request that a page of another site starts without an app token. An address that you
+type in the browser, the CLI, and the SDKs keep access. Fetch data with the token instead of putting
+an API address in an `img` or `script` element.
+
 ## Security
 
 An app token that can prompt sessions lets the allowed origin ask an agent to act with that session's
@@ -99,7 +104,7 @@ that origin can use it; the allowlist does not protect against a compromised all
 
 CompozyOS stores a hash of the secret. Token IDs, names, origins, and last-use timestamps are visible
 to the local operator. Tokens are separate from paired devices and are not listed by
-`compozy device list`.
+`compozy remote devices list`.
 
 ## Revoke and recover
 
@@ -124,13 +129,13 @@ five-second stream closure does not imply that the browser iterator ends within 
 Create a new token allowing the origin to restore access; a revoked token cannot be updated.
 The status codes below describe daemon responses when the client can read them.
 
-| Response                        | Meaning and next step                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| `403 app_origin_not_allowed`    | Add the exact origin to the intended token's allowlist.                               |
-| `401 app_token_required`        | Supply the token in the `Authorization` header.                                       |
-| `401 app_token_unauthenticated` | Replace an unknown or malformed secret.                                               |
-| `401 app_token_revoked`         | Ask the operator for a new token.                                                     |
-| `403 app_token_route_forbidden` | Use the local management surface for that operation.                                  |
-| `429 app_token_rate_limited`    | Ten failed attempts occurred for this origin within 60 seconds; wait before retrying. |
+| Response                        | Meaning and next step                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `403 app_origin_not_allowed`    | Add the exact origin to the intended token's allowlist.                                                                                                                                                                              |
+| `401 app_token_required`        | Supply the token in the `Authorization` header.                                                                                                                                                                                      |
+| `401 app_token_unauthenticated` | Replace an unknown or malformed secret.                                                                                                                                                                                              |
+| `401 app_token_revoked`         | Ask the operator for a new token.                                                                                                                                                                                                    |
+| `403 app_token_route_forbidden` | Use the local management surface for that operation.                                                                                                                                                                                 |
+| `429 app_token_rate_limited`    | Ten failed attempts occurred within 60 seconds; wait before retrying. CompozyOS counts them for each origin. It counts a caller without an origin, such as a script, by its token, so a revoked token does not block another script. |
 
 See [Manage app tokens](/docs/apps/app-tokens) to replace an origin set without minting a new secret.

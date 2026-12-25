@@ -1,5 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { EditorEdge, EditorNode } from "./codec";
 import type { LoopDefinition } from "../types";
 
@@ -129,9 +130,9 @@ export function filterReferences(
   suggestions: readonly LoopReferenceSuggestion[],
   query: string
 ): LoopReferenceSuggestion[] {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (needle === "") return [...suggestions];
-  return suggestions.filter(suggestion => suggestion.path.toLowerCase().includes(needle));
+  return suggestions.filter(suggestion => searchTextIncludes(suggestion.path, needle));
 }
 
 const CEL_ROOTS = ["inputs", "nodes", "item", "index", "trigger", "generation"];

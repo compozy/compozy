@@ -2,7 +2,7 @@
 
 A Go extension that keeps short workspace notes and presents its tools as operator commands.
 
-It demonstrates the full [contributed-command](https://compozy.com/runtime/core/extensions/commands)
+It demonstrates the full [contributed-command](https://compozy.com/docs/extensions/commands/)
 surface with nothing but the public Go SDK:
 
 - a flat leaf, `add`

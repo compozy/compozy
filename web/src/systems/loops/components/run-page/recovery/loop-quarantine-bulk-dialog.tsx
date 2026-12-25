@@ -6,8 +6,11 @@ import { Ban, Pencil, Redo2 } from "@compozy/ui/icons";
 
 import { ConfirmDialog, Label, Textarea } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import type { LoopDefinition, LoopWatchEventOverride, LoopWatchEventsState } from "../../../types";
 import type { LoopNodeLifecycle } from "../../../lib/loop-node-lifecycle";
+import { retryChangedDescription } from "../../../lib/loop-quarantine-copy";
 import {
   composeWatchFilter,
   extractNodeWatchContext,
@@ -202,22 +205,14 @@ function buildReasonConfirmModel(
   const description = isCancel
     ? m.loops_these_steps_close_immediately_and_wont_run_again({}, { locale })
     : partialRetry
-      ? m.loops_the_targetcount_updated_value_again_the_leftcount_still(
-          {
-            targetCount,
-            value:
-              targetCount === 1
-                ? m.loops_step_runs({}, { locale })
-                : m.loops_steps_run({}, { locale }),
-            leftCount: group.leftCount,
-          },
-          { locale }
-        )
+      ? retryChangedDescription(targetCount, group.leftCount, locale)
       : m.loops_each_step_leaves_the_decision_queue_and_runs({}, { locale });
   const confirmLabel = isCancel
     ? m.loops_cancel_all_2({}, { locale })
     : partialRetry
-      ? m.loops_retry_the_targetcount_changed({ targetCount }, { locale })
+      ? isSingular(targetCount, locale)
+        ? m.loops_retry_the_changed_one({ count: targetCount }, { locale })
+        : m.loops_retry_the_changed_other({ count: targetCount }, { locale })
       : m.loops_retry_all_2({}, { locale });
 
   return {

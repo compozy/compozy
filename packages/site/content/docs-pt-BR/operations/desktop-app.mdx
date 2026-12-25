@@ -12,6 +12,8 @@ compozy app diagnose -o json
 
 `compozy app diagnose` lê os dados da inicialização atual pelo socket de controle do aplicativo. Se o aplicativo estiver fechado, o comando lê o último relatório salvo. Assim, você pode diagnosticar uma falha de inicialização mesmo sem um daemon funcional. Se o socket existir e não responder, o comando retornará o erro de controle.
 
+No Windows, o aplicativo mantém os arquivos de controle em `$COMPOZY_HOME/app`. O aplicativo protege esse diretório e `$COMPOZY_HOME/logs`. Ele nunca altera as permissões de `$COMPOZY_HOME` nem dos seus worktrees. Se outro usuário puder ler um arquivo de controle, `compozy app status` e `compozy app diagnose` retornarão `app_control_permission_denied` com o caminho do arquivo. Feche o aplicativo e abra-o novamente para corrigir as permissões.
+
 ## Como copiar ou exportar o diagnóstico de inicialização
 
 Na janela de inicialização, selecione **Carregar diagnóstico**. **Copiar diagnóstico** copia o relatório com os dados sensíveis ocultos. **Exportar diagnóstico** só cria um arquivo local quando você seleciona essa opção. O aplicativo não envia dados.
@@ -24,18 +26,19 @@ compozy app diagnose --bundle --yes -o json
 compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz -o json
 ```
 
-`--yes` confirma a gravação local. O comando recusa arquivos de destino existentes e links simbólicos. O pacote contém `manifest.json` e pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual. Esses trechos têm tamanho limitado e omitem dados sensíveis. O pacote exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições.
+`--yes` confirma a gravação local. O comando recusa arquivos de destino existentes e links simbólicos. O pacote contém `manifest.json` e pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl`. Os trechos incluem a inicialização atual e a que falhou antes dela, com a causa de cada erro. Eles têm tamanho limitado e omitem dados sensíveis. O pacote exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições.
 
 ## Caminhos dos logs
 
-As duas plataformas de desktop compatíveis usam o `COMPOZY_HOME` ativo.
+O aplicativo usa o `COMPOZY_HOME` ativo em cada plataforma. No Windows, o diretório inicial padrão é `%USERPROFILE%\.compozy`.
 
-| Plataforma | Log do aplicativo                | Log do runtime                   |
-| ---------- | -------------------------------- | -------------------------------- |
-| macOS      | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
-| Linux      | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
+| Plataforma | Log do aplicativo                 | Log do runtime                    |
+| ---------- | --------------------------------- | --------------------------------- |
+| macOS      | `$COMPOZY_HOME/logs/desktop.log`  | `$COMPOZY_HOME/logs/compozy.log`  |
+| Linux      | `$COMPOZY_HOME/logs/desktop.log`  | `$COMPOZY_HOME/logs/compozy.log`  |
+| Windows    | `%COMPOZY_HOME%\logs\desktop.log` | `%COMPOZY_HOME%\logs\compozy.log` |
 
-O diretório padrão é `~/.compozy`.
+O diretório padrão é `~/.compozy`. `desktop.log` e `desktop-bootstrap.jsonl` têm rotação a cada 1 MiB e mantêm um arquivo anterior com o sufixo `.1`.
 
 ## Falhas de inicialização no Linux
 
@@ -46,6 +49,21 @@ Instale o pacote para o seu sistema Linux x64. O AppImage inclui um runtime est�
 ```
 
 Se o Electron encerrar antes de abrir a janela do aplicativo, consulte `desktop.log`. Compare o checksum do arquivo baixado com o da versão e reinstale o pacote atual. Evite definir variáveis de ambiente gráficas no perfil global do shell.
+
+## Falhas de inicialização no Windows
+
+O aplicativo precisa de um computador x64 com Windows 10 versão 1809 ou posterior.
+
+- **O Windows mostra uma mensagem do SmartScreen para o instalador.** Baixe o instalador de novo em [Downloads](/download) e confira a assinatura dele no PowerShell antes de continuar. `Status` deve ser `Valid`.
+
+  ```powershell
+  Get-AuthenticodeSignature .\CompozyOS-<version>-win-x64.exe
+  ```
+
+- **O aplicativo informa que o runtime está ausente ou que o Windows não permite a execução dele.** Um antivírus pode bloquear ou remover `%USERPROFILE%\.compozy\bin\compozy.exe`. Restaure ou permita o arquivo no antivírus e selecione **Tentar novamente**. Se o arquivo continuar ausente, abra o aplicativo de novo para que ele instale o runtime incluído no pacote.
+- **O aplicativo fecha antes de abrir a janela.** Leia `desktop.log` e instale a versão atual de novo. O instalador mantém os seus dados.
+
+Mantenha o diretório inicial em uma pasta privada do seu usuário. Se definir `COMPOZY_HOME`, não escolha uma pasta que outros usuários ou programas compartilham.
 
 ## Como recuperar uma atualização do aplicativo
 
@@ -85,17 +103,13 @@ Depois que uma recuperação externa instala a versão de destino da atualizaç�
 
 A recuperação com uma atualização já preparada também exige um pacote de runtime verificado. Se a verificação de integridade falhar, reinstale o pacote atual do aplicativo. A atualização preparada não pode ignorar essa verificação.
 
-## Como recuperar o canal de desktop
-
-O responsável pela versão corrige o canal de desktop por meio do mecanismo de publicação no GitHub. Evite editar o manifesto diretamente. Consulte [Operações de lançamento para desktop](/docs/operations/desktop-release).
-
 ## Limites de segurança local
 
 O aplicativo para desktop carrega a interface servida pelo daemon na mesma máquina e não abre outra porta pública. O acesso remoto tem um limite de confiança próprio e exige autenticação em [Computadores](/docs/computers/remote-host). Nunca exponha a porta do daemon local diretamente à rede.
 
 ## Menus de texto e ortografia
 
-Clique com o botão direito no texto selecionado para copiá-lo. Em um campo editável, o menu oferece Recortar, Copiar, Colar, Selecionar tudo, Desfazer e Refazer. Clique com o botão direito em um link para copiar o endereço. Os menus de contexto das abas, do dock e do editor mantêm as ações próprias do aplicativo.
+Clique com o botão direito no texto selecionado para copiá-lo. Em um campo editável, o menu oferece Recortar, Copiar, Colar, Selecionar tudo, Desfazer e Refazer. Clique com o botão direito em um link para copiar o endereço. Clique com o botão direito em uma imagem para copiá-la ou salvá-la em um arquivo. Os menus de contexto das abas, do dock e do editor mantêm as ações próprias do aplicativo.
 
 Para palavras com erro de ortografia, o menu mostra as sugestões disponíveis no dicionário e a opção **Adicionar ao dicionário**. Em **Ortografia**, use **Verificar ortografia** para ativar ou desativar a verificação. No Windows e no Linux, **Ortografia → Idiomas** permite selecionar vários dicionários, como `en-US` e `pt-BR`. Mantenha pelo menos um idioma selecionado. Para desativar a verificação por completo, use **Verificar ortografia**. Pode ser necessário baixar os dicionários antes de ver as sugestões.
 
@@ -103,12 +117,16 @@ No macOS, o sistema operacional gerencia os idiomas da verificação ortográfic
 
 Essas preferências exclusivas do desktop ficam em `desktop-window.json` no diretório selecionado do CompozyOS, junto com a posição, o tamanho e o zoom da janela. O aplicativo mantém esses dados após reiniciar. Os arquivos de janela existentes continuam válidos. No navegador, valem as preferências de ortografia e de menu de contexto do próprio navegador. O daemon dispensa uma chave em `config.toml`.
 
+## Barra de menus do macOS
+
+No macOS, a barra de menus tem os comandos padrão de um aplicativo. Pressione `Command` + `,` para abrir as Configurações, `Command` + `M` para minimizar a janela do aplicativo e `Control` + `Command` + `F` para usar a tela cheia. `Command` + `W` fecha a janela do CompozyOS em foco e não encerra o aplicativo.
+
 ## Contagem de pendências no ícone do aplicativo
 
 O ícone do aplicativo para desktop mostra quantas pendências exigem atenção. O sino de notificações e o título da aba mostram o mesmo número. Silenciar um workspace desativa as notificações dele e mantém a contagem, como no sino.
 
 - No macOS, a contagem aparece no ícone do Dock. O macOS pode exigir permissão para o CompozyOS enviar notificações antes de exibir o indicador.
 - No Linux, a contagem aparece nos docks e nas barras de tarefas compatíveis com a API LauncherEntry do D-Bus.
-- No Windows, o ícone da barra de tarefas não mostra a contagem.
+- No Windows, o botão da barra de tarefas mostra a contagem. Uma contagem maior que nove aparece como `9+`, e os leitores de tela recebem o número exato.
 
 O indicador desaparece quando a contagem chega a zero, o runtime desconecta ou o aplicativo encerra. Não há chave de configuração para esse indicador.

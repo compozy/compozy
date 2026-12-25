@@ -924,6 +924,61 @@ func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTr
 	return items, nil
 }
 
+const listTranscriptEntryPartResult = `-- name: ListTranscriptEntryPartResult :many
+SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+WHERE entry_key = ?1 AND part_index = ?2
+  AND field IN (?3, ?4)
+ORDER BY field
+`
+
+type ListTranscriptEntryPartResultParams struct {
+	EntryKey    string `json:"entry_key"`
+	PartIndex   int64  `json:"part_index"`
+	OutputField int64  `json:"output_field"`
+	ErrorField  int64  `json:"error_field"`
+}
+
+type ListTranscriptEntryPartResultRow struct {
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
+}
+
+// The other parts of a long turn stay unread.
+func (q *Queries) ListTranscriptEntryPartResult(ctx context.Context, arg ListTranscriptEntryPartResultParams) ([]ListTranscriptEntryPartResultRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptEntryPartResult,
+		arg.EntryKey,
+		arg.PartIndex,
+		arg.OutputField,
+		arg.ErrorField,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptEntryPartResultRow{}
+	for rows.Next() {
+		var i ListTranscriptEntryPartResultRow
+		if err := rows.Scan(
+			&i.PartIndex,
+			&i.Field,
+			&i.Content,
+			&i.ContentEncoding,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptEntryParts = `-- name: ListTranscriptEntryParts :many
 SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
 WHERE entry_key = ?1

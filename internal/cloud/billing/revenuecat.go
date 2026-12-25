@@ -56,12 +56,18 @@ func NewRevenueCat(cfg RevenueCatConfig) (*RevenueCat, error) {
 }
 
 type revenueCatFailure struct {
-	Status int
+	Status int // Zero when no answer arrived.
 }
 
 func (e *revenueCatFailure) Error() string {
+	if e.Status == 0 {
+		return "cannot reach RevenueCat"
+	}
 	return fmt.Sprintf("RevenueCat request failed with status %d", e.Status)
 }
+
+// ErrorClass names the failure for logs.
+func (e *revenueCatFailure) ErrorClass() string { return providerClass("revenuecat", e.Status) }
 
 // authorized compares the webhook Authorization header in constant time.
 func (r *RevenueCat) authorized(header string) bool {
@@ -102,7 +108,7 @@ func (r *RevenueCat) request(ctx context.Context, method, appUserID string, out 
 	req.Header.Set("Accept", "application/json")
 	res, err := r.client.Do(req)
 	if err != nil {
-		return errors.New("cannot reach RevenueCat")
+		return &revenueCatFailure{}
 	}
 	defer func() {
 		_, drainErr := io.Copy(io.Discard, res.Body)

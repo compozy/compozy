@@ -1,7 +1,7 @@
 // Suite: per-worktree stream consumption
 // Invariant: lifecycle frames reread the worktree scope (list, detail, status, exit) once per
 // quiet window rather than once per frame, so a replayed history or a burst of frames cannot
-// multiply the same four reads or cancel its own in-flight fetches; a pending reread is paid when
+// multiply the same four reads; a frame during a read never aborts it; a pending reread is paid when
 // the connection goes away. Owning layer: workspace stream hook. Canonical suite: this hook test.
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
@@ -122,6 +122,41 @@ describe("useWorktreeStream", () => {
     }
   });
 
+  it("Should complete a slow exit plan during frames and then read it once more", async () => {
+    const { source, queryClient, view } = setup();
+    const key = workspaceKeys.worktreeExit(WORKSPACE_ID, WORKTREE_ID);
+    const reads: Array<{ signal: AbortSignal; resolve: (plan: string) => void }> = [];
+    queryClient.setQueryData(key, "old plan");
+    const unsubscribe = new QueryObserver(queryClient, {
+      queryKey: key,
+      staleTime: Infinity,
+      queryFn: ({ signal }) =>
+        new Promise<string>(resolve => {
+          reads.push({ signal, resolve });
+        }),
+    }).subscribe(() => {});
+    try {
+      for (const sequence of [1, 2, 3]) {
+        await act(async () => {
+          source.emit("worktree.status_refreshed", statusFrame(sequence));
+          await vi.advanceTimersByTimeAsync(WORKTREE_REREAD_COALESCE_MS);
+        });
+      }
+      expect(reads).toHaveLength(1);
+      expect(reads[0]!.signal.aborted).toBe(false);
+      await act(async () => {
+        reads[0]!.resolve("first plan");
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(queryClient.getQueryData(key)).toBe("first plan");
+      expect(reads).toHaveLength(2);
+    } finally {
+      unsubscribe();
+      view.unmount();
+      queryClient.clear();
+    }
+  });
+
   it("Should reread the worktree scope once for a replayed burst of status frames", () => {
     const { source, invalidate } = setup();
 
@@ -137,22 +172,22 @@ describe("useWorktreeStream", () => {
       vi.advanceTimersByTime(WORKTREE_REREAD_COALESCE_MS);
     });
     expect(invalidate).toHaveBeenCalledTimes(SCOPE_READS);
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: workspaceKeys.worktrees(WORKSPACE_ID),
-      exact: true,
-    });
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: workspaceKeys.worktreeDetail(WORKSPACE_ID, WORKTREE_ID),
-      exact: true,
-    });
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: workspaceKeys.worktreeStatus(WORKSPACE_ID, WORKTREE_ID),
-      exact: true,
-    });
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: workspaceKeys.worktreeExit(WORKSPACE_ID, WORKTREE_ID),
-      exact: true,
-    });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: workspaceKeys.worktrees(WORKSPACE_ID), exact: true },
+      { cancelRefetch: false }
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: workspaceKeys.worktreeDetail(WORKSPACE_ID, WORKTREE_ID), exact: true },
+      { cancelRefetch: false }
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: workspaceKeys.worktreeStatus(WORKSPACE_ID, WORKTREE_ID), exact: true },
+      { cancelRefetch: false }
+    );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: workspaceKeys.worktreeExit(WORKSPACE_ID, WORKTREE_ID), exact: true },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should reread the worktree scope once when the stream opens", () => {

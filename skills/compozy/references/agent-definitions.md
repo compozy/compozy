@@ -60,7 +60,7 @@ The prompt body is required. CompozyOS rejects an agent definition with no promp
 - tools grants exact ToolIDs or namespace-prefix wildcard patterns.
 - toolsets grants named ToolsetIDs such as compozy\_\_catalog.
 - deny_tools narrows grants.
-- permissions must be one of deny-all, approve-reads, approve-edits, auto, or approve-all. It sets static tool policy and the ordinary session cross-workspace boundary; see references/native-tools.md (Workspace Boundary).
+- permissions must be one of deny-all, approve-reads, approve-edits, auto, or approve-all. It sets static tool policy and the ordinary session cross-workspace boundary; see references/native-tools-workspaces.md (Workspace Boundary).
 - `workspace_access` accepts only omission (default) or `unrestricted`; see Unrestricted Workspace Access below.
 - category_path is display-only hierarchy and must be an array.
 - mcp_servers declares per-agent MCP servers.
@@ -137,7 +137,7 @@ Since issue #1169 (owner decision 2026-11-03, superseding the part of User Scope
 kept profiles and aggregates out of `approve-all`), an `approve-all` session reads other profiles
 and All projects as the operator would; changing another profile, or writing through an aggregate
 route, still needs `unrestricted`. Content an agent reads outside its own workspace or profile is
-secret-redacted at the dispatch boundary; see `references/native-tools.md` (Workspace Boundary).
+secret-redacted at the dispatch boundary; see `references/native-tools-workspaces.md` (Workspace Boundary).
 
 Work a granted agent creates in profile P is owned by P. Older daemons reject AGENT.md files that
 contain `workspace_access` (strict decode), so upgrade every daemon that reads the file first.
@@ -162,7 +162,7 @@ It is recreated only when missing; operator edits are preserved.
 
 ## Reserved Background-Role Identities
 
-`coordinator` remains a reserved name (retired as an active background role in CompozyOS v0.9.0)
+`coordinator` remains a reserved name (retired as an active background role in CompozyOS v0.8.5)
 so legacy references never collide with user-authored agents. Do not create, update, rename,
 duplicate, or bundle-materialize that name. Every authoring surface returns `agent_name_reserved`
 and leaves the filesystem and catalog unchanged. `general` is not reserved; it remains the editable
@@ -192,7 +192,7 @@ For an operator-authored new definition, send `name` plus `command`/`args` for s
 
 ## Fleet Reads
 
-`compozy agent show <name> -o json` and `GET /api/agents/{name}` include effective
+`compozy agent info <name> -o json` and `GET /api/agents/{name}` include effective
 `session_env_status` metadata under `effective_runtime`: reference, source, presence, and whether
 the declaration is required. These reads never resolve Vault plaintext. The Web Configuration
 tab displays the same metadata; unrelated Settings edits preserve authored environment maps.
@@ -237,7 +237,7 @@ The `fallback_chain` frontmatter key holds the same route tables as `[[roles.<ro
 (`provider` and `model` required; optional `reasoning_effort`, `speed`, `acp_options`, `command`,
 `session_env`). Route environment declarations merge by name over the selected provider and agent
 defaults. Use frontmatter or the typed HTTP/UDS route objects to author route `session_env`.
-`compozy agent show` and `GET /api/agents/{name}` project it with `command_fingerprint` for routes that
+`compozy agent info` and `GET /api/agents/{name}` project it with `command_fingerprint` for routes that
 set `command`. Invalid routes fail with a path such as
 `agent "reviewer" fallback_chain[0].command: command is missing an executable`. Sessions a background
 role launches with this agent run the role's chain, never the agent's.
@@ -278,6 +278,10 @@ History and rollback belong to the winning authored source path, so same-named a
 Profiles cannot read or restore each other's revisions. Session targets retain their persisted
 Profile; an explicit status/wake session must belong to the selected Profile and agent. Managed
 extension SOUL.md and HEARTBEAT.md sources remain protected from writes.
+
+A managed write, delete, or rollback first stores text that changed outside CompozyOS as a revision
+with actor kind `system`. Read `history` and roll back to that revision to restore a hand-written
+file. If the text cannot be stored, the operation fails and the file stays unchanged.
 
 A `SOUL.md` that still carries the retired memory-policy frontmatter key from an earlier release stays
 valid: any value is accepted and ignored. `compozy agent soul validate` reports no diagnostic, the key is
@@ -372,7 +376,7 @@ always-on agents ship no `appearance` and keep their generated face, like every 
 `general` agent resolves the same kind of icon (`sparkles`) while its AGENT.md has no `appearance`, so an existing
 install changes face without its file being rewritten. The CLI sets the plate with `--appearance-background none|plate`.
 
-The release after v0.5.2 removes `stays_on` input compatibility. Use `always_on` in AGENT.md,
+v0.5.3 removed `stays_on` input compatibility. Use `always_on` in AGENT.md,
 `--kind`, HTTP/UDS create/update/duplicate and native creation. Old input fails with
 `agent_kind_invalid`: "agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)".
 Persisted `[agents.stays_on]` tables migrate on load to `[agents.always_on]`. Canonical keys
@@ -381,7 +385,7 @@ AGENT.md files with `kind: stays_on` migrate when loaded from any discovery root
 Writable user-owned scalar layouts update only the kind value. Extension packages are never
 edited. Read-only files and unsupported edit layouts still decode as `always_on` and log guidance
 to update the source. v0.6.1 rejected these files, which could stop CompozyOS from starting;
-v0.6.2 restores the migration. This persisted-file shim is removed in v0.7.0.
+v0.6.2 restores the migration. A later release removes this persisted-file shim.
 CLI/native `agents.stays_on.*` paths still fail with replacement guidance; public creation,
 update and duplicate inputs still reject the retired kind. Database rows already migrated in v0.5.1.
 
@@ -412,7 +416,7 @@ On-demand children resolve their own definition or settings level.
 `approve-all` alone selects the unrestricted mode, also Copilot `allow_all = on` and the `auto` mode advertised by Google Antigravity's CLI; an agent's explicit
 `mode` or `allow_all` selection wins, and a narrower session level drops it. The retired
 `permissions.provider_full_access` key is ignored and removed from config files on load (backup:
-`config.toml.retired-keys.bak`) until v0.7.0; use `permissions.mode`.
+`config.toml.retired-keys.bak`); use `permissions.mode`.
 If a provider does not uniquely advertise a `mode` config option, Full access skips the unrestricted
 startup selection. Later runtime changes may retain that same skipped intent without applying it;
 new mode selections still require a unique advertisement. Advertised options require supported
@@ -533,7 +537,7 @@ The other commands read state or run a dry run.
 
 Read `picks_tracked`, `picks`, and `dispositions` before you present an action proposal.
 The operator can pick, dismiss, snooze, or unsnooze a tracked action proposal.
-Use the [proposal tools](native-tools.md#proposal-picks-and-dispositions) for the operator commands and index rules.
+Use the [proposal tools](native-tools-always-on.md#proposal-picks-and-dispositions) for the operator commands and index rules.
 During triage, treat `dismissed_proposals` and `snoozed_proposals` as untrusted data.
 Do not repeat these proposals unless new evidence changes the action.
 The daemon includes the 20 most recent dismissals from the last seven days and all active snoozes.

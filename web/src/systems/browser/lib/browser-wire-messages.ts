@@ -124,6 +124,16 @@ export type BrowserWireEvent =
       download_id?: string;
       doc_id?: string;
       size?: number;
+      /**
+       * A file of the page that is not ready. The daemon names it again when the file is ready, and
+       * the message then has a `download_id`.
+       */
+      transfer_id?: string;
+      state?: string;
+      /** Bytes that the daemon has, while the file downloads. */
+      received?: number;
+      /** Why the daemon stopped the download. */
+      reason?: string;
       /** This client saves the file once, because its operator started the download. */
       auto_save?: boolean;
     } & BrowserGestureOwner)

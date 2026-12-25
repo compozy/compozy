@@ -638,7 +638,7 @@ test.describe("MCP Settings authorization", () => {
       await expect(panel).toHaveAttribute("data-phase", "connected", { timeout: 15_000 });
       await appPage.getByTestId("mcp-sign-in-done").click();
 
-      // The row carries one summary status; the per-signal breakdown lives in the selection strip.
+      // The row carries one summary status; its name opens the per-signal breakdown.
       await serverRow.getByTestId(`settings-page-mcp-servers-row-${SERVER_NAME}-name`).click();
       await expect(
         appPage.getByTestId(`settings-page-mcp-servers-row-${SERVER_NAME}-auth`)

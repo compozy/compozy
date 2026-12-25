@@ -50,6 +50,6 @@ func (n *daemonNativeTools) sessionMarkSeen(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := core.SessionPayloadFromInfo(info)
+	payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }

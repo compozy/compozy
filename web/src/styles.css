@@ -16,6 +16,13 @@
 @source "../../packages/ui/src/**/*.{ts,tsx}";
 @source "../../node_modules/streamdown/dist/*.js";
 
+/* A sideways swipe that reaches the edge of a wide code block, table or diff must not go back in
+   the browser history. The public site keeps that gesture, so the rule is not in `@compozy/ui`. */
+html,
+body {
+  overscroll-behavior-x: none;
+}
+
 #app {
   min-height: 100%;
 }
@@ -470,13 +477,18 @@ html[data-reduce-motion="true"] .session-shimmer-band {
 
 /* Find in conversation (S8): match marks through the CSS Custom Highlight API,
    registered by the session viewport — a neutral glaze on every hit, the active
-   hit in the accent tint. Highlight pseudo-elements take colour only. */
-::highlight(session-find-match) {
+   hit in the accent tint. Highlight pseudo-elements take colour only. The rules
+   hold only inside a searched transcript (`useSessionFindHighlights` marks it):
+   a bare `::highlight` makes the browser compute a highlight style for each
+   element of the page on every restyle, with no search open. */
+[data-session-find-highlights]::highlight(session-find-match),
+[data-session-find-highlights] ::highlight(session-find-match) {
   background-color: var(--color-bar-fill);
   color: var(--color-fg);
 }
 
-::highlight(session-find-active) {
+[data-session-find-highlights]::highlight(session-find-active),
+[data-session-find-highlights] ::highlight(session-find-active) {
   background-color: var(--color-brand-tint-strong);
   color: var(--color-fg);
 }

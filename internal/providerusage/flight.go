@@ -146,7 +146,7 @@ func (s *Manager) collectOnce(
 	status := state.snapshot.Status
 	s.mu.Unlock()
 	if published {
-		s.observeCollection(profile, id, "", status, intent, started, skippedOutcome)
+		s.observeCollection(state, profile, id, "", status, intent, started, skippedOutcome)
 	}
 	if !allowed {
 		return skippedOutcome, false
@@ -193,7 +193,7 @@ func (s *Manager) collectOnce(
 	status = state.snapshot.Status
 	source := snapshotSource(state.snapshot)
 	s.mu.Unlock()
-	s.observeCollection(profile, id, source, status, intent, started, outcome)
+	s.observeCollection(state, profile, id, source, status, intent, started, outcome)
 	s.notifyAuthentication(ctx, target, outcome == nil && validated)
 
 	return outcome, false

@@ -56,14 +56,10 @@ export function ProvidersToolbar({
         <ListingToolbar.Filters>
           <DropdownMenu>
             <DropdownMenuTrigger
-              aria-label={m.settings_providers_filter_by_status({}, { locale })}
               data-testid="settings-providers-status-filter"
               render={<Button size="sm" type="button" variant="quiet" />}
             >
-              <span className="text-subtle">{m.settings_providers_status({}, { locale })}</span>
-              <span aria-hidden="true" className="text-faint">
-                :
-              </span>
+              <span className="text-subtle">{m.settings_providers_status({}, { locale })}:</span>
               <span className="font-medium">{statusLabels[statusValue]}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">

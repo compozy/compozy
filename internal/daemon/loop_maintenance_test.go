@@ -1,16 +1,21 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/retention"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -226,11 +231,245 @@ func TestLoopMaintenanceRuntimeActivatesRecoveredWorkers(t *testing.T) {
 	)
 }
 
+// gatedCoordinatorBackstop holds each drain until release, like a coordinator that runs a slow gate.
+type gatedCoordinatorBackstop struct {
+	release chan struct{}
+	calls   atomic.Int64
+}
+
+func (b *gatedCoordinatorBackstop) RunLoopCoordinatorBackstop(
+	context.Context,
+	time.Time,
+	actorpkg.Context,
+) (int, error) {
+	b.calls.Add(1)
+	<-b.release
+	return 1, nil
+}
+
+// Invariant: a slow gate does not stop the other maintenance work, and shutdown joins the coordinator
+// that the maintenance started. Owning layer: daemon Loop maintenance.
+func TestLoopMaintenanceShouldContinueDuringASlowGate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should recover leases and run proactive checks while a coordinator runs", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			backstop := &gatedCoordinatorBackstop{release: make(chan struct{})}
+			drain := newLoopCoordinatorDrain(backstop, nil, time.Now)
+			var recoveries []string
+			checks := 0
+			runtime, err := newLoopMaintenanceRuntime(
+				&recordingLeaseRecoverer{order: &recoveries},
+				nil,
+				loopMaintenanceSource{store: &recordingRegistry{}, coordinatorBackstop: drain},
+				nil,
+				func(context.Context) error { checks++; return nil },
+				time.Now,
+			)
+			if err != nil {
+				t.Fatalf("newLoopMaintenanceRuntime() error = %v", err)
+			}
+			worker := &loopMaintenanceWorker{
+				periodic: retention.NewPeriodicWorker("Loop maintenance", func(ctx context.Context) error {
+					_, err := runtime.runOnce(ctx)
+					return err
+				}, defaultLoopMaintenanceInterval, func(err error) { t.Errorf("maintenance error = %v", err) }),
+				drain: drain,
+			}
+			if err := worker.periodic.Start(t.Context()); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			time.Sleep(3*defaultLoopMaintenanceInterval + time.Second)
+			synctest.Wait()
+			if len(recoveries) != 4 || checks != 4 || backstop.calls.Load() != 1 {
+				t.Errorf("work during the gate: recoveries=%d checks=%d drains=%d, want 4/4/1",
+					len(recoveries), checks, backstop.calls.Load())
+			}
+
+			stopCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := worker.Shutdown(stopCtx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Shutdown(during the gate) error = %v, want the deadline", err)
+			}
+			close(backstop.release)
+			if err := worker.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown(after the gate) error = %v", err)
+			}
+			if calls := backstop.calls.Load(); calls != 1 {
+				t.Fatalf("drains after the shutdown = %d, want 1", calls)
+			}
+		})
+	})
+
+	t.Run("Should look again at the queue when a wake arrives during a drain", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			backstop := &gatedCoordinatorBackstop{release: make(chan struct{})}
+			drain := newLoopCoordinatorDrain(backstop, nil, time.Now)
+			request := func(step string, wantStarted int, wantDrains int64) {
+				t.Helper()
+				started, err := drain.RunLoopCoordinatorBackstop(t.Context(), time.Now(), actorpkg.Context{})
+				synctest.Wait()
+				if err != nil || started != wantStarted || backstop.calls.Load() != wantDrains {
+					t.Errorf("%s: started=%d drains=%d error=%v, want %d/%d",
+						step, started, backstop.calls.Load(), err, wantStarted, wantDrains)
+				}
+			}
+			request("first wake", 0, 1)
+			request("wake during the drain", 0, 1)
+			backstop.release <- struct{}{}
+			synctest.Wait()
+			if calls := backstop.calls.Load(); calls != 2 {
+				t.Errorf("drains after the first one ended = %d, want 2", calls)
+			}
+			backstop.release <- struct{}{}
+			synctest.Wait()
+			request("wake after the drains", 2, 3)
+			close(backstop.release)
+			if err := stopOwnedWorker(t.Context(), loopCoordinatorDrainLabel, drain.workers); err != nil {
+				t.Fatalf("stopOwnedWorker() error = %v", err)
+			}
+		})
+	})
+}
+
+// coordinatorQueueLab models the queue, the claim, and the run of coordinators with one clock.
+type coordinatorQueueLab struct {
+	*recordingRegistry
+	now    time.Time
+	gate   time.Duration
+	busy   bool
+	queued []execution.QueuedCoordinator
+	leases []time.Duration
+}
+
+func (l *coordinatorQueueLab) ListQueuedLoopCoordinatorWorkspaces(
+	context.Context,
+	actorpkg.ReadScope,
+) ([]string, error) {
+	return []string{"ws-1"}, nil
+}
+
+func (l *coordinatorQueueLab) NextQueuedLoopCoordinator(
+	context.Context,
+	execution.Scope,
+) (execution.QueuedCoordinator, error) {
+	if len(l.queued) == 0 {
+		return execution.QueuedCoordinator{}, execution.ErrNoClaimableExecution
+	}
+	return l.queued[0], nil
+}
+
+func (l *coordinatorQueueLab) Claim(
+	_ context.Context,
+	request execution.ClaimRequest,
+	_ actorpkg.Context,
+) (*execution.Claim, error) {
+	if l.busy {
+		return nil, execution.ErrActiveCoordinatorLease
+	}
+	claimedAt := request.At
+	if claimedAt.IsZero() {
+		claimedAt = l.now
+	}
+	l.queued = l.queued[1:]
+	l.leases = append(l.leases, claimedAt.Add(request.LeaseDuration).Sub(l.now))
+	return &execution.Claim{Lease: execution.Lease{Key: request.Key}, ClaimToken: "token"}, nil
+}
+
+func (l *coordinatorQueueLab) Start(
+	context.Context,
+	execution.Fence,
+	actorpkg.Context,
+) (*execution.TerminalState, error) {
+	l.now = l.now.Add(l.gate)
+	return &execution.TerminalState{Status: execution.StatusCompleted}, nil
+}
+
+// Invariant: a coordinator that follows a slow gate starts with a full lease, and an operator can see
+// which Loop run waits for the gate. Owning layer: daemon coordinator drain.
+func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
+	t.Parallel()
+
+	newLab := func(executionIDs ...string) (*coordinatorQueueLab, *bytes.Buffer, loopMaintenanceSource) {
+		lab := &coordinatorQueueLab{
+			recordingRegistry: &recordingRegistry{},
+			now:               time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC),
+			gate:              4 * execution.DefaultLeaseDuration,
+		}
+		for _, id := range executionIDs {
+			lab.queued = append(lab.queued, execution.QueuedCoordinator{
+				WorkspaceID: "ws-1", RunID: "run-" + id, ExecutionID: id,
+			})
+		}
+		logs := &bytes.Buffer{}
+		return lab, logs, loopMaintenanceSource{
+			coordinators: lab, executions: lab, store: lab,
+			coordinatorWait: &loopCoordinatorWait{logger: slog.New(slog.NewTextHandler(logs, nil))},
+		}
+	}
+
+	t.Run("Should claim the next coordinator with a full lease after a gate longer than a lease", func(t *testing.T) {
+		t.Parallel()
+
+		lab, _, source := newLab("exec-1", "exec-2")
+		started, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{})
+		if err != nil || started != 2 {
+			t.Fatalf("RunLoopCoordinatorBackstop() = %d, %v, want 2 coordinators", started, err)
+		}
+		want := []time.Duration{execution.DefaultLeaseDuration, execution.DefaultLeaseDuration}
+		if !slices.Equal(lab.leases, want) {
+			t.Fatalf("leases at the claim = %v, want %v", lab.leases, want)
+		}
+	})
+
+	t.Run("Should report a long wait one time and start a new report after the wait", func(t *testing.T) {
+		t.Parallel()
+
+		lab, logs, source := newLab("exec-1", "exec-2")
+		attempt := func(step string, wantReports int) {
+			t.Helper()
+			if _, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{}); err != nil {
+				t.Fatalf("%s: RunLoopCoordinatorBackstop() error = %v", step, err)
+			}
+			if got := strings.Count(logs.String(), "execution_id="); got != wantReports {
+				t.Fatalf("%s: reports = %d, want %d:\n%s", step, got, wantReports, logs.String())
+			}
+		}
+		lab.busy = true
+		attempt("start of the wait", 0)
+		lab.now = lab.now.Add(loopCoordinatorWaitReportDelay)
+		attempt("long wait", 1)
+		lab.now = lab.now.Add(loopCoordinatorWaitReportDelay)
+		attempt("longer wait", 1)
+		if !strings.Contains(logs.String(), "execution_id=exec-1") {
+			t.Fatalf("report does not name the waiting execution:\n%s", logs.String())
+		}
+		lab.busy = false
+		attempt("end of the wait", 1)
+		lab.busy = true
+		lab.queued = append(lab.queued, execution.QueuedCoordinator{
+			WorkspaceID: "ws-1", RunID: "run-exec-3", ExecutionID: "exec-3",
+		})
+		attempt("start of a new wait", 1)
+		lab.now = lab.now.Add(loopCoordinatorWaitReportDelay)
+		attempt("long new wait", 2)
+	})
+}
+
 type recordingMaintenanceSweepStore struct {
 	*recordingRegistry
-	order        *[]string
-	watchGapNext looppkg.ParkedWatchEventScanCursor
-	watchGapErr  error
+	order         *[]string
+	watchGapNext  looppkg.ParkedWatchEventScanCursor
+	watchGapErr   error
+	watchPollNext looppkg.ParkedWatchEventScanCursor
+	retryNext     looppkg.RetryDueCursor
+	waitNext      looppkg.WaitDueCursor
+	escalateNext  looppkg.WaitEscalationCursor
+	dueErr        error
 }
 
 func (s *recordingMaintenanceSweepStore) EnqueueWatchEventsGapWakesPage(
@@ -244,6 +483,17 @@ func (s *recordingMaintenanceSweepStore) EnqueueWatchEventsGapWakesPage(
 	return nil, s.watchGapNext, s.watchGapErr
 }
 
+func (s *recordingMaintenanceSweepStore) EnqueueDueLoopWatchPollsPage(
+	context.Context,
+	actorpkg.Origin,
+	time.Time,
+	looppkg.ParkedWatchEventScanCursor,
+	int,
+) ([]execution.Execution, looppkg.ParkedWatchEventScanCursor, error) {
+	*s.order = append(*s.order, "watch_poll")
+	return nil, s.watchPollNext, s.dueErr
+}
+
 func (s *recordingMaintenanceSweepStore) EnqueueDueLoopRetryWakesPage(
 	context.Context,
 	actorpkg.Origin,
@@ -252,7 +502,7 @@ func (s *recordingMaintenanceSweepStore) EnqueueDueLoopRetryWakesPage(
 	int,
 ) ([]execution.Execution, looppkg.RetryDueCursor, error) {
 	*s.order = append(*s.order, "retry_due")
-	return nil, looppkg.RetryDueCursor{}, nil
+	return nil, s.retryNext, s.dueErr
 }
 
 func (s *recordingMaintenanceSweepStore) ResumeDueLoopWaitsPage(
@@ -262,7 +512,7 @@ func (s *recordingMaintenanceSweepStore) ResumeDueLoopWaitsPage(
 	int,
 ) ([]execution.Execution, looppkg.WaitDueCursor, error) {
 	*s.order = append(*s.order, "wait_resume")
-	return nil, looppkg.WaitDueCursor{}, nil
+	return nil, s.waitNext, s.dueErr
 }
 
 func (s *recordingMaintenanceSweepStore) EscalateDueLoopWaitsPage(
@@ -272,7 +522,7 @@ func (s *recordingMaintenanceSweepStore) EscalateDueLoopWaitsPage(
 	int,
 ) (looppkg.WaitEscalationCursor, error) {
 	*s.order = append(*s.order, "wait_escalate")
-	return looppkg.WaitEscalationCursor{}, nil
+	return s.escalateNext, s.dueErr
 }
 
 func (s *recordingMaintenanceSweepStore) SweepAdmissionClaims(
@@ -282,6 +532,16 @@ func (s *recordingMaintenanceSweepStore) SweepAdmissionClaims(
 ) (int, error) {
 	*s.order = append(*s.order, "admission_sweep")
 	return 0, nil
+}
+
+type recordingEventWaitRecoverer struct {
+	order *[]string
+	err   error
+}
+
+func (r *recordingEventWaitRecoverer) RecoverParkedEventWaits(context.Context) error {
+	*r.order = append(*r.order, "event_waits")
+	return r.err
 }
 
 func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
@@ -298,10 +558,13 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 		watchGapNext:      nextCursor,
 		watchGapErr:       watchGapErr,
 	}
+	eventWaitErr := errors.New("event wait failed")
 	watchState := newLoopWatchEventsGapScanState()
 	source := loopMaintenanceSource{
 		store:                  sweepStore,
 		watchEventsGapScan:     watchState,
+		watchPollScan:          newLoopWatchPollScanState(),
+		eventWaits:             &recordingEventWaitRecoverer{order: &order, err: eventWaitErr},
 		loopRetryDueScan:       newLoopRetryDueScanState(),
 		loopWaitDueScan:        newLoopWaitDueScanState(),
 		loopWaitEscalationScan: newLoopWaitEscalationScanState(),
@@ -318,8 +581,8 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 		time.Date(2026, 4, 28, 12, 0, 0, 0, time.UTC),
 		principal,
 	)
-	if !errors.Is(err, watchGapErr) {
-		t.Fatalf("RunLoopCoordinatorBackstop() error = %v, want %v", err, watchGapErr)
+	if !errors.Is(err, watchGapErr) || !errors.Is(err, eventWaitErr) {
+		t.Fatalf("RunLoopCoordinatorBackstop() error = %v, want %v and %v", err, watchGapErr, eventWaitErr)
 	}
 	if started != 1 {
 		t.Fatalf("RunLoopCoordinatorBackstop() started = %d, want 1", started)
@@ -329,6 +592,8 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 	}
 	want := []string{
 		"watch_gap",
+		"watch_poll",
+		"event_waits",
 		"retry_due",
 		"wait_resume",
 		"wait_escalate",
@@ -337,6 +602,56 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 	}
 	if !slices.Equal(order, want) {
 		t.Fatalf("sweep order = %v, want %v", order, want)
+	}
+}
+
+func TestLoopMaintenanceSourceKeepsDueScanProgressAfterRowErrors(t *testing.T) {
+	t.Parallel()
+
+	var order []string
+	dueAt := time.Date(2026, 4, 28, 11, 0, 0, 0, time.UTC)
+	rowErr := errors.New("one row failed")
+	sweepStore := &recordingMaintenanceSweepStore{
+		recordingRegistry: &recordingRegistry{},
+		order:             &order,
+		watchPollNext: looppkg.ParkedWatchEventScanCursor{
+			WorkspaceID: "ws-1", LoopRunID: "looprun-4", NodeID: "watch-node",
+		},
+		retryNext:    looppkg.RetryDueCursor{NextAttemptAt: dueAt, LoopRunID: "looprun-1", Generation: 1},
+		waitNext:     looppkg.WaitDueCursor{ResumeAt: dueAt, LoopRunID: "looprun-2", Generation: 1},
+		escalateNext: looppkg.WaitEscalationCursor{NextEscalationAt: dueAt, LoopRunID: "looprun-3", Generation: 1},
+		dueErr:       rowErr,
+	}
+	source := loopMaintenanceSource{
+		store:                  sweepStore,
+		watchPollScan:          newLoopWatchPollScanState(),
+		loopRetryDueScan:       newLoopRetryDueScanState(),
+		loopWaitDueScan:        newLoopWaitDueScanState(),
+		loopWaitEscalationScan: newLoopWaitEscalationScanState(),
+	}
+	ctx := testutil.Context(t)
+	now := dueAt.Add(time.Hour)
+	for name, scan := range map[string]func() error{
+		"poll":     func() error { return source.enqueueDueWatchPolls(ctx, actorpkg.Origin{}, now) },
+		"retry":    func() error { return source.enqueueDueLoopRetryWakes(ctx, actorpkg.Origin{}, now) },
+		"timer":    func() error { return source.resumeDueLoopWaits(ctx, now) },
+		"escalate": func() error { return source.escalateDueLoopWaits(ctx, now) },
+	} {
+		if err := scan(); !errors.Is(err, rowErr) {
+			t.Fatalf("%s scan error = %v, want %v", name, err, rowErr)
+		}
+	}
+	if source.watchPollScan.cursor != sweepStore.watchPollNext ||
+		source.loopRetryDueScan.cursor != sweepStore.retryNext ||
+		source.loopWaitDueScan.cursor != sweepStore.waitNext ||
+		source.loopWaitEscalationScan.cursor != sweepStore.escalateNext {
+		t.Fatalf(
+			"due cursors = %+v, %+v, %+v, %+v, want the progress of each page",
+			source.watchPollScan.cursor,
+			source.loopRetryDueScan.cursor,
+			source.loopWaitDueScan.cursor,
+			source.loopWaitEscalationScan.cursor,
+		)
 	}
 }
 

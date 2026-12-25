@@ -3,7 +3,7 @@
    theming through inherited `--trees-*-override` and `--diffs-*` custom
    properties. This file maps them once onto tokens.css roles, so light and dark
    follow the token theme. The file-type hues are its only colour literals. Syntax colours
-   come from the Shiki pair in lib/code-theme.ts. Visual gaps are fixed here,
+   come from the Shiki pair in lib/code-themes.ts. Visual gaps are fixed here,
    never at callsites. */
 
 /* File-type hues: the values Pierre gives its coloured icons. Pierre declares them inside the

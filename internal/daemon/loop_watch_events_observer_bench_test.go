@@ -183,6 +183,7 @@ func newLoopWatchEventsObserverForBenchmark(
 	b.Helper()
 	observer, err := newLoopWatchEventsObserver(
 		watchStore,
+		watchStore,
 		&recordingWatchEventsBackstop{},
 		func() time.Time { return time.Date(2026, 7, 9, 11, 30, 0, 0, time.UTC) },
 	)

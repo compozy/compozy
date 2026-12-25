@@ -21,9 +21,10 @@ var errTokenSignature = errors.New("identity token signature is invalid")
 
 // rsaKeyCache holds the RS256 signing keys of one identity provider.
 type rsaKeyCache struct {
-	mu     sync.Mutex
-	keys   map[string]*rsa.PublicKey
-	loaded time.Time
+	mu        sync.Mutex
+	keys      map[string]*rsa.PublicKey
+	loaded    time.Time
+	requested time.Time
 }
 
 // verifyRS256 verifies a compact RS256 JWS with a key from endpoint and returns its payload.
@@ -74,21 +75,41 @@ type providerJWK struct {
 	Type, Algorithm, Use, KeyID, Modulus, Exponent string
 }
 
-// rsaKey returns the key named kid, or nil when the provider does not publish it.
+// rsaKey returns the key named kid, or nil when the provider does not publish it. While the provider does not answer,
+// a known key stays valid for keyMaxAge after its last load.
 func (o *OAuth) rsaKey(
 	ctx context.Context, cache *rsaKeyCache, endpoint, kid string, now time.Time,
 ) (*rsa.PublicKey, error) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	const ttl, refreshFloor = time.Hour, 10 * time.Second
-	age := now.Sub(cache.loaded)
-	if cache.keys[kid] != nil && age < ttl || !cache.loaded.IsZero() && age < refreshFloor {
-		if cache.keys == nil {
+	const ttl, keyMaxAge, refreshFloor = time.Hour, 24 * time.Hour, 10 * time.Second
+	age, known := now.Sub(cache.loaded), cache.keys[kid]
+	if age >= keyMaxAge {
+		known = nil
+	}
+	if known != nil && age < ttl {
+		return known, nil
+	}
+	if !cache.requested.IsZero() && now.Sub(cache.requested) < refreshFloor {
+		if known == nil && cache.requested.After(cache.loaded) {
 			return nil, errProvider
 		}
-		return cache.keys[kid], nil
+		return known, nil
 	}
-	cache.loaded = now
+	cache.requested = now
+	keys, err := o.rsaKeys(ctx, endpoint)
+	if err != nil {
+		if known != nil {
+			return known, nil
+		}
+		return nil, err
+	}
+	cache.keys, cache.loaded = keys, now
+	return keys[kid], nil
+}
+
+// rsaKeys reads the signing keys that endpoint publishes now.
+func (o *OAuth) rsaKeys(ctx context.Context, endpoint string) (map[string]*rsa.PublicKey, error) {
 	var document struct {
 		Keys []struct {
 			Type      string `json:"kty"`
@@ -100,7 +121,6 @@ func (o *OAuth) rsaKey(
 		} `json:"keys"`
 	}
 	if err := o.request(ctx, endpoint, "", nil, &document); err != nil {
-		cache.keys = nil
 		return nil, err
 	}
 	keys := make(map[string]*rsa.PublicKey)
@@ -109,14 +129,15 @@ func (o *OAuth) rsaKey(
 		key := k.publicKey()
 		if key != nil {
 			if keys[k.KeyID] != nil {
-				cache.keys = nil
-				return nil, errProvider
+				return nil, providerFailed(ctx, endpoint, "duplicate_key")
 			}
 			keys[k.KeyID] = key
 		}
 	}
-	cache.keys = keys
-	return keys[kid], nil
+	if len(keys) == 0 {
+		return nil, providerFailed(ctx, endpoint, "no_keys")
+	}
+	return keys, nil
 }
 
 func (k providerJWK) publicKey() *rsa.PublicKey {

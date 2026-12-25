@@ -57,7 +57,7 @@ Walk:
 7. Choose **Finder**: the file is revealed and selected, never opened or executed.
 8. Open `.env` or a key file inside the project and choose a target: a native sheet titled
    "Open a file that may contain credentials?" appears. A path outside the project shows
-   "Open file outside this workspace?" with "It is outside the session's workspace." Cancel
+   "Open file outside this project?" with "It is outside the session's project." Cancel
    launches nothing. `.env.example`, `.env.sample` and `.env.template` open without asking.
 9. Make the remembered editor unavailable (uninstall it, or remove it from PATH and relaunch). The
    toast reads "<Editor> is no longer available", nothing launches, and the menu no longer lists it.

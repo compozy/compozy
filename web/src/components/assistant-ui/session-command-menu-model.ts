@@ -21,6 +21,7 @@ import {
   Target,
   Zap,
 } from "@compozy/ui/icons";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 export type SessionCommandLane = "builtin" | "agent" | "skill";
 
@@ -153,18 +154,18 @@ export function commandItemPresentation(
 
 function rankCommand(command: SessionComposerCommand, normalizedQuery: string): number | null {
   if (normalizedQuery.length === 0) return 0;
-  const token = command.token.toLocaleLowerCase();
+  const token = foldSearchText(command.token);
   const bareToken = token.startsWith("/") ? token.slice(1) : token;
-  const label = command.label.toLocaleLowerCase();
+  const label = foldSearchText(command.label);
   if (bareToken.startsWith(normalizedQuery) || label.startsWith(normalizedQuery)) return 0;
   if (
     bareToken.includes(normalizedQuery) ||
     label.includes(normalizedQuery) ||
-    command.id.toLocaleLowerCase().includes(normalizedQuery)
+    searchTextIncludes(command.id, normalizedQuery)
   ) {
     return 1;
   }
-  if (command.description?.toLocaleLowerCase().includes(normalizedQuery) === true) return 2;
+  if (searchTextIncludes(command.description ?? "", normalizedQuery)) return 2;
   return null;
 }
 
@@ -177,7 +178,7 @@ export function searchCommandSections(
   sections: readonly SessionComposerCommandSection[],
   query: string
 ): Unstable_TriggerItem[] {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   const results: Unstable_TriggerItem[] = [];
   for (const section of sections) {
     const ranked: { command: SessionComposerCommand; rank: number }[] = [];

@@ -70,6 +70,9 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 		if affected == 0 {
 			return fmt.Errorf("store: delete session %q: %w", target, store.ErrSessionNotFound)
 		}
+		if err := queries.DeleteFinishedToolProcessesBySession(ctx, target); err != nil {
+			return fmt.Errorf("store: delete process records of session %q: %w", target, err)
+		}
 		return markDerivationChildDeleted(ctx, queries, target, deletedAt)
 	})
 }

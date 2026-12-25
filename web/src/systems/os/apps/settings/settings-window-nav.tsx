@@ -23,7 +23,7 @@ import {
 } from "@/systems/settings/lib/sections";
 import type { SettingsSectionDescriptor, SettingsSectionSlug } from "@/systems/settings/types";
 
-export interface SettingsWindowNavProps extends Omit<ComponentProps<"nav">, "children"> {
+export interface SettingsWindowNavProps extends Omit<ComponentProps<"nav">, "children" | "ref"> {
   activeSlug: string;
   connection: ConnectionStatus;
   /** Optional count badges per section slug (e.g. warning count for new sign-ins on Account). */
@@ -57,6 +57,7 @@ export function SettingsWindowNav({
 
   return (
     <SettingsNavFrame
+      activeSlug={activeSlug}
       className={className}
       footer={
         <ConnectionIndicator

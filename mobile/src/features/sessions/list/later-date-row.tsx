@@ -10,6 +10,7 @@ import { formatReturnTime } from "./session-later-times";
 
 export interface LaterDateRowProps {
   value: Date;
+  /** The time now: a session returns later. */
   minimum: Date;
   selected: boolean;
   disabled?: boolean;
@@ -67,7 +68,7 @@ function DialogsRow({ value, minimum, selected, disabled, onSelect, onChange }: 
     <>
       <ChoiceRow
         label={m.mobile_list_pick_a_date({}, { locale })}
-        detail={selected ? formatReturnTime(value, locale) : undefined}
+        detail={selected ? formatReturnTime(value, minimum, locale) : undefined}
         selected={selected}
         disabled={disabled}
         onPress={() => {

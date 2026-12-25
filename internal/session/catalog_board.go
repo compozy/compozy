@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -216,8 +218,12 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 	}
 	visible, err := m.projectSessionMoves(ctx, infos, true)
 	if err != nil {
-		m.logger.WarnContext(ctx, "session: read live catalog move visibility", "error", err)
-		return nil, excludedIDs
+		m.logger.Log(
+			ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn),
+			"session: read live catalog move visibility", "error", err,
+		)
+		// The live rows are newer than the stored rows that would replace them.
+		return infos, excludedIDs
 	}
 	return visible, excludedIDs
 }

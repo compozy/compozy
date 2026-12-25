@@ -22,6 +22,23 @@ describe("parseMarkdown", () => {
     );
   });
 
+  it("Should keep a link only when the phone can open its address", () => {
+    const [block] = parseMarkdown(
+      "See [the **client**](src/client.go:136), [](docs/a.md), and <ana@example.com>"
+    );
+    expect(block).toEqual({
+      type: "paragraph",
+      children: [
+        text("See "),
+        { type: "code", text: "the client" },
+        text(", "),
+        { type: "code", text: "docs/a.md" },
+        text(", and "),
+        { type: "link", href: "mailto:ana@example.com", children: [text("ana@example.com")] },
+      ],
+    });
+  });
+
   it("Should keep the checked state of task items and the start of ordered lists", () => {
     expect(parseMarkdown("- [x] Done\n- [ ] Open")).toMatchObject([
       { type: "list", ordered: false, items: [{ checked: true }, { checked: false }] },

@@ -3,7 +3,10 @@ package browser
 import (
 	"context"
 	"errors"
+	"time"
 )
+
+const hiddenDrainTimeout = 3 * time.Second
 
 // Only the driver that sent the releases can prove that the old input ended.
 type pendingFence interface {
@@ -16,6 +19,20 @@ type fenceWait struct {
 	fence      pendingFence
 	epoch      uint64
 	generation uint64
+}
+
+// drainLimitLocked gives a hidden desktop page more time to end its last input.
+// Chromium draws such a page once each second, and each input waits for a frame.
+func (c *SessionControl) drainLimitLocked() time.Duration {
+	if c.page.desktopClient == "" {
+		return DrainTimeout
+	}
+	for _, view := range c.page.views {
+		if view.desktop && view.visible {
+			return DrainTimeout
+		}
+	}
+	return hiddenDrainTimeout
 }
 
 func cancelFence(err error) {

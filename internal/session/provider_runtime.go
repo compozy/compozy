@@ -44,7 +44,10 @@ func (r envProviderSecretResolver) ResolveRef(ctx context.Context, ref string) (
 	if r.lookupEnv == nil {
 		return "", errors.New("session: provider env lookup is not configured")
 	}
-	envName := strings.TrimSpace(strings.TrimPrefix(normalized, "env:"))
+	envName, err := vault.EnvNameFromRef(normalized)
+	if err != nil {
+		return "", err
+	}
 	value, ok := r.lookupEnv(envName)
 	if !ok || strings.TrimSpace(value) == "" {
 		return "", fmt.Errorf("%w: env:%s", vault.ErrMissingSecret, envName)

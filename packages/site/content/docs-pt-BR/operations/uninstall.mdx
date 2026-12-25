@@ -1,0 +1,119 @@
+---
+title: "Desinstalar o CompozyOS"
+description: "Remova o serviço de usuário, o app desktop, o comando compozy, as chaves armazenadas e, se quiser, os seus dados."
+---
+
+Para remover apenas o programa e manter os dados, siga as etapas 2 a 6. Depois, você pode instalar o CompozyOS de novo e usar os mesmos dados.
+
+<OperatorNote>
+  O diretório inicial do CompozyOS contém as suas sessões, a chave do Vault e as worktrees
+  gerenciadas. Depois de excluído, nenhum comando recupera os dados.
+</OperatorNote>
+
+## 1. Salve os seus dados
+
+Siga esta etapa se for excluir os dados ou se ainda não tiver certeza.
+
+- [Faça backup de todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home).
+- Faça commit ou copie as alterações das worktrees gerenciadas. Por padrão, elas ficam em `$COMPOZY_HOME/worktrees/`. Para listar as worktrees de um projeto, execute `git worktree list` na pasta do projeto.
+
+## 2. Remova este computador da sua conta
+
+Com o daemon em execução, saia da conta.
+
+```bash
+compozy account logout --unlink
+```
+
+O comando encerra a sessão da conta neste computador e interrompe o acesso remoto a ele. Para excluir a própria conta, leia [Exclua sua conta](/docs/account/sign-in#deleting-your-account).
+
+## 3. Pare o CompozyOS
+
+1. Feche o app desktop.
+2. Se você executou `compozy service install`, remova o serviço de usuário. Caso contrário, o serviço inicia o daemon de novo.
+
+   ```bash
+   compozy service uninstall
+   ```
+
+3. Pare o daemon e remova os arquivos de execução dele.
+
+   ```bash
+   compozy uninstall
+   ```
+
+Esse comando remove `daemon.sock`, `daemon.lock` e `daemon.json`. Ele mantém a configuração, as sessões e todos os outros dados. Ele não remove o app desktop nem o comando `compozy`.
+
+Se `COMPOZY_MANAGED` estiver definida, `compozy uninstall` não altera nada e mostra o comando do gerenciador de pacotes. Nesse caso, execute `compozy daemon stop`.
+
+## 4. Exclua os dados
+
+Pule esta etapa se quiser manter os dados. O comando a seguir faz o mesmo que `compozy uninstall` e depois exclui todo o diretório inicial.
+
+```bash
+compozy uninstall --purge --force
+```
+
+O comando exclui os bancos de dados, as sessões, a chave do Vault, a configuração, as extensões e as worktrees gerenciadas. Ele também exclui `bin/compozy`, o runtime do app desktop. `--purge` sem `--force` não exclui nada. No Windows, o programa não pode excluir o próprio arquivo durante a execução. Siga primeiro a etapa 5 e depois exclua `%USERPROFILE%\.compozy` no Explorador de Arquivos.
+
+Os arquivos abaixo ficam fora do diretório inicial. Exclua-os se não precisar mais deles.
+
+| Arquivos                                     | Local                                                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Agentes, skills e configuração de um projeto | O diretório `.compozy/` na pasta do projeto. Ele pode fazer parte do repositório Git, então fale antes com a sua equipe. |
+| Worktrees gerenciadas em outro local         | A raiz definida em `[worktrees]` [na sua configuração](/docs/worktrees/configuration)                                    |
+| Chromium baixado por um daemon sem o app     | macOS: `~/Library/Caches/compozy/`. Linux: `~/.cache/compozy/`. Windows: `%LocalAppData%\compozy`                        |
+
+Depois de excluir worktrees, execute `git worktree prune` na pasta de cada projeto. O Git então remove os registros das worktrees que não existem mais. As branches permanecem.
+
+## 5. Remova o app desktop
+
+| Instalação      | O que fazer                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS           | Mova o **CompozyOS** da pasta Aplicativos para o Lixo.                                                                                          |
+| Windows         | Abra **Configurações → Aplicativos → Aplicativos instalados**, selecione **CompozyOS** e depois **Desinstalar**. O diretório inicial permanece. |
+| Linux, `.deb`   | Execute `sudo apt remove compozyos`.                                                                                                            |
+| Linux, AppImage | Exclua o arquivo AppImage, `~/.local/share/applications/compozyos.desktop` e `~/.local/share/icons/hicolor/512x512/apps/compozyos.png`.         |
+
+## 6. Remova o comando `compozy`
+
+| Instalação                 | O que fazer                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Script de instalação       | Exclua o arquivo que `command -v compozy` mostra: `/usr/local/bin/compozy` ou `~/.local/bin/compozy`. |
+| Link criado pelo app macOS | Exclua o mesmo arquivo. Ele é um link para `~/.compozy/bin/compozy`.                                  |
+| Homebrew                   | Execute `brew uninstall compozy/compozy/compozy`.                                                     |
+| npm                        | Execute `npm uninstall -g @compozy/cli`.                                                              |
+| Linux, comando em `.deb`   | Execute `sudo apt remove compozy`.                                                                    |
+| Linux, comando em `.rpm`   | Execute `sudo dnf remove compozy`.                                                                    |
+| Windows                    | Exclua `compozy.exe` e remova o diretório dele do `Path` do usuário, se você o adicionou.             |
+
+## 7. Exclua as chaves armazenadas
+
+O CompozyOS guarda chaves no armazenamento de credenciais do sistema operacional: Acesso às Chaves no macOS, o chaveiro do Secret Service no Linux e o Gerenciador de Credenciais no Windows. Procure por `compozy` e exclua estes itens.
+
+| Item                       | Conteúdo                                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `compozy.account`          | As chaves deste computador para a sua conta.                                                                     |
+| `compozy-vault`            | A chave do Vault, somente se você [a moveu para o chaveiro](/docs/configuration/vault#opt-in-to-the-os-keyring). |
+| `CompozyOS browser logins` | A chave dos logins importados do Chrome, somente no macOS.                                                       |
+
+Se você mantiver o diretório inicial, mantenha `compozy-vault` e `CompozyOS browser logins`. Sem eles, os segredos armazenados e os logins importados não abrem.
+
+## 8. Confira o resultado
+
+Abra um novo terminal no macOS ou no Linux e execute estes comandos.
+
+```bash
+command -v compozy
+pgrep -fl 'compozy daemon start'
+ls ~/Library/LaunchAgents/com.compozy.daemon.plist ~/.config/systemd/user/compozy.service
+ls -d "${COMPOZY_HOME:-$HOME/.compozy}"
+```
+
+Os dois primeiros comandos não devem mostrar nada, e o terceiro deve informar que os arquivos não existem. O último mostra o diretório inicial apenas se você manteve os dados.
+
+## Páginas relacionadas
+
+- A página [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) ajuda a manter os dados.
+- A página [Instalação](/docs/getting-started/installation) mostra como instalar o CompozyOS de novo.
+- A página [Locais dos arquivos](/docs/configuration/file-locations) descreve cada arquivo.

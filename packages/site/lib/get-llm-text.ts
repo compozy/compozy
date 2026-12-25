@@ -11,7 +11,7 @@ import {
   type SdkGuideLink,
 } from "@/lib/sdk-reference-markdown";
 import type { docsSource } from "@/lib/source";
-import { absoluteUrl } from "@/lib/site-config";
+import { absoluteUrl, canonicalPath } from "@/lib/site-config";
 
 type DocsPage = InferPageType<typeof docsSource>;
 
@@ -59,7 +59,7 @@ export async function getLLMText(page: DocsPage, locale: Locale = "en"): Promise
 
   return [
     `# ${page.data.title}`,
-    `URL: ${absoluteUrl(sitePath(page.url, locale))}`,
+    `URL: ${absoluteUrl(sitePath(canonicalPath(page.url), locale))}`,
     "",
     description,
     "",

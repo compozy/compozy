@@ -73,3 +73,23 @@ Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar st
 The toolbar's **Always-on agents** shelf lists every always-on agent's main session in scope,
 flat with location lines, whatever the placement; the walk lives in `ET-web-session-list-pinned`
 ("Always-on shelf"). Step 1's inline rows are unchanged on the Active shelf.
+
+## QA impact 2026-12-24 (web sweep)
+
+1. Stop the daemon and turn a schedule off in the Companion Panel. A notice says "Couldn't update
+   the schedule" with its name, and the switch keeps the state that the daemon last sent.
+2. In the memory editor of the agent, press Go back to Version 1 while the daemon is stopped. A
+   notice says "Couldn't restore MEMORY.md" with the reason, and the notes on screen stay.
+3. Set the automation time zone to America/Sao_Paulo. Create a schedule for the agent with its own
+   zone and one without a zone. The Companion Panel and Check-ins show the second one in
+   America/Sao_Paulo, also when HEARTBEAT.md has another zone. Each row names its zone one time.
+4. Open Check-ins on a slow connection. The schedules card shows a loading state, and it says
+   "No schedules yet" only after the daemon answers with no schedule.
+
+## QA impact 2026-12-25 (cron weekdays of a schedule)
+
+Not walked. In step 4, open **Edit cron expression** of a schedule and enter `0 9 * * 5-7`. The field
+says that the expression is not valid and that the weekdays go from 0 (Sunday) to 6. Enter
+`0 9 * * 0,5,6` and save: the schedule reads Friday, Saturday and Sunday after a reload. Create a job
+with `0 9 ? * 1-5` in the CLI and open it in the web app: the picker shows no error, and a change to
+its name saves.

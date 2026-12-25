@@ -15,8 +15,10 @@ import (
 	"github.com/compozy/compozy/internal/outboundpolicy"
 	"github.com/compozy/compozy/internal/registry"
 	"github.com/compozy/compozy/internal/registry/github"
+	"github.com/compozy/compozy/internal/registry/gitsrc"
 )
 
+// fetchTimeout bounds the small requests that read a marketplace document. A repository archive has its own limits.
 const fetchTimeout = 10 * time.Second
 
 type GitHubSource struct {
@@ -135,6 +137,11 @@ func (e *SourceError) Error() string {
 		return fmt.Sprintf("%s: %s: use HTTPS; HTTP is allowed only on 127.0.0.1, ::1, or localhost",
 			ErrSourceUnreachable, e.Reason)
 	}
+	for _, known := range gitFailures {
+		if e.Reason == known.reason {
+			return fmt.Sprintf("%s: %s: %s", ErrSourceUnreachable, e.Reason, known.advice)
+		}
+	}
 	return fmt.Sprintf("%s: %s", ErrSourceUnreachable, e.Reason)
 }
 
@@ -155,6 +162,28 @@ func remoteSourceError(err error) error {
 		reason = "dns_failed"
 	} else if failure, ok := errors.AsType[*tls.CertificateVerificationError](err); ok && failure != nil {
 		reason = "tls_failed"
+	} else {
+		for _, known := range gitFailures {
+			if errors.Is(err, known.cause) {
+				reason = known.reason
+			}
+		}
 	}
 	return &SourceError{Reason: reason, Cause: err}
+}
+
+// gitFailures are the failures of a Git repository that a person can correct. The web catalog translates each advice.
+var gitFailures = []struct {
+	cause  error
+	reason string
+	advice string
+}{
+	{gitsrc.ErrRepositoryNotFound, "repository_not_found", "the host does not have this repository"},
+	{
+		gitsrc.ErrAuthenticationRequired,
+		"authentication_required",
+		"the repository requires a sign-in or does not exist",
+	},
+	{gitsrc.ErrRefNotFound, "ref_not_found", "the repository does not have the requested branch, tag or commit"},
+	{gitsrc.ErrHostUnreachable, "host_unreachable", "the repository host does not answer"},
 }

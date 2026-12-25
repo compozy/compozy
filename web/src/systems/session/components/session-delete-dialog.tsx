@@ -136,7 +136,7 @@ function SingleSessionDeleteDialog({
     >
       <DialogContent
         showCloseButton={!isDeleting}
-        className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto wrap-anywhere"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere sm:max-w-xl"
         data-testid="delete-dialog"
       >
         <DialogHeader>

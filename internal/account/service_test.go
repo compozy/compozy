@@ -7,10 +7,12 @@ import (
 	"crypto/rand"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -475,6 +477,80 @@ func TestAccountRefresh(t *testing.T) {
 		s.Close()
 		if state := store.current(); state.State != SignedIn || !state.LastValidatedAt.Equal(clock.Now()) {
 			t.Fatalf("scheduled retry did not validate the session: %+v", state)
+		}
+	})
+
+	t.Run("Should give a user call credentials one minute after a long outage ends", func(t *testing.T) {
+		t.Parallel()
+		unreachable := &cloudclient.Failure{Status: http.StatusServiceUnavailable, Code: "account_cloud_unreachable"}
+		var online atomic.Bool
+		cloud := accountCloudStub{refresh: func() (remoteproto.DeviceSessionTokens, error) {
+			if !online.Load() {
+				return remoteproto.DeviceSessionTokens{}, unreachable
+			}
+			return testTokens(), nil
+		}}
+		s, _, clock := newAccountTest(t, &cloud, new(signedInInstallation()))
+		for range 6 {
+			clock.Advance(maxRefreshBackoff)
+			if _, err := s.refresh(s.generation, true); !errors.Is(err, unreachable) {
+				t.Fatalf("offline access refresh error = %v", err)
+			}
+		}
+		online.Store(true)
+		clock.Advance(minRefreshBackoff)
+		if creds, err := s.refresh(s.generation, true); err != nil || creds.AccessToken == "" {
+			t.Fatalf("user call after the outage = %v, has token %t", err, creds.AccessToken != "")
+		}
+	})
+
+	t.Run("Should renew an access token that the cloud calls too old", func(t *testing.T) {
+		t.Parallel()
+		tooOld := &cloudclient.Failure{
+			Status: http.StatusUnauthorized, Code: string(ReauthRequired), Reason: "session_invalid",
+		}
+		unreachable := &cloudclient.Failure{Status: http.StatusServiceUnavailable, Code: "account_cloud_unreachable"}
+		for _, tc := range []struct {
+			name     string
+			rejected int
+			offline  bool
+			want     error
+			used     []string
+		}{
+			{name: "Should repeat the call once with the new token", rejected: 1, used: []string{"access-1", "access-2"}},
+			{name: "Should return a second rejection", rejected: 2, want: tooOld, used: []string{"access-1", "access-2"}},
+			{name: "Should report the network and not an ended session", rejected: 1, offline: true, want: unreachable,
+				used: []string{"access-1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var refreshes atomic.Int32
+				cloud := accountCloudStub{refresh: func() (remoteproto.DeviceSessionTokens, error) {
+					count := refreshes.Add(1)
+					if tc.offline && count > 1 {
+						return remoteproto.DeviceSessionTokens{}, unreachable
+					}
+					return remoteproto.DeviceSessionTokens{
+						AccessToken: fmt.Sprintf("access-%d", count), RefreshToken: "refresh",
+					}, nil
+				}}
+				s, _, _ := newAccountTest(t, &cloud, new(signedInInstallation()))
+				var used []string
+				err := s.UseDevice(t.Context(), func(_ context.Context, creds cloudclient.Credentials) error {
+					used = append(used, creds.AccessToken)
+					if len(used) <= tc.rejected {
+						return tooOld
+					}
+					return nil
+				})
+				if !errors.Is(err, tc.want) || !slices.Equal(used, tc.used) || refreshes.Load() != 2 {
+					t.Fatalf("call = %v with tokens %v after %d refreshes, want %v with %v after 2",
+						err, used, refreshes.Load(), tc.want, tc.used)
+				}
+				if state := s.Status().State; state != SignedIn {
+					t.Fatalf("state = %s, want %s", state, SignedIn)
+				}
+			})
 		}
 	})
 

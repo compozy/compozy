@@ -141,6 +141,7 @@ func newConfigValidateCommandNamed(deps commandDeps, name string) *cobra.Command
 					ConfigFile:    homePaths.ConfigFile,
 					Redacted:      true,
 					Errors:        configValidationErrors(err),
+					Warnings:      recordedConfigWarnings(cmd.Context()),
 					DotEnv:        dotenvReport,
 				}
 				if writeErr := writeCommandOutput(cmd, configValidateBundle(record)); writeErr != nil {
@@ -154,6 +155,7 @@ func newConfigValidateCommandNamed(deps commandDeps, name string) *cobra.Command
 				WorkspaceRoot: workspace,
 				ConfigFile:    homePaths.ConfigFile,
 				Redacted:      true,
+				Warnings:      recordedConfigWarnings(cmd.Context()),
 				DotEnv:        dotenvReport,
 			}))
 		},

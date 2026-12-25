@@ -3,7 +3,11 @@ import type { SessionsApi } from "@/data/sessions";
 /** What a notice says. The bar selects the words, so a new language also changes an open notice. */
 export type SessionNoticeText =
   /** `count` has the session and its child sessions. */
-  { kind: "archived"; count: number } | { kind: "later" } | { kind: "forking" };
+  | { kind: "archived"; count: number }
+  | { kind: "later" }
+  | { kind: "forking" }
+  /** A new session started after the user closed its sheet. */
+  | { kind: "started" };
 
 /** The result of a verb, over the screen that the user is on. */
 export type SessionNotice = SessionNoticeText & {
@@ -11,6 +15,8 @@ export type SessionNotice = SessionNoticeText & {
   busy?: boolean;
   /** Takes the verb back. */
   onUndo?(): void;
+  /** Opens the session of the notice. */
+  onOpen?(): void;
 };
 
 /** Holds one notice. A new one takes the place of the old one. */

@@ -109,7 +109,7 @@ describe("useToggleExtension", () => {
         scope.profileName ?? "default",
         false
       );
-      expect(mocks.toastError).toHaveBeenCalledWith("daemon refused the toggle");
+      expect(mocks.toastError).toHaveBeenCalledWith("daemon refused the toggle", expect.anything());
     }
   );
 
@@ -331,6 +331,6 @@ describe("extension lifecycle mutations", () => {
       ).rejects.toThrow("remove rejected");
     });
 
-    expect(mocks.toastError).toHaveBeenCalledWith("remove rejected");
+    expect(mocks.toastError).toHaveBeenCalledWith("remove rejected", expect.anything());
   });
 });

@@ -113,7 +113,6 @@ function FiltersFrame<T = unknown>({
                       addFilter={state.addFilter}
                       filters={filters}
                       filteredFields={state.filteredFields}
-                      highlightRootOption={state.highlightRootOption}
                       i18n={state.mergedI18n}
                       markLastAddedFilter={state.markLastAddedFilter}
                       onChange={onChange}

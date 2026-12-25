@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,9 +79,9 @@ func preparePiNativeTools(session *Session, opts acp.StartOpts) (_ acp.StartOpts
 		if server.EffectiveTransport() != compozyconfig.MCPServerTransportStdio || server.Command == "" {
 			return opts, "", errors.New("session: pi bridge requires stdio MCP servers")
 		}
-		cwd := server.CWD
-		if cwd == "" {
-			cwd = opts.Cwd
+		cwd, err := compozyconfig.ResolveMCPServerDir(server, opts.Cwd)
+		if err != nil {
+			return opts, "", fmt.Errorf("session: start MCP server %q: %w", server.Name, err)
 		}
 		config.Servers = append(config.Servers, piBridgeServer{
 			Name: "compozy_" + strings.ReplaceAll(config.Nonce, "-", "_") + "_" + strconv.Itoa(i),

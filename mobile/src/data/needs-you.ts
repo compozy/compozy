@@ -34,6 +34,8 @@ export interface NeedsYouComputer extends NeedsYouComputerInput {
    * the pending interaction does not have (US-018.AC-1).
    */
   permissions?: ReadonlyMap<string, PermissionRequest>;
+  /** The last read of an online computer failed, so these requests are the last known ones. */
+  stale?: boolean;
 }
 
 /** One request read by ID, for a card that opens after the request left the queue. */

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -80,7 +79,8 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	}
 	forgeStatus := s.readDisplayPullRequest(ctx, *item)
 	base := s.resolveExitBase(ctx, *item, status, forge)
-	baseAhead := s.countCommitsAhead(ctx, item.Path, base)
+	baseRevision := s.baseRevision(ctx, *item, base)
+	baseAhead := s.countCommitsAhead(ctx, item.Path, baseRevision)
 	paused, err := s.exitPauseCause(ctx, *item, status)
 	if err != nil {
 		return nil, err
@@ -92,13 +92,13 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	if forge != nil && (forgeStatus == nil || forgeStatus.PRURL == "") {
 		plan.PRPrefill = &ExitPRPrefill{
 			Title: item.Branch,
-			Body:  s.detectPRTemplate(ctx, item.Path, base, forge.TemplatePaths),
+			Body:  s.detectPRTemplate(ctx, item.Path, baseRevision, forge.TemplatePaths),
 		}
 	}
 	if paused != "" {
 		plan.GlobalPauseCause = paused
 	}
-	plan.BrowserURL = browserCompareURL(remoteURLs, base, item.Branch, forge)
+	plan.BrowserURL = browserCompareURL(s.hosts.remotes(ctx, remoteURLs), base, item.Branch, forge)
 	plan.Actions = buildExitActions(
 		status, forge, forgeStatus, baseAhead, len(remoteURLs) > 0, plan.BrowserURL, paused,
 	)
@@ -419,44 +419,6 @@ func (s *Service) readOriginRemoteURLs(ctx context.Context, path string) ([]stri
 		}
 	}
 	return remotes, nil
-}
-
-func (s *Service) resolveExitBase(ctx context.Context, item Worktree, status *Status, forge *ForgeCapabilities) string {
-	stdout, _, err := s.runner.Run(ctx, item.Path, "config", "--get", "branch."+item.Branch+".gh-merge-base")
-	if err == nil && strings.TrimSpace(string(stdout)) != "" {
-		return strings.TrimSpace(string(stdout))
-	}
-	if status.HasUpstream != nil && *status.HasUpstream {
-		stdout, _, err = s.runner.Run(ctx, item.Path, "rev-parse", "--abbrev-ref", "@{upstream}")
-		if err == nil {
-			upstream := strings.TrimSpace(string(stdout))
-			if _, branch, found := strings.Cut(upstream, "/"); found && branch != item.Branch {
-				return branch
-			}
-		}
-	}
-	if forge != nil && strings.TrimSpace(forge.DefaultBranch) != "" {
-		return strings.TrimSpace(forge.DefaultBranch)
-	}
-	if strings.TrimSpace(item.BaseRef) != "" {
-		return strings.TrimPrefix(strings.TrimSpace(item.BaseRef), "origin/")
-	}
-	return defaultBaseBranch
-}
-
-func (s *Service) countCommitsAhead(ctx context.Context, path, base string) int {
-	if strings.TrimSpace(base) == "" {
-		return 0
-	}
-	stdout, _, err := s.runner.Run(ctx, path, "rev-list", "--count", base+"..HEAD")
-	if err != nil {
-		return 0
-	}
-	count, err := strconv.Atoi(strings.TrimSpace(string(stdout)))
-	if err != nil || count < 0 {
-		return 0
-	}
-	return count
 }
 
 func (s *Service) readExitCommitScope(ctx context.Context, item Worktree, status *Status) (ExitCommitScope, error) {

@@ -18,6 +18,8 @@ const (
 	scopeManaged          = "managed"
 	transportHTTP         = "http"
 	fieldArgs             = "args"
+	fieldCWD              = "cwd"
+	fieldToolTimeoutSec   = "tool_timeout_sec"
 	fieldHeader           = "header"
 	fieldHeaders          = "headers"
 	runtimeCodex          = "codex"

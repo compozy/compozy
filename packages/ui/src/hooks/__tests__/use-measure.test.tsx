@@ -17,8 +17,21 @@ function MeasureHarness() {
   );
 }
 
+function BoundsHarness() {
+  const [measureRef, { width, height }] = useMeasure<HTMLDivElement>();
+  return (
+    <div
+      ref={measureRef}
+      style={{ paddingTop: 4, paddingRight: 12, paddingBottom: 4, paddingLeft: 8 }}
+    >
+      {width} by {height}
+    </div>
+  );
+}
+
 describe("useMeasure", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -39,5 +52,15 @@ describe("useMeasure", () => {
     expect(screen.getByRole("button", { name: "Rerender 1" })).toBeInTheDocument();
     expect(ResizeObserverMock).toHaveBeenCalledTimes(1);
     expect(disconnect).not.toHaveBeenCalled();
+  });
+
+  it("Should give the content size before the observer reports", () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(48);
+
+    // The ResizeObserver of the test setup never reports.
+    render(<BoundsHarness />);
+
+    expect(screen.getByText("300 by 40")).toBeInTheDocument();
   });
 });

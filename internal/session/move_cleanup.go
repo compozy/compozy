@@ -35,13 +35,16 @@ func (s *MoveService) settleMovedCheckout(ctx context.Context, row *store.Sessio
 	return errors.Join(result, s.dropRemovedCheckoutSnapshot(ctx, row))
 }
 
+// moveWorktreeNone records that the moved session had no checkout to remove.
+const moveWorktreeNone = "none"
+
 func (s *MoveService) cleanupMovedCheckout(ctx context.Context, row *store.SessionMove) error {
 	snapshot, _, err := decodeMoveSource(row)
 	if err != nil {
 		return err
 	}
 	if snapshot.Checkout.ID == "" {
-		row.WorktreeDisposition, row.WorktreeReason = "none", ""
+		row.WorktreeDisposition, row.WorktreeReason = moveWorktreeNone, ""
 		return s.update(ctx, row, false)
 	}
 	outcome, err := s.worktrees.RemoveIfMatchesSnapshot(ctx, snapshot.Checkout, s.checkoutExpectation(row, &snapshot))

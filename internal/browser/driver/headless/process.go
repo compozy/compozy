@@ -121,6 +121,8 @@ func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox b
 	args := []string{
 		"--remote-debugging-pipe", "--user-data-dir=" + dir, "--no-first-run",
 		"--disable-background-networking", "--disable-default-apps", "--no-startup-window",
+		// Headless Shell shares one renderer between sites by default. A profile can hold sign-ins.
+		"--site-per-process",
 	}
 	if density != 1 {
 		density = 2
@@ -128,9 +130,6 @@ func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox b
 	args = append(args, "--force-device-scale-factor="+strconv.Itoa(density))
 	if disableSandbox {
 		args = append(args, "--no-sandbox")
-	}
-	if cfg.SitePerProcess {
-		args = append(args, "--site-per-process")
 	}
 	var log startupLog
 	// The pool owns the process after startup. Closing the first tab must not stop other tabs.

@@ -1208,6 +1208,12 @@ func TestSessionCommandToolGrantPlan(t *testing.T) {
 			plan.RestrictedCommand != "" {
 			t.Fatalf("operator grant plan = %+v, %v", plan, err)
 		}
+		// The agent takes the bare name after admission. The admitted skill keeps its grants.
+		info.AdvertisedCommands = []store.SessionAdvertisedCommand{{Name: "swarm", Description: "Agent swarm"}}
+		homonym, err := service.PlanPromptToolGrants(t.Context(), info, agent, invocations)
+		if err != nil || len(homonym.Grants) != 1 || homonym.Grants[0].Source != "skill:swarm/swarm" {
+			t.Fatalf("grant plan with an agent homonym = %+v, %v", homonym, err)
+		}
 		info.Type = session.SessionTypeSpawned
 		info.Lineage = &store.SessionLineage{
 			Kind:             store.LineageKindSpawn,

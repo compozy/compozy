@@ -181,14 +181,15 @@ export function openBridgeStream(
 }
 
 /**
- * Closes every tunnel. Call when the app goes to the background. Calls in progress fail with the
- * code `suspended`, and the next call or `resumeBridge()` connects again.
+ * Call when the app goes to the background. Reads in progress fail with the code `suspended`, and
+ * open streams wait. A write in progress has 20 seconds to finish and then fails with the same code.
+ * A new call works, but only `resumeBridge()` starts the streams again.
  */
 export function suspendBridge(): void {
   NativeBridge.suspend();
 }
 
-/** Reopens tunnels eagerly. Call when the app returns to the foreground. */
+/** Starts the streams again. Call when the app returns to the foreground. */
 export function resumeBridge(): void {
   NativeBridge.resume();
 }

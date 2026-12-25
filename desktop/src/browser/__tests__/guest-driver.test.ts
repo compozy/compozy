@@ -134,6 +134,8 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     params: { ...script, source: "otherFrame()" },
     cdp_session_id: "child",
   });
+  const attachFrames = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
+  await driver.call({ ...command, method: "Target.setAutoAttach", params: attachFrames });
   sendCommand.mockClear();
   contents.emit("devtools-opened");
   expect(contents.debugger.detach).toHaveBeenCalledOnce();
@@ -152,6 +154,8 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     if (name === "Runtime.enable") {
       contents.debugger.emit("message", {}, "Runtime.executionContextCreated", { context });
     }
+    if (name === "Target.setAutoAttach")
+      contents.debugger.emit("message", {}, "Target.attachedToTarget", { sessionId: "again" });
     return {};
   });
   emit.mockClear();
@@ -169,6 +173,15 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
       { method: "Runtime.executionContextCreated", params: { context }, cdp_session_id: undefined },
     ],
     ["devtools", { open: false }],
+    // The daemon prepares the frame at once, so it needs the debugger first.
+    [
+      "cdp_event",
+      {
+        method: "Target.attachedToTarget",
+        params: { sessionId: "again" },
+        cdp_session_id: undefined,
+      },
+    ],
   ]);
   expect(sendCommand.mock.calls).toEqual([
     ["Page.enable", {}],
@@ -180,6 +193,7 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     [method, script],
     ["Page.setInterceptFileChooserDialog", { enabled: true }],
     ["Page.getLayoutMetrics"],
+    ["Target.setAutoAttach", attachFrames],
   ]);
   sendCommand.mockClear();
   await driver.call(command);

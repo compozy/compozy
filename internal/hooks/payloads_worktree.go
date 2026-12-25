@@ -34,12 +34,18 @@ type WorktreePreCreatePayload struct {
 
 type WorktreePreRemovePayload struct {
 	PayloadBase
-	Worktree   WorktreeContext `json:"worktree"`
-	Force      bool            `json:"force"`
-	Risk       WorktreeRisk    `json:"risk"`
-	Denied     bool            `json:"denied,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
+	Worktree WorktreeContext `json:"worktree"`
+	Force    bool            `json:"force"`
+	Risk     WorktreeRisk    `json:"risk"`
+	// Discovered is true when Git lists the checkout but CompozyOS has no record of it. The profile of the
+	// worktree is then the one that requested the removal.
+	Discovered bool   `json:"discovered,omitempty"`
+	Denied     bool   `json:"denied,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
 }
+
+// HookProfileID returns the owner of the worktree used to isolate profile-scoped declarations.
+func (p WorktreePreRemovePayload) HookProfileID() string { return p.Worktree.HookProfileID() }
 
 type WorktreeObservationPayload struct {
 	PayloadBase

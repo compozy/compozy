@@ -19,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/extensionassets"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -190,17 +191,26 @@ func TestStaticRoutesDoNotFallbackForMissingAssetsOrAPIRoutes(t *testing.T) {
 		t.Fatalf("GET missing asset body = %q, want plain 404", missingAssetResp.Body.String())
 	}
 
-	missingAPIResp := performRequest(t, engine, http.MethodGet, "/api/missing", nil)
-	if missingAPIResp.Code != http.StatusNotFound {
-		t.Fatalf(
-			"GET /api/missing status = %d, want %d; body=%s",
-			missingAPIResp.Code,
-			http.StatusNotFound,
-			missingAPIResp.Body.String(),
-		)
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api"},
+		{http.MethodGet, "/api/missing"},
+		{http.MethodPost, "/api/missing"},
+	} {
+		missingAPIResp := performRequest(t, engine, route.method, route.path, nil)
+		var payload contract.ErrorPayload
+		decodeJSONResponse(t, missingAPIResp, &payload)
+		if missingAPIResp.Code != http.StatusNotFound || payload.Code != "route_not_found" || payload.Error == "" {
+			t.Fatalf(
+				"%s %s = %d %s, want a JSON 404 with route_not_found",
+				route.method,
+				route.path,
+				missingAPIResp.Code,
+				missingAPIResp.Body.String(),
+			)
+		}
 	}
-	if strings.Contains(missingAPIResp.Body.String(), "<!doctype html>") {
-		t.Fatalf("GET /api/missing body = %q, want plain 404", missingAPIResp.Body.String())
+	if body := missingAssetResp.Body.String(); strings.Contains(body, "route_not_found") {
+		t.Fatalf("GET missing asset body = %q, want no API error", body)
 	}
 }
 

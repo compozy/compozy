@@ -8,6 +8,7 @@ import {
   deriveMCPManagementFilter,
   mcpDefinitionKey,
 } from "../lib/mcp-management-target";
+import { matchesMCPQuery } from "../lib/mcp-runtime-view-model";
 import { mcpAuthNoticeMatches, mcpAuthNoticeWorkspaceId } from "../lib/mcp-sign-in-notice-target";
 import { deriveMCPAuthFilter } from "../lib/mcp-status-view-model";
 import type {
@@ -32,8 +33,8 @@ interface UseMCPServerManagementOptions {
   search?: { query: string; setQuery: (query: string) => void };
   /**
    * The sign-in target a notice opened the page on. It picks the target's project lane, narrows
-   * the list to its name and selects its row until the operator selects another one. A new
-   * target needs a new mount: the host keys the page by it.
+   * the list to its name and opens its row until the operator opens another one or closes it. A
+   * new target needs a new mount: the host keys the page by it.
    */
   focus?: MCPAuthNoticeTarget;
 }
@@ -53,7 +54,8 @@ export function useMCPServerManagement({
   const [workspaceId, setWorkspaceId] = useState<string | null>(() =>
     focus ? mcpAuthNoticeWorkspaceId(focus) : null
   );
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // `undefined` until the operator opens or closes a row; `null` after a close.
+  const [selectedKey, setSelectedKey] = useState<string | null | undefined>(undefined);
   const [ownQuery, setOwnQuery] = useState(() => focus?.server_name ?? "");
   const query = search?.query ?? ownQuery;
   const setQuery = search?.setQuery ?? setOwnQuery;
@@ -71,7 +73,7 @@ export function useMCPServerManagement({
   const enablement = useSetMCPServerEnabled();
   const servers = collection.data?.mcp_servers ?? [];
   // A create checks names against a list refetched when the editor opens, never a stale cache.
-  // `fetchStatus` stays `paused` (not fetching) while offline, so only `idle` proves it settled.
+  // A retry that waits for the window to come back is `paused`, so only `idle` proves it settled.
   const serversReady =
     collection.data !== undefined && collection.fetchStatus === "idle" && !collection.isError;
   const editor = useMCPEditor({
@@ -93,9 +95,13 @@ export function useMCPServerManagement({
   const authorization = useMCPDefinitionAuthorization({ enabled });
   const selected =
     servers.find(server => mcpDefinitionKey(server) === selectedKey) ??
-    (selectedKey === null && focus
+    (selectedKey === undefined && focus
       ? (servers.find(server => mcpAuthNoticeMatches(server, focus)) ?? null)
       : null);
+  const select = (entry: SettingsMCPServerEntry) => {
+    const key = mcpDefinitionKey(entry);
+    setSelectedKey(selected && mcpDefinitionKey(selected) === key ? null : key);
+  };
   const filteredServers = filterMCPServers(servers, query);
   const edit = (entry: SettingsMCPServerEntry) => {
     if (entry.owner?.startsWith("extension:")) override.openEdit(entry);
@@ -125,11 +131,10 @@ export function useMCPServerManagement({
     changingEnablement: enablement.isPending,
     servers,
     filteredServers,
-    selected,
     query,
     setQuery,
     selectedKey: selected ? mcpDefinitionKey(selected) : undefined,
-    select: (entry: SettingsMCPServerEntry) => setSelectedKey(mcpDefinitionKey(entry)),
+    select,
     workspaceId,
     selectWorkspace: setWorkspaceId,
     workspaces: workspace.workspaces ?? [],
@@ -167,11 +172,8 @@ function filterMCPServers(
   servers: readonly SettingsMCPServerEntry[],
   query: string
 ): SettingsMCPServerEntry[] {
-  const normalized = query.trim().toLowerCase();
   return servers.filter(server =>
-    [server.name, server.owner, server.runtime_name].some(value =>
-      value?.toLowerCase().includes(normalized)
-    )
+    matchesMCPQuery([server.name, server.owner, server.runtime_name], query)
   );
 }
 

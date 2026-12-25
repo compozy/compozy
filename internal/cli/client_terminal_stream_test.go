@@ -488,6 +488,7 @@ func TestTerminalClientStreamShouldAdvanceOnlyWrittenSequence(t *testing.T) {
 	}{
 		{name: "live output", initial: 10, attached: 10, outputSeq: 10, outputBytes: 3, want: 13},
 		{name: "truncated resync", initial: 5, attached: 20, outputSeq: 0, outputBytes: 30, want: 20},
+		{name: "first part of a replay", initial: 0, attached: 20, outputSeq: 0, outputBytes: 8, want: 8},
 	} {
 		t.Run("Should advance "+testCase.name, func(t *testing.T) {
 			t.Parallel()

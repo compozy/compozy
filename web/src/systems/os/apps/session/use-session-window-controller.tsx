@@ -30,7 +30,11 @@ import {
 } from "@/systems/session";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
+import {
+  alwaysOnMainInstance,
+  useAgentInstancesState,
+  useSessionAgentMains,
+} from "@/systems/agent";
 import { useSessionPanelToggleShortcut } from "@/systems/session-panels/right-region";
 import { SessionCaseChip, useSessionCases } from "@/systems/cases";
 import type { WorktreePayload } from "@/systems/workspace";
@@ -105,6 +109,27 @@ function alwaysOnClassificationKnown(
   return read.readProfiles.includes(profile) && !read.unreadProfiles.includes(profile);
 }
 
+/**
+ * Which sessions are always-on mains. A device that may not read the instances gets the mains alone
+ * from the session permission, so it can classify this session without the details of the agent.
+ */
+function alwaysOnMainsView(
+  read: ReturnType<typeof useAgentInstancesState>,
+  limited: ReturnType<typeof useSessionAgentMains>,
+  profile: string
+) {
+  const known = alwaysOnClassificationKnown(read, profile);
+  if (!known && limited.mains) {
+    return { mains: limited.mains, known: true, failed: false, detailsKnown: false };
+  }
+  return {
+    mains: read.instances,
+    known,
+    failed: !limited.pending && (read.failed || read.unreadProfiles.includes(profile)),
+    detailsKnown: known,
+  };
+}
+
 const NO_PANELS: readonly string[] = [];
 
 /** Coordinates session window reads and projects query state into inspector view models. */
@@ -163,19 +188,18 @@ export function useSessionWindowController(input: {
       ? { enabled: true, poll: false }
       : { enabled: usageEnabled };
   const sessionContext = useSessionContext(sessionId, workspaceId, session.state, usageOptions);
-  const sessionUsageTurns = useSessionUsageTurns(
-    sessionId,
-    workspaceId,
-    session.state,
-    usageOptions
-  );
+  // Only the Context sidebar shows the per-turn rows. The composer meter needs the aggregate alone.
+  const sessionUsageTurns = useSessionUsageTurns(sessionId, workspaceId, session.state, {
+    ...usageOptions,
+    enabled: inspector.open,
+  });
   const sessionCommands = useSessionCommands(workspaceId, sessionId, { enabled: liveDataEnabled });
   // Same query key as the menu projection: one read feeds both the composer and the inspector.
   const sessionCommandCatalog = useSessionCommandCatalog(workspaceId, sessionId, {
     enabled: liveDataEnabled,
   });
   const inspectorUsage = toInspectorUsage(sessionContext.usage);
-  const clearDialog = useSessionClearDialog(controls.handleClear);
+  const clearDialog = useSessionClearDialog(controls);
   const transport = useSessionTransportState();
   const sidebar = useSessionWindowSidebar({
     sessionId,
@@ -214,9 +238,15 @@ export function useSessionWindowController(input: {
   });
 
   const instancesRead = useAgentInstancesState(computerId);
-  const instances = instancesRead.instances;
-  const alwaysOnInstance = alwaysOnMainInstance(instances, session.id) ?? null;
-  const successorId = sessionSuccessorId(session, instances);
+  const limitedMains = useSessionAgentMains(
+    session.profile_name,
+    computerId,
+    instancesRead.refused
+  );
+  const alwaysOnMains = alwaysOnMainsView(instancesRead, limitedMains, session.profile_name);
+  const alwaysOnInstance = alwaysOnMainInstance(instancesRead.instances, session.id) ?? null;
+  const alwaysOnMain = alwaysOnMains.mains.some(main => main.main_session_id === session.id);
+  const successorId = sessionSuccessorId(session, alwaysOnMains.mains);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
   const worktreeSlot = buildWorktreeTopbarProps(
@@ -248,6 +278,7 @@ export function useSessionWindowController(input: {
     browser,
     terminal,
     session,
+    alwaysOnMain,
     pullRequestExit: pullRequest.pullRequestExit,
     pullRequestRefresh: pullRequest.pullRequestRefresh,
     onSendPrompt: pullRequest.onSendPrompt,
@@ -311,12 +342,13 @@ export function useSessionWindowController(input: {
     onSendPrompt: pullRequest.onSendPrompt,
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
-    alwaysOnMain: alwaysOnInstance !== null,
+    alwaysOnMain,
     alwaysOnInstance,
-    /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
-    alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
-    alwaysOnMainReadFailed:
-      instancesRead.failed || instancesRead.unreadProfiles.includes(session.profile_name),
+    /** Whether `alwaysOnMain` is known: a read of the mains succeeded and reached this profile. */
+    alwaysOnMainKnown: alwaysOnMains.known,
+    /** Whether a null `alwaysOnInstance` means "none here", not "this device may not read it". */
+    alwaysOnInstanceKnown: alwaysOnMains.detailsKnown,
+    alwaysOnMainReadFailed: alwaysOnMains.failed,
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

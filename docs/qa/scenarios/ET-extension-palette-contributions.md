@@ -59,14 +59,16 @@ Walk (task_11 plan):
    confirm that a provider implementing recovery returns a full payload.
 7. Trigger one host effect, acknowledge it, then reconnect — the effect never repeats. A
    file-picker result returns only to its matching effect id.
-8. Kill the fixture subprocess — contributions stay listed, unavailable with the crash reason;
+8. Open the program view and kill the fixture subprocess. **Retry** in the frame opens the view again after
+   the recovery. Contributions stay listed, unavailable with the crash reason;
    recovery restores availability; disable removes membership while a user-authored override on its
    command persists dormant and reactivates on re-enable.
 9. `compozy extension dev` — edit a command title (projection updates live), then break the
    manifest (last-good stays, the error reaches dev diagnostics); a program edit drops open
    sessions with the "View updated" note.
 10. Check Settings > Extensions > Palette — contributed commands/views with effective and dormant
-    bindings; the unhealthy state grays contributions with the health reason.
+    bindings; a dormant default reads **Shortcut in use** with its owner, and a command with no
+    binding reads **No shortcut**; the unhealthy state grays contributions with the health reason.
 
 Expected evidence: `cmd-palette list --source ext.<name>` transcripts for healthy enable/disable
 and re-enable; `cmd-palette list --source ext.<name> --available=false` for the kill/unavailable
@@ -78,3 +80,7 @@ broken reload.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+QA impact 2026-12-25: not walked. Step 8 is changed. Commands, views and session panels accept these new
+icon names: `archive`, `archive-restore`, `blocks`, `git-branch`, `package`, `panel-right`, `tag`,
+`user-round-check`, `users` and `users-round`.

@@ -1,7 +1,10 @@
 package transcript
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -621,6 +624,125 @@ func TestOmitToolImages(t *testing.T) {
 		}
 		if got := OmitEventToolImages(acp.EventTypeUserMessage, image); got != image {
 			t.Fatalf("user message = %s, want %s", got, image)
+		}
+	})
+}
+
+// Invariant: a reference takes the place of each different image, and its digest finds the same
+// bytes in the stored tool call.
+func TestReferenceToolImages(t *testing.T) {
+	t.Parallel()
+
+	const svg = "<svg xmlns='http://www.w3.org/2000/svg'/>"
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("pixels", 16)
+	avif := strings.Repeat("\xfb\xff\xbf", 20)
+	encoded := base64.StdEncoding.EncodeToString([]byte(png))
+	encodedSVG := base64.StdEncoding.EncodeToString([]byte(svg))
+	// The URL alphabet, two lines, and no padding.
+	encodedAVIF := base64.RawURLEncoding.EncodeToString([]byte(avif))
+	encodedAVIF = encodedAVIF[:40] + `\n` + encodedAVIF[40:]
+	entriesOf := func(part UIMessagePart) []Entry {
+		part.Type, part.ToolCallID = "tool-Read", "call"
+		return []Entry{{Message: UIMessage{ID: "turn", Role: UIRoleAssistant, Parts: []UIMessagePart{part}}}}
+	}
+	type image struct{ mime, data string }
+
+	for _, tt := range []struct {
+		name, output, errorText string
+		// want is the output before its references.
+		want      string
+		wantError string
+		images    []image
+	}{
+		{
+			name:   "Should reference the image of a provider block",
+			output: `{"raw":{"raw_output":[{"source":{"data":"` + encoded + `","media_type":"image/png"},"type":"image"}]}`,
+			want:   `{"raw":{"raw_output":[{"source":{"data":"","media_type":"image/png"},"type":"image"}]}`,
+			images: []image{{"image/png", png}},
+		},
+		{
+			name: "Should reference an image once when the provider repeats it as JSON text",
+			output: `{"raw":{"content":"{\"data\":\"` + encoded + `\",\"mimeType\":\"image/png\"}",` +
+				`"raw_output":{"data":"` + encoded + `","mimeType":"image/png"}}`,
+			want: `{"raw":{"content":"{\"data\":\"\",\"mimeType\":\"image/png\"}",` +
+				`"raw_output":{"data":"","mimeType":"image/png"}}`,
+			images: []image{{"image/png", png}},
+		},
+		{
+			name: "Should reference two images in the order of the output",
+			output: `{"raw":{"stdout":"data:image/svg+xml;base64,` + encodedSVG +
+				` and data:image/png;base64,` + encoded + `"}`,
+			want:   `{"raw":{"stdout":"data:image/svg+xml;base64, and data:image/png;base64,"}`,
+			images: []image{{"image/svg+xml", svg}, {"image/png", png}},
+		},
+		{
+			name:   "Should name the type of the bytes before a wrong declared type",
+			output: `{"raw":{"data":"` + encoded + `","mimeType":"image/jpeg"}`,
+			want:   `{"raw":{"data":"","mimeType":"image/jpeg"}`,
+			images: []image{{"image/png", png}},
+		},
+		{
+			name:   "Should read wrapped URL base64 without padding",
+			output: `{"raw":{"data":"` + encodedAVIF + `","mimeType":"image/avif"}`,
+			want:   `{"raw":{"data":"","mimeType":"image/avif"}`,
+			images: []image{{"image/avif", avif}},
+		},
+		{
+			name:   "Should reference the readable start of a damaged image",
+			output: `{"raw":{"data":"` + encoded[:41] + `","mimeType":"image/png"}`,
+			want:   `{"raw":{"data":"","mimeType":"image/png"}`,
+			images: []image{{"image/png", png[:30]}},
+		},
+		{
+			name:      "Should reference the image of an error text",
+			output:    `{"type":"tool_result"`,
+			errorText: "failed: data:image/png;base64," + encoded,
+			want:      `{"type":"tool_result"`,
+			wantError: "failed: data:image/png;base64,",
+			images:    []image{{"image/png", png}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stored := UIMessagePart{Output: json.RawMessage(tt.output + "}"), ErrorText: tt.errorText}
+			entries := entriesOf(stored)
+			got := ReferenceToolImages(entries)[0].Message.Parts[0]
+			refs := make([]string, 0, len(tt.images))
+			for _, want := range tt.images {
+				digest := fmt.Sprintf("%x", sha256.Sum256([]byte(want.data)))
+				refs = append(
+					refs,
+					fmt.Sprintf(`{"mime":%q,"digest":%q,"bytes":%d}`, want.mime, digest, len(want.data)),
+				)
+				found, ok := ToolPartImage(entries[0].Message.Parts[0], digest)
+				if !ok || found.MIME != want.mime || string(found.Data) != want.data {
+					t.Fatalf("image %s = %#v, %t, want %s with %d bytes", digest, found, ok, want.mime, len(want.data))
+				}
+			}
+			wanted := tt.want + `,"tool_images":[` + strings.Join(refs, ",") + `]}`
+			if string(got.Output) != wanted || got.ErrorText != tt.wantError {
+				t.Fatalf("referenced part = %s, error %q, want %s, error %q",
+					got.Output, got.ErrorText, wanted, tt.wantError)
+			}
+			if !reflect.DeepEqual(entries, entriesOf(stored)) {
+				t.Fatalf("input entries changed: %#v", entries)
+			}
+		})
+	}
+
+	t.Run("Should leave an output without an image or without a place for references", func(t *testing.T) {
+		t.Parallel()
+		for _, output := range []string{
+			`{"raw":{"stdout":"saved the image"}}`,
+			`[{"data":"` + encoded + `","mimeType":"image/png"}]`,
+		} {
+			entries := entriesOf(UIMessagePart{Output: json.RawMessage(output)})
+			if got := ReferenceToolImages(entries)[0].Message.Parts[0].Output; string(got) != output {
+				t.Fatalf("referenced output = %s, want %s", got, output)
+			}
+			if _, ok := ToolPartImage(entries[0].Message.Parts[0], "unknown"); ok {
+				t.Fatalf("ToolPartImage() found an unknown digest in %s", output)
+			}
 		}
 	})
 }

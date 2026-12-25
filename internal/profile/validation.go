@@ -126,12 +126,8 @@ func (l Lens) Validate() error {
 		if workspaceID != "" {
 			return fmt.Errorf("%w: global lens forbids workspace id", ErrInvalidInput)
 		}
-	case SelectionLensWorkspace:
-		if workspaceID == "" {
-			return fmt.Errorf("%w: workspace lens requires workspace id", ErrInvalidInput)
-		}
 	default:
-		return fmt.Errorf("%w: unsupported selection lens %q", ErrInvalidInput, l.Kind)
+		return fmt.Errorf("%w: unsupported selection lens %q; use %q", ErrInvalidInput, l.Kind, SelectionLensGlobal)
 	}
 	return nil
 }

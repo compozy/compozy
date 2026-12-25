@@ -97,6 +97,13 @@ SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key)
 ORDER BY part_index, field, sequence;
 
+-- name: ListTranscriptEntryPartResult :many
+-- The other parts of a long turn stay unread.
+SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+WHERE entry_key = sqlc.arg(entry_key) AND part_index = sqlc.arg(part_index)
+  AND field IN (sqlc.arg(output_field), sqlc.arg(error_field))
+ORDER BY field;
+
 -- name: DeleteTranscriptEntryParts :exec
 DELETE FROM transcript_entry_parts WHERE entry_key = sqlc.arg(entry_key);
 

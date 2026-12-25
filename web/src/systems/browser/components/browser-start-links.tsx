@@ -31,7 +31,8 @@ export function QuickLinks({
         />
       ))}
       {onJournal && (
-        <Button variant="ghost" size="sm" className="mt-2 self-start" onClick={onJournal}>
+        // The label starts at the inset of the rows.
+        <Button variant="ghost" size="sm" className="ms-1.25 mt-2 self-start" onClick={onJournal}>
           {m.browser_show_all_in_journal({}, { locale })}
         </Button>
       )}

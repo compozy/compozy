@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
 import CloudOff from "lucide-react-native/icons/cloud-off";
 import CircleCheck from "lucide-react-native/icons/circle-check";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
 import type { ReactNode } from "react";
 import { RefreshControl, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -20,7 +21,10 @@ const CARD_MOVE = LinearTransition.duration(260).reduceMotion(ReduceMotion.Syste
 const CARD_LEAVE = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 
 export interface NeedsYouListProps {
-  state: Pick<NeedsYouSnapshot, "status" | "stale" | "entries" | "offlineComputers" | "loadedAt">;
+  state: Pick<
+    NeedsYouSnapshot,
+    "status" | "stale" | "entries" | "offlineComputers" | "unreadComputers" | "loadedAt"
+  >;
   refreshing?: boolean;
   onRefresh?(): void;
   onDecide?(entry: NeedsYouEntry, decision: string): void;
@@ -131,14 +135,14 @@ function ListBody({
     );
   }
 
-  const { entries, offlineComputers } = state;
+  const { entries } = state;
   // The time of the load, so the ages change together and not in the middle of a tap.
   const now = new Date(state.loadedAt);
   return (
     <View className="flex-1 gap-3">
       {state.stale && <Notice icon={CloudOff} text={m.mobile_needs_you_stale({}, { locale })} />}
       {/* Above the requests: below them, a long list hides that requests are missing. */}
-      {offlineComputers.length > 0 && <OfflineLines computers={offlineComputers} />}
+      <ComputerLines offline={state.offlineComputers} unread={state.unreadComputers} />
       {entries.length === 0 ? (
         <EmptyState
           icon={CircleCheck}
@@ -163,18 +167,37 @@ function ListBody({
   );
 }
 
-/** Names the computers whose requests the phone cannot read (US-017.EC-2). */
-function OfflineLines({ computers }: { computers: NeedsYouSnapshot["offlineComputers"] }) {
+/** Names the computers whose requests the phone cannot read now (US-017.EC-2). */
+function ComputerLines({
+  offline,
+  unread,
+}: {
+  offline: NeedsYouSnapshot["offlineComputers"];
+  unread: NeedsYouSnapshot["unreadComputers"];
+}) {
   const locale = useLocale();
+  const lines = [
+    ...offline.map(({ id, name }) => ({
+      id,
+      icon: CloudOff,
+      text: m.mobile_needs_you_computer_offline({ computer: name }, { locale }),
+    })),
+    ...unread.map(({ id, name }) => ({
+      id,
+      icon: RotateCw,
+      text: m.mobile_needs_you_computer_unread({ computer: name }, { locale }),
+    })),
+  ];
+  if (lines.length === 0) return null;
   return (
     <View className="gap-2 px-1 pb-1">
-      {computers.map(computer => (
-        <View key={computer.id} accessible className="flex-row items-start gap-2">
+      {lines.map(({ id, icon, text }) => (
+        <View key={id} accessible className="flex-row items-start gap-2">
           <View className="pt-0.5">
-            <Icon icon={CloudOff} size={16} color="muted-foreground" />
+            <Icon icon={icon} size={16} color="muted-foreground" />
           </View>
           <Text variant="meta" tone="muted" className="flex-1">
-            {m.mobile_needs_you_computer_offline({ computer: computer.name }, { locale })}
+            {text}
           </Text>
         </View>
       ))}

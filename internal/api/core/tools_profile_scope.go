@@ -34,6 +34,7 @@ func (h *BaseHandlers) resolveOperatorToolScope(c *gin.Context) (toolspkg.Scope,
 	if _, remote := remotehost.PrincipalFromContext(c.Request.Context()); !remote {
 		scope.SessionID = strings.TrimSpace(c.Query("session_id"))
 		scope.AgentName = strings.TrimSpace(c.Query("agent_name"))
+		scope.ShellSessionID = strings.TrimSpace(c.GetHeader(agentidentity.HeaderShellSession))
 	}
 	return scope, nil
 }

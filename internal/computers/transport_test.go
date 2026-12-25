@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,7 +73,7 @@ func TestTunnelTransport(t *testing.T) {
 		}
 		t.Cleanup(transport.CloseIdleConnections)
 		link := &connection{
-			tunnel:     &tunnel{transport: transport},
+			tunnel:     &tunnel{health: transport},
 			descriptor: remoteproto.Descriptor{ComputerID: probeComputer},
 		}
 		link.auth.Store(&connectionAuth{
@@ -83,26 +84,172 @@ func TestTunnelTransport(t *testing.T) {
 			t.Fatalf("health check drop = (%q, %v), want an offline timeout", drop.cause, drop.err)
 		}
 	})
-	t.Run("Should keep the computer online when a request fails on a live tunnel", func(t *testing.T) {
+	t.Run("Should check the computer while requests hold every stream of the bridge", func(t *testing.T) {
 		t.Parallel()
-		registry, _ := connectBridgeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			switch req.URL.Path {
-			case "/api/dropped":
-				conn, _, err := http.NewResponseController(w).Hijack()
-				if err != nil {
-					t.Errorf("hijack the bridged stream: %v", err)
+		arrived := make(chan struct{})
+		registry, link := connectBridgeProbe(t, probeApp{api: http.HandlerFunc(func(
+			_ http.ResponseWriter, req *http.Request,
+		) {
+			close(arrived)
+			select {
+			case <-req.Context().Done():
+			case <-t.Context().Done():
+			}
+		})})
+		link.transport.MaxConnsPerHost = 1
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ended := make(chan error, 1)
+		go func() {
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/stream", nil)
+			response, err := registry.RoundTrip(ctx, probeComputer, request)
+			if err == nil {
+				err = response.Body.Close()
+			}
+			ended <- err
+		}()
+		select {
+		case <-arrived:
+		case err := <-ended:
+			t.Fatalf("the request ended before it used the stream: %v", err)
+		}
+		drop := link.check(t.Context(), registry.clock.Now())
+		cancel()
+		<-ended
+		if drop.err != nil {
+			t.Fatalf("health check on a full bridge = %v (%s), want no drop", drop.err, drop.cause)
+		}
+	})
+	t.Run("Should accept a missed health check when another stream received bytes after it began", func(t *testing.T) {
+		t.Parallel()
+		checking, delivered := make(chan struct{}), make(chan struct{})
+		registry, link := connectBridgeProbe(t, probeApp{
+			api: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				select {
+				case <-checking:
+				case <-req.Context().Done():
 					return
 				}
-				if err := conn.Close(); err != nil {
-					t.Errorf("close the bridged stream: %v", err)
+				if _, err := io.WriteString(w, "part"); err != nil {
+					t.Errorf("write the transfer: %v", err)
 				}
+			}),
+			health: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				close(checking)
+				select {
+				case <-delivered:
+				case <-req.Context().Done():
+				}
+				dropProbeStream(t, w)
+			}),
+		})
+		checked := make(chan routeDrop, 1)
+		go func() { checked <- link.check(t.Context(), registry.clock.Now()) }()
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/transfer", nil)
+		response, err := registry.RoundTrip(t.Context(), probeComputer, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if body, err := io.ReadAll(response.Body); err != nil || string(body) != "part" {
+			t.Fatalf("transfer = %q, %v", body, err)
+		}
+		close(delivered)
+		if drop := <-checked; drop.err != nil {
+			t.Fatalf("health check on a busy link = %v (%s), want no drop", drop.err, drop.cause)
+		}
+	})
+	t.Run("Should accept a missed health check while the computer reads an upload", func(t *testing.T) {
+		t.Parallel()
+		checking, consumed, checked := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		registry, link := connectBridgeProbe(t, probeApp{
+			api: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				select {
+				case <-checking:
+				case <-req.Context().Done():
+					return
+				}
+				if _, err := io.Copy(io.Discard, req.Body); err != nil {
+					t.Errorf("read the upload: %v", err)
+				}
+				close(consumed)
+				// An answer is received data, so it must not arrive before the check ends.
+				select {
+				case <-checked:
+				case <-req.Context().Done():
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}),
+			health: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				close(checking)
+				select {
+				case <-consumed:
+				case <-req.Context().Done():
+				}
+				dropProbeStream(t, w)
+			}),
+		})
+		uploaded := make(chan error, 1)
+		go func() {
+			response, err := registry.RoundTrip(t.Context(), probeComputer, httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/uploads",
+				strings.NewReader(strings.Repeat("x", 4*firstStreamWindow)),
+			))
+			if err == nil {
+				err = response.Body.Close()
+			}
+			uploaded <- err
+		}()
+		drop := link.check(t.Context(), registry.clock.Now())
+		close(checked)
+		if drop.err != nil {
+			t.Errorf("health check during an upload = %v (%s), want no drop", drop.err, drop.cause)
+		}
+		if err := <-uploaded; err != nil {
+			t.Fatalf("upload error = %v", err)
+		}
+	})
+	t.Run("Should reuse one connection for two probes of the cloud route", func(t *testing.T) {
+		t.Parallel()
+		var opened atomic.Int32
+		relay := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "the computer is not connected", http.StatusBadGateway)
+		}))
+		relay.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				opened.Add(1)
+			}
+		}
+		relay.Start()
+		t.Cleanup(relay.Close)
+		clients := routeClients(t.Context())
+		for range 2 {
+			_, err := fetchDescriptor(t.Context(), probeURL(t, relay.URL), clients(remoteproto.RouteCloud))
+			if !errors.Is(err, ErrOffline) {
+				t.Fatalf("probe error = %v, want %v", err, ErrOffline)
+			}
+		}
+		if opened.Load() != 1 {
+			t.Fatalf("two probes opened %d connections, want 1", opened.Load())
+		}
+	})
+	t.Run("Should keep the computer online when a request fails on a live tunnel", func(t *testing.T) {
+		t.Parallel()
+		registry, _ := connectBridgeProbe(t, probeApp{api: http.HandlerFunc(func(
+			w http.ResponseWriter, req *http.Request,
+		) {
+			switch req.URL.Path {
+			case "/api/dropped":
+				dropProbeStream(t, w)
 			case "/api/stalled":
 				select {
 				case <-req.Context().Done():
 				case <-t.Context().Done():
 				}
 			}
-		}))
+		})})
 		for _, tc := range []struct {
 			path     string
 			deadline time.Duration
@@ -124,6 +271,9 @@ func TestTunnelTransport(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("RoundTrip(%s) error = %v, want %s", tc.path, err, tc.want.Code)
 			}
+			if err.Error() == tc.want.Error() {
+				t.Fatalf("RoundTrip(%s) error = %v, want the transport cause after the code", tc.path, err)
+			}
 		}
 		view, err := registry.Get(t.Context(), probeComputer)
 		if err != nil || view.Status != Connected {
@@ -133,13 +283,15 @@ func TestTunnelTransport(t *testing.T) {
 	t.Run("Should report the computer offline when its tunnel closes during a request", func(t *testing.T) {
 		t.Parallel()
 		arrived := make(chan struct{})
-		registry, link := connectBridgeProbe(t, http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		registry, link := connectBridgeProbe(t, probeApp{api: http.HandlerFunc(func(
+			_ http.ResponseWriter, req *http.Request,
+		) {
 			close(arrived)
 			select {
 			case <-req.Context().Done():
 			case <-t.Context().Done():
 			}
-		}))
+		})})
 		closerDone := make(chan struct{})
 		go func() {
 			defer close(closerDone)
@@ -161,6 +313,111 @@ func TestTunnelTransport(t *testing.T) {
 			t.Fatalf("RoundTrip() error = %v, want %s", err, ErrOffline.Code)
 		}
 	})
+	t.Run(
+		"Should keep documents, redirects, and page headers of a computer out of the local origin",
+		func(t *testing.T) {
+			t.Parallel()
+			pageHeaders := map[string]string{
+				"Access-Control-Allow-Credentials": "true",
+				"Access-Control-Allow-Origin":      "https://other.example",
+				"Clear-Site-Data":                  `"storage"`,
+				"Refresh":                          "0; url=/api/settings",
+				"Service-Worker-Allowed":           "/",
+				"Set-Cookie":                       "session=remote",
+			}
+			registry, _ := connectBridgeProbe(t, probeApp{api: http.HandlerFunc(func(
+				w http.ResponseWriter, req *http.Request,
+			) {
+				for name, value := range pageHeaders {
+					w.Header().Set(name, value)
+				}
+				switch req.URL.Path {
+				case "/api/redirect":
+					w.Header().Set("Location", "/api/settings")
+					w.WriteHeader(http.StatusTemporaryRedirect)
+				case "/api/unchanged":
+					w.WriteHeader(http.StatusNotModified)
+				case "/api/socket":
+					w.Header().Set("Connection", "Upgrade")
+					w.Header().Set("Upgrade", "fixture")
+					w.WriteHeader(http.StatusSwitchingProtocols)
+					conn, stream, err := http.NewResponseController(w).Hijack()
+					if err != nil {
+						t.Errorf("hijack the probe stream: %v", err)
+						return
+					}
+					defer conn.Close()
+					if _, err := io.CopyN(conn, stream.Reader, 4); err != nil {
+						t.Errorf("echo the socket bytes: %v", err)
+					}
+				default:
+					w.Header().Set("Content-Type", "text/html")
+					w.Header().Set("Content-Security-Policy", "script-src 'unsafe-inline'")
+					if _, err := io.WriteString(w, "<script>act()</script>"); err != nil {
+						t.Errorf("write the page: %v", err)
+					}
+				}
+			})})
+			request := func(path string) *http.Request {
+				return httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+			}
+
+			redirect, err := registry.RoundTrip(t.Context(), probeComputer, request("/api/redirect"))
+			if redirect != nil {
+				t.Errorf("redirect = HTTP %d, want no response", redirect.StatusCode)
+				if closeErr := redirect.Body.Close(); closeErr != nil {
+					t.Errorf("close the redirect: %v", closeErr)
+				}
+			}
+			if !errors.Is(err, ErrRequestFailed) {
+				t.Fatalf("redirect error = %v, want %s", err, ErrRequestFailed.Code)
+			}
+
+			for path, status := range map[string]int{
+				"/api/page": http.StatusOK, "/api/unchanged": http.StatusNotModified,
+			} {
+				response, err := registry.RoundTrip(t.Context(), probeComputer, request(path))
+				if err != nil {
+					t.Fatalf("RoundTrip(%s) error = %v", path, err)
+				}
+				if err := response.Body.Close(); err != nil {
+					t.Errorf("close %s: %v", path, err)
+				}
+				if policy := response.Header.Values("Content-Security-Policy"); response.StatusCode != status ||
+					len(policy) != 1 || !strings.HasPrefix(policy[0], "sandbox; default-src 'none'") ||
+					response.Header.Get("Cross-Origin-Resource-Policy") != "same-origin" ||
+					response.Header.Get("X-Content-Type-Options") != "nosniff" {
+					t.Fatalf("%s = HTTP %d %v, want HTTP %d without script or origin",
+						path, response.StatusCode, response.Header, status)
+				}
+				for name := range pageHeaders {
+					if value := response.Header.Get(name); value != "" {
+						t.Fatalf("%s kept the remote header %s: %s", path, name, value)
+					}
+				}
+			}
+
+			upgrade := request("/api/socket")
+			upgrade.Header.Set("Connection", "Upgrade")
+			upgrade.Header.Set("Upgrade", "fixture")
+			socket, err := registry.RoundTrip(t.Context(), probeComputer, upgrade)
+			if err != nil {
+				t.Fatalf("RoundTrip(/api/socket) error = %v", err)
+			}
+			defer socket.Body.Close()
+			stream, ok := socket.Body.(io.ReadWriter)
+			if !ok || socket.StatusCode != http.StatusSwitchingProtocols || socket.Header.Get("Upgrade") != "fixture" {
+				t.Fatalf("socket = HTTP %d %v, writable %t", socket.StatusCode, socket.Header, ok)
+			}
+			if _, err := io.WriteString(stream, "ping"); err != nil {
+				t.Fatalf("write to the socket: %v", err)
+			}
+			echo := make([]byte, 4)
+			if _, err := io.ReadFull(stream, echo); err != nil || string(echo) != "ping" {
+				t.Fatalf("socket echo = %q, %v", echo, err)
+			}
+		},
+	)
 	t.Run("Should remove local credentials and sign a fresh bound request", func(t *testing.T) {
 		t.Parallel()
 		// UT-038. Safety Invariants 11, 13 and 18.
@@ -230,6 +487,19 @@ func TestTunnelTransport(t *testing.T) {
 	})
 }
 
+// dropProbeStream closes one tunnel stream without an answer.
+func dropProbeStream(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		t.Errorf("hijack the probe stream: %v", err)
+		return
+	}
+	if err := conn.Close(); err != nil {
+		t.Errorf("close the probe stream: %v", err)
+	}
+}
+
 func tunnelCertificates(t *testing.T, now time.Time) (string, tls.Certificate) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -262,13 +532,19 @@ func serveProbeTunnel(
 	clock clockwork.Clock, outerTLS bool, available func() bool,
 ) *httptest.Server {
 	t.Helper()
-	return serveProbeTunnelApp(t, descriptor, certificate, clock, outerTLS, available, nil)
+	return serveProbeTunnelApp(t, descriptor, certificate, clock, outerTLS, available, probeApp{})
 }
 
-// serveProbeTunnelApp serves the probe tunnel and, when app is set, routes /api/ requests to it.
+// probeApp replaces the answers of the probe tunnel. A nil handler keeps the default answer.
+type probeApp struct {
+	api    http.Handler
+	health http.Handler
+}
+
+// serveProbeTunnelApp serves the probe tunnel and sends /api/ requests and health checks to app.
 func serveProbeTunnelApp(
 	t *testing.T, descriptor remoteproto.Descriptor, certificate tls.Certificate,
-	clock clockwork.Clock, outerTLS bool, available func() bool, app http.Handler,
+	clock clockwork.Clock, outerTLS bool, available func() bool, app probeApp,
 ) *httptest.Server {
 	t.Helper()
 	router := http.NewServeMux()
@@ -300,8 +576,12 @@ func serveProbeTunnelApp(
 		server := &http.Server{
 			ReadHeaderTimeout: time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				if app != nil && strings.HasPrefix(req.URL.Path, "/api/") {
-					app.ServeHTTP(w, req)
+				if app.api != nil && strings.HasPrefix(req.URL.Path, "/api/") {
+					app.api.ServeHTTP(w, req)
+					return
+				}
+				if app.health != nil && req.Method == http.MethodGet {
+					app.health.ServeHTTP(w, req)
 					return
 				}
 				if req.Method == http.MethodGet {
@@ -333,7 +613,7 @@ func serveProbeTunnelApp(
 }
 
 // connectBridgeProbe links probeComputer over a direct route whose remote daemon serves app.
-func connectBridgeProbe(t *testing.T, app http.Handler) (*Registry, *connection) {
+func connectBridgeProbe(t *testing.T, app probeApp) (*Registry, *connection) {
 	t.Helper()
 	clock := clockwork.NewFakeClockAt(time.Unix(1_795_000_000, 0))
 	pin, pair := tunnelCertificates(t, clock.Now())

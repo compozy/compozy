@@ -221,7 +221,7 @@ func (h *BaseHandlers) accountResult(c *gin.Context, status int, body any, err e
 			seconds := int64((remaining + time.Second - 1) / time.Second)
 			c.Header("Retry-After", strconv.FormatInt(seconds, 10))
 		}
-		c.JSON(failure.Status, payload)
+		c.JSON(FailureStatus(c, failure.Status, err), payload)
 		return
 	}
 	if err != nil {

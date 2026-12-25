@@ -15,6 +15,19 @@ export class DesktopBootError extends Error {
   }
 }
 
+/**
+ * The product page did not open. Its window is gone, so the boot window shows this cause. A
+ * timeout means that no answer arrived, and any other failure has its cause in the desktop log.
+ */
+export class ProductLoadError extends DesktopBootError {
+  readonly code: "load_deadline_exceeded" | "boot_window_failed";
+
+  constructor(reason: "timeout" | "load") {
+    super(reason === "timeout" ? m.desktop_boot_window_timeout : m.desktop_boot_window_load_failed);
+    this.code = reason === "timeout" ? "load_deadline_exceeded" : "boot_window_failed";
+  }
+}
+
 const defaults = {
   runtime_recovery_failed: m.desktop_boot_recovery_failed,
   load_deadline_exceeded: m.desktop_boot_window_load_failed,
@@ -38,5 +51,34 @@ export function desktopFailure(
       safe_message: detail || defaults[code]({}, { locale: baseLocale }),
       log_path: logPath,
     },
+  };
+}
+
+/** The error of a bootstrap that ended before the product window opened. */
+export function bootstrapFailure(
+  error: unknown,
+  logs: { readonly desktopLog: string; readonly bootstrapLog: string }
+): ShellSnapshot {
+  return error instanceof ProductLoadError
+    ? desktopFailure(error.code, logs.desktopLog, error)
+    : desktopFailure("boot_window_failed", logs.bootstrapLog, error);
+}
+
+/** The message box for a start that fails before a window can show the cause. */
+export function startFailure(
+  error: unknown,
+  logPath: string
+): { readonly title: string; readonly content: string } {
+  const locale = getLocale();
+  const cause =
+    error instanceof DesktopBootError
+      ? error.label({}, { locale })
+      : publicSafeText(error instanceof Error ? error.message : error, "");
+  return {
+    title: m.desktop_boot_error({}, { locale }),
+    content: m.desktop_boot_start_failure(
+      { cause: cause || m.desktop_boot_startup_failed({}, { locale }), path: logPath },
+      { locale }
+    ),
   };
 }

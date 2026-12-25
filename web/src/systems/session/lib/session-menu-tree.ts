@@ -41,6 +41,7 @@ import {
 import { sessionCanMoveToComputer } from "./session-move-state";
 import { isSessionLabelOwner } from "./session-labels-model";
 import { sessionCanTakeOver } from "./session-reparent";
+import { sessionRowBusy, type SessionRowBusyState } from "./session-row-busy";
 import { isUserControllableSession } from "./session-running";
 
 /** Folder and manual-order verbs a root session adds under Move ▸. */
@@ -58,11 +59,10 @@ type SessionVerb = (session: SessionPayload) => void;
 
 /**
  * The session verbs the tree reads. The lifecycle hooks' handlers (`SessionLifecycleActionHandlers`)
- * satisfy it; an optional verb a host lacks is left out of the menu.
+ * satisfy it; an optional verb a host lacks is left out of the menu. Work in progress on the row or
+ * the complete host disables every verb but Copy.
  */
-export interface SessionMenuActions {
-  /** Any action in flight disables every verb but Copy. */
-  pendingAction: string | null;
+export interface SessionMenuActions extends SessionRowBusyState {
   onRename: SessionVerb;
   onStop: SessionVerb;
   onArchive: SessionVerb;
@@ -147,7 +147,7 @@ function verbNode(
     label: action.label,
     icon: action.icon,
     testId: testIdOf(input, id),
-    disabled: input.actions.pendingAction !== null,
+    disabled: sessionRowBusy(input.actions, input.session),
     onSelect,
     ...extra,
   };
@@ -227,7 +227,7 @@ function deriveNode(input: SessionMenuInput, locale: Locale): MenuTreeNode {
     id: "derive",
     label: m.session_list_new_from_this({}, { locale }),
     icon: CopyPlus,
-    disabled: input.actions.pendingAction !== null,
+    disabled: sessionRowBusy(input.actions, session),
     testId: testIdOf(input, "derive"),
     children: offered
       ? [
@@ -249,7 +249,7 @@ function deriveNode(input: SessionMenuInput, locale: Locale): MenuTreeNode {
 /** Move ▸ — where the session lives: folder, thread, profile and manual order. */
 function moveNode(input: SessionMenuInput, locale: Locale): MenuTreeNode {
   const { session, actions, layout } = input;
-  const busy = actions.pendingAction !== null;
+  const busy = sessionRowBusy(actions, session);
   const { onMakeTopLevel } = actions;
   const { onMoveUnder } = input;
   const live = isUserControllableSession(session) && session.archived_at === null;
@@ -430,7 +430,7 @@ export function sessionMenuTree(
                   "clear",
                   input.clear.request,
                   {
-                    disabled: input.actions.pendingAction !== null || !input.clear.canClear,
+                    disabled: sessionRowBusy(input.actions, input.session) || !input.clear.canClear,
                   },
                   locale
                 ),
@@ -447,7 +447,7 @@ export function sessionMenuTree(
     ? sessionLinkedWorkNode(
         linkedWork,
         {
-          disabled: actions.pendingAction !== null,
+          disabled: sessionRowBusy(actions, session),
           onCopy: input.onCopy,
           testId: id => testIdOf(input, id),
         },
@@ -481,7 +481,7 @@ export function sessionMenuTree(
             "clear",
             clear.request,
             {
-              disabled: actions.pendingAction !== null || !clear.canClear,
+              disabled: sessionRowBusy(actions, session) || !clear.canClear,
             },
             locale
           ),

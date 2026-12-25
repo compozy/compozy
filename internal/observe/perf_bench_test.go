@@ -135,7 +135,7 @@ func BenchmarkObserverHealth(b *testing.B) {
 	b.Run("UncachedSessionDBSize", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			size, err := totalSessionDBSize(homePaths.SessionsDir)
+			size, err := totalSessionDBSize(ctx, homePaths.SessionsDir)
 			if err != nil || size != 200*4096 {
 				b.Fatalf("totalSessionDBSize() = (%d, %v)", size, err)
 			}

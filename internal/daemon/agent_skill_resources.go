@@ -20,6 +20,8 @@ import (
 const (
 	agentManagedIDPrefix = "daemon.sync.agent."
 	skillManagedIDPrefix = "daemon.sync.skill."
+
+	mcpServerSourceKeySeparator = "/mcp_server/"
 )
 
 type agentSkillPublisher interface {
@@ -82,6 +84,9 @@ type agentSkillDeclarations struct {
 	heartbeats []heartbeatPublicationInput
 	skills     []skillPublicationInput
 	mcpServers []mcpServerPublicationInput
+	// held lists the sources that the provider did not load. The publisher adds nothing for a held
+	// scope, and it keeps the published records of that scope.
+	held heldSources
 }
 
 type agentSkillSourceSyncer struct {
@@ -103,6 +108,7 @@ type agentSkillSourceSyncer struct {
 	logger         *slog.Logger
 	trigger        func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
 	providers      []agentSkillDeclarationProvider
+	held           *heldSourceTracker
 }
 
 type skillResourceProjectionPlan struct {

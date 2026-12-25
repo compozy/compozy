@@ -19,6 +19,7 @@ import { createComputerSessionsApi } from "@/data/computer-sessions";
 import type { CompozyDataSource } from "@/data/data-source";
 import { expoBiometrics } from "@/data/expo-biometrics";
 import { createMemoryStore, type KeyValueStore } from "@/data/key-value-store";
+import { findInterruptedPick } from "@/features/sessions/composer/interrupted-pick";
 import { forgetOutboxes } from "@/features/sessions/session-outbox";
 
 import { createCloudAccount } from "./account/cloud-account";
@@ -99,7 +100,15 @@ function nextForeground(): Promise<void> {
  */
 export function createNativeDataSource(): CompozyDataSource {
   const { store, open, reset } = createStoreHandle();
-  void deleteImageFiles(nextForeground).catch(() => undefined);
+  let cleaned = false;
+  // The first read of the session opens the store, before a screen can add a photo.
+  const openStore = async () => {
+    await open();
+    if (cleaned) return;
+    cleaned = true;
+    const keepPicked = findInterruptedPick(store);
+    void deleteImageFiles(nextForeground, { keepPicked }).catch(() => undefined);
+  };
   const clock = createE2EClock();
   const computers = new ComputersService({ cloudFetch, connectComputer });
   const notifications = createNativeNotifications({ cloudFetch, store });
@@ -134,12 +143,13 @@ export function createNativeDataSource(): CompozyDataSource {
     },
     cloudFetch,
     store,
-    openStore: open,
+    openStore,
     nextForeground,
     deleteLocalData: () => {
       computers.reset();
       notifications.reset();
       forgetOutboxes(sessions);
+      sessions.reset();
       reset();
     },
   });
@@ -161,6 +171,9 @@ export function createNativeDataSource(): CompozyDataSource {
     pushPublicKey: () => CompozyBridge.pushPublicKey(),
     generatePushKey: () => CompozyBridge.generatePushKey(),
   });
+
+  // The native client outlives a JavaScript runtime, so an earlier one can have left it suspended.
+  if (AppState.currentState !== "background") resumeBridge();
 
   // These listeners come before those of the screens. So the clock moves before the app lock reads
   // it, and the tunnels are open again before the first poll.

@@ -233,7 +233,7 @@ Os dois comandos executam a mesma ferramenta pela mesma rota do daemon.
 | Requisições   | Consulta do descritor seguida da chamada       | Chamada                                      |
 | Público       | Operadores que digitam um verbo                | Agentes e scripts com um ID de ferramenta    |
 
-A política é idêntica. Se o comando exigir aprovação, `exec` e `tool invoke` recusam a execução com o mesmo erro determinístico. Após `compozy tool approve`, ambos funcionam com o mesmo `--approval-token`. Se a ferramenta estiver indisponível, o comando informa o código do motivo indicado pela ferramenta.
+A política é idêntica. Se o comando exigir aprovação, `exec` e `tool invoke` recusam a execução com o mesmo erro determinístico. Depois que o operador executa `compozy tool approve`, ambos funcionam com o mesmo `--approval-token`. Uma sessão de agente não pode emitir esse token: ela chama a ferramenta `ext__*` de forma nativa, e o CompozyOS consulta o operador. Se a ferramenta estiver indisponível, o comando informa o código do motivo indicado pela ferramenta.
 
 Agentes dispensam `exec`. Eles já chamam ferramentas `ext__*` de forma nativa. O comando `exec` oferece aos operadores uma interface para o mesmo runtime.
 

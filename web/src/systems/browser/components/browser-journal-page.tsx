@@ -5,6 +5,7 @@ import { useLoadOlderEntries } from "../hooks/use-load-older-entries";
 import { useJournalRows, useJournalSelection } from "../hooks/use-browser-journal-view";
 import {
   Alert,
+  AlertActions,
   AlertTitle,
   Button,
   Empty,
@@ -41,7 +42,7 @@ export function BrowserJournalPage(props: JournalProps) {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
       <JournalToolbar {...props} />
       {props.failed && (
-        <Alert variant="destructive">
+        <Alert className="mx-4 mt-3 w-auto" variant="destructive">
           <AlertCircle />
           <AlertTitle>
             {props.unsupported
@@ -49,14 +50,11 @@ export function BrowserJournalPage(props: JournalProps) {
               : m.browser_the_journal_could_not_load({}, { locale })}
           </AlertTitle>
           {!props.unsupported && (
-            <Button
-              size="sm"
-              className="justify-self-start"
-              variant="secondary"
-              onClick={props.onRetry}
-            >
-              {m.browser_retry({}, { locale })}
-            </Button>
+            <AlertActions className="justify-start">
+              <Button size="sm" variant="secondary" onClick={props.onRetry}>
+                {m.browser_retry({}, { locale })}
+              </Button>
+            </AlertActions>
           )}
         </Alert>
       )}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -100,12 +101,12 @@ func TestUserServiceInstall(t *testing.T) {
 			t.Fatalf("systemd unit does not stop restarting on a clean exit: %s", unit)
 		}
 		registration, err := manager.Registration(t.Context())
-		if err != nil || !registration.Enabled || !registration.UsesBinary {
+		if err != nil || !registration.OwnsHome || !registration.Enabled || !registration.UsesBinary {
 			t.Fatalf("service registration for its home = %+v, %v", registration, err)
 		}
 		manager.home = "/another home"
 		registration, err = manager.Registration(t.Context())
-		if err != nil || registration.Enabled {
+		if err != nil || registration.OwnsHome || registration.Enabled {
 			t.Fatalf("service registration for another home = %+v, %v", registration, err)
 		}
 	})
@@ -230,6 +231,84 @@ func TestUserServiceInstall(t *testing.T) {
 	})
 }
 
+func TestUserServiceStop(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should queue the systemd stop without waiting for the daemon to drain", func(t *testing.T) {
+		t.Parallel()
+		var got []string
+		manager := Manager{platform: linuxPlatform, operatorHome: t.TempDir()}
+		manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+			got = append([]string{program}, args...)
+			return "", nil
+		}
+		if err := manager.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"systemctl", "--user", "--no-block", "stop", unitName}; !slices.Equal(got, want) {
+			t.Fatalf("systemd stop = %v, want %v", got, want)
+		}
+	})
+
+	// Invariant: launchd starts a loaded job again on each exit, so a stop must unload the job.
+	t.Run("Should unload the LaunchAgent and accept a removal in progress", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("launchd runs on Unix")
+		}
+		inProgress := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit 36").Run()
+		if _, ok := errors.AsType[*exec.ExitError](inProgress); !ok {
+			t.Fatalf("exit fixture = %v, want an exit code", inProgress)
+		}
+		for name, result := range map[string]error{"Should unload": nil, "Should accept progress": inProgress} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				unloaded := false
+				manager := Manager{platform: darwinPlatform, operatorHome: t.TempDir()}
+				manager.command = func(_ context.Context, program string, args ...string) (string, error) {
+					switch args[0] {
+					case "print":
+						return fmt.Sprintf("\tpid = %d\n", os.Getpid()), nil
+					case "bootout":
+						unloaded = true
+						return "", result
+					default:
+						t.Errorf("unexpected command during a stop: %s %v", program, args)
+						return "", nil
+					}
+				}
+				if err := manager.Stop(t.Context()); err != nil || !unloaded {
+					t.Fatalf("Stop() = %v, unloaded = %t; want an unloaded job", err, unloaded)
+				}
+				if err := writeService(manager.plistPath(), []byte("<plist/>")); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := manager.Uninstall(t.Context()); err != nil {
+					t.Fatalf("Uninstall() = %v, want the LaunchAgent removed", err)
+				}
+				if _, err := os.Stat(manager.plistPath()); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("LaunchAgent file after Uninstall() = %v, want no file", err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should report a LaunchAgent that launchd keeps", func(t *testing.T) {
+		t.Parallel()
+		refused := errors.New("launchd refused the removal")
+		manager := Manager{platform: darwinPlatform, operatorHome: t.TempDir()}
+		manager.command = func(_ context.Context, _ string, args ...string) (string, error) {
+			if args[0] == "bootout" {
+				return "", refused
+			}
+			return "\tpid = 42\n", nil
+		}
+		if err := manager.Stop(t.Context()); !errors.Is(err, refused) {
+			t.Fatalf("Stop() = %v, want the launchd refusal", err)
+		}
+	})
+}
+
 func TestInSystemdUserUnit(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
@@ -311,6 +390,41 @@ func TestWriteService(t *testing.T) {
 		}
 		if err := writeService(path, []byte("generated")); err == nil || !strings.Contains(err.Error(), path) {
 			t.Fatalf("writeService() error = %v, want error naming %q", err, path)
+		}
+	})
+}
+
+// The child process of this test runs the same test function with the output path in its environment.
+func TestCaptureOutput(t *testing.T) {
+	const pathKey = "COMPOZY_TEST_SERVICE_OUTPUT"
+	if path := os.Getenv(pathKey); path != "" {
+		if err := CaptureOutput(path); err != nil {
+			t.Fatal(err)
+		}
+		panic("service crash")
+	}
+	t.Run("Should keep the crash trace that launchd discards", func(t *testing.T) {
+		if runtime.GOOS != darwinPlatform {
+			t.Skip("only launchd discards the output of the service")
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "logs", "output.log")
+		// Like launchd, a command without output files writes to the null device.
+		child := exec.CommandContext(t.Context(), executable, "-test.run=^TestCaptureOutput$")
+		child.Env = append(os.Environ(), pathKey+"="+path)
+		err = child.Run()
+		if _, crashed := errors.AsType[*exec.ExitError](err); !crashed {
+			t.Fatalf("child error = %v, want a crash", err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "panic: service crash") {
+			t.Fatalf("service output = %q, want the crash trace", data)
 		}
 	})
 }

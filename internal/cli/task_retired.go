@@ -45,6 +45,7 @@ func newTaskCommand() *cobra.Command {
 			" (use compozy loop executions or compozy session)",
 		Hidden:             true,
 		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return retiredTaskCommandError(
 				`Tasks were removed in %s. Use "compozy loop executions" for Loop work or ` +

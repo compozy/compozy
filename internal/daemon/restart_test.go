@@ -23,6 +23,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -198,6 +199,10 @@ func TestRestartMigrationProgress(t *testing.T) {
 		if operation, err := store.Get("restart-migrating"); err != nil || operation.Progress != nil ||
 			operation.Status != RestartStatusStarting {
 			t.Fatalf("finished migration = %#v, %v; want progress cleared while still starting", operation, err)
+		}
+		report(globaldb.MigrationProgress{Stage: globaldb.MigrationStageSessionRecovery, Total: 4})
+		if got := journal(); got == nil || got.Stage != globaldb.MigrationStageSessionRecovery || got.Total != 4 {
+			t.Fatalf("next stage = %#v, want its first count at once", got)
 		}
 
 		if _, err := store.RecordProgress("restart-migrating", &RestartProgress{
@@ -612,6 +617,9 @@ func TestRequestRestartWritesOperationBeforeShutdownSignal(t *testing.T) {
 	if !signalObserved {
 		t.Fatal("signalProcess() was not called")
 	}
+	if got, want := helperRequest.logPath, homePaths.DaemonStdioLogFile; got != want {
+		t.Fatalf("relaunch helper log path = %q, want %q", got, want)
+	}
 	if got, want := operation.Status, RestartStatusStopping; got != want {
 		t.Fatalf("operation.Status = %q, want %q", got, want)
 	}
@@ -720,7 +728,11 @@ func TestRelaunchHelperWaitsForReleaseBeforeLaunchingReplacement(t *testing.T) {
 		}
 		return true
 	}
-	helper.startDetached = func(context.Context, detachedStartRequest) (restartProcess, error) {
+	helper.startDetached = func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
+		// The replacement holds this file for its lifetime, so it cannot be the rotated log.
+		if req.logPath != homePaths.DaemonStdioLogFile {
+			t.Errorf("replacement log path = %q, want %q", req.logPath, homePaths.DaemonStdioLogFile)
+		}
 		close(launchStarted)
 		if _, err := store.Transition(operation.OperationID, restartTransition{
 			status: RestartStatusReady,
@@ -2185,11 +2197,18 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		homePaths := testHomePaths(t)
 
 		report := run(t, homePaths, nil)
-		if !report.OK || len(report.Migrations) != 1 || report.Migrations[0].Pending == 0 {
-			t.Fatalf("report = %+v, want a passing plan with pending migrations", report)
+		if !report.OK || len(report.Migrations) != 2 {
+			t.Fatalf("report = %+v, want a passing plan for the global and telemetry databases", report)
 		}
-		if _, err := os.Stat(homePaths.DatabaseFile); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("os.Stat(database) error = %v, want pre-flight to leave it absent", err)
+		for _, plan := range report.Migrations {
+			if plan.Pending == 0 {
+				t.Fatalf("plan = %+v, want pending migrations", plan)
+			}
+		}
+		for _, path := range []string{homePaths.DatabaseFile, telemetrydb.Path(homePaths.DatabaseFile)} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("os.Stat(%q) error = %v, want pre-flight to leave it absent", path, err)
+			}
 		}
 	})
 
@@ -2201,12 +2220,13 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		}
 
 		report := run(t, homePaths, nil)
-		if !report.OK || len(report.Migrations) != 1 {
-			t.Fatalf("report = %+v, want a passing plan", report)
+		if !report.OK || len(report.Migrations) != 2 {
+			t.Fatalf("report = %+v, want a passing plan for the global and telemetry databases", report)
 		}
-		plan := report.Migrations[0]
-		if plan.Pending != 0 || plan.Version != plan.HeadVersion || plan.HeadVersion == 0 {
-			t.Fatalf("plan = %+v, want the database at head with nothing pending", plan)
+		for _, plan := range report.Migrations {
+			if plan.Pending != 0 || plan.Version != plan.HeadVersion || plan.HeadVersion == 0 {
+				t.Fatalf("plan = %+v, want the database at head with nothing pending", plan)
+			}
 		}
 	})
 
@@ -2260,33 +2280,52 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		}
 	})
 
-	t.Run("Should fail on a global database ahead of this binary without changing it", func(t *testing.T) {
-		t.Parallel()
-		homePaths := testHomePaths(t)
-		if err := daemonTestStoreSeed.Clone(homePaths.DatabaseFile); err != nil {
-			t.Fatalf("daemon store seed Clone() error = %v", err)
-		}
-		const aheadVersion = int64(99990101000000)
-		db, err := sql.Open("sqlite", homePaths.DatabaseFile)
-		if err != nil {
-			t.Fatalf("sql.Open() error = %v", err)
-		}
-		if _, err := db.ExecContext(
-			testutil.Context(t),
-			`INSERT INTO goose_db_version_global (version_id, is_applied) VALUES (?, 1)`,
-			aheadVersion,
-		); err != nil {
-			t.Fatalf("record ahead migration version: %v", err)
-		}
-		if err := db.Close(); err != nil {
-			t.Fatalf("db.Close() error = %v", err)
-		}
+	// Invariant: the pre-flight refuses each daemon-global database that boot refuses, so the running
+	// daemon stays up. Owner: restart pre-flight report.
+	for _, tc := range []struct {
+		name        string
+		stream      string
+		path        func(string) string
+		recordAhead string
+	}{
+		{
+			name:        "Should fail on a global database ahead of this binary",
+			stream:      globaldb.MigrationStream().Name,
+			path:        func(globalPath string) string { return globalPath },
+			recordAhead: `INSERT INTO goose_db_version_global (version_id, is_applied) VALUES (?, 1)`,
+		},
+		{
+			name:        "Should fail on a telemetry database ahead of this binary",
+			stream:      telemetrydb.MigrationStream().Name,
+			path:        telemetrydb.Path,
+			recordAhead: `INSERT INTO goose_db_version_telemetry (version_id, is_applied) VALUES (?, 1)`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			homePaths := testHomePaths(t)
+			if err := daemonTestStoreSeed.Clone(homePaths.DatabaseFile); err != nil {
+				t.Fatalf("daemon store seed Clone() error = %v", err)
+			}
+			const aheadVersion = int64(99990101000000)
+			db, err := sql.Open("sqlite", tc.path(homePaths.DatabaseFile))
+			if err != nil {
+				t.Fatalf("sql.Open() error = %v", err)
+			}
+			if _, err := db.ExecContext(testutil.Context(t), tc.recordAhead, aheadVersion); err != nil {
+				t.Fatalf("record ahead migration version: %v", err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatalf("db.Close() error = %v", err)
+			}
 
-		report := run(t, homePaths, nil)
-		if report.OK || report.Stage != RestartPreflightStageMigrations || !strings.Contains(report.Error, "ahead") {
-			t.Fatalf("report = %+v, want an ahead-schema refusal", report)
-		}
-	})
+			report := run(t, homePaths, nil)
+			if report.OK || report.Stage != RestartPreflightStageMigrations ||
+				!strings.Contains(report.Error, "ahead") || !strings.Contains(report.Error, "stream "+tc.stream) {
+				t.Fatalf("report = %+v, want an ahead-schema refusal of the %s stream", report, tc.stream)
+			}
+		})
+	}
 }
 
 // Invariant: concurrent ReadRestartOperation calls observe only complete, valid restart records

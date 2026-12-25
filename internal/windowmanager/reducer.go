@@ -93,7 +93,7 @@ func (r *reducer) reduceLifecycle(s *Snapshot, command Command) (bool, error) {
 	case workspaceUnregisteredCommand:
 		return r.retireUnregisteredWorkspaceWindows(s, c.binding)
 	case sessionDeletionCommand:
-		return r.retireDeletedSessionWindows(s, c.sessionID)
+		return r.retireDeletedSessionWindows(s, c.sessionIDs)
 	default:
 		return false, fmt.Errorf("unsupported durable command %T: %w", command, ErrInvalidCommand)
 	}

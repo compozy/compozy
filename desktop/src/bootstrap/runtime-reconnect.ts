@@ -8,12 +8,17 @@ export interface ProductRuntimeShell {
   /** True once the shell is quitting; no reconnect work may start after that. */
   readonly stopped: () => boolean;
   readonly publish: (snapshot: ShellSnapshot) => Promise<void>;
-  readonly reloadProduct: () => Promise<void>;
+  /** Reloads the product page. Resolves `false` when the operator kept the earlier page. */
+  readonly reloadProduct: () => Promise<boolean>;
   /**
    * Whether the product window still shows a loaded page of this runtime. Only such a page can
    * refresh itself after a reconnect; absent, every reconnect reloads.
    */
   readonly productLoaded?: () => boolean;
+  /** Whether the product window shows the error page of a load that failed. */
+  readonly productFailed?: () => boolean;
+  /** Records that the product page now belongs to this version of the runtime. */
+  readonly followVersion?: (version: string) => Promise<void>;
   /** The CompozyOS home whose lock files name runtime processes; absent, none counts as alive. */
   readonly home?: string;
   /** Shows the boot window. It must exist before the product window closes, or the app quits. */
@@ -83,7 +88,8 @@ async function refreshesItself(
  * runtime update replaces the daemon on the same origin: the window stays open and, once the
  * replacement answers, the loaded page refreshes its own data. The window reloads instead when
  * the page cannot do that: the runtime now serves another version's web bundle, the page did not
- * load, or the runtime predates self-refresh. A runtime whose process is gone hands off to the
+ * load, or the runtime predates self-refresh. A page that failed during an outage too short to
+ * notice reloads at the next healthy probe. A runtime whose process is gone hands off to the
  * boot window, which resolves the runtime again and offers retry on failure.
  */
 export function monitorProductRuntime(
@@ -101,15 +107,19 @@ export function monitorProductRuntime(
   // The bound process answered the bootstrap, so it existed by now; a later start is a reused pid.
   const bound =
     runtime.pid === undefined ? undefined : { pid: runtime.pid, recordedAt: Date.now() };
+  /** The runtime version that served the page. A reload moves it to the version that answers. */
+  let pageVersion = runtime.version;
+  const servedPage = (identity: RuntimeIdentity): boolean =>
+    pageVersion !== undefined && releaseVersion(identity.version) === releaseVersion(pageVersion);
   /** True when the loaded page is this runtime version's own and can refresh its data itself. */
   const keepsPage = async (identity: RuntimeIdentity | null): Promise<boolean> =>
     identity !== null &&
-    runtime.version !== undefined &&
-    releaseVersion(identity.version) === releaseVersion(runtime.version) &&
+    servedPage(identity) &&
     shell.productLoaded?.() === true &&
     (await refreshesItself(runtime.origin, monitorOptions.fetcher ?? fetch));
   return new RuntimeHealthMonitor({
     ...(home === undefined ? {} : { runtimeAlive: () => runtimeProcessAlive(home, bound) }),
+    ...(shell.productFailed === undefined ? {} : { pageFailed: shell.productFailed }),
     ...monitorOptions,
     origin: runtime.origin,
     onError: error => shell.logger.error("follow product runtime", error),
@@ -135,7 +145,16 @@ export function monitorProductRuntime(
         shell.logger.error("publish reconnected runtime state", error);
       }
       // Shutdown may have begun while the publish was pending; it must not start window work.
-      if (!soft && !shell.stopped()) await shell.reloadProduct();
+      if (soft || shell.stopped()) return;
+      const replaced = await shell.reloadProduct();
+      if (!replaced || identity === null || servedPage(identity)) return;
+      pageVersion = identity.version;
+      try {
+        await shell.followVersion?.(identity.version);
+      } catch (error) {
+        // The version in the app record is advisory too, and the page is already back.
+        shell.logger.error("publish reconnected runtime version", error);
+      }
     },
     onLost: async () => {
       if (shell.stopped()) return;

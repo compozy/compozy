@@ -37,7 +37,7 @@ func newExtensionSecretReader(
 	}
 }
 
-func (r *extensionSecretReader) Read(envName string) (string, error) {
+func (r *extensionSecretReader) Read(ctx context.Context, envName string) (string, error) {
 	if r.isTerminal == nil || !r.isTerminal(r.input) {
 		return "", cliErrorf("cli: --value-stdin is required when stdin is not a terminal")
 	}
@@ -48,7 +48,12 @@ func (r *extensionSecretReader) Read(envName string) (string, error) {
 	if _, err := fmt.Fprintf(r.output, "%s: ", envName); err != nil {
 		return "", wrapCLIError("cli: write extension secret prompt", err)
 	}
-	value, readErr := r.readPassword(int(file.Fd()))
+	value, readErr := readHiddenPrompt(ctx, file, r.output, func() ([]byte, error) {
+		return r.readPassword(int(file.Fd()))
+	})
+	if errors.Is(readErr, context.Canceled) {
+		return "", readErr
+	}
 	_, newlineErr := fmt.Fprintln(r.output)
 	if newlineErr != nil {
 		newlineErr = wrapCLIError("cli: write hidden-input newline", newlineErr)
@@ -296,5 +301,6 @@ func readExtensionSecretValue(
 	if valueStdin {
 		return readVaultSecretStdin(cmd)
 	}
-	return newExtensionSecretReader(cmd.InOrStdin(), cmd.ErrOrStderr(), deps.inputIsTerminal).Read(envName)
+	reader := newExtensionSecretReader(cmd.InOrStdin(), cmd.ErrOrStderr(), deps.inputIsTerminal)
+	return reader.Read(cmd.Context(), envName)
 }

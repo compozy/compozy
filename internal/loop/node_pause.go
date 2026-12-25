@@ -81,8 +81,8 @@ type NodePauseStore interface {
 
 // Validate rejects pause requests that cannot preserve scope and provenance.
 func (m NodePauseMutation) Validate() error {
-	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
-		strings.TrimSpace(string(m.NodeID)) == "" || m.RequestedAt.IsZero() {
+	if strings.TrimSpace(string(m.RunID)) == "" || strings.TrimSpace(string(m.NodeID)) == "" ||
+		m.RequestedAt.IsZero() {
 		return fmt.Errorf("%w: node pause identity is incomplete", ErrValidation)
 	}
 	if m.ItemIndex != nil && *m.ItemIndex < 0 {
@@ -102,8 +102,8 @@ func (m NodePauseMutation) Validate() error {
 
 // Validate rejects resume requests that cannot preserve scope and provenance.
 func (m NodeResumeMutation) Validate() error {
-	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
-		strings.TrimSpace(string(m.NodeID)) == "" || m.RequestedAt.IsZero() {
+	if strings.TrimSpace(string(m.RunID)) == "" || strings.TrimSpace(string(m.NodeID)) == "" ||
+		m.RequestedAt.IsZero() {
 		return fmt.Errorf("%w: node resume identity is incomplete", ErrValidation)
 	}
 	if m.ItemIndex != nil && *m.ItemIndex < 0 {

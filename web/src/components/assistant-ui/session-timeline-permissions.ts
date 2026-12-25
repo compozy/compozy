@@ -14,11 +14,7 @@ import type {
 } from "@/systems/session/lib/session-timeline-parts";
 import { canonicalCompozyToolName } from "@/systems/session/lib/session-terminal-tools";
 
-import type {
-  SessionGroupReceipt,
-  SessionRow,
-  SessionWorkApprovals,
-} from "./session-timeline-rows";
+import type { SessionGroupReceipt, SessionRow } from "./session-timeline-rows";
 
 export interface PermissionPartition {
   /** The flow without the permissions a tool in that same flow now carries. */
@@ -181,12 +177,4 @@ export function attachApprovals(rows: SessionRow[], partition: PermissionPartiti
     }
   }
   return result;
-}
-
-/** Receipt lines a work row draws when its entries are visible. */
-export function approvalCount(approvals: SessionWorkApprovals | undefined): number {
-  let count = 0;
-  for (const held of approvals?.values() ?? [])
-    count += held.filter(part => !isAutomaticApproval(part)).length;
-  return count;
 }

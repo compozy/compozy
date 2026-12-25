@@ -117,6 +117,9 @@ type CatalogEvent struct {
 	Attention                *AttentionEvent
 	OperatorNotification     *OperatorNotification
 	MCPAuthGrantRejection    *mcpauth.GrantRejection
+	// TurnProgress marks a wake for the tools or the progress of a running turn. Unlike
+	// ActivityOnly, it never covers a request to the operator, and subscribers receive it.
+	TurnProgress bool
 }
 
 type sessionCatalogBroadcaster struct {
@@ -292,6 +295,9 @@ func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.
 	switch event.Type {
 	case acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry, acp.EventTypeDone, acp.EventTypeError:
 		change.ActivityOnly = false
+	case acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeRuntimeProgress:
+		change.ActivityOnly = true
+		change.TurnProgress = true
 	default:
 		change.ActivityOnly = true
 	}

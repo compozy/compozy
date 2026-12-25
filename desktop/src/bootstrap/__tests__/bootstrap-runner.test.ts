@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import type { BootstrapEvent } from "../bootstrap-event";
@@ -182,13 +182,64 @@ describe("BootstrapRunner", () => {
       }
     }
   );
+
+  // Invariant: a failed attempt reports the cause that the runtime named, never its log output.
+  const failedStart = JSON.stringify({
+    type: "bootstrap",
+    phase: "start",
+    status: "failed",
+    message: "open the session database: duplicate column name",
+  });
+  const logLine = 'time=2026-12-24T10:00:00Z level=WARN msg="a config key is deprecated"';
+  it.skipIf(process.platform === "win32").each([
+    [
+      "the last failed event",
+      [`printf '%s\\n' '${failedStart}'`, `echo '${logLine}' >&2`],
+      "open the session database: duplicate column name",
+    ],
+    [
+      "the error output of a process that sent no event",
+      [`echo '${logLine}' >&2`, "echo 'the runtime cannot read its bundle' >&2"],
+      "the runtime cannot read its bundle",
+    ],
+  ])("Should fail with %s", async (_name, commands, cause) => {
+    const lab = await verifiedBundleLab([...commands, "exit 1"]);
+    try {
+      const failure = lab.runner.run(async () => undefined);
+      await expect(failure).rejects.toMatchObject({ message: cause });
+    } finally {
+      await lab.dispose();
+    }
+  });
+
+  // Invariant: the bootstrap log keeps the newest events and the file before them, not everything.
+  it.skipIf(process.platform === "win32")(
+    "Should rotate a full log before it records the next event",
+    async () => {
+      const lab = await verifiedBundleLab();
+      const full = `${"x".repeat(1024 * 1024 - 1)}\n`;
+      try {
+        await mkdir(dirname(lab.logPath), { recursive: true });
+        await writeFile(lab.logPath, full);
+        await lab.runner.run(async () => undefined);
+        expect((await readFile(`${lab.logPath}.1`, "utf8")) === full).toBe(true);
+        const lines = (await readFile(lab.logPath, "utf8")).trim().split("\n");
+        expect(lines.map(line => JSON.parse(line) as unknown)).toEqual([
+          expect.objectContaining({ boot_id: "boot-runner", phase: "ready" }),
+        ]);
+      } finally {
+        await lab.dispose();
+      }
+    }
+  );
 });
 
 /** Installs a stand-in runtime and records the order of its checks and its spawns. */
-async function verifiedBundleLab() {
+async function verifiedBundleLab(commands?: readonly string[]) {
   const directory = await mkdtemp(join(tmpdir(), "compozy-desktop-bootstrap-runner-"));
   const bundle = join(directory, "compozy");
   const manifest = join(directory, "runtime-manifest.json");
+  const logPath = join(directory, "logs", "desktop-bootstrap.jsonl");
   const ready = {
     type: "bootstrap",
     phase: "ready",
@@ -197,7 +248,8 @@ async function verifiedBundleLab() {
     resolution: "start",
     daemon: { origin: "http://127.0.0.1:2123", version: "1.0.0", pid: 42, owned: true },
   };
-  const script = ["#!/bin/sh", `printf '%s\\n' '${JSON.stringify(ready)}'`, ""].join("\n");
+  const answer = [`printf '%s\\n' '${JSON.stringify(ready)}'`];
+  const script = ["#!/bin/sh", ...(commands ?? answer), ""].join("\n");
   await writeFile(bundle, script);
   await chmod(bundle, 0o700);
   await writeFile(
@@ -212,7 +264,7 @@ async function verifiedBundleLab() {
   const runner = new BootstrapRunner({
     bundlePath: bundle,
     manifestPath: manifest,
-    logPath: join(directory, "logs", "desktop-bootstrap.jsonl"),
+    logPath,
     minimumRuntime: ">=1.0.0",
     appVersion: "1.0.0",
     channel: "development",
@@ -221,6 +273,7 @@ async function verifiedBundleLab() {
   });
   return {
     bundle,
+    logPath,
     runner,
     steps: () => {
       const { calls, invocationCallOrder } = vi.mocked(spawn).mock;

@@ -4,29 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
 	// stdioStableUptime is how long a child must live before its exit stops escalating backoff.
-	stdioStableUptime = time.Minute
-	// legacyStdioHomeMinAge protects homes of per-call launches from older daemons still running.
-	legacyStdioHomeMinAge = time.Hour
-	maxStdioReapInterval  = 30 * time.Second
-	minStdioReapInterval  = 10 * time.Millisecond
+	stdioStableUptime    = time.Minute
+	maxStdioReapInterval = 30 * time.Second
+	minStdioReapInterval = 10 * time.Millisecond
 	// minStdioSlotRetention keeps an unused target's negotiated protocol (for cache-first discovery),
 	// backoff history, and last stderr well past the idle close of its child.
 	minStdioSlotRetention    = time.Hour
 	stdioSlotRetentionFactor = 6
 )
 
-// run owns one child from launch to removal of its isolated home.
+// run owns one child from launch to the release of its home.
 func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
+	defer p.childEnded(session, spec)
 	launch, err := newMCPStdioProcess(p.processCtx, spec, p.layout, session.stderr)
 	if err != nil {
 		p.finishConnect(session, nil, err)
@@ -34,7 +31,7 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 	}
 	connectCtx, cancel := context.WithTimeout(p.connectCtx, p.cfg.ConnectTimeout)
 	client, err := connectMCPClientWithCatalogChanges(
-		connectCtx, &mcpsdk.CommandTransport{Command: launch.command},
+		connectCtx, mcpStdioTransport{command: launch.command},
 		func(context.Context, *mcpsdk.ToolListChangedRequest) {
 			p.mu.Lock()
 			if session.slot.current == session {
@@ -42,17 +39,17 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 			}
 			p.mu.Unlock()
 		},
+		session.progress.receive,
 	)
+	startTimedOut := errors.Is(connectCtx.Err(), context.DeadlineExceeded)
 	cancel()
 	if err != nil {
-		// The SDK closes a session whose handshake fails; kill covers a child it never reached.
-		if launch.command.Process != nil {
-			if killErr := launch.command.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
-				err = errors.Join(err, fmt.Errorf("mcp: kill stdio server after failed connect: %w", killErr))
-			}
+		if startTimedOut {
+			err = stdioStartTimeoutError(spec.target.ServerName, p.cfg.ConnectTimeout)
 		}
+		// The SDK closes a session whose handshake fails; cleanup covers a child it never reached.
 		if cleanupErr := launch.cleanup(); cleanupErr != nil {
-			err = errors.Join(err, fmt.Errorf("mcp: clean up stdio home: %w", cleanupErr))
+			err = errors.Join(err, fmt.Errorf("mcp: clean up stdio server: %w", cleanupErr))
 		}
 		p.finishConnect(session, nil, err)
 		return
@@ -62,6 +59,13 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 	closeErr := client.Close()
 	cleanupErr := launch.cleanup()
 	p.finishSession(session, errors.Join(waitErr, closeErr), cleanupErr)
+}
+
+func stdioStartTimeoutError(server string, limit time.Duration) error {
+	return mcpTimeoutError("", fmt.Sprintf(
+		"MCP server %q did not finish its start in %s. "+
+			"If the server needs more time, raise [mcp.stdio].connect_timeout.", server, limit,
+	), toolspkg.ErrToolTimedOut)
 }
 
 func (p *StdioSessionPool) finishConnect(session *stdioSession, client *mcpsdk.ClientSession, err error) {
@@ -105,7 +109,7 @@ func (p *StdioSessionPool) finishSession(session *stdioSession, exitErr error, c
 	}
 	slot.lastStderr = session.stderr
 	if cleanupErr != nil {
-		p.loggerFor(slot).Warn("mcp: remove stdio server home", "error", redactMCPDiagnosticString(cleanupErr.Error()))
+		p.loggerFor(slot).Warn("mcp: clean up stdio server", "error", redactMCPDiagnosticString(cleanupErr.Error()))
 	}
 	if session.retiring {
 		return
@@ -219,64 +223,10 @@ func (p *StdioSessionPool) reapIdleOnce() {
 				p.retireLocked(current)
 			}
 		}
-		if slot.current == nil && !now.Before(slot.retryAt) && now.Sub(slot.lastSeen) >= retention {
+		if slot.current == nil && slot.children == 0 && !now.Before(slot.retryAt) &&
+			now.Sub(slot.lastSeen) >= retention {
 			slot.releaseSecretProtection()
 			delete(p.slots, key)
 		}
 	}
-}
-
-// SweepOrphanHomes removes stdio homes left behind by an earlier daemon generation. Every home
-// under the pool root belongs to this daemon home, whose lock the caller holds; legacy homes in the
-// OS temp directory are removed only once they are old enough to rule out a live per-call launch.
-func (p *StdioSessionPool) SweepOrphanHomes() (int, error) {
-	if p == nil {
-		return 0, nil
-	}
-	p.mu.Lock()
-	active := len(p.slots)
-	p.mu.Unlock()
-	if active > 0 {
-		return 0, errors.New("mcp: sweep stdio homes after sessions started")
-	}
-	var errs []error
-	removed := 0
-	if p.layout.homesDir != "" {
-		count, err := removeStdioHomes(p.layout.homesDir, 0, p.cfg.now())
-		removed += count
-		errs = append(errs, err)
-	}
-	count, err := removeStdioHomes(os.TempDir(), legacyStdioHomeMinAge, p.cfg.now())
-	removed += count
-	errs = append(errs, err)
-	return removed, errors.Join(errs...)
-}
-
-func removeStdioHomes(dir string, minAge time.Duration, now time.Time) (int, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("mcp: list stdio homes in %q: %w", dir, err)
-	}
-	var errs []error
-	removed := 0
-	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), mcpStdioHomeNamePrefix) {
-			continue
-		}
-		if minAge > 0 {
-			info, err := entry.Info()
-			if err != nil || now.Sub(info.ModTime()) < minAge {
-				continue
-			}
-		}
-		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
-			errs = append(errs, fmt.Errorf("mcp: remove orphaned stdio home %q: %w", entry.Name(), err))
-			continue
-		}
-		removed++
-	}
-	return removed, errors.Join(errs...)
 }

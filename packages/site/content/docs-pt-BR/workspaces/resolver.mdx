@@ -73,10 +73,10 @@ my-repo/
 | `<workspace>/.compozy/skills/<group>/.../<name>/SKILL.md` | Resolvedor e registro de skills | Torna uma skill visível. Os grupos opcionais preservam a identidade definida no frontmatter.                |
 | `<workspace>/.compozy/skills/<group>/.../<name>/mcp.json` | Registro de skills              | Substitui servidores MCP de mesmo nome declarados no diretório dessa skill.                                 |
 | `<workspace>/.compozy/workspace.toml`                     | Identidade do workspace         | ULID estável do workspace.                                                                                  |
-| `<workspace>/.compozy/compozy.db`                         | Banco do catálogo do workspace  | Catálogo específico do workspace.                                                                           |
+| `$COMPOZY_HOME/workspaces/<workspace-id>/compozy.db`      | Banco do catálogo do workspace  | Catálogo específico do workspace.                                                                           |
 | `<workspace>/.env`                                        | Carregador de configuração      | Opcional. O sistema carrega o arquivo antes de resolver `COMPOZY_HOME` para a configuração desse workspace. |
 
-O resolvedor registra diretamente o snapshot da configuração, dos sidecars MCP e das definições de agentes e skills. Configurações cujo prazo de compatibilidade terminou na v0.6.1 falham na validação. O sistema preserva o `config.toml` do workspace. Comentários já arquivados continuam inativos. Se o arquivo ainda precisar da migração de arquivamento sem perda de dados, execute primeiro a v0.6.0. Resolva as gravações pendentes antes da atualização. Consulte [Configurações descontinuadas arquivadas](/docs/configuration/config-toml#archived-retired-settings).
+O resolvedor registra diretamente o snapshot da configuração, dos sidecars MCP e das definições de agentes e skills. Quando o `config.toml` de um workspace ainda tem configurações de um recurso removido, o sistema as transforma em comentários inativos no mesmo arquivo, e o arquivo é carregado. Consulte [Configurações descontinuadas arquivadas](/docs/configuration/config-toml#archived-retired-settings).
 
 ## Entradas da resolução
 

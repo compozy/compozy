@@ -1,0 +1,200 @@
+---
+title: Update and roll back
+description: Know what an update changes, copy your data before it, and go back to an older CompozyOS release.
+---
+
+Use this page before you install a new CompozyOS release, and when you must go back to an older one.
+
+<OperatorNote>
+  Most releases change the databases, and an older release cannot open the changed databases.
+  CompozyOS does not copy your data before an update. If you want a way back, copy the complete home
+  before you update.
+</OperatorNote>
+
+## What an update does
+
+You start each update, with **Update** in the app, with `compozy update`, or with your package manager.
+CompozyOS only checks for new releases by itself.
+
+1. CompozyOS downloads the release and verifies it.
+2. The new executable replaces the old one. A new desktop app also replaces the older runtime that the app
+   owns.
+3. The daemon restarts. To let active work end first, use
+   [`compozy update --drain`](/docs/operations/daemon#update-after-the-daemon-settles).
+4. The new daemon changes the databases in the home to the format of the new release.
+
+Step 4 goes in one direction only. No command changes a database back to the older format.
+
+| Database  | Path                                                 | Number               |
+| --------- | ---------------------------------------------------- | -------------------- |
+| Global    | `$COMPOZY_HOME/compozy.db`                           | One                  |
+| Telemetry | `$COMPOZY_HOME/compozy.db.telemetry.db`              | One                  |
+| Session   | `$COMPOZY_HOME/sessions/<session-id>/events.db`      | One for each session |
+| Project   | `$COMPOZY_HOME/workspaces/<workspace-id>/compozy.db` | One for each project |
+
+A release refuses each database that a newer release changed. The releases up to v0.8.18 do not start when the
+global database, the telemetry database or one session database is newer. The error names the database:
+
+```text
+store: database schema is ahead of this binary: <path> stream global is at version 272, binary head is 236
+```
+
+## Copy the home before you update
+
+Do [the backup of the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home)
+first. The copy contains the databases, the configuration, the agents, the skills and the runtime that the
+desktop app owns.
+
+Write down the release that made the copy:
+
+```bash
+compozy version
+```
+
+Then update. The copy does not contain work that you do after it.
+
+### The automatic backup
+
+CompozyOS makes a backup by itself in one case only: a home from v0.8.4 or earlier starts with v0.8.5 or
+later for the first time. The files are in `$COMPOZY_HOME/backups/`.
+
+This backup is not sufficient for a rollback. It contains the global database, but the same start also changes
+the session databases, and the backup does not contain them. No other update makes a backup.
+
+## Releases that change the databases
+
+The last column shows if the release before it can still open the home after the update.
+
+| Update to | Databases that change               | Release before it can open the home |
+| --------- | ----------------------------------- | ----------------------------------- |
+| v0.8.18   | None                                | Yes                                 |
+| v0.8.17   | Global, telemetry, session, project | No                                  |
+| v0.8.16   | None                                | Yes                                 |
+| v0.8.15   | Global, project                     | No                                  |
+| v0.8.14   | Global                              | No                                  |
+| v0.8.13   | Project                             | No                                  |
+| v0.8.12   | Global, project                     | No                                  |
+| v0.8.11   | Global, session                     | No                                  |
+| v0.8.10   | Global                              | No                                  |
+| v0.8.9    | Global, telemetry                   | No                                  |
+| v0.8.8    | None                                | Yes                                 |
+| v0.8.7    | Global                              | No                                  |
+| v0.8.6    | Global                              | No                                  |
+| v0.8.5    | Global, session                     | No                                  |
+| v0.8.4    | None                                | Yes                                 |
+| v0.8.3    | Global                              | No                                  |
+| v0.8.2    | Global                              | No                                  |
+| v0.8.1    | None                                | Yes                                 |
+
+For a release that is not in the table, assume that the databases change. If you update across more than one
+release, one "No" between them is sufficient to prevent the way back without a copy.
+
+v0.8.5 also removed Tasks. Read [the v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5) before you
+update from an earlier release.
+
+## Roll back
+
+You need the copy of the complete home from before the update, and the number of the release that made it.
+The commands are for macOS and Linux. On Windows, do the same steps by hand with the `%USERPROFILE%\.compozy`
+directory and the installer of the older release.
+
+If you have no copy, keep the databases and install the newest release. It can already contain the correction.
+You can also start the older release with a new, empty home: set `COMPOZY_HOME` to a different directory.
+
+### 1. Save the work in managed worktrees
+
+By default, managed worktrees are in `$COMPOZY_HOME/worktrees/`, so the rollback returns their files to the
+older state. Commit or copy the changes that you want to keep. Commits stay in the project repository.
+
+After the rollback, `git status` in one of these worktrees can show differences. Compare the files with the last
+commit before an agent continues there.
+
+### 2. Stop CompozyOS
+
+Quit the desktop app, then stop the daemon:
+
+```bash
+compozy daemon stop
+```
+
+If you installed the daemon as a user service,
+[stop the service](/docs/operations/daemon#stop-and-restart-the-daemon) too, because it can start the daemon again.
+
+### 3. Put the copy in place
+
+Set `backup_home` to the path that the backup command printed. These commands keep the present home under a
+new name, and copy the backup to the original location:
+
+```bash
+backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+(
+  set -eu
+  test -f "$backup_home/compozy.db"
+  home_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+  test ! -e "$home_dir.before-rollback"
+  mv "$home_dir" "$home_dir.before-rollback"
+  cp -a "$backup_home" "$home_dir"
+)
+```
+
+If the commands stop with no message, nothing changed. Make sure that `backup_home` is correct, and that no
+directory from an earlier rollback has the new name.
+
+Do not mix files from the two homes. The databases of one home belong together.
+
+### 4. Install the older release
+
+Install the same release that made the copy. This example installs v0.8.4:
+
+```bash
+curl -fsSL https://compozy.com/install.sh | sh -s -- --version v0.8.4 --skip-bootstrap
+```
+
+- If npm owns the command, use `npm install -g @compozy/cli@0.8.4`.
+- If you use the desktop app, install the package of the same release from
+  [the GitHub releases](https://github.com/compozy/compozy/releases) **before you open the app**. A newer app
+  replaces the older runtime that it owns, and the newer runtime changes the databases again.
+
+### 5. Start and verify
+
+```bash
+compozy daemon start
+compozy version
+compozy status
+```
+
+An older release does not start with a configuration key that it does not know. The error names each key:
+
+```text
+unknown config keys in "<path>": <key>, <key>
+```
+
+The copy contains the older `config.toml` of the home. A `<workspace>/.compozy/config.toml` file is in the
+project, so it can still contain a newer key. Remove each key that the error names, then start again.
+
+## What you lose
+
+The home has the state of the moment of the copy. Sessions, messages, settings and automations from after that
+moment are not in it. They stay in the directory that ends in `.before-rollback`, and only the newer release can
+open them. Your project files and Git branches do not change.
+
+To use the newer release again, stop CompozyOS, put that directory back at the original location, and install the
+newer release. Work from the two homes does not merge.
+
+## Notes for one feature
+
+These notes apply when the older release can open the same home, or when a feature keeps data of its own:
+
+- [Session monitors](/docs/sessions/monitors#before-a-downgrade)
+- [Worktree settings](/docs/worktrees/configuration#before-a-downgrade)
+- [ACP adapter updates](/docs/configuration/config-toml#provider_adapters)
+- [Swarm stores](/docs/extensions/swarm#recover-after-a-swarm-upgrade)
+- [Layouts converted from v0.6](/docs/workspaces/window-management#upgrading-from-v06-layouts)
+
+## Related pages
+
+- [Database Operations](/docs/operations/database) describes each database.
+- [Back up, restore and move](/docs/operations/backup-and-restore) describes the backup and restore procedures.
+- [Desktop app operations](/docs/operations/desktop-app#recover-an-app-update) helps with an update that failed.
+- [Installation](/docs/getting-started/installation) lists the installation methods.

@@ -94,7 +94,7 @@ func BuildEffectContext(req EffectContextRequest) (map[string]any, error) {
 }
 
 func (r EffectContextRequest) validate() error {
-	if r.Run == nil || r.Run.ID == "" || r.Run.WorkspaceID == "" || strings.TrimSpace(r.Run.LoopName) == "" {
+	if r.Run == nil || r.Run.ID == "" || strings.TrimSpace(r.Run.LoopName) == "" {
 		return fmt.Errorf("%w: effect run identity is incomplete", ErrValidation)
 	}
 	if !r.Trigger.Valid() || r.Generation < 1 || r.ItemIndex < 0 || r.Attempt < 0 {
@@ -113,7 +113,7 @@ func (r EffectContextRequest) validate() error {
 }
 
 func effectRunLink(workspaceID WorkspaceID, runID RunID) string {
-	return "/api/workspaces/" + url.PathEscape(strings.TrimSpace(string(workspaceID))) +
+	return "/api/workspaces/" + url.PathEscape(workspaceID.Selector()) +
 		"/loop-runs/" + url.PathEscape(strings.TrimSpace(string(runID)))
 }
 

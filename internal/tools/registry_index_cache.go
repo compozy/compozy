@@ -2,6 +2,7 @@ package tools
 
 import (
 	"crypto/sha256"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -103,7 +104,28 @@ type indexCacheScopeKey struct {
 	overrideHash [sha256.Size]byte
 }
 
+// cacheUse orders the entries of a bounded cache by their last read or store.
+type cacheUse struct{ last atomic.Uint64 }
+
+func (u *cacheUse) touch(clock *atomic.Uint64) { u.last.Store(clock.Add(1)) }
+
+func (u *cacheUse) lastUse() uint64 { return u.last.Load() }
+
+// evictOldest removes the least recently used entry. A cache that empties itself when it is full
+// builds every entry again as soon as the live set is one entry larger than the limit.
+func evictOldest[K comparable, V interface{ lastUse() uint64 }](entries map[K]V) {
+	var oldest K
+	last := uint64(math.MaxUint64)
+	for key, entry := range entries {
+		if used := entry.lastUse(); used < last {
+			oldest, last = key, used
+		}
+	}
+	delete(entries, oldest)
+}
+
 type indexCacheEntry struct {
+	cacheUse
 	slices   []descriptorSliceKey
 	retained [][]Descriptor
 	index    *registryIndex
@@ -111,6 +133,7 @@ type indexCacheEntry struct {
 
 type registryIndexCache struct {
 	mu      sync.RWMutex
+	clock   atomic.Uint64
 	entries map[indexCacheScopeKey]*indexCacheEntry
 }
 
@@ -121,6 +144,7 @@ func (c *registryIndexCache) lookup(key indexCacheScopeKey, slices []descriptorS
 		c.mu.RUnlock()
 		return nil
 	}
+	entry.touch(&c.clock)
 	idx := entry.index
 	c.mu.RUnlock()
 	return idx
@@ -138,13 +162,15 @@ func (c *registryIndexCache) store(
 		c.entries = make(map[indexCacheScopeKey]*indexCacheEntry, indexCacheCapacity)
 	}
 	if _, exists := c.entries[key]; !exists && len(c.entries) >= indexCacheCapacity {
-		clear(c.entries)
+		evictOldest(c.entries)
 	}
-	c.entries[key] = &indexCacheEntry{
+	entry := &indexCacheEntry{
 		slices:   slices.Clone(sliceKeys),
 		retained: slices.Clone(retained),
 		index:    index,
 	}
+	entry.touch(&c.clock)
+	c.entries[key] = entry
 }
 
 func descriptorSliceKeysEqual(a, b []descriptorSliceKey) bool {

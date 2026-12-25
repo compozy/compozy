@@ -12,8 +12,9 @@ const (
 	DefaultSessionAttachmentMaxFileBytes int64 = 10 << 20
 	// DefaultSessionAttachmentMaxFilesPerPrompt is the per-prompt attachment count ceiling.
 	DefaultSessionAttachmentMaxFilesPerPrompt = 10
-	// DefaultSessionAttachmentRetentionMaxCount is the retained attachment count ceiling.
-	DefaultSessionAttachmentRetentionMaxCount = 200
+	// DefaultSessionAttachmentRetentionMaxCount is the retained attachment count ceiling. It only guards
+	// against many small files, so ordinary images reach the byte or the age ceiling first.
+	DefaultSessionAttachmentRetentionMaxCount = 5000
 	// DefaultSessionAttachmentRetentionMaxBytes is the retained attachment byte ceiling.
 	DefaultSessionAttachmentRetentionMaxBytes int64 = 1 << 30
 	// DefaultSessionAttachmentRetentionMaxAge is the retained attachment age ceiling.

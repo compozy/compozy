@@ -1,12 +1,13 @@
 import { LocaleProvider } from "@compozy/i18n/react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { resetReleaseSearchTexts } from "@/components/changelog/hooks/use-release-search-texts";
 import ChangelogPage from "@/app/[locale]/changelog/page";
 import ChangelogReleaseError from "@/app/[locale]/changelog/[version]/error";
 import ChangelogReleaseNotFound from "@/app/[locale]/changelog/[version]/not-found";
 import ChangelogReleasePage, { generateMetadata } from "@/app/[locale]/changelog/[version]/page";
 import type { ChangelogRelease } from "@/lib/changelog/types";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const changelogClient = vi.hoisted(() => ({
   loadChangelogReleaseByTag: vi.fn(),
@@ -17,6 +18,12 @@ const changelogClient = vi.hoisted(() => ({
 vi.mock("@/lib/changelog/github-client", () => changelogClient);
 
 vi.mock("next/server", () => ({ connection: vi.fn() }));
+
+const releaseSearch = vi.hoisted(() => ({
+  loadReleaseSearchTexts: vi.fn(async (): Promise<Record<string, string>> => ({})),
+}));
+
+vi.mock("@/components/changelog/release-search-api", () => releaseSearch);
 
 vi.mock("next/navigation", async importOriginal => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -91,6 +98,15 @@ const PUBLISHED_BODY = [
   "##### Allowed permissions stay with their tool",
   "Receipts no longer drift.",
   "",
+  "```bash",
+  "compozy update",
+  "compozy daemon restart",
+  "```",
+  "",
+  "| Version | Channel |",
+  "| ------- | ------- |",
+  "| 0.5.0   | stable  |",
+  "",
   "#### Highlights",
   "",
   "##### Always-on agents keep watch over your projects",
@@ -108,6 +124,11 @@ function expectNoSkippedHeadingLevels() {
   );
   expect(levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1)).toEqual([]);
 }
+
+// The page keeps one request for the notes, so each case starts without it.
+afterEach(() => {
+  resetReleaseSearchTexts();
+});
 
 describe("changelog release page", () => {
   it("keeps every published section, the migration and each pull request link", async () => {
@@ -172,6 +193,11 @@ describe("changelog release page", () => {
     expect(screen.getByText("Migration")).toBeDefined();
     expect(screen.getByText(/needs deleting/)).toBeDefined();
     expect(screen.getByText("Every archive is signed.")).toBeDefined();
+    // The two commands stay on two lines, and the table is a table.
+    expect(document.querySelector("pre")?.textContent).toBe(
+      "compozy update\ncompozy daemon restart\n"
+    );
+    expect(screen.getByRole("cell", { name: "stable" })).toBeDefined();
     expect(screen.getByRole("link", { name: "octocat" }).getAttribute("href")).toBe(
       "https://github.com/octocat"
     );
@@ -226,6 +252,18 @@ describe("changelog release page", () => {
     await expect(
       ChangelogReleasePage({ params: Promise.resolve({ version: "v0.3.0-beta.99" }) })
     ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+  });
+
+  it("keeps the stored release page when the release list is unavailable", async () => {
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "github-response", message: "GitHub returned 503", status: 503 },
+    });
+
+    // A "missing" answer here would replace the page of an old release with a 404.
+    await expect(
+      ChangelogReleasePage({ params: Promise.resolve({ version: "v0.3.0-beta.1" }) })
+    ).rejects.toThrow("GitHub changelog is unavailable: GitHub returned 503");
   });
 
   it("does not describe an unavailable changelog lookup as a missing release", async () => {
@@ -364,7 +402,12 @@ describe("changelog index", () => {
     ]);
     expect(within(runs[1]!).getByText(/merged back when CompozyOS went stable/)).toBeDefined();
     expect(document.getElementById("v0.6.0-beta.1")).toBeNull();
-    expect(document.getElementById("v0.5.0")).not.toBeNull();
+    // Each release on the line is a heading, so a screen reader can move from one to the next.
+    for (const version of ["v0.5.0", "v0.4.0"]) {
+      const row = document.getElementById(version);
+      if (!row) throw new Error(`no row for ${version}`);
+      expect(within(row).getAllByRole("heading", { level: 2 })).toHaveLength(1);
+    }
   });
 
   it("writes the channel, the loaded pages and the search to the URL", async () => {
@@ -392,6 +435,93 @@ describe("changelog index", () => {
     expect(written()).toBe("?q=0.5");
     replaceState.mockRestore();
     window.history.replaceState(null, "", "/");
+  });
+
+  describe("search in the complete notes", () => {
+    const listed = (version: string, text: string) =>
+      release(version, {
+        prerelease: false,
+        channel: "stable",
+        body: `### Features\n\n- ${text}`,
+      });
+    const openList = async (search: string) => {
+      window.history.replaceState(null, "", `/changelog${search}`);
+      changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+        status: "ready",
+        releases: [listed("v0.5.0", "Always-on agents"), listed("v0.4.0", "Terminal")],
+      });
+      render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
+    };
+    const shown = () =>
+      Array.from(document.querySelectorAll("li[id^='v']"), item => item.getAttribute("id"));
+
+    afterEach(() => {
+      releaseSearch.loadReleaseSearchTexts.mockReset().mockResolvedValue({});
+      window.history.replaceState(null, "", "/");
+    });
+
+    it("loads the text on the first use of the field, not with the page", async () => {
+      await openList("");
+      expect(releaseSearch.loadReleaseSearchTexts).not.toHaveBeenCalled();
+
+      fireEvent.focus(screen.getByRole("searchbox", { name: "Search releases" }));
+      await waitFor(() => expect(releaseSearch.loadReleaseSearchTexts).toHaveBeenCalledTimes(1));
+      expect(shown()).toEqual(["v0.5.0", "v0.4.0"]);
+    });
+
+    it("finds a release by its notes, and says that it searches until the text arrives", async () => {
+      const text = Promise.withResolvers<Record<string, string>>();
+      releaseSearch.loadReleaseSearchTexts.mockReturnValueOnce(text.promise);
+      await openList("?q=scrollback");
+
+      expect(screen.getByRole("status").textContent).toBe("Searching the release notes…");
+      expect(screen.queryByText("No release mentions “scrollback”")).toBeNull();
+
+      text.resolve({ "v0.4.0": "terminal keeps the scrollback" });
+      await waitFor(() => expect(shown()).toEqual(["v0.4.0"]));
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("says that a search read only the rows when the text does not load", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      releaseSearch.loadReleaseSearchTexts.mockRejectedValueOnce(new Error("offline"));
+      await openList("?q=terminal");
+
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toContain("only the titles")
+      );
+      expect(shown()).toEqual(["v0.4.0"]);
+      warn.mockRestore();
+    });
+  });
+
+  it("scrolls to a release that the stored page does not have in its first list", async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    window.history.replaceState(null, "", "/changelog?betas=1#v0.6.0-beta.1");
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "ready",
+      releases: [release("v0.6.0-beta.1")],
+    });
+
+    render(await ChangelogPage({ params: Promise.resolve({ locale: "en" }) }));
+
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById("v0.6.0-beta.1"));
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("keeps the stored list on the deployed site when GitHub does not answer", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "network", message: "GitHub could not be reached" },
+    });
+
+    await expect(
+      ChangelogPage({ params: Promise.resolve({ locale: "en" }) }).finally(() => vi.unstubAllEnvs())
+    ).rejects.toThrow("GitHub could not be reached");
   });
 
   it("renders the unavailable state when GitHub release data cannot be loaded", async () => {

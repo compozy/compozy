@@ -38,7 +38,7 @@ const FAILURE_TITLE = (locale: Locale): Record<string, string> => ({
 /** Newest proposals first, read from each place's reports. */
 export function agentFindings(
   reports: readonly { place: AgentTeamPlace; report: AgentInstanceReport }[],
-  now = Date.now(),
+  now: number,
   locale: Locale = getLocale()
 ): AgentFinding[] {
   return [...reports]

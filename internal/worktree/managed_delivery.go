@@ -199,7 +199,7 @@ func (s *Service) reconcileDeliveryIdentity(ctx context.Context, j *managedDeliv
 	if branch != j.Item.Branch {
 		return ErrSafetyCheckFailed
 	}
-	base, err := s.deliveryGitValue(ctx, j.Item, "rev-parse", "--verify", j.Request.Base+"^{commit}")
+	base, err := s.deliveryBaseHead(ctx, j.Item, j.Request.Base)
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func (s *Service) prepareManagedDelivery(
 		request.Base = plan.Base
 	}
 	request.Draft = true
-	baseHead, err := s.deliveryGitValue(ctx, *item, "rev-parse", "--verify", request.Base+"^{commit}")
+	baseHead, err := s.deliveryBaseHead(ctx, *item, request.Base)
 	if err != nil {
 		return nil, err
 	}

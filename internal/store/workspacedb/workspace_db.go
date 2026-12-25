@@ -28,6 +28,9 @@ type Options struct {
 	HomeDir       string
 	WorkspaceID   string
 	WorkspaceRoot string
+	// RootUnavailable opens the database of a registered project whose folder cannot be read now. The
+	// registration ID is then the identity, and WorkspaceRoot is information only.
+	RootUnavailable bool
 }
 
 // Open resolves the workspace identity and opens <home>/workspaces/<registration-id>/compozy.db.
@@ -45,7 +48,8 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 	}
 
 	identity := compozyworkspace.Identity{WorkspaceID: opts.WorkspaceID}
-	if !strings.HasPrefix(opts.WorkspaceID, "user-") || len(opts.WorkspaceID) <= len("user-") {
+	userWorkspace := strings.HasPrefix(opts.WorkspaceID, "user-") && len(opts.WorkspaceID) > len("user-")
+	if !userWorkspace && !opts.RootUnavailable {
 		identity, err = compozyworkspace.EnsureIdentity(ctx, workspaceRoot)
 	}
 	if err != nil {
@@ -86,7 +90,8 @@ func (d *DB) Path() string {
 	return d.path
 }
 
-// WorkspaceID reports the resolved workspace identity.
+// WorkspaceID reports the resolved workspace identity, or the registration ID when the folder of the
+// project was unavailable at open.
 func (d *DB) WorkspaceID() string {
 	if d == nil {
 		return ""

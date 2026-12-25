@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -157,7 +156,7 @@ func bootDaemonWithWindowManager(t *testing.T, d *Daemon) RuntimeDeps {
 }
 
 func seedWorkspaceLayoutsForBoot(t *testing.T, home compozyconfig.HomePaths) (
-	offline, healthy workspacepkg.Workspace, retained clientstate.Entry,
+	offline, healthy workspacepkg.Workspace,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -227,12 +226,7 @@ func seedWorkspaceLayoutsForBoot(t *testing.T, home compozyconfig.HomePaths) (
 	}()
 	seedStaleBootWindows(t, manager, windowmanager.WorkspaceID(offline.ID))
 	seedStaleBootWindows(t, manager, windowmanager.WorkspaceID(healthy.ID))
-	retained, err = engine.Get(ctx, clientstate.WorkspaceID(offline.ID), windowManagerStateDomain,
-		windowManagerSnapshotKey(store.DefaultProfileID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return offline, healthy, retained
+	return offline, healthy
 }
 
 func seedStaleBootWindows(t *testing.T, manager *windowmanager.Manager, partition windowmanager.WorkspaceID) {
@@ -287,26 +281,6 @@ func denyBootTestWorkspaceAccess(t *testing.T, root string) {
 	if _, err := os.Stat(root); !errors.Is(err, os.ErrPermission) {
 		t.Skipf("fixture cannot deny access to the workspace root: %v", err)
 	}
-}
-
-func assertBootPartitionWarning(t *testing.T, logPath, workspaceID string) {
-	t.Helper()
-	logBytes, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for line := range strings.SplitSeq(string(logBytes), "\n") {
-		var record struct {
-			Level       string `json:"level"`
-			Message     string `json:"msg"`
-			WorkspaceID string `json:"workspace_id"`
-		}
-		if json.Unmarshal([]byte(line), &record) == nil && record.Level == "WARN" &&
-			record.Message == "window_manager.partition_reconciliation_skipped" && record.WorkspaceID == workspaceID {
-			return
-		}
-	}
-	t.Fatalf("missing partition reconciliation warning for workspace %s", workspaceID)
 }
 
 func writeDaemonWindowManagerConfig(t *testing.T, path string, contents string) {

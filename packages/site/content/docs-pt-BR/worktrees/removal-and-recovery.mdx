@@ -52,6 +52,8 @@ Uma sessão ativa vinculada bloqueia a remoção com `worktree_session_active`. 
 
 O sistema desconsidera commits cujos patches já estejam na base de comparação, na branch padrão local ou em uma referência local de rastreamento remoto. Isso inclui integrações por cherry-pick ou rebase com IDs diferentes, mesmo sem upstream ou PR. Commits exclusivos continuam protegidos. As evidências remotas usam as referências disponíveis localmente. Se necessário, atualize essas referências com as mudanças remotas recentes antes de tentar novamente.
 
+Arquivos novos que o Git ainda não rastreia contam como arquivos alterados. O CompozyOS conta esses arquivos mesmo quando a configuração `status.showUntrackedFiles` do Git os oculta em `git status`. Arquivos ignorados não contam.
+
 Se houver alterações sem commit ou trabalho sem push, o sistema preserva o trabalho e retorna um conflito estruturado.
 
 ```json
@@ -111,7 +113,7 @@ O CompozyOS executa a remoção do checkout independentemente da solicitação q
 
 ## Remoção rápida e limpeza em segundo plano
 
-Após as verificações de segurança, os hooks de remoção e a limpeza configurada, o CompozyOS move o checkout registrado para `<worktrees-root>/.compozy-trash/<worktree-id>`. Em seguida, limpa o registro Git e marca a worktree como removida. A solicitação termina antes da exclusão dos arquivos separados. Um único worker do daemon exclui os arquivos em lotes espaçados, pausa sob alta carga de CPU e procura sobras na inicialização. Isso inclui as raízes configuradas por perfil. O worker só coleta arquivos descartados pelo CompozyOS com marcador de propriedade correspondente. Diretórios anteriores sem marcador permanecem intactos. O worker libera o bloqueio do repositório durante a exclusão. A adoção recusa caminhos nessas pastas de descarte. O coletor preserva checkouts ativos registrados que encontrar nelas. Se a renomeação falhar, inclusive entre volumes diferentes, a remoção ocorre de forma síncrona. Reutilizar um ID com arquivos aguardando coleta também aciona a remoção síncrona e preserva o checkout anterior. Checkouts com metadados de submódulos mantêm a remoção síncrona pelo Git e suas proteções. As verificações de segurança e a limpeza configurada ainda afetam a duração da solicitação.
+Após as verificações de segurança, os hooks de remoção e a limpeza configurada, o CompozyOS move o checkout registrado para `<worktrees-root>/.compozy-trash/<worktree-id>`. Em seguida, limpa o registro Git e marca a worktree como removida. A solicitação termina antes da exclusão dos arquivos separados. Um único worker do daemon exclui os arquivos em lotes espaçados, pausa sob alta carga de CPU e procura sobras na inicialização. Isso inclui as raízes configuradas por perfil. O worker só coleta arquivos descartados pelo CompozyOS com marcador de propriedade correspondente. Diretórios anteriores sem marcador permanecem intactos. O worker libera o bloqueio do repositório durante a exclusão. A adoção recusa caminhos nessas pastas de descarte. O coletor preserva checkouts ativos registrados que encontrar nelas. Se a renomeação falhar, inclusive entre volumes diferentes, a remoção ocorre de forma síncrona. Reutilizar um ID com arquivos aguardando coleta também aciona a remoção síncrona e preserva o checkout anterior. Checkouts com metadados de submódulos mantêm a remoção síncrona pelo Git e suas proteções. O Git recusa a remoção de um checkout com submódulos preenchidos sem `--force`, mesmo quando os submódulos não têm alterações. As verificações de segurança e a limpeza configurada ainda afetam a duração da solicitação.
 
 Sem `--force`, a remoção verifica novamente o checkout separado antes de limpar o registro Git. Se houver novas alterações, o sistema restaura o checkout.
 
@@ -165,12 +167,12 @@ O resultado esperado inclui o campo `branch`.
 }
 ```
 
-A exclusão segue a regra de merge do Git (`git branch -d`). A branch precisa estar incorporada ao upstream ou, se não tiver upstream, ao `HEAD` do checkout principal. Adicione `--force` para excluir também uma branch com commits ainda não incorporados. Algumas branches permanecem sempre protegidas. O resultado indica o motivo.
+A exclusão segue a regra de merge do Git (`git branch -d`). A branch precisa estar incorporada ao upstream. Se não tiver upstream, ela precisa estar no `HEAD` do checkout principal ou na branch remota em que começou. Adicione `--force` para excluir também uma branch com commits ainda não incorporados. Algumas branches permanecem sempre protegidas. O resultado indica o motivo.
 
 | `reason`                | Motivo para manter a branch                                                              |
 | ----------------------- | ---------------------------------------------------------------------------------------- |
 | `root_checkout_branch`  | O checkout principal está usando a branch.                                               |
-| `default_branch`        | É a branch padrão do remoto (`origin/HEAD`) ou `main` quando não há remoto.              |
+| `default_branch`        | É a branch padrão do remoto ou `main` quando não há remoto.                              |
 | `not_fully_merged`      | Há commits sem merge. Para excluí-los, repita a operação com `--force`.                  |
 | `checked_out_elsewhere` | Outra worktree está usando a branch.                                                     |
 | `checkout_present`      | Um diretório reapareceu no caminho registrado. O sistema preserva todo o conteúdo.       |
@@ -181,7 +183,7 @@ A exclusão segue a regra de merge do Git (`git branch -d`). A branch precisa es
 
 Manter a branch é um resultado válido. A remoção do checkout ou a dispensa do registro continua concluída. Repetir o comando para um registro já removido ou dispensado repete apenas a etapa da branch. Para excluir uma branch sem merge que você já revisou, use `remove --delete-branch --force`.
 
-Para um registro ausente, `dismiss --delete-branch` libera primeiro o registro obsoleto do Git apenas naquele caminho e depois exclui a branch. Outras worktrees que podem ser limpas permanecem registradas. O registro precisa corresponder à branch e à identidade Git salvas. O sistema preserva um registro substituto. Se houver um remoto, mas `origin/HEAD` for desconhecido, a exclusão retorna `delete_failed` e detalhes do diagnóstico até que a branch padrão seja conhecida. Uma falha de leitura do Git sempre indica erro e nunca serve como prova de que a branch já está ausente.
+Para um registro ausente, `dismiss --delete-branch` libera primeiro o registro obsoleto do Git apenas naquele caminho e depois exclui a branch. Outras worktrees que podem ser limpas permanecem registradas. O registro precisa corresponder à branch e à identidade Git salvas. O sistema preserva um registro substituto. Se houver um remoto, mas a branch padrão dele for desconhecida, a exclusão retorna `delete_failed`. Execute `git remote set-head <remote> --auto` e repita o comando. Uma falha de leitura do Git sempre indica erro e nunca serve como prova de que a branch já está ausente.
 
 Clientes HTTP e UDS passam `delete_branch=true` e, para branches sem merge, `force=true` em `DELETE /api/workspaces/{workspace_id}/worktrees/{worktree_id}` ou `POST .../{worktree_id}/dismiss`. A resposta é `200` com `{"branch": {...}}`. Solicitações sem `delete_branch` mantêm a resposta `204 No Content`. A ferramenta nativa `compozy__worktree_remove` aceita o mesmo parâmetro `delete_branch` e retorna o resultado em `branch`.
 

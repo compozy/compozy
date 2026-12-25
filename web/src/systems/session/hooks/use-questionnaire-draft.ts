@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 
@@ -49,7 +50,7 @@ export function useQuestionnaireShortcuts(
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
-      event.isComposing ||
+      isImeKey(event) ||
       event.repeat ||
       model.confirming ||
       model.submitting ||

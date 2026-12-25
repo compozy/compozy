@@ -13,10 +13,9 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  toast,
 } from "@compozy/ui";
 import { Minus, Plus } from "@compozy/ui/icons";
-import { browserAddress } from "../lib/browser-address";
+import { browserAddress, copyBrowserAddress } from "../lib/browser-address";
 import { fixedBrowserShortcuts } from "../lib/browser-shortcut-labels";
 import { nextBrowserZoom } from "../lib/browser-zoom";
 import type { BrowserChromeBarProps } from "./browser-chrome-bar";
@@ -36,14 +35,7 @@ export function BrowserChromeMenuItems(p: BrowserChromeBarProps) {
         {m.browser_find_on_page({}, { locale })}
         {shortcuts.find && <DropdownMenuShortcut>{shortcuts.find}</DropdownMenuShortcut>}
       </DropdownMenuItem>
-      <DropdownMenuItem
-        disabled={!safe}
-        onClick={() =>
-          void navigator.clipboard
-            .writeText(p.url)
-            .catch(() => toast.error(m.browser_could_not_copy_the_address({}, { locale })))
-        }
-      >
+      <DropdownMenuItem disabled={!safe} onClick={() => void copyBrowserAddress(p.url)}>
         {m.browser_copy_address({}, { locale })}
       </DropdownMenuItem>
       <DropdownMenuItem

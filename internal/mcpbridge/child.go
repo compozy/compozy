@@ -1,7 +1,6 @@
 package mcpbridge
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -26,7 +24,7 @@ type stdioChild struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
-	stderr *tailBuffer
+	stderr *diagnostics.TailBuffer
 	stop   context.CancelFunc
 	waited chan struct{}
 	// The exit and release results are available after waited closes.
@@ -57,7 +55,7 @@ func startStdioChild(ctx context.Context, name string, spec Spec) (_ *stdioChild
 	cmd := exec.CommandContext(childCtx, executable, spec.Args...)
 	cmd.Env = slices.Clone(spec.Env)
 	cmd.Dir = spec.Dir
-	stderr := &tailBuffer{limit: stderrTailBytes}
+	stderr := diagnostics.NewTailBuffer(stderrTailBytes)
 	cmd.Stdin = stdinReader
 	cmd.Stdout = stdoutWriter
 	cmd.Stderr = stderr
@@ -138,39 +136,4 @@ func (c *stdioChild) stderrSummary() string {
 		return ""
 	}
 	return strings.TrimSpace(diagnostics.RedactAndBound(c.stderr.String(), stderrTailBytes))
-}
-
-// tailBuffer keeps only the last limit bytes written to it.
-type tailBuffer struct {
-	mu      sync.Mutex
-	buf     []byte
-	limit   int
-	partial bool
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.buf = append(b.buf, p...)
-	if overflow := len(b.buf) - b.limit; overflow > 0 {
-		b.partial = b.buf[overflow-1] != '\n'
-		b.buf = append(b.buf[:0], b.buf[overflow:]...)
-	}
-	return len(p), nil
-}
-
-// String returns the kept tail. When the cut landed mid-line, the first line
-// may start mid-credential, too short for redaction to recognize, so only
-// whole lines are returned.
-func (b *tailBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if !b.partial {
-		return string(b.buf)
-	}
-	_, rest, found := bytes.Cut(b.buf, []byte{'\n'})
-	if !found {
-		return ""
-	}
-	return string(rest)
 }

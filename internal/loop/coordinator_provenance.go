@@ -11,7 +11,7 @@ import (
 )
 
 func (r *CoordinatorRunner) provenanceParentSessionID(ctx context.Context, run Run) (string, error) {
-	if strings.TrimSpace(string(run.ID)) == "" || strings.TrimSpace(string(run.WorkspaceID)) == "" {
+	if strings.TrimSpace(string(run.ID)) == "" {
 		return "", fmt.Errorf("%w: loop provenance run identity is incomplete", ErrValidation)
 	}
 	if sessionID := provenanceSessionID(run); sessionID != "" {

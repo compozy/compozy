@@ -150,10 +150,6 @@ func (r *controlRoutes) fail(w http.ResponseWriter, req *http.Request, err error
 		WriteAuthError(w, err)
 		return
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		writeUnavailable(w)
-		return
-	}
 	r.config.Logger.ErrorContext(
 		req.Context(),
 		"Cloud control request failed",
@@ -161,7 +157,13 @@ func (r *controlRoutes) fail(w http.ResponseWriter, req *http.Request, err error
 		req.Method,
 		"route",
 		req.Pattern,
+		"cause",
+		observe.ErrorClass(err),
 	)
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeUnavailable(w)
+		return
+	}
 	WriteError(w, http.StatusInternalServerError, "internal_error", "The request could not be completed.")
 }
 

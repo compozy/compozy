@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/version"
 )
 
 // timeShutdownPhase publishes and logs one named shutdown phase with its duration.
@@ -87,8 +89,10 @@ func (d *Daemon) runShutdownOperation(
 	})
 	shutdownErr := d.shutdownDetached(shutdownCtx, operation, targets)
 	operation.sessionShutdownIncomplete = targets.sessionShutdownIncomplete
-	// The logger may already be closed; the default logger still records the total.
+	// An injected logger may already be closed. The default logger still records the total.
 	slog.Default().Info("daemon: shutdown complete",
+		"version", version.Current().Version,
+		"pid", os.Getpid(),
 		"duration_ms", time.Since(started).Milliseconds(),
 		"budget_ms", timeout.Milliseconds(),
 		"session_shutdown_incomplete", targets.sessionShutdownIncomplete,

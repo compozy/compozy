@@ -105,7 +105,10 @@ func (s *StoreSource) sessionEvents(ctx context.Context, id string, from time.Ti
 
 // SessionEvents projects one session's durable state into the transitions at or after from.
 func SessionEvents(info *store.SessionInfo, interactions []store.PendingInteraction, from time.Time) []Event {
-	base := Event{SessionID: info.ID, WorkspaceID: info.WorkspaceID, Title: sessionTitle(info)}
+	base := Event{
+		ProfileID: cmp.Or(info.ProfileID, store.DefaultProfileID), SessionID: info.ID, WorkspaceID: info.WorkspaceID,
+		Title: sessionTitle(info),
+	}
 	var events []Event
 	pending := false
 	for _, interaction := range interactions {
@@ -147,7 +150,7 @@ func finishedEvent(base Event, info *store.SessionInfo, pending bool, from time.
 	if pending || attention == nil || info.ArchivedAt != nil || attention.AttentionChangedAt == nil ||
 		attention.LastSettledRevision <= attention.LastSeenRevision ||
 		attention.AttentionChangedAt.Before(from) || (info.Lineage != nil && info.Lineage.ParentSessionID != "") ||
-		cmp.Or(info.ProfileID, store.DefaultProfileID) != store.DefaultProfileID {
+		base.ProfileID != store.DefaultProfileID {
 		return Event{}, false
 	}
 	base.Kind, base.TurnID = KindFinished, FinishedTurnID(info.ID, attention.LastSettledRevision)

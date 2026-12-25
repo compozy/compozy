@@ -168,6 +168,10 @@ func parseStatusHeaders(result *GitStatus, remaining []byte) (bool, bool, []byte
 		switch {
 		case strings.HasPrefix(line, "# branch.oid "):
 			result.HeadSHA = strings.TrimSpace(strings.TrimPrefix(line, "# branch.oid "))
+			// Git prints this word for a branch without a commit.
+			if result.HeadSHA == "(initial)" {
+				result.HeadSHA = ""
+			}
 			headOIDSeen = true
 		case strings.HasPrefix(line, "# branch.head "):
 			headNameSeen = true

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ type SessionOptions struct {
 	RequireApproval bool
 	MaxScopes       []remoteproto.Scope
 	Report          func(remoteproto.ControlType, uint64, any)
+	Logger          *slog.Logger
 }
 
 // Sessions serializes host writes and publishes authorization separately from SQLite writer admission.
@@ -33,6 +35,10 @@ type Sessions struct {
 	proofs   *remoteproto.DPoPVerifier
 	now      func() time.Time
 	report   func(remoteproto.ControlType, uint64, any)
+	logger   *slog.Logger
+
+	mintMu      sync.Mutex
+	mintResults map[remoteproto.DeviceID]string
 
 	serial             sync.Mutex
 	security           *remoteproto.SecurityState
@@ -52,6 +58,7 @@ type Sessions struct {
 }
 
 type revokedSession struct {
+	device    remoteproto.DeviceID
 	reason    error
 	expiresAt time.Time
 }
@@ -84,7 +91,7 @@ func NewSessions(
 ) (*Sessions, error) {
 	sessions := &Sessions{
 		store: store, identity: identity, verifier: verifier, proofs: remoteproto.NewDPoPVerifier(),
-		now: opts.Now, report: opts.Report, snapshotChanged: make(chan struct{}),
+		now: opts.Now, report: opts.Report, logger: opts.Logger, snapshotChanged: make(chan struct{}),
 		security:        remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
 		policy:          sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
 		locallyRevoked:  make(map[remoteproto.DeviceID]bool),
@@ -131,7 +138,7 @@ func (s *Sessions) Mint(ctx context.Context, in MintInput) (MintResult, error) {
 	if in.Proof.Listener.Route() != grant.Route || in.Proof.Browser != grant.Browser {
 		return MintResult{}, ErrRouteMismatch
 	}
-	return s.mintWhenReady(ctx, grant)
+	return s.mintLogged(ctx, grant)
 }
 
 func (s *Sessions) verifyMintGrant(ctx context.Context, token string, now time.Time) (remoteproto.GrantClaims, error) {
@@ -288,8 +295,7 @@ func (s *Sessions) authenticate(
 	if !ValidOpaqueSecret(credential, "rc_") {
 		return Principal{}, ErrSessionInvalid
 	}
-	s.serial.Lock()
-	defer s.serial.Unlock()
+	// The row and the proof need no serial lock, so a slow host write does not delay remote requests.
 	session, err := s.store.RemoteSession(ctx, sha256.Sum256([]byte(credential)))
 	if errors.Is(err, ErrMissing) {
 		return Principal{}, ErrSessionInvalid
@@ -309,21 +315,24 @@ func (s *Sessions) authenticate(
 			return Principal{}, err
 		}
 	}
-	if err := s.checkDevice(ctx, session); err != nil {
+	if err := s.checkApproval(ctx, session); err != nil {
 		return Principal{}, err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := s.admission.check(session, now); err != nil {
-		return Principal{}, err
-	}
-	scopes := make(map[remoteproto.Scope]bool, len(session.Scopes))
+	principal := Principal{DeviceID: session.DeviceID, SessionID: session.ID, Route: session.Route,
+		Scopes:  make(map[remoteproto.Scope]bool, len(session.Scopes)),
+		Browser: session.Browser, session: session, proof: proof.Token}
 	for _, scope := range session.Scopes {
-		scopes[scope] = true
+		principal.Scopes[scope] = true
 	}
-	return Principal{DeviceID: session.DeviceID, SessionID: session.ID, Scopes: scopes, Route: session.Route,
-		Browser: session.Browser, Kind: s.admission.deviceKind(session.DeviceID), session: session,
-		epoch: s.admission.snapshot.SecurityEpoch, proof: proof.Token}, nil
+	err = s.whenSettled(s.mu.RLocker(), func() error {
+		principal.Kind = s.admission.deviceKind(session.DeviceID)
+		principal.epoch = s.admission.snapshot.SecurityEpoch
+		return s.admitLocked(session, now)
+	})
+	if err != nil {
+		return Principal{}, err
+	}
+	return principal, nil
 }
 
 func (s *Sessions) emit(kind remoteproto.ControlType, payload any) {

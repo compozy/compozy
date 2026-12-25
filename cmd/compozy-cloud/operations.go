@@ -13,6 +13,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/backup"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -53,6 +54,26 @@ func shipEvents(ctx context.Context, getenv func(string) string, out io.Writer) 
 	}
 	_, err = fmt.Fprintln(out, through.Format(time.RFC3339Nano))
 	return err
+}
+
+// reportBackup sends the time of a completed backup to Grafana. An alert there finds a backup that stopped.
+func reportBackup(ctx context.Context, kind string, at time.Time, getenv func(string) string) error {
+	if kind != "security-events" && kind != "dump" {
+		return errors.New("backup heartbeat requires security-events or dump")
+	}
+	environment, err := cloudEnvironment(getenv)
+	if err != nil {
+		return err
+	}
+	publisher, err := observe.NewPublisher(
+		getenv(envGrafanaURL), getenv(envGrafanaUser), getenv(envGrafanaToken), environment, "")
+	if err != nil {
+		return err
+	}
+	return publisher.Publish(ctx, at, []observe.Sample{{
+		Name: "cloud_backup_last_success_timestamp_seconds", Labels: observe.Labels{"kind": kind},
+		Value: float64(at.Unix()),
+	}})
 }
 
 func restoreFinalize(

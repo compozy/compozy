@@ -340,6 +340,7 @@ func TestUnmarshalAgentEventRoundTripPreservesStructuredFieldsWithoutRaw(t *test
 				OccurrenceCount: 2,
 				FirstSeenAt:     at,
 				LastSeenAt:      at.Add(time.Minute),
+				RetryAt:         new(at.Add(time.Hour)),
 			},
 		}
 		payload, err := MarshalAgentEvent(original)
@@ -363,7 +364,8 @@ func TestUnmarshalAgentEventRoundTripPreservesStructuredFieldsWithoutRaw(t *test
 			got.NextAction != acp.ProviderFailureActionRetry ||
 			got.OccurrenceCount != 2 ||
 			!got.FirstSeenAt.Equal(at) ||
-			!got.LastSeenAt.Equal(at.Add(time.Minute)) {
+			!got.LastSeenAt.Equal(at.Add(time.Minute)) ||
+			got.RetryAt == nil || !got.RetryAt.Equal(at.Add(time.Hour)) {
 			t.Fatalf("replayed provider diagnostic = %#v", got)
 		}
 		live.ProviderError.OccurrenceCount = 99

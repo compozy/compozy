@@ -1631,9 +1631,7 @@ test.describe("Hosted browser", () => {
       const signedInBrowserRow = async () => {
         const account = await openSettings(page, "account");
         await expect(
-          account
-            .getByTestId("account-identity")
-            .getByText(`${lab.email} · Signed in with Google`, { exact: true })
+          account.getByTestId("account-identity").getByText(lab.email, { exact: true })
         ).toBeVisible();
         const row = account
           .getByTestId("account-devices")
@@ -1913,7 +1911,8 @@ test.describe("Signed-in account and sign out", () => {
     const identity = settings.getByTestId("account-identity");
     await expect(identity.getByText("Pedro", { exact: true })).toBeVisible();
     await expect(identity.getByText("Free", { exact: true })).toBeVisible();
-    await expect(identity.getByText("pedro@example.com · Signed in with Google")).toBeVisible();
+    await expect(identity.getByText("pedro@example.com", { exact: true })).toBeVisible();
+    await expect(identity.getByText("Signed in with Google", { exact: true })).toBeVisible();
 
     await identity.getByRole("button", { name: "Sign out" }).click();
     const confirm = page.getByRole("alertdialog").or(page.getByRole("dialog"));

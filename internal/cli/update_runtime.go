@@ -22,12 +22,16 @@ type cliUpdateRuntime struct {
 	daemonBeforeUpdate compozydaemon.Info
 	// restartProgress receives replacement data-migration progress while RestartDaemon waits.
 	restartProgress func(contract.RestartProgress)
+	// restartStatus receives each state of the restart while RestartDaemon waits.
+	restartStatus func(contract.RestartOperationStatus)
+	// acceptServing lets RestartDaemon return when the replacement serves reads and is not ready yet.
+	acceptServing func(ctx context.Context, oldPID int) bool
 }
 
 var _ compozyupdate.CoordinatorRuntime = (*cliUpdateRuntime)(nil)
 
 func newCLIUpdateRuntime(deps commandDeps, homePaths compozyconfig.HomePaths) *cliUpdateRuntime {
-	return &cliUpdateRuntime{deps: deps, homePaths: homePaths}
+	return &cliUpdateRuntime{deps: deps, homePaths: homePaths, restartProgress: deps.reportRestartProgress()}
 }
 
 func (r *cliUpdateRuntime) captureDaemonBeforeAppUpdate(
@@ -97,7 +101,7 @@ func (r *cliUpdateRuntime) restartRunningDaemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	client, err := r.deps.newClient(target)
+	client, err := newClientForTarget(r.deps, target)
 	if err != nil {
 		return err
 	}
@@ -105,9 +109,11 @@ func (r *cliUpdateRuntime) restartRunningDaemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.deps.reportProgress("Restarting the daemon.")
 	progress := newRestartProgressWatch(r.deps, r.restartProgress)
+	progress.onStatus, progress.acceptServing = r.restartStatus, r.acceptServing
 	for {
-		_, err = waitForSettingsRestart(
+		err = waitForSettingsRestart(
 			ctx,
 			r.deps,
 			localRestartStatusClient{homePaths: r.homePaths, remote: client},
@@ -229,7 +235,7 @@ func (r *cliUpdateRuntime) waitForBundledRuntime(
 	if err != nil {
 		return compozyupdate.RuntimeTrackState{}, err
 	}
-	client, err := r.deps.newClient(target)
+	client, err := newClientForTarget(r.deps, target)
 	if err != nil {
 		return compozyupdate.RuntimeTrackState{}, err
 	}

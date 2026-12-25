@@ -28,6 +28,9 @@ func hookDeclarationMap(declaration hookspkg.HookDecl) map[string]any {
 	if matcher := hookMatcherMap(declaration); len(matcher) > 0 {
 		values["matcher"] = matcher
 	}
+	if len(declaration.Metadata) > 0 {
+		values["metadata"] = cloneStringMap(declaration.Metadata)
+	}
 	if executor := hookExecutorMap(declaration); len(executor) > 0 {
 		values["executor"] = executor
 	} else {

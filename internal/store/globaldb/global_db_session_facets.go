@@ -66,6 +66,10 @@ func (g *SessionRepo) SessionCatalogFacets(
 		return store.SessionCatalogFacetResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			// database/sql already rolled back the read, and its error hides the cancellation.
+			err = ctxErr
+		}
 		return result, fmt.Errorf("store: commit session catalog facets transaction: %w", err)
 	}
 	return result, nil

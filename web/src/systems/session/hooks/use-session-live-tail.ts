@@ -23,6 +23,7 @@ import {
   SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS,
 } from "./session-live-tail-runtime";
 import { sessionLiveTailLogic } from "./session-live-tail-store";
+import { useSessionLiveTailWake } from "./use-session-live-tail-wake";
 import {
   defaultEventSourceFactory,
   type SessionStreamEventSourceFactory,
@@ -106,6 +107,8 @@ export function useSessionLiveTail({
     });
   }, [sessionState, store, transcriptQuery.error, transcriptQuery.isError]);
 
+  useSessionLiveTailWake(store, computerId, canOpenStream);
+
   const transport = useSelector(
     store,
     snapshot => transportSnapshot(snapshot.context, canOpenStream),
@@ -156,6 +159,9 @@ export function useSessionLiveTail({
  * A live stream keeps one snapshot from frame to frame: its frames move only the store's
  * `lastLiveAt`, which no surface reads until the stream stops being live. A drop, a stop or a
  * paused window publishes the exact instant of the last frame.
+ *
+ * A transport that gave up reads failed until a frame arrives, also while it tries again by
+ * itself: the notice and its Try again must not come and go with each automatic attempt.
  */
 function transportSnapshot(
   context: {
@@ -171,13 +177,15 @@ function transportSnapshot(
   streamEnabled: boolean
 ): SessionTransportSnapshot {
   const live = streamEnabled && context.transportPhase === "live";
+  const reopening =
+    context.transportPhase === "connecting" || context.transportPhase === "waiting-reconnect";
   return {
     catchingUp: context.catchingUp,
     degradedAt: context.degradedAt,
     failure: context.failure,
     historyReset: context.historyReset,
     lastLiveAt: live ? (context.liveEdgeAt ?? context.lastLiveAt) : context.lastLiveAt,
-    phase: context.transportPhase,
+    phase: reopening && context.failure !== null ? "failed" : context.transportPhase,
     reconnectAttempt: context.reconnectAttempt,
   };
 }

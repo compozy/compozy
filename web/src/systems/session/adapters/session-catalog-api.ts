@@ -59,7 +59,8 @@ export async function fetchSessionCatalogPage(
 ): Promise<SessionCatalogPageResponse> {
   const normalized = normalizeSessionsQuery(query);
   const { data, error, response } = await apiClientFor(computerId).GET("/api/sessions", {
-    params: { query: normalized },
+    // The commands and the capabilities of a session come from the read of that session.
+    params: { query: { ...normalized, include_capabilities: false } },
     signal,
   });
   if (apiRequestFailed(response, error)) {

@@ -21,6 +21,7 @@ function capture(window: BrowserWindow) {
 export class WindowPlacement {
   readonly #initial: ReturnType<typeof placement>;
   #preferred: PersistedWindowState | null;
+  #restored = false;
   #resumeAt = 0;
   constructor(saved: PersistedWindowState | null) {
     this.#preferred = saved;
@@ -32,15 +33,24 @@ export class WindowPlacement {
     return { ...bounds, minWidth, minHeight };
   }
 
+  /**
+   * Restores maximize and full screen when the first page is ready. Both show a hidden window, so
+   * an earlier call puts an empty window on the screen.
+   */
+  restore(window: BrowserWindow) {
+    this.#restored = true;
+    if (this.#initial.maximized) window.maximize();
+    if (this.#initial.fullscreen) window.setFullScreen(true);
+  }
+
+  /** The placement to save. `null` before the restore and while the displays change. */
   snapshot(window: BrowserWindow) {
-    if (Date.now() < this.#resumeAt) return null;
+    if (!this.#restored || Date.now() < this.#resumeAt) return null;
     this.#preferred = capture(window);
     return this.#preferred;
   }
 
   track(window: BrowserWindow, save: () => void) {
-    if (this.#initial.maximized) window.maximize();
-    if (this.#initial.fullscreen) window.setFullScreen(true);
     this.#preferred ??= capture(window);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = () => {

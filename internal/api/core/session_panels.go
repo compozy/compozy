@@ -179,5 +179,5 @@ func respondSessionPanel(c *gin.Context, status int, result any, err error) {
 			}
 		}
 	}
-	c.JSON(panelError.Status, contract.SessionPanelErrorResponse{Error: *panelError})
+	c.JSON(FailureStatus(c, panelError.Status, err), contract.SessionPanelErrorResponse{Error: *panelError})
 }

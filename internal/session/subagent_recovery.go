@@ -163,7 +163,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSu
 		}
 	}
 	if row.PendingTask != nil {
-		if err := s.store.MarkFirstPromptAdmitted(ctx, row.ID); err != nil {
+		if err := s.markFirstPromptAdmitted(ctx, row.ID); err != nil {
 			return err
 		}
 	}

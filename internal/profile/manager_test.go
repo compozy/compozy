@@ -1952,10 +1952,14 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Create(marketing) error = %v", err)
 		}
-		lens := Lens{Kind: SelectionLensWorkspace, WorkspaceID: "ws-1"}
+		lens := Lens{Kind: SelectionLensGlobal}
+		unset, err := manager.Resolve(ctx, ResolveInput{Lens: lens})
+		if err != nil || unset.Profile.Name != "default" || unset.Source != ResolutionSourceDefault {
+			t.Fatalf("Resolve(no choice) = %#v, %v; want the default profile", unset, err)
+		}
 		if err := manager.PutSelection(
 			ctx,
-			Selection{Lens: lens.Kind, WorkspaceID: lens.WorkspaceID, ProfileID: marketing.ID},
+			Selection{Lens: lens.Kind, ProfileID: marketing.ID},
 		); err != nil {
 			t.Fatalf("PutSelection() error = %v", err)
 		}
@@ -1974,12 +1978,6 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 			},
 			{name: "env", in: ResolveInput{Env: "dev", Lens: lens}, want: "dev", src: ResolutionSourceEnv},
 			{name: "remembered", in: ResolveInput{Lens: lens}, want: "marketing", src: ResolutionSourceRemembered},
-			{
-				name: "default",
-				in:   ResolveInput{Lens: Lens{Kind: SelectionLensGlobal}},
-				want: "default",
-				src:  ResolutionSourceDefault,
-			},
 			{
 				name: "session",
 				in:   ResolveInput{Flag: "dev", Env: "dev", SessionProfileID: dev.ID, Lens: lens},
@@ -2023,26 +2021,33 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 		}
 	})
 
-	t.Run("Should let the Global choice supersede legacy workspace selections", func(t *testing.T) {
+	t.Run("Should ignore a stored workspace choice and refuse a new one", func(t *testing.T) {
 		t.Parallel()
 
-		manager, _, _ := newTestManager(t)
+		manager, database, _ := newTestManager(t)
 		ctx := testutil.Context(t)
 		marketing, err := manager.Create(ctx, CreateInput{Name: "marketing"})
 		if err != nil {
 			t.Fatalf("Create(marketing) error = %v", err)
 		}
-		for _, workspaceID := range []string{"ws-1", "ws-2"} {
-			if err := manager.PutSelection(ctx, Selection{
-				Lens: SelectionLensWorkspace, WorkspaceID: workspaceID, ProfileID: marketing.ID,
-			}); err != nil {
-				t.Fatalf("PutSelection(workspace %s) error = %v", workspaceID, err)
-			}
+		if _, err := database.DB().ExecContext(
+			ctx,
+			`INSERT INTO profile_selections (lens, workspace_id, profile_id, updated_at)
+			 VALUES ('workspace', 'ws-1', ?, ?)`,
+			marketing.ID,
+			formatTimestamp(manager.now()),
+		); err != nil {
+			t.Fatalf("insert stored workspace choice error = %v", err)
 		}
-		if selections, err := manager.ListSelections(ctx); err != nil || len(selections) != 2 {
-			t.Fatalf("ListSelections(after workspace writes) = %#v, %v; want both workspace rows kept", selections, err)
+		if selections, err := manager.ListSelections(ctx); err != nil || len(selections) != 0 {
+			t.Fatalf("ListSelections() = %#v, %v; want no choice", selections, err)
 		}
 
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLens("workspace"), WorkspaceID: "ws-1", ProfileID: marketing.ID,
+		}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("PutSelection(workspace) error = %v, want ErrInvalidInput", err)
+		}
 		if err := manager.PutSelection(ctx, Selection{
 			Lens: SelectionLensGlobal, ProfileID: marketing.ID,
 		}); err != nil {
@@ -2050,18 +2055,11 @@ func TestManagerSelectionResolutionAndAvailability(t *testing.T) {
 		}
 		selections, err := manager.ListSelections(ctx)
 		if err != nil {
-			t.Fatalf("ListSelections() error = %v", err)
+			t.Fatalf("ListSelections(after global write) error = %v", err)
 		}
 		if len(selections) != 1 || selections[0].Lens != SelectionLensGlobal ||
 			selections[0].ProfileID != marketing.ID {
 			t.Fatalf("ListSelections(after global write) = %#v, want only the Global choice", selections)
-		}
-		resolved, err := manager.Resolve(
-			ctx,
-			ResolveInput{Lens: Lens{Kind: SelectionLensWorkspace, WorkspaceID: "ws-1"}},
-		)
-		if err != nil || resolved.Source != ResolutionSourceDefault {
-			t.Fatalf("Resolve(superseded workspace lens) = %#v, %v; want no remembered workspace slot", resolved, err)
 		}
 	})
 

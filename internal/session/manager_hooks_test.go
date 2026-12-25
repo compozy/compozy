@@ -427,8 +427,14 @@ func TestInstanceCeilingManagedWorktree(t *testing.T) {
 				new(CreateOpts{AgentName: "coder", Workspace: h.workspaceID, Worktree: "wt-ceiling"}),
 			)
 			if tc.denied {
-				if !errors.Is(err, ErrValidation) {
-					t.Fatalf("outside ceiling: %v", err)
+				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), root) {
+					t.Fatalf("outside ceiling: %v, want the allowed folder %s", err, root)
+				}
+				// The refusal comes before the session exists, so nothing stays behind.
+				sessions, listErr := h.manager.ListAll(t.Context())
+				if listErr != nil || len(sessions) != 0 || len(h.driver.startCalls) != 0 {
+					t.Fatalf("refused create left %d sessions and %d starts: %v",
+						len(sessions), len(h.driver.startCalls), listErr)
 				}
 				return
 			}

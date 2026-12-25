@@ -93,6 +93,26 @@ describe("ImageCompare", () => {
     expect(screen.getByAltText("Billing page, later")).toBeInTheDocument();
   });
 
+  // The divider cuts the plate of a failed side, so its text has only the part in view.
+  it("Should fit the failure text into the part of its side that the divider leaves in view", () => {
+    const { container } = render(
+      <ImageCompare
+        after={{ ...LATER, state: "error" }}
+        before={{ ...EARLIER, state: "error" }}
+        defaultValue={40}
+      />
+    );
+
+    const boxes = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-slot="image-compare-failed"] > div'),
+      box => [box.textContent, box.style.width]
+    );
+    expect(boxes).toEqual([
+      ["Later image failed to load", "60%"],
+      ["Earlier image failed to load", "40%"],
+    ]);
+  });
+
   it("Should show the failure plate when an image fails to load at runtime", () => {
     render(<ImageCompare after={LATER} before={EARLIER} />);
 
@@ -103,7 +123,7 @@ describe("ImageCompare", () => {
     expect(screen.getByAltText("Billing page, earlier")).toBeInTheDocument();
   });
 
-  it("Should center the divider from the 50% button", async () => {
+  it("Should center the divider from the reset button", async () => {
     const onValueChange = vi.fn();
     const user = userEvent.setup();
     render(

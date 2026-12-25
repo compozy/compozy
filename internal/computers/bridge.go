@@ -3,6 +3,7 @@ package computers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -50,12 +51,7 @@ func (r *Registry) RoundTrip(
 	if err != nil {
 		return nil, bridgeFailure(link, err)
 	}
-	response.Header.Del("Set-Cookie")
-	for _, header := range localHeaders {
-		response.Header.Del(header)
-		response.Trailer.Del(header)
-	}
-	return response, nil
+	return isolateResponse(response)
 }
 
 func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerID) (*connection, error) {
@@ -69,6 +65,9 @@ func (s *registryScope) connection(ctx context.Context, id remoteproto.ComputerI
 		return nil, ErrDisabled
 	}
 	if entry.link == nil || entry.link.IsClosed() {
+		if entry.run != nil {
+			entry.run.nudge()
+		}
 		if entry.fault != nil {
 			return nil, entry.fault
 		}
@@ -101,13 +100,13 @@ func (c *connection) bridgeRequest(ctx context.Context, req *http.Request, r *Re
 // bridgeFailure tells why a bridged request failed. Only a closed tunnel means the computer is offline.
 // The supervisor closes the tunnel when the route stops passing health checks.
 func bridgeFailure(link *connection, err error) error {
+	failure := ErrRequestFailed
 	if link.IsClosed() {
-		return ErrOffline
+		failure = ErrOffline
+	} else if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		failure = ErrResponseTimeout
 	}
-	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
-		return ErrResponseTimeout
-	}
-	return ErrRequestFailed
+	return fmt.Errorf("%w: %w", failure, err)
 }
 
 // voiceTranscriptionPath mirrors contract.VoiceTranscriptionPath, which this package may not import.

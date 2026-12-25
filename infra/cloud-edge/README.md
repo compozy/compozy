@@ -2,9 +2,11 @@
 
 The Worker routes requests to two named Cloudflare Container instances, `cloud-0`
 and `cloud-1`. It checks `GET /healthz` before forwarding and tries the second
-instance when the first is unready. The cron checks both instances every minute
-and starts sleeping instances through the Container binding. The Go image serves
-HTTP on port 8080.
+instance when the first is unready. A `GET` or `HEAD` request accepts a check that
+is less than one second old, and moves to the second instance when the first one
+fails. All other methods check the instance each time, and the Worker never sends
+them twice. The cron checks both instances every minute and starts sleeping
+instances through the Container binding. The Go image serves HTTP on port 8080.
 
 Computer-key routes with a computer ID in the path use that ID for affinity. The
 control-link WebSocket and browser token redemption carry the ID as

@@ -207,8 +207,11 @@ export function RemoveExtensionDialog({
   onOpenChange,
   onRemoved,
   canRemovePermanently = false,
+  displayName,
 }: {
   extension: ExtensionEntry | null;
+  /** The name that the calling page shows. The user still types the technical name to confirm. */
+  displayName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRemoved?: () => void;
@@ -223,7 +226,8 @@ export function RemoveExtensionDialog({
   const isDevOverlay = extension?.dev === true;
   const offersPermanent = canRemovePermanently && canRemoveBuiltinPermanently(extension);
   const permanent = offersPermanent && removal === "permanent";
-  const subject = extension?.name ?? m.extensions_this_extension({}, { locale });
+  const title = displayName ?? extension?.name;
+  const subject = title ?? m.extensions_this_extension({}, { locale });
   // The choice is per open: a reopened dialog starts from the non-permanent default.
   const closeDialog = (nextOpen: boolean) => {
     if (!nextOpen) setRemoval("remove");
@@ -279,7 +283,7 @@ export function RemoveExtensionDialog({
       }}
       onOpenChange={closeDialog}
       open={open}
-      title={`${isDevOverlay ? m.extensions_unlink({}, { locale }) : m.extensions_remove({}, { locale })} ${extension?.name ?? m.extensions_extension({}, { locale })}`}
+      title={`${isDevOverlay ? m.extensions_unlink({}, { locale }) : m.extensions_remove({}, { locale })} ${title ?? m.extensions_extension({}, { locale })}`}
       tone="destructive"
       confirmIcon={PackageX}
       contentProps={{ "data-testid": "remove-extension-dialog" }}

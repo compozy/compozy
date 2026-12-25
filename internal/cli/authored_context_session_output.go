@@ -59,7 +59,7 @@ func sessionStatusBundle(record SessionStatusRecord) outputBundle {
 					Value: stringOrDash(humanCheckReason(string(record.IneligibilityReason))),
 				},
 				{Label: authoredContextUpdatedValue, Value: stringOrDash(humanTime(record.UpdatedAt))},
-			}, derivationLines(record.Lineage, record.Derivation)...))
+			}, append(sessionStopLines(&record), derivationLines(record.Lineage, record.Derivation)...)...))
 			status = renderHumanBlocks(status, sessionReplyWatchesHuman(record.ReplyWatches))
 			for _, item := range record.Diagnostics {
 				status = renderHumanBlocks(status, item.Code+": "+authoredDiagnosticText(item.Code, item.Message))
@@ -70,33 +70,7 @@ func sessionStatusBundle(record SessionStatusRecord) outputBundle {
 			return renderHumanBlocks(status, wakeStateSection("Wake State", *record.WakeState)), nil
 		},
 		toon: func() (string, error) {
-			base := renderToonObject("session_status", []string{
-				sessionSessionKey,
-				workspaceSkillSource,
-				agentAgentKey,
-				stateKey,
-				sessionBadgeKey,
-				"lifecycle_state", "verified", "escalated", "attention",
-				authoredContextHealthKey,
-				"eligible_for_wake",
-				cliReasonKey,
-			}, []string{
-				record.SessionID,
-				record.WorkspaceID,
-				record.AgentName,
-				string(record.State),
-				string(record.Badge),
-				string(
-					record.LifecycleState,
-				),
-				formatOptionalBool(record.Verified),
-				formatOptionalBool(record.Escalated),
-				record.Attention,
-				string(record.Health),
-				boolString(record.EligibleForWake),
-				string(record.IneligibilityReason),
-			})
-			blocks := []string{base, sessionReplyWatchesToon(record.ReplyWatches)}
+			blocks := []string{sessionStatusToon(&record), sessionReplyWatchesToon(record.ReplyWatches)}
 			for _, item := range record.Diagnostics {
 				blocks = append(
 					blocks,
@@ -106,6 +80,61 @@ func sessionStatusBundle(record SessionStatusRecord) outputBundle {
 			return renderHumanBlocks(blocks...), nil
 		},
 	}
+}
+
+func sessionStatusToon(record *SessionStatusRecord) string {
+	failure := sessionStatusFailure(record)
+	return renderToonObject("session_status", []string{
+		sessionSessionKey,
+		workspaceSkillSource,
+		agentAgentKey,
+		stateKey,
+		sessionBadgeKey,
+		"lifecycle_state", "verified", "escalated", "attention",
+		authoredContextHealthKey,
+		"eligible_for_wake",
+		cliReasonKey,
+		cliStopReasonKey, "stop_detail", cliFailureKindKey, "failure_summary",
+	}, []string{
+		record.SessionID,
+		record.WorkspaceID,
+		record.AgentName,
+		string(record.State),
+		string(record.Badge),
+		string(record.LifecycleState),
+		formatOptionalBool(record.Verified),
+		formatOptionalBool(record.Escalated),
+		record.Attention,
+		string(record.Health),
+		boolString(record.EligibleForWake),
+		string(record.IneligibilityReason),
+		string(record.StopReason), record.StopDetail, string(failure.Kind), failure.Summary,
+	})
+}
+
+// sessionStopLines explains why a session stopped. A session without a stop or a failure has no such line.
+func sessionStopLines(record *SessionStatusRecord) []keyValue {
+	failure := sessionStatusFailure(record)
+	var lines []keyValue
+	for _, line := range []keyValue{
+		{Label: "Stop Reason", Value: humanLabel(string(record.StopReason))},
+		{Label: "Stop Detail", Value: record.StopDetail},
+		{Label: "Failure Kind", Value: humanLabel(string(failure.Kind))},
+		{Label: "Failure Summary", Value: failure.Summary},
+		{Label: "Crash Bundle", Value: failure.CrashBundlePath},
+	} {
+		if line.Value = strings.TrimSpace(line.Value); line.Value != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func sessionStatusFailure(record *SessionStatusRecord) contract.SessionFailurePayload {
+	if record.Failure == nil {
+		return contract.SessionFailurePayload{}
+	}
+	return *record.Failure
 }
 
 func sessionInspectBundle(record SessionInspectRecord) outputBundle {

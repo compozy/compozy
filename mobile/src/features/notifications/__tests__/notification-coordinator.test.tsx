@@ -1,13 +1,21 @@
 import { act, render } from "@testing-library/react-native";
+import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { createFixtureNotifications } from "@/data/fixture-notifications";
 import { fixtureSession } from "@/data/fixtures";
-import type { NotificationsApi, NotificationTarget } from "@/data/notifications";
+import type { NeedsYouApi, RequestRecord, RequestTarget } from "@/data/needs-you";
+import type {
+  DeliveredNotification,
+  NotificationsApi,
+  NotificationTarget,
+} from "@/data/notifications";
 import type { ComputerSnapshot } from "@/data/types";
 import { SessionProvider, type SessionState } from "@/features/auth/session-context";
+import { NeedsYouProvider } from "@/features/needs-you/needs-you-context";
 
+import { DeliveredNotifications } from "../delivered-notifications";
 import { NotificationCoordinator } from "../notification-coordinator";
 
 const mockNavigate = jest.fn();
@@ -198,6 +206,121 @@ describe("the signed-in phone", () => {
     mockRoute = { pathname: "/sessions", params: {} };
     await update();
     expect(setVisibleSession).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("the notifications that the system shows", () => {
+  const PENDING: DeliveredNotification = { eventId: "evt_pending", target: CARD };
+  const ANSWERED: DeliveredNotification = {
+    eventId: "evt_answered",
+    target: { ...CARD, sessionId: "sess-2", requestId: "int-2" },
+  };
+  const FINISHED: DeliveredNotification = {
+    eventId: "evt_finished",
+    target: { kind: "finished", computerId: "cmp_1", workspaceId: "ws_1", sessionId: "sess-3" },
+  };
+
+  /** One computer. `int-1` waits for an answer there, and `int-2` has one. */
+  async function renderDelivered(status = "online") {
+    const interaction = {
+      kind: "permission",
+      session_id: "sess-1",
+      interaction_id: "int-1",
+      provider_request_id: "req-1",
+      status: "pending",
+      created_at: "2026-12-21T12:00:00Z",
+    };
+    const read = jest.fn(async (_target: RequestTarget): Promise<RequestRecord> => ({
+      read: { kind: "permission", status: "resolved", decision: "allow-once" },
+      computerName: "",
+      session: null,
+      interaction: null,
+      permission: null,
+    }));
+    const needsYou: Partial<NeedsYouApi> = {
+      list: async () => [
+        { computer: { id: "cmp_1", name: "devbox", status }, interactions: [interaction] },
+      ],
+      read,
+    };
+    let shown = [PENDING, ANSWERED, FINISHED];
+    const notifications: Partial<NotificationsApi> = {
+      delivered: async () => shown,
+      dismiss: async eventIds => {
+        shown = shown.filter(({ eventId }) => !eventIds.includes(eventId));
+      },
+    };
+    const fixture = createFixtureDataSource({ latencyMs: 0 });
+    const source = {
+      ...fixture,
+      needsYou: { ...fixture.needsYou, ...needsYou },
+      notifications: { ...fixture.notifications, ...notifications },
+    };
+    const tree = () => (
+      <DataSourceProvider value={source}>
+        <SessionProvider initial={SIGNED_IN}>
+          <NeedsYouProvider>
+            <DeliveredNotifications />
+          </NeedsYouProvider>
+        </SessionProvider>
+      </DataSourceProvider>
+    );
+    const view = await render(tree());
+    const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(10)));
+    await settle();
+    return {
+      read,
+      settle,
+      shown: () => shown,
+      put: (notification: DeliveredNotification) => {
+        shown = [...shown, notification];
+      },
+      update: async () => {
+        await view.rerender(tree());
+        await settle();
+      },
+    };
+  }
+
+  it("Should go away when their request ended, and only then", async () => {
+    const { read, shown } = await renderDelivered();
+    expect(shown()).toEqual([PENDING, FINISHED]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should stay while their computer is offline", async () => {
+    const { read, shown } = await renderDelivered("offline");
+    expect(shown()).toEqual([PENDING, ANSWERED, FINISHED]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("Should go away when the user reads their session, and not behind the app lock", async () => {
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    // The setup of React Native mocks this function, and a restore would remove that mock.
+    const setupListen = jest.mocked(AppState.addEventListener).getMockImplementation();
+    const listen = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_event, listener) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) } as unknown as NativeEventSubscription;
+      });
+    mockRoute = { pathname: "/session", params: { computer: "cmp_1", session: "sess-3" } };
+    mockContentVisible = false;
+    const { put, settle, shown, update } = await renderDelivered();
+    expect(shown()).toContain(FINISHED);
+
+    mockContentVisible = true;
+    await update();
+    expect(shown()).toEqual([PENDING]);
+
+    // The next turn ended while the app was away, without a cover above the session.
+    put(FINISHED);
+    await act(async () => {
+      for (const listener of listeners) listener("active");
+    });
+    await settle();
+    expect(shown()).toEqual([PENDING]);
+    listen.mockImplementation(setupListen);
   });
 });
 

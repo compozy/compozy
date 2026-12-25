@@ -264,6 +264,25 @@ describe("name of the author", () => {
   });
 });
 
+describe("names of a mention", () => {
+  it("Should scroll to a name for the keyboard and stay still under the pointer", async () => {
+    const user = renderConversation(WORKING_RUN, teamMessages(WORKING_RUN));
+    await user.type(screen.getByRole("textbox", { name: /^Message the swarm/ }), "@");
+    const names = within(await screen.findByRole("listbox")).getAllByRole("option");
+    const [, second, third] = names;
+    if (!second || !third) throw new Error("the fixture needs three names");
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+
+    await user.hover(third);
+    expect(third).toHaveAttribute("aria-selected", "true");
+    expect(scroll).not.toHaveBeenCalled();
+
+    await user.keyboard("{ArrowUp}");
+    expect(second).toHaveAttribute("aria-selected", "true");
+    expect(scroll.mock.contexts.at(-1)).toBe(second);
+  });
+});
+
 describe("jump to a message", () => {
   it("Should show the message when long messages fill the page before it", async () => {
     const messages = Array.from({ length: 120 }, (_, index) => message(index + 1, "decision"));

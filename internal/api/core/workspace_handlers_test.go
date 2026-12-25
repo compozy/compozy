@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,7 +14,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -1273,4 +1276,137 @@ func TestMobileCreateSessionAgent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// keyedCreates is a computer that counts the sessions of its create requests.
+type keyedCreates struct {
+	fixture handlerFixture
+	mu      sync.Mutex
+	created int
+	// gone hides every session. failure is the answer of the next create.
+	gone    bool
+	failure error
+	// hold keeps a create open until the channel closes.
+	hold chan struct{}
+}
+
+func newKeyedCreates(t *testing.T) *keyedCreates {
+	t.Helper()
+	computer := &keyedCreates{}
+	computer.fixture = newHandlerFixture(t, &testutil.StubSessionManager{
+		CreateAcceptedFn: func(context.Context, *session.CreateAcceptedOpts) (*session.Info, error) {
+			if computer.hold != nil {
+				<-computer.hold
+			}
+			computer.mu.Lock()
+			defer computer.mu.Unlock()
+			if failure := computer.failure; failure != nil {
+				computer.failure = nil
+				return nil, failure
+			}
+			computer.created++
+			return testutil.NewSessionInfo(fmt.Sprintf("sess-%d", computer.created)), nil
+		},
+		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			if computer.gone {
+				return nil, session.ErrSessionNotFound
+			}
+			return testutil.NewSessionInfo(id), nil
+		},
+	}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	return computer
+}
+
+func (k *keyedCreates) create(t *testing.T, agent string) (status int, sessionID, code string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"workspace":"alpha","agent_name":%q,"idempotency_key":"start-1"}`, agent)
+	response := performRequest(t, k.fixture.Engine, http.MethodPost, "/sessions", []byte(body))
+	var payload struct {
+		Session struct {
+			ID string `json:"id"`
+		} `json:"session"`
+		Code string `json:"code"`
+	}
+	testutil.DecodeJSONResponse(t, response, &payload)
+	return response.Code, payload.Session.ID, payload.Code
+}
+
+func (k *keyedCreates) want(t *testing.T, agent, sessionID string, created int) {
+	t.Helper()
+	status, got, _ := k.create(t, agent)
+	if status != http.StatusCreated || got != sessionID || k.created != created {
+		t.Fatalf("create = %d %q after %d sessions, want 201 %q after %d", status, got, k.created, sessionID, created)
+	}
+}
+
+// Invariant: a repeated create request with the same idempotency key gets the first session, and
+// the key never blocks a new session when that session does not exist.
+// Owning layer: api/core create-session handler.
+func TestCreateSessionIdempotencyKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should return the first session to a repeat", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		computer.want(t, "coder", "sess-1", 1)
+	})
+
+	t.Run("Should wait for a create that still runs", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			computer := newKeyedCreates(t)
+			computer.hold = make(chan struct{})
+			ids := make([]string, 2)
+			var requests sync.WaitGroup
+			for i := range ids {
+				requests.Go(func() { _, ids[i], _ = computer.create(t, "coder") })
+			}
+			// Both requests are in the handler now.
+			synctest.Wait()
+			close(computer.hold)
+			requests.Wait()
+			if want := []string{"sess-1", "sess-1"}; !slices.Equal(ids, want) || computer.created != 1 {
+				t.Fatalf("sessions = %v after %d creates, want %v after 1", ids, computer.created, want)
+			}
+		})
+	})
+
+	t.Run("Should create the session after a failure", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.failure = errors.New("disk is full")
+		if status, _, _ := computer.create(t, "coder"); status != http.StatusInternalServerError {
+			t.Fatalf("failed create status = %d, want 500", status)
+		}
+		computer.want(t, "coder", "sess-1", 1)
+	})
+
+	t.Run("Should refuse the key for a different request", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		status, _, code := computer.create(t, "writer")
+		if status != http.StatusConflict || code != "idempotency_conflict" || computer.created != 1 {
+			t.Fatalf("create = %d %q after %d sessions, want 409 idempotency_conflict after 1",
+				status, code, computer.created)
+		}
+	})
+
+	t.Run("Should create a new session when the first one is gone", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		computer.gone = true
+		computer.want(t, "coder", "sess-2", 2)
+	})
+
+	t.Run("Should forget the key after ten minutes", func(t *testing.T) {
+		t.Parallel()
+		computer := newKeyedCreates(t)
+		computer.want(t, "coder", "sess-1", 1)
+		started := computer.fixture.Handlers.Now()
+		computer.fixture.Handlers.Now = func() time.Time { return started.Add(10 * time.Minute) }
+		computer.want(t, "coder", "sess-2", 2)
+	})
 }

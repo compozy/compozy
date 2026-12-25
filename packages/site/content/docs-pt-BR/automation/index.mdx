@@ -9,7 +9,7 @@ Cada automação forma uma frase com até três partes.
 
 - **Início** — por agendamento, quando algo acontece no CompozyOS ou quando outro app chama um link.
 - **Somente se** — condições opcionais para automações por evento e por link, como “somente se o motivo da parada for `error`”.
-- **Ação** — pedir algo a um agente ou iniciar um Loop. Agendamentos `job.task` anteriores à v0.9.0 continuam listados como desativados e nunca disparam.
+- **Ação** — pedir algo a um agente ou iniciar um Loop. Agendamentos `job.task` anteriores à v0.8.5 continuam listados como desativados e nunca disparam.
 
 Por exemplo, “Todo dia útil às 09:00 UTC, pedir a summarizer.” ou “Quando uma sessão terminar com erro em checkout-api, iniciar o Loop software-delivery.”
 
@@ -64,6 +64,8 @@ Cada linha mostra a frase, a próxima execução para agendamentos ou a última 
 
 Falhas de jobs e gatilhos de todos os perfis aparecem em **Precisa de você** no sino de notificações de Usuário e dos projetos registrados. Uma falha pode aparecer na próxima vez que você abrir o CompozyOS. Selecione a linha para abrir o job ou gatilho. Marcar como lida registra a confirmação para o perfil e o operador atuais sem mudar o histórico.
 
+Uma nova automação agendada é pausada após 5 falhas seguidas. A linha no sino passa a mostrar **Pausada após 5 falhas seguidas**. Corrija a causa e ative a automação. Uma automação agendada sem [limite de falhas](/docs/automation/schedules#failure-limit) continua em execução, e a linha mostra **5 execuções seguidas falharam**.
+
 Cada job e gatilho inclui a execução mais recente em `last_run`. É a primeira execução da página de detalhes. Se a automação nunca foi executada, o campo fica ausente.
 
 ```bash
@@ -91,10 +93,12 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 | `started_at`        | Horário de início da execução, se ela começou                                                                                    |
 | `ended_at`          | Horário de término. Ausente enquanto a execução está em andamento                                                                |
 | `skip_reason`       | `self_overlap` ou `misfire_grace_exceeded`, somente quando o disparo foi ignorado. O sistema registra a execução como `canceled` |
+| `failure_streak`    | Falhas seguidas, somente na execução que atingiu o limite de falhas                                                              |
+| `paused_job`        | `true` somente na execução que pausou o job                                                                                      |
 
 As tabelas para leitura de `compozy automation jobs` e `compozy automation triggers` incluem a coluna **Last Run**. Ela mostra o status e há quanto tempo a execução começou (“failed 7h ago”) ou `—` se nunca houve execução. Um disparo ignorado aparece como `skipped` por sobreposição ou `missed` se o CompozyOS estava desligado no horário de início. Ele nunca aparece como `canceled`. No JSON, `skip_reason` distingue os dois casos. A opção `-o toon` acrescenta `last_run_status` (status bruto) e `last_run_started_at`.
 
-Os dois comandos de listagem também aceitam `--target agent|loop` para filtrar pela ação. As rotas HTTP e as ferramentas `compozy__automation_jobs_list` e `compozy__automation_triggers_list` aceitam o mesmo filtro `target`. Agendamentos `job.task` anteriores à v0.9.0 continuam nas listas como desativados (`retired_target`) e nunca disparam.
+Os dois comandos de listagem também aceitam `--target agent|loop` para filtrar pela ação. As rotas HTTP e as ferramentas `compozy__automation_jobs_list` e `compozy__automation_triggers_list` aceitam o mesmo filtro `target`. Agendamentos `job.task` anteriores à v0.8.5 continuam nas listas como desativados (`retired_target`) e nunca disparam.
 
 ```bash
 compozy automation jobs --workspace checkout-api --target loop -o json | jq -r '.jobs[].name'
@@ -182,7 +186,7 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 
 - **Desktops salvos** reabrem com uma janela de Automações no lugar de cada janela de Jobs ou Triggers, no caminho correspondente e na mesma posição. Nada que estava aberto é fechado. A migração é permanente.
 - Na **paleta de comandos**, os itens fixados, os recentes e os dados de uso de “Abrir Jobs” e “Abrir Triggers” passam para “Abrir Automações”.
-- **Links antigos da web** redirecionam para o novo local até a v0.5.0.
+- **Links antigos da web** redirecionam para o novo local.
 
 | Link antigo                         | Destino                                               |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -193,9 +197,9 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 | `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
 | `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
-Os IDs de app `jobs` e `triggers` passaram a ser `automations`. Na v0.4.0, os IDs antigos ainda funcionam e geram um aviso. **A v0.5.0 remove esses IDs**. A partir daí, eles falham como qualquer ID desconhecido.
+Os IDs de app `jobs` e `triggers` passaram a ser `automations`. Os IDs antigos ainda funcionam e geram um aviso. Uma versão futura remove esses IDs. A partir daí, eles falham como qualquer ID desconhecido.
 
-| Entrada antiga                                                                 | Substituição               | Aviso na v0.4.0                                                                        |
+| Entrada antiga                                                                 | Substituição               | Aviso                                                                                  |
 | ------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------- |
 | `compozy window open --app jobs` ou `--app triggers`                           | `--app automations`        | Em stderr, `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
 | `app: "jobs"` ou `"triggers"` em comandos de janela e recursos `window_layout` | `app: "automations"`       | Registro `windowmanager.app_id_deprecated` no log                                      |

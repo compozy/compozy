@@ -374,6 +374,8 @@ type EvaluateRequest struct {
 type EvaluateResult struct {
 	TabID string          `json:"tab_id"`
 	Value json.RawMessage `json:"value"`
+	// LoadError names a navigation that the expression started and Browser denied.
+	LoadError *TabLoadError `json:"load_error,omitempty"`
 }
 type SwitchRuntimeRequest struct {
 	Runtime RuntimeKind `json:"runtime"`

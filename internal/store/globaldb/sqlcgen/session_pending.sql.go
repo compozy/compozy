@@ -128,3 +128,32 @@ func (q *Queries) ListSessionInteractionsSince(ctx context.Context, arg ListSess
 	}
 	return items, nil
 }
+
+const listSessionsWithOpenInteractions = `-- name: ListSessionsWithOpenInteractions :many
+SELECT DISTINCT session_id FROM session_pending_interactions
+WHERE status IN ('pending', 'orphaned')
+ORDER BY session_id
+`
+
+func (q *Queries) ListSessionsWithOpenInteractions(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsWithOpenInteractions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

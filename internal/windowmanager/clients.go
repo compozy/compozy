@@ -13,11 +13,10 @@ func (m *Manager) RegisterClient(ctx context.Context, registration ClientRegistr
 	if err := m.resolveWorkspace(ctx, registration.WorkspaceID); err != nil {
 		return ClientView{}, err
 	}
-	lock, err := m.lockFor(registration.WorkspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, registration.WorkspaceID)
 	if err != nil {
 		return ClientView{}, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(registration.WorkspaceID, lock)
 	snapshot, err := m.loadSnapshot(ctx, registration.WorkspaceID)
 	if err != nil {
@@ -192,11 +191,10 @@ func (m *Manager) UnregisterClient(ctx context.Context, workspaceID WorkspaceID,
 	if err := m.resolveWorkspace(ctx, workspaceID); err != nil {
 		return err
 	}
-	lock, err := m.lockFor(workspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(workspaceID, lock)
 	if _, err := m.flushTabActiveLocked(ctx, workspaceID); err != nil {
 		return fmt.Errorf("flush tab activation before unregister client %q: %w", clientID, err)
@@ -229,11 +227,10 @@ func (m *Manager) Clients(ctx context.Context, workspaceID WorkspaceID) ([]Clien
 	if err := m.resolveWorkspace(ctx, workspaceID); err != nil {
 		return nil, err
 	}
-	lock, err := m.lockFor(workspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(workspaceID, lock)
 	m.mu.Lock()
 	views := make([]ClientView, 0, len(m.clients[workspaceID]))

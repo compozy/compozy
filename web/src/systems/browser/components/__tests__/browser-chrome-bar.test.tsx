@@ -3,10 +3,10 @@ import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
 import { BrowserDownloads } from "../browser-downloads";
 import { BrowserCloseNotice } from "../browser-infobar";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, onTestFinished, vi } from "vitest";
 import {
   addressFixtures,
   chipFixtures,
@@ -26,7 +26,7 @@ import { nextBrowserZoom } from "../../lib/browser-zoom";
 import { BrowserChromeBar } from "../browser-chrome-bar";
 import { BrowserPageMenuContent } from "../browser-page-menu";
 import { BrowserGroupMenuContent, BrowserTabMenuContent } from "../browser-tab-menu";
-import { ContextMenu, ContextMenuTrigger } from "@compozy/ui";
+import { ContextMenu, ContextMenuTrigger, toast } from "@compozy/ui";
 
 describe("Browser chrome", () => {
   it("preserves the address draft through redirects and restores the latest location on Escape", async () => {
@@ -274,6 +274,22 @@ it("shows one action for each download and keeps files in progress when it clear
   expect(clear).toHaveBeenCalledOnce();
   rerender(<BrowserDownloads items={items.slice(0, 1)} {...actions} onClear={clear} />);
   expect(screen.queryByRole("button", { name: "Clear list" })).toBeNull();
+  // This client reads the file from the daemon, and the app cannot stop that.
+  const read = { id: "e", name: "e.pdf", size: 1000, status: "progress" as const };
+  rerender(<BrowserDownloads items={[read]} {...actions} onClear={clear} />);
+  expect(screen.getByText("e.pdf")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel the download of e.pdf" })).toBeNull();
+});
+it("offers no action for a file that only its page can start again", async () => {
+  const actions = { onSave: vi.fn(), onRetry: vi.fn() };
+  const items = [
+    { id: "a", name: "a.csv", size: 2048, status: "progress", transfer: true },
+    { id: "b", name: "b.csv", status: "failed", transfer: true },
+  ] as const;
+  render(<BrowserDownloads items={items} {...actions} defaultOpen />);
+  expect(await screen.findByText("2 KB · Waiting to download")).toBeInTheDocument();
+  expect(screen.getByText("Download failed.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Retry|Save|Cancel/ })).toBeNull();
 });
 it("names the tab that could not close, or counts them, and tries again", async () => {
   const actions = { onRetry: vi.fn(), onDismiss: vi.fn() };
@@ -302,6 +318,55 @@ it("keeps private profile actions out of the menu while preserving narrow toolba
   );
   await user.click(screen.getByRole("menuitem", { name: "Device toolbar" }));
   expect(more).toHaveBeenCalledExactlyOnceWith("device");
+});
+
+it.each([
+  ["copied", undefined, "success", "Address copied"],
+  ["refused", new Error("denied"), "error", "Could not copy the address"],
+] as const)("says that the address of the More menu was %s", async (_case, refusal, kind, text) => {
+  const user = userEvent.setup();
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const notice = vi.spyOn(toast, kind);
+  const writeText = refusal
+    ? vi.fn().mockRejectedValue(refusal)
+    : vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    render(<BrowserChromeBar {...windowChrome} />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy address" }));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(windowChrome.url);
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.stringContaining(text)));
+  } finally {
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    notice.mockRestore();
+  }
+});
+
+it("gives the space of history actions to the address in a tight bar", async () => {
+  const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1040);
+  onTestFinished(() => width.mockRestore());
+  const history = () =>
+    screen
+      .queryAllByRole("button", { name: /^(Back|Forward|Reload)$/ })
+      .map(button => button.getAttribute("aria-label"));
+  const agent = { ...windowChrome, locked: true, control: chipFixtures.agent };
+  const wide = render(<BrowserChromeBar {...agent} />);
+  expect(history()).toEqual(["Back", "Forward", "Reload"]);
+  wide.unmount();
+  width.mockReturnValue(366);
+  const { rerender } = render(<BrowserChromeBar {...agent} />);
+  expect(history()).toEqual([]);
+  expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue(windowChrome.url);
+  expect(screen.getByRole("button", { name: "Take control" })).toBeEnabled();
+  // The operator took control, so the actions work again. Forward is in the menu.
+  const forward = vi.fn();
+  rerender(<BrowserChromeBar {...windowChrome} control={chipFixtures.you} forward={forward} />);
+  expect(history()).toEqual(["Back", "Reload"]);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Forward" }));
+  expect(forward).toHaveBeenCalledOnce();
 });
 
 it("adds a screenshot to the conversation while an agent has control, and only with a composer", async () => {

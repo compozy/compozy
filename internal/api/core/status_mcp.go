@@ -94,8 +94,8 @@ func mcpServerDiagnosticItem(status contract.MCPServerStatusPayload) contract.Di
 		title = "MCP server needs attention"
 	}
 	message := fmt.Sprintf("MCP server %q runtime status is %q.", status.Name, status.RuntimeStatus)
-	if strings.TrimSpace(status.Diagnostic) != "" {
-		message = status.Diagnostic
+	if detail := strings.TrimSpace(status.Diagnostic); detail != "" {
+		message = fmt.Sprintf("MCP server %q: %s", status.Name, detail)
 	}
 	return diagnostics.NewItem(diagnostics.ItemSpec{
 		ID:            "doctor.mcp." + status.Name,

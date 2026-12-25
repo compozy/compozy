@@ -135,7 +135,7 @@ function AgentMCPHeaderFields({
     <div className="flex flex-col gap-3">
       <Label>{m.agent_header_credentials({}, { locale })}</Label>
       {headerError ? (
-        <p role="alert" className="text-caption text-destructive">
+        <p role="alert" className="text-form-hint text-destructive">
           {headerError}
         </p>
       ) : null}
@@ -164,7 +164,7 @@ function AgentMCPHeaderFields({
             </Button>
           </div>
           {headerErrors[index] ? (
-            <p role="alert" className="text-caption text-destructive">
+            <p role="alert" className="text-form-hint text-destructive">
               {headerErrors[index]}
             </p>
           ) : null}
@@ -173,7 +173,7 @@ function AgentMCPHeaderFields({
       <Button type="button" variant="secondary" onClick={onHeaderAdd}>
         {m.agent_add_header_credential({}, { locale })}
       </Button>
-      <p className="text-caption text-muted-foreground">
+      <p className="text-form-hint text-muted-foreground">
         {m.agent_credentials_are_saved_in_vault_when_you_save({}, { locale })}
       </p>
     </div>

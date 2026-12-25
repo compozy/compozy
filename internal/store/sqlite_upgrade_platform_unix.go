@@ -53,6 +53,9 @@ func checkSQLiteUpgradePrivateLiveFile(path string) error {
 	return nil
 }
 
+// restrictSQLiteUpgradeLiveFile has no work here, because the backup step sets mode 0600 on Unix.
+func restrictSQLiteUpgradeLiveFile(string) error { return nil }
+
 func acquireSQLiteUpgradeExclusiveHold(string) (*os.File, error) { return nil, nil }
 
 func renameSQLiteUpgradeFile(from, to string) error { return os.Rename(from, to) }

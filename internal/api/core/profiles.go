@@ -195,7 +195,8 @@ func (h *BaseHandlers) RetryProfileOperation(c *gin.Context) {
 	c.JSON(http.StatusOK, operationContract(operation))
 }
 
-// GetProfileSelections returns remembered profile selections, optionally filtered to one lens.
+// GetProfileSelections returns the remembered profile selection. A request for the global scope
+// also gets the default profile when no choice is stored.
 func (h *BaseHandlers) GetProfileSelections(c *gin.Context) {
 	selections, profiles, err := h.profileSelections(c)
 	if err != nil {
@@ -203,38 +204,21 @@ func (h *BaseHandlers) GetProfileSelections(c *gin.Context) {
 		return
 	}
 	contracts := selectionContracts(selections, profiles)
-	if scope, workspaceID := strings.TrimSpace(
-		c.Query("scope"),
-	), strings.TrimSpace(
-		c.Query("workspace_id"),
-	); scope != "" ||
-		workspaceID != "" {
-		if scope == "" {
-			scope = string(profilepkg.SelectionLensWorkspace)
-		}
+	scope, workspaceID := strings.TrimSpace(c.Query("scope")), strings.TrimSpace(c.Query("workspace_id"))
+	if scope != "" || workspaceID != "" {
 		lens := profilepkg.Lens{Kind: profilepkg.SelectionLens(scope), WorkspaceID: workspaceID}
 		if err := lens.Validate(); err != nil {
 			respondProfileError(c, err)
 			return
 		}
-		for _, selection := range contracts {
-			if string(selection.Scope) == string(lens.Kind) && selection.WorkspaceID == workspaceID {
-				c.JSON(http.StatusOK, []contract.ProfileSelection{selection})
-				return
-			}
+		if len(contracts) == 0 {
+			contracts = append(contracts, contract.ProfileSelection{
+				Scope: contract.ProfileSelectionScopeGlobal, Profile: profileDefaultName,
+			})
 		}
-		c.JSON(http.StatusOK, []contract.ProfileSelection{{
-			Scope: contract.ProfileSelectionScope(lens.Kind), WorkspaceID: workspaceID, Profile: profileDefaultName,
-		}})
-		return
 	}
 	c.JSON(http.StatusOK, contracts)
 }
-
-// profileWorkspaceSelectionDeprecationWarning marks the per-workspace selection lens, superseded by
-// the one Global choice (#792). The lens is accepted until v0.5.0 removes it.
-const profileWorkspaceSelectionDeprecationWarning = `299 compozy "scope workspace is deprecated and ` +
-	`stops applying in v0.5.0; use scope global, the profile choice shared by every workspace"`
 
 // PutProfileSelection stores the selected profile for one selection lens.
 func (h *BaseHandlers) PutProfileSelection(c *gin.Context) {
@@ -252,9 +236,6 @@ func (h *BaseHandlers) PutProfileSelection(c *gin.Context) {
 	if err != nil {
 		respondProfileError(c, err)
 		return
-	}
-	if profilepkg.SelectionLens(request.Scope) == profilepkg.SelectionLensWorkspace {
-		c.Header("Warning", profileWorkspaceSelectionDeprecationWarning)
 	}
 	c.JSON(http.StatusOK, contract.ProfileSelection{
 		Scope: contract.ProfileSelectionScope(

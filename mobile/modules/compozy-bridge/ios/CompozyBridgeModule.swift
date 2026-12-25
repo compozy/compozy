@@ -24,8 +24,9 @@ public final class CompozyBridgeModule: Module {
     }
 
     // Throws `credentials_locked` before the first unlock after a restart. That is not signed out.
-    AsyncFunction("getSession") { () -> [String: Any] in
-      guard let session = try StoredSession.load(), try DeviceKey.load() != nil else {
+    AsyncFunction("getSession") { () async throws -> [String: Any] in
+      let signingOut = try await CloudSession.shared.resumeSignOut()
+      guard !signingOut, let session = try StoredSession.load(), try DeviceKey.load() != nil else {
         return ["signedIn": false, "deviceId": NSNull(), "accountId": NSNull(), "account": NSNull()]
       }
       let account: Any = session.accountJSON
@@ -140,9 +141,7 @@ public final class CompozyBridgeModule: Module {
     }
 
     AsyncFunction("signOut") { () async -> [String: Any] in
-      let revoked = await self.revokeSelf()
-      // Local cleanup runs whatever the revoke result is (Business Rule 1).
-      await CloudSession.shared.wipe()
+      let revoked = await CloudSession.shared.signOut()
       self.sendEvent("sessionChange", ["signedIn": false, "reason": "signed_out"])
       return ["revoked": revoked]
     }
@@ -153,21 +152,6 @@ public final class CompozyBridgeModule: Module {
 
     Function("setSecureRecents") { (_: Bool) in
       // iOS takes the app-switcher snapshot from the UI; the JavaScript cover handles it.
-    }
-  }
-
-  /// `DELETE /v1/devices/{self}` revokes the device, its keys, its sessions, and its push
-  /// registration. No logout call follows it (Business Rule 1).
-  private func revokeSelf() async -> Bool {
-    do {
-      guard let session = try StoredSession.load() else { return false }
-      let id = session.deviceID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? session.deviceID
-      let response = try await CloudSession.shared.send(method: "DELETE", path: "/v1/devices/\(id)", auth: .device)
-      return (200..<300).contains(response.status) || response.status == 404
-    } catch let failure as BridgeFailure where failure.code == "signed_out" {
-      return true
-    } catch {
-      return false
     }
   }
 

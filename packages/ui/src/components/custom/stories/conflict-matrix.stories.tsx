@@ -134,6 +134,11 @@ export const SelectFile: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const handler = canvas.getByRole("button", { name: /handler\.go/ });
+    // The complete file cell selects the row.
+    const target = handler.getBoundingClientRect();
+    const cell = handler.closest("th")!.getBoundingClientRect();
+    await expect(cell.width - target.width).toBeLessThan(1);
+    await expect(cell.height - target.height).toBeLessThan(2);
     await userEvent.click(handler);
     await expect(handler).toHaveAttribute("aria-pressed", "true");
     await expect(canvas.getByText(/internal\/export\/handler\.go · lines/)).toBeVisible();

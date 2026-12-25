@@ -1,9 +1,9 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { formatRelativeTime } from "@compozy/ui";
 
 import { loopStatusLabel } from "./loop-formatters";
-import type { LoopNodePauseMode, LoopNodeVerb, LoopRunVerb } from "./loop-node-controls";
+import type { LoopNodeVerb, LoopRunVerb } from "./loop-node-controls";
 import type { LoopNodeLifecycle } from "./loop-node-lifecycle";
 
 /**
@@ -22,30 +22,37 @@ export interface LoopVerbConfirmCopy {
   confirmLabel: string;
   cancelLabel: string;
   tone: "destructive" | "warning" | "brand" | "neutral";
-  /** Mono trail naming the event the verb will produce. */
-  micro: string;
+  /** One short line about the effect of the verb. Absent when the dialog already shows it. */
+  micro?: string;
 }
 
-function attentionClause(node: LoopNodeLifecycle, locale = getLocale()): string | null {
+function attentionClause(node: LoopNodeLifecycle, now: number, locale: Locale): string | null {
   if (node.attentionFlag === "") return null;
   const flag = node.attentionReason || node.attentionFlag;
   const evidence =
     node.lastEvidenceAt === null
       ? null
       : m.loops_last_evidence_value(
-          { value: formatRelativeTime(node.lastEvidenceAt, undefined, locale) },
+          { value: formatRelativeTime(node.lastEvidenceAt, now, locale) },
           { locale }
         );
   return [m.loops_flagged_flag({ flag }, { locale }), evidence].filter(Boolean).join(" · ");
 }
 
-function withAttention(base: string, node: LoopNodeLifecycle, locale = getLocale()): string {
-  const attention = attentionClause(node, locale);
+function withAttention(base: string, node: LoopNodeLifecycle, now: number, locale: Locale): string {
+  const attention = attentionClause(node, now, locale);
   return attention ? `${base} · ${attention}` : base;
 }
 
-/** The one-line current-state strip: what the daemon says right now. */
-export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()): string {
+/**
+ * The one-line current-state strip: what the daemon says right now. A dialog passes
+ * `useRelativeTick` as `now`, so its relative times advance while it is open.
+ */
+export function loopNodeStateStrip(
+  node: LoopNodeLifecycle,
+  now: number,
+  locale = getLocale()
+): string {
   switch (node.state) {
     case "quarantined": {
       const attempts = node.quarantineEntry?.attemptCount ?? 0;
@@ -59,6 +66,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           .filter(Boolean)
           .join(" · "),
         node,
+        now,
         locale
       );
     }
@@ -74,6 +82,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
     case "waiting": {
@@ -84,6 +93,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
     }
@@ -94,7 +104,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           node.attempt ? m.loops_attempt_attempt({ attempt: node.attempt }, { locale }) : null,
           node.nextAttemptAt
             ? m.loops_next_value(
-                { value: formatRelativeTime(node.nextAttemptAt, undefined, locale) },
+                { value: formatRelativeTime(node.nextAttemptAt, now, locale) },
                 { locale }
               )
             : null,
@@ -102,6 +112,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           .filter(Boolean)
           .join(" · "),
         node,
+        now,
         locale
       );
     case "canceling":
@@ -111,12 +122,14 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
     case "canceled":
       return withAttention(
         m.loops_nodeid_is_canceled({ nodeId: node.nodeId }, { locale }),
         node,
+        now,
         locale
       );
     default:
@@ -126,6 +139,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
   }
@@ -170,16 +184,16 @@ const NODE_VERB_COPY = (
   locale = getLocale()
 ): Record<
   Exclude<LoopNodeVerb, "amend" | "open-quarantine" | "rerun">,
-  (node: LoopNodeLifecycle, pauseMode: LoopNodePauseMode) => LoopVerbConfirmCopy
+  (node: LoopNodeLifecycle) => LoopVerbConfirmCopy
 > => ({
-  pause: (node, pauseMode) => ({
+  // The mode cards in the dialog show what pause does to the current attempt.
+  pause: node => ({
     eyebrow: m.loops_pause_node({}, { locale }),
     title: m.loops_pause_nodeid({ nodeId: node.nodeId }, { locale }),
     body: m.loops_the_lane_stops_being_scheduled_the_rest_of({}, { locale }),
     confirmLabel: m.loops_pause_lane({}, { locale }),
     cancelLabel: m.loops_keep_running({}, { locale }),
     tone: "brand",
-    micro: m.loops_mode_pausemode({ pauseMode }, { locale }),
   }),
   resume: node => ({
     eyebrow: m.loops_resume_node({}, { locale }),
@@ -245,35 +259,30 @@ const NODE_VERB_COPY = (
 export function loopNodeVerbConfirmCopy(
   verb: LoopNodeVerb,
   node: LoopNodeLifecycle,
-  options?: { pauseMode?: LoopNodePauseMode },
   locale = getLocale()
 ): LoopVerbConfirmCopy | null {
   if (verb === "open-quarantine" || verb === "amend" || verb === "rerun") return null;
-  return NODE_VERB_COPY(locale)[verb](node, options?.pauseMode ?? "drain");
+  return NODE_VERB_COPY(locale)[verb](node);
 }
 
 const RUN_VERB_COPY = (
   locale = getLocale()
-): Record<
-  Extract<LoopRunVerb, "cancel">,
-  (runId: string, status: string) => LoopVerbConfirmCopy
-> => ({
-  cancel: (runId, status) => ({
+): Record<Extract<LoopRunVerb, "cancel">, (runId: string) => LoopVerbConfirmCopy> => ({
+  cancel: runId => ({
     eyebrow: m.loops_cancel_run({}, { locale }),
     title: m.loops_cancel_run_runid({ runId }, { locale }),
     body: m.loops_the_run_closes_immediately_active_sessions_are_stopped({}, { locale }),
     confirmLabel: m.loops_cancel_run({}, { locale }),
     cancelLabel: m.loops_keep_running({}, { locale }),
     tone: "destructive",
-    micro: `status_changed · ${status} → canceled · cause operator_cancel`,
+    micro: m.loops_stops_immediately({}, { locale }),
   }),
 });
 
 export function loopRunVerbConfirmCopy(
   verb: "cancel",
   runId: string,
-  status: string,
   locale = getLocale()
 ): LoopVerbConfirmCopy {
-  return RUN_VERB_COPY(locale)[verb](runId, status);
+  return RUN_VERB_COPY(locale)[verb](runId);
 }

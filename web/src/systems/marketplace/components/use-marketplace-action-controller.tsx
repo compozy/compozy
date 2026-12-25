@@ -57,12 +57,6 @@ import {
 import { useExtensionDependencyGates } from "./use-extension-dependency-gates";
 import { useMarketplaceEnableRecovery } from "./use-marketplace-enable-recovery";
 
-/**
- * An Add that installed but could not turn on needs the user to act, so its toast outlives the
- * default few seconds that a slow install would otherwise leave unread.
- */
-const ENABLE_FAILURE_TOAST_MS = 10_000;
-
 interface MarketplaceActionController {
   dialogs: React.ReactNode;
   /** The latest Add / Ready / Couldn't-turn-on transition, for the page's polite live region. */
@@ -358,10 +352,7 @@ function useMarketplaceActionController(
             { name: selected.entry.name },
             { locale }
           ),
-          {
-            description: enableError.error,
-            duration: ENABLE_FAILURE_TOAST_MS,
-          }
+          { description: enableError.error }
         );
         setAnnouncement(
           m.marketplace_added_name_but_couldnt_turn_it_on_error(

@@ -4,6 +4,7 @@ import { ChevronDownIcon } from "../../icons";
 import { Button } from "../button";
 import { ButtonGroup } from "../button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../dropdown-menu";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 
 type ButtonVariant = React.ComponentProps<typeof Button>["variant"];
@@ -104,7 +105,7 @@ export function SplitButton({
   }
 
   function handleActionKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.key === "ArrowDown" && hasMenu) {
+    if (event.key === "ArrowDown" && hasMenu && !hasKeyModifier(event)) {
       event.preventDefault();
       setMenuOpen(true);
       return;

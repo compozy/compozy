@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { Panel, Section } from "@compozy/ui";
 
-import { formatHomeDurationSeconds } from "../lib/home-formatters";
+import { formatHomeDurationSeconds, formatHomeEvents } from "../lib/home-formatters";
 import type { HomeOverview, HomePulseBucket } from "../types";
 import { HomePulseAxis } from "./home-zone-parts";
 import {
@@ -99,8 +99,7 @@ export function HomePulseHeatmap({
                   {String(pulse.busiest.hour).padStart(2, "0")}:00
                 </span>{" "}
                 <span className="text-eyebrow tabular-nums text-subtle">
-                  {pulse.busiest.events}
-                  {m.dashboard_events({}, { locale })}
+                  {formatHomeEvents(pulse.busiest.events, locale)}
                 </span>
               </span>
             ) : null}
@@ -152,11 +151,11 @@ function HeatmapRow({
             className="h-[var(--size-home-pulse-cell)] rounded-xs bg-surface-2"
             key={hour}
             style={{ background: cellBackground(events, max) }}
-            title={m.dashboard_value_value_1_00_events_events(
+            title={m.dashboard_value_value_1_00_events(
               {
                 value: String(HOME_PULSE_WEEKDAY_LABELS[weekday]?.({}, { locale })),
                 value_1: String(String(hour).padStart(2, "0")),
-                events,
+                events: formatHomeEvents(events, locale),
               },
               { locale }
             )}

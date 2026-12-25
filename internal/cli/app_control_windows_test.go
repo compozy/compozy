@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,38 +23,60 @@ import (
 // Invariant: Windows control authenticates over a same-user local pipe and rejects remote discovery.
 func TestAppControlWindows(t *testing.T) {
 	t.Parallel()
-	t.Run("Should exchange authenticated CLI requests over a real named pipe", func(t *testing.T) {
-		t.Parallel()
-		directory := appControlWindowsTestDirectory(t)
-		address := fmt.Sprintf(`\\.\pipe\compozyos-%x`, sha256.Sum256([]byte(directory)))
-		listener, err := winio.ListenPipe(address, nil)
-		if err != nil {
-			t.Fatalf("ListenPipe() error = %v", err)
-		}
-		t.Cleanup(func() {
-			if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-				t.Errorf("Close(pipe) error = %v", err)
+	// The app keeps its control files in app/. An app from before that folder keeps them in the home.
+	for _, tc := range []struct{ name, live, stale string }{
+		{name: "Should exchange authenticated CLI requests over a real named pipe", live: "app", stale: "."},
+		{name: "Should reach an older app when a newer app left its files", live: ".", stale: "app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			directory := appControlWindowsTestDirectory(t)
+			address := fmt.Sprintf(`\\.\pipe\compozyos-%x`, sha256.Sum256([]byte(directory)))
+			listener, err := winio.ListenPipe(address, nil)
+			if err != nil {
+				t.Fatalf("ListenPipe() error = %v", err)
+			}
+			t.Cleanup(func() {
+				if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+					t.Errorf("Close(pipe) error = %v", err)
+				}
+			})
+			writeAppControlWindowsFiles(t, filepath.Join(directory, tc.live), address, "current-token")
+			writeAppControlWindowsFiles(
+				t,
+				filepath.Join(directory, tc.stale),
+				`\\.\pipe\compozyos-`+strings.Repeat("0", 64),
+				"stale-token",
+			)
+			served := make(chan error, 1)
+			go func() {
+				served <- exchangeWindowsAppControl(listener)
+			}()
+			result, err := callAppControl(t.Context(), filepath.Join(directory, "app.sock"), "diagnose", nil)
+			if err != nil {
+				t.Fatalf("callAppControl() error = %v", err)
+			}
+			fields, ok := result.(map[string]any)
+			if !ok || fields["authenticated"] != true {
+				t.Fatalf("callAppControl() = %#v, want authenticated response", result)
+			}
+			if err := <-served; err != nil {
+				t.Fatalf("pipe server error = %v", err)
 			}
 		})
-		for name, contents := range map[string]string{"app.sock": address, "app.token": "current-token"} {
-			if err := os.WriteFile(filepath.Join(directory, name), []byte(contents), 0o600); err != nil {
-				t.Fatalf("WriteFile(%s) error = %v", name, err)
-			}
+	}
+	t.Run("Should name the control file that another user can read", func(t *testing.T) {
+		t.Parallel()
+		directory := filepath.Join(appControlWindowsTestDirectory(t), "app")
+		writeAppControlWindowsFiles(t, directory, `\\.\pipe\compozyos-`+strings.Repeat("0", 64), "current-token")
+		if output, err := exec.Command("icacls", directory, "/grant", "*S-1-1-0:(OI)(CI)R").
+			CombinedOutput(); err != nil {
+			t.Fatalf("grant: %v: %s", err, output)
 		}
-		served := make(chan error, 1)
-		go func() {
-			served <- exchangeWindowsAppControl(listener)
-		}()
-		result, err := callAppControl(t.Context(), filepath.Join(directory, "app.sock"), "diagnose", nil)
-		if err != nil {
-			t.Fatalf("callAppControl() error = %v", err)
-		}
-		fields, ok := result.(map[string]any)
-		if !ok || fields["authenticated"] != true {
-			t.Fatalf("callAppControl() = %#v, want authenticated response", result)
-		}
-		if err := <-served; err != nil {
-			t.Fatalf("pipe server error = %v", err)
+		_, err := callAppControl(t.Context(), filepath.Join(filepath.Dir(directory), "app.sock"), "diagnose", nil)
+		assertAppCommandError(t, err, appControlPermissionCode)
+		if path := filepath.Join(directory, "app.sock"); !strings.Contains(err.Error(), path) {
+			t.Fatalf("callAppControl() error = %v, want the path %s", err, path)
 		}
 	})
 	t.Run("Should close a different owner's pipe before sending request bytes", func(t *testing.T) {
@@ -128,6 +151,18 @@ func TestAppControlWindows(t *testing.T) {
 			}
 		}
 	})
+}
+
+func writeAppControlWindowsFiles(t *testing.T, directory, address, token string) {
+	t.Helper()
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatalf("MkdirAll(%s) error = %v", directory, err)
+	}
+	for name, contents := range map[string]string{"app.sock": address, "app.token": token} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(contents), 0o600); err != nil {
+			t.Fatalf("WriteFile(%s) error = %v", name, err)
+		}
+	}
 }
 
 func appControlWindowsTestDirectory(t *testing.T) string {

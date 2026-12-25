@@ -2,7 +2,7 @@ package core
 
 import (
 	"bufio"
-
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -83,31 +83,34 @@ func settingsLogTailRotated(path string, initial os.FileInfo, file *os.File) (bo
 	return false, nil
 }
 
-func (h *BaseHandlers) drainSettingsLogTail(
+// drainSettingsLogTail sends each complete line that the file holds. It reports false when the viewer left. The
+// caller must not log that: the daemon writes its log to this file, so a warning for each lost line would add a
+// line in front of the reader and the read would not reach the end of the file.
+func drainSettingsLogTail(
+	ctx context.Context,
 	writer FlushWriter,
 	reader *bufio.Reader,
 	partial *string,
-) error {
-	for {
+) (bool, error) {
+	for ctx.Err() == nil {
 		line, err := reader.ReadString('\n')
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				if partial != nil {
-					*partial += line
-				}
-				return nil
+				*partial += line
+				return true, nil
 			}
-			return fmt.Errorf("read settings log tail: %w", err)
+			return true, fmt.Errorf("read settings log tail: %w", err)
 		}
-		if partial != nil {
-			line = *partial + line
-			*partial = ""
-		}
-		h.writeSSEBestEffort(writer, SSEMessage{
+		line = *partial + line
+		*partial = ""
+		if err := WriteSSE(writer, SSEMessage{
 			Name: "log",
 			Data: contract.SettingsLogTailEventPayload{Line: strings.TrimRight(line, "\r\n")},
-		})
+		}); err != nil {
+			return false, nil
+		}
 	}
+	return false, nil
 }
 
 func findSettingsProvider(values []settingspkg.ProviderItem, name string) (settingspkg.ProviderItem, bool) {

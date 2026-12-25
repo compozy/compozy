@@ -20,13 +20,7 @@ import { normalizeDocsUrl } from "@/lib/docs-navigation";
 import { openapi, portugueseOpenapi } from "@/lib/openapi";
 import { isSdkUrl, sdkFacts, sdkResourceForUrl } from "@/lib/sdk-reference";
 import { SDK_PROSE } from "@/components/sdk/sdk-classes";
-import {
-  absoluteUrl,
-  canonicalPath,
-  createPageMetadata,
-  docsSourceUrl,
-  siteConfig,
-} from "@/lib/site-config";
+import { createPageMetadata, docsMarkdownPath, docsSourceUrl, siteConfig } from "@/lib/site-config";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/site_meta";
 import { docsFor } from "@/lib/localized-source";
@@ -52,11 +46,35 @@ function sourceUrlOf(template: DocTemplate, relativePath: string, locale: Locale
   return docsSourceUrl(relativePath, locale);
 }
 
-function buildActionUrls(pageUrl: string, slug: string[], githubUrl: string, locale: Locale) {
-  const slugSegment = slug.length ? `${slug.join("/")}/` : "";
-  const markdownUrl = sitePath(`/llms.mdx/docs/${slugSegment}`, locale);
-  const canonicalPageUrl = absoluteUrl(sitePath(canonicalPath(pageUrl), locale));
-  return { markdownUrl, pageUrl: canonicalPageUrl, githubUrl };
+type DocsPage = NonNullable<ReturnType<ReturnType<typeof docsFor>["getPage"]>>;
+
+/** A guide, its API page and its SDK page have one name: the two references add their section. */
+function searchTitle(page: DocsPage, locale: Locale): string {
+  const { title } = page.data;
+  const [section = "", resource] = page.slugs;
+  if (!resource || (section !== "api" && section !== "sdk")) return title;
+  const reference = docsFor(locale).getPage([section])?.data.title;
+  return reference ? `${title} — ${reference}` : title;
+}
+
+/** A generated reference page has a summary of a few words, too short to choose a search result. */
+function searchSummary(page: DocsPage, locale: Locale): string | undefined {
+  const { title, description } = page.data;
+  if (!description) return undefined;
+  const summary = description.replace(/\.$/, "");
+  const [section, resource] = page.slugs;
+  if (section === "api" && resource) return m.site_meta_api_resource({ summary }, { locale });
+  if (sdkResourceForUrl(normalizeDocsUrl(page.url))) {
+    return m.site_meta_sdk_resource({ summary }, { locale });
+  }
+  const cli =
+    section === "cli"
+      ? readCliDoc(page.slugs.join("/"), getDocsPageSource(page), description)
+      : null;
+  if (!cli) return description;
+  return cli.subcommands.length > 0
+    ? m.site_meta_cli_group({ summary, command: title }, { locale })
+    : m.site_meta_cli_command({ summary, command: title }, { locale });
 }
 
 function humanize(segment: string): string {
@@ -197,7 +215,7 @@ export default async function Page(props: PageProps) {
     <>
       <TechArticleJsonLd
         title={page.data.title}
-        description={page.data.description}
+        description={searchSummary(page, locale)}
         locale={locale}
         path={sitePath(page.url, locale)}
         imageUrl={sitePath(ogImagePath, locale)}
@@ -233,12 +251,10 @@ export default async function Page(props: PageProps) {
             title={mastheadTitle(template, place.title)}
             facts={factsOf(template, url, content, locale)}
             maturity={page.data.maturity}
-            actions={buildActionUrls(
-              page.url,
-              slug,
-              sourceUrlOf(template, page.path, locale),
-              locale
-            )}
+            actions={{
+              markdownUrl: docsMarkdownPath(page.slugs, locale),
+              githubUrl: sourceUrlOf(template, page.path, locale),
+            }}
             toc={layout.disclosure ? <DocsTocDisclosure toc={toc} /> : null}
           />
         </div>
@@ -273,16 +289,20 @@ export async function generateStaticParams(
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const params = await props.params;
   const locale = siteLocale(params.locale);
-  const docsSource = docsFor(locale);
-  const page = docsSource.getPage(params.slug ?? []);
+  const page = docsFor(locale).getPage(params.slug ?? []);
   if (!page) notFound();
 
+  const metadata = createPageMetadata({
+    title: searchTitle(page, locale),
+    description: searchSummary(page, locale),
+    path: page.url,
+    locale,
+  });
   return {
-    ...createPageMetadata({
-      title: page.data.title,
-      description: page.data.description,
-      path: page.url,
-      locale,
-    }),
+    ...metadata,
+    alternates: {
+      ...metadata.alternates,
+      types: { "text/markdown": docsMarkdownPath(page.slugs, locale) },
+    },
   };
 }

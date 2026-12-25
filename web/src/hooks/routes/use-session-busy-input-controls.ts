@@ -77,17 +77,20 @@ export function useSessionBusyInputControls({
   // A streaming prompt POST that lost its acknowledgment mid-turn is retained
   // here too: one unconfirmed model for every send this window made. The
   // app-scoped recovery owner also hands over sends lost while no page of this
-  // session was mounted (a detached edit send).
-  useEffect(
-    () =>
-      sessionPromptRecovery.subscribeUnconfirmed(
-        { computerId, workspaceId, sessionId },
-        envelope => {
-          store.trigger.sendUnconfirmedObserved({ send: envelope });
-        }
-      ),
-    [computerId, sessionId, store, workspaceId]
-  );
+  // session was mounted (a detached send), and takes back what this page still
+  // holds: the store of a page ends with it.
+  useEffect(() => {
+    const scope = { computerId, workspaceId, sessionId };
+    const unsubscribe = sessionPromptRecovery.subscribeUnconfirmed(scope, envelope => {
+      store.trigger.sendUnconfirmedObserved({ send: envelope });
+    });
+    return () => {
+      unsubscribe();
+      for (const send of store.getSnapshot().context.unconfirmedSends) {
+        sessionPromptRecovery.retainUnconfirmed(scope, send);
+      }
+    };
+  }, [computerId, sessionId, store, workspaceId]);
   const unconfirmedSends = useSelector(store, snapshot => snapshot.context.unconfirmedSends);
   const refusalQueueCap = useSelector(store, snapshot => snapshot.context.queueCap);
   // The queue list owns the cap, so "full" reads before any refusal; the cap a

@@ -18,9 +18,12 @@ import { getLocale } from "@compozy/i18n";
 import { terminalWaitingLead } from "@/systems/session/lib/permission-receipt-copy";
 import {
   sessionSendKey,
-  sessionSentCardOwners,
   sessionSentMessagePart,
 } from "@/systems/session/lib/session-message-payload";
+import {
+  sessionMessageReplyIndex,
+  type SessionMessageReplyIndex,
+} from "@/systems/session/lib/session-message-replies";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import {
   interactionExpiredByRestart,
@@ -119,14 +122,14 @@ function nonOwnerSessionSendToolCallIds(
   message: AssistantThreadMessage
 ): ReadonlySet<string> | null {
   if (!Array.isArray(message.content)) return null;
-  let owners: ReturnType<typeof sessionSentCardOwners> | null = null;
+  let owners: SessionMessageReplyIndex["owners"] | null = null;
   let skipped: Set<string> | null = null;
   for (const part of message.content) {
     if (!isRecord(part) || typeof part.type !== "string") continue;
     const name = part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : part.type;
     const sent = sessionSentMessagePart(name, part.data);
     if (!sent || sent.toolCallId === "") continue;
-    owners ??= sessionSentCardOwners(messages);
+    owners ??= sessionMessageReplyIndex(messages).owners;
     const owner = owners.get(sessionSendKey(partTurnId(part, message.id), sent.toolCallId));
     if (owner !== undefined && owner.messageId !== message.id) {
       skipped ??= new Set();

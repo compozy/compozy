@@ -1,5 +1,7 @@
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useCallback, useMemo, useState } from "react";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
@@ -10,7 +12,6 @@ import type {
   SessionLabelSettingsDraft,
 } from "../components/session-labels/session-label-settings-editor";
 import type { SettingsDragItem } from "../components/session-labels/session-label-settings-sections";
-import { normalizeLabelDraftKey } from "../lib/session-labels-model";
 import { SESSION_LABEL_SWATCHES, type SessionLabelPayload } from "../lib/session-labels-types";
 import {
   buildSettingsDraftEdit,
@@ -30,6 +31,67 @@ import { useSessionLabelCatalog } from "./use-session-label-catalog";
 export interface UseSessionLabelSettingsOptions {
   initialComputerId?: ComputerId;
   initialProfile?: string;
+}
+
+/** Saves one drop. Returns the refused order when the label already changed its group. */
+async function saveSettingsDrop(
+  catalog: ReturnType<typeof useSessionLabelCatalog>,
+  item: SettingsDragItem,
+  targetGroupId: string | null,
+  beforeId: string | undefined,
+  locale: Locale
+): Promise<ReturnType<typeof describeMovedGroupOrderError> | null> {
+  if (item.kind === "group") {
+    const nextIds = computeGroupDropIds(catalog.groups, item.id, beforeId);
+    if (!nextIds) return null;
+    await catalog.editCatalog({
+      op: "order_groups",
+      expected_revision: catalog.revision,
+      group_ids: nextIds,
+    });
+    return null;
+  }
+  const moving = catalog.labels.find(label => label.id === item.id);
+  if (!moving) return null;
+  let latestRevision = catalog.revision;
+  let movedGroups = false;
+  if (moving.group_id !== targetGroupId) {
+    const updated = await catalog.editCatalog({
+      op: "update_label",
+      expected_revision: latestRevision,
+      label_id: moving.id,
+      group_id: targetGroupId,
+    });
+    latestRevision = updated.revision;
+    movedGroups = true;
+  }
+  const nextOrder = computeLabelDropIds(
+    catalog.labels,
+    moving.id,
+    targetGroupId,
+    movedGroups,
+    beforeId
+  );
+  if (!nextOrder) return null;
+  try {
+    await catalog.editCatalog({
+      op: "order_labels",
+      expected_revision: latestRevision,
+      group_id: targetGroupId,
+      label_ids: nextOrder,
+    });
+    return null;
+  } catch (orderErr) {
+    if (!movedGroups) throw orderErr;
+    void catalog.refetch();
+    return describeMovedGroupOrderError(
+      orderErr,
+      moving.name,
+      targetGroupId,
+      catalog.groups,
+      locale
+    );
+  }
 }
 
 export function useSessionLabelSettings({
@@ -97,13 +159,11 @@ export function useSessionLabelSettings({
 
   const catalogState = deriveSettingsCatalogState({ archivedView, query, ownerAccess, catalog });
   const { denied, readonly } = catalogState;
-  const normalizedQuery = normalizeLabelDraftKey(query);
+  const normalizedQuery = foldSearchText(query.trim());
 
   const displayedLabels = useMemo(() => {
     if (!normalizedQuery) return catalogState.source;
-    return catalogState.source.filter(label =>
-      normalizeLabelDraftKey(label.name).includes(normalizedQuery)
-    );
+    return catalogState.source.filter(label => searchTextIncludes(label.name, normalizedQuery));
   }, [catalogState.source, normalizedQuery]);
 
   const isEmpty = deriveSettingsListViewFlags({
@@ -196,9 +256,10 @@ export function useSessionLabelSettings({
       if (readonly || stale) return;
       setError("");
       setConflict(null);
+      const op = label.archived ? "restore_label" : "archive_label";
       try {
         await catalog.editCatalog({
-          op: label.archived ? "restore_label" : "archive_label",
+          op,
           expected_revision: catalog.revision,
           label_id: label.id,
         });
@@ -231,58 +292,10 @@ export function useSessionLabelSettings({
       setError("");
       setConflict(null);
       try {
-        if (item.kind === "group") {
-          const nextIds = computeGroupDropIds(catalog.groups, item.id, beforeId);
-          if (!nextIds) return;
-          await catalog.editCatalog({
-            op: "order_groups",
-            expected_revision: catalog.revision,
-            group_ids: nextIds,
-          });
-          return;
-        }
-        const moving = catalog.labels.find(label => label.id === item.id);
-        if (!moving) return;
-        let latestRevision = catalog.revision;
-        let movedGroups = false;
-        if (moving.group_id !== targetGroupId) {
-          const updated = await catalog.editCatalog({
-            op: "update_label",
-            expected_revision: latestRevision,
-            label_id: moving.id,
-            group_id: targetGroupId,
-          });
-          latestRevision = updated.revision;
-          movedGroups = true;
-        }
-        const nextOrder = computeLabelDropIds(
-          catalog.labels,
-          moving.id,
-          targetGroupId,
-          movedGroups,
-          beforeId
-        );
-        if (!nextOrder) return;
-        try {
-          await catalog.editCatalog({
-            op: "order_labels",
-            expected_revision: latestRevision,
-            group_id: targetGroupId,
-            label_ids: nextOrder,
-          });
-        } catch (orderErr) {
-          if (!movedGroups) throw orderErr;
-          void catalog.refetch();
-          const described = describeMovedGroupOrderError(
-            orderErr,
-            moving.name,
-            targetGroupId,
-            catalog.groups,
-            locale
-          );
-          if (described.stale) setStale(true);
-          setError(described.message);
-        }
+        const refused = await saveSettingsDrop(catalog, item, targetGroupId, beforeId, locale);
+        if (!refused) return;
+        if (refused.stale) setStale(true);
+        setError(refused.message);
       } catch (err) {
         handleApiError(err);
       }

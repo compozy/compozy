@@ -81,224 +81,47 @@ func (h *HostAPIHandler) jobFromCreateParams(
 	ctx context.Context,
 	req hostAPIAutomationJobCreateParams,
 ) (automationpkg.Job, error) {
-	profileID := hostAPIProfileID(ctx)
 	workspaceID, err := h.resolveAutomationWorkspaceID(ctx, req.WorkspaceID)
 	if err != nil {
 		return automationpkg.Job{}, err
 	}
-
-	enabled := true
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-
-	retry := automationpkg.DefaultRetryConfig()
-	if req.Retry != nil {
-		retry = *req.Retry
-	}
-
-	fireLimit := automationpkg.DefaultFireLimitConfig()
-	if req.FireLimit != nil {
-		fireLimit = *req.FireLimit
-	}
-
-	return automationpkg.Job{
-		ProfileID:   profileID,
-		Scope:       req.Scope,
-		Name:        strings.TrimSpace(req.Name),
-		TargetKind:  req.TargetKind,
-		AgentName:   strings.TrimSpace(req.AgentName),
-		WorkspaceID: workspaceID,
-		Prompt:      strings.TrimSpace(req.Prompt),
-		Schedule:    new(req.Schedule),
-		Task:        cloneAutomationTaskConfig(req.Task),
-		LoopTarget:  cloneHostAPIAutomationLoopTarget(req.LoopTarget),
-		Enabled:     enabled,
-		Retry:       retry,
-		FireLimit:   fireLimit,
-		Source:      automationpkg.JobSourceDynamic,
-	}, nil
-}
-
-func (h *HostAPIHandler) applyJobUpdateParams(
-	_ context.Context,
-	current automationpkg.Job,
-	req apicontract.UpdateJobRequest,
-) (automationpkg.Job, error) {
-	next := current
-	if req.Name != nil {
-		next.Name = strings.TrimSpace(*req.Name)
-	}
-	if req.Prompt != nil {
-		next.Prompt = strings.TrimSpace(*req.Prompt)
-	}
-	if req.Schedule != nil {
-		next.Schedule = new(*req.Schedule)
-	}
-	if req.Task != nil {
-		next.Task = cloneAutomationTaskConfig(req.Task)
-	}
-	if req.LoopTarget != nil {
-		next.LoopTarget = cloneHostAPIAutomationLoopTarget(req.LoopTarget)
-	}
-	if req.LoopInputCommand != nil {
-		if next.LoopTarget == nil {
-			return automationpkg.Job{}, invalidParamsRPCError(
-				errors.New("loop_input_command requires a Loop target job"),
-			)
-		}
-		target := cloneHostAPIAutomationLoopTarget(next.LoopTarget)
-		target.InputCommand = strings.TrimSpace(*req.LoopInputCommand)
-		next.LoopTarget = target
-	}
-	if req.Enabled != nil {
-		next.Enabled = *req.Enabled
-	}
-	if req.Retry != nil {
-		next.Retry = *req.Retry
-	}
-	if req.FireLimit != nil {
-		next.FireLimit = *req.FireLimit
-	}
-	if err := automationpkg.ValidateImmutableJobTarget(current, next); err != nil {
-		return automationpkg.Job{}, err
-	}
-	return next, nil
-}
-
-func validateHostAPIConfigJobUpdate(req apicontract.UpdateJobRequest) error {
-	switch {
-	case req.Enabled == nil:
-		return errors.New("config-backed automation jobs only accept enabled updates")
-	case hostAPIJobUpdateTouchesImmutableConfigFields(req):
-		return errors.New("config-backed automation jobs only accept enabled updates")
-	default:
-		return nil
-	}
+	job := apicontract.AutomationJobFromCreateRequest(req)
+	job.ProfileID = hostAPIProfileID(ctx)
+	job.TargetInstanceScope = hostAPIAutomationInstanceScope(job.TargetInstanceScope, job.WorkspaceID, workspaceID)
+	job.WorkspaceID = workspaceID
+	return job, nil
 }
 
 func (h *HostAPIHandler) triggerFromCreateParams(
 	ctx context.Context,
 	req hostAPIAutomationTriggerCreateParams,
-) (automationpkg.Trigger, automationpkg.WebhookSecretWrite, error) {
-	profileID := hostAPIProfileID(ctx)
+) (automationpkg.Trigger, error) {
 	workspaceID, err := h.resolveAutomationWorkspaceID(ctx, req.WorkspaceID)
 	if err != nil {
-		return automationpkg.Trigger{}, automationpkg.WebhookSecretWrite{}, err
+		return automationpkg.Trigger{}, err
 	}
-
-	enabled := true
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-
-	retry := automationpkg.DefaultRetryConfig()
-	if req.Retry != nil {
-		retry = *req.Retry
-	}
-
-	fireLimit := automationpkg.DefaultFireLimitConfig()
-	if req.FireLimit != nil {
-		fireLimit = *req.FireLimit
-	}
-
-	trigger := automationpkg.Trigger{
-		ProfileID:    profileID,
-		Scope:        req.Scope,
-		Name:         strings.TrimSpace(req.Name),
-		TargetKind:   req.TargetKind,
-		AgentName:    strings.TrimSpace(req.AgentName),
-		WorkspaceID:  workspaceID,
-		Prompt:       strings.TrimSpace(req.Prompt),
-		Event:        req.Event,
-		Filter:       cloneHostAPIStringMap(req.Filter),
-		LoopTarget:   cloneHostAPIAutomationLoopTarget(req.LoopTarget),
-		Enabled:      enabled,
-		Retry:        retry,
-		FireLimit:    fireLimit,
-		Source:       automationpkg.JobSourceDynamic,
-		WebhookID:    strings.TrimSpace(req.WebhookID),
-		EndpointSlug: strings.TrimSpace(req.EndpointSlug),
-	}
-	write := automationpkg.WebhookSecretWrite{}
-	if strings.TrimSpace(req.WebhookSecretValue) != "" {
-		write.Value = new(strings.TrimSpace(req.WebhookSecretValue))
-	}
-	return trigger, write, nil
+	trigger := apicontract.AutomationTriggerFromCreateRequest(req)
+	trigger.ProfileID = hostAPIProfileID(ctx)
+	trigger.TargetInstanceScope = hostAPIAutomationInstanceScope(
+		trigger.TargetInstanceScope,
+		trigger.WorkspaceID,
+		workspaceID,
+	)
+	trigger.WorkspaceID = workspaceID
+	return trigger, nil
 }
 
-func (h *HostAPIHandler) applyTriggerUpdateParams(
-	_ context.Context,
-	current automationpkg.Trigger,
-	req apicontract.UpdateTriggerRequest,
-) (automationpkg.Trigger, *automationpkg.WebhookSecretWrite, error) {
-	next := current
-	if req.Name != nil {
-		next.Name = strings.TrimSpace(*req.Name)
+// hostAPIAutomationInstanceScope resolves an instance scope that repeats the workspace reference of the
+// definition. Every other value reaches the validation unchanged.
+func hostAPIAutomationInstanceScope(scope string, workspaceRef string, workspaceID string) string {
+	if scope != "" && scope == workspaceRef {
+		return workspaceID
 	}
-	if req.Prompt != nil {
-		next.Prompt = strings.TrimSpace(*req.Prompt)
-	}
-	if req.Event != nil {
-		next.Event = *req.Event
-	}
-	if req.Filter != nil {
-		next.Filter = cloneHostAPIStringMap(req.Filter)
-	}
-	if req.LoopTarget != nil {
-		next.LoopTarget = cloneHostAPIAutomationLoopTarget(req.LoopTarget)
-	}
-	if req.Enabled != nil {
-		next.Enabled = *req.Enabled
-	}
-	if req.Retry != nil {
-		next.Retry = *req.Retry
-	}
-	if req.FireLimit != nil {
-		next.FireLimit = *req.FireLimit
-	}
-	if err := automationpkg.ValidateImmutableTriggerTarget(current, next); err != nil {
-		return automationpkg.Trigger{}, nil, err
-	}
-
-	webhookSecret := applyTriggerWebhookUpdateParams(&next, req)
-	return next, webhookSecret, nil
+	return scope
 }
 
-func applyTriggerWebhookUpdateParams(
-	next *automationpkg.Trigger,
-	req apicontract.UpdateTriggerRequest,
-) *automationpkg.WebhookSecretWrite {
-	event := strings.TrimSpace(next.Event)
-	if req.WebhookID != nil {
-		next.WebhookID = strings.TrimSpace(*req.WebhookID)
-	} else if !strings.EqualFold(event, "webhook") {
-		next.WebhookID = ""
-	}
-	if req.EndpointSlug != nil {
-		next.EndpointSlug = strings.TrimSpace(*req.EndpointSlug)
-	} else if !strings.EqualFold(event, "webhook") {
-		next.EndpointSlug = ""
-	}
-	if !strings.EqualFold(event, "webhook") {
-		next.WebhookSecretRef = ""
-	}
-
-	if req.WebhookSecretValue == nil {
-		return nil
-	}
-	write := automationpkg.WebhookSecretWrite{}
-	write.Value = new(strings.TrimSpace(*req.WebhookSecretValue))
-	return &write
-}
-
-func validateHostAPIConfigTriggerUpdate(req apicontract.UpdateTriggerRequest) error {
-	switch {
-	case req.Enabled == nil:
-		return errors.New("config-backed automation triggers only accept enabled updates")
-	case hostAPITriggerUpdateTouchesImmutableConfigFields(req):
-		return errors.New("config-backed automation triggers only accept enabled updates")
-	default:
-		return nil
-	}
+// hostAPIAutomationManaged reports a definition that config.toml or an extension package owns. A client
+// can only turn it on or off.
+func hostAPIAutomationManaged(source automationpkg.JobSource) bool {
+	return source == automationpkg.JobSourceConfig || source == automationpkg.JobSourcePackage
 }

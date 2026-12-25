@@ -87,7 +87,7 @@ func (n *daemonNativeTools) sessionContinue(
 			ExpectedMaxSequence: input.ExpectedMaxSequence,
 		},
 	})
-	return nativeDeriveResult(req, result, err)
+	return n.nativeDeriveResult(req, result, err)
 }
 
 type sessionForkInput struct {
@@ -140,7 +140,7 @@ func (n *daemonNativeTools) sessionFork(
 			ExpectedMaxSequence: input.ExpectedMaxSequence,
 		},
 	})
-	return nativeDeriveResult(req, result, err)
+	return n.nativeDeriveResult(req, result, err)
 }
 
 // nativeDeriveTarget resolves the derive manager and the caller-visible workspace. It
@@ -171,7 +171,7 @@ func (n *daemonNativeTools) nativeDeriveTarget(
 // nativeDeriveResult projects a derive outcome. A failure keeps the HTTP/UDS error
 // payload (code and, after the child was committed, child_session_id) as the tool
 // error's partial result, so the calling agent can still reach the committed child.
-func nativeDeriveResult(
+func (n *daemonNativeTools) nativeDeriveResult(
 	req toolspkg.CallRequest,
 	result session.DeriveResult,
 	err error,
@@ -181,7 +181,7 @@ func nativeDeriveResult(
 	}
 	payload := contract.SessionDeriveResponse{Derived: core.SessionDerivedPayloadFromResult(result)}
 	if result.Child != nil {
-		child := core.SessionPayloadFromInfo(result.Child)
+		child := core.SessionPayloadFromInfo(result.Child, n.deps.Config.Session.Spawn.MaxChildren)
 		payload.Session = &child
 	}
 	return sessionDeriveViews.result(req.View, payload)

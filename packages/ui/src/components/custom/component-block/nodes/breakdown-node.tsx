@@ -75,7 +75,8 @@ function BreakdownRing({
   arcs: readonly RingArc[];
   active: string | null;
   onActivate: (key: string) => void;
-  center: string;
+  /** The share of the active part. Without one the ring is empty: the total stands beside it. */
+  center: string | null;
 }) {
   const full = arcs.length === 1;
   return (
@@ -123,9 +124,11 @@ function BreakdownRing({
           );
         })}
       </svg>
-      <span className="pointer-events-none absolute text-transcript-caption font-medium text-fg-strong">
-        {center}
-      </span>
+      {center === null ? null : (
+        <span className="pointer-events-none absolute text-transcript-caption font-medium text-fg-strong">
+          {center}
+        </span>
+      )}
     </div>
   );
 }
@@ -196,7 +199,7 @@ export function BreakdownNodeView({
     >
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <span className="text-metric leading-7 font-medium tracking-tight text-fg-strong">
+          <span className="text-kpi-value leading-7 font-semibold tracking-tight text-fg-strong">
             {fmt(activePart ? activePart.value : total)}
           </span>
           <p className="m-0 mt-0.5 flex items-center gap-1.5 text-meta leading-4 text-muted-foreground">
@@ -219,7 +222,7 @@ export function BreakdownNodeView({
           <BreakdownRing
             active={active}
             arcs={arcs}
-            center={activeShare !== null ? formatSharePercent(activeShare) : `${arcs.length}`}
+            center={activeShare !== null ? formatSharePercent(activeShare) : null}
             onActivate={setActive}
           />
         ) : null}

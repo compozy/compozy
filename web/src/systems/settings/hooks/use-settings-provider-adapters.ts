@@ -19,7 +19,6 @@ export function useSettingsProviderAdapters() {
 export function useUpdateSettingsProviderAdapters() {
   const queryClient = useQueryClient();
   return useMutation({
-    networkMode: "always",
     mutationFn: (autoUpdate: boolean) =>
       updateSettingsProviderAdapters(
         withExpectedRevision(

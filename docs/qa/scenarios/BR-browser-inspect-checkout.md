@@ -32,5 +32,16 @@ Integrated Browser · S3 · US-007–US-010 · E2E-006
 12. Open the Hacker News front page with `--runtime headless`. Read its snapshot. Expect `omitted` to contain `tree`.
     Expect every story link, in page order, with its comments link before the next story.
 13. Open a GitHub issues list with `--runtime headless`. Expect the tab to stay open after the load. Repeat 3 times.
+14. Open pages that start workers and embedded frames with `--runtime headless`: a map, an online editor and a video site.
+    Expect each tab to stay open for 2 minutes. Expect no Journal entry that says that the tab closed after a failure.
+15. End the renderer process of a headless tab from the process list of the computer.
+    Expect **This page stopped unexpectedly** in the window and `browser_page_crashed` for a snapshot.
+    Select **Retry**. Expect the same address and a working page.
+16. Embed a page that never answers in a frame. Read a snapshot. Expect the page content and `frame:` with the origin in `omitted`.
+17. Open a page that requests an extension address. Expect a normal result from `navigate` and `evaluate`.
+    Expect the denied request in `logs --failed-only` with `net::ERR_BLOCKED_BY_CLIENT`.
+18. Open two headless tabs in one browser profile. In the first tab, evaluate `"x".repeat(80 * 1024 * 1024)`.
+    Expect `browser_result_too_large`. Evaluate `console.log("x".repeat(80 * 1024 * 1024))`. Expect a normal result.
+    Read a snapshot of both tabs. Expect that both stay open.
 
 2026-12-19 · Local scope. CLI checkout returned receipt 817. The old reference returned 409. The PNG and log sequence matched. No live transcript card.

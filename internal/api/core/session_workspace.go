@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -213,7 +214,7 @@ func statusForSessionEarlyError(err error) (int, bool) {
 	if _, ok := errors.AsType[*session.RebindTimeoutError](err); ok {
 		return http.StatusGatewayTimeout, true
 	}
-	if _, ok := errors.AsType[*session.MCPReloadError](err); ok {
+	if isPromptStartRefusal(err) {
 		return http.StatusConflict, true
 	}
 	if errors.Is(err, store.ErrWorkspaceArchived) {
@@ -267,6 +268,8 @@ func statusForSessionValidationError(err error) (int, bool) {
 		errors.Is(err, session.ErrPromptImagesUnsupported),
 		errors.Is(err, session.ErrPromptFilesUnsupported):
 		return http.StatusUnprocessableEntity, true
+	case isPromptAttachmentsTooLarge(err):
+		return http.StatusRequestEntityTooLarge, true
 	case errors.Is(err, session.ErrInvalidCommand):
 		return http.StatusBadRequest, true
 	case errors.Is(err, session.ErrCommandIngressForbidden),
@@ -282,6 +285,7 @@ func statusForSessionConflictError(err error) (int, bool) {
 	case errors.Is(err, session.ErrCompactionUnsupported),
 		errors.Is(err, session.ErrPromptInProgress),
 		errors.Is(err, session.ErrCommandUnavailable),
+		errors.Is(err, commandpkg.ErrUnavailable),
 		errors.Is(err, session.ErrCommandNotAdvertised),
 		errors.Is(err, session.ErrCommandCatalogRevisionMismatch),
 		errors.Is(err, session.ErrCommandRewritten),

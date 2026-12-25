@@ -107,6 +107,9 @@ export function wakeRow(
   if (kind === "subagent_wake" && reason === "subagent_settled") {
     return divider(key, "agent", m.mobile_transcript_subagent_update({}, { locale }));
   }
+  if (kind === "session_child" && reason === "children_coalesced") {
+    return divider(key, "agent", m.mobile_transcript_child_session_updates({}, { locale }));
+  }
   const message =
     kind === "session_ended_early"
       ? m.mobile_transcript_child_stopped_early

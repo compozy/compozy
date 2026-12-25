@@ -40,7 +40,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { projectSessionGroup } from "../../lib/session-list-groups";
 import { workspaceBadgeIdentity, workspacesListOptions } from "@/systems/workspace";
-import { UIProvider } from "@compozy/ui";
+import { formatAbsoluteTime, UIProvider } from "@compozy/ui";
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
@@ -67,6 +67,7 @@ import type { SessionBoardColumnId } from "../../lib/session-board-contract";
 import { SESSION_LINK_SETS } from "../../mocks/session-links-fixtures";
 import { boardRuntimeFixture } from "../../mocks/sessions-board-view-fixtures";
 import { primarySessionFixture, resetSessionBoardColumnFolds } from "../../testing";
+import { startSessionDeparture } from "../../stores/session-departures-store";
 import type { SessionPayload } from "../../types";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 
@@ -282,6 +283,21 @@ describe("SessionsBoard", () => {
     expect(screen.getByRole("button", { name: /^Session lead,/ })).toHaveAccessibleName(
       expect.stringContaining(text)
     );
+  });
+
+  // Issue 2531: a label does not tick, so it names the instant that the visible age counts from.
+  it("Should speak the exact time of the last change of a card", () => {
+    const one = card("one");
+    renderBoard(board({ working: { sessions: [one], count: 1 } }));
+    expect(screen.getByRole("button", { name: /^Session one,/ })).toHaveAccessibleName(
+      expect.stringContaining(formatAbsoluteTime(one.updated_at))
+    );
+  });
+
+  it("Should show the complete title of a card on hover", () => {
+    const name = "Reconcile the customs invoices of every supplier with the bank statement of June";
+    renderBoard(board({ working: { sessions: [card("one", { name })], count: 1 } }));
+    expect(screen.getByText(name)).toHaveAttribute("title", name);
   });
 
   it("Should name each column region with its facet count", () => {
@@ -678,6 +694,7 @@ describe("SessionsBoard always-on agents (IT-006)", () => {
     expect(screen.queryByTestId("always-on-row")).toBeNull();
 
     const needsBtn = await screen.findByTestId("session-board-card-ao-needs");
+    expect(needsBtn).toHaveAttribute("title", "Release Captain");
     expect(needsBtn.querySelector("button")).toBeNull();
     expect(screen.getByTestId("session-board-card-status-ao-needs")).toHaveTextContent("Needs you");
     expect(screen.getByTestId("session-board-card-summary-ao-needs")).toHaveTextContent(
@@ -830,6 +847,33 @@ describe("SessionsBoard card actions", () => {
       expect(fetchParent.mock.calls[0]?.[1]).toBe("parent-a");
     }
   );
+
+  // Invariant: a card on its way out leaves its column at once and comes back when its request
+  // gives it up. A card that a newer read already shows in its new place stays.
+  it("Should take a leaving card off its column and keep the one that already moved", async () => {
+    const user = userEvent.setup();
+    const moved = card("moved", { archived_at: "2026-10-21T09:00:00Z", board_column: "done" });
+    renderBoard(
+      board(
+        { working: { sessions: [card("leaves"), card("stays")], count: 2 } },
+        { sessions: [moved], count: 1 }
+      ),
+      vi.fn(),
+      lifecycleActions()
+    );
+    await user.click(screen.getByTestId("sessions-board-archive-toggle"));
+
+    let release = () => {};
+    act(() => {
+      release = startSessionDeparture("archive", [card("leaves"), moved]);
+    });
+    expect(screen.queryByTestId("session-board-card-leaves")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-board-card-stays")).toBeInTheDocument();
+    expect(screen.getByTestId("session-board-card-moved")).toBeInTheDocument();
+
+    act(() => release());
+    expect(screen.getByTestId("session-board-card-leaves")).toBeInTheDocument();
+  });
 
   it("Should reach the card's `…` from the keyboard right after its card", async () => {
     const user = userEvent.setup();

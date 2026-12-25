@@ -234,8 +234,11 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 		c.state.Epoch++
 		epoch := c.state.Epoch
 		c.refs.takeover(epoch)
+		drain, stop := context.WithTimeout(ctx, c.drainLimitLocked())
 		c.mu.Unlock()
-		if err := t.driver.FenceTakeover(ctx, epoch); err != nil {
+		err := t.driver.FenceTakeover(drain, epoch)
+		stop()
+		if err != nil {
 			c.mu.Lock()
 			if c.state.Epoch == epoch {
 				c.failedFenceLocked(err, nil)

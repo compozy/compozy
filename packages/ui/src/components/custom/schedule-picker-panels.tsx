@@ -19,6 +19,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Field, FieldHeader, FieldLabel } from "../field";
 import { Input } from "../input";
+import { presetPillStyles } from "../input-styles";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select";
 import { ActiveDaysPicker } from "./active-days-picker";
 import { DateTimePicker, type DateTimePickerPreset } from "./date-time-picker";
@@ -86,17 +87,14 @@ export function ScheduleCronPanel({
             return (
               <Button
                 aria-pressed={active}
-                className={cn(
-                  "rounded-pill border border-line bg-canvas text-muted-foreground hover:bg-surface-2 hover:text-fg",
-                  active && "border-line-strong bg-selected font-medium text-fg-strong"
-                )}
+                className={presetPillStyles}
                 data-slot="schedule-cron-preset"
                 disabled={disabled}
                 key={preset.days.join("-")}
                 onClick={() => updateDays([...preset.days])}
                 size="xs"
                 type="button"
-                variant="quiet"
+                variant="outline"
               >
                 {preset.label({}, { locale })}
               </Button>
@@ -159,6 +157,7 @@ export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryP
   const [fallbackUnit, setFallbackUnit] = React.useState<ScheduleIntervalUnit>("hours");
   const parsed = parseScheduleInterval(value.interval);
   const activeUnit = parsed?.unit ?? fallbackUnit;
+  const activeUnitLabel = INTERVAL_UNIT_OPTIONS.find(option => option.value === activeUnit)?.label;
   const amountText = parsed ? String(parsed.amount) : "";
 
   const handleAmountChange = (raw: string) => {
@@ -240,7 +239,7 @@ export function ScheduleEveryPanel({ value, onChange, disabled }: ScheduleEveryP
             className="w-32 bg-canvas text-small-body"
             data-slot="schedule-interval-unit"
           >
-            <SelectValue>{activeUnit}</SelectValue>
+            <SelectValue>{activeUnitLabel?.({}, { locale })}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {INTERVAL_UNIT_OPTIONS.map(option => (

@@ -38,7 +38,7 @@ func loadConfigForDisplay(
 	}
 	cfg, err := compozyconfig.LoadForHome(homePaths, loadOptions...)
 	if err != nil {
-		return compozyconfig.Config{}, "", err
+		return compozyconfig.Config{}, "", configLoadError(err)
 	}
 	return cfg, workspace, nil
 }
@@ -95,7 +95,10 @@ func loadConfigForDisplayScope(
 	}
 	options = append(options, deps.windowManagerWarning)
 	cfg, err := compozyconfig.LoadForHome(homePaths, options...)
-	return cfg, err
+	if err != nil {
+		return compozyconfig.Config{}, configLoadError(err)
+	}
+	return cfg, nil
 }
 
 func configDisplayCommandLoadOptions(
@@ -123,6 +126,9 @@ func configDisplayCommandLoadOptions(
 func resolveConfigDisplayProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return configDefaultKey, nil
 	}
 	profiles, ok := client.(profileResolutionClient)
@@ -131,6 +137,9 @@ func resolveConfigDisplayProfile(cmd *cobra.Command, deps commandDeps) (string, 
 	}
 	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return "", err
 	}
 	return strings.TrimSpace(resolution.Profile.Name), nil
@@ -277,6 +286,9 @@ func resolveConfigWriteWorkspace(
 func resolveConfigWriteProfile(cmd *cobra.Command, deps commandDeps) (string, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return "", err
 	}
 	profiles, ok := client.(profileResolutionClient)
@@ -294,6 +306,9 @@ func resolveConfigWriteProfile(cmd *cobra.Command, deps commandDeps) (string, er
 	}
 	resolution, err := resolveCommandProfile(cmd.Context(), cmd, deps, profiles, client)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigProfile(cmd, deps)
+		}
 		return "", err
 	}
 	return resolution.Profile.Name, nil
@@ -308,7 +323,18 @@ func parseWriteScope(raw string) (compozyconfig.WriteScope, error) {
 }
 
 func resolveConfigWorkspaceRoot(cmd *cobra.Command, deps commandDeps, raw string) (string, error) {
-	return resolveCommandWorkspaceRoot(cmd, deps, raw)
+	root, err := resolveCommandWorkspaceRoot(cmd, deps, raw)
+	if err == nil || !configWorksOffline(err) {
+		return root, err
+	}
+	offline, resolved, offlineErr := offlineConfigWorkspace(deps, raw, err)
+	if offlineErr != nil {
+		return "", offlineErr
+	}
+	if !resolved {
+		return "", err
+	}
+	return offline, nil
 }
 
 func resolveContextualConfigWorkspaceRoot(
@@ -318,6 +344,9 @@ func resolveContextualConfigWorkspaceRoot(
 ) (string, bool, error) {
 	client, err := clientFromDeps(deps)
 	if err != nil {
+		if configWorksOffline(err) {
+			return offlineConfigWorkspace(deps, raw, err)
+		}
 		return "", false, err
 	}
 	resolution, ok, err := resolveContextualCommandWorkspace(
@@ -327,6 +356,9 @@ func resolveContextualConfigWorkspaceRoot(
 		client,
 		raw,
 	)
+	if err != nil && configWorksOffline(err) {
+		return offlineConfigWorkspace(deps, raw, err)
+	}
 	if err != nil || !ok {
 		return "", ok, err
 	}
@@ -348,12 +380,7 @@ func redactedConfigMap(cfg *compozyconfig.Config) map[string]any {
 }
 
 func flattenConfigEntries(configMap map[string]any) []configEntry {
-	entries := make([]configEntry, 0)
-	flattenConfigValue(&entries, "", configMap, false)
-	slices.SortFunc(entries, func(left, right configEntry) int {
-		return cmp.Compare(left.Path, right.Path)
-	})
-	return entries
+	return compozyconfig.FlattenConfigEntries(configMap)
 }
 
 func configValueAtPath(configMap map[string]any, path string) (any, bool) {
@@ -389,6 +416,31 @@ func configValueContainsRedaction(value any) bool {
 		}
 	}
 	return false
+}
+
+// projectHomeWarning reports a COMPOZY_HOME that only a project .env file sets. The config commands still
+// follow it for one release, but the daemon and each other command ignore that file. Removal: v0.9.0.
+func projectHomeWarning(cmd *cobra.Command, deps commandDeps) func(string) (compozyconfig.HomePaths, error) {
+	warned := false
+	return func(workspaceRoot string) (compozyconfig.HomePaths, error) {
+		selected, err := deps.resolveHomeForWorkspace(workspaceRoot)
+		if err != nil || warned {
+			return selected, err
+		}
+		active, err := deps.resolveHome()
+		if err != nil {
+			return compozyconfig.HomePaths{}, err
+		}
+		if selected.HomeDir != active.HomeDir {
+			warned = true
+			cmd.PrintErrf(
+				commandLabel(cmd, "warning: %s sets COMPOZY_HOME to %s, but the daemon uses %s. "+
+					"Set COMPOZY_HOME in your shell before v0.9.0.\n"),
+				compozyconfig.WorkspaceDotEnvFile(workspaceRoot), selected.HomeDir, active.HomeDir,
+			)
+		}
+		return selected, nil
+	}
 }
 
 func windowManagerWarningOutput(cmd *cobra.Command) compozyconfig.LoadOption {

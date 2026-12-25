@@ -263,8 +263,14 @@ export function updateJobRequestFromScheduleDraft(
   };
 }
 
-/** Concise plain-language cadence for a persisted `agent_instance` job row. */
-export function formatJobCadence(job: AutomationJob): string {
-  const draft = scheduleDraftFromJob(job);
-  return describeSchedule(draft.schedule);
+/**
+ * Concise plain-language cadence for a persisted `agent_instance` job row. A schedule without a
+ * zone reads in `timeZone`, the zone it inherits.
+ */
+export function formatJobCadence(
+  job: AutomationJob,
+  timeZone: string | undefined,
+  locale: Locale
+): string {
+  return describeSchedule(scheduleDraftFromJob(job, timeZone).schedule, locale);
 }

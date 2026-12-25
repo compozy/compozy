@@ -1,5 +1,5 @@
 // Suite: Settings › Terminal route page
-// Invariant: Terminal settings expose daemon defaults (max_per_workspace=8,
+// Invariant: Terminal settings expose daemon defaults (max_per_workspace=32,
 // recording_retention_days=30), reject invalid limits inline with an alert,
 // and disable saving while any validation error is present.
 // Boundary IN: TerminalSettingsPage, TerminalSettingsSections, and save-bar gating.
@@ -138,7 +138,7 @@ describe("TerminalSettingsPage", () => {
     await user.click(within(advanced).getByTestId("settings-advanced-toggle"));
 
     const limit = screen.getByTestId("settings-terminal-max-per-workspace");
-    expect(limit).toHaveValue("8");
+    expect(limit).toHaveValue("32");
 
     await user.clear(limit);
     await user.type(limit, "0");

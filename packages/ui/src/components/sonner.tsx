@@ -59,7 +59,9 @@ function Toaster({
           info: <InfoIcon className="size-4 text-info" />,
           warning: <TriangleAlertIcon className="size-4 text-warning" />,
           error: <OctagonXIcon className="size-4 text-destructive" />,
-          loading: <Loader2Icon className="size-4 animate-spin text-muted-foreground" />,
+          loading: (
+            <Loader2Icon className="size-4 text-muted-foreground app-motion-safe:animate-spin" />
+          ),
           ...icons,
         }}
         style={
@@ -68,6 +70,8 @@ function Toaster({
             "--normal-text": "var(--color-fg)",
             "--normal-border": "var(--color-line)",
             "--border-radius": "var(--radius-lg)",
+            // Sonner sets a system font stack on this element.
+            fontFamily: "var(--font-sans)",
             ...style,
           } as React.CSSProperties
         }

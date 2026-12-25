@@ -234,6 +234,43 @@ func TestProviderAuthStartup(t *testing.T) {
 		}
 	})
 
+	t.Run("Should join a status command that still runs at shutdown", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newStartupProbeFixture(nil)
+			finished := make(chan struct{})
+			f.check.config = func(context.Context) (compozyconfig.Config, error) { return *startupConfig(nil), nil }
+			f.check.join = func(ctx context.Context) error {
+				select {
+				case <-finished:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			worker := newOwnedWorkerGroup(cancel)
+			complete, ok := worker.Begin()
+			if !ok {
+				t.Fatal("worker group refused the startup check")
+			}
+			go func() {
+				defer complete()
+				f.check.serve(ctx)
+			}()
+
+			stopped := worker.Stop()
+			synctest.Wait()
+			select {
+			case <-stopped:
+				t.Fatal("shutdown did not wait for the running status command")
+			default:
+			}
+			close(finished)
+			<-stopped
+		})
+	})
+
 	t.Run("Should serve the startup verdict to provider reads", func(t *testing.T) {
 		t.Parallel()
 		f := newStartupProbeFixture(func(context.Context, providers.ProviderAuthCommandSpec) (

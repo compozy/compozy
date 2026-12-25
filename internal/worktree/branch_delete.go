@@ -86,11 +86,11 @@ func (s *Service) DeleteLocalBranch(
 	if err != nil || outcome.Reason != "" {
 		return outcome, err
 	}
-	flag := "-d"
-	if force {
-		flag = "-D"
+	args := []string{"branch", "-D", branch}
+	if !force {
+		args = append(s.remoteBaseConfig(ctx, workspace.Root, *item, branch), "branch", "-d", branch)
 	}
-	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "branch", flag, branch); err != nil {
+	if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
 		outcome.Reason = BranchKeptDeleteFailed
 		outcome.Detail = diagnostics.RedactAndBound(strings.TrimSpace(string(stderr)), 2048)
 		return outcome, nil
@@ -129,7 +129,7 @@ func (s *Service) branchDeletionRefusal(
 	if err != nil || reason != "" {
 		return reason, detail, err
 	}
-	if !force && !s.branchMerged(ctx, root, branch) {
+	if !force && !s.branchMerged(ctx, root, branch) && len(s.remoteBaseConfig(ctx, root, item, branch)) == 0 {
 		return BranchKeptNotFullyMerged, "", nil
 	}
 	return "", "", nil
@@ -145,36 +145,54 @@ func (s *Service) protectedBranchReason(ctx context.Context, root, branch string
 	if err != nil && !gitExitedWithCode(err, 1) {
 		return "", fmt.Errorf("worktree: inspect root branch: %w", err)
 	}
-	defaultBranch := defaultBaseBranch
-	stdout, _, err = s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+	remote, known, err := RemoteDefaultBranch(ctx, ReadGitWith(s.runner, root))
 	if err != nil {
-		if !gitExitedWithCode(err, 1) {
-			return "", fmt.Errorf("worktree: inspect remote default branch: %w", err)
-		}
+		return "", fmt.Errorf("worktree: inspect remote default branch: %w", err)
+	}
+	if !known {
 		remotes, _, remoteErr := s.runner.Run(ctx, root, "remote")
 		if remoteErr != nil {
 			return "", fmt.Errorf("worktree: inspect remotes: %w", remoteErr)
 		}
 		if strings.TrimSpace(string(remotes)) != "" {
 			return "", errors.New(
-				"worktree: remote default branch is unknown; refresh origin/HEAD before deleting a local branch",
+				"worktree: remote default branch is unknown; run git remote set-head <remote> --auto, " +
+					"then delete the local branch",
 			)
 		}
-	} else if value := strings.TrimSpace(string(stdout)); value != "" {
-		defaultBranch = strings.TrimPrefix(value, "origin/")
+		remote.Branch = defaultBaseBranch
 	}
-	if branch == defaultBranch {
+	if branch == remote.Branch {
 		return BranchKeptDefaultBranch, nil
 	}
 	return "", nil
 }
 
-func gitExitedWithCode(err error, code int) bool {
+// gitExitStatus reads the exit status of a Git command. It is -1 for a command that a signal stopped.
+func gitExitStatus(err error) (int, bool) {
 	exit, ok := errors.AsType[interface {
 		error
 		ExitCode() int
 	}](err)
-	return ok && exit.ExitCode() == code
+	if !ok {
+		return 0, false
+	}
+	return exit.ExitCode(), true
+}
+
+func gitExitedWithCode(err error, code int) bool {
+	status, exited := gitExitStatus(err)
+	return exited && status == code
+}
+
+// gitAnswered reports that Git ran to its end and exited with a failure status. A deadline, a cancellation, a
+// signal and a failed start give no answer.
+func gitAnswered(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	status, exited := gitExitStatus(err)
+	return exited && status > 0
 }
 
 // releaseStaleRegistration clears Git's administrative entry for this record's
@@ -254,6 +272,26 @@ func (s *Service) branchMerged(ctx context.Context, root, branch string) bool {
 	}
 	_, _, err = s.runner.Run(ctx, root, "merge-base", "--is-ancestor", "refs/heads/"+branch, target)
 	return err == nil
+}
+
+// remoteBaseConfig returns the options that make `git branch -d` compare branch with the remote branch that it
+// started from. A new branch does not track that base, and the HEAD of the root checkout can be older than it.
+// The result is empty when branch has an upstream, or when the remote base does not contain it.
+func (s *Service) remoteBaseConfig(ctx context.Context, root string, item Worktree, branch string) []string {
+	remote, name, found := strings.Cut(item.BaseRef, "/")
+	if !found {
+		return nil
+	}
+	key := "branch." + branch
+	if _, _, err := s.runner.Run(ctx, root, "config", "--get", key+".merge"); !gitExitedWithCode(err, 1) {
+		return nil
+	}
+	if _, _, err := s.runner.Run(
+		ctx, root, "merge-base", "--is-ancestor", "refs/heads/"+branch, remoteRefsPrefix+item.BaseRef,
+	); err != nil {
+		return nil
+	}
+	return []string{"-c", key + ".remote=" + remote, "-c", key + ".merge=refs/heads/" + name}
 }
 
 // reclaimLandedExtensionBranch runs under the repository lock after guarded

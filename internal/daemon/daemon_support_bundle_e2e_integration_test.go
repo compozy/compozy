@@ -31,7 +31,27 @@ func TestDaemonE2ESupportBundleCompletesThroughCLI(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 		defer cancel()
 
-		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+		home := e2etest.NewHomePaths(t)
+		crashBundles := filepath.Join(home.LogsDir, "crash-bundles")
+		if err := os.MkdirAll(crashBundles, 0o700); err != nil {
+			t.Fatalf("os.MkdirAll(%q) error = %v", crashBundles, err)
+		}
+		expiredBundle := filepath.Join(crashBundles, "expired.json")
+		for _, path := range []string{expiredBundle, filepath.Join(crashBundles, "recent.json")} {
+			if err := os.WriteFile(path, []byte(`{"session_id":"sess-crash"}`), 0o600); err != nil {
+				t.Fatalf("os.WriteFile(%q) error = %v", path, err)
+			}
+		}
+		expiredAt := time.Now().Add(-90 * 24 * time.Hour)
+		if err := os.Chtimes(expiredBundle, expiredAt, expiredAt); err != nil {
+			t.Fatalf("os.Chtimes(%q) error = %v", expiredBundle, err)
+		}
+
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{HomePaths: home})
+		waitForCondition(t, "expired crash bundle is removed at start", func() bool {
+			_, err := os.Stat(expiredBundle)
+			return errors.Is(err, os.ErrNotExist)
+		})
 		outputPath := filepath.Join(t.TempDir(), "support-bundle.tar.gz")
 		stdout, stderr, err := harness.CLI.RunInDir(
 			ctx,
@@ -83,6 +103,30 @@ func TestDaemonE2ESupportBundleCompletesThroughCLI(t *testing.T) {
 				manifest.OperationID,
 				result.Operation.OperationID,
 			)
+		}
+		crashArtifact := support.ManifestArtifact{}
+		for _, artifact := range manifest.Artifacts {
+			if artifact.Path == "crash-bundles.json" {
+				crashArtifact = artifact
+			}
+		}
+		if !crashArtifact.Included || crashArtifact.Truncated {
+			t.Fatalf("crash-bundles.json = %#v, want the complete recent evidence", crashArtifact)
+		}
+
+		stdout, stderr, err = harness.CLI.RunInDir(ctx, harness.WorkspaceRoot, "support", "bundle", "--yes", "--json")
+		if err != nil {
+			t.Fatalf("support bundle without --output error = %v; stdout=%s stderr=%s", err, stdout, stderr)
+		}
+		var stored supportBundleE2EResult
+		if err := json.Unmarshal([]byte(stdout), &stored); err != nil {
+			t.Fatalf("json.Unmarshal(stored support bundle) error = %v; stdout=%s", err, stdout)
+		}
+		if got, want := filepath.Dir(stored.Path), support.BundlesDir(home); got != want {
+			t.Fatalf("stored support bundle directory = %q, want %q", got, want)
+		}
+		if got := readSupportBundleE2EManifest(t, stored.Path).OperationID; got != stored.Operation.OperationID {
+			t.Fatalf("stored bundle operation id = %q, want %q", got, stored.Operation.OperationID)
 		}
 	})
 }

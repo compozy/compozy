@@ -38,3 +38,6 @@ QA plan 2026-08-25 (skill sources cycle): re-pointed from the `J-layer-profile-r
 ### Compact source inspection
 
 At 320px wide on desktop, switch to agent scope and reach both pickers. Add a long custom path and inspect it before scanning. Expand an unreadable source and its diagnostics. Check the full path, scan state, counts, disabled names and independent switches. Repeat with reduced motion.
+
+QA impact 2026-12-25: not walked. Reject a save. The error shows once, in the alert below the controls,
+and the controls read **Unsaved changes**. **Details** in the alert opens the daemon code.

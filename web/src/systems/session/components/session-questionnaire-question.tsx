@@ -10,8 +10,10 @@ import {
   ChoiceKey,
   ChoiceList,
   ChoiceRow,
+  isImeKey,
   Pill,
   cn,
+  hasKeyModifier,
 } from "@compozy/ui";
 
 import {
@@ -146,7 +148,8 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
           data-testid="clarification-dock-choices"
           role="group"
           onKeyDown={event => {
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || hasKeyModifier(event))
+              return;
             event.preventDefault();
             const rows = [...event.currentTarget.querySelectorAll("button")];
             const from = rows.indexOf(event.target as HTMLButtonElement);
@@ -162,7 +165,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
               index={index}
               selected={current.multiple ? markedSet.has(index) : answer.choice === index}
               compact={compact}
-              disabled={model.submitting}
+              disabled={model.submitting || model.closed}
               onSelect={() => select(index)}
             />
           ))}
@@ -222,7 +225,7 @@ function QuestionnaireWrittenAnswer({
       <Button
         className="justify-start gap-2"
         data-testid="clarification-dock-use-text"
-        disabled={model.submitting}
+        disabled={model.submitting || model.closed}
         onClick={() => update({ text: answer.text })}
         variant="quiet"
       >
@@ -259,18 +262,19 @@ function QuestionnaireWrittenAnswer({
           update({ text: event.target.value });
         }}
         onKeyDown={event => {
-          if (event.key === "ArrowUp" && !answer.text && choices.length) {
+          if (event.key === "ArrowUp" && !hasKeyModifier(event) && !answer.text && choices.length) {
             event.preventDefault();
             focusLastChoice();
             return;
           }
           // Enter runs the primary action (Next or Send); Shift+Enter keeps a line break.
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && !event.shiftKey && !isImeKey(event)) {
             event.preventDefault();
             model.advance();
           }
         }}
         placeholder={m.composer_write_your_own_answer_2({}, { locale })}
+        readOnly={model.closed}
         ref={ref}
         rows={choices.length ? 1 : 3}
         value={current.multiple || custom ? answer.text : ""}

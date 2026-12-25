@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { Plus } from "@compozy/ui/icons";
 
-import { Button } from "@compozy/ui";
+import { TopbarAction } from "@compozy/ui";
 
 export interface OsNewSessionButtonProps {
   /** The destination has settled: a project, User, or All projects asking inline. */
@@ -24,9 +24,12 @@ export function OsNewSessionButton({
 }: OsNewSessionButtonProps) {
   const locale = useLocale();
   return (
-    <Button disabled={!canStart || busy} onClick={onNewSession} variant="secondary" size="sm">
-      <Plus aria-hidden="true" data-icon="inline-start" />
-      {m.shell_new_session({}, { locale })}
-    </Button>
+    <TopbarAction
+      disabled={!canStart || busy}
+      icon={<Plus aria-hidden="true" />}
+      label={m.shell_new_session({}, { locale })}
+      onClick={onNewSession}
+      variant="secondary"
+    />
   );
 }

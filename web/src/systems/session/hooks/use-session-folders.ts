@@ -226,10 +226,11 @@ export function useSessionFolders(options: {
   const layout: SessionListLayout = {
     folders,
     createFolder: async name => {
+      const created = targetComputer
+        ? createSessionFolder(scope, name, targetComputer)
+        : createSessionFolder(scope, name);
       try {
-        const folder = targetComputer
-          ? await createSessionFolder(scope, name, targetComputer)
-          : await createSessionFolder(scope, name);
+        const folder = await created;
         patchFolders(current => [folder, ...current]);
         await queryClient.invalidateQueries({ queryKey: foldersKey });
         return folder;

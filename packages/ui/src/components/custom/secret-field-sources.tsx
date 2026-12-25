@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { Plus } from "../../icons";
 import { DIALOG_TOUCH_TARGET_CLASS } from "../../lib/dialog-shell";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { FieldError } from "../field";
@@ -156,6 +157,7 @@ function SecretFieldSourceList({
     event: React.KeyboardEvent<HTMLButtonElement>,
     sourceRef: string
   ) => {
+    if (hasKeyModifier(event)) return;
     const currentIndex = selectableSources.findIndex(source => source.ref === sourceRef);
     if (currentIndex === -1) return;
 

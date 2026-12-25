@@ -4,7 +4,7 @@ import Check from "lucide-react-native/icons/check";
 import Share from "lucide-react-native/icons/share";
 import { ActivityIndicator, View } from "react-native";
 
-import { Button, Icon, Notice, Surface, Text } from "@/components/ui";
+import { Button, Icon, Notice, Surface, Text, useAnnouncement } from "@/components/ui";
 import type { AuthProvider } from "@/data/types";
 import { PROVIDER_LABEL } from "@/features/auth/sign-in-state";
 import { cn } from "@/lib/cn";
@@ -141,6 +141,12 @@ const PROGRESS_CLASS = "mt-3.5 flex-row gap-3 border-t border-line-soft pt-3.5";
 function Progress({ access }: { access: PhoneAccessGuideProps["access"] }) {
   const locale = useLocale();
   const spinner = useThemeColor("muted-foreground");
+  const text =
+    access.status === "starting"
+      ? m.mobile_computers_starting_detail({ name: access.computerName }, { locale })
+      : m.mobile_computers_setup_waiting({}, { locale });
+  // The notice says a failure by itself. The first text is a part of the guide.
+  useAnnouncement(access.status === "failed" ? null : text, { atMount: false });
   if (access.status === "failed") {
     return (
       <View className="mt-3.5">
@@ -152,10 +158,6 @@ function Progress({ access }: { access: PhoneAccessGuideProps["access"] }) {
       </View>
     );
   }
-  const text =
-    access.status === "starting"
-      ? m.mobile_computers_starting_detail({ name: access.computerName }, { locale })
-      : m.mobile_computers_setup_waiting({}, { locale });
   return (
     <View
       className={cn(PROGRESS_CLASS, "items-center")}

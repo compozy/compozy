@@ -101,6 +101,7 @@ export function LoopEditorEnvironmentField({
       </span>
       <PillGroup
         aria-label={field.label}
+        className="flex-wrap"
         data-testid={`loop-field-${field.key}`}
         items={items}
         onChange={handleChange}

@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// AgentMCPServerInput is a daemon API value.
+type AgentMCPServerInput struct {
+	ReadOnlyTools      []string                      `json:"read_only_tools,omitempty"`
+	SecretHeaderValues map[string]string             `json:"secret_header_values,omitempty"`
+	SecretEnvValues    map[string]string             `json:"secret_env_values,omitempty"`
+	Name               string                        `json:"name"`
+	Reference          bool                          `json:"reference,omitzero"`
+	Transport          string                        `json:"transport,omitempty"`
+	Command            string                        `json:"command,omitempty"`
+	Args               []string                      `json:"args,omitempty"`
+	Env                map[string]string             `json:"env,omitempty"`
+	SecretEnv          map[string]string             `json:"secret_env,omitempty"`
+	CWD                string                        `json:"cwd,omitempty"`
+	HomePolicy         string                        `json:"home_policy,omitempty"`
+	ToolTimeout        string                        `json:"tool_timeout,omitempty"`
+	URL                string                        `json:"url,omitempty"`
+	SecretHeaders      map[string]string             `json:"secret_headers,omitempty"`
+	Auth               *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
+}
+
 // AgentMCPServerJSON is a daemon API value.
 type AgentMCPServerJSON struct {
 	ReadOnlyTools   []string                          `json:"read_only_tools,omitempty"`
@@ -16,6 +36,9 @@ type AgentMCPServerJSON struct {
 	Args            []string                          `json:"args,omitempty"`
 	Env             map[string]string                 `json:"env,omitempty"`
 	SecretEnv       map[string]string                 `json:"secret_env,omitempty"`
+	CWD             string                            `json:"cwd,omitempty"`
+	HomePolicy      string                            `json:"home_policy,omitempty"`
+	ToolTimeout     string                            `json:"tool_timeout,omitempty"`
 	URL             string                            `json:"url,omitempty"`
 	Auth            *SettingsMCPAuthConfigViewPayload `json:"auth,omitzero"`
 }
@@ -417,29 +440,4 @@ type AgentSoulPayload struct {
 	ConfigProvenance AgentSoulConfigProvenancePayload   `json:"config_provenance"`
 	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
-}
-
-// AgentSoulPutByPathRequest is a daemon API value.
-type AgentSoulPutByPathRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	Body           string `json:"body"`
-	ExpectedDigest string `json:"expected_digest"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-// AgentSoulRevisionAction is a daemon API value.
-type AgentSoulRevisionAction string
-
-// AgentSoulRevisionPayload is a daemon API value.
-type AgentSoulRevisionPayload struct {
-	ID             string                             `json:"id"`
-	AgentName      string                             `json:"agent_name"`
-	SourcePath     string                             `json:"source_path"`
-	Action         AgentSoulRevisionAction            `json:"action"`
-	PreviousDigest string                             `json:"previous_digest,omitempty"`
-	NewDigest      string                             `json:"new_digest,omitempty"`
-	Diagnostics    []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-	Actor          AuthoredContextActorPayload        `json:"actor"`
-	Origin         *AuthoredContextActorPayload       `json:"origin,omitempty"`
-	CreatedAt      time.Time                          `json:"created_at"`
 }

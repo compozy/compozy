@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -506,6 +507,56 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 			}
 		})
 	}
+	// Invariant: an agent behind a custom command starts without tools that fail to load, and one notice says so.
+	// Owner: session lifecycle; canonical suite: provider lifecycle.
+	for _, tc := range []struct {
+		name                    string
+		started                 bool
+		cause                   error
+		waits, cancels, notices int
+	}{
+		{"Should not wait for an agent that did not connect its tools", false, nil, 0, 0, 1},
+		{
+			"Should start without tools that failed to load", true,
+			&HostedMCPReadinessError{Cause: errors.New("hosted tool projection failed")}, 1, 0, 1,
+		},
+		{"Should end a canceled start", true, context.Canceled, 1, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			launcher := connectingHostedMCPLauncher{recordingHostedMCPLauncher: newRecordingReplayLauncher()}
+			launcher.started = tc.started
+			launcher.bindErr = tc.cause
+			h := newHarness(t, WithHostedMCPLauncher(launcher))
+			active := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+			servers := []compozyconfig.MCPServer{{Name: toolmeta.HostedServerName}}
+			opts := h.manager.prepareHostedMCPStartup(
+				active,
+				&sessionStartRuntime{mcpServers: servers},
+				acp.StartOpts{Command: "agent-wrapper", ProviderName: "codex", MCPServers: servers},
+			)
+			launcher.mu.Lock()
+			launcher.waits, launcher.cancels = nil, nil
+			launcher.mu.Unlock()
+			_, _, err := opts.FinalizeStartup(t.Context())
+			if canceled := errors.Is(
+				err,
+				context.Canceled,
+			); canceled != (tc.cancels == 1) ||
+				(!canceled && err != nil) {
+				t.Fatalf("start = %v, want only the canceled start to end", err)
+			}
+			// The failure of a running agent reaches the transcript through the hosted service.
+			h.manager.ReportHostedToolsUnavailable(t.Context(), active.ID)
+			notices := countTranscriptMarkers(t, h.manager, active.ID, transcript.MarkerToolsUnavailable)
+			launcher.mu.Lock()
+			defer launcher.mu.Unlock()
+			if len(launcher.waits) != tc.waits || len(launcher.cancels) != tc.cancels || notices != tc.notices {
+				t.Fatalf("waits=%v cancellations=%v notices=%d", launcher.waits, launcher.cancels, notices)
+			}
+		})
+	}
 	t.Run("Should preserve the prior binding and transcript when replacement startup fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -533,7 +584,9 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		if previousProcess == nil {
 			t.Fatal("initial runtime process = nil")
 		}
-		startFailure := errors.New("replacement provider failed to start")
+		startFailure := acp.WrapFailure(
+			store.FailureHandshake, "ACP initialize failed", errors.New("replacement provider failed to start"),
+		)
 		h.driver.mu.Lock()
 		h.driver.startHook = func(_ acp.StartOpts, sequence int) (*fakeProcess, error) {
 			if sequence != 2 {
@@ -549,6 +602,10 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		})
 		if !errors.Is(err, startFailure) {
 			t.Fatalf("SendPrompt(replacement failure) error = %v, want %v", err, startFailure)
+		}
+		refusal, refused := errors.AsType[*ProviderStartError](err)
+		if !refused || refusal.Provider != "codex" {
+			t.Fatalf("SendPrompt(replacement failure) error = %v, want a refusal that names the provider", err)
 		}
 		if got := session.Info(); got.State != StateActive || got.Provider != previous.Provider ||
 			got.RuntimeStatus != previous.RuntimeStatus || got.ACPSessionID != previous.ACPSessionID {
@@ -1814,6 +1871,14 @@ func countActivationEvents(events []store.SessionEvent, kind string) int {
 	}
 	return count
 }
+
+// connectingHostedMCPLauncher also reports whether an agent began to connect its tools.
+type connectingHostedMCPLauncher struct {
+	*recordingHostedMCPLauncher
+	started bool
+}
+
+func (l connectingHostedMCPLauncher) BindStarted(string) bool { return l.started }
 
 func assertHostedMCPPromptRefusal(t *testing.T, path string, cause error, retryable bool, restoreFailure error) {
 	t.Helper()

@@ -79,7 +79,7 @@ func sessionProcessResponses(body any) []ResponseSpec {
 		{Status: 200, Description: specSuccessDescription, Body: body},
 		{Status: 400, Description: "Invalid process request", Body: contract.ErrorPayload{}},
 		{Status: 403, Description: "Process scope denied", Body: contract.ErrorPayload{}},
-		{Status: 404, Description: "Session not found", Body: contract.ErrorPayload{}},
+		{Status: 404, Description: "Session or workspace not found", Body: contract.ErrorPayload{}},
 		{Status: 503, Description: "Process scanner unavailable", Body: contract.ErrorPayload{}},
 		{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 	}

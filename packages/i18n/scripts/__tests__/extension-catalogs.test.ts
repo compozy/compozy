@@ -21,6 +21,8 @@ it("Should validate each extension's own languages, keys and interpolation input
     expect(() => validateExtensionCatalogs(root)).toThrow("second");
     writeFileSync(target, '{"panel_title":"Nome: {name}"}');
     expect(() => validateExtensionCatalogs(root)).toThrow("second");
+    writeFileSync(target, '{"panel_name":"O daemon de {name}"}');
+    expect(() => validateExtensionCatalogs(root)).toThrow(/second: panel_name \(pt-BR\)/);
     rmSync(target);
     expect(() => validateExtensionCatalogs(root)).toThrow("pt-BR.json");
   } finally {

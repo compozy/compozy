@@ -27,8 +27,8 @@ func DefaultSettings() Settings {
 		ExitRetention:          15 * time.Minute,
 		AgentIdleTTL:           10 * time.Minute,
 		RecordingRetentionDays: 30,
-		MaxPerWorkspace:        8,
-		MaxPerDaemon:           32,
+		MaxPerWorkspace:        32,
+		MaxPerDaemon:           128,
 		MaxSubscribers:         16,
 	}
 }

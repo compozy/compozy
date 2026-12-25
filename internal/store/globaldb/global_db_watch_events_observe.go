@@ -72,7 +72,7 @@ func (g *WatchEventsRepo) readObserveWatchEvents(
 	args := append([]any{query.workspaceID}, scopeArgs...)
 	args = append(args, query.streams[looppkg.WatchEventsObserveStream])
 	args = append(args, kindArgs...)
-	args = append(args, query.limit)
+	args = append(args, store.FormatTimestamp(query.since), query.limit)
 	// #nosec G202 -- IN placeholders are generated from normalized kind count; values are parameterized.
 	rows, err := g.readDB.QueryContext(
 		ctx,
@@ -92,6 +92,7 @@ func (g *WatchEventsRepo) readObserveWatchEvents(
 		    AND `+scopeSQL+`
 		    AND rowid > ?
 		    AND type IN (`+placeholders+`)
+		    AND +timestamp >= ?
 		  ORDER BY rowid ASC
 		  LIMIT ?`,
 		args...,

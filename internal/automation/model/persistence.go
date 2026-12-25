@@ -89,6 +89,7 @@ type RunQuery struct {
 	TriggerID     string          `json:"trigger_id,omitempty"`
 	Status        RunStatus       `json:"status,omitempty"`
 	ExcludeID     string          `json:"exclude_id,omitempty"`
+	MetadataKey   string          `json:"metadata_key,omitempty"`
 	Since         time.Time       `json:"since"`
 	Until         time.Time       `json:"until"`
 	Limit         int             `json:"limit,omitzero"`

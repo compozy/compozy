@@ -158,12 +158,9 @@ func (h *BaseHandlers) workspaceAgentDef(
 			return *entry, resolved.Config, nil
 		}
 	}
-	workspaceLabel := workspaceDisplay(resolved.WorkspaceRoot, workspaceRef)
-	return AgentCatalogEntry{}, compozyconfig.Config{}, fmt.Errorf(
-		"api: agent %q is not available in workspace %q: %w",
+	return AgentCatalogEntry{}, compozyconfig.Config{}, newWorkspaceAgentNotFoundError(
 		trimmedName,
-		workspaceLabel,
-		workspacepkg.ErrAgentNotAvailable,
+		workspaceDisplay(resolved.WorkspaceRoot, workspaceRef),
 	)
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -42,6 +41,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		AdditionalDirs:     append([]string(nil), normalized.AdditionalDirs...),
 		Env:                launchEnv(ctx, normalized),
 		adapter:            identity.spec.adapter,
+		trace:              startTraceFrom(ctx),
 	})
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -119,28 +119,19 @@ func (d *Driver) configureAgentConnection(process *AgentProcess, handle Handle, 
 		process.managed = localHandle.process
 	}
 	ready := make(chan struct{})
+	logger := newConnectionLogger(newSDKLogger(process, d.logger))
+	input := &agentInputWriter{out: handle.Stdin()}
 	process.conn = acpsdk.NewConnectionWithOptions(
 		process.handleInbound,
-		handle.Stdin(),
-		&connectionStartupReader{reader: handle.Stdout(), ready: ready},
+		input,
+		newAgentFrameReader(handle.Stdout(), input, ready, logger),
 		acpsdk.ConnectionOptions{
 			NotificationQueueOverflow:          acpsdk.NotificationQueueOverflowBlock,
 			WaitForNotificationsBeforeRequests: true,
 		},
 	)
-	process.conn.SetLogger(d.logger)
+	process.conn.SetLogger(logger)
 	close(ready)
-}
-
-// The SDK starts receiving in its constructor, before SetLogger is safe to call.
-type connectionStartupReader struct {
-	reader io.Reader
-	ready  <-chan struct{}
-}
-
-func (r *connectionStartupReader) Read(p []byte) (int, error) {
-	<-r.ready
-	return r.reader.Read(p)
 }
 
 func (d *Driver) newAgentProcess(

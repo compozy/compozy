@@ -133,15 +133,6 @@ func WithReconcileLogger(logger *slog.Logger) ReconcileOption {
 	}
 }
 
-// WithReconcileNow overrides the clock used by the driver.
-func WithReconcileNow(now func() time.Time) ReconcileOption {
-	return func(d *reconcileDriver) {
-		if now != nil {
-			d.now = now
-		}
-	}
-}
-
 // WithReconcileCoalesceWindow overrides the per-kind rerun coalescing window.
 func WithReconcileCoalesceWindow(window time.Duration) ReconcileOption {
 	return func(d *reconcileDriver) {

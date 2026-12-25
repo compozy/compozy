@@ -1,5 +1,7 @@
 import type { AgentAvatarAppearance } from "@compozy/ui";
 
+import { stripAccents } from "@/lib/strip-accents";
+
 import type { CreateAgentParams, UpdateAgentParams } from "../types";
 
 interface AgentNameFields {
@@ -7,9 +9,9 @@ interface AgentNameFields {
   name: string;
 }
 
-/** The slug a name reads as: lowercase words joined by hyphens, starting with a letter. */
+/** The slug a name reads as: lowercase plain words joined by hyphens, starting with a letter. */
 export function agentSlugFor(name: string): string {
-  return name
+  return stripAccents(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^[^a-z]+|-+$/g, "");

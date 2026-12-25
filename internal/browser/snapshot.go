@@ -20,6 +20,8 @@ type AXNode struct {
 	Role, Name, Value string
 	Depth, Level      int
 	Password          bool
+	// Unread names the frame of this node if the snapshot has no content for it.
+	Unread string
 }
 
 type SnapshotPage struct {
@@ -96,6 +98,11 @@ func FormatSnapshot(
 	if budget := maxBytes + 1; total > budget {
 		out.Omitted = append(out.Omitted, "tree")
 		lines = shortenTree(lines, budget)
+	}
+	for i := range page.Nodes {
+		if name := values.Scrub(page.Nodes[i].Unread); name != "" && !slices.Contains(out.Omitted, name) {
+			out.Omitted = append(out.Omitted, name)
+		}
 	}
 	refs := make(map[int]NodeRef)
 	var tree strings.Builder

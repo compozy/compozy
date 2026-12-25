@@ -85,6 +85,49 @@ func TestInstanceWorkspaceDeletion(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should end a check whose workspace was removed and keep checking the other agents", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		repo := db.Instances()
+		now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		removed, kept := adoptCheckedInstance(t, db, "check-removed"), adoptCheckedInstance(t, db, "check-kept")
+		admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
+			InstanceID:    removed.ID,
+			OccurrenceID:  "timer-removed",
+			Now:           now,
+			NextWakeAt:    now.Add(time.Hour),
+			MaxConcurrent: 1,
+		})
+		if err != nil || !admitted {
+			t.Fatalf("admit=%v %v", admitted, err)
+		}
+		if _, err := db.DB().
+			ExecContext(t.Context(), "UPDATE sessions SET state='stopped' WHERE id=?", removed.MainSessionID); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteWorkspace(t.Context(), removed.WorkspaceID); err != nil {
+			t.Fatal(err)
+		}
+		setInstanceWakeDue(t, db, kept.ID, now)
+		service := newInstanceCheckService(t, repo, &instanceCheckEnvironment{
+			target: heartbeat.CheckTarget{Instance: kept, Policy: heartbeat.ResolvedPolicy{Enabled: true}},
+		}, &instanceRecoveryDispatcher{}, 1, func() time.Time { return now })
+		if err := service.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		state, err := repo.WakeState(t.Context(), removed.ID)
+		if err != nil || state.OccurrenceID != "" {
+			t.Fatalf("removed workspace check: %+v %v", state, err)
+		}
+		// The removed check held the only triage slot.
+		checks, err := repo.ListCheckIns(t.Context(), kept.ID, "", 10)
+		if err != nil || len(checks) != 1 || checks[0].Reason != "digest_empty" {
+			t.Fatalf("other agent checks: %+v %v", checks, err)
+		}
+	})
 }
 
 func TestInstanceAdmission(t *testing.T) {
@@ -2025,55 +2068,62 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			},
 		)
 	}
-	t.Run("Should keep an earlier pending event deadline when skipping", func(t *testing.T) {
-		t.Parallel()
-		db := openTestGlobalDB(t)
-		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "event-skip", "event-skip-main")
-		repo := db.Instances()
-		instance, err := repo.Adopt(
-			t.Context(),
-			agentinstance.Instance{
-				ProfileID:         store.DefaultProfileID,
-				AgentName:         "coder",
-				WorkspaceID:       workspace,
-				PermissionCeiling: "{}",
-				CreatedByKind:     "human",
+	for _, tc := range []struct {
+		name, kind   string
+		respectQuiet int
+	}{
+		{name: "trigger event", kind: "trigger", respectQuiet: 1},
+		{name: "scheduled event", kind: "job", respectQuiet: 1},
+		{name: "quiet override event", kind: "job"},
+	} {
+		t.Run(
+			"Should keep a pending "+tc.name+" and move its check to the event time when skipping",
+			func(t *testing.T) {
+				t.Parallel()
+				db := openTestGlobalDB(t)
+				repo := db.Instances()
+				instance := adoptCheckedInstance(t, db, "event-skip")
+				now := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+				setInstanceWakeDue(t, db, instance.ID, now)
+				if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+				(id,instance_id,trigger_id,run_id,summary,received_at,source_kind,respect_quiet_window)
+				VALUES ('pending',?,'trigger','run','Event',?,?,?)`,
+					instance.ID, store.FormatTimestamp(now), tc.kind, tc.respectQuiet); err != nil {
+					t.Fatal(err)
+				}
+				quietEnds := now.Add(8 * time.Hour)
+				changed, err := repo.Skip(
+					t.Context(),
+					heartbeat.SkipRequest{
+						InstanceID:  instance.ID,
+						ExpectedDue: store.FormatTimestamp(now),
+						Now:         now,
+						NextWakeAt:  now.Add(9 * time.Hour),
+						EventWakeAt: quietEnds,
+						ExpiresAt:   now.Add(24 * time.Hour),
+						Reason:      "quiet_window",
+					},
+				)
+				if err != nil || !changed {
+					t.Fatalf("skip: %v %v", changed, err)
+				}
+				state, err := repo.WakeState(t.Context(), instance.ID)
+				if err != nil || state.NextWakeAt != store.FormatTimestamp(quietEnds) {
+					t.Fatalf("deadline: %+v %v", state, err)
+				}
+				due, err := repo.Due(t.Context(), quietEnds.Add(-time.Second), 10)
+				if err != nil || len(due) != 0 {
+					t.Fatalf("due before the event time: %+v %v", due, err)
+				}
+				var pending int
+				if err := db.DB().
+					QueryRowContext(t.Context(), "SELECT count(*) FROM agent_instance_events WHERE id='pending' AND consumed_at IS NULL").
+					Scan(&pending); err != nil || pending != 1 {
+					t.Fatalf("pending events=%d %v", pending, err)
+				}
 			},
-			main,
-			10,
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		now := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
-		due := store.FormatTimestamp(now)
-		if _, err := db.DB().
-			ExecContext(t.Context(), "UPDATE agent_instance_wake_state SET next_wake_at=? WHERE instance_id=?", due, instance.ID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.DB().
-			ExecContext(t.Context(), `INSERT INTO agent_instance_events (id,instance_id,trigger_id,run_id,summary,received_at) VALUES ('pending',?,'trigger','run','Event',?)`, instance.ID, due); err != nil {
-			t.Fatal(err)
-		}
-		changed, err := repo.Skip(
-			t.Context(),
-			heartbeat.SkipRequest{
-				InstanceID:  instance.ID,
-				ExpectedDue: due,
-				Now:         now,
-				NextWakeAt:  now.Add(time.Hour),
-				ExpiresAt:   now.Add(24 * time.Hour),
-				Reason:      "quiet_window",
-			},
-		)
-		if err != nil || !changed {
-			t.Fatalf("skip: %v %v", changed, err)
-		}
-		state, err := repo.WakeState(t.Context(), instance.ID)
-		if err != nil || state.NextWakeAt != due {
-			t.Fatalf("deadline: %+v %v", state, err)
-		}
-	})
+	}
 	for _, tc := range []struct {
 		name, slug, summary, triggerName string
 		headAlone                        bool
@@ -2410,7 +2460,176 @@ func (d *instanceRecoveryDispatcher) Stop(_ context.Context, id string) error {
 	return nil
 }
 
+// refusingWakeStore fails selected calls and passes the others to SQLite.
+type refusingWakeStore struct {
+	*InstanceRepo
+	inflightErr, refusal error
+	refuses              func(*heartbeat.FinishRequest) bool
+}
+
+func (s *refusingWakeStore) Inflight(ctx context.Context) ([]heartbeat.InstanceWakeState, error) {
+	if s.inflightErr != nil {
+		return nil, s.inflightErr
+	}
+	return s.InstanceRepo.Inflight(ctx)
+}
+
+func (s *refusingWakeStore) Finish(
+	ctx context.Context,
+	req *heartbeat.FinishRequest,
+) (heartbeat.FinishResult, error) {
+	if s.refuses != nil && s.refuses(req) {
+		return heartbeat.FinishResult{}, s.refusal
+	}
+	return s.InstanceRepo.Finish(ctx, req)
+}
+
+func adoptCheckedInstance(t *testing.T, db *GlobalDB, slug string) agentinstance.Instance {
+	t.Helper()
+	workspace, main := registerHeartbeatWorkspaceAndSession(t, db, slug, "sess-"+slug)
+	instance, err := db.Instances().Adopt(t.Context(), agentinstance.Instance{
+		ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+		PermissionCeiling: "{}", CreatedByKind: "human",
+	}, main, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return instance
+}
+
+func setInstanceWakeDue(t *testing.T, db *GlobalDB, id string, due time.Time) {
+	t.Helper()
+	if _, err := db.DB().ExecContext(t.Context(),
+		"UPDATE agent_instance_wake_state SET next_wake_at=? WHERE instance_id=?",
+		store.FormatTimestamp(due), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newInstanceCheckService(
+	t *testing.T,
+	storage heartbeat.InstanceWakeStore,
+	environment heartbeat.CheckEnvironment,
+	dispatcher heartbeat.TriageDispatcher,
+	slots int,
+	now func() time.Time,
+) *heartbeat.CheckService {
+	t.Helper()
+	service, err := heartbeat.NewCheckService(t.Context(), storage, environment, dispatcher, heartbeat.CheckConfig{
+		Enabled: true, Interval: time.Hour, MinInterval: 5 * time.Minute, MaxInterval: 24 * time.Hour,
+		Retention: 24 * time.Hour, Timeout: time.Minute, MaxConcurrent: slots, BatchSize: 10,
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := service.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return service
+}
+
 func TestInstanceCheckRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		permanent    bool
+	}{
+		{name: "Should keep a refused result until the store accepts it", reason: "triage_interrupted"},
+		{name: "Should replace a result that the store always refuses", reason: "triage_failed", permanent: true},
+	} {
+		t.Run(tc.name+" without holding the other agents", func(t *testing.T) {
+			t.Parallel()
+			db := openTestGlobalDB(t)
+			repo := db.Instances()
+			now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+			refused, other := adoptCheckedInstance(t, db, "refused"), adoptCheckedInstance(t, db, "other")
+			admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
+				InstanceID:    refused.ID,
+				OccurrenceID:  "timer-refused",
+				Now:           now,
+				NextWakeAt:    now.Add(time.Hour),
+				MaxConcurrent: 1,
+			})
+			if err != nil || !admitted {
+				t.Fatalf("admit=%v %v", admitted, err)
+			}
+			setInstanceWakeDue(t, db, other.ID, now)
+			available := false
+			storage := &refusingWakeStore{InstanceRepo: repo, refusal: errors.New("result refused")}
+			storage.refuses = func(req *heartbeat.FinishRequest) bool {
+				if tc.permanent {
+					return req.Reason == "triage_interrupted"
+				}
+				return !available
+			}
+			service := newInstanceCheckService(t, storage, &instanceCheckEnvironment{
+				target: heartbeat.CheckTarget{Instance: other, Policy: heartbeat.ResolvedPolicy{Enabled: true}},
+			}, &instanceRecoveryDispatcher{}, 2, func() time.Time { return now })
+			if err := service.Recover(t.Context()); !errors.Is(err, storage.refusal) {
+				t.Fatalf("recover error=%v", err)
+			}
+			if err := service.Tick(t.Context()); !errors.Is(err, storage.refusal) {
+				t.Fatalf("tick error=%v", err)
+			}
+			checks, err := repo.ListCheckIns(t.Context(), other.ID, "", 10)
+			if err != nil || len(checks) != 1 || checks[0].Reason != "digest_empty" {
+				t.Fatalf("other agent checks: %+v %v", checks, err)
+			}
+			for range 10 {
+				if err := service.Tick(t.Context()); err != nil && !errors.Is(err, storage.refusal) {
+					t.Fatal(err)
+				}
+			}
+			state, err := repo.WakeState(t.Context(), refused.ID)
+			if err != nil || (state.OccurrenceID == "") != tc.permanent {
+				t.Fatalf("retained check: %+v %v", state, err)
+			}
+			available = true
+			if err := service.Tick(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			checks, err = repo.ListCheckIns(t.Context(), refused.ID, "", 10)
+			if err != nil || len(checks) != 1 || checks[0].Reason != tc.reason {
+				t.Fatalf("settled check: %+v %v", checks, err)
+			}
+		})
+	}
+	t.Run("Should start checks on a later tick when the first recovery cannot read them", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		repo := db.Instances()
+		now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		instance := adoptCheckedInstance(t, db, "late-recovery")
+		admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
+			InstanceID:    instance.ID,
+			OccurrenceID:  "timer-late",
+			Now:           now,
+			NextWakeAt:    now.Add(time.Hour),
+			MaxConcurrent: 1,
+		})
+		if err != nil || !admitted {
+			t.Fatalf("admit=%v %v", admitted, err)
+		}
+		storage := &refusingWakeStore{InstanceRepo: repo, inflightErr: errors.New("wake state unavailable")}
+		service := newInstanceCheckService(t, storage, &instanceCheckEnvironment{
+			target: heartbeat.CheckTarget{Instance: instance, Policy: heartbeat.ResolvedPolicy{Enabled: true}},
+		}, &instanceRecoveryDispatcher{}, 1, func() time.Time { return now })
+		if err := service.Recover(t.Context()); !errors.Is(err, storage.inflightErr) {
+			t.Fatalf("recover error=%v", err)
+		}
+		if _, err := service.Check(t.Context(), instance.ID, false); err == nil {
+			t.Fatal("check ran before recovery")
+		}
+		storage.inflightErr = nil
+		if err := service.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		state, err := repo.WakeState(t.Context(), instance.ID)
+		if err != nil || state.OccurrenceID != "" {
+			t.Fatalf("recovered: %+v %v", state, err)
+		}
+	})
 	// Invariant: restart preserves admitted cadence and commits an interrupted outcome once.
 	// Owner: instance check service and SQLite persistence; canonical recovery suite.
 	for _, manual := range []bool{true, false} {
@@ -3757,6 +3976,103 @@ func TestInstanceCheckGates(t *testing.T) {
 			}
 			if dispatcher.calls.Load() != 0 {
 				t.Fatal("preflight error dispatched triage")
+			}
+		})
+	}
+
+	weekdays := []heartbeat.Weekday{"mon", "tue", "wed", "thu", "fri"}
+	friday := time.Date(2026, 11, 6, 19, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, reason string
+		refuse       func(*instanceCheckEnvironment)
+		reopens      func(id string) time.Time
+	}{
+		{
+			name: "the quiet window", reason: "quiet_window",
+			refuse: func(environment *instanceCheckEnvironment) {
+				environment.target.Policy.Preferences.ActiveHours = []heartbeat.TimeWindow{
+					{Days: weekdays, Timezone: "UTC", Start: "09:00", End: "18:00"},
+				}
+			},
+			reopens: func(string) time.Time { return time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC) },
+		},
+		{
+			name: "a busy session", reason: "session_prompt_active",
+			refuse:  func(environment *instanceCheckEnvironment) { environment.target.MainPrompting = true },
+			reopens: func(id string) time.Time { return heartbeat.NextCheckTime(friday, 5*time.Minute, id) },
+		},
+		{
+			name: "a disabled policy", reason: "policy_disabled",
+			refuse:  func(environment *instanceCheckEnvironment) { environment.target.Policy.Enabled = false },
+			reopens: func(id string) time.Time { return heartbeat.NextCheckTime(friday, time.Hour, id) },
+		},
+		{
+			name: "a check that collected before it arrived", reason: "digest_empty",
+			refuse: func(environment *instanceCheckEnvironment) {
+				environment.target.Policy.GuidanceMarkdown = ""
+				environment.digest = heartbeat.CheckDigest{}
+			},
+			reopens: func(id string) time.Time { return heartbeat.NextCheckTime(friday, 5*time.Minute, id) },
+		},
+	} {
+		// Invariant: a waiting event costs one refused check, stays pending and runs when the gate can open.
+		t.Run("Should hold a waiting event behind "+tc.name+" with one refused check", func(t *testing.T) {
+			t.Parallel()
+			db := openTestGlobalDB(t)
+			repo := db.Instances()
+			instance := adoptCheckedInstance(t, db, "event-gate")
+			setInstanceWakeDue(t, db, instance.ID, friday)
+			// The ambient quiet backoff must not delay the event.
+			if _, err := db.DB().ExecContext(t.Context(),
+				"UPDATE agent_instance_wake_state SET quiet_streak=9 WHERE instance_id=?", instance.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+				(id,instance_id,trigger_id,run_id,summary,received_at) VALUES ('waiting',?,'trigger','run','Event',?)`,
+				instance.ID, store.FormatTimestamp(friday)); err != nil {
+				t.Fatal(err)
+			}
+			environment := &instanceCheckEnvironment{
+				target: heartbeat.CheckTarget{
+					Instance: instance, Policy: heartbeat.ResolvedPolicy{Enabled: true, GuidanceMarkdown: "Check work"},
+				},
+				digest: heartbeat.CheckDigest{
+					EventIDs: []string{"waiting"}, Items: []heartbeat.DigestItem{{Key: "event"}}, Fingerprint: "event",
+				},
+			}
+			open := *environment
+			tc.refuse(environment)
+			now := friday
+			dispatcher := &instanceRecoveryDispatcher{}
+			service := newInstanceCheckService(t, repo, environment, dispatcher, 1, func() time.Time { return now })
+			if err := service.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for range 3 {
+				if err := service.Tick(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				now = now.Add(15 * time.Second)
+			}
+			checks, err := repo.ListCheckIns(t.Context(), instance.ID, "", 10)
+			if err != nil || len(checks) != 1 || checks[0].Reason != tc.reason {
+				t.Fatalf("refused checks: %+v %v", checks, err)
+			}
+			state, err := repo.WakeState(t.Context(), instance.ID)
+			reopens := tc.reopens(instance.ID)
+			if err != nil || state.NextWakeAt != store.FormatTimestamp(reopens) {
+				t.Fatalf("event check=%+v want=%s error=%v", state, reopens, err)
+			}
+			*environment = open
+			now = reopens
+			if err := service.Tick(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Shutdown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if dispatcher.calls.Load() != 1 {
+				t.Fatalf("dispatches=%d", dispatcher.calls.Load())
 			}
 		})
 	}

@@ -67,8 +67,9 @@ import {
   SessionOpenUIMessageContext,
   SessionReportPart,
   ThinkingBlock,
-  useFilePathLinks,
 } from "@/systems/session";
+import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { FilePathLinksContext } from "@/systems/session/lib/file-path-links-context";
 
 // Rows inside a failed turn's open fold know their turn failed, so the failed
 // call earns the danger glyph (ADR-009); everywhere else a failure is absorbed.
@@ -101,13 +102,15 @@ function SessionReasoningRowView({ row }: { row: SessionReasoningRow }) {
     reveal => reveal.partIndex !== null && rowContainsPart(row, reveal.partIndex)
   );
   return (
-    <ThinkingBlock
-      thinking={row.text}
-      thinkingComplete={!row.streaming}
-      partIndex={row.parts[0]?.partIndex}
-      revealOpen={hold.held}
-      onRevealRelease={hold.release}
-    />
+    <DisclosureOwner id={row.id}>
+      <ThinkingBlock
+        thinking={row.text}
+        thinkingComplete={!row.streaming}
+        partIndex={row.parts[0]?.partIndex}
+        revealOpen={hold.held}
+        onRevealRelease={hold.release}
+      />
+    </DisclosureOwner>
   );
 }
 
@@ -206,7 +209,7 @@ function SessionLiveToolRowContent({ row }: { row: SessionLiveToolRow }) {
 function SessionChangedFilesRowContent({ row }: { row: SessionChangedFilesRow }) {
   const store = useTimelineRowContext();
   const scrollStore = useOptionalThreadScrollStore();
-  const openChange = useFilePathLinks()?.openChange ?? null;
+  const openChange = use(FilePathLinksContext)?.openChange ?? null;
   return (
     <SessionChangedFilesRowView
       row={row}
@@ -329,7 +332,11 @@ const TimelineRowContent = memo(
       case "subagents":
         return <SessionSubagentRowContent row={row} />;
       case "session-message":
-        return <SessionSentMessageRowView row={row} />;
+        return (
+          <DisclosureOwner id={row.id}>
+            <SessionSentMessageRowView row={row} />
+          </DisclosureOwner>
+        );
       case "component":
         return <SessionComponentRowView row={row} />;
     }

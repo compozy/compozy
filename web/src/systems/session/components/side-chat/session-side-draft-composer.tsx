@@ -11,6 +11,7 @@ import {
   InputGroup,
   InputGroupButton,
   InputGroupTextarea,
+  isImeKey,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -31,6 +32,7 @@ import { useRefocusOnRefusal } from "../../hooks/use-refocus-on-refusal";
 import type { SideDraftComposerModel } from "../../hooks/use-side-draft-composer";
 import { useSideDraftTextSync } from "../../hooks/use-side-draft-text-sync";
 import { formatAttachmentBytes } from "../../lib/session-attachment-items";
+import { readClipboardPaste } from "../../lib/session-attachment-paste";
 import { appendToComposerDraft } from "../../lib/session-side";
 import type { SessionPayload } from "../../types";
 import { SessionComposerMCP } from "../session-composer-mcp";
@@ -236,16 +238,15 @@ function DraftComposerSurface({
               onChange={event => setText(event.target.value)}
               onPaste={event => {
                 // Pasted files stage like picked ones; pasted text stays a normal paste.
-                const files = Array.from(event.clipboardData.files);
-                if (files.length === 0 || locked) return;
-                event.preventDefault();
-                model.onAttach(files);
+                if (locked) return;
+                const { files, keepsText } = readClipboardPaste(event.clipboardData);
+                if (files.length > 0) model.onAttach(files);
+                if (!keepsText) event.preventDefault();
               }}
               readOnly={model.opening}
               ref={questionRef}
               onKeyDown={event => {
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing)
-                  return;
+                if (event.key !== "Enter" || event.shiftKey || isImeKey(event)) return;
                 event.preventDefault();
                 model.send();
               }}

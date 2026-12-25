@@ -1,0 +1,290 @@
+---
+title: Back up, restore and move
+description: Copy the complete CompozyOS home with the Vault key, restore it after a failure, and move it to another computer.
+---
+
+CompozyOS keeps its data in one directory, the CompozyOS home. The default is `~/.compozy`. On Windows, it is
+`%USERPROFILE%\.compozy`. The `COMPOZY_HOME` variable can select a different directory.
+
+<OperatorNote>
+  CompozyOS does not back up your data by itself. A backup of the databases alone is not sufficient.
+  Without the Vault key, no person can open the stored secrets again. Copy the complete home.
+</OperatorNote>
+
+## Back up the complete home
+
+Use this backup by default. It copies each file of the home, so it also contains the data of new features. Do it
+on a schedule, before an update, and before you repair or remove something.
+
+1. Quit the desktop app.
+2. Run `compozy daemon stop` and wait for the daemon to stop. If a user service runs the daemon,
+   [stop the service](/docs/operations/daemon#stop-and-restart-the-daemon) too.
+3. Make sure that the disk has sufficient free space for a copy of the home:
+
+   ```bash
+   du -sh "${COMPOZY_HOME:-$HOME/.compozy}"
+   ```
+
+4. Make the copy. These Bash commands are for macOS and Linux:
+
+   ```bash
+   (
+     set -eu
+     umask 077
+     source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+     destination="$(cd "$HOME" && pwd -P)"
+     case "$destination/" in
+       "${source_dir%/}/"*)
+         echo "Choose a backup location outside the CompozyOS home." >&2
+         exit 1
+         ;;
+     esac
+     backup="$(mktemp -d "$destination/compozy-backup.XXXXXXXX")"
+     cp -a "$source_dir" "$backup/home"
+     printf '%s\n' "$backup/home"
+   )
+   ```
+
+   The last line of the output is the path of the copy, in a new private directory. A message about a socket that
+   was not copied is normal. If the path does not appear, the copy is not complete. To use a different location,
+   change `destination`.
+
+5. Write down the release that made the copy:
+
+   ```bash
+   compozy version
+   ```
+
+6. Open the desktop app, or run `compozy daemon start`.
+
+On Windows, quit the app, run `compozy daemon stop`, and copy the home directory to a private location.
+
+The copy contains the key that opens your stored secrets. Give access to no other person, and encrypt the copy
+before it leaves the computer.
+
+### What the copy contains
+
+| Data                                     | Location                                                        | In the copy | What you lose without it                                                                                        |
+| ---------------------------------------- | --------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------- |
+| Vault key                                | `vault.key`                                                     | Yes         | Each stored secret: provider keys, MCP sign-ins, credentials of remote computers, in-app browser sign-ins.      |
+| Vault key that you moved out of the home | `COMPOZY_VAULT_KEY`, or the system keychain                     | **No**      | The same secrets. Keep [a copy of the key](/docs/configuration/vault#opt-in-to-the-os-keyring) in a safe place. |
+| Sessions                                 | `compozy.db`, `compozy.db.telemetry.db`, `sessions/`            | Yes         | Sessions, messages, the list of projects, automations and Loop runs.                                            |
+| Files of messages, and file versions     | `session-attachments/`, `checkpoints/`                          | Yes         | The images and files that you attached, and the file versions of [checkpoints](/docs/sessions/checkpoints).     |
+| Settings                                 | `config.toml`, `mcp.json`, `profiles/`                          | Yes         | Your configuration, and each profile.                                                                           |
+| Agents, skills, Loops and agent notes    | `agents/`, `skills/`, `loops/`, `agent-memory/`                 | Yes         | Each definition and note that is not in a project.                                                              |
+| Data that CompozyOS keeps for a project  | `workspaces/`                                                   | Yes         | For example, terminal recordings.                                                                               |
+| Extensions                               | `extensions/`, `extension-data/`                                | Yes         | The installed extensions and their data, for example Swarm.                                                     |
+| Browser and window state                 | `browser/`, `state/`, `electron/`                               | Yes         | Browser profiles and window layouts.                                                                            |
+| Managed worktrees                        | `worktrees/`                                                    | Yes         | Changes without a commit. A [different worktree location](/docs/worktrees/configuration) is not in the copy.    |
+| Projects                                 | The project folders, with their `.compozy/` directories         | **No**      | Your code, and the agents, skills and configuration of the project.                                             |
+| Targets of symbolic links                | Outside the home                                                | **No**      | The copy contains the link, and not the files.                                                                  |
+| Sign-ins and history of agent CLIs       | Directories of each CLI, for example `~/.claude` and `~/.codex` | **No**      | You sign in to the provider again.                                                                              |
+| Account keys of this computer            | The system keychain                                             | **No**      | You sign in to CompozyOS again.                                                                                 |
+
+[File Locations](/docs/configuration/file-locations) describes each path. If you use Swarm,
+[verify each workspace and profile store](/docs/extensions/swarm#recover-after-a-swarm-upgrade) in the copy.
+
+### Make the copy smaller
+
+Some directories contain old logs, and files that CompozyOS downloads or builds again. You can delete them from
+the **copy**. Set `backup_home` to the path that the backup printed:
+
+```bash
+backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+(
+  set -eu
+  test -f "$backup_home/compozy.db"
+  cd "$backup_home"
+  rm -rf cache logs tools voice-models support-bundles
+  rm -f compozy.db.search.db compozy.db.search.db-wal compozy.db.search.db-shm
+)
+```
+
+## Back up while the daemon runs
+
+Use this procedure only when you cannot stop the daemon. It needs the `sqlite3` command. SQLite makes a correct
+copy of each database, but each file has its own point in time.
+
+```bash
+(
+  set -eu
+  umask 077
+  source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+  backup="$(mktemp -d "$HOME/compozy-live-backup.XXXXXXXX")"
+  mkdir "$backup/home"
+  cd "$source_dir"
+
+  find . -maxdepth 3 -type f \( -path './compozy.db' -o -path './compozy.db.telemetry.db' \
+    -o -path './sessions/*/events.db' -o -path './workspaces/*/compozy.db' \) -print0 |
+  while IFS= read -r -d '' db; do
+    mkdir -p "$backup/home/$(dirname "$db")"
+    sqlite3 "$db" ".backup '$backup/home/$db'"
+  done
+
+  find sessions -mindepth 2 -maxdepth 2 -name meta.json -type f -print0 |
+  while IFS= read -r -d '' meta; do
+    mkdir -p "$backup/home/$(dirname "$meta")"
+    cp -p "$meta" "$backup/home/$meta"
+  done
+
+  for item in vault.key vault.keyring-ready mcp-digest.key config.toml mcp.json profiles \
+    agents skills loops agent-memory session-attachments extensions; do
+    if [ -e "$item" ]; then cp -a "$item" "$backup/home/"; fi
+  done
+  printf '%s\n' "$backup/home"
+)
+```
+
+The last line of the output is the path of the copy. If the path does not appear, do the procedure again.
+
+This copy does **not** contain Swarm stores and other extension data, checkpoints, managed worktrees, terminal
+recordings, browser profiles and window layouts. Make a complete copy of the home when you can stop the daemon.
+
+## Restore a backup
+
+Use the release that made the backup, or a later release. An older release refuses a newer database. To return to
+an older release, use [Update and roll back](/docs/operations/upgrade-and-rollback).
+
+A restored home has the state of the moment of the backup. If the present home still opens, commit or copy the
+changes in its managed worktrees first.
+
+1. Quit the desktop app, and stop the daemon as you do for a backup.
+2. Set `backup_home` to the path of the backup, and put the copy in place:
+
+   ```bash
+   backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+   (
+     set -eu
+     test -f "$backup_home/compozy.db"
+     home_dir="${COMPOZY_HOME:-$HOME/.compozy}"
+     if [ -d "$home_dir" ]; then
+       home_dir="$(cd "$home_dir" && pwd -P)"
+       test ! -e "$home_dir.before-restore"
+       mv "$home_dir" "$home_dir.before-restore"
+     fi
+     cp -a "$backup_home" "$home_dir"
+     chmod -R go-rwx "$home_dir"
+     ls -l "$home_dir/vault.key"
+   )
+   ```
+
+   These commands keep the present home under a new name, copy the backup to the original location, and remove the
+   access of other users. The last line of the output shows the Vault key. Your user must own it, and its mode must
+   be `-rw-------`. CompozyOS refuses a key that other users can read.
+
+   If the commands stop with no message, nothing changed. Make sure that `backup_home` is correct, and that no
+   directory from an earlier restore has the new name. If the copy itself fails, delete the incomplete home and
+   give the directory that ends in `.before-restore` its original name again.
+
+3. If `vault.key` is not in the backup, make the key available before you start the daemon. Set the same
+   `COMPOZY_VAULT_KEY`. For a key in the system keychain, use the same computer, user and home path. Do not start
+   without the key, because CompozyOS can make a new key, and a new key does not open your stored secrets.
+4. Start the daemon and check it:
+
+   ```bash
+   compozy daemon start
+   compozy status
+   compozy doctor
+   ```
+
+5. Open a session and read its messages.
+6. Start a session with a provider that uses a key from the Vault. This step proves that the Vault key is correct.
+   `compozy vault list` does not open the secrets, so it is not a proof.
+
+On Windows, give the present home a different name in File Explorer, copy the backup to the original location, and
+continue at step 3.
+
+Keep the directory that ends in `.before-restore` until you are sure that you do not need it. Do not copy single
+databases from one home to the other. The databases of one home belong together.
+
+### Test a backup
+
+Do this test before you need the backup. It uses a second copy, because SQLite can write to a database that it
+opens:
+
+```bash
+backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+(
+  set -eu
+  umask 077
+  test -f "$backup_home/vault.key" || echo "The Vault key is not in this backup." >&2
+  test_dir="$(mktemp -d "$HOME/compozy-backup-test.XXXXXXXX")"
+  cp -a "$backup_home" "$test_dir/home"
+  find "$test_dir/home" -maxdepth 3 -type f \( -name compozy.db -o -name compozy.db.telemetry.db \
+    -o -name events.db \) -print0 |
+  while IFS= read -r -d '' db; do
+    printf '%s: %s\n' "${db#"$test_dir/home/"}" "$(sqlite3 "$db" 'pragma quick_check')"
+  done
+  rm -rf "$test_dir"
+)
+```
+
+Each database must show `ok`. For a complete test, do the restore on a separate computer or virtual machine.
+
+<OperatorNote>
+  Do not start a daemon with the copy while the original daemon runs. The copy has the same
+  automations and always-on agents, so each of them runs two times.
+</OperatorNote>
+
+## Move CompozyOS to another computer
+
+CompozyOS stores complete paths, for example the path of each project folder and of each installed extension.
+
+- On the new computer, use the same path for the home and for each project folder.
+- If a path must be different, make a symbolic link at the old path that points to the new folder. Do this before
+  the first start.
+- Do not add a project again at a different path. CompozyOS makes a new project for it, and the earlier sessions
+  stay with the old project.
+
+Do these steps:
+
+1. On the old computer, commit or push the work in your projects and worktrees.
+2. While the daemon runs, sign out and remove the old computer from your account:
+
+   ```bash
+   compozy account logout --unlink
+   ```
+
+3. [Back up the complete home](#back-up-the-complete-home). Do not start CompozyOS on the old computer again.
+4. Make sure that you have the Vault key. If you moved it to the system keychain, you need
+   [the copy of `vault.key`](/docs/configuration/vault#opt-in-to-the-os-keyring) that you kept. No command exports
+   the key from the keychain.
+5. Copy the backup and the project folders to the new computer through an encrypted connection.
+6. On the new computer, install the same release or a later release. Do not open the desktop app. If you use the
+   install script, add `--skip-bootstrap`.
+7. If the operating system or the processor type is different, delete `bin/` and `tools/` from the copy. They
+   contain programs for the old computer.
+8. Do steps 1 and 2 of [the restore procedure](#restore-a-backup). Do not start the daemon.
+9. If `config.toml` contains `key_provider = "os-keyring"`, put your copy of `vault.key` in the home with the mode
+   `0600`. Then put the key in the keychain of the new computer:
+
+   ```bash
+   compozy vault key migrate
+   ```
+
+10. Install the agent CLIs and sign in to each provider.
+11. Do steps 3 to 6 of the restore procedure, and sign in to CompozyOS:
+
+    ```bash
+    compozy account login
+    ```
+
+12. If the path of a project or of a worktree changed, run
+    [`git worktree repair`](https://git-scm.com/docs/git-worktree) in the project, with the new path of each
+    worktree.
+
+An agent CLI keeps its own history outside the home. If it does not have a session on the new computer, CompozyOS
+continues with [a limited replay of the transcript](/docs/sessions/compaction).
+
+On a different operating system or processor type, an extension that contains a program for the old computer does
+not start. Install that extension again.
+
+## Related pages
+
+- [Update and roll back](/docs/operations/upgrade-and-rollback) explains what an update changes.
+- [Database Operations](/docs/operations/database) describes each database, and the recovery of a damaged file.
+- [Uninstall CompozyOS](/docs/operations/uninstall) removes CompozyOS and, if you want, its data.
+- [Vault](/docs/configuration/vault) explains the Vault key.

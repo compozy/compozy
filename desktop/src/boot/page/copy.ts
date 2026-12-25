@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/desktop_boot";
 import type { ShellSnapshot, ShellStateName } from "../../state/app-state";
 import { publicSafeText } from "../../state/public-safe-text";
 import type { JourneyView, StepId } from "./journey";
-import { readinessLine, waitLine } from "./readiness-copy";
+import { readinessLine, SESSION_CHECK_STEP, waitLine } from "./readiness-copy";
 
 const TITLES: Record<ShellStateName, typeof m.desktop_boot_resolving> = {
   resolving: m.desktop_boot_resolving,
@@ -90,6 +90,8 @@ export function detailFor(
   }
   const waiting = waitLine(snapshot.boot);
   if (waiting) return waiting;
+  const step = readinessLine(snapshot.boot);
+  if (step) return step;
   if (view.current === "migrate") {
     if (
       snapshot.completed === undefined &&
@@ -107,8 +109,6 @@ export function detailFor(
       ? m.desktop_boot_install_new({}, { locale: getLocale() })
       : m.desktop_boot_install_first({}, { locale: getLocale() });
   }
-  const step = readinessLine(snapshot.boot);
-  if (step) return step;
   if (snapshot.state === "starting" && snapshot.boot?.retry_reason === "database_in_use") {
     return m.desktop_boot_busy({}, { locale: getLocale() });
   }
@@ -121,10 +121,12 @@ export function detailFor(
   return null;
 }
 
-export function workNameFor(step: StepId, unit: "sessions" | "records" | undefined): string {
-  if (step === "migrate" && unit === "sessions")
+export function workNameFor(step: StepId, snapshot: ShellSnapshot): string {
+  if (step === "migrate" && snapshot.boot?.step === SESSION_CHECK_STEP)
+    return m.desktop_boot_check_sessions({}, { locale: getLocale() });
+  if (step === "migrate" && snapshot.work === "sessions")
     return m.desktop_boot_upgrade_sessions({}, { locale: getLocale() });
-  if (step === "migrate" && unit === undefined)
+  if (step === "migrate" && snapshot.work === undefined)
     return m.desktop_boot_update_data({}, { locale: getLocale() });
   return WORK_NAMES[step]({}, { locale: getLocale() });
 }

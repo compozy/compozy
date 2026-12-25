@@ -61,7 +61,7 @@ function nestedMark(
   if (provenance)
     return <NestedProvenanceMark provenance={provenance}>{glyph}</NestedProvenanceMark>;
   return (
-    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+    <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
       {glyph}
     </span>
   );

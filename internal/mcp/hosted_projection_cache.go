@@ -112,15 +112,20 @@ func (s *HostedService) projectionForGeneration(
 }
 
 // Cached catalogs normally validate once per secret revision; sustained churn checks the final views.
+// A new secret that matches no discovered catalog checks the views without a second build.
 func catalogProjectionWithRedactionCheck(
 	ctx context.Context, registry tools.Registry, record *hostedBindRecord, build hostedProjectionBuilder,
 ) (HostedProjectionResponse, error) {
 	var response HostedProjectionResponse
 	for range hostedProjectionGenerationRetries {
+		secrets := redact.SecretFingerprint()
 		revision := projectionRedactionRevision(registry)
 		built, err := build(ctx, registry, record)
-		if err != nil || revision == projectionRedactionRevision(registry) {
+		if err != nil || secrets == redact.SecretFingerprint() {
 			return built, err
+		}
+		if revision == projectionRedactionRevision(registry) {
+			return filterUnsafeMCPMetadata(built, record), nil
 		}
 		response = built
 		// A retry must list against the new secrets, even when the caller pinned a read context.

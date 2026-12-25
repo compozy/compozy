@@ -7,6 +7,7 @@ import { TreeBranch, TreeBranchNode } from "@compozy/ui";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 
 import { useAnnotatedGroupSummary } from "../../hooks/use-annotated-group-summary";
+import { useSessionThreadInView } from "../../hooks/use-session-departures";
 import {
   annotatedThreadBranches,
   type AnnotatedGroupSummary,
@@ -108,7 +109,7 @@ function SessionListThreadView({
   session,
   owner,
   ownerOf,
-  childSessions,
+  childSessions: listedChildren,
   childrenInNeedsYou = false,
   currentSessionId,
   collapsed,
@@ -125,6 +126,9 @@ function SessionListThreadView({
   layoutFor,
 }: SessionListThreadProps) {
   const locale = useLocale();
+
+  const childSessions = useSessionThreadInView(session, listedChildren);
+  if (childSessions === null) return null;
 
   // A revealed subagent session is not a plain child: it adds no toggle count and sits outside
   // the fold, by the same rule the visible order and the keyboard read.

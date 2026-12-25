@@ -54,6 +54,11 @@ export const BaseResolvedWithPrefill: Story = {
   args: baseArgs,
 };
 
+/** The daemon refused to start the action: the reason and the typed text stay in the dialog. */
+export const Refused: Story = {
+  args: { ...baseArgs, error: "The worktree is busy with another Git operation." },
+};
+
 export const LongBranchNames: Story = {
   args: {
     ...baseArgs,

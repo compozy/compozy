@@ -77,6 +77,26 @@ func hostAPISessionStatusFromInfo(info *session.Info) hostAPISessionStatus {
 	}
 }
 
+// addHostAPISessionRecordStatus copies the fields that explain why a session stopped from its record. It does
+// not copy the computer move, because the payload of a move lists the command lines of open processes.
+func addHostAPISessionRecordStatus(response *apicontract.SessionStatusResponse, info *session.Info) {
+	response.StopReason = info.StopReason
+	response.StopDetail = diagnostics.RedactAndBound(info.StopDetail, maxHostAPIRuntimeDiagnosticBytes)
+	if info.Failure != nil {
+		if failure := info.Failure.Normalize(); !failure.IsZero() {
+			response.Failure = &apicontract.SessionFailurePayload{
+				Kind:            failure.Kind,
+				ReasonCode:      failure.ReasonCode,
+				Summary:         diagnostics.RedactAndBound(failure.Summary, maxHostAPIRuntimeDiagnosticBytes),
+				CrashBundlePath: diagnostics.RedactAndBound(failure.CrashBundlePath, maxHostAPIRuntimeDiagnosticBytes),
+			}
+		}
+	}
+	response.Runtime = new(hostAPISessionRuntimePayloadFromInfo(info))
+	response.Supervision = session.CloneSupervisionState(info.Supervision)
+	response.CreatedAt = new(info.CreatedAt)
+}
+
 func cloneHostAPITime(value *time.Time) *time.Time {
 	if value == nil {
 		return nil

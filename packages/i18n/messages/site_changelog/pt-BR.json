@@ -40,6 +40,8 @@
     "site_changelog_capture_board": "Quadro de sessões por responsável pela próxima etapa",
     "site_changelog_capture_projects": "Sessões de todos os projetos",
     "site_changelog_no_match": "Nenhuma versão menciona “{query}”",
+    "site_changelog_searching": "Buscando nas notas de versão…",
+    "site_changelog_search_partial": "A busca leu apenas os títulos e os resumos. Recarregue a página para buscar nas notas completas.",
     "site_changelog_since_one": "{count} versão desde {date}",
     "site_changelog_version": "Versão {version}",
     "site_changelog_release": "Versão {version}",

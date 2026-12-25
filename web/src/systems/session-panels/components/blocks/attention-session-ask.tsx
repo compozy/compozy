@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 // here would close a cycle.
 import { PermissionDock } from "@/systems/session/components/permission-dock";
 import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
+import { useClosedQuestionnaire } from "@/systems/session/hooks/use-session-questionnaire";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
 import type { SessionPendingInteraction } from "@/systems/session/types";
 
@@ -46,14 +47,15 @@ function AskOrigin({ name, since, first }: { name: string; since: string; first:
 function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskControlProps) {
   const computerId = useCurrentComputerId();
   const requestId = ask.provider_request_id;
+  const closed = useClosedQuestionnaire(requestId);
   const { data } = useQuery({
     ...sessionClarificationsOptions(workspaceId, ask.session_id, true, computerId),
     refetchInterval: query =>
-      query.state.data?.some(row => row.request_id === requestId)
+      closed || query.state.data?.some(row => row.request_id === requestId)
         ? false
         : CLARIFICATION_CATCH_UP_MS,
   });
-  const clarification = data?.find(row => row.request_id === requestId);
+  const clarification = closed ?? data?.find(row => row.request_id === requestId);
   if (!clarification) return <Skeleton className="h-24 w-full rounded-lg" />;
   return (
     <SessionQuestionnaireDock

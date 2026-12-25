@@ -16,16 +16,27 @@ Use um ID de workspace ou um caminho absoluto registrado no computador de destin
 
 O CompozyOS usa seus aliases, chaves, agente e hosts intermediários do SSH. O controlador reserva uma vaga na conta e verifica a versão antes de contatar o destino. Quando solicitado, confirme a impressão digital da chave do host. Você também pode informar com `--trust-host-fingerprint` uma impressão digital que verificou por outro meio. Para responder a pedidos de senha ou código de uso único, use o app ou execute `compozy computer setup answer <setup_id>` em um terminal.
 
+Um controlador no macOS ou no Linux pede a senha uma única vez em cada configuração. Um controlador no Windows pode pedir a senha de novo a cada comando. O CompozyOS não armazena a senha.
+
 A configuração inicia um serviço do usuário pelo systemd ou pelo launchd. O comando de prompt remoto retorna assim que o host aceita o prompt. As sessões continuam no host após a desconexão do controlador. Use `compozy session history <session_id> --computer devbox` para ler a resposta. No Linux, se o status indicar `linger_off`, execute o comando `sudo loginctl enable-linger <user>` exibido no diagnóstico. Isso mantém o serviço em execução após o logout.
 
 Se a etapa `service` informar `service_daemon_conflict`, um daemon independente controla o diretório de dados. Feche o app para desktop no host SSH. Se o daemon continuar em execução, execute `compozy daemon stop` nesse host. Repita o comando de adição via SSH no controlador. Reabra o app para desktop após concluir a configuração. O app se conecta ao daemon executado pelo serviço do usuário.
+
+Se a etapa `install` informar `ssh_install_busy`, outra instalação está em andamento no host SSH. Aguarde o término dela e repita o comando de adição via SSH. A próxima configuração remove o bloqueio de uma instalação interrompida depois de 15 minutos.
 
 ## Retome, cancele ou atualize
 
 - Repita `compozy computer add ssh devbox` para retomar uma configuração interrompida. No plano gratuito, o controlador verifica novamente a disponibilidade da vaga antes de continuar.
 - Use `compozy computer setup status <setup_id> --json` para ver a etapa atual. Use `compozy computer setup cancel <setup_id>` para interromper uma configuração ainda sem vínculo e liberar a vaga. Após a vinculação, use `compozy computer remove devbox --unlink` para remover o vínculo.
-- Execute `compozy computer update devbox` para instalar a versão verificada pelo controlador e reiniciar o serviço do computador SSH. Se o computador não tiver rota SSH, execute `compozy update` nele.
+- Execute `compozy computer update devbox` para instalar a versão verificada pelo controlador e reiniciar o serviço do computador SSH. Quando o computador já executa essa versão, o comando apenas conecta de novo e as sessões continuam no computador. Se o computador não tiver rota SSH, execute `compozy update` nele.
 - Acrescente `--uninstall` ao comando de remoção para parar e remover o serviço gerenciado e o runtime no host. Se o controlador não alcançar o host, execute `compozy service status` ou `compozy service uninstall` no próprio host.
+
+## Reconecte um computador que exige senha
+
+O controlador reconecta um computador sem pedir a senha. Depois que a conexão termina ou o controlador reinicia, o SSH precisa de uma chave ou de um agente. Sem eles, o computador permanece offline com o código `ssh_auth_failed`.
+
+- Para reconectar sem senha, instale sua chave SSH no computador, carregue a chave no seu agente SSH e selecione **Tentar agora** em Configurações → Computadores.
+- Para informar a senha de novo, execute `compozy computer update devbox` em um terminal.
 
 ## Use a API de configuração
 

@@ -27,7 +27,7 @@ export function agentCanResume(reason: AgentTeamPlace["pauseReason"]) {
 /** The freshest heartbeat across places, in plain words. */
 export function agentLastCheckIn(
   places: readonly AgentTeamPlace[],
-  now = Date.now(),
+  now: number,
   locale: Locale = getLocale()
 ) {
   const stamps = places.flatMap(place => {
@@ -104,11 +104,7 @@ export function agentPlaceStatus(place: AgentTeamPlace, locale: Locale = getLoca
     : m.agent_resting_until_its_next_heartbeat({}, { locale });
 }
 
-export function agentPlaceTimes(
-  place: AgentTeamPlace,
-  now = Date.now(),
-  locale: Locale = getLocale()
-) {
+export function agentPlaceTimes(place: AgentTeamPlace, now: number, locale: Locale = getLocale()) {
   const last = formatRelativeClock(place.instance.last_wake_at, now, locale);
   if (place.instance.state === "paused")
     return m.agent_last_checked_in_value(

@@ -1,39 +1,29 @@
-import * as bootMessages from "@compozy/i18n/messages/desktop_boot";
-import { DesktopBootError } from "../boot/desktop-failure";
-import { BrowserWindow, clipboard, dialog, Menu } from "electron";
+import { ProductLoadError } from "../boot/desktop-failure";
+import { dialog, type BrowserWindow, type IpcMainEvent } from "electron";
 
 import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../deep-links/deep-link";
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
-import { showCrashLoopDialog } from "./crash-loop-dialog";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
 import { checkpointBrowser, installWebviewGate, keepPageZoom } from "../browser/webview-gate";
 import { guardWindowNavigation } from "./security";
-import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
+import { loadFirstPage, loadShellPage, newProductWindow, type ProductView } from "./product-view";
+import { wireProductInput } from "./product-window-input";
+import { RecoveryPrompt, type ReopenCause } from "./recovery-prompt";
 import { ShellRoutes } from "./shell-routes";
 import { presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { WindowPlacement } from "./window-placement";
 import { isProductMainFrame } from "../product/product-bridge-controller";
-import {
-  nextZoomLevel,
-  PRODUCT_ZOOM_CHANNEL,
-  zoomDirectionForInput,
-  type ZoomDirection,
-} from "./zoom-policy";
-
-import { productContextMenu, type SpellcheckSettings } from "./context-menu";
+import { nextZoomLevel, type ZoomDirection } from "./zoom-policy";
+import { applySpellcheck, type SpellcheckSettings } from "./context-menu";
 import { askUpdateUnload, askUnload, resolveBlockedUnload } from "./unload-prompt";
 
-const REVEAL_DEADLINE_MS = 10_000;
 const SAVE_DEBOUNCE_MS = 250;
 /**
  * How long a requested close waits for the page to unload or to ask. A renderer that cannot run
  * its `beforeunload` must not block a quit, so the close then counts as answered.
  */
 const CLOSE_ANSWER_DEADLINE_MS = 2_000;
-// The runtime serves the shell. A cached copy from before a runtime update would boot the
-// previous release's bundle, so every shell load skips the HTTP cache (#742).
-const SHELL_LOAD_OPTIONS = { extraHeaders: "pragma: no-cache\n" };
 
 function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
@@ -48,15 +38,13 @@ export class ProductWindow {
   readonly #links: DeepLinkQueue;
   readonly #theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
   readonly #onReady: () => Promise<void>;
-  readonly #onLoadFailure: (error: Error) => Promise<void>;
+  readonly #onQuit: () => void;
   readonly #onError: (error: Error) => void;
   readonly #crashes = new CrashRecoveryBudget();
-  #window: BrowserWindow | null = null;
-  #placement?: WindowPlacement;
-  #routes: ShellRoutes | null = null;
-  #ready = false;
-  /** The last main-frame load failed, so the window shows an error page instead of the product. */
-  #loadFailed = false;
+  readonly #prompt: RecoveryPrompt;
+  #view: ProductView | null = null;
+  /** The window that a recovery replaces. It stays until the new window shows the product. */
+  #replaced: ProductView | null = null;
   #navigating = false;
   #zoomLevel = 0;
   #spellcheck: SpellcheckSettings | undefined;
@@ -78,8 +66,10 @@ export class ProductWindow {
     presentation: WindowPresentation;
     links: DeepLinkQueue;
     theme: Pick<WindowTheme, "backgroundColor" | "dark" | "track">;
+    /** Runs each time a new window shows the product: once per `create()` and per recovery. */
     onReady: () => Promise<void>;
-    onLoadFailure: (error: Error) => Promise<void>;
+    openLogs: () => Promise<unknown>;
+    onQuit: () => void;
     onError: (error: Error) => void;
   }) {
     this.#origin = options.origin;
@@ -90,79 +80,79 @@ export class ProductWindow {
     this.#theme = options.theme;
     this.#links = options.links;
     this.#onReady = options.onReady;
-    this.#onLoadFailure = options.onLoadFailure;
+    this.#onQuit = options.onQuit;
     this.#onError = options.onError;
+    this.#prompt = new RecoveryPrompt(dialog, options.openLogs);
   }
 
-  async create(initialURL = this.#origin): Promise<BrowserWindow> {
-    if (this.#window && !this.#window.isDestroyed()) return this.#window;
-    const saved = await readWindowState(this.#windowStatePath);
+  /**
+   * Opens the product window. It stays hidden until its page is ready. A page that fails or misses
+   * its deadline destroys the window and rejects, so the boot window can show the cause.
+   */
+  async create(): Promise<void> {
+    if (this.current()) return;
+    await this.#open(this.#origin, await readWindowState(this.#windowStatePath));
+  }
+
+  async #open(url: string, saved: StoredWindowState | null): Promise<void> {
+    const view = this.#build(saved);
+    this.#view = view;
+    try {
+      await loadFirstPage(view, url);
+    } catch (error) {
+      if (this.#view === view) this.#view = null;
+      if (!view.window.isDestroyed()) view.window.destroy();
+      if (error instanceof ProductLoadError) throw error;
+      this.#onError(asError(error));
+      throw new ProductLoadError("load");
+    }
+  }
+
+  #build(saved: StoredWindowState | null): ProductView {
     const placement = new WindowPlacement(saved);
-    this.#placement = placement;
-    this.#ready = false;
     this.#zoomLevel = saved?.zoom_level ?? 0;
     this.#spellcheck = saved?.spellcheck;
-    const window = new BrowserWindow({
-      ...placement.options,
-      ...productWindowChrome(process.platform, this.#theme.dark),
-      ...linuxWindowIcon(process.platform, this.#iconPath),
-      show: false,
-      title: "CompozyOS",
-      backgroundColor: this.#theme.backgroundColor("chrome"),
-      autoHideMenuBar: true,
-      webPreferences: {
-        preload: this.#preloadPath,
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
-        webviewTag: true,
-        devTools: true,
-        // A hidden or occluded window must not burn renderer CPU. Nothing in the
-        // renderer needs full-rate timers in the background: live session streams
-        // close while the document is hidden, SSE delivery is not timer-driven,
-        // and the bell's hidden 30s poll tolerates throttled wake-ups.
-        backgroundThrottling: true,
-      },
+    const window = newProductWindow({
+      placement,
+      theme: this.#theme,
+      preloadPath: this.#preloadPath,
+      iconPath: this.#iconPath,
     });
     installWebviewGate(window, this.#origin, this.#preloadPath, () => this.#closeAnswer !== null);
-    this.#window = window;
     if (this.#spellcheck) {
-      const session = window.webContents.session;
-      if (process.platform !== "darwin") {
-        const languages = this.#spellcheck.languages.filter(language =>
-          session.availableSpellCheckerLanguages.includes(language)
-        );
-        if (languages.length) session.setSpellCheckerLanguages(languages);
-      }
-      // Setting languages enables spellchecking on Windows and Linux.
-      session.setSpellCheckerEnabled(this.#spellcheck.enabled);
+      applySpellcheck(window.webContents.session, this.#spellcheck, process.platform);
     }
     this.#theme.track(window, "chrome");
     placement.track(window, () => this.#scheduleSave());
     guardWindowNavigation(window, this.#origin, this.#onError);
-    this.#wireLifecycle(window);
-    const deadline = setTimeout(() => {
-      if (!window.isDestroyed() && !window.isVisible()) {
-        window.destroy();
-        void this.#onLoadFailure(new DesktopBootError(bootMessages.desktop_boot_window_timeout));
-      }
-    }, REVEAL_DEADLINE_MS);
-    deadline.unref();
-    window.webContents.once("did-finish-load", () => clearTimeout(deadline));
-    await window.loadURL(initialURL, SHELL_LOAD_OPTIONS);
-    return window;
+    const fromShell = (event: IpcMainEvent) => isProductMainFrame(event, this.current());
+    const routes = new ShellRoutes(window.webContents, fromShell);
+    const view: ProductView = { window, placement, routes, ready: false };
+    wireProductInput(window, {
+      fromShell,
+      adjustZoom: direction => this.adjustZoom(direction),
+      toggleDevTools: () => this.toggleDevTools(),
+      spellcheckChanged: settings => {
+        this.#spellcheck = settings;
+        this.#scheduleSave();
+      },
+    });
+    this.#wireLifecycle(view);
+    return view;
   }
 
   /** The live product window and the origin it serves, or `null` before creation or after close. */
   current(): { window: BrowserWindow; origin: string } | null {
-    const window = this.#window;
+    const window = this.#view?.window;
     if (!window || window.isDestroyed()) return null;
     return { window, origin: this.#origin };
   }
 
+  /** Brings the window to the front. A window that still loads shows itself when it is ready. */
   focus(): void {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return;
+    const view = this.#view;
+    if (!view?.ready || view.window.isDestroyed()) return;
+    const window = view.window;
     if (window.isMinimized()) {
       window.once("restore", () => presentWindow(window, this.#presentation));
       window.restore();
@@ -173,9 +163,7 @@ export class ProductWindow {
   }
 
   send(event: "shell:summon", payload: { command_id: string }): void {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return;
-    window.webContents.send(event, payload);
+    this.current()?.window.webContents.send(event, payload);
   }
 
   navigate(path: string): void {
@@ -184,8 +172,8 @@ export class ProductWindow {
   }
 
   adjustZoom(direction: ZoomDirection): void {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return;
+    const window = this.current()?.window;
+    if (!window) return;
     this.#zoomLevel = nextZoomLevel(this.#zoomLevel, direction);
     window.webContents.setZoomLevel(this.#zoomLevel);
     keepPageZoom(window.webContents);
@@ -193,8 +181,8 @@ export class ProductWindow {
   }
 
   toggleDevTools(): void {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return;
+    const window = this.current()?.window;
+    if (!window) return;
     if (window.webContents.isDevToolsOpened()) {
       window.webContents.closeDevTools();
       return;
@@ -204,16 +192,25 @@ export class ProductWindow {
 
   /** True while the window shows a loaded page of its runtime, not a failed or pending load. */
   isLoaded(): boolean {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return false;
-    return this.#ready && !this.#loadFailed;
+    const view = this.#view;
+    return !!view && !view.window.isDestroyed() && view.ready && view.routes.document === "page";
   }
 
-  /** Reloads the current route from the runtime, bypassing the HTTP cache like every shell load. */
-  async reload(): Promise<void> {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return;
-    await this.#loadOver(window, window.webContents.getURL() || this.#origin);
+  /** True while the window shows the error page of a load that failed and nothing replaces it. */
+  isFailed(): boolean {
+    const view = this.#view;
+    if (!view?.ready || view.window.isDestroyed()) return false;
+    return view.routes.document === "failed" && !view.window.webContents.isLoadingMainFrame();
+  }
+
+  /**
+   * Reloads the current route from the runtime. Resolves `false` when it replaced no page: the
+   * operator kept the page, or the first load is still in flight and has its own result.
+   */
+  async reload(): Promise<boolean> {
+    const view = this.#view;
+    if (!view?.ready || view.window.isDestroyed()) return false;
+    return await this.#loadOver(view, view.window.webContents.getURL() || this.#origin);
   }
 
   async flushState(): Promise<void> {
@@ -224,8 +221,8 @@ export class ProductWindow {
 
   /** The current product path with its query, or `null` before load or on the default view. */
   route(): string | null {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return null;
+    const window = this.current()?.window;
+    if (!window) return null;
     try {
       const url = new URL(window.webContents.getURL());
       if (url.origin !== new URL(this.#origin).origin || url.pathname === "/") return null;
@@ -244,9 +241,7 @@ export class ProductWindow {
     try {
       await this.flushState();
     } finally {
-      const window = this.#window;
-      if (window && !window.isDestroyed()) window.destroy();
-      this.#window = null;
+      this.#destroy();
     }
   }
 
@@ -293,67 +288,37 @@ export class ProductWindow {
     const earlierFailure = this.#closeFailure;
     this.#closeFailure = undefined;
     await this.flushState();
-    const window = this.#window;
-    if (window && !window.isDestroyed()) window.destroy();
-    this.#window = null;
+    this.#destroy();
     if (earlierFailure !== undefined) throw earlierFailure;
   }
 
-  #wireLifecycle(window: BrowserWindow): void {
-    this.#routes = new ShellRoutes(window.webContents, event =>
-      isProductMainFrame(event, this.current())
-    );
-    window.webContents.on("context-menu", (_event, params) => {
-      const template = productContextMenu(
-        params,
-        window.webContents,
-        url => {
-          void clipboard.writeText(url);
-        },
-        settings => {
-          this.#spellcheck = settings;
-          this.#scheduleSave();
-        },
-        process.platform
-      );
-      if (template.length) Menu.buildFromTemplate(template).popup({ window });
-    });
-    window.webContents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
-      // -3 is a navigation the shell or the page replaced, not a page that failed to load.
-      if (isMainFrame && code !== -3) this.#loadFailed = true;
-    });
+  /** Ends the window and a recovery that is in flight. */
+  #destroy(): void {
+    const views = [this.#view, this.#replaced];
+    this.#view = null;
+    this.#replaced = null;
+    this.#prompt.dismiss();
+    this.#links.reset();
+    for (const view of views) {
+      if (view && !view.window.isDestroyed()) view.window.destroy();
+    }
+  }
+
+  #wireLifecycle(view: ProductView): void {
+    const { window } = view;
     window.webContents.on("did-finish-load", () => {
-      this.#loadFailed = false;
+      // An error page finishes its load too, but it is not the product.
+      if (view.routes.document !== "page") return;
       window.webContents.setZoomLevel(this.#zoomLevel);
+      this.#prompt.dismiss();
       this.#scheduleSave();
-      if (!this.#ready) {
-        this.#ready = true;
+      if (!view.ready) {
+        view.ready = true;
+        view.placement.restore(window);
         presentWindow(window, this.#presentation);
         void this.#onReady().catch(this.#onError);
       }
       this.#navigatePending();
-    });
-    window.webContents.ipc.on(PRODUCT_ZOOM_CHANNEL, (event, direction: unknown) => {
-      if (!isProductMainFrame(event, this.current())) return;
-      if (direction === "in" || direction === "out" || direction === "reset")
-        this.adjustZoom(direction);
-    });
-    let zoomKey = false;
-    window.webContents.on("before-input-event", (event, input) => {
-      // Keep the View menu accelerators from claiming a key before the
-      // preload can distinguish a terminal from the rest of the page.
-      const zoom = zoomDirectionForInput(input, process.platform) !== null;
-      if (zoomKey !== zoom) window.webContents.setIgnoreMenuShortcuts(zoom);
-      zoomKey = zoom;
-      if (
-        input.type === "keyDown" &&
-        input.alt &&
-        (input.control || input.meta) &&
-        input.key.toLowerCase() === "i"
-      ) {
-        event.preventDefault();
-        this.toggleDevTools();
-      }
     });
     window.webContents.on("will-prevent-unload", event => {
       // A reconnect reload can ask while the window is hidden or minimized. The prompt blocks
@@ -369,24 +334,35 @@ export class ProductWindow {
       if (!leave) this.#unloadDeclined = true;
       this.#closeAnswer?.(leave);
     });
-
-    window.webContents.on("render-process-gone", (_event, details) => {
-      this.#onError(new Error(`Product renderer exited: ${details.reason}.`));
+    window.webContents.on("render-process-gone", (_event, { reason, exitCode }) => {
+      this.#onError(new Error(`Product renderer exited: ${reason} (exit code ${exitCode}).`));
+      // A window that is not ready reports the crash through its load.
+      if (this.#view !== view || !view.ready) return;
       const decision = this.#crashes.record(Date.now());
       const observer = Reflect.get(globalThis, "__compozyCrashDecisionObserver");
       if (process.env.COMPOZY_DESKTOP_E2E === "1" && typeof observer === "function") {
         observer(decision);
       }
-      if (decision === "reload") void this.#recoverRenderer(window).catch(this.#onError);
-      else void showCrashLoopDialog(window).catch(this.#onError);
+      const recovery = decision === "reload" ? this.#recover(view) : this.#ask(view, "crash");
+      void recovery.catch(this.#onError);
     });
-    window.on("unresponsive", () =>
-      this.#onError(new Error("Product renderer became unresponsive."))
-    );
+    // The window event also follows a close that the page refused. The page event does not.
+    window.webContents.on("unresponsive", () => {
+      this.#onError(new Error("Product renderer became unresponsive."));
+      // A close that waits for the page has its own deadline.
+      if (this.#view !== view || !view.ready || this.#closeAnswer) return;
+      void this.#prompt
+        .askReload(window)
+        .then(async reload => {
+          if (reload) await this.#recover(view);
+        })
+        .catch(this.#onError);
+    });
+    window.webContents.on("responsive", () => {
+      if (this.#view === view) this.#prompt.dismiss();
+    });
     window.on("closed", () => {
-      if (this.#window !== window) return;
-      this.#links.reset();
-      this.#window = null;
+      if (this.#view === view || this.#replaced === view) this.#destroy();
     });
   }
 
@@ -427,28 +403,55 @@ export class ProductWindow {
     });
   }
 
-  async #recoverRenderer(window: BrowserWindow): Promise<void> {
-    if (this.#window !== window || window.isDestroyed()) return;
-    const recoveryURL = window.webContents.getURL() || this.#origin;
-    this.#window = null;
-    await this.create(recoveryURL);
-    if (!window.isDestroyed()) window.destroy();
+  /**
+   * Replaces a window whose page crashed or does not answer. The earlier window stays until the
+   * new one shows the product. A load that fails asks the operator, so the window never stays dead
+   * without an action.
+   */
+  async #recover(view: ProductView): Promise<void> {
+    if (this.#view !== view || view.window.isDestroyed()) return;
+    this.#prompt.dismiss();
+    const url = view.window.webContents.getURL() || this.#origin;
+    const saved = await readWindowState(this.#windowStatePath);
+    // Another recovery, a close or a runtime handoff can win during the read.
+    if (this.#view !== view || view.window.isDestroyed()) return;
+    this.#replaced = view;
+    try {
+      await this.#open(url, saved);
+    } catch (error) {
+      if (this.#replaced !== view) return;
+      this.#replaced = null;
+      this.#view = view;
+      this.#onError(asError(error));
+      await this.#ask(view, "load");
+      return;
+    }
+    if (this.#replaced !== view) return;
+    this.#replaced = null;
+    if (!view.window.isDestroyed()) view.window.destroy();
+  }
+
+  async #ask(view: ProductView, cause: ReopenCause): Promise<void> {
+    const answer = await this.#prompt.askReopen(view.window, cause);
+    if (answer === "quit") this.#onQuit();
+    if (answer === "reopen") await this.#recover(view);
   }
 
   /**
-   * Loads `url` over the page the window shows. A load the operator cancels with Stay on the
-   * unload prompt resolves: the page keeps its edits, and a caller such as the runtime reconnect
-   * must not retry it and ask again. Any other load failure still rejects. A declined unload
-   * never commits a navigation, so a main-frame `did-fail-load` marks a real failure even when
-   * a prompt for another close or reload was declined during this load.
+   * Loads `url` over the page the window shows. Stay on the unload prompt cancels the load and
+   * resolves `false`: the page keeps its edits, so a caller such as the runtime reconnect must not
+   * try again. Any other failure rejects. A declined unload never commits a navigation, so a page
+   * that is gone marks a real failure, even when a prompt for another close was declined.
    */
-  async #loadOver(window: BrowserWindow, url: string): Promise<void> {
+  async #loadOver(view: ProductView, url: string): Promise<boolean> {
     if (this.#shellLoadsInFlight === 0) this.#unloadDeclined = false;
     this.#shellLoadsInFlight += 1;
     try {
-      await window.loadURL(url, SHELL_LOAD_OPTIONS);
+      await loadShellPage(view, url);
+      return true;
     } catch (error) {
-      if (!this.#unloadDeclined || this.#loadFailed) throw error;
+      if (!this.#unloadDeclined || view.routes.document !== "page") throw error;
+      return false;
     } finally {
       this.#shellLoadsInFlight -= 1;
       if (this.#shellLoadsInFlight === 0) this.#unloadDeclined = false;
@@ -456,16 +459,16 @@ export class ProductWindow {
   }
 
   #navigatePending(): void {
-    const window = this.#window;
-    if (!window || window.isDestroyed() || !this.#ready || this.#navigating) return;
+    const view = this.#view;
+    if (!view?.ready || view.window.isDestroyed() || this.#navigating) return;
     const path = this.#links.setReady();
     if (!path) return;
     const target = productNavigationURL(this.#origin, path);
-    if (window.webContents.getURL() === target) return;
+    if (view.routes.document === "page" && view.window.webContents.getURL() === target) return;
     // A shell that listens changes its own route, so its pages and unsaved edits stay.
-    if (this.#routes?.open(target)) return;
+    if (view.routes.open(target)) return;
     this.#navigating = true;
-    void this.#loadOver(window, target)
+    void this.#loadOver(view, target)
       .catch(this.#onError)
       .finally(() => {
         this.#navigating = false;
@@ -483,9 +486,9 @@ export class ProductWindow {
   }
 
   async #save(): Promise<void> {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return;
-    const bounds = this.#placement?.snapshot(window);
+    const view = this.#view;
+    if (!view || view.window.isDestroyed()) return;
+    const bounds = view.placement.snapshot(view.window);
     if (!bounds) return;
     const state: StoredWindowState = {
       ...bounds,

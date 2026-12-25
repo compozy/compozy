@@ -1,11 +1,14 @@
 package sshsetup
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -20,7 +23,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -56,19 +61,38 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		forwarded := make(chan struct{})
-		done := make(chan error, 1)
+		connection := &sshProcess{ready: make(chan struct{}), done: make(chan struct{})}
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
-		ready, _, err := awaitForward(ctx, forwarded, done)
-		if ready || !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("unconfirmed forward at %s was published: ready=%t, error=%v", port.Addr(), ready, err)
+		if err := connection.awaitReady(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("unconfirmed forward at %s was accepted: %v", port.Addr(), err)
 		}
-		close(forwarded)
-		ready, _, err = awaitForward(t.Context(), forwarded, done)
-		if !ready || err != nil {
-			t.Fatalf("confirmed forward was refused: ready=%t, error=%v", ready, err)
+		close(connection.ready)
+		if err := connection.awaitReady(t.Context()); err != nil {
+			t.Fatalf("confirmed forward was refused: %v", err)
 		}
+	})
+	t.Run("Should not count the time of an answer in the budget of a command", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			limit := limitCommand(t.Context(), commandBudget)
+			defer limit.stop()
+			answer := limit.prompts(func(ctx context.Context, _ string, _ func(string) error) error {
+				<-time.After(promptBudget - time.Second)
+				return ctx.Err()
+			})
+			if err := answer(limit.ctx, "password", nil); err != nil {
+				t.Fatalf("answer inside its own limit = %v", err)
+			}
+			<-time.After(commandBudget - time.Second)
+			if err := limit.ctx.Err(); err != nil {
+				t.Fatalf("command inside the budget after the answer = %v", err)
+			}
+			<-limit.ctx.Done()
+			if cause := context.Cause(limit.ctx); !errors.Is(cause, context.DeadlineExceeded) {
+				t.Fatalf("end of the budget = %v, want %v", cause, context.DeadlineExceeded)
+			}
+		})
 	})
 	t.Run("Should pin every command and disable SSH connection sharing (UT-040)", func(t *testing.T) {
 		t.Parallel()
@@ -134,6 +158,71 @@ func TestSSHSetupReleaseAndArguments(t *testing.T) {
 		}, errors.New("exit 22")))
 		if err.Code != "ssh_install_download_failed" || err.Details["last_line"] != "curl: (22) 404" {
 			t.Fatalf("download failure = %+v", err)
+		}
+	})
+
+	t.Run("Should install after a killed install and stop while another install runs", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("the installer runs on Linux and macOS")
+		}
+		home, tools := t.TempDir(), t.TempDir()
+		payload := []byte("#!/bin/sh\nexit 0\n")
+		var archive bytes.Buffer
+		zipper := gzip.NewWriter(&archive)
+		files := tar.NewWriter(zipper)
+		err := files.WriteHeader(&tar.Header{Name: "compozy", Mode: 0o755, Size: int64(len(payload))})
+		if err == nil {
+			_, err = files.Write(payload)
+		}
+		if err := errors.Join(err, files.Close(), zipper.Close()); err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(tools, testArchive)
+		for path, data := range map[string][]byte{
+			source: archive.Bytes(),
+			// The tools replace the network and the wait between two attempts.
+			filepath.Join(tools, "curl"):  []byte("#!/bin/sh\ncp '" + source + "' \"$5\"\n"),
+			filepath.Join(tools, "sleep"): []byte("#!/bin/sh\nexit 0\n"),
+		} {
+			if err := os.WriteFile(path, data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lock := filepath.Join(home, ".compozy", "runtime", ".ssh-setup-lock")
+		if err := os.MkdirAll(lock, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		install := func() error {
+			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-s", "--",
+				"https://example.test/"+testArchive, testVersion, fmt.Sprintf("%x", sha256.Sum256(archive.Bytes())))
+			cmd.Env = []string{"HOME=" + home, "PATH=" + tools + ":/usr/bin:/bin:/usr/sbin:/sbin"}
+			cmd.Stdin = strings.NewReader(installScript)
+			var output bytes.Buffer
+			cmd.Stderr = &output
+			err := cmd.Run()
+			code := -1
+			if cmd.ProcessState != nil {
+				code = cmd.ProcessState.ExitCode()
+			}
+			return installFailure(testTarget, commandResult{code: code, stderr: output.Bytes()}, err)
+		}
+		if err := install(); !errors.Is(err, errInstallBusy) {
+			t.Fatalf("install beside a running install = %v, want %v", err, errInstallBusy)
+		}
+		killed := time.Now().Add(-20 * time.Minute)
+		if err := os.Chtimes(lock, killed, killed); err != nil {
+			t.Fatal(err)
+		}
+		if err := install(); err != nil {
+			t.Fatalf("install after a killed install: %v", err)
+		}
+		installed, err := os.ReadFile(filepath.Join(home, ".compozy", "bin", "compozy"))
+		if err != nil || !bytes.Equal(installed, payload) {
+			t.Fatalf("installed program = %q, %v", installed, err)
+		}
+		if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("install lock after the install = %v, want none", err)
 		}
 	})
 
@@ -657,6 +746,99 @@ func TestSSHAskpass(t *testing.T) {
 	})
 }
 
+func TestSSHConnectionReuse(t *testing.T) {
+	t.Parallel()
+	t.Run("Should sign in once for a setup and give the connection to the forward", func(t *testing.T) {
+		t.Parallel()
+		f := newSharingFixture(t)
+		f.manager.forwards.ssh = f.ssh
+		owner, removeRoute := context.WithCancel(t.Context())
+		t.Cleanup(removeRoute)
+		f.registry.register = func(ctx context.Context, route store.ComputerRoute) error {
+			_, err := f.manager.Forward(ctx, owner, route)
+			return err
+		}
+		awaitSetupState(t, f.manager, f.start(t), StepDone)
+		connection := awaitResult(t, f.ssh.started)
+		if extra, direct := len(f.ssh.started), f.ssh.direct.Load(); extra != 0 || direct != 0 {
+			t.Fatalf("setup opened %d more connections and ran %d commands without its connection", extra, direct)
+		}
+		sockets, err := os.ReadDir(f.manager.controlSockets())
+		if err != nil || len(sockets) != 0 {
+			t.Fatalf("control sockets after the setup = %v, %v; want none", sockets, err)
+		}
+		select {
+		case <-connection.done:
+			t.Fatal("the forward lost its connection when the setup ended")
+		default:
+		}
+		removeRoute()
+		awaitResult(t, connection.done)
+	})
+
+	t.Run("Should close the connection when no forward takes it", func(t *testing.T) {
+		t.Parallel()
+		f := newSharingFixture(t)
+		awaitSetupState(t, f.manager, f.start(t), StepDone)
+		awaitResult(t, awaitResult(t, f.ssh.started).done)
+	})
+
+	t.Run("Should ask for a key or an agent when a reconnect cannot sign in", func(t *testing.T) {
+		t.Parallel()
+		f := newSetupFixture(t, true)
+		f.manager.forwards.ssh = f.ssh
+		f.ssh.refusal = &commandResult{code: 255, stderr: []byte("pedro@10.0.0.42: Permission denied (password).")}
+		_, err := f.manager.Forward(t.Context(), t.Context(), testTarget.route())
+		fault, ok := errors.AsType[*Failure](err)
+		if !ok || fault.Code != CodeAuthFailed || fault.HTTPStatus != http.StatusServiceUnavailable ||
+			!strings.Contains(fault.Message, "SSH key or agent") {
+			t.Fatalf("reconnect without an operator = %+v, want %s with the next step", err, CodeAuthFailed)
+		}
+	})
+
+	t.Run("Should only connect again when an updated computer already runs the release", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, running string
+			installs      bool
+		}{
+			{name: "the release", running: testVersion},
+			{name: "an older release", running: "0.7.0", installs: true},
+		} {
+			f := newSetupFixture(t, true)
+			var installed atomic.Bool
+			f.ssh.runCommand = func(_ context.Context, args []string, _ io.Reader) (commandResult, error) {
+				command := args[len(args)-1]
+				switch {
+				case command == remoteShellCommand(findCompozy):
+					return commandResult{stdout: []byte("/opt/compozy")}, nil
+				case strings.Contains(command, "version --json"):
+					return commandResult{stdout: fmt.Appendf(nil, `{"remote_protocol":{"min":%d,"max":%d}}`,
+						remoteproto.CurrentProtocol.Min, remoteproto.CurrentProtocol.Max)}, nil
+				case strings.Contains(command, "service status --json"):
+					return commandResult{stdout: []byte(`{"manager":"systemd --user","running":true}`)}, nil
+				case strings.Contains(command, " status -o jsonl"):
+					return commandResult{
+						stdout: fmt.Appendf(nil, `{"daemon":{"version":%q},"section":"daemon"}`, tc.running),
+					}, nil
+				case strings.Contains(command, "service install"):
+					installed.Store(true)
+				}
+				return successCommand(command), nil
+			}
+			id, err := f.manager.StartUpdate(t.Context(), testComputerID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			awaitSetupState(t, f.manager, id, StepDone)
+			if installed.Load() != tc.installs {
+				t.Fatalf("update of a computer with %s installed the service: %t, want %t",
+					tc.name, installed.Load(), tc.installs)
+			}
+		}
+	})
+}
+
 func readAskpassAnswer(ctx context.Context, env []string) (string, error) {
 	const prefix = promptEndpointEnv + "="
 	index := slices.IndexFunc(env, func(entry string) bool { return strings.HasPrefix(entry, prefix) })
@@ -688,7 +870,29 @@ type setupFixture struct {
 
 func newSetupFixture(t *testing.T, pin bool) setupFixture {
 	t.Helper()
-	home := t.TempDir()
+	return newSetupFixtureAt(t, t.TempDir(), pin)
+}
+
+// newSharingFixture uses a home with a short path, because the path of a unix socket has a limit.
+func newSharingFixture(t *testing.T) setupFixture {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("OpenSSH has no control sockets on Windows")
+	}
+	home, err := os.MkdirTemp("/tmp", "cz-ssh-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(home); err != nil {
+			t.Error(err)
+		}
+	})
+	return newSetupFixtureAt(t, home, true)
+}
+
+func newSetupFixtureAt(t *testing.T, home string, pin bool) setupFixture {
+	t.Helper()
 	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, "compozy.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -707,7 +911,7 @@ func newSetupFixture(t *testing.T, pin bool) setupFixture {
 		Verifier: release.Verifier, Logger: slog.New(slog.NewTextHandler(&log, nil)),
 	})
 	t.Cleanup(manager.Close)
-	shell := &fixtureSSH{commands: make(chan string, 32)}
+	shell := &fixtureSSH{commands: make(chan string, 32), started: make(chan *sshProcess, 32)}
 	manager.ssh = shell
 	if pin {
 		if err := manager.ensurePins(); err != nil {
@@ -817,6 +1021,46 @@ type fixtureSSH struct {
 	commands   chan string
 	runWithEnv func(context.Context, []string) error
 	runCommand func(context.Context, []string, io.Reader) (commandResult, error)
+	// started holds each opened connection, and direct counts the commands that did not use one of them.
+	started chan *sshProcess
+	direct  atomic.Int32
+	open    sync.Map
+	// refusal ends each connection before it signs in.
+	refusal *commandResult
+}
+
+// controlPath returns the option that OpenSSH applies: the first one.
+func controlPath(args []string) string {
+	for _, arg := range args {
+		if path, ok := strings.CutPrefix(arg, "ControlPath="); ok {
+			return path
+		}
+	}
+	return ""
+}
+
+func (f *fixtureSSH) start(ctx context.Context, args, env []string) *sshProcess {
+	f.commands <- "connection"
+	process := &sshProcess{ready: make(chan struct{}), done: make(chan struct{})}
+	f.started <- process
+	go func() {
+		defer close(process.done)
+		if f.refusal != nil {
+			process.result, process.err = *f.refusal, errors.New("exit status 255")
+			return
+		}
+		if f.runWithEnv != nil {
+			if process.err = f.runWithEnv(ctx, env); process.err != nil {
+				return
+			}
+		}
+		f.open.Store(controlPath(args), true)
+		defer f.open.Delete(controlPath(args))
+		close(process.ready)
+		<-ctx.Done()
+		process.err = ctx.Err()
+	}()
+	return process
 }
 
 func (*fixtureSSH) resolve(context.Context, Request) (target, error) { return testTarget, nil }
@@ -824,6 +1068,9 @@ func (*fixtureSSH) resolve(context.Context, Request) (target, error) { return te
 func (f *fixtureSSH) run(ctx context.Context, args []string, stdin io.Reader, env []string) (commandResult, error) {
 	cmd := args[len(args)-1]
 	f.commands <- cmd
+	if _, shared := f.open.Load(controlPath(args)); !shared {
+		f.direct.Add(1)
+	}
 	if f.runWithEnv != nil {
 		return commandResult{}, f.runWithEnv(ctx, env)
 	}
@@ -934,9 +1181,10 @@ func planLimitFailure() error {
 }
 
 type fixtureRegistry struct {
-	mu     sync.Mutex
-	events []Status
-	added  bool
+	mu       sync.Mutex
+	events   []Status
+	added    bool
+	register func(context.Context, store.ComputerRoute) error
 }
 
 func (f *fixtureRegistry) HasSSHRoute(context.Context, string, string) (bool, error) {
@@ -945,9 +1193,12 @@ func (f *fixtureRegistry) HasSSHRoute(context.Context, string, string) (bool, er
 func (*fixtureRegistry) SSHUpdateTarget(context.Context, string, remoteproto.ComputerID) (store.ComputerRoute, error) {
 	return testTarget.route(), nil
 }
-func (*fixtureRegistry) RegisterSSHComputer(
-	context.Context, string, string, remoteproto.ComputerID, store.ComputerRoute,
+func (f *fixtureRegistry) RegisterSSHComputer(
+	ctx context.Context, _, _ string, _ remoteproto.ComputerID, route store.ComputerRoute,
 ) error {
+	if f.register != nil {
+		return f.register(ctx, route)
+	}
 	return nil
 }
 func (*fixtureRegistry) WaitForSSHComputer(context.Context, string, remoteproto.ComputerID) error {

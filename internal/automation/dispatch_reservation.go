@@ -71,24 +71,40 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 		return scheduledRun, err
 	}
 	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
-		retiredErr := req.Job.ValidateForWrite("dispatch.job")
-		d.logger.Warn(
-			"automation.dispatch.retired_target_skipped",
-			"job_id", strings.TrimSpace(req.Job.ID),
-			"job_name", strings.TrimSpace(req.Job.Name),
-			"target", "task",
-		)
-		return d.finishRun(ctx, scheduledRun, RunCancelled, retiredErr)
+		return d.refuseRetiredTarget(ctx, req.Job, scheduledRun)
 	}
-	if (req.Trigger != nil && req.Trigger.TargetKind.Normalize() == TargetKindAgentInstance) ||
-		(req.Job != nil && req.Job.TargetKind.Normalize() == TargetKindAgentInstance) {
+	if req.targetsAgentInstance() {
 		return d.dispatchInstanceEvent(ctx, req, scheduledRun, attempt)
 	}
 	if req.loopTarget() != nil {
 		return d.dispatchLoopBackedAttempt(ctx, req, scheduledRun, attempt)
 	}
+	if req.onReserved != nil {
+		req.onReserved(*cloneRun(scheduledRun))
+		ctx = runtimeOwnedContext(ctx)
+	}
 
 	return d.dispatchAgentSession(ctx, req, scheduledRun, attempt)
+}
+
+func (r *DispatchRequest) targetsAgentInstance() bool {
+	return (r.Trigger != nil && r.Trigger.TargetKind.Normalize() == TargetKindAgentInstance) ||
+		(r.Job != nil && r.Job.TargetKind.Normalize() == TargetKindAgentInstance)
+}
+
+// refuseRetiredTarget cancels the reserved run of a job that still has a retired task target.
+func (d *Dispatcher) refuseRetiredTarget(ctx context.Context, job *Job, reserved *Run) (*Run, error) {
+	retiredErr := job.ValidateForWrite("dispatch.job")
+	d.logger.Warn(
+		"automation.dispatch.retired_target_skipped",
+		"job_id", strings.TrimSpace(job.ID),
+		"job_name", strings.TrimSpace(job.Name),
+		"target", "task",
+	)
+	if reserved == nil {
+		return nil, retiredErr
+	}
+	return d.finishRun(ctx, reserved, RunCancelled, retiredErr)
 }
 
 func (d *Dispatcher) recordSignInSkip(ctx context.Context, req DispatchRequest) (*Run, error) {
@@ -140,6 +156,8 @@ func (d *Dispatcher) dispatchAgentSession(
 			errors.New("automation: session creator returned empty session"),
 		)
 	}
+
+	defer d.trackSessionDepth(ctx, createdSession.ID)()
 
 	runningRun, err := d.transitionRun(ctx, scheduledRun, func(run *Run, _ time.Time) {
 		run.Status = RunRunning
@@ -287,6 +305,10 @@ func (d *Dispatcher) reserveExistingRun(ctx context.Context, req DispatchRequest
 	if err != nil {
 		if reserved.Status == RunScheduled && scheduledAdmissionInterrupted(ctx, req, err) {
 			return reserved, errors.Join(errScheduledAdmissionDeferred, err)
+		}
+		if reserved.Status == RunScheduled && req.Kind != DispatchKindSchedule {
+			// The webhook claim never started, so the ingress can release it for a later delivery.
+			return nil, err
 		}
 		return reserved, err
 	}

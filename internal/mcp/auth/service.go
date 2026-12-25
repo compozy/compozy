@@ -100,11 +100,14 @@ type httpDoer interface {
 func (s *Service) clientFor(cfg ServerConfig) httpDoer { return s.sdkHTTPClientFor(cfg) }
 
 func (s *Service) sdkHTTPClientFor(cfg ServerConfig) *http.Client {
-	base := s.client
+	return s.authorizedHTTPClient(cfg, s.baseHTTPClient(cfg))
+}
+
+func (s *Service) baseHTTPClient(cfg ServerConfig) *http.Client {
 	if strings.TrimSpace(cfg.CatalogEntry) != "" {
-		base = s.catalogClient.HTTPClient()
+		return s.catalogClient.HTTPClient()
 	}
-	return s.authorizedHTTPClient(cfg, base)
+	return s.client
 }
 
 // LoginState holds the short-lived in-memory authorization flow state.

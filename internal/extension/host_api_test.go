@@ -489,6 +489,105 @@ func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
 			t.Fatalf("sessions/list = %+v, want only successor %s", rows, replacement.Child.ID)
 		}
 	})
+
+	// Invariant: the list takes the archive state from the inventory, and a workspace filter does not
+	// read the sessions of other workspaces.
+	t.Run("Should filter live, stopped and archived sessions without a status read for each", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant("ext-allowed", []string{"sessions/list"}, []string{"session.read"})
+		foreign := env.addForeignWorkspace(t)
+		create := func(workspaceID string, stop, archive bool) string {
+			t.Helper()
+			sess, err := env.sessions.Create(t.Context(), new(session.CreateOpts{
+				AgentName: "coder", Workspace: workspaceID, Type: session.SessionTypeSystem,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stop {
+				if err := env.sessions.Stop(t.Context(), sess.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if archive {
+				if _, err := env.sessions.Archive(t.Context(), workspaceID, sess.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return sess.ID
+		}
+		live, stopped := create(env.workspaceID, false, false), create(env.workspaceID, true, false)
+		archived := create(env.workspaceID, true, true)
+		foreignLive, foreignStopped := create(foreign.ID, false, false), create(foreign.ID, true, false)
+		foreignArchived := create(foreign.ID, true, true)
+
+		for _, tc := range []struct {
+			name      string
+			params    map[string]string
+			want      []string
+			fullReads int
+		}{
+			{"active sessions of one workspace", map[string]string{"workspace": env.workspaceID},
+				[]string{live, stopped}, 0},
+			{"archived sessions of one workspace", map[string]string{"workspace": env.workspaceID, "archive": "only"},
+				[]string{archived}, 0},
+			{"every session of one workspace", map[string]string{"workspace": env.workspaceID, "archive": "include"},
+				[]string{live, stopped, archived}, 0},
+			{"active sessions of every workspace", map[string]string{},
+				[]string{live, stopped, foreignLive, foreignStopped}, 1},
+			{"archived sessions of every workspace", map[string]string{"archive": "only"},
+				[]string{archived, foreignArchived}, 1},
+		} {
+			reads := &inventoryReadSessionManager{Manager: env.sessions}
+			env.handler.sessions = reads
+			result, err := env.call(t, "ext-allowed", "sessions/list", tc.params)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			var rows []hostAPISessionSummary
+			decodeResult(t, result, &rows)
+			got := make([]string, 0, len(rows))
+			for _, row := range rows {
+				got = append(got, row.ID)
+				if want := row.ID == archived || row.ID == foreignArchived; (row.ArchivedAt != nil) != want {
+					t.Fatalf(
+						"%s: session %s archived_at = %v, want archived = %t",
+						tc.name,
+						row.ID,
+						row.ArchivedAt,
+						want,
+					)
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(tc.want)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("%s: sessions/list = %v, want %v", tc.name, got, tc.want)
+			}
+			if reads.statusReads != 0 || reads.fullReads != tc.fullReads {
+				t.Fatalf("%s: %d status reads and %d full reads, want 0 and %d",
+					tc.name, reads.statusReads, reads.fullReads, tc.fullReads)
+			}
+		}
+	})
+}
+
+// inventoryReadSessionManager counts the reads that make a list expensive on a large catalog.
+type inventoryReadSessionManager struct {
+	*session.Manager
+	statusReads int
+	fullReads   int
+}
+
+func (m *inventoryReadSessionManager) Status(ctx context.Context, id string) (*session.Info, error) {
+	m.statusReads++
+	return m.Manager.Status(ctx, id)
+}
+
+func (m *inventoryReadSessionManager) ListAll(ctx context.Context) ([]*session.Info, error) {
+	m.fullReads++
+	return m.Manager.ListAll(ctx)
 }
 
 // TestVerdictAndUsageWorkspaceBindings checks the Host API binding boundary.
@@ -2270,6 +2369,38 @@ func TestHostAPIHandlerListLogsReturnsFilteredEventsWithSince(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("logs/list len = 0, want at least one event")
 	}
+
+	// The sequence of an event is the cursor, so an extension reads the same rows in smaller pages.
+	want := make([]int64, 0, len(events))
+	for index := range events {
+		want = append(want, events[index].Sequence)
+	}
+	slices.Sort(want)
+	limit, cursor := max(1, len(want)/3), want[len(want)-1]+1
+	var paged []int64
+	for full := true; full && len(paged) <= len(want); {
+		result, err := env.call(t, "ext-observe", "logs/list", map[string]any{
+			"workspace_id": env.workspaceID,
+			"session_id":   sess.ID,
+			"since":        since,
+			"limit":        limit,
+			"before_seq":   cursor,
+		})
+		if err != nil {
+			t.Fatalf("Handle(logs/list before %d) error = %v", cursor, err)
+		}
+		var page []hostAPISessionEvent
+		decodeResult(t, result, &page)
+		for index := range page {
+			cursor = min(cursor, page[index].Sequence)
+			paged = append(paged, page[index].Sequence)
+		}
+		full = len(page) == limit
+	}
+	slices.Sort(paged)
+	if want[0] <= 0 || !slices.Equal(paged, want) {
+		t.Fatalf("logs/list pages = %v, want the sequences %v", paged, want)
+	}
 }
 
 func TestHostAPIHandlerListLogsRequiresPermission(t *testing.T) {
@@ -3036,6 +3167,9 @@ func TestHostAPIHandlerAutomationJobCRUDAndRunQueries(t *testing.T) {
 	if got, want := created.WorkspaceID, env.workspaceID; got != want {
 		t.Fatalf("created workspace_id = %q, want %q", got, want)
 	}
+	if got, want := created.FailureLimit, automationpkg.DefaultFailureLimit(); got != want {
+		t.Fatalf("created failure_limit = %d, want %d", got, want)
+	}
 
 	listResult, err := env.call(t, "ext-automation", "automation/jobs", map[string]any{
 		"scope":        "workspace",
@@ -3539,6 +3673,220 @@ func TestHostAPIHandlerAutomationTriggerCRUDAndConfigGuardrails(t *testing.T) {
 		); err != nil {
 			t.Fatalf("Handle(automation/triggers/delete) error = %v", err)
 		}
+	})
+
+	t.Run("Should let a client only turn a package automation on or off", func(t *testing.T) {
+		t.Parallel()
+
+		env := newHostAPITestEnv(t)
+		extName := "ext-automation-package"
+		env.grant(
+			extName,
+			[]string{
+				"automation/jobs/update",
+				"automation/jobs/delete",
+				"automation/triggers/update",
+				"automation/triggers/delete",
+			},
+			[]string{"automation.write"},
+		)
+		job, err := env.registry.CreateJob(testutil.Context(t), automationpkg.Job{
+			ProfileID:   store.DefaultProfileID,
+			ID:          "job-package-host-api",
+			Scope:       automationpkg.AutomationScopeWorkspace,
+			Name:        "package-host-api-job",
+			AgentName:   "coder",
+			WorkspaceID: env.workspaceID,
+			Prompt:      "Package prompt",
+			Schedule: &automationpkg.ScheduleSpec{
+				Mode:     automationpkg.ScheduleModeEvery,
+				Interval: "1h",
+			},
+			Enabled:   true,
+			Retry:     automationpkg.DefaultRetryConfig(),
+			FireLimit: automationpkg.DefaultFireLimitConfig(),
+			Source:    automationpkg.JobSourcePackage,
+		})
+		if err != nil {
+			t.Fatalf("CreateJob(package) error = %v", err)
+		}
+		trigger, err := env.registry.CreateTrigger(testutil.Context(t), automationpkg.Trigger{
+			ProfileID:   store.DefaultProfileID,
+			ID:          "trigger-package-host-api",
+			Scope:       automationpkg.AutomationScopeWorkspace,
+			Name:        "package-host-api-trigger",
+			AgentName:   "coder",
+			WorkspaceID: env.workspaceID,
+			Prompt:      `Package {{ index .Data "repo" }}`,
+			Event:       "ext.github.push",
+			Enabled:     true,
+			Retry:       automationpkg.DefaultRetryConfig(),
+			FireLimit:   automationpkg.DefaultFireLimitConfig(),
+			Source:      automationpkg.JobSourcePackage,
+		})
+		if err != nil {
+			t.Fatalf("CreateTrigger(package) error = %v", err)
+		}
+
+		for _, refused := range []struct {
+			method string
+			params map[string]any
+		}{
+			{
+				method: "automation/jobs/update",
+				params: map[string]any{"id": job.ID, "enabled": false, "expires_at": "2099-01-01T00:00:00Z"},
+			},
+			{
+				method: "automation/triggers/update",
+				params: map[string]any{
+					"id": trigger.ID, "enabled": false, "target_instance_scope": env.workspaceID,
+				},
+			},
+			{method: "automation/jobs/delete", params: map[string]any{"id": job.ID}},
+			{method: "automation/triggers/delete", params: map[string]any{"id": trigger.ID}},
+		} {
+			_, err := env.call(t, extName, refused.method, refused.params)
+			assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+			assertErrorContains(t, err, "managed automation")
+		}
+
+		for method, id := range map[string]string{
+			"automation/jobs/update":     job.ID,
+			"automation/triggers/update": trigger.ID,
+		} {
+			result, err := env.call(t, extName, method, map[string]any{"id": id, "enabled": false})
+			if err != nil {
+				t.Fatalf("Handle(%s package enabled-only) error = %v", method, err)
+			}
+			var updated struct {
+				Enabled bool `json:"enabled"`
+			}
+			decodeResult(t, result, &updated)
+			if updated.Enabled {
+				t.Fatalf("Handle(%s package enabled-only) enabled = true, want false", method)
+			}
+		}
+	})
+}
+
+func TestHostAPIHandlerAutomationInstanceSettings(t *testing.T) {
+	t.Parallel()
+
+	const extName = "ext-automation-instance"
+	grantWrites := func(env *hostAPITestEnv) {
+		env.grant(
+			extName,
+			[]string{
+				"automation/jobs/create",
+				"automation/jobs/update",
+				"automation/triggers/create",
+				"automation/triggers/update",
+			},
+			[]string{"automation.write"},
+		)
+	}
+
+	t.Run("Should store every setting of an agent instance job", func(t *testing.T) {
+		t.Parallel()
+
+		env := newHostAPITestEnv(t)
+		grantWrites(env)
+		createResult, err := env.call(t, extName, "automation/jobs/create", map[string]any{
+			"name":                  "host-api-instance-job",
+			"scope":                 "workspace",
+			"workspace_id":          env.workspace.RootDir,
+			"target_kind":           "agent_instance",
+			"target_instance_scope": env.workspace.RootDir,
+			"agent_name":            "coder",
+			"schedule":              map[string]any{"mode": "every", "interval": "5m"},
+			"expires_at":            "2099-01-01T00:00:00Z",
+			"delivery_mode":         "report_always",
+			"respect_quiet_window":  false,
+			"required_reads": []map[string]any{{
+				"id":            "thread",
+				"tool":          "mcp__mail__get_thread",
+				"expected_args": map[string]string{"threadId": "A"},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("Handle(automation/jobs/create instance settings) error = %v", err)
+		}
+		var created automationpkg.Job
+		decodeResult(t, createResult, &created)
+		stored, err := env.automation.GetJob(testutil.Context(t), created.ID)
+		if err != nil {
+			t.Fatalf("GetJob(created) error = %v", err)
+		}
+		if got, want := stored.TargetInstanceScope, env.workspaceID; got != want {
+			t.Fatalf("created target_instance_scope = %q, want the resolved workspace %q", got, want)
+		}
+		wantExpiry := time.Date(2099, time.January, 1, 0, 0, 0, 0, time.UTC)
+		if stored.ExpiresAt == nil || !stored.ExpiresAt.Equal(wantExpiry) {
+			t.Fatalf("created expires_at = %v, want %v", stored.ExpiresAt, wantExpiry)
+		}
+		if got, want := stored.DeliveryMode, "report_always"; got != want {
+			t.Fatalf("created delivery_mode = %q, want %q", got, want)
+		}
+		if stored.RespectsQuietWindow() {
+			t.Fatal("created respect_quiet_window = true, want false")
+		}
+		if len(stored.RequiredReads) != 1 || stored.RequiredReads[0].ID != "thread" ||
+			stored.RequiredReads[0].ExpectedArgs["threadId"] != "A" {
+			t.Fatalf("created required_reads = %#v, want the thread read", stored.RequiredReads)
+		}
+
+		if _, err := env.call(t, extName, "automation/jobs/update", map[string]any{
+			"id":                   created.ID,
+			"clear_expires_at":     true,
+			"delivery_mode":        "check",
+			"respect_quiet_window": true,
+			"required_reads":       []map[string]any{},
+		}); err != nil {
+			t.Fatalf("Handle(automation/jobs/update instance settings) error = %v", err)
+		}
+		stored, err = env.automation.GetJob(testutil.Context(t), created.ID)
+		if err != nil {
+			t.Fatalf("GetJob(updated) error = %v", err)
+		}
+		if stored.ExpiresAt != nil || stored.EffectiveDeliveryMode() != "check" || !stored.RespectsQuietWindow() ||
+			len(stored.RequiredReads) != 0 {
+			t.Fatalf("updated job settings = %#v, want them cleared", stored)
+		}
+	})
+
+	t.Run("Should store the instance scope of a trigger and refuse a change of it", func(t *testing.T) {
+		t.Parallel()
+
+		env := newHostAPITestEnv(t)
+		grantWrites(env)
+		createResult, err := env.call(t, extName, "automation/triggers/create", map[string]any{
+			"name":                  "host-api-instance-trigger",
+			"scope":                 "workspace",
+			"workspace_id":          env.workspaceID,
+			"target_kind":           "agent_instance",
+			"target_instance_scope": env.workspaceID,
+			"agent_name":            "coder",
+			"event":                 "ext.github.push",
+		})
+		if err != nil {
+			t.Fatalf("Handle(automation/triggers/create instance scope) error = %v", err)
+		}
+		var created apicontract.TriggerPayload
+		decodeResult(t, createResult, &created)
+		stored, err := env.automation.GetTrigger(testutil.Context(t), created.ID)
+		if err != nil {
+			t.Fatalf("GetTrigger(created) error = %v", err)
+		}
+		if got, want := stored.TargetInstanceScope, env.workspaceID; got != want {
+			t.Fatalf("created target_instance_scope = %q, want %q", got, want)
+		}
+
+		_, err = env.call(t, extName, "automation/triggers/update", map[string]any{
+			"id":                    created.ID,
+			"target_instance_scope": "global",
+		})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+		assertErrorContains(t, err, "target identity is immutable")
 	})
 }
 
@@ -4412,6 +4760,12 @@ func (m *recordingHostAPISessionManager) ListAll(context.Context) ([]*session.In
 	return nil, errors.New("unexpected ListAll call")
 }
 
+func (m *recordingHostAPISessionManager) ListForWorkspace(
+	ctx context.Context, _ string, _ store.ReadScope,
+) ([]*session.Info, error) {
+	return m.ListAll(ctx)
+}
+
 func (m *recordingHostAPISessionManager) Status(_ context.Context, id string) (*session.Info, error) {
 	for _, info := range m.infos {
 		if info.ID == id {
@@ -4735,6 +5089,12 @@ func (s promptSessionManagerStub) ListAll(ctx context.Context) ([]*session.Info,
 	return nil, errors.New("unexpected list call")
 }
 
+func (s promptSessionManagerStub) ListForWorkspace(
+	ctx context.Context, _ string, _ store.ReadScope,
+) ([]*session.Info, error) {
+	return s.ListAll(ctx)
+}
+
 func (s promptSessionManagerStub) Status(ctx context.Context, id string) (*session.Info, error) {
 	if s.statusFn != nil {
 		return s.statusFn(ctx, id)
@@ -4969,6 +5329,15 @@ func TestHostAPIHiddenTriage(t *testing.T) {
 			{ID: "visible-child", WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID,
 				Type: session.SessionTypeSpawned, State: session.StateActive,
 				Lineage: &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: "visible"}},
+			// A fork is a new top-level session. A title session is internal work of the daemon.
+			{ID: "side-fork", WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID,
+				Type: session.SessionTypeUser, State: session.StateActive,
+				Lineage: &store.SessionLineage{Kind: store.LineageKindFork, ParentSessionID: "side"}},
+			{ID: "title", WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID,
+				Type: session.SessionTypeSpawned, State: session.StateActive,
+				Lineage: &store.SessionLineage{
+					Kind: store.LineageKindSpawn, ParentSessionID: "visible", SpawnRole: session.SpawnRoleAutoTitle,
+				}},
 			{
 				ID:          "visible",
 				WorkspaceID: env.workspaceID,
@@ -4983,8 +5352,9 @@ func TestHostAPIHiddenTriage(t *testing.T) {
 		}
 		var visible []hostAPISessionSummary
 		decodeResult(t, result, &visible)
-		if len(visible) != 2 ||
+		if len(visible) != 3 ||
 			!slices.ContainsFunc(visible, func(info hostAPISessionSummary) bool { return info.ID == "visible" }) ||
+			!slices.ContainsFunc(visible, func(info hostAPISessionSummary) bool { return info.ID == "side-fork" }) ||
 			!slices.ContainsFunc(visible, func(info hostAPISessionSummary) bool { return info.ID == "visible-child" }) {
 			t.Fatalf("public list=%+v", visible)
 		}

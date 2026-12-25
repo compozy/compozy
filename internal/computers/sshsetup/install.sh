@@ -7,12 +7,16 @@ lock="$home/runtime/.ssh-setup-lock"
 mkdir -p "$versions"
 elapsed=0
 until mkdir "$lock" 2>/dev/null; do
+    # An install ends in less than 15 minutes, so the owner of an older lock was killed.
+    if [ -n "$(find "$lock" -prune -mmin +15 2>/dev/null)" ]; then
+        rmdir "$lock" 2>/dev/null || :
+    fi
     elapsed=$((elapsed + 1))
     [ "$elapsed" -lt 240 ] || exit 75
     sleep 1
 done
 scratch=
-trap 'test -z "$scratch" || rm -rf "$scratch"; rmdir "$lock"' 0
+trap 'test -z "$scratch" || rm -rf "$scratch"; rmdir "$lock" 2>/dev/null || :' 0
 trap 'exit 125' HUP INT TERM
 scratch=$(mktemp -d "$versions/.ssh-install.XXXXXXXX")
 archive="$scratch/release.tar.gz"

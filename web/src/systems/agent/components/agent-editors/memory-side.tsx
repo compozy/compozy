@@ -6,6 +6,8 @@ import { History } from "@compozy/ui/icons";
 
 import { Button, StackedProgress, StatusDot, Timeline, TimelineEvent, cn } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import type { MemoryFullness } from "../../lib/agent-memory-notes";
 import { EditorCard } from "./rich-controls";
 
@@ -20,6 +22,17 @@ const FULLNESS_COPY = (locale: Locale): Record<MemoryFullness, string> => ({
     return m.agent_editors_its_all_notes_you_wrote_so_nothing_can({}, { locale });
   },
 });
+
+const FULLNESS_TONE = {
+  fine: { learned: "neutral", learnedDot: "faint", yours: "info", text: "text-fg" },
+  almost: { learned: "warning", learnedDot: "warning", yours: "info", text: "text-warning" },
+  full: {
+    learned: "destructive",
+    learnedDot: "destructive",
+    yours: "destructive",
+    text: "text-destructive",
+  },
+} as const satisfies Record<MemoryFullness, object>;
 
 export function FullnessCard({
   percent,
@@ -37,20 +50,11 @@ export function FullnessCard({
   const locale = useLocale();
 
   const share = learned + yours === 0 ? 0 : learned / (learned + yours);
-  const tone = fullness === "full" ? "destructive" : fullness === "almost" ? "warning" : "neutral";
+  const tone = FULLNESS_TONE[fullness];
   return (
     <EditorCard className="gap-3">
       <div className="flex items-baseline gap-1.5">
-        <span
-          className={cn(
-            "text-display-2xl font-medium tabular-nums",
-            fullness === "full"
-              ? "text-destructive"
-              : fullness === "almost"
-                ? "text-warning"
-                : "text-fg"
-          )}
-        >
+        <span className={cn("text-display-2xl font-medium tabular-nums", tone.text)}>
           {percent}%
         </span>
         <span className="text-small-body text-muted-foreground">
@@ -63,12 +67,12 @@ export function FullnessCard({
         segments={[
           {
             value: Math.round(percent * share),
-            tone,
+            tone: tone.learned,
             label: m.agent_editors_learned({}, { locale }),
           },
           {
             value: Math.round(percent * (1 - share)),
-            tone: fullness === "full" ? "destructive" : "info",
+            tone: tone.yours,
             label: m.agent_editors_yours({}, { locale }),
           },
         ]}
@@ -77,16 +81,18 @@ export function FullnessCard({
       <div className="flex gap-3 text-eyebrow text-muted-foreground tabular-nums empty:hidden">
         {learned > 0 ? (
           <span className="flex items-center gap-1.5">
-            <StatusDot size="sm" tone={tone === "neutral" ? "faint" : tone} />
-            {learned}
-            {m.agent_editors_learned_9({}, { locale })}
+            <StatusDot size="sm" tone={tone.learnedDot} />
+            {isSingular(learned, locale)
+              ? m.agent_editors_learned_count_one({ count: learned }, { locale })
+              : m.agent_editors_learned_count_other({ count: learned }, { locale })}
           </span>
         ) : null}
         {yours > 0 ? (
           <span className="flex items-center gap-1.5">
-            <StatusDot size="sm" tone={fullness === "full" ? "destructive" : "info"} />
-            {yours}
-            {m.agent_editors_yours_9({}, { locale })}
+            <StatusDot size="sm" tone={tone.yours} />
+            {isSingular(yours, locale)
+              ? m.agent_editors_yours_count_one({ count: yours }, { locale })
+              : m.agent_editors_yours_count_other({ count: yours }, { locale })}
           </span>
         ) : null}
       </div>

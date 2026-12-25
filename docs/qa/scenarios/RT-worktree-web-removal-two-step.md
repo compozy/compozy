@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: A clean worktree removes after one confirm that quotes the record label and states the branch is not deleted. A dirty or unpushed worktree refuses with quantified risk rows (changed files, ± lines, unpushed commits) and offers the assisted exit as the primary; force is a ghost-danger doorway after Cancel that leads to a second confirm re-stating the quantities. A bound idle session is reported as stopping; a session mid-turn blocks removal outright. A branch that also exists on a remote downgrades to an informational note and single-step removal.
 entry_points: S15 Workspaces overview → worktree nest → Remove
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -59,6 +59,7 @@ full integration validation remains owned by current-head PR CI.
 2026-10-20 #861 impact: reproduce a mixed batch containing clean, dirty, unpushed and
 active-session targets. The first attempt is non-force. Quantified dirty/unpushed refusals offer
 **Force remove…**; the second confirmation repeats only eligible targets and their risks.
+The second confirmation opens with the focus on Cancel, and Cancel returns the focus to the batch dialog.
 Cancel must send no mutation. Confirm must retry only those targets with `force=true`, preserve
 successful receipts, and retain other refusals. With branch deletion selected, verify the force
 warning explicitly includes unmerged branch deletion. A plain **Retry failed** stays non-force.
@@ -96,7 +97,7 @@ row, never the bare `worktree_removal_failed` code. **Force remove…** lists it
 files (and a detached HEAD's unique commits); confirming deletes the folder and clears the Git entry
 ("Leftover files deleted and stale Git entry cleared. Branch kept." for discovered rows). The single
 removal dialog shows the "lost its Git metadata" refusal with **Force remove…** as its primary. A
-genuine 500 shows "Git could not remove this worktree. The daemon log has the details." and the
+genuine 500 shows "Git could not remove this worktree. The CompozyOS log has the details." and the
 daemon log records the cause.
 
 ## Bounded removal (#1464)
@@ -119,3 +120,12 @@ in this scenario.
 At 320px, compare two targets with the same path prefix. Check each owner, operation and risk count, including a long error in a partially failed batch. Verify the delete-branch checkbox announces its own hint. Reach Cancel, Retry failed and Force remove when available. Do not confirm removal during visual review.
 
 In MissingResolution at 320 × 480, scroll to the final choices in both reading directions. Read the entire dismissal consequence and the requirement that the same repository be found at the expected path. Leave both actions untouched.
+
+2026-12-24 impact: set `status.showUntrackedFiles=no` in the repository, create a new file in a worktree,
+and select **Remove**. Verify that the dialog refuses with one changed file and that the file stays on
+disk. Repeat with a discovered worktree. **Force remove…** still deletes it after the second confirm.
+
+QA impact 2026-12-25: not walked. Only a primary that removes something is red. **Commit & push first**
+and **Open session** use the default color and an icon that fits the action. The checkbox of **Also delete
+local branch** sits on the first line of its label. A detached worktree shows no **Branch** row, also in the
+missing-checkout dialog, and its removal text names no branch.

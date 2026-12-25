@@ -86,10 +86,10 @@ export const dashboardKeys = {
       profileLensKey(profileScope),
     ] as const,
 
-  permissionRollup: (filter: string, profile: ProfileScopeParams) =>
-    [...dashboardKeys.all, "permission-rollup", filter, profile] as const,
-  permissionEntries: (filter: string, profile: ProfileScopeParams) =>
-    [...dashboardKeys.all, "permission-entries", filter, profile] as const,
+  permissionRollup: (filter: string, profile: ProfileScopeParams, tz?: string) =>
+    [...dashboardKeys.all, "permission-rollup", filter, normalizeText(tz), profile] as const,
+  permissionEntries: (filter: string, profile: ProfileScopeParams, tz?: string) =>
+    [...dashboardKeys.all, "permission-entries", filter, normalizeText(tz), profile] as const,
 
   activityRoot: () => [...dashboardKeys.all, "activity"] as const,
   activity: (filters: HomeActivityFilter = {}) =>

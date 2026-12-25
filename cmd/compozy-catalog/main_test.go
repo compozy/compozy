@@ -316,6 +316,37 @@ func TestPublishCatalog(t *testing.T) {
 			t.Fatalf("root-only runtime fetch = %v, want missing v3", err)
 		}
 	})
+	for _, test := range []struct{ name, document, anchor, field string }{
+		{"entry field", "extensions.json", `"entry_id": "context7",`, `"rating": 5,`},
+		{"envelope field", "extensions.json", `"manifest_version": 3,`, `"channel": "stable",`},
+		{"input field", "extensions.json", `"required": true,`, `"hint": "Access",`},
+		{"preset field", "marketplaces.json", `"name": "compozy-plugins",`, `"icon": "plugins",`},
+		{"compatibility field", "compatibility.json", `"minimum_versions": {`, `"notes": {},`},
+	} {
+		t.Run("Should reject a new v3 "+test.name+" that released versions refuse", func(t *testing.T) {
+			t.Parallel()
+			altered := t.TempDir()
+			if err := os.CopyFS(altered, os.DirFS(output)); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(altered, "v3", test.document)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed := strings.Replace(string(raw), test.anchor, test.field+test.anchor, 1)
+			if changed == string(raw) {
+				t.Fatalf("fixture anchor %q is absent", test.anchor)
+			}
+			if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err = run(t.Context(), []string{"validate", altered}, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "released CompozyOS versions refuse") {
+				t.Fatalf("validate(%s) = %v, want the frozen v3 field set", test.name, err)
+			}
+		})
+	}
 	t.Run("Should reject a published input declaration that disagrees with package bytes", func(t *testing.T) {
 		t.Parallel()
 		altered := filepath.Join(t.TempDir(), "altered")

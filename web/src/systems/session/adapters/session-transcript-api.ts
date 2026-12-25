@@ -14,6 +14,9 @@ import type { NormalizedSessionTranscriptResponse, SessionTranscriptQuery } from
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
+/** The pages and the live frames hold a reference to each tool image, not its bytes. */
+const TOOL_IMAGES = "reference";
+
 export function buildSessionStreamUrl(
   workspaceId: string,
   id: string,
@@ -21,7 +24,7 @@ export function buildSessionStreamUrl(
   computerId?: ComputerId
 ): string {
   const path = `/api/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(id)}/stream`;
-  const params = new URLSearchParams(sessionStreamQuery(cursor));
+  const params = new URLSearchParams({ tool_images: TOOL_IMAGES, ...sessionStreamQuery(cursor) });
   return computerApiPath(computerId, `${path}?${params.toString()}`);
 }
 
@@ -33,16 +36,17 @@ export async function fetchSessionTranscript(
   computerId?: ComputerId
 ): Promise<NormalizedSessionTranscriptResponse> {
   const client = apiClientFor(computerId);
+  const pageQuery: SessionTranscriptQuery = { ...query, tool_images: TOOL_IMAGES };
   const { data, error, response } =
     workspaceId === ""
       ? await client.GET("/api/sessions/{session_id}/transcript", {
-          params: { path: { session_id: id }, query: { ...query, all_profiles: true } },
+          params: { path: { session_id: id }, query: { ...pageQuery, all_profiles: true } },
           signal,
         })
       : await client.GET("/api/workspaces/{workspace_id}/sessions/{session_id}/transcript", {
           params: {
             path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
-            query: Object.keys(query).length > 0 ? query : undefined,
+            query: pageQuery,
           },
           signal,
         });
@@ -80,10 +84,11 @@ export async function fetchSessionInheritedTranscript(
     { id },
     { locale: getLocale() }
   );
+  const pageQuery: SessionTranscriptQuery = { ...query, tool_images: TOOL_IMAGES };
   const { data, error, response } =
     workspaceId === ""
       ? await apiClientFor(computerId).GET("/api/sessions/{session_id}/transcript/inherited", {
-          params: { path: { session_id: id }, query: { ...query, all_profiles: true } },
+          params: { path: { session_id: id }, query: { ...pageQuery, all_profiles: true } },
           signal,
         })
       : await apiClientFor(computerId).GET(
@@ -91,7 +96,7 @@ export async function fetchSessionInheritedTranscript(
           {
             params: {
               path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
-              query: Object.keys(query).length > 0 ? query : undefined,
+              query: pageQuery,
             },
             signal,
           }

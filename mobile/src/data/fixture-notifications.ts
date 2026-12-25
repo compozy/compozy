@@ -28,6 +28,8 @@ export function createFixtureNotifications(
     },
     start: () => () => undefined,
     setVisibleSession: () => undefined,
+    delivered: async () => [],
+    dismiss: async () => undefined,
     opens: { subscribe: () => () => undefined, hasPending: () => false, take: () => null },
   };
 }

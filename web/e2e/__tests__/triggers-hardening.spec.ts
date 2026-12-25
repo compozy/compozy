@@ -562,9 +562,10 @@ test("failed webhook trigger run is diagnosable with retry evidence and no secre
     endpoint,
     payload: triggerPayload("deploy", "main"),
     secret: webhookSecret,
-    wantStatus: 500,
+    // The sender gets the accepted run. The failure appears in the run history.
+    wantStatus: 200,
   });
-  expect(delivery.body).not.toMatch(sensitivePattern);
+  expect(delivery.json?.result.runs).toHaveLength(1);
   const failedRun = await waitForLatestTriggerRun(
     runtime,
     trigger.id,
@@ -938,6 +939,8 @@ function signWebhook(secret: string, timestamp: Date, payload: string): string {
 
 function triggerPayload(payload: string, branch: string): string {
   return JSON.stringify({
+    // One signature covers the second and the body, so an equal body in the same second is a replay.
+    message_id: randomUUID(),
     branch,
     payload,
     secret_probe: payloadSecret,

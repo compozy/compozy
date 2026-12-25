@@ -13,7 +13,9 @@ import (
 )
 
 const (
-	defaultMaxSpecBytes       = 256 << 10
+	// DefaultMaxSpecBytes is the size limit of one record when the kernel has no other limit.
+	DefaultMaxSpecBytes = 256 << 10
+
 	defaultMaxSnapshotRecords = 256
 	defaultMaxSnapshotBytes   = 2 << 20
 
@@ -153,7 +155,7 @@ func NewKernel(db *sql.DB, opts ...Option) (*Kernel, error) {
 		db:                 db,
 		readDB:             db,
 		now:                func() time.Time { return time.Now().UTC() },
-		maxSpecBytes:       defaultMaxSpecBytes,
+		maxSpecBytes:       DefaultMaxSpecBytes,
 		maxSnapshotRecords: defaultMaxSnapshotRecords,
 		maxSnapshotBytes:   defaultMaxSnapshotBytes,
 		sourceLocks:        make(map[string]*sourceLock),

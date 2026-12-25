@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
 
-import { Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
+import { cn, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
 import {
   terminalHeadTitle,
@@ -33,7 +33,7 @@ export interface TerminalHeaderProps {
   directory?: TerminalDirectoryActions;
   /** The session whose agent opened the terminal. Omit for a person's own terminal. */
   owner?: TerminalOwnerSession;
-  /** The head has room for the owner or the folder, not for both. */
+  /** The head has room for the owner or the folder, not for both. A recording outranks them. */
   narrow?: boolean;
   needsInput?: boolean;
   onFocusRequest?: () => void;
@@ -87,12 +87,15 @@ function TerminalHeaderStatus({
   worktree,
   isPipe,
   recording,
+  recordingLast,
   showViewers,
   viewers,
 }: {
   worktree: string | undefined;
   isPipe: boolean;
   recording: TerminalRecordingState | null | undefined;
+  /** A narrow head cuts the first chips, so the recording goes behind the others. */
+  recordingLast: boolean;
   showViewers: boolean;
   viewers: number;
 }) {
@@ -113,9 +116,19 @@ function TerminalHeaderStatus({
         </Pill>
       ) : null}
       {recording ? (
-        <Pill data-testid="terminal-recording-chip" form="plain" size="sm" tone="neutral">
+        <Pill
+          className={cn(recordingLast && "@max-lg/topbar:order-last")}
+          data-testid="terminal-recording-chip"
+          form="plain"
+          size="sm"
+          tone="neutral"
+        >
           <Pill.Dot pulse tone="destructive" />
-          {m.terminal_recording({}, { locale })} {recording.elapsed}
+          <span>
+            {/* The dot and the time say it alone where the word would push them out of the head. */}
+            <span className="@max-lg/topbar:sr-only">{m.terminal_recording({}, { locale })}</span>{" "}
+            {recording.elapsed}
+          </span>
         </Pill>
       ) : null}
       {isPipe ? (
@@ -148,17 +161,18 @@ function TerminalIdentityIcon({ isPipe }: { isPipe: boolean }) {
 
 type TerminalHeadIndicator = ReturnType<typeof terminalIndicator>;
 
-/** Whose terminal it is, and its folder when both fit. */
-function terminalHeadContext(
-  owner: TerminalOwnerSession | undefined,
-  directory: TerminalDirectoryActions | undefined,
-  narrow: boolean
-) {
-  const shown = directory?.cwd && !(owner && narrow) ? directory : undefined;
+/** Whose terminal it is, and its folder when both fit. A narrow head shows a recording first. */
+function terminalHeadContext({
+  owner,
+  directory,
+  narrow = false,
+  recording,
+}: Pick<TerminalHeaderProps, "owner" | "directory" | "narrow" | "recording">) {
+  const shown = directory?.cwd && !(narrow && (owner || recording)) ? directory : undefined;
   if (!owner && !shown) return undefined;
   return (
     <span className="flex min-w-0 items-center gap-0.5">
-      {owner ? <TerminalOwnerChip owner={owner} /> : null}
+      {owner ? <TerminalOwnerChip markOnly={narrow && Boolean(recording)} owner={owner} /> : null}
       {shown ? <TerminalDirectoryMenu directory={shown} /> : null}
     </span>
   );
@@ -190,6 +204,7 @@ function terminalHeadStatus({
           isPipe={isPipe}
           worktree={worktree}
           recording={recording}
+          recordingLast={live?.kind !== "input"}
           showViewers={showViewers}
           viewers={terminal.viewers}
         />
@@ -245,7 +260,7 @@ export function TerminalHeader({
   const indicator = terminalIndicator(terminal, activity, needsInput, unreadBell, locale);
   const program = terminalProgram(terminal, activity);
   const title = terminalHeadTitle(terminal, program, locale);
-  const context = terminalHeadContext(owner, directory, narrow);
+  const context = terminalHeadContext({ owner, directory, narrow, recording });
   // The raw terminal id lives in the journal detail; the head only shows the cap count.
   const identityCount = terminalCapCount(terminalCount, limit, locale) ?? undefined;
   const actions = (

@@ -51,26 +51,7 @@ for (const glyph of [">", "❯"]) {
       `bindkey -e\nPROMPT=$'%F{blue}%~%f\\n%F{magenta}${glyph}%f '\nRPROMPT=''\n`,
       { mode: 0o600 }
     );
-    const general = await runtime.requestJSON<{
-      config: Record<string, unknown> & { terminal: Record<string, unknown> };
-    }>("/api/settings/general");
-    await runtime.requestJSON("/api/settings/general", {
-      method: "PATCH",
-      body: JSON.stringify({
-        config: {
-          ...general.config,
-          terminal: { ...general.config.terminal, shell_integration: false },
-        },
-      }),
-    });
-    const restart = await runtime.requestJSON<SettingsRestartAction>(
-      "/api/settings/actions/restart",
-      { method: "POST", body: "{}" }
-    );
-    await expect
-      .poll(async () => await pollRestartStatus(runtime, restart.status_url), { timeout: 45_000 })
-      .toBe("ready");
-    await reloadDaemonServedPage(appPage, runtime, "/", { readyTestId: "os-desktop" });
+    await restartWithTerminalSettings(appPage, runtime, { shell_integration: false });
     const opened = await runTerminalCLI<TerminalEnvelope>(runtime.paths, [
       "open",
       "--workspace",
@@ -228,6 +209,30 @@ async function runTerminalCLI<T>(paths: RuntimePaths, args: string[]): Promise<T
 
 async function runtimeWorkspace(runtime: BrowserRuntime & { paths: RuntimePaths }) {
   return runtime.seeded.workspace ?? (await runtime.resolveWorkspace(runtime.paths.workspaceDir));
+}
+
+async function restartWithTerminalSettings(
+  page: Page,
+  runtime: BrowserRuntime,
+  patch: Record<string, unknown>
+): Promise<void> {
+  const general = await runtime.requestJSON<{
+    config: Record<string, unknown> & { terminal: Record<string, unknown> };
+  }>("/api/settings/general");
+  await runtime.requestJSON("/api/settings/general", {
+    method: "PATCH",
+    body: JSON.stringify({
+      config: { ...general.config, terminal: { ...general.config.terminal, ...patch } },
+    }),
+  });
+  const restart = await runtime.requestJSON<SettingsRestartAction>(
+    "/api/settings/actions/restart",
+    { method: "POST", body: "{}" }
+  );
+  await expect
+    .poll(async () => await pollRestartStatus(runtime, restart.status_url), { timeout: 45_000 })
+    .toBe("ready");
+  await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
 }
 
 async function pollRestartStatus(runtime: BrowserRuntime, statusURL: string): Promise<string> {
@@ -784,28 +789,7 @@ test("E2E-020: terminal window close preserves Stop and retries after disconnect
 test("E2E-007: journal filters update the real browser query", async ({ appPage, runtime }) => {
   assertLaunchRuntime(runtime);
   const workspace = await runtimeWorkspace(runtime);
-  const general = await runtime.requestJSON<{
-    config: Record<string, unknown> & {
-      terminal: Record<string, unknown>;
-    };
-  }>("/api/settings/general");
-  await runtime.requestJSON("/api/settings/general", {
-    method: "PATCH",
-    body: JSON.stringify({
-      config: {
-        ...general.config,
-        terminal: { ...general.config.terminal, shell_integration: false },
-      },
-    }),
-  });
-  const restart = await runtime.requestJSON<SettingsRestartAction>(
-    "/api/settings/actions/restart",
-    { method: "POST", body: "{}" }
-  );
-  await expect
-    .poll(async () => await pollRestartStatus(runtime, restart.status_url), { timeout: 45_000 })
-    .toBe("ready");
-  await reloadDaemonServedPage(appPage, runtime, "/", { readyTestId: "os-desktop" });
+  await restartWithTerminalSettings(appPage, runtime, { shell_integration: false });
   await runTerminalCLI<unknown>(runtime.paths, [
     "exec",
     "--workspace",
@@ -890,13 +874,12 @@ test("E2E-007: journal filters update the real browser query", async ({ appPage,
     "json",
   ]);
 
-  // Owner: browser terminal host (E2E-007). An unlocked, uncached journal keeps its
-  // loading region while the first read is offline, then resumes without reopening.
+  // Owner: browser terminal host (E2E-007). The first read of an uncached journal fails
+  // visibly when the daemon cannot be reached, then reads again without reopening.
   await appPage.context().setOffline(true);
   try {
     await openTerminalJournal(window);
-    await expect(window.getByTestId("terminal-journal")).toBeVisible();
-    await expect(window.getByRole("status")).toContainText("Loading the journal");
+    await expect(window.getByText("Couldn't load the journal", { exact: true })).toBeVisible();
   } finally {
     await appPage.context().setOffline(false);
   }
@@ -936,7 +919,9 @@ test("E2E-009: the workspace cap names the terminal that can be closed", async (
   appPage,
   runtime,
 }) => {
+  test.setTimeout(120_000);
   assertLaunchRuntime(runtime);
+  await restartWithTerminalSettings(appPage, runtime, { max_per_workspace: 8 });
   const workspace = await runtimeWorkspace(runtime);
   const terminals: TerminalRecord[] = [];
   for (let index = 1; index <= 8; index += 1) {
@@ -961,8 +946,8 @@ test("E2E-009: the workspace cap names the terminal that can be closed", async (
   await window.getByTestId("terminal-new").click();
   const dialog = appPage.getByTestId("terminal-limit-dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(terminals[0]!.id);
-  await expect(dialog).toContainText(terminals[7]!.id);
+  await expect(dialog.getByTestId(`terminal-limit-row-${terminals[0]!.id}`)).toBeVisible();
+  await expect(dialog.getByTestId(`terminal-limit-row-${terminals[7]!.id}`)).toBeVisible();
   await expect(dialog).toContainText("8 of 8 terminals are open");
   await expect(dialog).not.toContainText("terminal.max_per_workspace");
   await appPage.keyboard.press("Escape");

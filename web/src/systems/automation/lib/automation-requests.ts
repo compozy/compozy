@@ -5,7 +5,7 @@ import {
   automationTriggerUpdateFromDraft,
   normalizeAutomationRetry,
 } from "./automation-drafts";
-import { localInputToDate, toRfc3339 } from "./cron-engine";
+import { scheduleTimeText, toRfc3339 } from "./cron-engine";
 import type {
   CreateAutomationJobRequest,
   CreateAutomationTriggerRequest,
@@ -65,12 +65,9 @@ export function normalizeAutomationSchedule(
   if (schedule.mode === "at") {
     // One-shot fires once at its time; catch-up and grace are recurring-only, so
     // the request carries just the mode, optional timezone, and the RFC-3339 time.
-    const raw = schedule.time ?? "";
-    const parsed = localInputToDate(raw) ?? (raw ? new Date(raw) : null);
-    const valid = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
     return {
       mode: "at",
-      time: toRfc3339(valid),
+      time: scheduleTimeText(schedule.time ?? ""),
       ...(timezone ? { timezone } : {}),
     };
   }

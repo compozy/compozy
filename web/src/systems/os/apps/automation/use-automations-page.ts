@@ -172,7 +172,6 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
       : undefined,
     isFetchingMore: lists.isFetchingMore,
     isLoading,
-    isPaused: lists.isPaused,
     items,
     loadError,
     loadMore: lists.loadMore,

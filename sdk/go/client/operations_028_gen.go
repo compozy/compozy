@@ -53,6 +53,7 @@ type ListLogsParams struct {
 	ErrorOnly   *bool   `url:"error_only"`
 	AfterSeq    *int    `url:"after_seq"`
 	Since       *string `url:"since"`
+	BeforeSeq   *int    `url:"before_seq"`
 	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
@@ -103,6 +104,9 @@ func (c *Client) ListLogs(ctx context.Context, params ListLogsParams) (*LogsList
 	}
 	if params.Since != nil {
 		query.Set("since", *params.Since)
+	}
+	if params.BeforeSeq != nil {
+		query.Set("before_seq", strconv.Itoa(*params.BeforeSeq))
 	}
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))

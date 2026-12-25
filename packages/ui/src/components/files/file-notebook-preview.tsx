@@ -79,7 +79,7 @@ function CellOutput({
           data-error="true"
           className={cn(OUTPUT_TEXT, "bg-destructive-tint text-fg")}
         >
-          <strong className="font-semibold text-destructive-ink">{output.name}</strong>
+          <strong className="font-semibold text-destructive">{output.name}</strong>
           {output.text ? `\n${output.text}` : null}
         </pre>
       );

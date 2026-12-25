@@ -69,6 +69,9 @@ type SessionCatalogEventPayload struct {
 	WorkspaceID              string `json:"workspace_id"`
 	SessionID                string `json:"session_id"`
 	SideSessionID            string `json:"side_session_id,omitempty"`
+	// ActivityOnly says that a running turn only used a tool or made progress. A change of the
+	// state or of the requests of a session has its own wake, so a client may read the row later.
+	ActivityOnly bool `json:"activity_only,omitzero"`
 }
 
 // SessionAttentionEventPayload is the post-commit attention edge carried by the catalog stream.

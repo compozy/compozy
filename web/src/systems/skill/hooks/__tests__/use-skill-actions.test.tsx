@@ -4,15 +4,23 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useDisableSkill, useEnableSkill } from "@/systems/skill/hooks/use-skill-actions";
+import { useSkillExpose } from "@/systems/skill/hooks/use-skill-expose";
 
-vi.mock("@/systems/skill/adapters/skill-api", () => ({
+vi.mock("@/systems/skill/adapters/skill-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/skill/adapters/skill-api")>()),
   listSkills: vi.fn(),
   getSkill: vi.fn(),
   enableSkill: vi.fn(),
   disableSkill: vi.fn(),
+  exposeSkill: vi.fn(),
 }));
 
-import { disableSkill, enableSkill } from "@/systems/skill/adapters/skill-api";
+import {
+  disableSkill,
+  enableSkill,
+  exposeSkill,
+  SkillExposeError,
+} from "@/systems/skill/adapters/skill-api";
 
 describe("useEnableSkill", () => {
   beforeEach(() => {
@@ -161,5 +169,39 @@ describe("useDisableSkill", () => {
     expect(invalidateSpy).toHaveBeenNthCalledWith(3, {
       queryKey: ["computer", "local", "skills", "content", "test-skill", "ws_123", "research"],
     });
+  });
+});
+
+describe("useSkillExpose", () => {
+  function renderExpose() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return renderHook(() => useSkillExpose("test-skill", "ws_123"), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    }).result;
+  }
+
+  it("Should report a request that never got an answer until the person dismisses it", async () => {
+    vi.mocked(exposeSkill).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const result = renderExpose();
+
+    act(() => result.current.expose(["claude"]));
+
+    await waitFor(() => expect(result.current.failure).toBe("The request failed. Try again."));
+    expect(result.current.isPending).toBe(false);
+
+    act(() => result.current.dismiss());
+    await waitFor(() => expect(result.current.failure).toBeNull());
+  });
+
+  it("Should keep the sentence of the daemon for a refusal", async () => {
+    vi.mocked(exposeSkill).mockRejectedValueOnce(
+      new SkillExposeError("That source is off", 409, "source_disabled", [], false)
+    );
+    const result = renderExpose();
+
+    act(() => result.current.expose(["claude"]));
+
+    await waitFor(() => expect(result.current.failure).toBe("That source is off"));
   });
 });

@@ -32,3 +32,8 @@ ports below the default client ephemeral ranges, matching the Go harness. This
 prevents an outbound connection from reclaiming a released port-0 probe before
 the detached daemon binds. E2E-015/E2E-025 still covers cold Settings navigation,
 hostile deep-link rejection, and CLI navigation with the same startup budget.
+
+QA impact 2026-12-24 (document rule): with the app closed, activate `compozyos://open/api/status` and
+`compozyos://open/%09/example.com`. The app must open its default view, not raw JSON and not another
+site, and Reload must keep the product. With the app open, `compozy app open /api/status -o json` must
+return `invalid_target_path`.

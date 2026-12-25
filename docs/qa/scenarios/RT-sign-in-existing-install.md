@@ -14,7 +14,7 @@ qa_status: pending
 3. Sign in. Confirm the earlier workspace, history, settings and definitions are intact. Verify the one-shot runs once and the recurring job waits until its next occurrence.
 4. With a live turn holding a lease and a terminal open, sign out. Verify the terminal WebSocket closes with `4401`, reconnect after sign-in to the same running terminal, and confirm the turn can complete its lease. Interrupt a turn by restarting while signed out and verify recovery waits for sign-in.
 5. Restart a signed-in installation with its keyring locked. Sign out and verify the account stream closes and the CLI status reports signed out.
-6. Stop the daemon and run a protected CLI command. Verify the CLI reports that the daemon is unavailable. On a token-signed home, restart without `COMPOZY_ACCOUNT_TOKEN` and verify sign-in is required. Start again with the token and verify local commands work.
+6. Stop the daemon and run a protected CLI command, for example `compozy session list`. Verify the CLI reports that the daemon is unavailable. Run `compozy config validate`, `compozy config set`, `compozy doctor` and `compozy support bundle` while the daemon is stopped. Verify that each one works on the local files. Start the daemon while signed out and repeat one of them. Verify the sign-in error. On a token-signed home, restart without `COMPOZY_ACCOUNT_TOKEN` and verify sign-in is required. Start again with the token and verify local commands work.
 7. After migrating retired Gateway credentials, create a backup under the former Gateway directory and restart. Verify the backup is still present.
 
 Use IT-094, IT-095, IT-097, IT-101, and IT-102 for the related automated evidence.

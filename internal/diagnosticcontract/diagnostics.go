@@ -71,6 +71,7 @@ const (
 	CodeCursorConflict                     = "cursor_conflict"
 	CodeDaemonHealthUnavailable            = "daemon_health_unavailable"
 	CodeDaemonDraining                     = "daemon_draining"
+	CodeDaemonRequestTimeout               = "daemon_request_timeout"
 	CodeDaemonStateSuspect                 = "daemon_state_suspect"
 	CodeDaemonStatusOK                     = "daemon_status_ok"
 	CodeDaemonUnavailable                  = "daemon_unavailable"
@@ -181,6 +182,7 @@ const (
 )
 
 const (
+	CodeExtensionActivationFailed        = "extension_activation_failed"
 	CodeExtensionArchiveDigestMismatch   = "extension_archive_digest_mismatch"
 	CodeExtensionNameConflict            = "extension_name_conflict"
 	CodeExtensionSourceChanged           = "extension_source_changed"
@@ -226,10 +228,12 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeCursorConflict, Category: CategoryDaemon},
 	{Code: CodeDaemonHealthUnavailable, Category: CategoryDaemon},
 	{Code: CodeDaemonDraining, Category: CategoryDaemon},
+	{Code: CodeDaemonRequestTimeout, Category: CategoryDaemon},
 	{Code: CodeDaemonStateSuspect, Category: CategoryDaemon},
 	{Code: CodeDaemonStatusOK, Category: CategoryDaemon},
 	{Code: CodeDaemonUnavailable, Category: CategoryDaemon},
 	{Code: CodeDiskWriteFailed, Category: CategoryDaemon},
+	{Code: CodeExtensionActivationFailed, Category: CategoryExtension},
 	{Code: CodeExtensionArchiveDigestMismatch, Category: CategoryExtension},
 	{Code: CodeExtensionNameConflict, Category: CategoryExtension},
 	{Code: CodeExtensionSourceChanged, Category: CategoryExtension},

@@ -352,7 +352,7 @@ func validateCursorModelOptionSelection(
 
 func isDedicatedCursorOptionID(id string) bool {
 	switch strings.TrimSpace(id) {
-	case "model", "reasoning_effort", "effort", "fast", "speed":
+	case sessionModelConfigKey, "reasoning_effort", "effort", "fast", "speed":
 		return true
 	default:
 		return false

@@ -4656,6 +4656,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/agent-choices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the agents a session can continue with and the main sessions of always-on agents */
+    get: operations["listSessionAgentChoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/archive-stopped": {
     parameters: {
       query?: never;
@@ -5159,6 +5176,23 @@ export interface paths {
     };
     /** Get a bounded materialized transcript page for a Global session */
     get: operations["getGlobalSessionTranscript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/transcript/images/{digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one image of a tool output that a transcript page references for a Global session */
+    get: operations["readGlobalSessionTranscriptImage"];
     put?: never;
     post?: never;
     delete?: never;
@@ -9832,6 +9866,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read one image of a tool output that a transcript page references */
+    get: operations["readSessionTranscriptImage"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/inherited": {
     parameters: {
       query?: never;
@@ -11737,9 +11788,11 @@ export interface components {
       args?: string[];
       auth?: components["schemas"]["SettingsMCPAuthConfigPayload"] | null;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       reference?: boolean;
@@ -11755,6 +11808,7 @@ export interface components {
       secret_headers?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -11763,9 +11817,11 @@ export interface components {
       auth?: components["schemas"]["SettingsMCPAuthConfigViewPayload"] | null;
       broken_reference?: boolean;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       reference?: boolean;
@@ -11775,6 +11831,7 @@ export interface components {
       secret_headers?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -12316,6 +12373,7 @@ export interface components {
       agent_name?: string;
       badge?: string;
       detail: string;
+      failure_streak?: number;
       finished: boolean;
       generation: number;
       id: string;
@@ -12327,6 +12385,7 @@ export interface components {
       node_id?: string;
       /** Format: date-time */
       occurred_at: string;
+      paused_job?: boolean;
       redacted: boolean;
       request_kind?: string;
       resource?: string;
@@ -12381,7 +12440,9 @@ export interface components {
     AutomationLastRunPayload: {
       /** Format: date-time */
       ended_at?: string | null;
+      failure_streak?: number;
       id: string;
+      paused_job?: boolean;
       skip_reason?: string;
       /** Format: date-time */
       started_at?: string | null;
@@ -14250,6 +14311,7 @@ export interface components {
       enabled?: boolean | null;
       /** Format: date-time */
       expires_at?: string | null;
+      failure_limit?: number | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
@@ -14276,6 +14338,7 @@ export interface components {
       agent_name?: string;
       computer?: string;
       folder_id?: string;
+      idempotency_key?: string;
       lineage_kind?: string;
       name?: string;
       new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
@@ -14696,6 +14759,7 @@ export interface components {
       timeout_ms: number;
     };
     EvaluateResult: {
+      load_error?: components["schemas"]["TabLoadError"] | null;
       tab_id: string;
       value: unknown;
     };
@@ -16582,6 +16646,7 @@ export interface components {
     };
     HostedStatus: {
       diagnosis?: string;
+      diagnosis_code?: string;
       enabled: boolean;
       hostname: string | null;
       state: string;
@@ -16694,6 +16759,7 @@ export interface components {
       enabled: boolean;
       /** Format: date-time */
       expires_at?: string | null;
+      failure_limit?: number;
       fire_limit: components["schemas"]["FireLimitConfig"];
       id: string;
       last_read_status?: components["schemas"]["JobReadStatus"] | null;
@@ -17019,6 +17085,11 @@ export interface components {
     };
     LogsListResponse: {
       events: components["schemas"]["LogEventPayload"][];
+      /** Format: int64 */
+      next_after_seq?: number;
+      /** Format: int64 */
+      next_before_seq?: number;
+      truncated: boolean;
     };
     LogsResult: {
       /** Format: uint64 */
@@ -18283,12 +18354,19 @@ export interface components {
       definition_digest: string;
       reason?: string;
     };
+    MCPServerLaunch: {
+      folder?: string;
+      folder_error?: string;
+      home: string;
+      home_folder?: string;
+    };
     MCPServerRow: {
       approval?: components["schemas"]["MCPServerApproval"] | null;
       args?: string[];
       callable_count: number;
       command?: string;
       failure_class?: string;
+      launch?: components["schemas"]["MCPServerLaunch"] | null;
       name: string;
       owner: string;
       profile?: string;
@@ -18978,6 +19056,7 @@ export interface components {
       /** Format: int64 */
       global_db_size_bytes: number;
       persistence: components["schemas"]["ObservePersistenceHealthPayload"];
+      reasons?: components["schemas"]["ObserveHealthReasonPayload"][];
       retention: components["schemas"]["ObserveRetentionHealthPayload"];
       /** Format: int64 */
       session_db_size_bytes: number;
@@ -18985,6 +19064,14 @@ export interface components {
       /** Format: int64 */
       uptime_seconds: number;
       version: string;
+    };
+    ObserveHealthReasonPayload: {
+      code: string;
+      count: number;
+      /** Format: date-time */
+      last_at?: string | null;
+      message: string;
+      severity: string;
     };
     ObserveOverviewPayload: {
       attention: components["schemas"]["OverviewAttentionPayload"];
@@ -20242,6 +20329,8 @@ export interface components {
       /** Format: uint64 */
       occurrence_count: number;
       provider: string;
+      /** Format: date-time */
+      retry_at?: string | null;
     };
     ProviderListResponse: {
       providers: components["schemas"]["ProviderSummaryPayload"][];
@@ -20334,8 +20423,10 @@ export interface components {
       code?: string;
       default: boolean;
       display_name?: string;
+      enabled: boolean;
       env_policy?: string;
       home_policy?: string;
+      in_use: boolean;
       /** Format: date-time */
       last_probe_at?: string | null;
       login: components["schemas"]["ProviderLoginDescriptorPayload"];
@@ -20344,6 +20435,7 @@ export interface components {
       name: string;
       state: string;
       status_command?: string;
+      unverified: boolean;
     };
     ProviderSummaryPayload: {
       adapter?: components["schemas"]["ProviderAdapterPayload"] | null;
@@ -20819,6 +20911,10 @@ export interface components {
     RemoteDevicesResponse: {
       devices: components["schemas"]["RemoteDeviceResponse"][];
     };
+    RemoteDiagnosis: {
+      code: string;
+      message: string;
+    };
     RemoteLinkRequest: {
       link_token?: string;
     };
@@ -20851,6 +20947,7 @@ export interface components {
       cloud_route: components["schemas"]["HostedStatus"];
       computer_id: string;
       control_link: string;
+      diagnosis?: components["schemas"]["RemoteDiagnosis"] | null;
       direct: components["schemas"]["DirectStatus"];
       enabled: boolean;
       entitlement: components["schemas"]["EntitlementStatus"] | null;
@@ -21631,6 +21728,36 @@ export interface components {
       /** Format: date-time */
       turn_started_at?: string | null;
     };
+    SessionAgentChoice: {
+      appearance: {
+        [key: string]: unknown;
+      };
+      fallback_chain?: components["schemas"]["SessionAgentRoute"][];
+      kind?: string;
+      label: string;
+      model?: string;
+      name: string;
+      provider: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
+    SessionAgentChoicesResponse: {
+      agents: components["schemas"]["SessionAgentChoice"][];
+      instances: components["schemas"]["SessionAgentInstanceChoice"][];
+    };
+    SessionAgentInstanceChoice: {
+      agent_name: string;
+      id: string;
+      main_session_id: string;
+    };
+    SessionAgentRoute: {
+      model: string;
+      provider: string;
+      reasoning_effort?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
     SessionAggregatePayload: {
       active: number;
       by_badge?: {
@@ -21785,6 +21912,7 @@ export interface components {
       working: number;
     };
     SessionCatalogEventPayload: {
+      activity_only?: boolean;
       execution_location_changed?: boolean;
       kind: string;
       name?: string;
@@ -22543,6 +22671,8 @@ export interface components {
       held: boolean;
       held_instance_id?: string;
       held_reason?: string;
+      /** Format: date-time */
+      held_until?: string | null;
       id: string;
       idempotency_key?: string;
       mentions?: components["schemas"]["SessionInputMentionPayload"][];
@@ -23389,10 +23519,14 @@ export interface components {
         | "unknown"
         | "needs-attention"
         | "waiting";
+      computer_move?: components["schemas"]["ComputerMovePayload"] | null;
+      /** Format: date-time */
+      created_at?: string | null;
       derivation?: components["schemas"]["SessionDerivationPayload"] | null;
       diagnostics?: components["schemas"]["DiagnosticItem"][];
       eligible_for_wake: boolean;
       escalated?: boolean | null;
+      failure?: components["schemas"]["SessionFailurePayload"] | null;
       /** @enum {string} */
       health: "healthy" | "degraded" | "stale" | "dead" | "unknown";
       /** @enum {string} */
@@ -23410,9 +23544,26 @@ export interface components {
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      runtime?: components["schemas"]["SessionRuntimePayload"] | null;
       session_id: string;
       /** @enum {string} */
       state: "idle" | "prompting" | "stopped" | "detached";
+      stop_detail?: string;
+      /** @enum {string} */
+      stop_reason?:
+        | "completed"
+        | "owner_released"
+        | "user_canceled"
+        | "max_iterations"
+        | "loop_detected"
+        | "timeout"
+        | "budget_exceeded"
+        | "error"
+        | "agent_crashed"
+        | "hook_stopped"
+        | "shutdown"
+        | "session_move";
+      supervision?: components["schemas"]["SupervisionState"] | null;
       /** Format: date-time */
       updated_at: string;
       verified?: boolean | null;
@@ -23889,7 +24040,7 @@ export interface components {
       redact: components["schemas"]["SettingsRedactPayload"];
       /**
        * @deprecated
-       * @description Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.
+       * @description Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.
        */
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
@@ -24246,6 +24397,12 @@ export interface components {
       };
       url?: string;
     };
+    SettingsMCPLaunchPayload: {
+      folder?: string;
+      folder_error?: string;
+      home: string;
+      home_folder?: string;
+    };
     SettingsMCPSecretPreservationPayload: {
       oauth_client_secret?: boolean;
       secret_env?: string[];
@@ -24268,10 +24425,13 @@ export interface components {
       catalog_entry?: string;
       catalog_version?: string;
       command?: string;
+      cwd?: string;
       definition_source?: string;
       disabled?: boolean;
       env_keys?: string[];
       headers_configured?: boolean;
+      home_policy?: string;
+      launch?: components["schemas"]["SettingsMCPLaunchPayload"] | null;
       name: string;
       override?: components["schemas"]["SettingsMCPExtensionOverridePayload"] | null;
       owner?: string;
@@ -24283,6 +24443,7 @@ export interface components {
       scope: "user" | "profile" | "workspace" | "agent";
       secret_env_keys?: string[];
       source_metadata: components["schemas"]["SettingsSourceMetadataPayload"];
+      tool_timeout?: string;
       transport: string;
       url?: string;
       workspace_id?: string;
@@ -24291,17 +24452,20 @@ export interface components {
       args?: string[];
       auth?: components["schemas"]["SettingsMCPAuthConfigPayload"] | null;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
       headers?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       secret_env?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -24359,7 +24523,10 @@ export interface components {
     };
     SettingsObservabilityConfigPayload: {
       enabled: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Warning level for the size of the saved data. CompozyOS does not enforce it.
+       */
       max_global_bytes: number;
       retention_days: number;
       transcripts: components["schemas"]["SettingsObservabilityTranscriptPayload"];
@@ -24401,10 +24568,19 @@ export interface components {
       /** Format: int64 */
       uptime_seconds: number;
     };
+    /**
+     * @deprecated
+     * @description Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.
+     */
     SettingsObservabilityTranscriptPayload: {
+      /** @deprecated */
       enabled: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @deprecated
+       */
       max_bytes_per_session: number;
+      /** @deprecated */
       segment_bytes: number;
     };
     SettingsOperationalLinkPayload: {
@@ -25972,7 +26148,7 @@ export interface components {
     TabLoadError: {
       certificate?: components["schemas"]["CertificateDetails"] | null;
       /**
-       * @description Both browser runtimes report the same network codes. Other failures use load_failed.
+       * @description Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.
        * @enum {string}
        */
       code:
@@ -25989,7 +26165,8 @@ export interface components {
         | "net::ERR_TOO_MANY_REDIRECTS"
         | "net::ERR_BLOCKED_BY_CLIENT"
         | "net::ERR_ABORTED"
-        | "load_failed";
+        | "load_failed"
+        | "renderer_crashed";
       retry_url?: string;
       url: string;
     };
@@ -26712,6 +26889,7 @@ export interface components {
       error_code?:
         | "agent_instance_not_found"
         | "agent_instance_starting"
+        | "agent_not_found"
         | "approval_rejected"
         | "attention_requires_action"
         | "compaction_unsupported"
@@ -26939,6 +27117,7 @@ export interface components {
       code:
         | "agent_instance_not_found"
         | "agent_instance_starting"
+        | "agent_not_found"
         | "approval_rejected"
         | "attention_requires_action"
         | "compaction_unsupported"
@@ -27633,6 +27812,7 @@ export interface components {
       enabled?: boolean | null;
       /** Format: date-time */
       expires_at?: string | null;
+      failure_limit?: number | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_input_command?: string | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
@@ -29009,6 +29189,7 @@ export interface components {
       created_branch: boolean;
       created_head?: string;
       dirty: boolean | null;
+      empty_submodules?: string[];
       id: string;
       name: string;
       origin: string;
@@ -44888,6 +45069,15 @@ export interface operations {
           "application/json": components["schemas"]["DoctorPayload"];
         };
       };
+      /** @description Unknown probe id or category */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Internal server error */
       500: {
         headers: {
@@ -45073,7 +45263,7 @@ export interface operations {
             | components["schemas"]["ExtensionOperationErrorPayload"];
         };
       };
-      /** @description Extension trust decision or package validation failure */
+      /** @description Extension trust decision, package validation failure, or an extension that did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -45530,7 +45720,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Extension trust or input configuration is required */
+      /** @description Extension trust or input configuration is required, or the new version did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -45672,7 +45862,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Extension trust or input configuration is required */
+      /** @description Extension trust or input configuration is required, or the new version did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -45920,7 +46110,7 @@ export interface operations {
           "application/json": components["schemas"]["ExtensionOperationErrorPayload"];
         };
       };
-      /** @description Extension inputs are required, or experimental: its dependencies are unmet */
+      /** @description Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet */
       422: {
         headers: {
           [name: string]: unknown;
@@ -47159,7 +47349,9 @@ export interface operations {
         after_seq?: number;
         /** @description Only logs emitted since this timestamp */
         since?: string;
-        /** @description Maximum number of records to return */
+        /** @description Return the newest rows before this event summary sequence */
+        before_seq?: number;
+        /** @description Maximum number of records in one page. Default 200, maximum 1000 */
         limit?: number;
         /** @description Read one profile's rows by name */
         profile?: string;
@@ -49636,8 +49828,10 @@ export interface operations {
   listPermissionEntries: {
     parameters: {
       query?: {
-        /** @description UTC calendar days including today, 1 through 90 (default 30) */
+        /** @description Calendar days including today, 1 through 90 (default 30) */
         days?: string;
+        /** @description IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC */
+        tz?: string;
         /** @description Filter by agent name */
         agent?: string;
         /** @description Include only automation, daemon and extension initiators */
@@ -49703,8 +49897,10 @@ export interface operations {
   getPermissionRollup: {
     parameters: {
       query?: {
-        /** @description UTC calendar days including today, 1 through 90 (default 30) */
+        /** @description Calendar days including today, 1 through 90 (default 30) */
         days?: string;
+        /** @description IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC */
+        tz?: string;
         /** @description Filter by agent name */
         agent?: string;
         /** @description Include only automation, daemon and extension initiators */
@@ -49814,7 +50010,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -49887,7 +50083,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -50170,9 +50366,7 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Selection scope */
-        scope?: "global" | "workspace";
-        /** @description Workspace selection lens */
-        workspace_id?: string;
+        scope?: "global";
       };
       header?: never;
       path?: never;
@@ -56150,6 +56344,8 @@ export interface operations {
         workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
         /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
@@ -56403,6 +56599,76 @@ export interface operations {
         };
       };
       /** @description New-work admission is unavailable while the daemon is draining */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionAgentChoices: {
+    parameters: {
+      query?: {
+        /** @description Workspace id, name, or path used to resolve workspace-local agents */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionAgentChoicesResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent instances are unavailable */
       503: {
         headers: {
           [name: string]: unknown;
@@ -57071,6 +57337,8 @@ export interface operations {
         workspace_match?: "is" | "is_not";
         /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Repeatable session kinds; any selected value matches */
         kind?: ("root" | "child" | "subagent" | "always_on")[];
         /** @description Session kind match mode */
@@ -58441,6 +58709,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58597,6 +58867,8 @@ export interface operations {
         limit?: number;
         /** @description Return entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -58658,6 +58930,90 @@ export interface operations {
       };
     };
   };
+  readGlobalSessionTranscriptImage: {
+    parameters: {
+      query: {
+        /** @description toolCallId of the transcript part that holds the reference */
+        tool_call_id: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Digest of the image reference; hexadecimal SHA-256 of the image bytes */
+        digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid digest or tool call id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or image not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionInheritedTranscript: {
     parameters: {
       query?: {
@@ -58665,6 +59021,8 @@ export interface operations {
         limit?: number;
         /** @description Return inherited entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -63479,13 +63837,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -63727,13 +64087,15 @@ export interface operations {
             | components["schemas"]["ToolErrorResponse"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -64105,13 +64467,15 @@ export interface operations {
           "application/json": components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description Profile not found */
+      /** @description Agent or profile not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ProfileErrorPayload"];
+          "application/json":
+            | components["schemas"]["ProfileErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Profile archived or unavailable */
@@ -77008,6 +77372,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
         /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
@@ -77746,7 +78112,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found, or the attachment is not stored (attachment_not_found) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -77814,6 +78180,13 @@ export interface operations {
           "*/*": string;
         };
       };
+      /** @description ETag matched; response body is empty */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Invalid attachment id */
       400: {
         headers: {
@@ -77823,7 +78196,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found, or the attachment is not stored (attachment_not_found) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -82063,7 +82436,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -82141,7 +82514,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Session not found */
+      /** @description Session or workspace not found */
       404: {
         headers: {
           [name: string]: unknown;
@@ -83777,6 +84150,8 @@ export interface operations {
         generation?: number;
         /** @description Maximum entries per transcript snapshot or change batch */
         limit?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -84101,6 +84476,17 @@ export interface operations {
           "application/json": components["schemas"]["ToolsResponse"];
         };
       };
+      /** @description Session or agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
+        };
+      };
       /** @description Internal daemon error */
       500: {
         headers: {
@@ -84159,6 +84545,17 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ToolErrorResponse"];
+        };
+      };
+      /** @description Session or agent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ToolErrorResponse"];
         };
       };
       /** @description Internal daemon error */
@@ -84264,6 +84661,8 @@ export interface operations {
         limit?: number;
         /** @description Return entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -84327,6 +84726,92 @@ export interface operations {
       };
     };
   };
+  readSessionTranscriptImage: {
+    parameters: {
+      query: {
+        /** @description toolCallId of the transcript part that holds the reference */
+        tool_call_id: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Digest of the image reference; hexadecimal SHA-256 of the image bytes */
+        digest: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Image byte range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid digest or tool call id */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or image not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Requested range not satisfiable */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSessionInheritedTranscript: {
     parameters: {
       query?: {
@@ -84334,6 +84819,8 @@ export interface operations {
         limit?: number;
         /** @description Return inherited entries whose stable start sequence is before this cursor */
         before_sequence?: number;
+        /** @description inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames */
+        tool_images?: "inline" | "reference";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

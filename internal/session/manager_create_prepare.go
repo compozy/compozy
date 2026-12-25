@@ -218,6 +218,9 @@ func (m *Manager) createSessionLineage(
 	if err != nil {
 		return "", nil, err
 	}
+	if err := m.unlinkInferredParent(ctx, workspaceID, opts); err != nil {
+		return "", nil, err
+	}
 	lineage, err := m.normalizeCreateOptsLineage(ctx, sessionID, sessionType, workspaceID, opts)
 	if err == nil {
 		policy := &lineage.PermissionPolicy

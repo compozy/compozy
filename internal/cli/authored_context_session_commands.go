@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"io"
 	"os"
 	"strings"
 
@@ -111,9 +110,9 @@ func readAuthoredBody(cmd *cobra.Command, input authoredBodyInput, required bool
 		return "", cliErrorf("cli: --file and --stdin cannot be combined")
 	}
 	if input.stdin {
-		body, err := io.ReadAll(cmd.InOrStdin())
+		body, err := readCommandInput(cmd.Context(), cmd.InOrStdin(), "cli: read authored body from stdin")
 		if err != nil {
-			return "", wrapCLIError("cli: read authored body from stdin", err)
+			return "", err
 		}
 		return string(body), nil
 	}

@@ -51,7 +51,7 @@ func localUpdateDrainClient(deps commandDeps, homePaths compozyconfig.HomePaths)
 	if err != nil {
 		return nil, err
 	}
-	return deps.newClient(target)
+	return newClientForTarget(deps, target)
 }
 
 func requireUpdateDrainSafe(ctx context.Context, client drainClient) error {
@@ -130,6 +130,7 @@ func (r *cliUpdateRuntime) drainForUpdate(
 	if err != nil {
 		return nil, wrapCLIError("cli: identify daemon before draining", err)
 	}
+	r.deps.reportProgress("Waiting up to %s for the active work of the daemon.", humanDuration(timeout.String()))
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 

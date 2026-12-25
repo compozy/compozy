@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api-client";
 import { browserKeys } from "../../lib/query-keys";
@@ -283,6 +284,24 @@ describe("browserApi", () => {
       message: "Setup required",
       remediation: "compozy browser setup",
     });
+  });
+  it("shows a refusal of the daemon in the language of the operator", async () => {
+    const previous = getLocalePreference();
+    const refusal = { code: "browser_devtools_open", message: "Close DevTools first." };
+    const local = { ...scope, computerId: "local" };
+    const request = vi.spyOn(globalThis, "fetch");
+    try {
+      setLocalePreference("pt-BR");
+      for (const body of [refusal, { error: refusal }]) {
+        request.mockResolvedValueOnce(Response.json(body, { status: 409 }));
+        await expect(browserApi.get(local, "tab")).rejects.toMatchObject({
+          code: refusal.code,
+          message: "Feche primeiro as ferramentas de desenvolvedor desta aba.",
+        });
+      }
+    } finally {
+      setLocalePreference(previous);
+    }
   });
   it("sends the chooser id before file bytes without overriding the multipart boundary", async () => {
     const request = respond({ ok: true });

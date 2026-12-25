@@ -26,6 +26,30 @@ describe("CommandSelect", () => {
     expect(trigger).toHaveTextContent("claude-sonnet");
   });
 
+  // Invariant: the accessible name of the trigger always has the value on it. A field name comes
+  // before the value and never replaces it.
+  it("Should name the trigger with its field and its value", () => {
+    render(
+      <>
+        <CommandSelect>
+          <CommandSelectTrigger fieldLabel="Environment" label="auth-refresh" selected />
+        </CommandSelect>
+        <span id="where-label">Where it works</span>
+        <CommandSelect>
+          <CommandSelectTrigger aria-labelledby="where-label" label="alpha" selected />
+        </CommandSelect>
+        <CommandSelect>
+          <CommandSelectTrigger placeholder="Select model" />
+        </CommandSelect>
+      </>
+    );
+
+    const [environment, where, model] = screen.getAllByRole("button");
+    expect(environment).toHaveAccessibleName("Environment auth-refresh");
+    expect(where).toHaveAccessibleName("Where it works alpha");
+    expect(model).toHaveAccessibleName("Select model");
+  });
+
   it("Should render shell, group, and command items when opened", () => {
     render(
       <CommandSelect open>

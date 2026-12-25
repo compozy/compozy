@@ -8,6 +8,12 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/execution"
+	storepkg "github.com/compozy/compozy/internal/store"
+)
+
+const (
+	coordinatorBusyAttempts   = 5
+	coordinatorBusyRetryDelay = 100 * time.Millisecond
 )
 
 // CoordinatorExecutionService is the Loop execution surface consumed by CoordinatorExecutor.
@@ -40,8 +46,11 @@ type CoordinatorPlanStore interface {
 type CoordinatorPlanMutation struct {
 	Fence execution.Fence
 	Plan  CoordinatorCompletionPlan
-	Actor actor.Context
-	At    time.Time
+	// TokensUsed is the total that the gate judges of this execution spent. The store counts it in the
+	// Loop run before it checks the token budget.
+	TokensUsed int64
+	Actor      actor.Context
+	At         time.Time
 }
 
 // CoordinatorPublication dispatches post-commit hooks and activations after coordinator settlement.
@@ -122,18 +131,22 @@ func (r *CoordinatorExecutor) Start(
 	}
 	lifecycle := context.WithoutCancel(ctx)
 	var plan CoordinatorCompletionPlan
+	usage := &coordinatorUsage{}
 	runErr := r.executions.RunWithCoordinatorLease(
 		lifecycle,
 		fence,
 		started,
 		principal,
 		func(evalCtx context.Context) error {
-			computed, evalErr := r.runner.Run(evalCtx, started.ExecutionID)
-			if evalErr != nil {
-				return evalErr
-			}
-			plan = computed
-			return nil
+			evalCtx = contextWithCoordinatorUsage(evalCtx, usage)
+			return retryBusyDatabase(evalCtx, func() error {
+				computed, evalErr := r.runner.Run(evalCtx, started.ExecutionID)
+				if evalErr != nil {
+					return evalErr
+				}
+				plan = computed
+				return nil
+			})
 		},
 	)
 	if runErr != nil {
@@ -145,11 +158,11 @@ func (r *CoordinatorExecutor) Start(
 			}
 			return &execution.TerminalState{ExecutionID: current.ID, Status: current.Status}, runErr
 		}
-		return r.fail(lifecycle, fence, started, principal, errors.Join(runErr, readErr))
+		return r.fail(lifecycle, fence, started, principal, usage, errors.Join(runErr, readErr))
 	}
 	plan = plan.Normalize()
 	if err := plan.Validate("coordinator.plan"); err != nil {
-		return r.fail(lifecycle, fence, started, principal, err)
+		return r.fail(lifecycle, fence, started, principal, usage, err)
 	}
 	if plan.Terminal != nil && !Status(plan.Terminal.Status).Valid() {
 		return r.fail(
@@ -157,12 +170,15 @@ func (r *CoordinatorExecutor) Start(
 			fence,
 			started,
 			principal,
+			usage,
 			fmt.Errorf("%w: invalid coordinator terminal status", ErrValidation),
 		)
 	}
-	result, err := r.apply(lifecycle, fence, plan, principal)
+	result, err := r.apply(lifecycle, &CoordinatorPlanMutation{
+		Fence: fence, Plan: plan, TokensUsed: usage.tokens.Load(), Actor: principal,
+	})
 	if err != nil && result.Execution.ID == "" {
-		return r.fail(lifecycle, fence, started, principal, err)
+		return r.fail(lifecycle, fence, started, principal, usage, err)
 	}
 	var effectErr error
 	if !result.PlanSuperseded {
@@ -180,15 +196,9 @@ func (r *CoordinatorExecutor) Start(
 
 func (r *CoordinatorExecutor) apply(
 	ctx context.Context,
-	fence execution.Fence,
-	plan CoordinatorCompletionPlan,
-	principal actor.Context,
+	mutation *CoordinatorPlanMutation,
 ) (CoordinatorCompletionResult, error) {
-	result, err := r.store.ApplyLoopCoordinatorPlan(
-		ctx,
-		&CoordinatorPlanMutation{Fence: fence, Plan: plan, Actor: principal, At: r.now().UTC()},
-		r.finalizer,
-	)
+	result, err := r.commitPlan(ctx, mutation)
 	if result.Execution.ID != "" {
 		return result, err
 	}
@@ -202,8 +212,10 @@ func (r *CoordinatorExecutor) apply(
 	if _, ok := errors.AsType[superseded](err); !ok {
 		return result, err
 	}
-	replacement := CoordinatorCompletionPlan{
-		Snapshot:           GenerationSnapshot{LoopRunID: fence.RunID, Generation: plan.Snapshot.Generation},
+	fence := mutation.Fence
+	replacement := *mutation
+	replacement.Plan = CoordinatorCompletionPlan{
+		Snapshot:           GenerationSnapshot{LoopRunID: fence.RunID, Generation: mutation.Plan.Snapshot.Generation},
 		GenerationInFlight: true,
 		Yield:              true,
 		PostCommitWakes: []CoordinatorWakeSpec{
@@ -213,11 +225,7 @@ func (r *CoordinatorExecutor) apply(
 			},
 		},
 	}
-	result, retryErr := r.store.ApplyLoopCoordinatorPlan(
-		ctx,
-		&CoordinatorPlanMutation{Fence: fence, Plan: replacement, Actor: principal, At: r.now().UTC()},
-		r.finalizer,
-	)
+	result, retryErr := r.commitPlan(ctx, &replacement)
 	if retryErr != nil && result.Execution.ID == "" {
 		return result, errors.Join(err, retryErr)
 	}
@@ -225,14 +233,66 @@ func (r *CoordinatorExecutor) apply(
 	return result, retryErr
 }
 
+// commitPlan applies one plan and repeats the commit while the database is busy. A result with an
+// execution is committed, so its error belongs to the work after the commit and never repeats it.
+func (r *CoordinatorExecutor) commitPlan(
+	ctx context.Context,
+	mutation *CoordinatorPlanMutation,
+) (CoordinatorCompletionResult, error) {
+	var result CoordinatorCompletionResult
+	var commitErr error
+	err := retryBusyDatabase(ctx, func() error {
+		attempt := *mutation
+		attempt.At = r.now().UTC()
+		result, commitErr = r.store.ApplyLoopCoordinatorPlan(ctx, &attempt, r.finalizer)
+		if result.Execution.ID != "" {
+			return nil
+		}
+		return commitErr
+	})
+	if result.Execution.ID != "" {
+		return result, commitErr
+	}
+	return result, err
+}
+
+// retryBusyDatabase repeats one coordinator step while SQLite refuses it for a moment. A busy database
+// says nothing about the Loop, so it must not end the run.
+func retryBusyDatabase(ctx context.Context, step func() error) error {
+	delay := coordinatorBusyRetryDelay
+	for attempt := 1; ; attempt++ {
+		err := step()
+		if err == nil || attempt >= coordinatorBusyAttempts || !databaseBusy(err) {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(err, context.Cause(ctx))
+		case <-timer.C:
+		}
+		delay *= 2
+	}
+}
+
+func databaseBusy(err error) bool {
+	if _, contended := errors.AsType[*storepkg.WriteContentionError](err); contended {
+		return true
+	}
+	return storepkg.IsSQLiteBusy(err)
+}
+
 func (r *CoordinatorExecutor) fail(
 	ctx context.Context,
 	fence execution.Fence,
 	started execution.Lease,
 	principal actor.Context,
+	usage *coordinatorUsage,
 	cause error,
 ) (*execution.TerminalState, error) {
 	failure := execution.SafeCoordinatorFailure(cause)
+	failure.TokensUsed = usage.tokens.Load()
 	failure.At = r.now().UTC()
 	state, err := r.executions.Fail(ctx, fence, failure, principal)
 	var publicationErr error

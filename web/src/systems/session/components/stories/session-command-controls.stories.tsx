@@ -77,6 +77,7 @@ const providerRateLimitEvent: AgentEventPayload = {
     occurrence_count: 3,
     first_seen_at: "2026-09-05T14:02:00Z",
     last_seen_at: "2026-09-05T14:09:00Z",
+    retry_at: "2026-09-05T18:00:00Z",
   },
   timestamp: "2026-09-05T14:09:00Z",
 };

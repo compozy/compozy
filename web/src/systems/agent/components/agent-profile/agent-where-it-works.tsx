@@ -4,7 +4,17 @@ import { useLocale } from "@compozy/i18n/react";
 import { ChevronRight, Plus } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Alert, AlertDescription, Button, Empty, SearchInput, Section, cn } from "@compozy/ui";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Empty,
+  foldSearchText,
+  searchTextIncludes,
+  SearchInput,
+  Section,
+  cn,
+} from "@compozy/ui";
 
 import {
   HOME_RUN_ROW_CLASS,
@@ -171,9 +181,9 @@ export function AgentWhereItWorks({
   const locale = useLocale();
 
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   const shown = agentPlacesByAttention(places).filter(place =>
-    place.label.toLowerCase().includes(needle)
+    searchTextIncludes(place.label, needle)
   );
   return (
     <div className="@container flex flex-col gap-4 py-2">

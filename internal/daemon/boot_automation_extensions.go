@@ -23,7 +23,7 @@ func (d *Daemon) bootExtensions(ctx context.Context, state *bootState, cleanup *
 	}
 
 	extRegistry := extensionpkg.NewRegistry(dbSource.DB(), extensionpkg.WithRegistryReadDB(dbSource.ReadDB()))
-	if err := extensionpkg.ReconcileManagedExtensionArtifacts(d.homePaths, extRegistry); err != nil {
+	if err := extensionpkg.ReconcileManagedExtensionArtifacts(d.homePaths, extRegistry, state.logger); err != nil {
 		return fmt.Errorf("daemon: reconcile managed extension artifacts: %w", err)
 	}
 	for _, builtin := range bundledEnrollments {
@@ -139,7 +139,7 @@ func syncExtensionResourcePublishers(ctx context.Context, state *bootState) erro
 		if entry.publisher == nil {
 			continue
 		}
-		if err := entry.publisher.Sync(ctx); err != nil {
+		if err := ignoreHeldExtensions(entry.publisher.Sync(ctx)); err != nil {
 			return fmt.Errorf("daemon: sync %s resources: %w", entry.name, err)
 		}
 	}

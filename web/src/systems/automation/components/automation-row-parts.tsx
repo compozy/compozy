@@ -14,7 +14,7 @@ import {
   cn,
 } from "@compozy/ui";
 
-import { automationLastRunMeta } from "../lib/automation-formatters";
+import { automationLastRunMeta, describeFailurePause } from "../lib/automation-formatters";
 import { automationMenuNodes } from "../lib/automation-menu";
 import { automationReadStatusBadge } from "../lib/automation-read-status";
 import { AUTOMATION_START_ICON } from "../lib/automation-start-icon";
@@ -115,7 +115,9 @@ export function AutomationLastRunText({ view }: { view: AutomationView }) {
       {meta.glyph === "fail" ? <CircleAlert aria-hidden="true" className="size-3" /> : null}
       {meta.glyph === "skip" ? <SkipForward aria-hidden="true" className="size-3" /> : null}
       <span className="truncate">
-        {meta.text}
+        {view.pausedAfterFailures
+          ? describeFailurePause(view.pausedAfterFailures, locale)
+          : meta.text}
         {meta.at ? (
           <>
             {" "}

@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -124,6 +125,18 @@ describe("DateTimePicker", () => {
     expect(buttons.filter(button => button.getAttribute("aria-pressed") === "true")).toHaveLength(
       1
     );
+  });
+
+  it.each(["en", "pt-BR"] as const)("Should read each time in 24 hours in %s", async locale => {
+    const user = userEvent.setup();
+    render(
+      <LocaleProvider locale={locale}>
+        <Harness initial={new Date(2027, 2, 10, 18, 0)} />
+      </LocaleProvider>
+    );
+    await user.click(screen.getByRole("button", { name: /18:00/ }));
+    expect(await screen.findByRole("button", { name: "18:00", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "00:00" })).toBeInTheDocument();
   });
 
   it("Should refuse a preset that resolves to an invalid date", () => {

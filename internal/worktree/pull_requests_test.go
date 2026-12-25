@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -95,7 +97,7 @@ func TestPullRequestService(t *testing.T) {
 		service.now = func() time.Time { return now }
 		key := PullRequestKey{"ws", "github.com/acme/repo", "shared"}
 		for range 3 {
-			entry, err := service.RefreshPolled(t.Context(), key)
+			entry, err := service.RefreshPolled(t.Context(), key, now)
 			if err != nil || entry.LookupState != "ok" {
 				t.Fatalf("cached read = %+v err = %v", entry, err)
 			}
@@ -103,12 +105,34 @@ func TestPullRequestService(t *testing.T) {
 		if calls.Load() != 1 {
 			t.Fatalf("forge calls within one interval = %d, want 1", calls.Load())
 		}
+		since := now
 		now = now.Add(pullRequestOpenTTL)
-		if _, err := service.RefreshPolled(t.Context(), key); err != nil {
+		if _, err := service.RefreshPolled(t.Context(), key, since); err != nil {
 			t.Fatal(err)
 		}
 		if calls.Load() != 2 {
 			t.Fatalf("forge calls after the interval = %d, want 2", calls.Load())
+		}
+	})
+	t.Run("Should not reuse a read from before the watcher started", func(t *testing.T) {
+		t.Parallel()
+		now := statusTestClock()
+		state, head := "open", "old-head"
+		provider := pullRequestTestForge{status: func(context.Context, ForgeStatusRequest) (*ForgeStatus, error) {
+			return &ForgeStatus{PRState: &state, HeadSHA: head}, nil
+		}}
+		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), provider, nil, nil)
+		t.Cleanup(service.Close)
+		service.now = func() time.Time { return now }
+		key := PullRequestKey{"ws", "github.com/acme/repo", "pushed"}
+		if _, err := service.Refresh(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		head = "new-head"
+		now = now.Add(time.Second)
+		entry, err := service.RefreshPolled(t.Context(), key, now)
+		if err != nil || entry.Facts == nil || entry.Facts.HeadSHA != "new-head" {
+			t.Fatalf("read after the push = %+v err = %v, want the new head", entry, err)
 		}
 	})
 	t.Run("Should bypass backoff when joining a queued automatic flight", func(t *testing.T) {
@@ -615,6 +639,74 @@ func TestPullRequestService(t *testing.T) {
 			t.Fatalf("changed checks published %d changes (err %v), want 2", wakes.Load(), err)
 		}
 	})
+	t.Run("Should give an SSH host alias the identity of its forge", func(t *testing.T) {
+		t.Parallel()
+		aliases := map[string]string{
+			"github.com-work": "github.com", "gitlab-443": "altssh.gitlab.com", "build-box": "10.0.0.7",
+		}
+		for _, testCase := range []struct {
+			remote, want string
+			lookups      int
+		}{
+			{"git@github.com-work:Acme/Repo.git", "github.com/acme/repo", 1},
+			{"ssh://git@gitlab-443/Group/Sub/Repo.git", "gitlab.com/group/sub/repo", 1},
+			{"git@build-box:Acme/Repo.git", "build-box/acme/repo", 1},
+			{"git@unknown.example:Acme/Repo.git", "unknown.example/acme/repo", 1},
+			{"ssh://git@ssh.github.com:443/Acme/Repo.git", "github.com/acme/repo", 0},
+			{"git@github.com:Acme/Repo.git", "github.com/acme/repo", 0},
+			{"https://github.com-work/Acme/Repo.git", "github.com-work/acme/repo", 0},
+		} {
+			t.Run("Should identify "+testCase.remote, func(t *testing.T) {
+				t.Parallel()
+				runner := &scriptedGitRunner{stdout: []byte(testCase.remote + "\n")}
+				service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), nil, runner, nil)
+				t.Cleanup(service.Close)
+				lookups := 0
+				service.hosts.lookup = func(_ context.Context, alias string) (string, error) {
+					lookups++
+					if name, ok := aliases[alias]; ok {
+						return name, nil
+					}
+					return "", errors.New("unknown host")
+				}
+				for _, root := range []string{"/workspace", "/workspace/other"} {
+					if key, err := service.RepoKey(t.Context(), root); err != nil || key != testCase.want {
+						t.Fatalf("identity of %s = %q, %v; want %q", root, key, err, testCase.want)
+					}
+				}
+				// Computers compare this key, and an earlier version sends the alias.
+				literal, err := NormalizeRepoKey(testCase.remote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				worktrees := NewService(newMemoryWorktreeStore(), runner, WithPullRequests(service))
+				if key, err := worktrees.RepositoryKey(t.Context(), "/workspace"); err != nil || key != literal {
+					t.Fatalf("project key = %q, %v; want %q", key, err, literal)
+				}
+				if lookups != testCase.lookups {
+					t.Fatalf("SSH lookups = %d, want %d", lookups, testCase.lookups)
+				}
+			})
+		}
+	})
+	t.Run("Should ask again for an SSH host alias after an interrupted lookup", func(t *testing.T) {
+		t.Parallel()
+		hosts := newSSHHosts()
+		ctx, cancel := context.WithCancel(t.Context())
+		hosts.lookup = func(ctx context.Context, _ string) (string, error) {
+			cancel()
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		const remote = "git@github.com-work:acme/repo.git"
+		if got, ended := hosts.resolve(ctx, remote); got != remote || ended {
+			t.Fatalf("interrupted lookup = %q, ended %t; want the same remote without an end", got, ended)
+		}
+		hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
+		if got := hosts.remote(t.Context(), remote); got != "ssh://git@github.com/acme/repo.git" {
+			t.Fatalf("remote after the retry = %q", got)
+		}
+	})
 	t.Run("Should normalize hosted subgroup repositories", func(t *testing.T) {
 		t.Parallel()
 		got, err := NormalizeRepoKey("git@gitlab.com:Group/Subgroup/Repo.git")
@@ -631,6 +723,206 @@ func TestPullRequestService(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Invariant: readers of one root share one Git process, a list never waits for a repeated answer,
+// and an interrupted lookup is not an answer.
+// Owner: PullRequestService; repository identity belongs to this canonical suite.
+func TestPullRequestRepositoryFacts(t *testing.T) {
+	t.Parallel()
+	const root = "/workspace"
+	t.Run("Should share one Git process and keep it when one reader leaves", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var runs atomic.Int32
+			release := make(chan struct{})
+			service := NewPullRequestService(t.Context(), nil, nil, gitRunnerFunc(
+				func(context.Context, string, ...string) ([]byte, []byte, error) {
+					runs.Add(1)
+					<-release
+					return []byte("https://github.com/acme/repo.git\n"), nil, nil
+				}), nil)
+			t.Cleanup(service.Close)
+			leaving, leave := context.WithCancel(t.Context())
+			defer leave()
+			left := make(chan error, 1)
+			go func() {
+				_, err := service.RepoKey(leaving, root)
+				left <- err
+			}()
+			keys := make(chan string, 8)
+			for range cap(keys) {
+				go func() {
+					key, err := service.RepoKey(t.Context(), root)
+					if err != nil {
+						t.Errorf("shared identity: %v", err)
+					}
+					keys <- key
+				}()
+			}
+			synctest.Wait()
+			leave()
+			if err := <-left; !errors.Is(err, context.Canceled) || !errors.Is(err, ErrOriginLookupFailed) {
+				t.Errorf("reader that left = %v, want a canceled lookup", err)
+			}
+			close(release)
+			for range cap(keys) {
+				if key := <-keys; key != "github.com/acme/repo" {
+					t.Errorf("shared identity = %q", key)
+				}
+			}
+			if runs.Load() != 1 {
+				t.Errorf("Git processes = %d, want 1", runs.Load())
+			}
+		})
+	})
+	t.Run("Should show the last known origin while Git reads the current one", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			origins := make(chan string, 1)
+			changed := make(chan string, 1)
+			service := NewPullRequestService(t.Context(), nil, nil, gitRunnerFunc(
+				func(ctx context.Context, _ string, _ ...string) ([]byte, []byte, error) {
+					select {
+					case origin := <-origins:
+						return []byte(origin), nil, nil
+					case <-ctx.Done():
+						return nil, nil, ctx.Err()
+					}
+				}), func(workspaceID string) { changed <- workspaceID })
+			t.Cleanup(service.Close)
+			now := statusTestClock()
+			service.now = func() time.Time { return now }
+			show := func(want string) {
+				t.Helper()
+				if key, err := service.DisplayRepoKey(t.Context(), "ws", root); err != nil || key != want {
+					t.Errorf("shown identity = %q, %v, want %q", key, err, want)
+				}
+			}
+			origins <- "https://github.com/acme/first.git"
+			show("github.com/acme/first")
+			now = now.Add(time.Minute)
+			show("github.com/acme/first")
+			origins <- "https://github.com/acme/second.git"
+			synctest.Wait()
+			if len(changed) != 1 || <-changed != "ws" {
+				t.Error("a new origin did not report its workspace")
+			}
+			show("github.com/acme/second")
+			now = now.Add(time.Minute)
+			show("github.com/acme/second")
+			origins <- "https://github.com/acme/second.git"
+			synctest.Wait()
+			if len(changed) != 0 {
+				t.Error("an unchanged origin reported its workspace")
+			}
+		})
+	})
+	t.Run("Should limit the first list read and report the answer that arrives later", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var runs atomic.Int32
+			release := make(chan struct{})
+			changed := make(chan string, 1)
+			service := NewPullRequestService(t.Context(), nil, nil, gitRunnerFunc(
+				func(context.Context, string, ...string) ([]byte, []byte, error) {
+					runs.Add(1)
+					<-release
+					return []byte("https://github.com/acme/repo.git"), nil, nil
+				}), func(workspaceID string) { changed <- workspaceID }, WithDisplayWait(time.Second))
+			t.Cleanup(service.Close)
+			started := time.Now()
+			for range 2 {
+				if _, err := service.DisplayRepoKey(t.Context(), "ws", root); !errors.Is(err, ErrOriginLookupFailed) {
+					t.Errorf("unanswered identity = %v, want a failed lookup", err)
+				}
+			}
+			if waited := time.Since(started); waited != time.Second {
+				t.Errorf("two list reads waited %s, want one second in total", waited)
+			}
+			close(release)
+			synctest.Wait()
+			if len(changed) != 1 || <-changed != "ws" {
+				t.Error("the late origin did not report its workspace")
+			}
+			if key, err := service.DisplayRepoKey(
+				t.Context(),
+				"ws",
+				root,
+			); err != nil ||
+				key != "github.com/acme/repo" {
+				t.Errorf("late identity = %q, %v", key, err)
+			}
+			if runs.Load() != 1 {
+				t.Errorf("Git processes = %d, want 1", runs.Load())
+			}
+		})
+	})
+	t.Run("Should start at most four Git processes for many workspaces", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var runs atomic.Int32
+			release := make(chan struct{})
+			service := NewPullRequestService(t.Context(), nil, nil, gitRunnerFunc(
+				func(context.Context, string, ...string) ([]byte, []byte, error) {
+					runs.Add(1)
+					<-release
+					return []byte("refs/remotes/origin/trunk"), nil, nil
+				}), nil)
+			t.Cleanup(service.Close)
+			roots := make(map[string]string)
+			for index := range 6 {
+				id := fmt.Sprintf("ws-%d", index)
+				roots[id] = "/" + id
+			}
+			service.PrepareDisplay(roots)
+			synctest.Wait()
+			if runs.Load() != 4 {
+				t.Errorf("concurrent Git processes = %d, want 4", runs.Load())
+			}
+			close(release)
+			for id, dir := range roots {
+				if names := service.DisplayDefaultBranchNames(
+					t.Context(),
+					id,
+					dir,
+				); !slices.Equal(
+					names,
+					[]string{"trunk"},
+				) {
+					t.Errorf("default branch of %s = %v", id, names)
+				}
+			}
+		})
+	})
+	t.Run("Should not take an interrupted default branch lookup for an answer", func(t *testing.T) {
+		t.Parallel()
+		runner := &scriptedGitRunner{stdout: []byte("refs/remotes/origin/trunk\n")}
+		service := NewPullRequestService(t.Context(), nil, nil, runner, nil)
+		t.Cleanup(service.Close)
+		now := statusTestClock()
+		service.now = func() time.Time { return now }
+		runner.err = context.Canceled
+		if names := service.DefaultBranchNames(t.Context(), root); !slices.Equal(names, []string{"main", "master"}) {
+			t.Fatalf("names without an answer = %v", names)
+		}
+		runner.err = nil
+		if names := service.DefaultBranchNames(t.Context(), root); !slices.Equal(names, []string{"trunk"}) {
+			t.Fatalf("names after an interrupted lookup = %v, want trunk", names)
+		}
+		now = now.Add(time.Minute)
+		runner.err = context.DeadlineExceeded
+		if names := service.DefaultBranchNames(t.Context(), root); !slices.Equal(names, []string{"trunk"}) {
+			t.Fatalf("names after a timeout = %v, want the last known trunk", names)
+		}
+	})
+}
+
+// gitRunnerFunc runs concurrently like real Git, so tests can hold one process open.
+type gitRunnerFunc func(context.Context, string, ...string) ([]byte, []byte, error)
+
+func (f gitRunnerFunc) Run(ctx context.Context, dir string, args ...string) ([]byte, []byte, error) {
+	return f(ctx, dir, args...)
 }
 
 type pullRequestMemoryStore struct {

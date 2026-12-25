@@ -63,7 +63,7 @@ func (s *GitSource) OpenSnapshot(ctx context.Context, document Document, tempDir
 }
 
 func (s *GitSource) checkout(ctx context.Context, ref, tempDir string) (*gitsrc.Checkout, error) {
-	options := slices.Concat(s.options, []gitsrc.Option{gitsrc.WithTimeout(fetchTimeout)})
+	options := slices.Clone(s.options)
 	if tempDir != "" {
 		options = append(options, gitsrc.WithCheckoutTempDir(tempDir))
 	}

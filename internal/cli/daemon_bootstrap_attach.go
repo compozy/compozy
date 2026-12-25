@@ -109,6 +109,10 @@ func (p *bootstrapDaemonProbe) status(ctx context.Context) (DaemonStatus, bool, 
 		return DaemonStatus{}, false, err
 	}
 	if p.client == nil {
+		// A replacement of this daemon cannot start with a configuration that does not load.
+		if _, err := p.deps.loadConfig(); err != nil {
+			return DaemonStatus{}, false, &bootstrapConfigFailure{cause: err}
+		}
 		p.target, err = resolveLocalClientTarget(p.deps, p.homePaths)
 		if err != nil {
 			return DaemonStatus{}, false, &bootstrapConfigFailure{cause: err}
@@ -282,6 +286,11 @@ func (e *bootstrapExecution) attachRunning(status DaemonStatus) error {
 	}
 	if !replaced {
 		return writeAttachedBootstrap(e.cmd, e.options, status)
+	}
+	if serving := e.servingReplacement; serving != nil {
+		// The discovery record exists only at full readiness, so a start would launch a second daemon.
+		e.servingReplacement = nil
+		return e.writeStarted(*serving, bootstrapResolutionProvision, 1, true)
 	}
 	return e.start(bootstrapResolutionProvision, e.installedPath, true)
 }

@@ -132,6 +132,19 @@ func sessionListAncestorBundle(page SessionListPage, headers []string, row func(
 	return bundle
 }
 
+// sessionListTerminalHeaders names the columns that tell a person which session needs an action.
+// Health and labels have a value only when the caller asks for them. --wide shows all columns.
+func sessionListTerminalHeaders(allProjects bool) []string {
+	place := sessionWorkspaceValue
+	if allProjects {
+		place = cliProjectHeader
+	}
+	return []string{
+		"ID", sessionNameValue, sessionAgentValue, sessionStateValue, sessionBadgeValue, place,
+		"Health State", extensionHealthValue, sessionUpdatedValue, "Labels",
+	}
+}
+
 func writeSessionListAncestors(cmd *cobra.Command, rows []SessionRecord) error {
 	for index := range rows {
 		if err := writeJSONLine(cmd, struct {
@@ -164,6 +177,9 @@ func decorateSessionListBundle(bundle outputBundle, page SessionListPage, ancest
 	}
 	baseHuman := bundle.human
 	bundle.human = func() (string, error) {
+		if ancestors.layout != nil {
+			*ancestors.layout = *bundle.layout
+		}
 		table, err := baseHuman()
 		if err != nil {
 			return "", err

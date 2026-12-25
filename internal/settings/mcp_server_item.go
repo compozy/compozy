@@ -27,6 +27,10 @@ type MCPServerItem struct {
 	Args                   []string
 	EnvKeys                []string
 	SecretEnvKeys          []string
+	CWD                    string
+	HomePolicy             compozyconfig.MCPHomePolicy
+	ToolTimeout            string
+	Launch                 *MCPLaunch
 	URL                    string
 	Auth                   compozyconfig.MCPAuthConfig
 	HeadersConfigured      bool
@@ -70,6 +74,9 @@ func baseMCPServerItem(
 		EnvKeys:                mcpEnvKeys(effective.Server.Env),
 		SecretEnvKeys:          mcpSecretEnvKeys(effective.Server.SecretEnv),
 		HeadersConfigured:      len(effective.Server.Headers) > 0 || len(effective.Server.SecretHeaders) > 0,
+		CWD:                    strings.TrimSpace(effective.Server.CWD),
+		HomePolicy:             effective.Server.HomePolicy,
+		ToolTimeout:            strings.TrimSpace(effective.Server.ToolTimeout),
 		URL:                    strings.TrimSpace(effective.Server.URL),
 		Auth:                   auth,
 		ClientSecretConfigured: clientSecretConfigured,
@@ -138,6 +145,9 @@ func cloneMCPServerItem(source *MCPServerItem) MCPServerItem {
 			status.UpdatedAt = new(*value.AuthStatus.UpdatedAt)
 		}
 		value.AuthStatus = &status
+	}
+	if value.Launch != nil {
+		value.Launch = new(*value.Launch)
 	}
 	if value.RuntimeStatus != nil {
 		value.RuntimeStatus = new(*value.RuntimeStatus)

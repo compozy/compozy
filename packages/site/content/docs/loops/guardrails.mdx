@@ -66,8 +66,8 @@ restart restores the same `child_loop_run_id` without submitting another child. 
   <WorkflowStep title="Evidence-based liveness">
     A long-running node stays healthy while the daemon sees stream activity, an in-flight tool, or
     transport presence. Silence raises an attention flag; duration alone never ends, pauses, or
-    cancels the node. Only a `watch-source` that exceeds its authored silence window ends the run
-    `stalled`.
+    cancels the node. Only a `watch-source` that exceeds its silence window of 30 minutes ends the
+    run `stalled`.
   </WorkflowStep>
 </Workflow>
 
@@ -164,6 +164,9 @@ as `∞`. To cap spend, set a nonzero token or wall-clock budget in the matching
 per-Loop config, or per-run overrides. The matching defaults take precedence over authored budgets.
 Fan-out logical width is bounded by the node's required positive `max_fan_out`; only the
 `max_parallel` window materializes at once.
+
+The token budget counts all tokens that the run reports: its agents, its Goals, and the judges of
+its gates and of its definition of done. The cost meter uses the same total.
 
 When a set budget is exceeded during active work, `budget.on_exceeded` chooses the response:
 

@@ -114,6 +114,8 @@ type RefreshOptions struct {
 	Now                      time.Time
 	// RetryFailedBefore bypasses backoff for a selected source failure older than this proof.
 	RetryFailedBefore time.Time
+	// DiscardBefore rejects a stored or shared result that is older than a credential change.
+	DiscardBefore time.Time
 }
 
 // StatusOptions filters source health by provider and execution context.

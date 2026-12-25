@@ -247,5 +247,5 @@ func (h *BaseHandlers) respondMarketplaceSourceError(c *gin.Context, err error) 
 			status, payload.Code = http.StatusServiceUnavailable, "source_unreachable"
 		}
 	}
-	c.JSON(status, payload)
+	c.JSON(FailureStatus(c, status, err), payload)
 }

@@ -4,7 +4,7 @@ area: ET
 title: Review a session's branch and uncommitted changes in the Changes tab
 persona: Dora
 journey: J-14
-expected: The Review panel shows only Changes (no tab strip): the session root's diff against its base with scope, head → base, totals and a changed-files tree; sensitive sides stay gated, generated files collapse, split/unified persists; Uncommitted drops committed files; any git-resolvable base works and a missing one shows "Base <ref> not found" with Choose base; agent edits appear without a manual refresh and external edits appear on Refresh; a turn's changed-file row focuses that file; diffs over 200 files or 20,000 lines show one file at a time; a file too large to expand says so instead of failing silently; a saved missing base falls back to the default with a notice; focusing the session window from another in-app window refreshes the summary.
+expected: The Review panel shows only Changes (no tab strip): the session root's diff against its base with scope, head → base, totals and a changed-files tree; sensitive sides stay gated, generated files collapse, split/unified persists; Uncommitted drops committed files; any git-resolvable base works and a missing one shows "Base <ref> not found" with Choose base; agent edits appear without a manual refresh and external edits appear on Refresh; a refresh keeps the diff on screen and the scroll position while the new one loads; a turn's changed-file row focuses that file; diffs over 200 files or 20,000 lines show one file at a time; a file too large to expand says so instead of failing silently; a saved missing base falls back to the default with a notice; focusing the session window from another in-app window refreshes the summary.
 entry_points: web session Review panel (More session actions → Changes); PR chip menu Review changes; a turn's Changed files rows; compozy session changes
 qa_status: untested
 bug_ids:
@@ -62,12 +62,28 @@ Walk:
     `proto / review` row, and the indent leaves room for names. Every file row shows `+N −M` and
     its status in a trailing column. Hovering a row shows its full path. Diff headers drop the
     start of a long path (`…customer-detail/admin-billing-fixtures.ts`), so sibling rows differ.
+16. Keep the place of the reader: scroll to the middle of a long diff and expand some unchanged
+    context. Ask the agent to edit that same file. The lines stay on screen while the header shows
+    the wait, then the new lines replace them. The list never jumps to the top and never shows an
+    empty body. On Branch scope, commit other files from a terminal, then choose **Refresh**: the
+    network log shows no patch request for this file, and the expanded context stays open. Edit a
+    file outside the agent several times while patches load: the diff arrives without "Couldn't
+    refresh". Stop the daemon and choose **Refresh**: the last diffs stay on screen under "Couldn't
+    refresh". Switch between **Branch** and **Uncommitted**: no file shows a diff of the other scope.
+17. Leave one file in conflict (a merge or a stash that does not apply). Its **C** stands in the column
+    of the other status letters, and its counts align with the counts of the other rows. Type a text
+    with no match in the tree's filter: "No files match" shows and no row stays behind it.
+18. Press Tab until the ring shows around the diff list. The arrow keys, Page Up, Page Down, Home and
+    End scroll it. A click in the diff shows no ring.
 
-Owning automated coverage: `@compozy/ui` `file-tree.test.tsx` and the FileTree "Deep changed files"
+Owning automated coverage: `@compozy/ui` `diff-viewer.test.tsx` and the DiffViewer "Refresh in
+progress" story (step 16); `@compozy/ui` `file-tree.test.tsx` and the FileTree "Deep changed files"
 stories (step 15); web `session-changes.test.ts` (UT-056), `use-session-changes.test.tsx`
 (UT-053, UT-057, UT-058), `use-session-topbar-slot.test.tsx` (Review changes), and
 `web/e2e/__tests__/session-changes.spec.ts` E2E-004–E2E-007; engine `TestEngine` and
 `TestEngineLimitsAndRaces`; CLI and hosted MCP parity in `TestDaemonSearchSessionFilesWorktreeBoundIT005`.
+
+QA impact 2026-12-24: steps 16 to 18 are new and are not walked.
 
 ## Walk 2026-11-07
 
@@ -182,3 +198,11 @@ At 360px with branch comparison, tab from the scope menu to About partial totals
 In a right-to-left transcript, expand changed files and verify the signed counts stay on the trailing edge with a gap before the path. Tab to a long tool diff, check its accessible name and scroll horizontally and vertically with the keyboard. Repeat with a formatted path and verify the region is named Changes.
 
 Tab past a short tool diff. Narrow the pane until a line overflows, then widen the pane and add enough lines to scroll vertically. Each scrolling diff should have one keyboard stop. A diff that fits should have none.
+
+2026-12-24 impact: Changes must show only the work of the branch. Start a worktree, add one commit, fetch
+new commits of the default branch and merge them into the branch. The Branch scope must list only the files
+of the first commit, with `origin/main` as the base. Repeat with a rebase. A branch on top of another branch
+must keep that branch as its base. Choose a base in the selector: that choice must stay. Open a project
+without a commit: Uncommitted must list each file as new, and Branch must not appear. In a folder that is
+not a repository, the panel must still say so. Make `.git` unreadable: the panel must offer Retry and must
+not say that the folder is not a repository.

@@ -229,7 +229,7 @@ type MoveEnvironment struct {
 	ResolveTarget         func(context.Context, string, string) (worktree.Workspace, string, error)
 	CloneRoot             string
 	ResolveProjectProfile func(context.Context, string) (string, error)
-	RegisterProject       func(context.Context, string, string) (string, error)
+	RegisterProject       func(context.Context, string) (string, error)
 	TargetAvailable       func(context.Context) error
 	ProfileName           func(context.Context, string) string
 	ResolveRuntime        func(

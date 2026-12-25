@@ -23,3 +23,5 @@ automated contract and is not sufficient for a public-interface pass.
 QA 2026-08-26: blocked at the public-interface boundary. A human verification requires an
 operator-owned fixture that persists one invalid definition snapshot beside one healthy run, then
 restarts the daemon and reads both runs through CLI or HTTP. No such public fixture exists today.
+
+QA impact 2026-12-24: one unreadable parked wait or watch no longer stops the event index and the maintenance scans of the other runs. The operator fixture also needs a parked wait in the run with the invalid snapshot, beside a healthy parked wait that must resume.

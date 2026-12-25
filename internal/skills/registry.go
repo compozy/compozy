@@ -66,6 +66,9 @@ type Registry struct {
 	wsCache                                   map[string]*wsCache
 	discoveryCache                            map[string]*discoveryCacheEntry
 
+	skillFilesMu sync.Mutex
+	skillFiles   map[string]*parsedSkillFile
+
 	globalVersion    atomic.Int64
 	configGeneration atomic.Int64
 
@@ -77,6 +80,7 @@ type Registry struct {
 	pendingGlobalDiagnostics    []SkillDiagnostic
 	pendingWorkspaceDiagnostics map[string][]SkillDiagnostic
 	logger                      *slog.Logger
+	staticWarnings              staticWarnings
 	now                         func() time.Time
 	events                      store.EventSummaryStore
 	activationContext           ActivationContextProvider
@@ -131,6 +135,7 @@ func NewRegistry(cfg RegistryConfig, opts ...Option) *Registry {
 		workspaceProfileDisabled:                  make(map[string][]string),
 		wsCache:                                   make(map[string]*wsCache),
 		discoveryCache:                            make(map[string]*discoveryCacheEntry),
+		skillFiles:                                make(map[string]*parsedSkillFile),
 		pendingWorkspaceDiagnostics:               make(map[string][]SkillDiagnostic),
 		cfg:                                       cfg,
 		logger:                                    slog.Default(),

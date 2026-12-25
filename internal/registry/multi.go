@@ -215,25 +215,6 @@ func (m *MultiRegistry) Close() error {
 	return errors.Join(errs...)
 }
 
-// SourceNamed returns the highest-priority source with the requested name.
-func (m *MultiRegistry) SourceNamed(name string) Source {
-	trimmed := strings.TrimSpace(name)
-	if trimmed == "" {
-		return nil
-	}
-
-	for _, source := range slices.Backward(m.sources) {
-		if source == nil {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(source.Name()), trimmed) {
-			return source
-		}
-	}
-
-	return nil
-}
-
 func (m *MultiRegistry) resolveSource(ctx context.Context, slug string) (Source, *Detail, error) {
 	if err := checkMultiRegistryContext(ctx); err != nil {
 		return nil, nil, err

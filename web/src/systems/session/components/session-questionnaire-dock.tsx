@@ -8,6 +8,7 @@ import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-sess
 import {
   QuestionnaireActions,
   QuestionnaireCancelDialog,
+  QuestionnaireDismiss,
   QuestionnaireRequestStatus,
   QuestionnaireStatus,
   QuestionnaireSteps,
@@ -60,15 +61,19 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
       {countLabel ? (
         <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
       ) : null}
-      <Button
-        data-testid="clarification-dock-cancel"
-        disabled={model.submitting}
-        onClick={model.requestCancel}
-        size="sm"
-        variant="quiet"
-      >
-        {m.composer_cancel({}, { locale })}
-      </Button>
+      {model.closed ? (
+        <QuestionnaireDismiss model={model} />
+      ) : (
+        <Button
+          data-testid="clarification-dock-cancel"
+          disabled={model.submitting}
+          onClick={model.requestCancel}
+          size="sm"
+          variant="quiet"
+        >
+          {m.composer_cancel({}, { locale })}
+        </Button>
+      )}
       <Button
         aria-expanded={false}
         data-testid="clarification-dock-toggle"

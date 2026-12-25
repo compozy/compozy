@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
-import { Input } from "@compozy/ui";
+import { Input, isImeKey } from "@compozy/ui";
 
 import type { AliasCellState } from "../../hooks/use-window-manager-alias-editor";
 
@@ -42,7 +42,7 @@ export function WindowManagerAliasCell({
           { locale }
         )}
         autoComplete="off"
-        className="h-control-compact max-w-36 px-2 text-form-input"
+        className="h-control-compact max-w-36 min-w-32 px-2 text-form-input"
         data-testid={`shortcut-alias-${commandId}`}
         disabled={state.saving}
         maxLength={32}
@@ -52,6 +52,7 @@ export function WindowManagerAliasCell({
         onBlur={() => onCommit(commandId)}
         onChange={event => onChange(commandId, event.target.value)}
         onKeyDown={event => {
+          if (isImeKey(event)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             onCommit(commandId);

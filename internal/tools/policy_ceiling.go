@@ -16,9 +16,7 @@ func (e *EffectivePolicyEvaluator) applyPermissionCeiling(d Descriptor, decision
 		}
 		requireApproval(decision, e.inputs.ApprovalAvailable)
 	case PermissionModeApproveReads:
-		// Session lineage and terminal scope authorize terminal input without a
-		// second permission handoff; deny-all still asks for every tool call.
-		if d.ID == ToolIDTerminalWrite || isOwnRecordWrite(d) || isReadOnlyAutoApprovable(d) {
+		if isOwnRecordWrite(d) || isReadOnlyAutoApprovable(d) {
 			return
 		}
 		requireApproval(decision, e.inputs.ApprovalAvailable)

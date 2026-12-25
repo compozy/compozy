@@ -2,9 +2,9 @@ import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, GitCompare } from "@compozy/ui/icons";
 
-import { Empty, ListingPage, useTopbarSlot } from "@compozy/ui";
+import { Empty, ListingPage, useRelativeTick, useTopbarSlot } from "@compozy/ui";
 
-import { loopRunsTrail } from "./loop-window-crumbs";
+import { loopRunCrumbLabel, loopRunsTrail } from "./loop-window-crumbs";
 import { useLoopRunDiffPage } from "./use-loop-run-diff-page";
 
 import {
@@ -51,6 +51,7 @@ interface LoopRunDiffPageProps {
 function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
   const locale = useLocale();
   const page = useLoopRunDiffPage(workspaceId, runId, search);
+  const now = useRelativeTick(page.run?.created_at ?? "");
   useTopbarSlot({
     ...loopRunsTrail(
       {
@@ -61,7 +62,7 @@ function LoopRunDiffPage({ runId, search, workspaceId }: LoopRunDiffPageProps) {
         openLoops: page.goToLoops,
         openRun: page.goToRun,
         openRuns: page.goToRuns,
-        runId,
+        runLabel: loopRunCrumbLabel(page.run, now, locale),
       },
       locale
     ),

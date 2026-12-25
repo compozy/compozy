@@ -81,7 +81,7 @@ journey:
       expected_observable: "Invalid, taken, and reserved names refuse inline with the rule; a valid one is created, activated for the current lens, and the switcher stops being quiet."
     - step: 3
       verb: "Switch profiles and move between workspaces"
-      expected_observable: "The remembered choice updates per workspace and independently for the Global lens; an already-open client is never force-switched."
+      expected_observable: "The remembered choice is one for every workspace, also for a project that a session move cloned; an already-open client is never force-switched."
     - step: 4
       verb: "Read the plan before renaming, archiving, or deleting"
       expected_observable: "The preview names machine folders, repo candidates, dormant placements, ref rewrites, paused automations, frozen queued runs, blockers, and the full removal enumeration."
@@ -99,7 +99,7 @@ journey:
     side_effects: [profile-row-written, profile-folder-layout-created, vault-refs-rewritten, selection-row-updated-or-swept, automations-paused, lifecycle-journal-committed, profile-lifecycle-event-emitted, repo-folder-renames-reported-as-pending-edits]
   true_end_state: "A fresh read on every surface shows the same catalog and selection; a deleted name is free and a reserved one names its holder; repo edits are reported as uncommitted working-tree changes, never committed by the daemon; no other profile changed."
   exit:
-    natural: "The operator is acting as the intended profile with its remembered choice recorded for this workspace."
+    natural: "The operator is acting as the intended profile with its remembered choice recorded for every workspace."
   abandonment:
     - at_step: 2
       how: "The operator closes the create dialog or interrupts the CLI before confirming."

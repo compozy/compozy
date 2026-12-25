@@ -41,6 +41,8 @@ export interface HomeWorkingNowProps {
   total: number;
   status: HomeWorkingNowStatus;
   errorMessage?: string | null;
+  /** Reads the live work again; the error state offers it. */
+  onRetry?: () => void;
   liveEnabled?: boolean;
 }
 
@@ -267,8 +269,9 @@ function resolveWorkingNowGroups(
 } {
   const sessions = props.sessions ?? props.cards.filter(card => card.kind === "session");
   const loops = props.loops ?? props.cards.filter(card => card.kind === "loop_run");
-  const sessionTotal = props.sessionCount ?? sessions.length;
-  const loopTotal = props.loopCount ?? loops.length;
+  // A failed refresh keeps the last rows but has no count, so a head never counts less than its rows.
+  const sessionTotal = Math.max(props.sessionCount ?? 0, sessions.length);
+  const loopTotal = Math.max(props.loopCount ?? 0, loops.length);
   const both = sessions.length > 0 && loops.length > 0;
   const loopsOnly = sessions.length === 0 && loops.length > 0;
   return {
@@ -294,6 +297,7 @@ function HomeWorkingNowBody({
   loopTotal,
   both,
   nowSeconds,
+  onRetry,
   onStartSession,
 }: {
   status: HomeWorkingNowStatus;
@@ -305,6 +309,7 @@ function HomeWorkingNowBody({
   loopTotal: number;
   both: boolean;
   nowSeconds: number;
+  onRetry?: () => void;
   onStartSession: () => void;
 }) {
   const locale = useLocale();
@@ -312,6 +317,13 @@ function HomeWorkingNowBody({
   if (status === "error") {
     return (
       <Empty
+        action={
+          onRetry ? (
+            <Button onClick={onRetry} size="sm" type="button" variant="neutral">
+              {m.dashboard_retry({}, { locale })}
+            </Button>
+          ) : undefined
+        }
         data-slot="home-working-now-error"
         description={errorMessage ?? m.dashboard_try_again_in_a_moment({}, { locale })}
         icon={AlertTriangle}
@@ -359,7 +371,7 @@ function HomeWorkingNowBody({
 export function HomeWorkingNow(props: HomeWorkingNowProps) {
   const locale = useLocale();
 
-  const { cards, total, status, errorMessage, liveEnabled = true } = props;
+  const { cards, total, status, errorMessage, onRetry, liveEnabled = true } = props;
   const nowSeconds = useElapsedNowSeconds(liveEnabled);
   const sessionCreate = useSessionCreateActions();
   const groups = resolveWorkingNowGroups(props, locale);
@@ -373,11 +385,14 @@ export function HomeWorkingNow(props: HomeWorkingNowProps) {
     );
   }
 
+  // A failed source leaves the total open: the error or the partial note states the gap instead.
+  const complete = status !== "error" && status !== "partial";
+
   return (
     <Section
       bodyClassName="flex flex-1 flex-col gap-2.5"
       className="flex min-h-full flex-col"
-      count={total}
+      count={complete ? total : undefined}
       label={m.dashboard_working_now({}, { locale })}
       right={
         <Button
@@ -398,6 +413,7 @@ export function HomeWorkingNow(props: HomeWorkingNowProps) {
         loopTotal={groups.loopTotal}
         loops={groups.loops}
         nowSeconds={nowSeconds}
+        onRetry={onRetry}
         onStartSession={() => sessionCreate.openForAgent("")}
         sessionTotal={groups.sessionTotal}
         sessions={groups.sessions}

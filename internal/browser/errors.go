@@ -43,6 +43,7 @@ const (
 	ErrorCodeResultTooLarge             ErrorCode = "browser_result_too_large"
 	ErrorCodeTimeout                    ErrorCode = "browser_timeout"
 	ErrorCodeDesktopUnavailable         ErrorCode = "browser_desktop_unavailable"
+	ErrorCodePageCrashed                ErrorCode = "browser_page_crashed"
 	ErrorCodeCapabilityDenied           ErrorCode = "capability_denied"
 	ErrorCodePermissionDenied           ErrorCode = "permission_denied"
 	ErrorCodeInvalidRequest             ErrorCode = "invalid_request"
@@ -93,6 +94,7 @@ func HTTPStatus(code ErrorCode) int {
 		ErrorCodeLoginImportBusy,
 		ErrorCodeLoginImportPromptRequired,
 		ErrorCodeLoginRemovalPending,
+		ErrorCodePageCrashed,
 		ErrorCodeDesktopUnavailable:
 		return 409
 	case ErrorCodeEngineInstalling:
@@ -157,15 +159,17 @@ const (
 	loadBlocked           = "net::ERR_BLOCKED_BY_CLIENT"
 	loadFailed            = "load_failed"
 	loadAborted           = "net::ERR_ABORTED"
+	loadCrashed           = "renderer_crashed"
 )
 
-// NavigationErrorCodes lists the only network failures that tab snapshots can expose.
+// NavigationErrorCodes lists the only load failures that tab snapshots can expose.
 func NavigationErrorCodes() []string {
 	return []string{
 		"net::ERR_NAME_NOT_RESOLVED", loadConnectionRefused, "net::ERR_CONNECTION_RESET",
 		"net::ERR_INTERNET_DISCONNECTED", "net::ERR_TIMED_OUT", "net::ERR_CONNECTION_TIMED_OUT",
 		"net::ERR_SSL_PROTOCOL_ERROR", "net::ERR_CERT_COMMON_NAME_INVALID", "net::ERR_CERT_DATE_INVALID",
 		"net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_TOO_MANY_REDIRECTS", loadBlocked, loadAborted, loadFailed,
+		loadCrashed,
 	}
 }
 

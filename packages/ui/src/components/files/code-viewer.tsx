@@ -13,6 +13,7 @@ import type { CodeViewerSelection, CodeViewerSelectionPlace } from "./code-viewe
 import { useCodeViewer } from "./hooks/use-code-viewer";
 import type { CodeViewerMatch } from "./hooks/use-code-viewer-find";
 import { SELECTION_ACTION_SLOT, useCodeViewerSelection } from "./hooks/use-code-viewer-selection";
+import { SCROLLER_FOCUS_RING } from "./hooks/use-scroller-focus";
 
 export type { CodeViewerSelection } from "./code-viewer-selection";
 export type { CodeViewerMatch } from "./hooks/use-code-viewer-find";
@@ -135,7 +136,7 @@ function CodeViewer({
         ref={sourceRef}
         dir="ltr"
         data-slot="code-viewer-source"
-        className="relative flex min-h-0 flex-1 flex-col"
+        className={cn("relative flex min-h-0 flex-1 flex-col", SCROLLER_FOCUS_RING)}
       >
         <CodeView
           ref={handleRef}
@@ -144,7 +145,7 @@ function CodeViewer({
           selectedLines={selectedLines}
           containerRef={viewer.containerRef}
           onScroll={viewer.onScroll}
-          className="min-h-0 flex-1 overflow-auto"
+          className="min-h-0 flex-1 overflow-auto outline-none"
         />
         {painted ? null : (
           <CodeViewerPlainText

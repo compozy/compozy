@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestDaemonNativeLoopTools(t *testing.T) {
@@ -1425,6 +1426,180 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 		}
 		if captured.Target.Key.LoopRunID != "" {
 			t.Fatalf("RecordGoalReport called after revoke: %#v", captured)
+		}
+	})
+
+	t.Run("Should page an execution result as text or base64", func(t *testing.T) {
+		t.Parallel()
+
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Workspaces: nativeTestWorkspaceService(t),
+			Loops: func() core.LoopService {
+				return &nativeLoopServiceStub{
+					readLoopExecResultFn: func(
+						_ context.Context, _ execution.Key, offset int64, limit int64,
+					) (execution.ResultPage, error) {
+						return execution.PageResult([]byte("café au lait"), offset, limit)
+					},
+				}
+			},
+		}, nativeApproveAllPolicyInputs())
+		for _, testCase := range []struct {
+			name  string
+			input string
+			want  string
+		}{
+			{
+				name:  "Should end a text page before an incomplete character",
+				input: `"limit":4,"encoding":"text"`,
+				want:  `{"text":"caf","offset":0,"next_offset":3,"eof":false,"total_bytes":13}`,
+			},
+			{
+				name:  "Should continue text at the next offset",
+				input: `"offset":3,"encoding":"text"`,
+				want:  `{"text":"é au lait","offset":3,"next_offset":13,"eof":true,"total_bytes":13}`,
+			},
+			{
+				name:  "Should keep exact base64 bytes by default",
+				input: `"limit":4`,
+				want:  `{"data_base64":"Y2Fmww==","offset":0,"next_offset":4,"eof":false,"total_bytes":13}`,
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				result, err := registry.Call(t.Context(), toolspkg.Scope{
+					ProfileID: "profile-loop-owner", WorkspaceID: "ws-alpha", Operator: true,
+				}, toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDLoopExecutionResult,
+					Input:  json.RawMessage(`{"run_id":"run-a","execution_id":"exec-a",` + testCase.input + `}`),
+				})
+				if err != nil {
+					t.Fatalf("Registry.Call(loop_execution_result) error = %v", err)
+				}
+				if got := string(result.Structured); got != testCase.want {
+					t.Fatalf("structured result = %s, want %s", got, testCase.want)
+				}
+			})
+		}
+	})
+
+	// Invariant: a session without a project uses the Loop and Goal tools in the User scope of its profile.
+	// Owner: daemon native Loop and Goal tools; canonical native Loop tool suite.
+	t.Run("Should keep the Loop and Goal tools of a User session in the User scope", func(t *testing.T) {
+		t.Parallel()
+
+		const sessionID = "sess-user"
+		snapshot := &session.GoalSnapshot{
+			RunID: "run-user", NodeID: "goal", Objective: "Ship User work",
+			OriginSessionID: sessionID, BoundSessionID: sessionID,
+			Status: "active", RunStatus: "running", TurnLimit: 5, Live: true,
+			ContractSummary: "Ship it",
+			Context:         session.GoalContextSnapshot{State: "unknown", NudgeRatio: 0},
+		}
+		var calls []string
+		record := func(tool string, workspaceID string) {
+			calls = append(calls, fmt.Sprintf("%s:%q", tool, workspaceID))
+		}
+		service := &nativeLoopServiceStub{
+			cancelLoopRunFn: func(
+				_ context.Context,
+				workspaceID string,
+				runID string,
+			) (contract.LoopMutationResponse, error) {
+				record("cancel", workspaceID)
+				return contract.LoopMutationResponse{
+					OK: true, RunID: runID, Status: string(contract.LoopRunStatusCanceled),
+				}, nil
+			},
+			goalCommandFn: func(
+				_ context.Context,
+				workspaceID string,
+				_ string,
+				_ session.PromptCaller,
+				_ session.GoalCommand,
+			) (session.GoalDispatchDecision, error) {
+				record("control", workspaceID)
+				return session.GoalDispatchDecision{
+					Kind:   session.GoalDispatchRespond,
+					Result: &session.GoalCommandResult{Outcome: session.GoalOutcomeStatus, Snapshot: snapshot},
+				}, nil
+			},
+			getSessionGoalFn: func(context.Context, string, string) (*session.GoalSnapshot, error) {
+				return snapshot, nil
+			},
+			findGoalReportTargetFn: func(
+				_ context.Context,
+				workspaceID looppkg.WorkspaceID,
+				_ string,
+			) (goalpkg.ToolReportTarget, bool, error) {
+				return goalpkg.ToolReportTarget{
+					Key: goalpkg.TurnKey{
+						WorkspaceID: workspaceID, LoopRunID: "run-user", Generation: 1, NodeID: "goal",
+					},
+					PromptID: "prompt-user", BoundSessionID: sessionID,
+				}, true, nil
+			},
+			recordGoalReportFn: func(
+				_ context.Context,
+				request goalpkg.RecordToolReportRequest,
+			) (goalpkg.ReportIntent, error) {
+				record("report", string(request.Target.Key.WorkspaceID))
+				return goalpkg.ReportIntent{
+					PromptID: request.Target.PromptID, Status: request.Status,
+					RecordedAt: time.Date(2026, 7, 10, 20, 0, 0, 0, time.UTC),
+				}, nil
+			},
+		}
+		workspaces := nativeTestWorkspaceService(t)
+		resolveProject := workspaces.ResolveFn
+		workspaces.ResolveFn = func(ctx context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
+			if ref == workspaceaccess.UserSelector {
+				return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceNotFound
+			}
+			return resolveProject(ctx, ref)
+		}
+		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+			t,
+			&daemonNativeToolsDeps{
+				Sessions:   nativeTestSessionManager(""),
+				Workspaces: workspaces,
+				Loops:      func() core.LoopService { return service },
+			},
+			toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()),
+			&recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{Allowed: true}},
+		)
+		scope := toolspkg.Scope{SessionID: sessionID, ProfileID: store.DefaultProfileID}
+
+		for _, request := range []struct {
+			id    toolspkg.ToolID
+			input string
+		}{
+			{toolspkg.ToolIDLoopCancel, `{"run_id":"run-user"}`},
+			{toolspkg.ToolIDGoalControl, `{"session_id":"sess-user","operation":"status"}`},
+			{toolspkg.ToolIDGoalReport, `{"status":"complete"}`},
+		} {
+			if _, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: request.id, Input: json.RawMessage(request.input),
+			}); err != nil {
+				t.Fatalf("Registry.Call(%s) error = %v", request.id, err)
+			}
+		}
+		// The Loop API takes the public selector. Goal state stores the User scope as an empty workspace.
+		want := []string{`cancel:"@user"`, `control:""`, `report:""`}
+		if !slices.Equal(calls, want) {
+			t.Fatalf("workspaces = %v, want %v", calls, want)
+		}
+
+		_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDGoalControl,
+			Input: json.RawMessage(
+				`{"workspace":"ws-alpha","session_id":"sess-user","operation":"status"}`,
+			),
+		})
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonScopeMismatch)
+		if !slices.Equal(calls, want) {
+			t.Fatalf("a project Goal command ran for a User session: %v", calls)
 		}
 	})
 

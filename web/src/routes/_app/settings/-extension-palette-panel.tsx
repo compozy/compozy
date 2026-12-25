@@ -4,7 +4,7 @@ import { TriangleAlert } from "@compozy/ui/icons";
 
 import { ShortcutBindingKeys } from "@/systems/os";
 import { SettingsGroup, type SettingsHooksExtensionsInstalled } from "@/systems/settings";
-import { MonoId, Pill, cn } from "@compozy/ui";
+import { MonoId, cn } from "@compozy/ui";
 
 interface ExtensionPalettePanelProps {
   extension: SettingsHooksExtensionsInstalled;
@@ -69,7 +69,7 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
             <span className="min-w-0 grow basis-40 text-small-body text-fg">{command.title}</span>
             {command.default_dormant ? (
               <div className="ms-auto flex min-w-0 flex-col items-end gap-0.5 text-end">
-                <span className="inline-flex items-center gap-1 font-mono text-badge text-warning">
+                <span className="inline-flex items-center gap-1 text-form-label text-warning">
                   <TriangleAlert aria-hidden="true" className="size-3" />
                   {m.web_routes_dormant({}, { locale })}
                 </span>
@@ -81,7 +81,7 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
             ) : command.bindings.length > 0 ? (
               <ShortcutBindingKeys bindings={command.bindings} compact />
             ) : (
-              <span className="font-mono text-mono-id text-subtle">
+              <span className="ms-auto text-form-label text-subtle">
                 {m.web_routes_unbound({}, { locale })}
               </span>
             )}
@@ -102,7 +102,6 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
                 key={view.id}
               >
                 <span className="min-w-0 grow basis-40 text-small-body text-fg">{view.title}</span>
-                <Pill size="xs">{m.web_routes_view({}, { locale })}</Pill>
               </div>
             ))}
           </div>

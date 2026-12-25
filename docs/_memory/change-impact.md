@@ -1,3 +1,28 @@
+## Production readiness sweep (PR #2560) — 2026-12-25
+
+- **Behavior.** One damaged session, project, agent file, Loop, attachment or remote access setting no longer stops the daemon start. The start
+  holds the item back, and `compozy doctor` names it. Terminal limits refuse new terminals and no longer stop a command that runs. Git and forge
+  commands have separate time limits. A failed provider turn is a failure in each surface. New worktrees start from the current default branch of
+  the remote.
+- **User state (L-040).** Global `00273` adds `automation_jobs.failure_limit` with 0, so an existing job never pauses. A new dynamic job gets 5.
+  Cloud `00017` is additive. The loader changes a stored `limits.max_concurrent_agents = 20` into a comment one time, because no release applied it.
+  No user data is deleted. An older binary refuses the upgraded global database.
+- **Public surfaces, additive.** `listSessionAgentChoices`, `readSessionTranscriptImage` and `readGlobalSessionTranscriptImage` are new operations.
+  Transcript entries name an image instead of its bytes. New config key: `mcp.tool_call_timeout` (5 minutes). New CLI flag:
+  `compozy session new --from-session`. The operator stays the default creator for one release, with a hint inside a managed session.
+- **Compatibility (SD-013).** An unknown subcommand or an extra argument ends with exit code 2, and a request without an answer in time with 69.
+  With `-o json`, errors are JSON objects. Delete commands ask for confirmation in an interactive terminal. `daemon.reload_timeouts`,
+  `observability.transcripts` and `session.limits.timeout` have no effect, still load, and leave in v0.10.0.
+- **Native tools.** No ID or input is removed. `compozy__terminal_write` asks for approval at `approve-reads`. New errors:
+  `browser_page_crashed`, `remote_tunnel_limit`, `ssh_install_busy` and `attachment_not_found`.
+- **Extensibility, hooks and config.** Hooks of a profile and of the User scope now run. A skill in a profile folder needs the same hook consent as
+  one in the User scope. A config change restarts only the extension that it affects. Manifests and SDKs do not change.
+- **Isolation.** Reads, writes and caches keep the profile, workspace and owner checks. Loops and Goals in the User scope use the same checks. A command
+  in the shell of a managed session never runs above the permission mode of that session.
+- **Web and docs.** English and Brazilian Portuguese change together in the web app, the phone app, the desktop app, the CLI, the site and the docs. CI now
+  rejects a daemon error code without a sentence in one of the languages. The official skill splits its manuals by topic.
+- **QA.** The changed scenarios are in `docs/qa/scenarios/`. A step that needs a real device, a signed build or a provider account is marked as not walked.
+
 ## Swarm panel: result, four tabs and member view — 2026-12-23
 
 - **Behavior.** The Swarm panel has four tabs: Overview, Activity, Conversation and Team. Overview tells if the operator must act and, after the

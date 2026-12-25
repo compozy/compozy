@@ -111,5 +111,5 @@ func (s *Server) ensureEngine() {
 	}
 
 	s.engine = ginutil.NewEngine()
-	s.engine.Use(gin.Recovery())
+	s.engine.Use(requestLoggingMiddleware(s.logger, s.engine), ginutil.Recovery(s.logger))
 }

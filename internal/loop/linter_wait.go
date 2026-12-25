@@ -128,7 +128,8 @@ func (c *lintContext) lintTerminalMonitorWait(node dsl.Node, monitor *dsl.Monito
 		c.add(node.ID, CodeWaitShapeInvalid, "terminal monitor until must be exit or match")
 	}
 	c.rejectMonitorFields(node, "terminal",
-		monitor.Delay != "", monitor.Branch != "", len(monitor.Targets) > 0, len(monitor.States) > 0)
+		monitor.Delay != "", monitor.Branch != "", monitor.Head != "",
+		len(monitor.Targets) > 0, len(monitor.States) > 0)
 }
 
 func (c *lintContext) lintTimerMonitorWait(node dsl.Node, monitor *dsl.MonitorWait) {
@@ -140,7 +141,7 @@ func (c *lintContext) lintTimerMonitorWait(node dsl.Node, monitor *dsl.MonitorWa
 	}
 	c.rejectMonitorFields(node, "timer",
 		monitor.TerminalID != "", strings.TrimSpace(monitor.Until) != "", strings.TrimSpace(monitor.Pattern) != "",
-		monitor.Branch != "", len(monitor.Targets) > 0, len(monitor.States) > 0)
+		monitor.Branch != "", monitor.Head != "", len(monitor.Targets) > 0, len(monitor.States) > 0)
 }
 
 func (c *lintContext) lintPullRequestMonitorWait(node dsl.Node, monitor *dsl.MonitorWait) {
@@ -153,6 +154,14 @@ func (c *lintContext) lintPullRequestMonitorWait(node dsl.Node, monitor *dsl.Mon
 			node.ID,
 			CodeWaitShapeInvalid,
 			"pull_request monitor until must be checks_settled, review_settled, ready_to_merge, merged, or closed",
+		)
+	}
+	head := strings.TrimSpace(monitor.Head)
+	if head != "" && !isTemplated(head) && !monitorHeadPattern.MatchString(head) {
+		c.add(
+			node.ID,
+			CodeWaitShapeInvalid,
+			"pull_request monitor head must be a commit id of 7 to 64 hexadecimal characters",
 		)
 	}
 	c.rejectMonitorFields(node, "pull_request",
@@ -181,7 +190,7 @@ func (c *lintContext) lintSessionMonitorWait(node dsl.Node, monitor *dsl.Monitor
 	}
 	c.rejectMonitorFields(node, "session",
 		monitor.TerminalID != "", strings.TrimSpace(monitor.Pattern) != "", monitor.Delay != "",
-		monitor.Branch != "")
+		monitor.Branch != "", monitor.Head != "")
 }
 
 // rejectMonitorFields reports a field that belongs to another monitor kind, keeping one

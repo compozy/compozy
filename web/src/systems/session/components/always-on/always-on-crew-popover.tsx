@@ -7,6 +7,8 @@ import {
   Button,
   cn,
   Eyebrow,
+  foldSearchText,
+  searchTextIncludes,
   Item,
   Popover,
   PopoverContent,
@@ -151,9 +153,9 @@ export function AlwaysOnCrewPopover({
   const locale = useLocale();
   const [query, setQuery] = useState("");
   const resumeAll = useResumeAll(instances, computerId);
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   const shown = agentInstancesByUrgency(instances).filter(instance =>
-    instance.label.toLowerCase().includes(needle)
+    searchTextIncludes(instance.label, needle)
   );
   return (
     <Popover>

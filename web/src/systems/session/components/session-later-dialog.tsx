@@ -194,6 +194,7 @@ export function SessionLaterDialog({
   const titleOf = useSessionTitleOf();
   return (
     <Dialog
+      disablePointerDismissal
       open={open}
       onOpenChange={nextOpen => {
         if (isMoving && !nextOpen) return;
@@ -201,7 +202,7 @@ export function SessionLaterDialog({
       }}
     >
       <DialogContent
-        className="max-w-lg"
+        className="sm:max-w-lg"
         data-testid="session-later-dialog"
         showCloseButton={!isMoving}
       >

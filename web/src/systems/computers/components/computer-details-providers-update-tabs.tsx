@@ -1,5 +1,4 @@
 import { type Locale } from "@compozy/i18n";
-import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -19,6 +18,7 @@ import {
   toast,
 } from "@compozy/ui";
 
+import { inlineMessage } from "@/lib/inline-message";
 import { ProviderLogo } from "@/systems/settings/components/provider-logo";
 import { ProviderStatusLabel } from "@/systems/settings/components/provider-status-label";
 
@@ -319,9 +319,10 @@ export function ComputerDetailsUpdateTab({
             )}
           />
           <StatusCard.Body>
-            {m.computers_this_app_requires_a_compatible_compozyos_version_one({}, { locale })}{" "}
-            <span className="font-medium text-fg">{computer.name}</span>
-            {m.computers_instead_9({}, { locale })}
+            {inlineMessage(
+              name => m.computers_update_with_command_on({ computer: name }, { locale }),
+              <span className="font-medium text-fg">{computer.name}</span>
+            )}
           </StatusCard.Body>
         </StatusCard>
 
@@ -409,7 +410,7 @@ export function ComputerDetailsUpdateTab({
           </AlertTitle>
           <AlertDescription>
             {m.computers_provenance_unverified({ computer: computer.name }, { locale })}{" "}
-            {computerInlineMessage(
+            {inlineMessage(
               releases => m.computers_check_releases({ releases }, { locale }),
               <a
                 className="font-medium underline underline-offset-3"

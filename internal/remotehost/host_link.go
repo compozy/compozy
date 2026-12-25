@@ -20,13 +20,33 @@ type LinkResult struct {
 }
 
 func (h *Host) Link(ctx context.Context, token string) (LinkResult, error) {
-	if h.account.Status().Source == "token" {
+	current := h.account.Status()
+	if current.Source == "token" {
 		return LinkResult{}, account.ErrTokenLocalOnly
 	}
-	if token == "" && h.account.Status().State != account.SignedIn && h.Status().ComputerID == "" {
+	// A sign-in that came from a link has no credential of its own, so it cannot create the next link.
+	signedIn := current.State == account.SignedIn && current.Source != account.SourceLink
+	if token == "" && !signedIn && !h.hasUsableLink() {
 		return h.beginLinkLogin(ctx)
 	}
 	return h.link(ctx, token)
+}
+
+// hasUsableLink reports whether this computer is linked and still has the keys of its link.
+func (h *Host) hasUsableLink() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.identity.ComputerID != "" && (h.run == nil || !h.run.unlinked.Load()) && !h.lostKeysLocked()
+}
+
+// lostKeysLocked reports a link whose keys are not on this computer, for example after a copy of the home folder.
+// Such a link cannot work here, and the computer that has the keys can still use it.
+func (h *Host) lostKeysLocked() bool {
+	if h.run != nil || h.identity.ComputerID == "" {
+		return false
+	}
+	_, err := loadHostKeys(h.account, h.identity, h.opts.Now())
+	return errors.Is(err, errHostKeysMissing)
 }
 
 func (h *Host) beginLinkLogin(ctx context.Context) (LinkResult, error) {
@@ -82,7 +102,7 @@ func (h *Host) link(ctx context.Context, token string) (LinkResult, error) {
 		return LinkResult{}, err
 	}
 	status := h.Status()
-	if !status.Enabled {
+	if !status.Enabled || status.Diagnosis != nil {
 		if status, err = h.Patch(ctx, Patch{Enabled: new(true)}); err != nil {
 			return LinkResult{}, err
 		}
@@ -97,7 +117,18 @@ func (h *Host) registerComputer(ctx context.Context, token string) (Identity, er
 		return Identity{}, context.Canceled
 	}
 	h.forgetUnlinkedLocked()
-	if h.identity.ComputerID != "" {
+	lost, name := h.lostKeysLocked(), h.Name()
+	if lost {
+		// The remaining keys cannot open the stored link. The link stays until the cloud accepts a new one, so a
+		// refused link does not hide the reason.
+		if err := h.retireMoveKey(ctx, h.identity, func() error {
+			h.deleteKeys(ctx, h.identity)
+			return nil
+		}); err != nil {
+			return Identity{}, err
+		}
+		name = h.hostname
+	} else if h.identity.ComputerID != "" {
 		identity, err := h.existingLink(token)
 		if err == nil {
 			err = h.account.CommitHostLink(ctx, identity.AccountID, "", nil)
@@ -117,7 +148,7 @@ func (h *Host) registerComputer(ctx context.Context, token string) (Identity, er
 		return Identity{}, err
 	}
 	request := cloudclient.ComputerLinkRequest{
-		Name: h.Name(), Platform: h.platform, Version: h.version, ComputerJWK: jwk,
+		Name: name, Platform: h.platform, Version: h.version, ComputerJWK: jwk,
 		TLSRootSHA256: keys.ca.fingerprint(), LinkToken: token, InstallationID: h.account.Status().InstallationID,
 	}
 	reply, err := h.submitLink(ctx, request, keys)
@@ -126,6 +157,11 @@ func (h *Host) registerComputer(ctx context.Context, token string) (Identity, er
 	}
 	if reply.AccountID == "" || reply.ComputerID == "" {
 		return Identity{}, errors.New("cloud returned an incomplete computer identity")
+	}
+	if lost {
+		if err := h.forgetLink(ctx, h.identity, reasonComputerUnlinked, func(context.Context) {}); err != nil {
+			return Identity{}, err
+		}
 	}
 	identity := Identity{ComputerID: reply.ComputerID, AccountID: reply.AccountID,
 		ComputerKeyRef: computerKeyRef, TLSRootRef: tlsRootRef, TLSRootSHA256: request.TLSRootSHA256,
@@ -225,6 +261,12 @@ func (h *Host) unlinkAtCloud(ctx context.Context, identity Identity) error {
 		})
 	}
 	keys, err := loadHostKeys(h.account, identity, h.opts.Now())
+	if errors.Is(err, errHostKeysMissing) {
+		// Without its keys this computer cannot ask the cloud. The account can still remove the computer.
+		h.opts.Logger.WarnContext(ctx, "Unlinked this computer without Compozy Cloud",
+			"computer_id", identity.ComputerID)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -245,6 +287,13 @@ func alreadyUnlinked(err error) bool {
 }
 
 func (h *Host) clearLinkedComputer(ctx context.Context, identity Identity, reason string) error {
+	return h.forgetLink(ctx, identity, reason, func(ctx context.Context) { h.deleteKeys(ctx, identity) })
+}
+
+// forgetLink stops the run of a link and removes its stored state. The caller retires the keys of the link.
+func (h *Host) forgetLink(
+	ctx context.Context, identity Identity, reason string, retireKeys func(context.Context),
+) error {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := h.retireMoveKey(save, identity, func() error {
@@ -257,7 +306,7 @@ func (h *Host) clearLinkedComputer(ctx context.Context, identity Identity, reaso
 		); err != nil {
 			return err
 		}
-		h.deleteKeys(save, identity)
+		retireKeys(save)
 		return nil
 	}); err != nil {
 		return err

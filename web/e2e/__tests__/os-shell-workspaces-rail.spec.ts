@@ -331,7 +331,10 @@ async function contentMotionState(page: Page) {
     probe.style.setProperty("view-transition-class", "vt-fade");
     const skeleton = document.createElement("div");
     skeleton.className = "skeleton-shimmer animate-skeleton-reveal";
-    document.body.append(probe, skeleton);
+    // A loop with no reduced-motion rule of its own depends on the shared one.
+    const loop = document.createElement("div");
+    loop.style.animation = "skeleton-reveal 2s infinite";
+    document.body.append(probe, skeleton, loop);
     try {
       const transition = document.startViewTransition(() => {
         probe.style.backgroundColor = "blue";
@@ -347,11 +350,13 @@ async function contentMotionState(page: Page) {
       const sweepName = getComputedStyle(skeleton, "::after").animationName;
       const revealDelay = parseFloat(reveal.animationDelay);
       const revealDuration = parseFloat(reveal.animationDuration);
+      const loopCount = getComputedStyle(loop).animationIterationCount;
       await transition.finished;
-      return { animations, sweepName, revealDelay, revealDuration };
+      return { animations, sweepName, revealDelay, revealDuration, loopCount };
     } finally {
       probe.remove();
       skeleton.remove();
+      loop.remove();
     }
   });
 }
@@ -378,12 +383,14 @@ test("E2E-004: appearance stays client-local and never writes the window layout"
   expect(animated.animations.length).toBeGreaterThan(0);
   expect(animated.sweepName).toBe("skeleton-sweep");
   expect(animated.revealDelay).toBeGreaterThan(0);
+  expect(animated.loopCount).toBe("infinite");
   await reduceMotion.click();
   await expect(reduceMotion).toBeChecked();
   await expect(appPage.locator("html")).toHaveAttribute("data-reduce-motion", "true");
   const appReduced = await contentMotionState(appPage);
   expect(appReduced.animations).toEqual([]);
   expect(appReduced.sweepName).toBe("none");
+  expect(appReduced.loopCount).toBe("1");
   expect(appReduced.revealDelay).toBe(animated.revealDelay);
   expect(appReduced.revealDuration).toBeLessThan(animated.revealDuration);
   await appPage.emulateMedia({ reducedMotion: "reduce" });
@@ -396,6 +403,7 @@ test("E2E-004: appearance stays client-local and never writes the window layout"
   const systemReduced = await contentMotionState(appPage);
   expect(systemReduced.animations).toEqual([]);
   expect(systemReduced.sweepName).toBe("none");
+  expect(systemReduced.loopCount).toBe("1");
   expect(systemReduced.revealDelay).toBe(animated.revealDelay);
   await appPage.emulateMedia({ reducedMotion: "no-preference" });
   await expect(appPage.locator("html")).toHaveAttribute("data-reduce-motion", "false");

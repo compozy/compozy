@@ -312,3 +312,30 @@ func TestRemotePushCommands(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: the remote status names the reason that remote access does not run, in the language of the user.
+// Owning layer: the remote CLI commands.
+func TestRemoteStatusStartFault(t *testing.T) {
+	for _, tt := range []struct{ name, language, want string }{
+		{"Should explain a start error", "en", "Remote access is on, but it did not start. Linked as cmp_1. " +
+			"Another program uses the port of remote access."},
+		{"Should explain a start error in Portuguese", cliPortuguese, "O acesso remoto está ativado, mas não iniciou. " +
+			"Computador vinculado como cmp_1. Outro programa usa a porta do acesso remoto."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tt.language)
+			client, _ := newRenameDaemonClient(t, map[string]string{
+				"GET /api/remote": `{"enabled":true,"computer_id":"cmp_1","diagnosis":{"code":"remote_port_in_use",` +
+					`"message":"Another program uses the port of remote access. ` +
+					`Stop that program or change the port in config.toml."}}`,
+			})
+			stdout, _, err := executeRootCommand(t, newTestDeps(t, client), "remote", "status")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if output := strings.Join(strings.Fields(stdout), " "); !strings.Contains(output, tt.want) {
+				t.Fatalf("status = %q, want %q", output, tt.want)
+			}
+		})
+	}
+}

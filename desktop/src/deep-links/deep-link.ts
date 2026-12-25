@@ -1,3 +1,5 @@
+import { isProductPath } from "../window/navigation-policy";
+
 const RELEASE_SCHEME = "compozyos";
 const DEVELOPMENT_SCHEME = "compozyos-dev";
 const ACCEPTED_SCHEMES = new Set([RELEASE_SCHEME, DEVELOPMENT_SCHEME]);
@@ -31,9 +33,12 @@ function validProductPath(path: string): boolean {
   ) {
     return false;
   }
-  return !path
-    .split("/")
-    .some(segment => segment === "." || segment === ".." || segment.includes("\0"));
+  return (
+    !path
+      .split("/")
+      .some(segment => segment === "." || segment === ".." || segment.includes("\0")) &&
+    isProductPath(path)
+  );
 }
 
 export function parseDeepLink(raw: string): DeepLinkTarget {

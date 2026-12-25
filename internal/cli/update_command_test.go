@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -56,9 +58,9 @@ func TestUpdateCommandContract(t *testing.T) {
 			}, nil
 		}
 
-		stdout, _, err := executeRootCommand(t, deps, "update", "--check", "-o", "json")
-		if err != nil {
-			t.Fatalf("executeRootCommand() error = %v", err)
+		stdout, machineProgress, err := executeRootCommand(t, deps, "update", "--check", "-o", "json")
+		if err != nil || machineProgress != "" {
+			t.Fatalf("executeRootCommand() = %q, %v; want no progress for a script", machineProgress, err)
 		}
 		const want = "{\n" +
 			"  \"status\": \"available\",\n" +
@@ -84,9 +86,12 @@ func TestUpdateCommandContract(t *testing.T) {
 			t.Fatalf("update --check JSON =\n%s\nwant byte-identical:\n%s", stdout, want)
 		}
 
-		human, _, err := executeRootCommand(t, deps, "update", "--check")
+		human, progress, err := executeRootCommand(t, deps, "update", "--check")
 		if err != nil {
 			t.Fatalf("executeRootCommand(human) error = %v", err)
+		}
+		if progress != "Checking for updates.\n" {
+			t.Fatalf("update --check stderr = %q, want one progress line", progress)
 		}
 		toon, _, err := executeRootCommand(t, deps, "update", "--check", "-o", "toon")
 		if err != nil {
@@ -423,6 +428,31 @@ func TestUpdateCommandContract(t *testing.T) {
 	})
 }
 
+func TestRestartProgressLines(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should print each stage once for each ten percent", func(t *testing.T) {
+		t.Parallel()
+
+		var lines []string
+		deps := commandDeps{progress: func(pattern string, values ...any) {
+			lines = append(lines, fmt.Sprintf(pattern, values...))
+		}}
+		report := deps.reportRestartProgress()
+		report(contract.RestartProgress{Stage: "schema"})
+		for _, completed := range []int64{0, 5, 12, 13, 100} {
+			report(contract.RestartProgress{Stage: "events", Completed: completed, Total: 100})
+		}
+		want := []string{
+			"Upgrading CompozyOS data.", "Upgrading CompozyOS data (0%).",
+			"Upgrading CompozyOS data (12%).", "Upgrading CompozyOS data (100%).",
+		}
+		if !slices.Equal(lines, want) {
+			t.Fatalf("progress lines = %q, want %q", lines, want)
+		}
+	})
+}
+
 func TestUpdateErrorLanguage(t *testing.T) {
 	t.Run("Should explain incompatible update flags before contacting the daemon", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
@@ -496,6 +526,67 @@ func TestUpdateReportLanguage(t *testing.T) {
 		record.Runtime.Message = "waiting"
 		if got, err := updateBundle(record, nil).human(); err != nil || !strings.Contains(got, "waiting") {
 			t.Fatalf("external detail = %q, error = %v", got, err)
+		}
+	})
+	t.Run("Should show the manual step in both languages only if the command cannot update", func(t *testing.T) {
+		const releaseURL = "https://github.com/compozy/compozy/releases/tag/v1.1.0"
+		const packageCommand = "Use `sudo dnf install https://github.com/compozy/compozy/releases/download/v1.1.0/compozy.rpm`."
+		windowsAdvice := compozyupdate.ManualDirectBinaryRecommendation(releaseURL, "windows")
+		for _, tc := range []struct {
+			name     string
+			language string
+			runtime  compozyupdate.RuntimeTrackState
+			label    string
+			want     string
+		}{
+			{
+				name: "Should print the package command", language: "en",
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusAvailable, Managed: true, Recommendation: packageCommand,
+				},
+				label: "Recommendation:", want: packageCommand,
+			},
+			{
+				name: "Should keep the package command in Portuguese", language: cliPortuguese,
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusAvailable, Managed: true, Recommendation: packageCommand,
+				},
+				label: "Recomendação:", want: packageCommand,
+			},
+			{
+				name: "Should translate the text around the link and the file", language: cliPortuguese,
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusUnsupported, Recommendation: windowsAdvice,
+				},
+				label: "Recomendação:",
+				want: "Baixe em " + releaseURL +
+					" o arquivo da versão mais recente do CompozyOS para Windows e substitua `compozy.exe` manualmente.",
+			},
+			{
+				name: "Should omit the step of a runtime that updates itself", language: "en",
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusAvailable, Recommendation: "Run `compozy update`.",
+				},
+				label: "Recommendation:",
+			},
+			{
+				name: "Should omit the step of a current runtime", language: "en",
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusUpToDate, Managed: true, Recommendation: packageCommand,
+				},
+				label: "Recommendation:",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv("COMPOZY_LANG", tc.language)
+				out, err := updateBundle(updateRecord{Runtime: tc.runtime}, nil).human()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(out, tc.label) != (tc.want != "") || !strings.Contains(out, tc.want) {
+					t.Fatalf("report = %q, want %q with %q", out, tc.label, tc.want)
+				}
+			})
 		}
 	})
 	t.Run("Should preserve the operation ID and executor PID when cancellation is refused", func(t *testing.T) {
@@ -960,6 +1051,17 @@ func TestSettingsRestartTimeout(t *testing.T) {
 		timeout := settingsRestartTimeout(commandDeps{startTimeout: 25 * time.Second, stopTimeout: 25 * time.Second})
 		if timeout != 55*time.Second {
 			t.Fatalf("settingsRestartTimeout() = %s, want 55s", timeout)
+		}
+	})
+
+	t.Run("Should report a stopped wait as canceled and not as a timeout", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := waitForSettingsRestart(ctx, commandDeps{pollInterval: time.Hour}, &stubClient{}, "restart", nil)
+		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "timeout") {
+			t.Fatalf("waitForSettingsRestart() error = %v, want a canceled wait", err)
 		}
 	})
 }

@@ -39,7 +39,7 @@ func (h *BaseHandlers) CaptureDaemonProfile(c *gin.Context) {
 		if errors.Is(err, profiling.ErrBusy) {
 			status, code = http.StatusConflict, "profile_busy"
 		}
-		c.JSON(status, contract.ErrorPayload{Code: code, Error: err.Error()})
+		c.JSON(FailureStatus(c, status, err), contract.ErrorPayload{Code: code, Error: err.Error()})
 		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="`+c.Param("kind")+`.pprof"`)

@@ -43,7 +43,7 @@ export const DESKTOP_TARGETS: readonly DesktopTarget[] = [
 const WINDOWS_COMMAND_ASSET = "compozy_windows_x86_64.zip";
 const CHECKSUMS_ASSET = "checksums.txt";
 const SIGNATURE_ASSET = "checksums.txt.sigstore.json";
-const STABLE_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
+export const STABLE_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
 
 export interface DesktopDownload {
   target: DesktopTarget;
@@ -143,13 +143,19 @@ function desktopDownloads(release: ChangelogRelease): DesktopDownload[] {
   });
 }
 
+export function isStableRelease(
+  release: Pick<ChangelogRelease, "version" | "prerelease">
+): boolean {
+  return !release.prerelease && STABLE_TAG_PATTERN.test(release.version);
+}
+
 /**
  * Picks the newest stable (non-prerelease) release that actually publishes
  * desktop packages, and links each package by its real GitHub asset URL.
  */
 export function selectDesktopRelease(releases: readonly ChangelogRelease[]): DesktopRelease {
   const stable = releases
-    .filter(release => !release.prerelease && STABLE_TAG_PATTERN.test(release.version))
+    .filter(isStableRelease)
     .sort((a, b) => compareReleaseTags(b.version, a.version) ?? 0);
 
   for (const release of stable) {

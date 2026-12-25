@@ -74,6 +74,7 @@ type SessionManager = core.SessionManager
 type Observer interface {
 	core.Observer
 	session.Notifier
+	RuntimeSummary(ctx context.Context) (observe.RuntimeSummary, error)
 	Reconcile(ctx context.Context) (store.ReconcileResult, error)
 }
 
@@ -135,6 +136,20 @@ type observerRetentionStarter interface {
 type observerRetentionStopper interface {
 	ShutdownRetention(context.Context) error
 }
+
+type observerOverviewCounter interface {
+	StartOverviewCounts(context.Context)
+	ShutdownOverviewCounts(context.Context) error
+}
+
+type observerEventSummaryStopper interface {
+	ShutdownEventSummaries(context.Context) error
+}
+
+var (
+	_ observerEventSummaryStopper = (*observe.Observer)(nil)
+	_ observerOverviewCounter     = (*observe.Observer)(nil)
+)
 
 type resourceReconcileDriverDeps struct {
 	Config              compozyconfig.Config
@@ -247,6 +262,7 @@ type Daemon struct {
 	loadConfig                           ConfigLoader
 	logger                               *slog.Logger
 	closeLogger                          func() error
+	processLogger                        bool
 	now                                  func() time.Time
 	hostLoadSource                       doctor.HostLoadSnapshotSource
 	pid                                  func() int

@@ -40,7 +40,7 @@ func (h *BaseHandlers) respondTerminalError(c *gin.Context, err error) {
 		return
 	}
 	status, payload := projectTerminalError(err, 0, h.MaskInternalErrors, true)
-	c.AbortWithStatusJSON(status, payload)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), payload)
 }
 
 // TerminalErrorStatus returns the status and safe code classification for a terminal failure.
@@ -59,7 +59,8 @@ func (h *BaseHandlers) respondTerminalStatus(
 	status int,
 	message string,
 ) {
-	c.AbortWithStatusJSON(status, terminalErrorResponse(terminalTransportCode(status), errors.New(message)))
+	err := errors.New(message)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), terminalErrorResponse(terminalTransportCode(status), err))
 }
 
 func (h *BaseHandlers) respondTerminalMappedError(
@@ -68,7 +69,7 @@ func (h *BaseHandlers) respondTerminalMappedError(
 	err error,
 ) {
 	status, payload := projectTerminalError(err, status, h.MaskInternalErrors, false)
-	c.AbortWithStatusJSON(status, payload)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), payload)
 }
 
 func projectTerminalError(
@@ -113,7 +114,7 @@ func (h *BaseHandlers) respondTerminalProfileError(c *gin.Context, err error) {
 	if profilePayload.Error.Action != "" {
 		payload.Error.Details = &contract.TerminalErrorDetails{Action: profilePayload.Error.Action}
 	}
-	c.AbortWithStatusJSON(status, payload)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), payload)
 }
 
 func terminalErrorResponse(code string, err error) contract.TerminalErrorResponse {

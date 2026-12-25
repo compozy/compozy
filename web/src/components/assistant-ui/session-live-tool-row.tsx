@@ -6,6 +6,7 @@ import { resolveToolDisplay, toolDisplaySentence } from "@/systems/session/lib/t
 import { mcpServerName } from "@/systems/session/lib/tool-identity";
 
 import { SessionToolCallRow, parallelToolLabel } from "@/systems/session";
+import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
 import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
 import { toolMessageFromPart } from "./session-timeline-tool-message";
 
@@ -107,13 +108,15 @@ export function SessionLiveToolRowView({
       >
         <LiveToolLine part={first} still={still} />
         {reveal ? (
-          <SessionToolCallRow
-            message={toolMessageFromPart(first)}
-            partIndex={first.partIndex}
-            revealOpen
-            revealField={reveal.field ?? undefined}
-            onRevealRelease={onToggle}
-          />
+          <DisclosureOwner key={first.toolCallId} id={`tool:${first.toolCallId}`}>
+            <SessionToolCallRow
+              message={toolMessageFromPart(first)}
+              partIndex={first.partIndex}
+              revealOpen
+              revealField={reveal.field ?? undefined}
+              onRevealRelease={onToggle}
+            />
+          </DisclosureOwner>
         ) : null}
       </div>
     );
@@ -160,13 +163,15 @@ export function SessionLiveToolRowView({
               <div key={part.id} className="min-w-0">
                 <LiveToolLine part={part} still={still} />
                 {reveal && reveal.partIndex === part.partIndex ? (
-                  <SessionToolCallRow
-                    message={toolMessageFromPart(part)}
-                    partIndex={part.partIndex}
-                    revealOpen
-                    revealField={reveal.field ?? undefined}
-                    onRevealRelease={onToggle}
-                  />
+                  <DisclosureOwner id={`tool:${part.toolCallId}`}>
+                    <SessionToolCallRow
+                      message={toolMessageFromPart(part)}
+                      partIndex={part.partIndex}
+                      revealOpen
+                      revealField={reveal.field ?? undefined}
+                      onRevealRelease={onToggle}
+                    />
+                  </DisclosureOwner>
                 ) : null}
               </div>
             ))

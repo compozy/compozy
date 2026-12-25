@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1115,6 +1117,194 @@ func TestAgentSkillSourceSyncerIsolatesExtensionProjectionFailures(t *testing.T)
 			assertAgentSkillStoreCounts(t, agentStore, skillStore, mcpStore, 0, 2, 0)
 		})
 	}
+}
+
+// Invariant: one broken source never stops the other sources, and the published records of a project or
+// profile that does not load stay. Owner: the agent and skill publisher.
+func TestAgentSkillPublisherHoldsBrokenSources(t *testing.T) {
+	t.Parallel()
+
+	type fixture struct {
+		home     compozyconfig.HomePaths
+		projects map[string]*workspacepkg.ResolvedWorkspace
+		failures map[string]error
+		skills   []skillPublicationInput
+		tracker  *heldSourceTracker
+		// publish runs one pass and lists the published agents and skills.
+		publish func() string
+	}
+	projectAgent := func(name string, prompt string) []compozyconfig.AgentDef {
+		return []compozyconfig.AgentDef{{Name: name, Provider: "codex", Prompt: prompt}}
+	}
+	writeAgent := func(t *testing.T, root string, name string, prompt string) string {
+		t.Helper()
+		path := filepath.Join(root, "agents", name, "AGENT.md")
+		writeDaemonFile(t, path, "---\nname: "+name+"\nprovider: codex\n---\n"+prompt+"\n")
+		return path
+	}
+	setup := func(t *testing.T) *fixture {
+		t.Helper()
+		home, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := &fixture{
+			home:     home,
+			projects: make(map[string]*workspacepkg.ResolvedWorkspace),
+			failures: make(map[string]error),
+			tracker:  newHeldSourceTracker(discardLogger(), nil),
+		}
+		registry := &stubHookWorkspaceRegistry{}
+		for _, id := range []string{"ws-a", "ws-b"} {
+			root := t.TempDir()
+			registry.workspaces = append(registry.workspaces, workspacepkg.Workspace{ID: id, Name: id, RootDir: root})
+			f.projects[id] = &workspacepkg.ResolvedWorkspace{
+				ID: id, RootDir: root, Agents: projectAgent(id+"-agent", "First."),
+			}
+		}
+		resolver := &stubHookWorkspaceResolver{
+			resolveFunc: func(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
+				if err := f.failures[id]; err != nil {
+					return workspacepkg.ResolvedWorkspace{}, err
+				}
+				return *f.projects[id], nil
+			},
+		}
+		profiles := skillProfileCatalogStub{profiles: []profilepkg.WithCounts{
+			{ID: "pf-marketing", Name: "marketing", State: profilepkg.StateActive},
+		}}
+		rawStore, agentStore, agentCodec, soulStore, soulCodec, heartbeatStore, heartbeatCodec,
+			skillStore, skillCodec, mcpStore, mcpCodec := agentSkillSyncStores(t)
+		syncer := newAgentSkillSourceSyncer(agentSkillSourceSyncerDeps{
+			raw: rawStore, agentStore: agentStore, agentCodec: agentCodec,
+			agentProjector: newAgentProjector(newResourceCatalog(cloneAgentDef)),
+			soulStore:      soulStore, soulCodec: soulCodec,
+			heartbeatStore: heartbeatStore, heartbeatCodec: heartbeatCodec,
+			skillStore: skillStore, skillCodec: skillCodec,
+			mcpStore: mcpStore, mcpCodec: mcpCodec,
+			actor: agentSkillSyncActor(), logger: discardLogger(), held: f.tracker,
+			providers: []agentSkillDeclarationProvider{
+				daemonAgentSkillDeclarationProvider(home, registry, resolver, nil, profiles, discardLogger()),
+				func(context.Context) (agentSkillDeclarations, error) {
+					return agentSkillDeclarations{skills: f.skills}, nil
+				},
+			},
+		})
+		f.publish = func() string {
+			t.Helper()
+			if err := syncer.Sync(t.Context()); err != nil {
+				t.Fatalf("Sync() error = %v, want the healthy sources to publish", err)
+			}
+			agents, err := agentStore.List(t.Context(), agentSkillSyncActor(), resources.ResourceFilter{})
+			if err != nil {
+				t.Fatalf("agentStore.List() error = %v", err)
+			}
+			published := make([]string, 0, len(agents))
+			for idx := range agents {
+				published = append(published, agents[idx].Spec.Name+"="+strings.TrimSpace(agents[idx].Spec.Prompt))
+			}
+			skills, err := skillStore.List(t.Context(), agentSkillSyncActor(), resources.ResourceFilter{})
+			if err != nil {
+				t.Fatalf("skillStore.List() error = %v", err)
+			}
+			for idx := range skills {
+				published = append(published, "skill:"+skills[idx].Spec.Name)
+			}
+			slices.Sort(published)
+			// A profile also publishes the personal agents, with the same name and prompt.
+			return strings.Join(slices.Compact(published), " ")
+		}
+		return f
+	}
+
+	t.Run("Should leave out one broken personal agent and publish the others", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		brokenPath := writeAgent(t, f.home.HomeDir, "reviewer", "First.")
+		writeAgent(t, f.home.HomeDir, "writer", "First.")
+		if got, want := f.publish(), "reviewer=First. writer=First. ws-a-agent=First. ws-b-agent=First."; got != want {
+			t.Fatalf("published = %q, want %q", got, want)
+		}
+
+		writeDaemonFile(t, brokenPath, "---\nname: [reviewer\n---\nFirst.\n")
+		writeAgent(t, f.home.HomeDir, "writer", "Second.")
+		if got, want := f.publish(), "writer=Second. ws-a-agent=First. ws-b-agent=First."; got != want {
+			t.Fatalf("published beside a broken agent = %q, want %q", got, want)
+		}
+		held := f.tracker.HeldSourceDiagnostics()
+		if len(held) != 1 || held[0].Layer != "agent" || held[0].Path != brokenPath {
+			t.Fatalf("held sources = %#v, want the broken agent %q", held, brokenPath)
+		}
+
+		writeAgent(t, f.home.HomeDir, "reviewer", "Repaired.")
+		if got, want := f.publish(), "reviewer=Repaired. writer=Second. ws-a-agent=First. ws-b-agent=First."; got != want {
+			t.Fatalf("published after the repair = %q, want %q", got, want)
+		}
+		if held := f.tracker.HeldSourceDiagnostics(); len(held) != 0 {
+			t.Fatalf("held sources = %#v, want none after the repair", held)
+		}
+	})
+
+	t.Run("Should keep the agents of a project and a profile that do not load", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		profileRoot := filepath.Join(f.home.ProfilesDir, "marketing")
+		writeAgent(t, profileRoot, "triage", "First.")
+		if got, want := f.publish(), "triage=First. ws-a-agent=First. ws-b-agent=First."; got != want {
+			t.Fatalf("published = %q, want %q", got, want)
+		}
+
+		f.failures["ws-a"] = errors.New("config: invalid value")
+		f.projects["ws-b"].Agents = projectAgent("ws-b-agent", "Second.")
+		configPath := filepath.Join(profileRoot, compozyconfig.ConfigName)
+		writeDaemonFile(t, configPath, "[skills\n")
+		writeAgent(t, profileRoot, "triage", "Second.")
+		if got, want := f.publish(), "triage=First. ws-a-agent=First. ws-b-agent=Second."; got != want {
+			t.Fatalf("published beside held sources = %q, want %q", got, want)
+		}
+		layers := make([]string, 0, 2)
+		for _, held := range f.tracker.HeldSourceDiagnostics() {
+			layers = append(layers, held.Layer)
+		}
+		if !slices.Equal(layers, []string{"profile", "project"}) {
+			t.Fatalf("held layers = %v, want the profile and the project", layers)
+		}
+
+		delete(f.failures, "ws-a")
+		f.projects["ws-a"].Agents = nil
+		writeDaemonFile(t, configPath, "")
+		if got, want := f.publish(), "triage=Second. ws-b-agent=Second."; got != want {
+			t.Fatalf("published after the repair = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should leave out one invalid skill and publish the others", func(t *testing.T) {
+		t.Parallel()
+
+		f := setup(t)
+		for _, item := range []struct{ name, description string }{
+			{name: "healthy", description: "Healthy skill"},
+			{name: "invalid"},
+		} {
+			f.skills = append(f.skills, skillPublicationInput{
+				sourceKey: "test/skill/" + item.name,
+				scope:     resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
+				spec: skillspkg.SkillResourceSpec{
+					Name: item.name, Description: item.description,
+					Source: skillspkg.SkillSourceName(skillspkg.SourceUser), Enabled: true,
+				},
+			})
+		}
+		if got, want := f.publish(), "skill:healthy ws-a-agent=First. ws-b-agent=First."; got != want {
+			t.Fatalf("published = %q, want %q", got, want)
+		}
+		held := f.tracker.HeldSourceDiagnostics()
+		if len(held) != 1 || held[0].Layer != "skill" || !strings.Contains(held[0].Message, "invalid") {
+			t.Fatalf("held sources = %#v, want the invalid skill", held)
+		}
+	})
 }
 
 func TestAgentSkillSourceSyncerRetriesAgentProjection(t *testing.T) {

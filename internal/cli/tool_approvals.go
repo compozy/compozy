@@ -112,6 +112,7 @@ func newToolApprovalsListCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Override workspace (ID, name, or path)")
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

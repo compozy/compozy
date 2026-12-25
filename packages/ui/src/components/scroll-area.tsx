@@ -62,7 +62,7 @@ function ScrollBar({
       <ScrollAreaPrimitive.Thumb
         data-slot="scroll-area-thumb"
         className={cn(
-          "relative flex-1 rounded-full bg-line hover:bg-line-strong",
+          "relative flex-1 rounded-full bg-indicator/60 hover:bg-indicator",
           reduced ? "transition-none" : "transition-colors"
         )}
       />

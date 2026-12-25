@@ -109,15 +109,13 @@ func TestSelectionAndRepositoryChoiceValidation(t *testing.T) {
 		}{
 			{name: "Should accept global lens", lens: Lens{Kind: SelectionLensGlobal}, valid: true},
 			{
-				name:  "Should accept workspace lens",
-				lens:  Lens{Kind: SelectionLensWorkspace, WorkspaceID: "workspace-1"},
-				valid: true,
-			},
-			{
 				name: "Should reject global lens with workspace",
 				lens: Lens{Kind: SelectionLensGlobal, WorkspaceID: "workspace-1"},
 			},
-			{name: "Should reject workspace lens without workspace", lens: Lens{Kind: SelectionLensWorkspace}},
+			{
+				name: "Should reject the retired workspace lens",
+				lens: Lens{Kind: SelectionLens("workspace"), WorkspaceID: "workspace-1"},
+			},
 			{name: "Should reject unknown lens", lens: Lens{Kind: SelectionLens("unknown")}},
 		}
 		for _, test := range tests {

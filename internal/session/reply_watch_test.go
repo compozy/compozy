@@ -1175,10 +1175,16 @@ func TestReplyWatchAdmissionFaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Only the provider call makes the delivery uncertain. An earlier fault proves that the agent has nothing.
+			wantSummary := promptUnsentSummary
+			if fault == "after input" {
+				wantSummary = promptUnconfirmedSummary
+			}
 			dropped := 0
 			for _, marker := range markers {
 				if strings.Contains(marker.Content, transcript.MarkerPromptDropped) &&
 					strings.Contains(marker.Content, "prompt_dispatch_indeterminate") &&
+					strings.Contains(marker.Content, wantSummary) &&
 					strings.Contains(marker.Content, "fault-message") {
 					dropped++
 				}
@@ -1699,82 +1705,95 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 			t.Fatalf("replyMessageTurn() = %q, %v; want no consuming turn while injection is pending", turn, err)
 		}
 	})
-	t.Run("Should dispatch a released follower on its own after the batched head fails to start", func(t *testing.T) {
-		t.Parallel()
-		h, db, _, sender, target, _ := replyWatchFixture(t)
-		if err := h.manager.Stop(t.Context(), sender.ID); err != nil {
-			t.Fatal(err)
-		}
-		release := make(chan struct{})
-		var once sync.Once
-		t.Cleanup(func() { once.Do(func() { close(release) }) })
-		dispatched := make(chan acp.PromptRequest, 4)
-		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			if strings.Contains(req.Message, "question head") {
-				return nil, errors.New("provider start fault")
+	for _, tc := range []struct {
+		name            string
+		releaseFailures int32
+	}{
+		{name: "Should dispatch a released follower on its own after the batched head fails to start"},
+		{name: "Should dispatch a follower whose first release fails after the batched head", releaseFailures: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			queueStore := &queueTransientFailureStore{}
+			h, db, _, sender, target, _ := replyWatchFixtureWith(t, []Option{func(manager *Manager) {
+				queueStore.GlobalDB = manager.inputQueueStore.(*globaldb.GlobalDB)
+				manager.inputQueueStore = queueStore
+			}})
+			if err := h.manager.Stop(t.Context(), sender.ID); err != nil {
+				t.Fatal(err)
 			}
-			events := make(chan acp.AgentEvent, 1)
-			go func() {
-				defer close(events)
-				if req.Message == "hold" {
-					<-release
-				} else {
-					dispatched <- req
+			release := make(chan struct{})
+			var once sync.Once
+			t.Cleanup(func() { once.Do(func() { close(release) }) })
+			dispatched := make(chan acp.PromptRequest, 4)
+			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				if strings.Contains(req.Message, "question head") {
+					return nil, errors.New("provider start fault")
 				}
-				events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
-			}()
-			return events, nil
-		}
-		held, err := h.manager.SendPrompt(t.Context(), target.ID, SendPromptOpts{Message: "hold"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		entries := map[string]string{}
-		for _, id := range []string{"head", "follower"} {
-			result, err := h.manager.SendPrompt(t.Context(), target.ID, SendPromptOpts{
-				Message: "question " + id, MessageID: id, IdempotencyKey: id + "-key", Mode: BusyInputModeQueue,
-				Origin: &acp.PromptOriginMeta{
-					Kind: "session", SessionID: sender.ID, WorkspaceID: h.workspaceID, Hop: 1,
-				},
-			})
-			if err != nil || result.QueueEntryID == "" {
-				t.Fatalf("SendPrompt(%s) = %#v, %v", id, result, err)
+				events := make(chan acp.AgentEvent, 1)
+				go func() {
+					defer close(events)
+					if req.Message == "hold" {
+						<-release
+					} else {
+						dispatched <- req
+					}
+					events <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID}
+				}()
+				return events, nil
 			}
-			entries[id] = result.QueueEntryID
-		}
-		once.Do(func() { close(release) })
-		for range held.Events {
-			continue
-		}
-		var req acp.PromptRequest
-		select {
-		case req = <-dispatched:
-		case <-time.After(5 * time.Second):
-			t.Fatal("released follower did not dispatch on its own")
-		}
-		if !strings.Contains(req.Message, "question follower") || strings.Contains(req.Message, "question head") {
-			t.Fatalf("follower prompt = %q, want the follower alone", req.Message)
-		}
-		waitForCondition(t, "follower sent in its own turn", func() bool {
-			entry, err := db.GetSessionInputQueueEntry(t.Context(), target.ID, entries["follower"])
-			return err == nil && entry.Status == store.SessionInputQueueStatusSent && entry.TurnID == req.TurnID
-		})
-		stored, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{
-			Type: acp.EventTypeUserMessage, Limit: 20,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, event := range stored {
-			decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+			held, err := h.manager.SendPrompt(t.Context(), target.ID, SendPromptOpts{Message: "hold"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decoded.MessageIDValue() == "follower" && event.TurnID != req.TurnID {
-				t.Fatalf("follower input event in turn %q, want only its own turn %q", event.TurnID, req.TurnID)
+			entries := map[string]string{}
+			for _, id := range []string{"head", "follower"} {
+				result, err := h.manager.SendPrompt(t.Context(), target.ID, SendPromptOpts{
+					Message: "question " + id, MessageID: id, IdempotencyKey: id + "-key", Mode: BusyInputModeQueue,
+					Origin: &acp.PromptOriginMeta{
+						Kind: "session", SessionID: sender.ID, WorkspaceID: h.workspaceID, Hop: 1,
+					},
+				})
+				if err != nil || result.QueueEntryID == "" {
+					t.Fatalf("SendPrompt(%s) = %#v, %v", id, result, err)
+				}
+				entries[id] = result.QueueEntryID
 			}
-		}
-	})
+			queueStore.releaseFailures.Store(tc.releaseFailures)
+			once.Do(func() { close(release) })
+			for range held.Events {
+				continue
+			}
+			var req acp.PromptRequest
+			select {
+			case req = <-dispatched:
+			case <-time.After(5 * time.Second):
+				t.Fatal("released follower did not dispatch on its own")
+			}
+			if !strings.Contains(req.Message, "question follower") || strings.Contains(req.Message, "question head") {
+				t.Fatalf("follower prompt = %q, want the follower alone", req.Message)
+			}
+			waitForCondition(t, "follower sent in its own turn", func() bool {
+				entry, err := db.GetSessionInputQueueEntry(t.Context(), target.ID, entries["follower"])
+				return err == nil && entry.Status == store.SessionInputQueueStatusSent && entry.TurnID == req.TurnID
+			})
+			stored, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{
+				Type: acp.EventTypeUserMessage, Limit: 20,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, event := range stored {
+				decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if decoded.MessageIDValue() == "follower" && event.TurnID != req.TurnID {
+					t.Fatalf("follower input event in turn %q, want only its own turn %q", event.TurnID, req.TurnID)
+				}
+			}
+		})
+	}
 	t.Run("Should dispatch the head without a follower whose input hook fails", func(t *testing.T) {
 		t.Parallel()
 		h, db, _, sender, target, _ := replyWatchFixture(t)

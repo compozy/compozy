@@ -62,7 +62,7 @@ All execution inspection routes exist on both HTTP and UDS and enforce profile a
 Agents inspect attempts through the `compozy__loops` toolset:
 
 - `compozy__loop_executions` — list attempts filtered by `run_id`, `node_id`, `kind`, `status`, `cursor`, `limit`
-- `compozy__loop_execution_result` — read one base64 byte page (`run_id`, `execution_id`, `offset`, `limit`)
+- `compozy__loop_execution_result` — read one page of a result (`run_id`, `execution_id`, `offset`, `limit`, `encoding`). Set `encoding` to `text` to get complete UTF-8 characters in `text`. Without it, the page has base64 in `data_base64`
 
 Extensions with `loop.read` call the Host API methods `loops/executions/list`,
 `loops/executions/get`, and `loops/executions/result`. Every Host API call is bound to the
@@ -87,8 +87,18 @@ max_active_executions_per_workspace = 16
 
 The default is `16` (`0` disables the cap). Project workspace caps apply across profiles; User scope
 (`@user`) is exempt. If a config layer omits `loops.max_active_executions_per_workspace` and still
-carries a pre-v0.9.0 `task.orchestration.max_active_runs_per_workspace` key, the loader honors the
+carries a pre-v0.8.5 `task.orchestration.max_active_runs_per_workspace` key, the loader honors the
 older key in that layer without rewriting your config file.
+
+The limit counts only the node workers and Goal segments that work:
+
+- A coordinator plans and settles its run. It does not use a place, so a full project does not stop it.
+- A [Goal that waits for external work](/docs/loops/goals#goals-waiting-for-external-work) does not
+  use a place. When its wait ends, it continues at once. The project can then exceed the limit until
+  one execution ends.
+
+An execution that finds no free place stays `queued` and starts when a place is free. The daemon log
+records this wait once, with the execution ID, the run ID, and the workspace ID.
 
 Pause, resume, or drain Loop execution claims with `compozy scheduler`:
 
@@ -136,14 +146,14 @@ continues the graph without rerunning the unknown step, or cancel with `compozy 
 
 ## Archived Task history
 
-Upgrades from releases prior to v0.9.0 retain all 17 Task-family tables as a read-only archive and
+Upgrades from releases prior to v0.8.5 retain all 17 Task-family tables as a read-only archive and
 never execute them. Export archived records offline as redacted JSONL with:
 
 ```bash
 compozy tasks-archive export --out tasks.jsonl
 ```
 
-See the [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0) for the full archive schema,
+See the [v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5) for the full archive schema,
 restore procedure, and retired surface replacements.
 
 ## Related pages

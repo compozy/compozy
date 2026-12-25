@@ -80,7 +80,6 @@ func (d *Daemon) bootWindowManager(
 		windowmanager.WithDeprecationObserver(
 			windowManagerSurfaceDeprecationLogger(state.logger, nil),
 		),
-		windowmanager.WithEventObserver(newWindowManagerHookObserver(state)),
 		windowmanager.WithClientUnregisteredObserver(closeCmdPaletteClientViews(state)),
 		windowmanager.WithGlobalShortcutFailureObserver(notifyGlobalHotkeyRegistrationFailure(state)),
 		windowmanager.WithWorkspaceConfigResolver(
@@ -89,6 +88,9 @@ func (d *Daemon) bootWindowManager(
 	)
 	if err != nil {
 		return fmt.Errorf("daemon: create window managers: %w", err)
+	}
+	registry.eventObserver = func(profileID string) windowmanager.EventObserver {
+		return newWindowManagerHookObserver(state, profileID)
 	}
 	cleanup.add(func(context.Context) error { return registry.Close() })
 	if err := registry.expireMigrationBackups(ctx, version.Current().Version); err != nil {
@@ -263,9 +265,9 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 	if p.retired {
 		return nil
 	}
-	if err := p.browser.commit(ctx); err != nil {
-		return err
-	}
+	// Each part commits after a failure of another part, because each commit releases the locks of its
+	// part.
+	browserErr := p.browser.commit(ctx)
 	var terminalErr, windowManagerErr, sessionErr error
 	if !p.terminalCommitted {
 		terminalErr = p.terminal.Commit(ctx)
@@ -279,7 +281,7 @@ func (p *workspaceRemovalPreparation) Commit(ctx context.Context) error {
 		sessionErr = p.session.Commit(ctx)
 		p.sessionCommitted = sessionErr == nil
 	}
-	if err := errors.Join(terminalErr, windowManagerErr, sessionErr); err != nil {
+	if err := errors.Join(browserErr, terminalErr, windowManagerErr, sessionErr); err != nil {
 		return err
 	}
 	if p.registry != nil {

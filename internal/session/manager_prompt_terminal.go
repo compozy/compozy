@@ -16,6 +16,7 @@ func (m *Manager) finishPromptTurnIfNeeded(
 	if !isPromptTerminalEvent(normalized.Type) {
 		return false
 	}
+	m.settleProviderTurn(ctx, turnState, loop, normalized)
 	if turnState != nil && normalized.Type == acp.EventTypeDone {
 		turnState.stopReason = normalized.PromptStopReason
 	}

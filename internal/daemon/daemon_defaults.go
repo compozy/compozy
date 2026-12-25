@@ -78,3 +78,14 @@ func (d *Daemon) startObserverRetention(ctx context.Context) error {
 	}
 	return starter.StartRetention(ctx)
 }
+
+// startOverviewCounts runs after the boot, so the read of the event ledger does not delay the start.
+func (d *Daemon) startOverviewCounts(ctx context.Context) {
+	d.mu.Lock()
+	observer := d.observer
+	d.mu.Unlock()
+
+	if counter, ok := observer.(observerOverviewCounter); ok {
+		counter.StartOverviewCounts(ctx)
+	}
+}

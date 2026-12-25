@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -33,6 +34,7 @@ type agentSkillSourceSyncerDeps struct {
 	logger         *slog.Logger
 	trigger        func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
 	providers      []agentSkillDeclarationProvider
+	held           *heldSourceTracker
 }
 
 func newAgentSkillSourceSyncer(deps agentSkillSourceSyncerDeps) *agentSkillSourceSyncer {
@@ -63,6 +65,7 @@ func newAgentSkillSourceSyncer(deps agentSkillSourceSyncerDeps) *agentSkillSourc
 		logger:         deps.logger,
 		trigger:        deps.trigger,
 		providers:      append([]agentSkillDeclarationProvider(nil), deps.providers...),
+		held:           deps.held,
 	}
 }
 
@@ -88,6 +91,7 @@ func (s *agentSkillSourceSyncer) Sync(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
+	started := time.Now()
 	desired, projectionErr := s.desiredResources(ctx)
 	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
 		return projectionErr
@@ -99,6 +103,11 @@ func (s *agentSkillSourceSyncer) Sync(ctx context.Context) error {
 	if err := s.triggerAgentSkillChanges(ctx, changes); err != nil {
 		return errors.Join(err, projectionErr)
 	}
+	s.logger.InfoContext(
+		ctx, "daemon: agents and skills published",
+		"duration_ms", time.Since(started).Milliseconds(),
+		"agents", len(desired.agents), "skills", len(desired.skills), "held", len(desired.held),
+	)
 	return projectionErr
 }
 
@@ -117,22 +126,22 @@ func (s *agentSkillSourceSyncer) syncIndexedAgentSkillResources(
 	var changes agentSkillSyncChanges
 	s.stageAgentTransientSpecs(desired.agents)
 	var err error
-	changes.agents, err = s.syncAgents(ctx, desired.agents)
+	changes.agents, err = s.syncAgents(ctx, desired.agents, desired.held)
 	if err != nil {
 		return agentSkillSyncChanges{}, err
 	}
 	if err := s.projectAgents(ctx); err != nil {
 		return agentSkillSyncChanges{}, err
 	}
-	changes.souls, err = s.syncSouls(ctx, desired.souls)
+	changes.souls, err = s.syncSouls(ctx, desired.souls, desired.held)
 	if err != nil {
 		return agentSkillSyncChanges{}, err
 	}
-	changes.heartbeats, err = s.syncHeartbeats(ctx, desired.heartbeats)
+	changes.heartbeats, err = s.syncHeartbeats(ctx, desired.heartbeats, desired.held)
 	if err != nil {
 		return agentSkillSyncChanges{}, err
 	}
-	changes.skills, err = s.syncSkills(ctx, desired.skills)
+	changes.skills, err = s.syncSkills(ctx, desired.skills, desired.held)
 	if err != nil {
 		return agentSkillSyncChanges{}, err
 	}
@@ -141,7 +150,7 @@ func (s *agentSkillSourceSyncer) syncIndexedAgentSkillResources(
 			return agentSkillSyncChanges{}, err
 		}
 	}
-	changes.mcpServers, err = s.syncMCPServers(ctx, desired.mcpServers)
+	changes.mcpServers, err = s.syncMCPServers(ctx, desired.mcpServers, desired.held)
 	if err != nil {
 		return agentSkillSyncChanges{}, err
 	}
@@ -205,7 +214,7 @@ func (s *agentSkillSourceSyncer) SyncSkills(ctx context.Context) error {
 	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
 		return projectionErr
 	}
-	skillChanged, err := s.syncSkills(ctx, desired.skills)
+	skillChanged, err := s.syncSkills(ctx, desired.skills, desired.held)
 	if err != nil {
 		return err
 	}

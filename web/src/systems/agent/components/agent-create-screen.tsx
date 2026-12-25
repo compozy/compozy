@@ -30,7 +30,7 @@ import {
 } from "../lib/agent-create-draft";
 import {
   AGENT_INSTRUCTION_TEMPLATES,
-  isStarterDescription,
+  isStarterText,
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
@@ -141,12 +141,14 @@ function applyStarterTemplate(
 ): AgentCreateDialogDraft {
   const nameIsDefault =
     draft.displayName.trim() === "" ||
-    AGENT_INSTRUCTION_TEMPLATES.some(item => item.suggestedName === draft.displayName);
-  const descIsDefault = draft.description.trim() === "" || isStarterDescription(draft.description);
+    AGENT_INSTRUCTION_TEMPLATES.some(item => isStarterText(item.suggestedName, draft.displayName));
+  const descIsDefault =
+    draft.description.trim() === "" ||
+    AGENT_INSTRUCTION_TEMPLATES.some(item => isStarterText(item.describe, draft.description));
   return {
     ...draft,
     prompt: nextPrompt,
-    ...(nameIsDefault ? { displayName: template.suggestedName } : {}),
+    ...(nameIsDefault ? { displayName: template.suggestedName({}, { locale }) } : {}),
     ...(descIsDefault ? { description: template.describe({}, { locale }) } : {}),
   };
 }
@@ -179,6 +181,10 @@ function AgentCreateMain({
       ) : null}
       {submitError || errors.scope ? (
         <Alert data-testid="agent-create-submit-error" variant="destructive">
+          <CircleAlert aria-hidden="true" className="size-4" />
+          {submitError ? (
+            <AlertTitle>{m.agent_couldnt_create_this_agent({}, { locale })}</AlertTitle>
+          ) : null}
           <AlertDescription>{submitError ?? errors.scope}</AlertDescription>
         </Alert>
       ) : null}

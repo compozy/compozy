@@ -2,7 +2,9 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
+
+import { deferComponent } from "@/lib/defer-component";
 
 import { useDesktopManagerSurfaces } from "../hooks/use-desktop-manager-surfaces";
 import { useDesktopOverviewDrag } from "../hooks/use-desktop-overview-drag";
@@ -11,9 +13,10 @@ import { holdsSessionBrowser, tabSessionIds, useTabSessions } from "../hooks/use
 import { windowSessionLookup } from "../lib/window-session";
 import { windowManagerStore } from "../stores/window-manager-store";
 import type { DesktopOverviewItem, DesktopsOverviewState } from "../lib/desktops-overview-model";
+import { ShellOverlayBoundary } from "./shell-overlay-boundary";
 
-const LazyDesktopsOverview = lazy(() =>
-  import("./desktops-overview").then(module => ({ default: module.DesktopsOverview }))
+const DeferredDesktopsOverview = deferComponent(() =>
+  import("./desktops-overview").then(module => module.DesktopsOverview)
 );
 
 function overviewState(
@@ -124,8 +127,8 @@ export function DesktopManagerSurfaces({
         )}
       />
       {overviewOpen ? (
-        <Suspense fallback={null}>
-          <LazyDesktopsOverview
+        <ShellOverlayBoundary onClose={() => onOpenChange(false)}>
+          <DeferredDesktopsOverview
             open
             container={overlayHost}
             state={overview}
@@ -157,7 +160,7 @@ export function DesktopManagerSurfaces({
             onRetry={onRetry}
             onResolveConflict={onResolveConflict}
           />
-        </Suspense>
+        </ShellOverlayBoundary>
       ) : null}
     </>
   );

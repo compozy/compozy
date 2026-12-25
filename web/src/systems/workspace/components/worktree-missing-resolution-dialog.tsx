@@ -16,6 +16,7 @@ import {
   DialogTitle,
   Eyebrow,
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
   Icon,
@@ -97,15 +98,17 @@ export function WorktreeMissingResolutionDialog({
 
         <div className="flex flex-col gap-4 px-5 py-4">
           <MetadataList data-testid="worktree-missing-facts">
-            <MetadataList.Row label={m.workspace_branch({}, { locale })}>
-              <MonoId
-                dir="ltr"
-                className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
-                value={worktree.branch}
-                preserveCase
-                size="sm"
-              />
-            </MetadataList.Row>
+            {worktree.branch ? (
+              <MetadataList.Row label={m.workspace_branch({}, { locale })}>
+                <MonoId
+                  dir="ltr"
+                  className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
+                  value={worktree.branch}
+                  preserveCase
+                  size="sm"
+                />
+              </MetadataList.Row>
+            ) : null}
             <MetadataList.Row label={m.workspace_expected_path({}, { locale })}>
               <WorktreePath wrap path={worktree.path} />
             </MetadataList.Row>
@@ -152,7 +155,7 @@ export function WorktreeMissingResolutionDialog({
                     data-testid="worktree-missing-delete-branch"
                     onCheckedChange={checked => onDeleteBranchChange(checked === true)}
                   />
-                  <div className="grid gap-1">
+                  <FieldContent>
                     <FieldLabel htmlFor={branchId}>
                       {m.workspace_also_delete_local_branch_when_dismissing({}, { locale })}
                     </FieldLabel>
@@ -162,7 +165,7 @@ export function WorktreeMissingResolutionDialog({
                     >
                       {m.workspace_kept_if_it_is_the_main_checkouts_branch({}, { locale })}
                     </FieldDescription>
-                  </div>
+                  </FieldContent>
                 </Field>
               ) : null}
 

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/cloud"
@@ -24,11 +25,14 @@ const (
 	envPooledDSN   = "COMPOZY_CLOUD_DATABASE_URL"
 	envNeonPooled  = "COMPOZY_CLOUD_NEON_POOLED_URL"
 	envNeonDirect  = "COMPOZY_CLOUD_NEON_DIRECT_URL"
+	envMaxConns    = "COMPOZY_CLOUD_DATABASE_MAX_CONNS"
 	envSigningKeys = "COMPOZY_CLOUD_SIGNING_KEYS"
 	envDirectDSN   = "COMPOZY_CLOUD_DATABASE_DIRECT_URL"
 	envSigningKID  = "COMPOZY_CLOUD_SIGNING_KID"
 	envSigningSeed = "COMPOZY_CLOUD_SIGNING_SEED"
 	envKeyOverlap  = "COMPOZY_CLOUD_JWKS_OVERLAP"
+
+	defaultMaxConns = 20
 
 	production  = "production"
 	staging     = "staging"
@@ -66,6 +70,19 @@ func databaseURL(getenv func(string) string, name, environment string) (string, 
 	return dsn, nil
 }
 
+// databaseMaxConns reads the request connection limit of one replica. It replaces pool_max_conns of the URL.
+func databaseMaxConns(getenv func(string) string) (int32, error) {
+	raw := strings.TrimSpace(getenv(envMaxConns))
+	if raw == "" {
+		return defaultMaxConns, nil
+	}
+	limit, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || limit < 1 {
+		return 0, fmt.Errorf("%s must be a positive number", envMaxConns)
+	}
+	return int32(limit), nil
+}
+
 func loadServeConfig(getenv func(string) string) (serveConfig, error) {
 	environment, err := cloudEnvironment(getenv)
 	if err != nil {
@@ -76,6 +93,10 @@ func loadServeConfig(getenv func(string) string) (serveConfig, error) {
 		return serveConfig{}, err
 	}
 	direct, err := databaseURL(getenv, envNeonDirect, environment)
+	if err != nil {
+		return serveConfig{}, err
+	}
+	maxConns, err := databaseMaxConns(getenv)
 	if err != nil {
 		return serveConfig{}, err
 	}
@@ -114,7 +135,7 @@ func loadServeConfig(getenv func(string) string) (serveConfig, error) {
 	settings := serveConfig{
 		Address: cmp.Or(getenv(envAddress), ":8080"),
 		Cloud: cloud.Config{
-			Postgres:       store.Config{PooledDSN: pooled, DirectDSN: direct},
+			Postgres:       store.Config{PooledDSN: pooled, DirectDSN: direct, MaxConns: maxConns},
 			Keys:           keys,
 			Issuer:         issuer,
 			Auth:           auth,

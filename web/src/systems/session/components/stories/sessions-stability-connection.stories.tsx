@@ -78,7 +78,7 @@ export const CatchingUp: Story = {
   ),
 };
 
-/** VC-03 (loaded, then lost) — retries ran out: the only danger chip, the "Live updates stopped at 14:02 — couldn't reconnect after 6 tries" marker, Try again. */
+/** VC-03 (loaded, then lost) — retries ran out: the only danger chip, the "Live updates stopped at 14:02. Couldn't reconnect after 6 tries." marker, Try again. */
 export const DisconnectedLoaded: Story = {
   parameters: storybookMswParameters({ session: stabilityHandlers(settledTurnsTranscript) }),
   render: () => (

@@ -68,7 +68,7 @@ replace_daemon_locked() {
   local stop_output=
   if stop_output=$("$binary" daemon stop 2>&1); then
     echo "dev: stopped the existing daemon for development takeover"
-  elif [[ "$stop_output" != *"cli: daemon is not running"* ]]; then
+  elif [[ "$stop_output" != *"daemon is not running"* ]]; then
     echo "dev: could not take over the existing daemon" >&2
     printf '%s\n' "$stop_output" >&2
     return 1

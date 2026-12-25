@@ -69,6 +69,32 @@ describe("app update consumer policy", () => {
       }
     }
   );
+
+  it("Should consume a staged app although a newer runtime wrote a phase it does not know", () => {
+    const runtime = {
+      from_version: "1.0.0",
+      to_version: "1.1.0",
+      release_tag: "v1.1.0",
+      asset: "runtime.tar.gz",
+      digest: "sha256:abc",
+      install_method: "desktop-app",
+      daemon_restarted: true,
+      phase: "phase-of-a-newer-runtime",
+    };
+    const staged = operation(
+      "staged",
+      { waiting: "waiting-for-app", targets: ["runtime", "app"], runtime },
+      false
+    );
+    expect(decideAppUpdateAction(parseUpdateOperation(staged), "1.0.0", new Date())).toEqual({
+      kind: "install",
+    });
+    const { app: _app, ...runtimeOnly } = staged;
+    expect(() => parseUpdateOperation(runtimeOnly)).toThrow(
+      "The runtime update operation is invalid."
+    );
+  });
+
   it("Should consume only a staged operation handed to the app", () => {
     const staged = operation("staged", { waiting: "waiting-for-app" }, false);
     expect(decideAppUpdateAction(staged, "1.0.0", new Date())).toEqual({ kind: "install" });

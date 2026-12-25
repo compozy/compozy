@@ -103,10 +103,10 @@ function Slider<Value extends number | readonly number[] = number>({
                   : undefined
               }
               className={cn(
-                "relative block size-3 shrink-0 rounded-pill border border-line-strong bg-canvas",
+                "relative block size-3 shrink-0 rounded-pill border border-indicator bg-knob",
                 "select-none after:absolute after:-inset-2",
                 "has-[input:focus-visible]:shadow-focus-ring",
-                "data-disabled:pointer-events-none hover:border-indicator",
+                "data-disabled:pointer-events-none",
                 !reduced &&
                   "transition-[scale] duration-fast ease-out app-motion-safe:hover:scale-110 app-motion-safe:data-dragging:focus-within:scale-125"
               )}

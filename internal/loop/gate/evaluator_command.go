@@ -15,15 +15,7 @@ func (e *Evaluator) evaluateCommand(
 	in GateInput,
 ) CriterionResult {
 	if e.commands == nil {
-		return CriterionResult{
-			ID:      criterion.ID,
-			Type:    criterion.Type,
-			Outcome: VerdictOutcomeError,
-			BlockingIssues: []BlockingIssue{{
-				ID:   blockerCommandFailed,
-				Note: "command runner is not configured",
-			}},
-		}
+		return commandFailedResult(&criterion, "command runner is not configured")
 	}
 	expect := strings.TrimSpace(criterion.Expect)
 	if expect == "" {
@@ -42,15 +34,12 @@ func (e *Evaluator) evaluateCommand(
 	}
 	result, err := e.commands.RunCommand(ctx, req)
 	if err != nil {
-		return CriterionResult{
-			ID:      criterion.ID,
-			Type:    criterion.Type,
-			Outcome: VerdictOutcomeError,
-			BlockingIssues: []BlockingIssue{{
-				ID:   blockerCommandFailed,
-				Note: err.Error(),
-			}},
+		if gateTimedOut(ctx) {
+			timedOut := timeoutResult(gate, criterion, err)
+			timedOut.Stdout, timedOut.Stderr = result.Stdout, result.Stderr
+			return timedOut
 		}
+		return commandFailedResult(&criterion, err.Error())
 	}
 	exitCode := result.ExitCode
 	criterionResult := CriterionResult{
@@ -59,12 +48,13 @@ func (e *Evaluator) evaluateCommand(
 		ExitCode: &exitCode,
 		Stdout:   result.Stdout,
 		Stderr:   result.Stderr,
+		Warnings: commandOutputWarnings(result),
 	}
 	passed, warning := commandExpectationPassed(req, result)
 	if !passed {
 		criterionResult.Outcome = VerdictOutcomeRejected
 		if warning != nil {
-			criterionResult.Warnings = []DiagnosticWarning{*warning}
+			criterionResult.Warnings = append(criterionResult.Warnings, *warning)
 		}
 		criterionResult.BlockingIssues = []BlockingIssue{{
 			ID:   blockerCommandExpectation,
@@ -73,6 +63,14 @@ func (e *Evaluator) evaluateCommand(
 		return criterionResult
 	}
 	if criterion.Metric != nil {
+		if result.StdoutTruncated {
+			// The kept end can look like one JSON object although the complete output is not.
+			return invalidMetricScoreResult(
+				criterion.ID,
+				criterion.Type,
+				"command metric stdout is over the output limit; print exactly one JSON object",
+			)
+		}
 		score, scoreErr := ParseCommandMetricScore(result.Stdout)
 		if scoreErr != nil {
 			return invalidMetricScoreResult(criterion.ID, criterion.Type, scoreErr.Error())
@@ -97,13 +95,30 @@ func commandExpectationPassed(req CommandRequest, result CommandResult) (bool, *
 				Message: "stdout_contains expectation requires contains",
 			}
 		}
-		return strings.Contains(result.Stdout, req.Contains), nil
+		return result.StdoutContained || strings.Contains(result.Stdout, req.Contains), nil
 	default:
 		return false, &DiagnosticWarning{
 			Code:    "command_expect_unknown",
 			Message: fmt.Sprintf("command expectation %q is unsupported", req.Expect),
 		}
 	}
+}
+
+func commandOutputWarnings(result CommandResult) []DiagnosticWarning {
+	streams := make([]string, 0, 2)
+	if result.StdoutTruncated {
+		streams = append(streams, "stdout")
+	}
+	if result.StderrTruncated {
+		streams = append(streams, "stderr")
+	}
+	if len(streams) == 0 {
+		return nil
+	}
+	return []DiagnosticWarning{{
+		Code:    "command_output_truncated",
+		Message: fmt.Sprintf("the result keeps only the last lines of %s", strings.Join(streams, " and ")),
+	}}
 }
 
 func normalizeCommandExpectation(expect string) string {
@@ -114,6 +129,15 @@ func normalizeCommandExpectation(expect string) string {
 		return commandExpectExitNonZero
 	default:
 		return expect
+	}
+}
+
+func commandFailedResult(criterion *dsl.GateCriterion, note string) CriterionResult {
+	return CriterionResult{
+		ID:             criterion.ID,
+		Type:           criterion.Type,
+		Outcome:        VerdictOutcomeError,
+		BlockingIssues: []BlockingIssue{{ID: blockerCommandFailed, Note: note}},
 	}
 }
 

@@ -79,3 +79,20 @@ TestSchedulerIntegrationHostSleepCatchUp -count=1` uses a fake host clock with a
 production scheduler/dispatcher and real SQLite. It covers recurring interval and cron policy
 behavior and the next normal tick; physical host suspension and a live provider are separate
 manual checks.
+
+QA impact 2026-12-25 (one-time jobs, clock changes and the failure limit):
+
+- Create an `at` job for a time in some minutes. Stop the daemon before that time and start it after it.
+  The history has one canceled row with `misfire_grace_exceeded`, the Web row says Missed, and no session
+  starts. Restart again: the history does not get a second row.
+- Create an `at` job with a past time from the Web UI, the CLI and HTTP. Each one refuses it, and HTTP
+  gives `422` with `invalid_schedule_time`.
+- Create a job with `--failure-limit 2` and a provider that fails. After the second failed scheduled run
+  the job is off, the attention bell says Paused after 2 failed runs, and `last_run` has
+  `failure_streak: 2` and `paused_job: true`. While that job pauses, a run of another job continues. Turn
+  the job on: the count starts again.
+- Set the limit to `0`. After five failures in a row the bell says 5 runs failed in a row one time, and
+  the job stays on. A manual run does not change the count.
+- Upgrade a home from v0.8.17 with a job that fails. The job keeps its schedule without a limit.
+
+`TestSchedulerCronRepeatedWallTime` owns the repeated hour, because a walk cannot change the zone rules.

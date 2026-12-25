@@ -49,6 +49,8 @@ export function OnboardingStepStrip({ step, maxStep, busy, onSelect }: Onboardin
             onClick={() => onSelect(entry.step)}
             className={cn(
               "relative flex items-center gap-2 px-3 py-1.5 text-start wrap-anywhere sm:gap-2.5 sm:px-4 text-small-body font-medium",
+              // The outer edges line up with the header, the body and the footer.
+              "first:ps-4 last:pe-4 md:first:ps-6 md:last:pe-6",
               "transition-colors duration-base focus-visible:shadow-focus-inset focus-visible:outline-none",
               "after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:transition-colors after:duration-shell-slow",
               reached ? "after:bg-fg" : "after:bg-line",

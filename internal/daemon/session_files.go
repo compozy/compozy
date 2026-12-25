@@ -37,10 +37,14 @@ func (r sessionFileGitRunner) RunStreaming(
 	onStdout func(chunk []byte),
 	args ...string,
 ) ([]byte, error) {
-	_, stderr, err := r.runner.RunStreaming(ctx, dir, func(output worktree.GitOutput) {
-		if output.Stream == worktree.GitOutputStdout {
-			onStdout(output.Chunk)
-		}
-	}, args...)
+	_, stderr, err := r.runner.RunStreamingWithLocale(
+		ctx, dir, worktree.GitLocaleMessages,
+		func(output worktree.GitOutput) {
+			if output.Stream == worktree.GitOutputStdout {
+				onStdout(output.Chunk)
+			}
+		},
+		args...,
+	)
 	return stderr, err
 }

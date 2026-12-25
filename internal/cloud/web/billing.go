@@ -373,6 +373,9 @@ func (p billingPages) render(w http.ResponseWriter, r *http.Request, page *billi
 		)
 	default:
 		status = purchaseError(page, err)
+		if status == http.StatusServiceUnavailable {
+			logPageFailure(r, err)
+		}
 	}
 	if page.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(page.RetryAfter))

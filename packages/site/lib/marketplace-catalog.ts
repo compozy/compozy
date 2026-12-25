@@ -5,6 +5,8 @@ import { extensionEntrySchema, extensionFeedSchema } from "./marketplace-catalog
 export type ExtensionEntry = z.infer<typeof extensionEntrySchema>;
 
 export const MARKETPLACE_SEARCH_COMMAND = "compozy marketplace search";
+export const ADD_SOURCE_COMMAND =
+  "compozy marketplace sources add example/team-plugins --name team";
 export const extensionEntries: ExtensionEntry[] = extensionFeedSchema.parse(extensionsFeed).entries;
 
 export function findEntry(entryId: string): ExtensionEntry | undefined {

@@ -26,7 +26,6 @@ import type { SessionPayload } from "../types";
 import {
   useArchiveSession,
   useDeleteSession,
-  useRenameSession,
   useStopSession,
   useUnarchiveSession,
 } from "./use-session-actions";
@@ -34,9 +33,11 @@ import { confirmSessionDelete } from "./session-delete-confirmation";
 import { useSessionDeleteTarget } from "./use-session-delete-target";
 import {
   archiveTarget,
+  deleteDialogTarget,
   lifecycleComputerScope,
   notifyArchivedSessions,
   descendantsOf,
+  pendingDialogAction,
   reportActionError,
   reportDeletedSessions,
   settleTreeTarget,
@@ -45,6 +46,9 @@ import { useSessionLaterActions } from "./use-session-later-actions";
 import { useSessionBatchAdmission } from "./use-session-batch-admission";
 import { useMarkSessionSeenAction } from "./use-mark-session-seen";
 import { useSessionProcessChoice } from "./use-session-process-choice";
+import { useSessionRenameDialog } from "./use-session-rename-dialog";
+import { useSessionArchiveUndo } from "./use-session-archive-undo";
+import { useSessionRowWork } from "./use-session-row-work";
 import { useSessionDeleteSubagents } from "./use-session-delete-subagents";
 import type { SubagentSelectionEntry } from "../lib/subagent-selection";
 import type {
@@ -63,6 +67,8 @@ export type {
   UseSessionLifecycleActionsResult,
 } from "./session-lifecycle-types";
 import { useSessionTitleOf } from "./use-session-display-title";
+
+const NO_READ_ERRORS: ReadonlyMap<string, unknown> = new Map();
 
 /**
  * Owns the mutation and confirmation state behind session-list lifecycle menus.
@@ -89,7 +95,7 @@ export function useSessionLifecycleActions(
   const archive = useArchiveSession({ requestOwnerId: archiveRequestOwnerId });
   const unarchive = useUnarchiveSession();
   const remove = useDeleteSession(deleteOptions);
-  const rename = useRenameSession();
+  const rename = useSessionRenameDialog(withComputer);
   const deleteConfirmationState = useSessionDeleteTarget(queryClient, windowComputerId);
   const {
     target: deleteTarget,
@@ -110,28 +116,24 @@ export function useSessionLifecycleActions(
   const deleteConfirmRequest = useRef<number | null>(null);
   const deleteSession = deleteTarget?.sessions[0] ?? null;
   const subagentDeletes = useSessionDeleteSubagents();
-  const [renameTarget, setRenameTarget] = useState<SessionPayload | null>(null);
   // The answer a delete got, so a retry of its failures repeats it.
   const deletePolicy = useRef<SessionProcessPolicy | undefined>(undefined);
 
-  const pendingMutation = (
-    [
-      ["rename", rename],
-      ["stop", stop],
-      ["archive", archive],
-      ["unarchive", unarchive],
-      ["delete", remove],
-    ] as const
-  ).find(([, mutation]) => mutation.isPending);
-  const ownPending = batchAction ?? pendingMutation?.[0] ?? null;
+  const rowWork = useSessionRowWork();
+
+  // Rename and delete keep their dialog open, so the complete host waits for them. A single stop,
+  // archive or unarchive is work of its own row.
+  const ownPending = batchAction ?? pendingDialogAction(rename.pending, remove.isPending);
   const later = useSessionLaterActions({
     busy: ownPending !== null,
     batchRunning,
+    rowWork,
     onMovedToLater: onLaterSuccess,
     computerOf: rowComputerId,
     computerNameOf,
   });
   const markSeen = useMarkSessionSeenAction(rowComputerId);
+  const archiveUndo = useSessionArchiveUndo(computerNameOf);
   const menuBatch = useSessionBatchMenuActions(
     ownPending !== null || later.pendingAction !== null,
     batchRunning,
@@ -141,18 +143,38 @@ export function useSessionLifecycleActions(
     computerNameOf
   );
   const pendingAction = ownPending ?? later.pendingAction;
-  const pendingSessionIds = lifecyclePendingSessionIds({
+  const hostSessionIds = lifecyclePendingSessionIds({
     batching: batchAction !== null,
     batchResults,
     ownPending: ownPending !== null,
-    mutationSessionId: pendingMutation?.[1].variables
-      ? sessionRowKeyFor(pendingMutation[1].variables)
-      : undefined,
+    mutationSessionId:
+      rename.pendingKey ??
+      (remove.isPending && remove.variables ? sessionRowKeyFor(remove.variables) : undefined),
     laterSessionIds: later.pendingSessionIds,
+  });
+
+  const { askAboutProcesses, processDialog, checkingIds } = useSessionProcessChoice({
+    queryClient,
+    pendingAction,
+    batchRunning,
+    cancelDeletePrepare,
   });
 
   const notifyArchived = (session: SessionPayload, trees?: SessionTrees) =>
     notifyArchivedSessions(queryClient, session, trees, onArchiveSuccess);
+  /** One action on one row: the other rows stay free, and a failure is reported. */
+  const runOnRow = (
+    action: "stop" | "archive" | "unarchive",
+    session: SessionPayload,
+    work: () => Promise<unknown>
+  ) => rowWork.run(session, work, error => reportActionError(action, error, locale));
+  const askForRow = (
+    action: "stop" | "archive",
+    session: SessionPayload,
+    run: Parameters<typeof askAboutProcesses>[2]
+  ) => {
+    if (!rowWork.held(session)) askAboutProcesses(action, [session], run);
+  };
 
   /** Lock lifecycle controls until the bounded batch has settled every target. */
   const runBatch = async (
@@ -160,7 +182,7 @@ export function useSessionLifecycleActions(
     sessions: readonly SessionPayload[],
     previous: readonly SessionBatchResult[] = [],
     processes?: SessionProcessPolicy,
-    readErrors: ReadonlyMap<string, unknown> = new Map(),
+    readErrors: ReadonlyMap<string, unknown> = NO_READ_ERRORS,
     trees?: SessionTrees
   ): Promise<SessionBatchResult[] | null> => {
     const policy = processes ? { processes } : {};
@@ -243,20 +265,17 @@ export function useSessionLifecycleActions(
     ) => {
       void runBatch(action, eligible, [], processes, readErrors, trees).then(results => {
         if (!results) return;
-        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf, locale);
+        const undo =
+          action === "archive"
+            ? archiveUndo.forBatch(results, eligible.map(withComputer), trees)
+            : undefined;
+        reportBatch(action, results, eligible, skipped, computerNameOf, titleOf, locale, undo);
         onSettled?.(results);
       });
     };
     if (action === "unarchive") run();
     else askAboutProcesses(action, eligible, run);
   };
-
-  const { askAboutProcesses, processDialog } = useSessionProcessChoice({
-    queryClient,
-    pendingAction,
-    batchRunning,
-    cancelDeletePrepare,
-  });
 
   /** Retry failed IDs while preserving successful results across the dialog lifetime. */
   const confirmDeleteMany = async (
@@ -379,6 +398,7 @@ export function useSessionLifecycleActions(
       sessions.length === 0 ||
       pendingAction !== null ||
       batchRunning.held() ||
+      sessions.some(rowWork.held) ||
       deleteTarget?.open ||
       deleteConfirmRequest.current !== null
     )
@@ -391,53 +411,34 @@ export function useSessionLifecycleActions(
     prepareDeleteTarget(sessions, bulk, onSelectionChange, () => !batchRunning.held());
   };
 
-  /** Dismiss only the rename target whose mutation succeeded. */
-  const confirmRename = (name: string) => {
-    if (!renameTarget || rename.isPending) return;
-    const renameKey = sessionRowKeyFor(renameTarget);
-    rename.mutate(
-      { ...withComputer(renameTarget), name },
-      {
-        onError: error => reportActionError("rename", error, locale),
-        onSuccess: () => {
-          setRenameTarget(current =>
-            current && sessionRowKeyFor(current) === renameKey ? null : current
-          );
-        },
-      }
-    );
-  };
-
   return {
     batchResults,
     actions: {
       pendingAction,
-      pendingSessionIds,
+      pendingSessionIds: [...hostSessionIds, ...checkingIds, ...rowWork.workingIds],
       onRename: session => {
-        if (pendingAction === null && !batchRunning.held()) {
+        if (pendingAction === null && !batchRunning.held() && !rowWork.held(session)) {
           cancelDeletePrepare();
-          setRenameTarget(session);
+          rename.open(session);
         }
       },
       onStop: session =>
-        void askAboutProcesses("stop", [session], processes =>
-          stop.mutate(
-            { ...withComputer(session), ...(processes ? { processes } : {}) },
-            { onError: error => reportActionError("stop", error, locale) }
+        askForRow("stop", session, processes =>
+          runOnRow("stop", session, () =>
+            stop.mutateAsync({ ...withComputer(session), ...(processes ? { processes } : {}) })
           )
         ),
       onArchive: session =>
-        void askAboutProcesses("archive", [session], (processes, _readErrors, trees) =>
-          archive.mutate(archiveTarget(withComputer(session), processes, trees), {
-            onError: error => reportActionError("archive", error, locale),
-            onSuccess: () => void notifyArchived(session, trees),
+        askForRow("archive", session, (processes, _readErrors, trees) =>
+          runOnRow("archive", session, async () => {
+            await archive.mutateAsync(archiveTarget(withComputer(session), processes, trees));
+            archiveUndo.offer(withComputer(session), trees);
+            await notifyArchived(session, trees);
           })
         ),
       onUnarchive: session => {
         cancelDeletePrepare();
-        unarchive.mutate(withComputer(session), {
-          onError: error => reportActionError("unarchive", error, locale),
-        });
+        runOnRow("unarchive", session, () => unarchive.mutateAsync(withComputer(session)));
       },
       onDelete: session => prepareDelete([session], false),
       onStopMany: (sessions, onSettled) => actOnMany("stop", sessions, { onSettled }),
@@ -450,16 +451,9 @@ export function useSessionLifecycleActions(
         prepareDelete(sessions, true, onSelectionChange, subagents),
     },
     deleteDialog: {
-      open: deleteTarget?.open ?? false,
+      ...deleteDialogTarget(deleteTarget, batchResults, subagentDeletes),
       session: deleteSession,
-      sessions: deleteTarget?.sessions,
-      results: deleteTarget?.bulk ? batchResults : undefined,
-      ...(subagentDeletes.entries.length > 0
-        ? { subagents: { entries: subagentDeletes.entries, results: subagentDeletes.results } }
-        : {}),
       isDeleting: remove.isPending || batchAction === "delete" || subagentDeletes.running,
-      sideChats: deleteTarget?.sideChats ?? false,
-      processCount: deleteTarget?.processCount ?? 0,
       childSessions,
       onOpenChange: open => {
         if (!open && deleteTarget?.open && !remove.isPending && !batchRunning.held()) {
@@ -483,14 +477,6 @@ export function useSessionLifecycleActions(
     },
     processDialog,
     laterDialog: later.laterDialog,
-    renameDialog: {
-      open: renameTarget !== null,
-      session: renameTarget,
-      isRenaming: rename.isPending,
-      onOpenChange: open => {
-        if (!open && !rename.isPending) setRenameTarget(null);
-      },
-      onConfirm: confirmRename,
-    },
+    renameDialog: rename.dialog,
   };
 }

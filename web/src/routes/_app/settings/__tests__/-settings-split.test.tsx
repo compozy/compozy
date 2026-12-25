@@ -142,9 +142,9 @@ describe("Settings route split", () => {
 
     expect(screen.getByText("Capture note")).toBeInTheDocument();
     expect(screen.getByText("⌥⇧N")).toBeInTheDocument();
-    expect(screen.getByText("dormant")).toBeInTheDocument();
+    expect(screen.getByText("Shortcut in use")).toBeInTheDocument();
     expect(
-      screen.getByText("default unavailable — conflicts with session.new")
+      screen.getByText("Default unavailable — conflicts with session.new")
     ).toBeInTheDocument();
     expect(screen.getByTestId("extension-palette-view-ext.notes.browse")).toHaveTextContent(
       "Browse notes"

@@ -99,7 +99,7 @@ func compileCursorRuntime(opts acp.StartOpts) (acp.StartOpts, error) {
 }
 
 func cursorLaunchCommand(command string, transportModel string) (string, error) {
-	argv, err := shellquote.Split(strings.TrimSpace(command))
+	argv, err := compozyconfig.SplitCommand(strings.TrimSpace(command))
 	if err != nil {
 		return "", fmt.Errorf("session: parse Cursor command: %w", err)
 	}

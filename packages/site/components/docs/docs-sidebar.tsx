@@ -1,4 +1,5 @@
 "use client";
+import * as reference from "@compozy/i18n/messages/docs_reference";
 import * as m from "@compozy/i18n/messages/docs_ui";
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
@@ -10,7 +11,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import { BEAM, FOCUS } from "@/components/docs/docs-classes";
 import { useRevealCurrent } from "@/components/docs/hooks/use-reveal-current";
-import { containsUrl } from "@/lib/docs-navigation";
+import { containsUrl, navKey } from "@/lib/docs-navigation";
 import type { DocsNavNode } from "@/lib/docs-shell";
 
 export interface DocsSidebarGroup {
@@ -147,32 +148,30 @@ function Tree({ nodes, depth, active, toggled, onToggle }: TreeProps) {
   return (
     <ul className="m-0 flex list-none flex-col gap-px p-0">
       {nodes.map(node => {
+        const key = navKey(node);
         if (node.separator) {
           return (
-            <li
-              key={node.key}
-              className="mt-4 mb-1 px-2 font-mono text-[11.5px] text-subtle first:mt-1"
-            >
+            <li key={key} className="mt-4 mb-1 px-2 font-mono text-[11.5px] text-subtle first:mt-1">
               {node.name}
             </li>
           );
         }
         if (!node.children || node.children.length === 0) {
           return (
-            <li key={node.key}>
+            <li key={key}>
               <LeafRow node={node} depth={depth} active={node.url === active} />
             </li>
           );
         }
-        const open = toggled[node.key] ?? containsUrl(node, active);
+        const open = toggled[key] ?? containsUrl(node, active);
         return (
-          <li key={node.key}>
+          <li key={key}>
             <FolderRow
               node={node}
               depth={depth}
               open={open}
               active={node.url === active}
-              onToggle={() => onToggle(node.key, !open)}
+              onToggle={() => onToggle(key, !open)}
             />
             {open ? (
               <div className="mt-px mb-1 ml-[15px] border-l border-site-light-090 pl-3">
@@ -219,7 +218,11 @@ export function DocsSidebar({
         <div key={group.id}>
           <p className="m-0 mb-2 flex items-baseline justify-between px-2 text-[13px] text-subtle">
             {group.label}
-            <span className="font-mono text-[11.5px] tabular-nums">{group.count} pages</span>
+            <span className="font-mono text-[11.5px] tabular-nums">
+              {group.count === 1
+                ? reference.docs_reference_page({ count: 1 }, { locale })
+                : reference.docs_reference_pages({ count: group.count }, { locale })}
+            </span>
           </p>
           <Tree
             nodes={group.nodes}

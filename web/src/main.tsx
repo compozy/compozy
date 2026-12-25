@@ -6,6 +6,9 @@ import { getLocale, installLocaleRuntime, subscribeLocale } from "@compozy/i18n"
 import * as m from "@compozy/i18n/messages/runtime_language";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
+import { installChunkReloadGuard } from "@/lib/chunk-reload-guard";
+import { installFileDropGuard } from "@/lib/file-drop-guard";
+import { installPageTranslationGuard } from "@/lib/page-translation-guard";
 import { restoreScrollOutsideShell } from "@/lib/router-scroll-restoration";
 import { installDesktopRoutes } from "@/systems/os";
 import { ThemeToaster, installThemeRuntime } from "@/systems/theme";
@@ -50,6 +53,9 @@ declare module "@tanstack/react-router" {
 
 // Keeps <html> painted with the resolved theme (the boot script set it pre-paint).
 installThemeRuntime();
+const disposeChunkReloadGuard = installChunkReloadGuard();
+const disposePageTranslationGuard = installPageTranslationGuard();
+const disposeFileDropGuard = installFileDropGuard();
 const disposeDesktopRoutes = installDesktopRoutes(router.history);
 const disposeLocale = installLocaleRuntime(window.compozyShell?.locale);
 function updateDescription() {
@@ -64,6 +70,9 @@ if (import.meta.hot)
     disposeDescription();
     disposeLocale();
     disposeDesktopRoutes();
+    disposeFileDropGuard();
+    disposePageTranslationGuard();
+    disposeChunkReloadGuard();
   });
 
 const rootElement = document.getElementById("app");
@@ -76,12 +85,18 @@ if (rootElement && !rootElement.innerHTML) {
           <TanStackQueryProvider {...TanStackQueryProviderContext}>
             <RouterProvider router={router} />
           </TanStackQueryProvider>
-          {/* Top-right, clear of the menubar: the shell's floating-chrome
-              region, and the one corner the dock never occupies. */}
+          {/* Top-right, 8px clear of the menubar: the shell's floating-chrome
+              region, and the one corner the dock never occupies. Below 600px
+              Sonner reads its own offset, and the toast takes the full width. */}
           <ThemeToaster
             position="top-right"
             visibleToasts={3}
-            offset={{ top: "3rem", right: "0.75rem" }}
+            offset={{ top: "calc(var(--height-menubar) + 0.5rem)", right: "0.75rem" }}
+            mobileOffset={{
+              top: "calc(var(--height-menubar) + 0.5rem)",
+              left: "0.5rem",
+              right: "0.5rem",
+            }}
           />
         </TooltipProvider>
       </UIProvider>

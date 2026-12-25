@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -30,16 +29,24 @@ func (m *Manager) Evaluate(ctx context.Context, a Actor, id string, r EvaluateRe
 		if err := t.waitDisplayReplay(ctx); err != nil {
 			return err
 		}
-		before := t.blockedCount()
+		before, refused := t.blockedCount(), t.refusedCount()
 		var err error
 		out.Value, err = Evaluate(ctx, t.driver, epoch, r, t.snapshot().VaultTainted, t.values)
-		if before != t.blockedCount() {
+		if err != nil && (before != t.blockedCount() || refused != t.refusedCount()) {
+			// The page reports a denied request only as a network failure.
 			return navigationBlocked()
+		}
+		if before != t.blockedCount() {
+			// The script ran. Its value must not hide the navigation that it started.
+			out.LoadError = t.blockedDocument()
 		}
 		return err
 	})
 	return out, err
 }
+
+// refusedCount also counts the denied resources of a loaded page. A script can fail because of one.
+func (t *liveTab) refusedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); return t.refused }
 
 func (t *liveTab) idle() bool {
 	t.mu.Lock()
@@ -165,6 +172,10 @@ func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (N
 	return NodeRef{BackendNodeID: desc.Node.BackendNodeID}, nil
 }
 
+// The desktop app draws a hidden page once each second. The timer ends the wait
+// for a frame, because the caller compares positions and does not need a frame.
+const nextFrame = "new Promise(r => { requestAnimationFrame(() => r(true)); setTimeout(() => r(true), 50) })"
+
 func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64) (cursorPoint, cursorPoint, error) {
 	params := map[string]int64{fieldBackendNodeID: node.BackendNodeID}
 	call := func(method string, p, out any) error {
@@ -179,7 +190,7 @@ func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64
 			if err := call(
 				cdpEvaluate,
 				map[string]any{
-					fieldExpression:   "new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))",
+					fieldExpression:   nextFrame,
 					fieldAwaitPromise: true,
 				},
 				nil,
@@ -459,36 +470,4 @@ func number(p *float64) float64 {
 		return 0
 	}
 	return *p
-}
-
-func (t *liveTab) selectValues(ctx context.Context, n NodeRef, epoch uint64, values []string) (err error) {
-	var object struct{ Object struct{ ObjectID string } }
-	call := func(method string, p, out any) error {
-		return t.driver.Call(ctx, n.CDPSessionID, epoch, method, p, out)
-	}
-	if err := call(cdpResolveNode, map[string]int64{fieldBackendNodeID: n.BackendNodeID}, &object); err != nil {
-		return err
-	}
-	id := object.Object.ObjectID
-	if id == "" {
-		return staleRef()
-	}
-	defer func() {
-		err = errors.Join(err, call(cdpReleaseObject, map[string]string{fieldObjectID: id}, nil))
-	}()
-	var result struct{ ExceptionDetails json.RawMessage }
-	args := map[string]any{
-		fieldObjectID: id,
-		fieldFunctionDeclaration: "function(values){" +
-			"for(const o of this.options)o.selected=values.includes(o.value);" +
-			"for(const name of ['input','change'])this.dispatchEvent(new Event(name,{bubbles:true}))}",
-		fieldArguments: []map[string]any{{fieldValue: values}},
-	}
-	if err := call(cdpCallFunctionOn, args, &result); err != nil {
-		return err
-	}
-	if len(result.ExceptionDetails) > 0 {
-		return invalidAction()
-	}
-	return nil
 }

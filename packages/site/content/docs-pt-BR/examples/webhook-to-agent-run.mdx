@@ -94,7 +94,10 @@ curl -sS -X POST "$webhook_url" \
     Calcule o HMAC-SHA256 de `<unix_timestamp>.<raw_request_body>` com o segredo do gatilho. Codifique o resultado em hexadecimal e envie-o como `sha256=…`. Assine os bytes exatos que você vai enviar. Serializar o JSON novamente depois de assiná-lo altera o resultado e causa a rejeição da entrega.
   </WorkflowStep>
   <WorkflowStep title="O sistema verifica o horário e a duplicidade separadamente">
-    O timestamp pode estar até 5 minutos adiantado ou atrasado. Nesse intervalo, o valor de `X-Compozy-Webhook-Delivery-ID` deve ser inédito. Se um job da CI repetir a tentativa com o mesmo ID de entrega, o sistema identifica a duplicata e evita uma segunda execução.
+    O timestamp pode estar até 5 minutos adiantado ou atrasado. Nesse intervalo, o valor de `X-Compozy-Webhook-Delivery-ID` deve ser inédito. Se um job da CI repetir a tentativa com o mesmo ID de entrega, o sistema identifica a duplicata e evita uma segunda execução. O sistema também recusa o mesmo timestamp e corpo sob um novo ID. Por isso, mantenha no corpo um valor único para cada evento.
+  </WorkflowStep>
+  <WorkflowStep title="A resposta não espera o agente">
+    O CompozyOS responde quando aceita a execução, e ela continua depois que o `curl` termina. Consulte o resultado com `compozy automation triggers history "$trigger_id"`.
   </WorkflowStep>
   <WorkflowStep title="O corpo fica disponível em `.Data`">
     Os filtros e templates de prompt acessam os campos do objeto JSON em `.Data`, junto com as chaves de metadados `endpoint`, `endpoint_slug`, `webhook_id` e `timestamp`. Se o corpo não for um objeto JSON, ele ficará disponível em `.Data.payload`. O limite para o corpo é de 1 MiB.

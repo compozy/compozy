@@ -293,6 +293,19 @@ export const StandaloneCopyButton: Story = {
   ),
 };
 
+/** `value` as a function: the text is built only when the button is pressed. */
+export const StandaloneCopyOnDemand: Story = {
+  args: {
+    code: "compozy status -o json",
+  },
+  render: args => (
+    <div className="flex items-center gap-3 rounded-md border border-line bg-canvas-soft p-3">
+      <span className="font-mono text-small-body text-muted-foreground">{args.code}</span>
+      <CopyIconButton value={() => JSON.stringify({ command: args.code }, null, 2)} />
+    </div>
+  ),
+};
+
 export const LongCaption: Story = {
   args: {
     caption:

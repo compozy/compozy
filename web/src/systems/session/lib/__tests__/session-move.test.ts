@@ -10,10 +10,12 @@
 // `applySessionMoveEventsToCache` on a real QueryClient.
 // Boundary OUT: rendering (components/__tests__/session-move-views.test.tsx).
 import { entriesSessionMoveEvents } from "@compozy/client-core";
-import { QueryClient } from "@tanstack/react-query";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MenuTreeNode } from "@compozy/ui";
+import { createDeferred } from "@/test/event-recorder";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 
 import {
@@ -32,11 +34,14 @@ import {
 import { primarySessionFixture } from "../../mocks/fixtures";
 import {
   confirmSessionMoveWriters,
+  fetchSessionMove,
+  previewSessionMove,
   resolveSessionMoveChain,
   sessionMoveChangedRevision,
   sessionMoveChangedWriters,
   startSessionMove,
   type SessionMovePreflightResponse,
+  type SessionMoveStatusResponse,
 } from "../../adapters/session-move-api";
 import {
   fetchReleaseCheckoutPreview,
@@ -53,11 +58,13 @@ import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../session-mov
 import {
   preflightTargetProfile,
   sessionMoveProfileChoice,
+  sessionMoveSessionRefusal,
   sessionMoveStartTarget,
   sessionMoveTargetRows,
   targetPreflightMatches,
   withTargetPreflight,
 } from "../session-move-preflight-view";
+import { sessionMoveProgressView } from "../session-move-progress-view";
 import {
   sessionCanMoveToComputer,
   sessionMovedDestination,
@@ -748,6 +755,92 @@ describe("UT-061: move adapter and reread of both copies", () => {
     });
   });
 
+  it("Should explain the refusals of a successful read in the language of the user", async () => {
+    const previous = getLocalePreference();
+    const refused = (id: string, refusal: { code: string; message: string }) => ({
+      computer_id: id,
+      computer_name: id,
+      status: "connected",
+      eligible: false,
+      refusal,
+    });
+    const busy = {
+      code: "move_goal_active",
+      message: "Finish or clear this session’s goal, then try again.",
+    };
+    const answer: SessionMovePreflightResponse = {
+      eligible: false,
+      refusal: busy,
+      writers: [],
+      monitors: [],
+      targets: [
+        refused("cmp_agent", {
+          code: "move_agent_missing",
+          message: "devbox does not have the reviewer agent.",
+        }),
+        refused("cmp_nested", { code: "move_nested_repo_dirty", message: "vendor/charts" }),
+        refused("cmp_custom", { code: "move_custom", message: "Free some space on devbox." }),
+      ],
+    };
+    const failed: SessionMoveStatusResponse = {
+      move_id: "mv_01",
+      phase: "aborted",
+      attempt: 1,
+      bytes: 0,
+      controller: "local",
+      phase_history: [],
+      progress: {
+        move_id: "mv_01",
+        phase: "aborted",
+        attempt: 1,
+        prepare_step: "",
+        bytes_done: 0,
+        bytes_total: 0,
+      },
+      source: { computer_id: "local", computer_name: "MacBook", session_id: "sess-9f3a1c" },
+      target: { computer_id: "cmp_devbox", computer_name: "devbox", session_id: "" },
+      stopped: [],
+      staged_files: 0,
+      unstaged_files: 0,
+      unpushed_commits: 0,
+      error: { code: "move_timeout", message: "A computer did not answer in time." },
+    };
+    vi.stubGlobal("fetch", vi.fn());
+    try {
+      setLocalePreference("pt-BR");
+      mockJsonResponse(answer);
+      const response = await previewSessionMove({
+        source: { computer: "local", session_id: "sess-9f3a1c" },
+        target: { computer: "" },
+      });
+      const rows = sessionMoveTargetRows(
+        response,
+        () => ({ platform: "linux_x86_64", iconKind: "server" }),
+        "",
+        "pt-BR"
+      );
+      expect(sessionMoveSessionRefusal(response)?.message).toBe(
+        "Conclua ou limpe a meta desta sessão e tente novamente."
+      );
+      expect(rows.map(row => row.refusal)).toEqual([
+        "O agente desta sessão não existe no outro computador.",
+        "Um repositório Git dentro deste projeto tem alterações. Faça commit delas e tente novamente. Detalhes: vendor/charts",
+        "Free some space on devbox.",
+      ]);
+
+      mockJsonResponse(failed);
+      const move = await fetchSessionMove("mv_01");
+      expect(sessionMoveProgressView(move, "pt-BR").error).toBe(
+        "Um dos computadores não respondeu a tempo."
+      );
+
+      setLocalePreference("en");
+      expect(sessionMoveSessionRefusal(response)?.message).toBe(busy.message);
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
   it("Should confirm the reviewed writers on the controller and read a stale list", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const fresh = [{ id: "term_3", kind: "terminal", name: "Terminal 3" }];
@@ -916,6 +1009,39 @@ describe("UT-065: a session.moved event seals the open copy", () => {
       { queryKey: keys.detail("ws_alpha", live.id) },
       { cancelRefetch: false }
     );
+  });
+
+  // Invariant: the stream reports a move event once, so an older read must not have the last word.
+  it("Should read the session again when a read in progress started before the event", async () => {
+    const queryClient = new QueryClient();
+    const detailKey = sessionKeys.forComputer("local").detail("ws_alpha", live.id);
+    const older = createDeferred<SessionPayload>();
+    const read = vi
+      .fn<() => Promise<SessionPayload>>()
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValue({ ...live, computer_move: computerMoveFixture() });
+    const observer = new QueryObserver<SessionPayload>(queryClient, {
+      queryKey: detailKey,
+      queryFn: read,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const raw = { move_id: "mv_01", role: "source" };
+    const events = entriesSessionMoveEvents([
+      {
+        message: { parts: [{ type: "data-compozy-event", data: { type: "session.moved", raw } }] },
+      },
+    ]);
+
+    applySessionMoveEventsToCache(queryClient, "ws_alpha", live.id, events, "local");
+    older.resolve(live);
+
+    await vi.waitFor(() =>
+      expect(
+        sessionMoveIsSealed(queryClient.getQueryData<SessionPayload>(detailKey)?.computer_move)
+      ).toBe(true)
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it("Should ignore events that are not about a move", () => {

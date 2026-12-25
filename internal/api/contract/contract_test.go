@@ -745,7 +745,7 @@ func TestSessionPayloadJSONShape(t *testing.T) {
 					MCPServers:     []string{"stale-snapshot"},
 				},
 			}
-			payload := contract.SessionLineagePayloadFromStore(lineage)
+			payload := contract.SessionLineagePayloadWithSpawnDefault(lineage, 0)
 			if !slices.Equal(payload.PermissionPolicy.MCPServers, effective) {
 				t.Fatalf("public authority=%+v", payload.PermissionPolicy)
 			}
@@ -818,7 +818,7 @@ func TestSessionPayloadJSONShape(t *testing.T) {
 					},
 				},
 			},
-		})
+		}, 0)
 
 		var got map[string]any
 		marshalJSON(t, payload, &got)
@@ -920,10 +920,10 @@ func TestSessionPayloadJSONShape(t *testing.T) {
 
 		var forked map[string]any
 		marshalJSON(t, contract.SessionPayload{
-			Lineage: contract.SessionLineagePayloadFromStore(&store.SessionLineage{
+			Lineage: contract.SessionLineagePayloadWithSpawnDefault(&store.SessionLineage{
 				ParentSessionID: "sess-source", RootSessionID: "sess-source", SpawnDepth: 1,
 				Kind: store.LineageKindFork, OriginMessageID: "msg_1", OriginAgentName: "codex",
-			}),
+			}, 0),
 			Derivation: &contract.SessionDerivationPayload{
 				Kind: store.LineageKindFork, SourceSessionID: "sess-source",
 				Seed: store.SessionDerivationSeedReplay, FirstPrompt: store.SessionDerivationFirstPromptStaged,
@@ -942,7 +942,10 @@ func TestSessionPayloadJSONShape(t *testing.T) {
 
 		var root map[string]any
 		marshalJSON(t, contract.SessionPayload{
-			Lineage: contract.SessionLineagePayloadFromStore(&store.SessionLineage{RootSessionID: "sess-root"}),
+			Lineage: contract.SessionLineagePayloadWithSpawnDefault(
+				&store.SessionLineage{RootSessionID: "sess-root"},
+				0,
+			),
 		}, &root)
 		rootLineage, ok := root["lineage"].(map[string]any)
 		if !ok {
@@ -1327,7 +1330,7 @@ func TestSessionPayloadJSONIncludesSessionStopFields(t *testing.T) {
 			},
 			CreatedAt: now,
 			UpdatedAt: now,
-		})
+		}, 0)
 
 		var got map[string]any
 		marshalJSON(t, payload, &got)
@@ -1720,6 +1723,11 @@ func TestAutomationUpdateRequestsHasChanges(t *testing.T) {
 			{
 				name: "Should return true when the job fire limit is set",
 				req:  contract.UpdateJobRequest{FireLimit: &fireLimit},
+				want: true,
+			},
+			{
+				name: "Should return true when the job failure limit is removed",
+				req:  contract.UpdateJobRequest{FailureLimit: new(0)},
 				want: true,
 			},
 		}

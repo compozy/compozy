@@ -10,7 +10,8 @@ import Monitor from "lucide-react-native/icons/monitor";
 import type { IconComponent } from "@/components/ui";
 import type { ThemeColorToken } from "@/theme/use-theme-color";
 
-import type { AnswerPhase, AnswerProblem } from "./needs-you-store";
+import type { AnswerProblem } from "./answer-refusal";
+import type { AnswerPhase } from "./needs-you-store";
 
 type Words = (inputs: Record<string, never>, options: { locale: Locale }) => string;
 

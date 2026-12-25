@@ -21,6 +21,7 @@ import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 import { isArchivedAlwaysOnSession } from "./always-on-session-view";
 import { isSessionLabelOwner } from "./session-labels-model";
 import type { SessionMenuInput, SessionRowLayoutMenu } from "./session-menu-tree";
+import { sessionRowBusy } from "./session-row-busy";
 
 /** Always-on instance verbs supplied by the host for an always-on main session row or card. */
 export interface SessionMenuAlwaysOn {
@@ -132,7 +133,7 @@ export function alwaysOnSessionMenuTree(
   locale: Locale
 ): MenuTreeNode[] {
   const { session, actions, layout, alwaysOn } = input;
-  const busy = actions.pendingAction !== null;
+  const busy = sessionRowBusy(actions, session);
   const archived = alwaysOn?.archived ?? isArchivedAlwaysOnSession(session);
   const paused = alwaysOn?.paused ?? session.instance_summary?.state === "paused";
   const item = (

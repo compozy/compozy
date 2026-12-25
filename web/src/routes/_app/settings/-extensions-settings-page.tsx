@@ -36,8 +36,8 @@ export function ExtensionsSettingsPage() {
       />
     );
   const enabledSources: string[] = [];
-  if (page.draft.sources.github.enabled) enabledSources.push("github");
-  if (page.draft.sources.git.enabled) enabledSources.push("git");
+  if (page.draft.sources.github.enabled) enabledSources.push("GitHub");
+  if (page.draft.sources.git.enabled) enabledSources.push("Git");
   return (
     <SettingsPageFrame
       meta={[

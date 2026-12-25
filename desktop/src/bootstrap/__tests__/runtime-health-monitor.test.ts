@@ -478,7 +478,10 @@ describe("product runtime follower", () => {
         void steps.push(
           `publish:${snapshot.state}${snapshot.error ? `:${snapshot.error.code}` : ""}`
         ),
-      reloadProduct: async () => void steps.push("reload"),
+      reloadProduct: async () => {
+        steps.push("reload");
+        return true;
+      },
       showBoot: () => void steps.push("show-boot"),
       renderBoot: snapshot =>
         void steps.push(`render-boot:${snapshot.state}:${snapshot.error?.code ?? ""}`),
@@ -737,6 +740,89 @@ describe("product runtime follower", () => {
         "publish:product",
         ...(reloads ? ["reload"] : []),
       ]);
+    } finally {
+      monitor.stop();
+    }
+  });
+
+  // Invariant: the page belongs to the version that served it last, not to the first bootstrap.
+  it.each([
+    ["keep the page at the next restart after a reload", true],
+    ["reload at the next restart after the operator kept the old page", false],
+  ] as const)("Should %s", async (_name, replaced) => {
+    vi.useFakeTimers();
+    let up = true;
+    const steps: string[] = [];
+    const monitor = monitorProductRuntime(
+      { origin: ORIGIN, owned: true, version: "v1.0.0", pid: 42 },
+      shell(steps, {
+        productLoaded: () => true,
+        reloadProduct: async () => {
+          steps.push("reload");
+          return replaced;
+        },
+        followVersion: async version => void steps.push(`follow:${version}`),
+      }),
+      {
+        intervalMs: 2,
+        failureThreshold: 2,
+        reconnectTimeoutMs: 100,
+        fetcher: runtimeAPI(() => up, { version: "1.1.0", phases: true }),
+      }
+    );
+    const restart = async () => {
+      up = false;
+      await vi.advanceTimersByTimeAsync(4);
+      up = true;
+      await vi.advanceTimersByTimeAsync(2);
+      return steps.splice(0);
+    };
+    monitor.start();
+    try {
+      const reconnect = ["publish:disconnected", "publish:product"];
+      expect(await restart()).toEqual([
+        ...reconnect,
+        "reload",
+        ...(replaced ? ["follow:1.1.0"] : []),
+      ]);
+      expect(await restart()).toEqual(replaced ? reconnect : [...reconnect, "reload"]);
+    } finally {
+      monitor.stop();
+    }
+  });
+
+  // Invariant: a page that did not load comes back also when the monitor saw no outage.
+  it("Should reload a failed page at the next healthy probe", async () => {
+    vi.useFakeTimers();
+    let failed = false;
+    const steps: string[] = [];
+    const monitor = monitorProductRuntime(
+      { origin: ORIGIN, owned: true, version: "v1.0.0", pid: 42 },
+      shell(steps, {
+        productLoaded: () => !failed,
+        productFailed: () => failed,
+        reloadProduct: async () => {
+          steps.push("reload");
+          failed = false;
+          return true;
+        },
+        // The same release spelled without its `v` is not another version to follow.
+        followVersion: async version => void steps.push(`follow:${version}`),
+      }),
+      {
+        intervalMs: 2,
+        failureThreshold: 2,
+        reconnectTimeoutMs: 100,
+        fetcher: runtimeAPI(() => true, { version: "1.0.0", phases: true }),
+      }
+    );
+    monitor.start();
+    try {
+      await vi.advanceTimersByTimeAsync(4);
+      expect(steps).toEqual([]);
+      failed = true;
+      await vi.advanceTimersByTimeAsync(6);
+      expect(steps).toEqual(["publish:product", "reload"]);
     } finally {
       monitor.stop();
     }

@@ -1,11 +1,11 @@
-import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 
 import { useDataSource } from "@/data/data-source-context";
 import { NotificationPromptView } from "@/features/notifications/notification-prompt-view";
+import { useSheetClose } from "@/features/shell/use-sheet-close";
 
 export default function AllowNotificationsRoute() {
-  const router = useRouter();
+  const { close } = useSheetClose();
   const { notifications } = useDataSource();
   const [requesting, setRequesting] = useState(false);
 
@@ -16,14 +16,10 @@ export default function AllowNotificationsRoute() {
     setRequesting(true);
     // Settings → Notifications offers it again when the prompt did not open.
     await notifications.requestPermission().catch(() => undefined);
-    router.back();
+    close();
   };
 
   return (
-    <NotificationPromptView
-      requesting={requesting}
-      onAllow={() => void allow()}
-      onSkip={() => router.back()}
-    />
+    <NotificationPromptView requesting={requesting} onAllow={() => void allow()} onSkip={close} />
   );
 }

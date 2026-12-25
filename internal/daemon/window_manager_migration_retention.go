@@ -19,29 +19,39 @@ func (r *windowManagerRegistry) expireMigrationBackups(ctx context.Context, rele
 	if !semver.IsValid(release) || semver.Compare(release, "v0.8.0") < 0 {
 		return nil
 	}
-	workspaces, err := r.partitionWorkspaceIDs(ctx)
+	partitions, err := r.partitionKeys(ctx)
 	if err != nil {
 		return err
 	}
-	for _, workspace := range workspaces {
-		entries, err := r.engine.List(ctx, workspace, windowManagerStateDomain)
-		if errors.Is(err, clientstate.ErrWorkspaceNotFound) {
+	for _, partition := range partitions {
+		err := r.expireWorkspaceMigrationBackups(ctx, partition.WorkspaceID)
+		if err == nil || errors.Is(err, clientstate.ErrWorkspaceNotFound) {
 			continue
 		}
-		if err != nil {
+		if ctx.Err() != nil || errors.Is(err, clientstate.ErrClosed) {
 			return err
 		}
-		ops := r.migrationExpiryOps(ctx, workspace, entries)
-		if len(ops) == 0 {
-			continue
-		}
-		if _, err := r.engine.Apply(ctx, workspace, windowManagerStateDomain, ops,
-			clientstate.ApplyOptions{Origin: "window-manager.migration.expire"},
-		); err != nil {
-			return err
-		}
+		// The next start tries again. The backups of one workspace must not stop the daemon.
+		r.logger.WarnContext(ctx, "window_manager.migration_retention_skipped",
+			"workspace_id", partition.WorkspaceID, "error", err)
 	}
 	return nil
+}
+
+func (r *windowManagerRegistry) expireWorkspaceMigrationBackups(
+	ctx context.Context, workspace clientstate.WorkspaceID,
+) error {
+	entries, err := r.engine.List(ctx, workspace, windowManagerStateDomain)
+	if err != nil {
+		return err
+	}
+	ops := r.migrationExpiryOps(ctx, workspace, entries)
+	if len(ops) == 0 {
+		return nil
+	}
+	_, err = r.engine.Apply(ctx, workspace, windowManagerStateDomain, ops,
+		clientstate.ApplyOptions{Origin: "window-manager.migration.expire"})
+	return err
 }
 
 func (r *windowManagerRegistry) migrationExpiryOps(

@@ -98,6 +98,7 @@ func toolErrorCodeValues() []string {
 		string(tools.ErrorCodeSubagentLaterFollowsParent),
 		string(tools.ErrorCodeSessionLaterStopFailed),
 		string(tools.ErrorCodeAttentionRequiresAction),
+		string(tools.ErrorCodeAgentNotFound),
 		string(tools.ErrorCodeAgentInstanceNotFound),
 		string(tools.ErrorCodeAgentInstanceStarting),
 		string(tools.ErrorCodeProviderDisabled),

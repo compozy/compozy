@@ -190,20 +190,23 @@ func (s *Service) Portal(ctx context.Context, accountID string, authorize Author
 	if s.cfg.Stripe == nil {
 		return "", ErrUnavailable
 	}
-	var target string
+	var customer string
 	err := s.accountTransaction(ctx, accountID, authorize, func(q *store.Queries, _ store.AuthAccount) error {
 		subscriptions, err := q.Subscriptions(ctx, accountID)
 		if err != nil {
 			return err
 		}
-		customer := billingCustomer(subscriptions)
+		customer = billingCustomer(subscriptions)
 		if customer == "" {
 			return errNoSubscription
 		}
-		target, err = s.cfg.Stripe.portal(ctx, customer, s.cfg.Issuer+UpgradePath)
-		return err
+		return nil
 	})
-	return target, err
+	if err != nil {
+		return "", err
+	}
+	// A portal session changes no stored state, so Stripe needs no open transaction.
+	return s.cfg.Stripe.portal(ctx, customer, s.cfg.Issuer+UpgradePath)
 }
 
 func (s *Service) CompleteCheckout(

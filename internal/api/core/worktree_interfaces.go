@@ -11,7 +11,9 @@ type WorktreeService interface {
 	CreateReady(context.Context, string, worktree.CreateOptions) (*worktree.Worktree, error)
 	CancelCreate(context.Context, string, string) error
 	Adopt(context.Context, string, string, string) (*worktree.Worktree, error)
-	ListDetails(context.Context, string, bool) (*worktree.DetailedListing, error)
+	ListDetails(
+		ctx context.Context, workspaceID string, refresh, includeRemoved bool,
+	) (*worktree.DetailedListing, error)
 	Resolve(context.Context, string, string) (*worktree.Worktree, error)
 	Inspect(context.Context, string, string) (*worktree.Inspection, error)
 	StatusDetails(context.Context, string, string, bool, bool) (*worktree.StatusDetails, error)

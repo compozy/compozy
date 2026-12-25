@@ -85,6 +85,10 @@ Walk — session list:
 24. Type `project:alpha lighthouse` in the list. Title matches show in a separate "Sessions" group. Type `file:package.json`:
     F is under "Files and commands" with "Changed once", and its row opens the session at the last use.
 
+31. Stop the daemon and type a new word in the Sessions view: "Couldn’t load sessions" with **Retry**. Start the daemon and
+    press **Retry**: the results come for the same word. With the daemon stopped, open the session list without a text: it says
+    that the sessions did not load, and it does not say that there are no sessions.
+
 Walk — scope, computers and language:
 
 25. Create a session with the phrase in a second profile. From the first profile, no surface shows it, and
@@ -119,3 +123,5 @@ web `use-os-palette-root.test.tsx`, `session-list.test.tsx` and `use-session-sea
 `web/e2e/__tests__/session-hardening.spec.ts` for steps 1, 2 and 19 with an archived session.
 
 QA impact 2026-12-23 (session search): all steps are new and are not walked.
+
+QA impact 2026-12-25: step 31 is new and is not walked.

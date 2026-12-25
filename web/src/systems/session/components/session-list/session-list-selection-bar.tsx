@@ -15,6 +15,7 @@ import {
   TopbarOverflowIcon,
 } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 
 import {
@@ -81,10 +82,15 @@ export function SessionListSelectionBar({
         className="ml-1.5 min-w-0 text-small-body font-medium text-fg tabular-nums"
         data-testid={`${testIdPrefix}-selection-count`}
       >
-        {count} {m.session_sidebar_selected({}, { locale })}
+        {isSingular(count, locale)
+          ? m.session_sidebar_selected_count_one({ count }, { locale })
+          : m.session_sidebar_selected_count_other({ count }, { locale })}
         {hiddenByFilter > 0 ? (
           <span className="ml-1 inline-block whitespace-nowrap text-micro font-normal text-subtle">
-            · {hiddenByFilter} {m.session_sidebar_hidden({}, { locale })}
+            ·{" "}
+            {isSingular(hiddenByFilter, locale)
+              ? m.session_sidebar_hidden_count_one({ count: hiddenByFilter }, { locale })
+              : m.session_sidebar_hidden_count_other({ count: hiddenByFilter }, { locale })}
           </span>
         ) : null}
       </span>

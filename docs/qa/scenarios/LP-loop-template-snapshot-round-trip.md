@@ -6,7 +6,7 @@ persona: Ada
 journey: J-01
 expected: A templated parent Loop validates and dry-runs with resolved inputs, then its persisted Run exposes the raw authored executed definition beside a one-pass materialized contract while every Goal agent receives resolved text, literal braces inside input values remain literal, and command templates require explicit shell quoting for runtime values.
 entry_points: compozy loop validate; compozy loop run --dry-run; compozy loop run; compozy loop status over UDS; POST /api/workspaces/:workspace_id/loops/:name/run over HTTP
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -40,6 +40,10 @@ QA result 2026-08-10: Ada dry-ran `qa-goal-convergence` and confirmed that no Ru
 `slug` resolved to `weather-app`, and the literal input `{{ .inputs.shadow }}` remained literal. The
 real Run preserved `{{ .inputs.slug }}` in `executed_definition`, exposed the resolved Goal in
 `materialized_contract`, and reached `done` with the same one-pass result.
+
+QA impact 2026-12-24: `command` criteria get the daemon environment without credentials. Start the daemon
+with a test variable `QA_CHECK_TOKEN` and run a Loop whose check prints it. Confirm that the value is
+absent and that `"$COMPOZY_BIN" version` still runs in the check.
 
 QA impact 2026-08-10 (review hardening): reset because command criteria now reject runtime template
 values unless the final pipeline function is `shellQuote`. The walk must prove the author can still

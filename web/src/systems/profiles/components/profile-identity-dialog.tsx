@@ -46,9 +46,10 @@ export function ProfileIdentityDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={dialogShellClass("sm")}
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
         data-testid="profile-identity-dialog"
         showCloseButton={false}
+        unframed
         onKeyDown={event => {
           // Frimousse handles arrow navigation at document level.
           if (event.key.startsWith("Arrow")) event.preventBaseUIHandler();

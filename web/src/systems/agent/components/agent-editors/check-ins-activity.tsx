@@ -57,8 +57,8 @@ function PlacePicker({
   return (
     <CommandSelect onOpenChange={setOpen} open={open}>
       <CommandSelectTrigger
-        aria-label={m.agent_editors_project({}, { locale })}
         className="h-7 w-auto max-w-44 gap-1 border-0 bg-transparent px-2 hover:bg-hover"
+        fieldLabel={m.agent_editors_project({}, { locale })}
         label={agentScopeLabel(place.scope, locale)}
         selected
       />

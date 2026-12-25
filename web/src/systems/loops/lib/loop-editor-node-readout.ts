@@ -7,16 +7,9 @@ import type { LoopEnvironmentMode, LoopEnvironmentSpec } from "../types";
 
 type RawEditorNode = EditorNode["data"]["raw"];
 
-const KIND_IN_LABEL = new Set(["gate", "fan-out", "collect", "branch", "sub-loop", "route", "ask"]);
-
-/** The editor card's class pill: the node class, suffixed by its kind for structural kinds. */
-export function editorNodeClassLabel(
-  nodeClass: string | null,
-  kind: string,
-  locale = getLocale()
-): string {
-  const base = nodeClass ? loopNodeClassWord(nodeClass, locale) : m.loops_node({}, { locale });
-  return KIND_IN_LABEL.has(kind) ? `${base} · ${loopNodeClassWord(kind, locale)}` : base;
+/** The editor card's class pill: the class word alone, because the card body prints the kind. */
+export function editorNodeClassLabel(nodeClass: string | null, locale = getLocale()): string {
+  return nodeClass ? loopNodeClassWord(nodeClass, locale) : m.loops_node({}, { locale });
 }
 
 function num(value: unknown): number | undefined {

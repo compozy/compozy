@@ -10,6 +10,65 @@ import (
 	"database/sql"
 )
 
+const deleteFinishedToolProcessesBefore = `-- name: DeleteFinishedToolProcessesBefore :execrows
+DELETE FROM tool_processes WHERE id IN (
+  SELECT p.id FROM tool_processes AS p
+  WHERE p.state IN ('interrupted', 'completed', 'failed', 'stale')
+    AND p.updated_at < ?1
+  LIMIT ?2
+)
+`
+
+type DeleteFinishedToolProcessesBeforeParams struct {
+	Cutoff    string `json:"cutoff"`
+	BatchSize int64  `json:"batch_size"`
+}
+
+func (q *Queries) DeleteFinishedToolProcessesBefore(ctx context.Context, arg DeleteFinishedToolProcessesBeforeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteFinishedToolProcessesBefore, arg.Cutoff, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteFinishedToolProcessesBySession = `-- name: DeleteFinishedToolProcessesBySession :exec
+DELETE FROM tool_processes
+WHERE session_id = ?1
+  AND state IN ('interrupted', 'completed', 'failed', 'stale')
+`
+
+func (q *Queries) DeleteFinishedToolProcessesBySession(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, deleteFinishedToolProcessesBySession, sessionID)
+	return err
+}
+
+const deleteFinishedToolProcessesByWorkspace = `-- name: DeleteFinishedToolProcessesByWorkspace :exec
+DELETE FROM tool_processes
+WHERE session_id IN (SELECT s.id FROM sessions AS s WHERE s.workspace_id = ?1)
+  AND state IN ('interrupted', 'completed', 'failed', 'stale')
+`
+
+func (q *Queries) DeleteFinishedToolProcessesByWorkspace(ctx context.Context, workspaceID string) error {
+	_, err := q.db.ExecContext(ctx, deleteFinishedToolProcessesByWorkspace, workspaceID)
+	return err
+}
+
+const hasFinishedToolProcessBefore = `-- name: HasFinishedToolProcessBefore :one
+SELECT CAST(EXISTS(
+  SELECT 1 FROM tool_processes
+  WHERE tool_processes.state IN ('interrupted', 'completed', 'failed', 'stale')
+    AND tool_processes.updated_at < ?1
+) AS INTEGER)
+`
+
+func (q *Queries) HasFinishedToolProcessBefore(ctx context.Context, cutoff string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasFinishedToolProcessBefore, cutoff)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const updateToolProcessRecordState = `-- name: UpdateToolProcessRecordState :execrows
 UPDATE tool_processes
 SET state = ?1, exit_code = ?2, error = ?3,

@@ -74,9 +74,11 @@ A identidade de admissão combina workspace, Loop, fonte e `event_key`. O Compoz
 Depois que um Loop com `watch-source` inicia, o ciclo de vida difere do de um Loop de entrega.
 
 - **`watching`** — entre ciclos, a execução fica inativa no estado `watching` até a próxima consulta. A espera não consome uma geração.
+- **Uma consulta por minuto** — enquanto a fonte responde `ready: false`, o daemon chama `watch/poll` de novo após 60 segundos. Cada chamada tem 30 segundos para responder.
+- **Uma consulta com falha não encerra a execução** — um erro ou um tempo limite mantém a execução em `watching` com o último `state_digest`. O intervalo dobra a cada falha: 1, 2, 4 e 8 minutos. A quinta falha seguida encerra a execução em `failed` com o código `watch_poll_failed`. Uma consulta com sucesso zera a contagem.
 - **Sem limite de iterações** — uma definição que contém `watch-source` usa `iteration_cap: 0` por padrão. A interface exibe `∞`. Um limite `0` nunca produz `exhausted` porque não há um número fixo de iterações para concluir o trabalho.
 - **`no-op` em ciclos sem trabalho** — um ciclo que não encontra trabalho encerra a geração com `no-op`. Ele não registra `done`, pois apenas ficou ocioso.
-- **Estagnação por silêncio** — se uma fonte monitorada ficar em silêncio além da janela definida, a execução termina em `stalled` com o motivo `watch_source_silence`, sem indicar `done`. O cálculo usa `last_progress_at` mais a janela da fonte.
+- **Estagnação por silêncio** — se uma fonte monitorada ficar em silêncio além da janela definida, a execução termina em `stalled` com o motivo `watch_source_silence`, sem indicar `done`. O cálculo usa `last_progress_at` mais a janela de 30 minutos. Uma consulta que responde `ready: false` faz essa verificação. Uma consulta com falha não faz.
 
 Extensões podem publicar tipos próprios de fontes de monitoramento para sinais externos que exijam consultas periódicas.
 

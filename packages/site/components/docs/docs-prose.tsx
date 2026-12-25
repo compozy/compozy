@@ -4,18 +4,18 @@ import * as m from "@compozy/i18n/messages/docs_ui";
 import { CopyIconButton, cn } from "@compozy/ui";
 import { Hash } from "@compozy/ui/icons";
 import Link from "@/components/site/site-link";
-import {
-  isValidElement,
-  type ComponentProps,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 
 import { LINE, textOf } from "@/components/docs/docs-classes";
+import { ScrollRegion } from "@/components/docs/scroll-region";
 
 const SHELL = new Set(["bash", "sh", "shell", "shellscript", "zsh", "console"]);
 const PLAIN = new Set(["text", "txt", "plaintext", "plain"]);
+
+/** `react-markdown` gives its syntax node to each component. It is not an HTML attribute. */
+interface MarkdownNode {
+  node?: unknown;
+}
 
 export function DocsH2({
   children,
@@ -63,8 +63,9 @@ export function DocsLink({
   href = "",
   children,
   className: _className,
+  node: _node,
   ...props
-}: ComponentProps<"a">) {
+}: ComponentProps<"a"> & MarkdownNode) {
   if (href.startsWith("/") && !href.startsWith("//")) {
     return (
       <Link href={href} className={LINK}>
@@ -85,7 +86,12 @@ export function DocsLink({
   );
 }
 
-export function DocsInlineCode({ children, className, ...props }: ComponentProps<"code">) {
+export function DocsInlineCode({
+  children,
+  className,
+  node: _node,
+  ...props
+}: ComponentProps<"code"> & MarkdownNode) {
   // Fenced code reaches here inside a Shiki `pre`, which owns its own styling.
   if (className?.includes("language-") || props.style) {
     return (
@@ -101,14 +107,14 @@ export function DocsInlineCode({ children, className, ...props }: ComponentProps
   );
 }
 
-export function DocsTable(props: ComponentProps<"table">) {
+export function DocsTable({ node: _node, ...props }: ComponentProps<"table"> & MarkdownNode) {
   return (
-    <div className="my-7 w-full overflow-x-auto rounded-[6px] border border-[#383838]">
+    <ScrollRegion content="table" className="my-7 w-full rounded-[6px] border border-[#383838]">
       <table
         {...props}
         className="w-full border-collapse text-left [&_td]:border-b [&_td]:border-[#262626] [&_td]:p-3 [&_td]:align-top [&_td]:text-[14.5px] [&_td]:leading-[1.55] [&_th]:border-b [&_th]:border-[#262626] [&_th]:px-3 [&_th]:py-2 [&_th]:text-[13px] [&_th]:font-[450] [&_th]:whitespace-nowrap [&_th]:text-subtle [&_tr:last-child>td]:border-b-0"
       />
-    </div>
+    </ScrollRegion>
   );
 }
 
@@ -124,7 +130,13 @@ export function CommandLine({ code }: { code: string }) {
       <span aria-hidden className="text-brand-strong select-none">
         $
       </span>
-      <code className="min-w-0 flex-1 overflow-x-auto py-1.5 whitespace-pre text-fg">{code}</code>
+      <ScrollRegion
+        as="code"
+        content="code"
+        className="min-w-0 flex-1 py-1.5 whitespace-pre text-fg"
+      >
+        {code}
+      </ScrollRegion>
       <CopyIconButton value={code} />
     </div>
   );
@@ -176,9 +188,13 @@ export function DocsCode({
   }
   return (
     <CodeFrame code={code} shell={shell} label={label ?? (shell ? "Terminal" : (language ?? ""))}>
-      <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13.5px]/[1.6] text-fg">
+      <ScrollRegion
+        as="pre"
+        content="code"
+        className="px-4 py-3.5 font-mono text-[13.5px]/[1.6] text-fg"
+      >
         <code>{code}</code>
-      </pre>
+      </ScrollRegion>
     </CodeFrame>
   );
 }
@@ -205,15 +221,17 @@ export function DocsPre({
   }
   return (
     <CodeFrame code={code} shell={shell} label={title ?? (shell ? "Terminal" : (language ?? ""))}>
-      <pre
+      <ScrollRegion
+        as="pre"
+        content="code"
         className={cn(
           className,
-          "m-0 overflow-x-auto bg-transparent! px-4 py-3.5 font-mono text-[13.5px]/[1.6] [&_.line]:min-h-[1lh] [&_.line]:px-0!"
+          "m-0 bg-transparent! px-4 py-3.5 font-mono text-[13.5px]/[1.6] [&_.line]:min-h-[1lh] [&_.line]:px-0!"
         )}
-        style={style as CSSProperties}
+        style={style}
       >
         {children}
-      </pre>
+      </ScrollRegion>
     </CodeFrame>
   );
 }

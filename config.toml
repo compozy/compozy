@@ -53,8 +53,8 @@ detached_ttl = "24h"
 exit_retention = "15m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
 
 [terminal.appearance]
@@ -66,9 +66,6 @@ minimum_contrast_ratio = 0.0
 [defaults]
 agent = "general"
 provider = "claude"
-
-[limits]
-max_concurrent_agents = 20
 
 [session.attachments]
 max_file_bytes = 10485760
@@ -185,11 +182,6 @@ enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
 
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
-
 [log]
 level = "info"
 
@@ -217,6 +209,7 @@ max_interval = "24h"
 # agent = "assistant"
 # delivery_mode = "report_always"
 # respect_quiet_window = true
+# failure_limit = 5
 # expires_at = "2031-01-01T00:00:00Z"
 # [automation.jobs.schedule]
 # mode = "cron"

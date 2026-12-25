@@ -8,7 +8,7 @@ icon: AppWindow
 
 Use `@compozy/client` para criar seu próprio app com o daemon do CompozyOS. O daemon gerencia sessões, execução de agentes, aprovações e transcrições persistentes. O app chama métodos tipados e lê fluxos de dados. O cliente funciona em Node 18 ou posterior, Bun, Deno, navegadores e runtimes de borda, sem dependências em tempo de execução.
 
-Neste tutorial, você executa um agente no workspace atual e imprime a resposta. Você precisa do daemon do CompozyOS em execução e de um agente chamado `claude` configurado e autenticado. Se ainda não fez isso, siga [Primeiros passos](/docs/getting-started). No exemplo, substitua o nome do agente pelo que você configurou.
+Neste tutorial, você executa um agente no workspace atual e imprime a resposta. Você precisa do daemon do CompozyOS em execução e de um provider em que você já entrou. Se ainda não fez isso, siga [Primeiros passos](/docs/getting-started). O exemplo usa `general`, o agente de toda instalação. Você pode usar o nome de outro agente.
 
 ## Instale e conecte
 
@@ -35,7 +35,7 @@ const { workspace } = await compozy.workspaces.resolveWorkspace({
   body: { path: process.cwd() },
 });
 const { session } = await compozy.sessions.createSession({
-  body: { workspace: workspace.id, agent_name: "claude" },
+  body: { workspace: workspace.id, agent_name: "general" },
 });
 const reply = await compozy.prompt({
   workspaceId: workspace.id,
@@ -61,22 +61,23 @@ node run.mjs
 
 A primeira linha deve informar a versão do daemon. Em seguida, aparece a resposta do agente sobre os arquivos do workspace. Os nomes e tamanhos dos arquivos dependem do projeto. A sessão e a transcrição continuam disponíveis no CompozyOS após o fim do script.
 
-No Node, Bun e Deno, a descoberta consulta `COMPOZY_URL`, depois `<COMPOZY_HOME or ~/.compozy>/daemon.json` e, por fim, `http://127.0.0.1:2123`. Selecione um daemon com `Compozy.connect({ baseUrl: "http://127.0.0.1:2123" })` ou um diretório de dados com `Compozy.connect({ home })`. Um processo local fora do navegador dispensa o token de app. Defina `COMPOZY_APP_TOKEN` ou informe `token` se quiser atribuir as chamadas ao token. [Apps de navegador exigem uma origem permitida e um token](/docs/apps/browser).
+No Node, Bun e Deno, a descoberta consulta `COMPOZY_URL`, depois `<COMPOZY_HOME or ~/.compozy>/daemon.json` e, por fim, `http://127.0.0.1:2123`. Selecione um daemon com `Compozy.connect({ baseUrl: "http://127.0.0.1:2123" })` ou um diretório de dados com `Compozy.connect({ home })`. Um processo local fora do navegador, de qualquer conta da máquina, dispensa o token de app. Consulte [Quem pode usar a porta HTTP](/docs/operations/production#who-can-use-the-http-port). Defina `COMPOZY_APP_TOKEN` ou informe `token` se quiser atribuir as chamadas ao token. [Apps de navegador exigem uma origem permitida e um token](/docs/apps/browser).
 
 ## Chame outra operação
 
 Os métodos são agrupados pela tag da API e mantêm o ID da operação. Cada método recebe as opções tipadas `path`, `query`, `body` e `signal` e retorna o corpo da resposta de forma assíncrona.
 
 ```ts
-const { tasks } = await compozy.tasks.listTasks({
-  query: { status: "in_progress" },
+const { sessions } = await compozy.sessions.listWorkspaceSessions({
+  path: { workspace_id: workspace.id },
+  query: { state: "active" },
 });
-console.log(tasks);
+console.log(sessions.map(({ id, state }) => ({ id, state })));
 ```
 
-O resultado esperado é um array de tarefas em andamento, que pode estar vazio. A [referência da API](/docs/api) fornece exemplos em TypeScript e Go para cada operação. Os exemplos usam o mesmo contrato gerado que os pacotes.
+O resultado esperado é o ID e o estado de cada sessão ativa do workspace. O array pode estar vazio. A [referência da API](/docs/api) fornece exemplos em TypeScript e Go para cada operação. Os exemplos usam o mesmo contrato gerado que os pacotes.
 
-Se usar seu próprio cliente HTTP, importe `paths`, `operations` e `components` ou auxiliares como `OperationResponse<"listTasks", 200>` de `@compozy/client`. O daemon em execução também disponibiliza o documento OpenAPI 3.0.3 da versão em `GET /api/openapi.json` pelo HTTP local e pelo UDS. O documento aceita solicitações condicionais com ETag e gzip e só está disponível no serviço de escuta local.
+Se usar seu próprio cliente HTTP, importe `paths`, `operations` e `components` ou auxiliares como `OperationResponse<"listWorkspaceSessions", 200>` de `@compozy/client`. O daemon em execução também disponibiliza o documento OpenAPI 3.0.3 da versão em `GET /api/openapi.json` pelo HTTP local e pelo UDS. O documento aceita solicitações condicionais com ETag e gzip e só está disponível no serviço de escuta local.
 
 ## Acompanhe e retome uma transcrição
 
@@ -104,7 +105,7 @@ Use `mode: "queue"` quando a sessão puder estar ocupada. Consulte `reply.kind`.
 import { CompozyApiError } from "@compozy/client";
 
 try {
-  await compozy.tasks.listTasks({ query: { status: "in_progress" } });
+  await compozy.sessions.listSessions({ query: { state: "active" } });
 } catch (error) {
   if (error instanceof CompozyApiError) {
     console.error(error.status, error.code, error.message, error.details);

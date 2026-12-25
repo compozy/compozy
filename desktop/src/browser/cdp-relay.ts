@@ -1,7 +1,5 @@
-import { getLocale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/desktop_dialog";
 import type { Duplex } from "node:stream";
-import { dialog, type BrowserWindow, type WebContents } from "electron";
+import type { BrowserWindow, WebContents } from "electron";
 
 import { partitionHash } from "./browser-session";
 import { readChromeFiles } from "./chrome-files";
@@ -17,6 +15,7 @@ import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard } from "./navigation";
 import { PageCertificates } from "./page-certificates";
 import { PageLease } from "./page-lease";
+import { pageQuestions } from "./page-question";
 import { connectEmptyPage, dropAttachEntry, validPagePosition } from "./page-restore";
 import { ownSignIn, signInLimit } from "./page-sign-in";
 import { partitionSession, purgePartition } from "./partitions";
@@ -254,20 +253,7 @@ export class CdpRelay {
           pressed: effects.pressed,
           operatorActed: pressedAt => effects.gestures.operatorActed(pressedAt),
           untrusted: certificates && (certificate => certificates.report(certificate)),
-          prompt: async message => {
-            if (window.isDestroyed() || !window.isVisible()) return false;
-            const answer = await dialog.showMessageBox(window, {
-              type: "warning",
-              message,
-              buttons: [
-                m.desktop_dialog_deny({}, { locale: getLocale() }),
-                m.desktop_dialog_allow({}, { locale: getLocale() }),
-              ],
-              defaultId: 0,
-              cancelId: 0,
-            });
-            return answer.response === 1 && !window.isDestroyed() && !contents.isDestroyed();
-          },
+          ...pageQuestions(window, contents),
         },
         () => {
           const guest = this.#guests.get(tab_id);

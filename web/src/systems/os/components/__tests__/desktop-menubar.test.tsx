@@ -20,6 +20,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { toast, UIProvider } from "@compozy/ui";
+import { DAEMON_NETWORK_POLICY } from "@/integrations/tanstack-query/daemon-network-policy";
 import { resetProfileViews } from "@/systems/profiles";
 import type { ProviderUsageEnvelope } from "@/systems/provider-usage";
 import { createDeferred } from "@/test/event-recorder";
@@ -163,7 +164,10 @@ function renderMenubar({
   worktreesByWorkspace?: WorktreeListingByWorkspace;
 } = {}) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { enabled: false, retry: false } },
+    defaultOptions: {
+      ...DAEMON_NETWORK_POLICY,
+      queries: { ...DAEMON_NETWORK_POLICY.queries, enabled: false, retry: false },
+    },
   });
   if (usage) {
     serveUsage(usage);

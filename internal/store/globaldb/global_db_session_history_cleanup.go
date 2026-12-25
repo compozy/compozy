@@ -156,6 +156,9 @@ func (g *SessionRepo) DeleteArchivedSession(ctx context.Context, target store.Ar
 		if affected == 0 {
 			return archivedSessionDeleteRefusal(ctx, queries, target)
 		}
+		if err := queries.DeleteFinishedToolProcessesBySession(ctx, sessionID); err != nil {
+			return fmt.Errorf("store: delete process records of archived session %q: %w", sessionID, err)
+		}
 		return markDerivationChildDeleted(ctx, queries, sessionID, deletedAt)
 	})
 }

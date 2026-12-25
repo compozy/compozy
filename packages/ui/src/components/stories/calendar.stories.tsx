@@ -47,6 +47,32 @@ export const Single: Story = {
   },
 };
 
+/** Today and the selected day show the focus ring of every other day. */
+export const KeyboardFocus: Story = {
+  tags: ["play-fn"],
+  render: () => (
+    <Calendar
+      className="rounded-lg border border-line bg-canvas-soft"
+      defaultMonth={MONTH}
+      mode="single"
+      selected={new Date(2027, 2, 12)}
+      today={new Date(2027, 2, 18)}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const focusShadow = (name: RegExp) => {
+      const day = canvas.getByRole("button", { name });
+      day.focus();
+      return getComputedStyle(day).boxShadow;
+    };
+    const ring = focusShadow(/March 17th, 2027/);
+    await expect(ring).not.toBe("none");
+    await expect(focusShadow(/March 12th, 2027/)).toBe(ring);
+    await expect(focusShadow(/March 18th, 2027/)).toBe(ring);
+  },
+};
+
 export const DisabledPast: Story = {
   render: () => (
     <Calendar

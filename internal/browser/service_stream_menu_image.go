@@ -74,9 +74,8 @@ func (s *Stream) saveMenuImage(ctx context.Context, epoch uint64, id string) err
 		return staleRef()
 	}
 	job.generation = t.driver.DriverGeneration()
-	if !t.queueTransfer(job) {
-		return denied()
-	}
+	job.id = newTransferID()
+	t.startTransfer(ctx, job)
 	return nil
 }
 
@@ -107,10 +106,13 @@ func (t *liveTab) transferMenuImage(ctx context.Context, job mediaTransfer) erro
 		return denied()
 	}
 	event, err := t.storeDownload(ctx, job.name, bytes.NewReader(raw))
-	if err != nil || !job.valid(t) || t.loginPinned() || ctx.Err() != nil {
+	if err == nil && (!job.valid(t) || t.loginPinned() || ctx.Err() != nil) {
+		err = staleRef()
+	}
+	if err != nil {
 		return errors.Join(err, t.discardTransfer(ctx, event))
 	}
-	event.Size = int64(len(raw))
+	event.Size, event.TransferID = int64(len(raw)), job.id
 	if t.profile.Ephemeral {
 		t.mu.Lock()
 		t.media.latest = event

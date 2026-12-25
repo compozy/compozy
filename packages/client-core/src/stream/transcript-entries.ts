@@ -82,11 +82,46 @@ function mergeByStartSequence<E extends Entry>(collections: readonly (readonly E
   return merged;
 }
 
-function newerOrEqual(entry: Entry, current: Entry): boolean {
+function newerOrEqual(entry: Pick<Entry, "sequence">, current: Pick<Entry, "sequence">): boolean {
   return (
     isSequence(entry.sequence) &&
     (!isSequence(current.sequence) || entry.sequence >= current.sequence)
   );
+}
+
+/**
+ * The entries of each queued frame, without the copies that a later frame of the queue replaces.
+ * A running turn is one entry and each frame carries it complete, so a client that checks its
+ * entries checks only the copy that `mergeTranscriptEntries` keeps.
+ *
+ * It compares only adjacent frames of the same history: these apply together or not at all. A
+ * copy behind another history stays, because the batch can stop there.
+ */
+export function withoutSupersededEntries<E extends Pick<Entry, "sequence" | "start_sequence">>(
+  frames: readonly {
+    readonly epoch: number;
+    readonly generation: number;
+    readonly entries: readonly E[];
+  }[]
+): E[][] {
+  const kept: E[][] = frames.map(() => []);
+  let newest = new Map<number, E>();
+  for (let index = frames.length - 1; index >= 0; index -= 1) {
+    const frame = frames[index]!;
+    const later = frames[index + 1];
+    if (later && (later.epoch !== frame.epoch || later.generation !== frame.generation)) {
+      newest = new Map();
+    }
+    const entries = frame.entries.filter(entry => {
+      const replacement = newest.get(entry.start_sequence);
+      return !replacement || !newerOrEqual(replacement, entry);
+    });
+    for (const entry of entries) {
+      if (isSequence(entry.start_sequence)) newest.set(entry.start_sequence, entry);
+    }
+    kept[index] = entries;
+  }
+  return kept;
 }
 
 export function normalizeTranscriptPageEntries<E extends Entry>(entries: E[]): E[] {

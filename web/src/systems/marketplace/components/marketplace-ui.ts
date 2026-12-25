@@ -32,7 +32,7 @@ export function marketplaceDependenciesInstalled(error: unknown): readonly strin
 
 interface MarketplaceTrustSubject {
   tier?: string;
-  trust?: { checksum_verified: boolean } | null;
+  trust?: { checksum_verified: boolean; decision?: string } | null;
 }
 
 /** Plain-language tier word: the catalog's own tier, never the registry enum. */
@@ -45,12 +45,17 @@ export function marketplaceTierLabel(
     : m.marketplace_community({}, { locale });
 }
 
-/** One-sentence trust summary shared by the detail rail and the install summary. */
+/**
+ * One-sentence trust summary shared by the detail rail and the install summary. A catalog read has
+ * no archive to hash, so its `checksum_verified` stays false: the daemon's `verified` decision is
+ * what says that CompozyOS checked the listing.
+ */
 export function marketplaceTrustSentence(
   entry: MarketplaceTrustSubject,
   locale = getLocale()
 ): string {
-  const checked = entry.trust?.checksum_verified
+  const verified = entry.trust?.checksum_verified || entry.trust?.decision === "verified";
+  const checked = verified
     ? m.marketplace_checked_by_compozyos({}, { locale })
     : m.marketplace_not_verified({}, { locale });
   return `${marketplaceTierLabel(entry.tier, locale)} · ${checked}`;

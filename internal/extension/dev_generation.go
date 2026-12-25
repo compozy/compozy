@@ -22,7 +22,8 @@ type verifiedDevGeneration struct {
 	Manifest       *Manifest
 }
 
-// PrepareDevelopmentGeneration validates portable source or builds a native bundle.
+// PrepareDevelopmentGeneration validates portable source or builds a native bundle. A person starts it
+// in a shell, so the build commands get the complete environment of that shell.
 func PrepareDevelopmentGeneration(ctx context.Context, sourceDir string) (*BuildResult, error) {
 	if ctx == nil {
 		return nil, errors.New("extension: development context is required")
@@ -30,7 +31,7 @@ func PrepareDevelopmentGeneration(ctx context.Context, sourceDir string) (*Build
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	req, err := normalizeBuildRequest(BuildRequest{SourceDir: sourceDir})
+	req, err := normalizeBuildRequest(BuildRequest{SourceDir: sourceDir, InheritEnv: true})
 	if err != nil {
 		return nil, err
 	}

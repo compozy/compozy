@@ -206,7 +206,7 @@ export function ComputerScopePicker({
       >
         <CommandList
           onKeyDown={handlePickerButtonKeyDown}
-          className="min-h-0 flex-1 overflow-y-auto bg-popover"
+          className="min-h-0 flex-1 overflow-y-auto"
         >
           <CommandEmpty>{m.computers_no_matching_computer({}, { locale })}</CommandEmpty>
           <CommandSelectGroup>

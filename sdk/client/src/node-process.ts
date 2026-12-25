@@ -16,6 +16,8 @@ function environment(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, COMPOZY_HOME: home };
   // Lifecycle commands are always scoped to their home, never a remote URL.
   delete env.COMPOZY_URL;
+  // The daemon rotates its own log. A copy in daemon-stdio.log would grow without a limit.
+  env.COMPOZY_INTERNAL_LOG_MIRROR_STDERR = "0";
   return env;
 }
 

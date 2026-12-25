@@ -40,7 +40,7 @@ func (h *BaseHandlers) respondIngressError(c *gin.Context, err error) {
 	status, code := ingressError(err)
 	payload := ErrorPayloadForStatus(status, err, h.MaskInternalErrors)
 	payload.Code = code
-	c.AbortWithStatusJSON(status, payload)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), payload)
 }
 
 func (h *BaseHandlers) respondIngressRequestError(c *gin.Context) {

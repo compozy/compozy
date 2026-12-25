@@ -177,7 +177,7 @@ export function useSessionPageControls(
     });
   };
 
-  const handleClear = () => {
+  const handleClear = (onCleared?: () => void) => {
     if (remote || controlsBusy || !userControllable || effectiveRunning) {
       return;
     }
@@ -185,6 +185,7 @@ export function useSessionPageControls(
     clearMutation.mutate(sessionId, {
       onSuccess: () => {
         aui.thread.reset();
+        onCleared?.();
       },
     });
   };
@@ -192,6 +193,8 @@ export function useSessionPageControls(
   return {
     canClear: !remote && canClear,
     canPrompt,
+    /** Why the last clear failed; null before an attempt and after a success. */
+    clearError: clearMutation.error?.message ?? null,
     canRetryStop: userControllable,
     allowBusyInput: canPrompt,
     busyInputDefaultMode: sessionBusyInputDefaultMode(session),
@@ -215,6 +218,7 @@ export function useSessionPageControls(
     isUnarchiving,
     queueCap: busyInput.queueCap,
     queuedPrompts: busyInput.queuedPrompts,
+    resetClear: () => clearMutation.reset(),
     stopAttention,
     /** The daemon answered the last turn stop with `nothing-in-flight` (US-009.EC-2); cleared by the store after a few seconds. */
     stopCompletionNote: controlsState.stopCompletion !== null,

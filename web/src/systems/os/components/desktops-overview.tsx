@@ -289,17 +289,21 @@ function DesktopsOverviewAlert({
   onAction,
 }: DesktopsOverviewAlertProps) {
   return (
-    <Alert className="mx-auto max-w-(--width-modal-sm)" variant={variant}>
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{message}</AlertDescription>
-      {onAction ? (
-        <AlertActions>
-          <Button type="button" size="cta-lg" variant="neutral" onClick={onAction}>
-            <RefreshCw aria-hidden="true" />
-            {actionLabel}
-          </Button>
-        </AlertActions>
-      ) : null}
-    </Alert>
+    // The overview has no surface of its own. An opaque plate keeps the text readable, because
+    // the tint of the alert is translucent and the desk shows through the scrim.
+    <div className="mx-auto w-full max-w-(--width-modal-sm) rounded-lg bg-popover">
+      <Alert variant={variant}>
+        <AlertTitle>{title}</AlertTitle>
+        <AlertDescription>{message}</AlertDescription>
+        {onAction ? (
+          <AlertActions>
+            <Button type="button" size="cta-lg" variant="neutral" onClick={onAction}>
+              <RefreshCw aria-hidden="true" />
+              {actionLabel}
+            </Button>
+          </AlertActions>
+        ) : null}
+      </Alert>
+    </div>
   );
 }

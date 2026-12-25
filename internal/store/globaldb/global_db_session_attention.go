@@ -84,7 +84,7 @@ WHERE id = ?`
 	return commit, err
 }
 
-// MarkSessionSeen advances the seen fence only when unseen settled work exists.
+// MarkSessionSeen advances the seen fence only when unseen settled work or a failed turn exists.
 func (g *SessionRepo) MarkSessionSeen(
 	ctx context.Context,
 	sessionID string,
@@ -106,15 +106,22 @@ func (g *SessionRepo) MarkSessionSeen(
 		if readErr != nil {
 			return readErr
 		}
-		if !before.Unseen() {
+		// A look at the session settles a failed turn. An early stop still waits for an answer.
+		mark := before.EndedEarlyTurnID
+		_, failedTurn := store.FailedTurnID(mark)
+		if !before.Unseen() && !failedTurn {
 			commit = store.SessionAttentionCommit{Before: before, After: before, Outcome: "already-seen"}
 			return nil
+		}
+		if failedTurn {
+			mark = ""
 		}
 		nextRevision := before.AttentionRevision + 1
 		// dynamic-sql: attention fences are catalog-owned and updated atomically.
 		result, updateErr := exec.ExecContext(ctx, `UPDATE sessions
-SET attention_revision = ?, last_seen_revision = ?, last_seen_at = ?, attention_changed_at = ?
-WHERE id = ?`, nextRevision, nextRevision, store.FormatTimestamp(at), store.FormatTimestamp(at), target)
+SET attention_revision = ?, last_seen_revision = ?, last_seen_at = ?, attention_changed_at = ?,
+ ended_early_turn_id = ?
+WHERE id = ?`, nextRevision, nextRevision, store.FormatTimestamp(at), store.FormatTimestamp(at), mark, target)
 		if updateErr != nil {
 			return fmt.Errorf("store: mark session %q seen: %w", target, updateErr)
 		}
@@ -131,7 +138,8 @@ WHERE id = ?`, nextRevision, nextRevision, store.FormatTimestamp(at), store.Form
 	return commit, err
 }
 
-// MarkSessionEndedEarly records or clears the turn that ended without delivering.
+// MarkSessionEndedEarly records or clears the turn that ended without delivering, or the store.FailedTurnMark
+// of a turn that failed.
 // It leaves the revision fences alone: the settle that follows owns the badge edge.
 func (g *SessionRepo) MarkSessionEndedEarly(
 	ctx context.Context,

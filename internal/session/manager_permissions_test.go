@@ -2383,6 +2383,7 @@ func TestSessionApprovalAuthority(t *testing.T) {
 		{"Should allow a workspace grant", "main", "foreign", "workspace", false},
 		{"Should preserve on-demand authority", "foreign", "main", "", false},
 		{"Should refuse self approval in a lineage", "main", "main", "workspace", true},
+		{"Should refuse self approval on demand", "foreign", "foreign", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

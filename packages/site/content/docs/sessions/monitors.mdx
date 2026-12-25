@@ -86,6 +86,7 @@ they are done. The wake lists each session and its state.
 - By default a session counts once it is idle, needs input or approval, needs attention, stopped, or
   failed. Use `states` to narrow or widen that list.
 - A stopped, failed, archived, or deleted session always counts, so it can't leave the agent waiting.
+- A session whose last turn ended with an error reads `failed`, although the session stays active.
 - A session waiting on its own background work, or with queued messages, doesn't count as idle yet.
 - A session that a daemon restart stopped and didn't resume reads `interrupted`. It ends an `all` wait, and
   it ends an `any` wait only if `stopped` is in `states`.

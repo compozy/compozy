@@ -135,7 +135,7 @@ function CheckpointPickerStaleBanner({ visible }: { visible: boolean }) {
       data-testid="checkpoint-picker-stale-refresh"
       role="status"
     >
-      <RefreshCw aria-hidden="true" className="size-3 animate-spin text-subtle" />
+      <RefreshCw aria-hidden="true" className="size-3 text-subtle app-motion-safe:animate-spin" />
       <span>
         {m.session_dialogs_checkpoints_updated_reloading_from_the_first_page({}, { locale })}
       </span>

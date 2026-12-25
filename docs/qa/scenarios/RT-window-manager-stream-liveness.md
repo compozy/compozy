@@ -47,3 +47,11 @@ Delay the heartbeat read again. Move a window locally and let the command respon
 before its socket event. Release the older read or let it fail. The window must stay where
 you moved it, the connection must stay live, and the next gesture must work immediately.
 If the delayed read contains a still newer layout, confirm that layout appears instead.
+
+QA impact 2026-12-24 (catalog streams): the document-wide event streams (sessions, worktrees, cases,
+computers, account, profiles, provider usage) now carry a `: heartbeat` comment after each daemon
+ping. The browser drops a stream that stayed silent for 75 s and reconnects from its last event.
+Walk: observe the comment in the network inspector. Block the daemon port for 90 s, change a session
+from the CLI, and unblock the port. The sidebar must show the change without a reload. Put the
+computer to sleep for five minutes and confirm the same on wake. Open the page of an older daemon,
+which sends no heartbeat, and confirm that its quiet streams stay open.

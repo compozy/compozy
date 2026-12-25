@@ -17,7 +17,9 @@ import {
 } from "../lib/cmd-palette-grid";
 import type { CmdPaletteViewAction, CmdPaletteViewGrid } from "../lib/cmd-palette-types";
 import { OsPaletteGridSkeleton } from "./os-palette-skeletons";
+import { focusActivePaletteFrame, keepEnterKey } from "./os-command-palette-focus";
 import { PALETTE_VIEW_VIRTUAL_THRESHOLD } from "./os-palette-virtual-rows-constants";
+import { usePaletteGridCursor } from "../hooks/use-palette-grid-cursor";
 import { usePaletteGridVirtualizer } from "../hooks/use-palette-grid-virtualizer";
 
 const GRID_VIEWPORT_CLASS =
@@ -28,6 +30,7 @@ export function PaletteGridView({
   empty,
   filterLocally = false,
   grid,
+  label,
   loading = false,
   onAction,
   onSelectionChange,
@@ -37,16 +40,18 @@ export function PaletteGridView({
   empty?: { title: string; hint?: string } | null;
   filterLocally?: boolean;
   grid: CmdPaletteViewGrid;
+  /** The name of the grid for a screen reader: the title of the view. */
+  label: string;
   loading?: boolean;
   onAction: (action: CmdPaletteViewAction) => void;
   onSelectionChange?: (tileId: string) => void;
   query?: string;
 }) {
   const locale = useLocale();
-  const [selected, setSelected] = useState(0);
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const tiles = visibleGridTiles(grid, query, filterLocally);
+  const { gridId, selected, setSelected } = usePaletteGridCursor(query, tiles.length);
   const safeColumns = Math.max(1, Math.min(columns, 6));
   const virtualized = tiles.length > PALETTE_VIEW_VIRTUAL_THRESHOLD;
   const selectedId = tiles[selected]?.id ?? "";
@@ -101,7 +106,15 @@ export function PaletteGridView({
         next = Math.min(selected + safeColumns, tiles.length - 1);
         break;
       case "ArrowUp":
-        next = Math.max(selected - safeColumns, 0);
+        if (selected < safeColumns) {
+          // ↓ came here from the field, so ↑ on the first row goes back to it.
+          event.preventDefault();
+          focusActivePaletteFrame(
+            event.currentTarget.closest<HTMLElement>("[data-slot='command']")
+          );
+          return;
+        }
+        next = selected - safeColumns;
         break;
       case "Enter":
         activate(tiles[selected]);
@@ -119,6 +132,8 @@ export function PaletteGridView({
         columns={safeColumns}
         failedImages={failedImages}
         grid={grid}
+        gridId={gridId}
+        label={label}
         query={query}
         filterLocally={filterLocally}
         selected={selected}
@@ -136,7 +151,12 @@ export function PaletteGridView({
 
   const sections = visibleGridSections(grid.sections, query, filterLocally);
   return (
-    <GridViewport ref={viewportRef} onKeyDown={keyDown}>
+    <GridViewport
+      activeCellId={`${gridId}-${selected}`}
+      label={label}
+      ref={viewportRef}
+      onKeyDown={keyDown}
+    >
       {sections.map(section => (
         <section key={section.key} className="mb-4 last:mb-0">
           {section.title ? (
@@ -144,12 +164,15 @@ export function PaletteGridView({
           ) : null}
           <div
             className="grid gap-2"
+            // A filter can leave a section without a tile, and a row needs a cell.
+            role={section.tiles.length > 0 ? "row" : undefined}
             style={{ gridTemplateColumns: `repeat(${safeColumns}, minmax(0, 1fr))` }}
           >
             {section.tiles.map(({ tile, index }) => (
               <GridTileButton
                 key={tile.id}
                 failed={failedImages.has(tile.id)}
+                id={`${gridId}-${index}`}
                 selected={selected === index}
                 tile={tile}
                 onAction={onAction}
@@ -172,6 +195,8 @@ function VirtualGrid({
   failedImages,
   filterLocally,
   grid,
+  gridId,
+  label,
   query,
   selected,
   viewportRef,
@@ -185,6 +210,8 @@ function VirtualGrid({
   failedImages: ReadonlySet<string>;
   filterLocally: boolean;
   grid: CmdPaletteViewGrid;
+  gridId: string;
+  label: string;
   query: string;
   selected: number;
   viewportRef: RefObject<HTMLDivElement | null>;
@@ -196,15 +223,24 @@ function VirtualGrid({
 }) {
   const tiles = visibleGridTiles(grid, query, filterLocally);
   const rows = virtualGridRows(grid.sections, columns, tiles);
-  const virtualizer = usePaletteGridVirtualizer(rows, viewportRef);
+  const { virtualizer, items, totalSize } = usePaletteGridVirtualizer(rows, viewportRef);
   const selectedRow = rows.findIndex(row => row.tiles.some(entry => entry.index === selected));
   useLayoutEffect(() => {
     if (selectedRow >= 0) virtualizer.scrollToIndex(selectedRow, { align: "auto" });
   }, [selectedRow, virtualizer]);
   return (
-    <GridViewport ref={viewportRef} virtualized onKeyDown={onKeyDown}>
-      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualizer.getVirtualItems().map(item => {
+    <GridViewport
+      // Only a mounted cell has an id to point at: a scroll can unmount the selected one.
+      activeCellId={
+        items.some(item => item.index === selectedRow) ? `${gridId}-${selected}` : undefined
+      }
+      label={label}
+      ref={viewportRef}
+      virtualized
+      onKeyDown={onKeyDown}
+    >
+      <div className="relative w-full" style={{ height: totalSize }}>
+        {items.map(item => {
           const row = rows[item.index];
           if (!row) return null;
           return (
@@ -221,12 +257,14 @@ function VirtualGrid({
               ) : null}
               <div
                 className="grid gap-2"
+                role="row"
                 style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
               >
                 {row.tiles.map(({ tile, index }) => (
                   <GridTileButton
                     key={tile.id}
                     failed={failedImages.has(tile.id)}
+                    id={`${gridId}-${index}`}
                     selected={selected === index}
                     tile={tile}
                     onAction={onAction}
@@ -247,12 +285,17 @@ function VirtualGrid({
 }
 
 function GridViewport({
+  activeCellId,
   children,
+  label,
   ref,
   virtualized = false,
   onKeyDown,
 }: {
+  /** The selected cell. The grid keeps the focus, so this is how a reader says the tile. */
+  activeCellId: string | undefined;
   children: React.ReactNode;
+  label: string;
   ref: RefObject<HTMLDivElement | null>;
   virtualized?: boolean;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -260,6 +303,8 @@ function GridViewport({
   return (
     <div
       ref={ref}
+      aria-activedescendant={activeCellId}
+      aria-label={label}
       className={GRID_VIEWPORT_CLASS}
       data-testid="palette-grid-view"
       {...(virtualized ? { "data-virtualized": "true" } : {})}
@@ -274,6 +319,7 @@ function GridViewport({
 
 function GridTileButton({
   failed,
+  id,
   onAction,
   selected,
   tile,
@@ -281,6 +327,7 @@ function GridTileButton({
   onImageError,
 }: {
   failed: boolean;
+  id: string;
   onAction: (action: CmdPaletteViewAction) => void;
   selected: boolean;
   tile: PaletteGridTile;
@@ -297,6 +344,7 @@ function GridTileButton({
       )}
       data-action-count={tile.actions?.length ?? 0}
       data-testid={`palette-grid-tile-${tile.id}`}
+      id={id}
       role="gridcell"
     >
       <button
@@ -325,6 +373,8 @@ function GridTileButton({
               size="xs"
               variant="secondary"
               onClick={() => onAction(action)}
+              // The grid opens the selected tile with ⏎.
+              onKeyDown={keepEnterKey}
             >
               {action.title}
             </Button>

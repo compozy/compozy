@@ -61,8 +61,8 @@ func predicates(scope Scope, f Filter) ([]string, []any) {
 	if f.Q != "" {
 		where = append(
 			where,
-			`(instr(lower(summary),?)>0 OR instr(lower(url),?)>0
- OR instr(lower(tab_title),?)>0 OR instr(lower(actor_label),?)>0)`,
+			`(instr(compozy_search_key(summary),?)>0 OR instr(compozy_search_key(url),?)>0
+ OR instr(compozy_search_key(tab_title),?)>0 OR instr(compozy_search_key(actor_label),?)>0)`,
 		)
 		args = append(args, f.Q, f.Q, f.Q, f.Q)
 	}

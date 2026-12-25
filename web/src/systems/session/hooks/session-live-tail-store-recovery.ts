@@ -7,8 +7,8 @@ import type {
 import {
   clearTimer,
   completePendingTerminal,
+  endTransportWait,
   handlesByTrigger,
-  scheduleBlockingRepair,
   scheduleQueryRecovery,
 } from "./session-live-tail-store-effects";
 
@@ -26,14 +26,18 @@ type RecoveryTransitions = {
       | "queryRecoverySucceeded"
       | "queryRecoveryFailed"
       | "manualRecoveryRequested"
+      | "failedRetryElapsed"
+      | "wakeRequested"
   ]: Transition<K>;
 };
 
 /**
- * The transcript-query recovery half of the live tail: a failed transcript
- * read retries on a bounded cadence while the stream is alive, and the
- * operator's Try again either rereads (query failure) or, once the transport
- * gave up, rereads and reopens the stream with a fresh attempt budget.
+ * The recovery half of the live tail: a failed transcript read retries on a
+ * bounded cadence while the stream is alive, and the operator's Try again either
+ * rereads (query failure) or, once the transport gave up, rereads and reopens
+ * the stream with a fresh attempt budget. A wake and a slow timer do the same
+ * for a transport that gave up. They keep the stated failure until a frame
+ * arrives, so an attempt that fails again does not make the notice flicker.
  */
 export const sessionLiveTailRecoveryTransitions: RecoveryTransitions = {
   transcriptObserved: (context, event, enqueue) => {
@@ -160,15 +164,13 @@ export const sessionLiveTailRecoveryTransitions: RecoveryTransitions = {
     };
   },
   manualRecoveryRequested: (context, _event, enqueue) => {
-    if (context.queryRecoveryPhase === "refreshing") return;
-    if (context.transportPhase === "failed" && context.applyPhase === "idle") {
-      // Try again after exhausted retries: reread the transcript, then reopen
-      // the stream from the durable cursor with a fresh attempt budget.
-      return scheduleBlockingRepair(
-        { ...context, catchingUp: true, reconnectAttempt: 0, recoveryAttempt: 0 },
-        enqueue
-      );
+    if (context.failure !== null) {
+      // Try again after exhausted retries. When an automatic attempt already
+      // runs, the view only shows that attempt instead of the failure.
+      const retrying = { ...context, failure: null, reconnectAttempt: 0, recoveryAttempt: 0 };
+      return endTransportWait(retrying, enqueue) ?? retrying;
     }
+    if (context.queryRecoveryPhase === "refreshing") return;
     enqueue.effect(({ trigger }) => {
       void (async () => {
         const handles = handlesByTrigger.get(trigger);
@@ -184,4 +186,9 @@ export const sessionLiveTailRecoveryTransitions: RecoveryTransitions = {
     });
     return { ...context, queryRecoveryPhase: "refreshing", recoveryAttempt: 0 };
   },
+  failedRetryElapsed: (context, event, enqueue) => {
+    if (event.generation !== context.generation || context.transportPhase !== "failed") return;
+    return endTransportWait(context, enqueue);
+  },
+  wakeRequested: (context, _event, enqueue) => endTransportWait(context, enqueue),
 };

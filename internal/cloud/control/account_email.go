@@ -181,8 +181,30 @@ func (s *Service) deliverSecurityEmails(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
+// deliverSecurityEmail sends a claimed message with no open transaction. After a failure or a stop, the next
+// attempt repeats the message with the same idempotency key.
 func (s *Service) deliverSecurityEmail(ctx context.Context, entry store.AccountEmailEntry, now time.Time) error {
-	return s.db.Transaction(ctx, func(q *store.Queries) error {
+	message, claimed, err := s.claimSecurityEmail(ctx, entry, now)
+	if err != nil || !claimed {
+		return err
+	}
+	if err := s.config.Email.Send(ctx, message.key, message.Message); err != nil {
+		return err
+	}
+	return s.db.RemoveAccountEmail(ctx, entry.ID)
+}
+
+type claimedEmail struct {
+	email.Message
+	key string
+}
+
+// claimSecurityEmail moves the retry time forward, so no other replica sends the message at the same time. It
+// removes the message of an account that is being deleted.
+func (s *Service) claimSecurityEmail(
+	ctx context.Context, entry store.AccountEmailEntry, now time.Time,
+) (message claimedEmail, claimed bool, err error) {
+	err = s.db.Transaction(ctx, func(q *store.Queries) error {
 		account, err := q.LockAuthAccount(ctx, entry.AccountID)
 		if errors.Is(err, store.ErrAuthNotFound) {
 			return nil
@@ -197,15 +219,17 @@ func (s *Service) deliverSecurityEmail(ctx context.Context, entry store.AccountE
 		if err != nil {
 			return err
 		}
-		if account.State != accountDeleting {
-			key := event.Type + "/" + strconv.FormatInt(entry.ID, 10)
-			msg := s.securityEmail(account, entry.ID, event)
-			if err := s.config.Email.Send(ctx, key, msg); err != nil {
-				return err
-			}
+		if account.State == accountDeleting {
+			return q.RemoveAccountEmail(ctx, entry.ID)
 		}
-		return q.RemoveAccountEmail(ctx, entry.ID)
+		message = claimedEmail{
+			Message: s.securityEmail(account, entry.ID, event),
+			key:     event.Type + "/" + strconv.FormatInt(entry.ID, 10),
+		}
+		claimed = true
+		return q.RetryAccountEmail(ctx, entry.ID, now, s.config.Now().Add(lifecycleRetry))
 	})
+	return message, claimed && err == nil, err
 }
 
 func (s *Service) securityEmail(account store.AuthAccount, id int64, event store.AccountEmail) email.Message {

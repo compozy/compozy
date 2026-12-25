@@ -9,11 +9,13 @@ import * as React from "react";
 import { XIcon } from "../icons";
 import { defaultDialogInitialFocus } from "../lib/dialog-initial-focus";
 import { DIALOG_CLOSE_BUTTON_CLASS } from "../lib/dialog-shell";
+import { connectedPopupOpener } from "../lib/popup-opener";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { DialogContext, useDialogContext } from "./hooks/use-dialog-context";
 import { useInitialState } from "./use-initial-state";
 import { useOverlayContainer } from "./hooks/use-overlay-container";
+import { usePopupOpener } from "./hooks/use-popup-opener";
 
 type DialogRootProps = DialogPrimitive.Root.Props;
 
@@ -101,8 +103,10 @@ function DialogOverlay({ className, style, ...props }: DialogPrimitive.Backdrop.
 
 type DialogChromeVariant = "default" | "ruled";
 
+// The width, not only the ceiling, keeps the 16px side margins: a caller replaces `max-w-*`,
+// and a dialog in an app window can have a host that is narrower than its `sm:max-w-*`.
 const DIALOG_CONTENT_BASE =
-  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover text-small-body text-fg shadow-overlay outline-none sm:max-w-sm";
+  "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover text-small-body text-fg shadow-overlay outline-none sm:max-w-sm";
 const DIALOG_CONTENT_FRAMED =
   "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain p-4";
 const DIALOG_CONTENT_UNFRAMED = "gap-0 p-0";
@@ -154,15 +158,11 @@ function DialogContentPopup({
   const overlayContainer = useOverlayContainer();
   const windowScoped = overlayContainer !== null;
   const popupRef = React.useRef<HTMLDivElement | null>(null);
-  const openerRef = React.useRef<HTMLElement | null>(null);
   const mergedPopupRef = useMergedRefs(popupRef, ref);
+  usePopupOpener(popupRef);
   const resolvedInitialFocus = initialFocus ?? (() => defaultDialogInitialFocus(popupRef.current));
   React.useLayoutEffect(() => {
     const popup = popupRef.current;
-    // Preserve the opener before moving focus: Base UI may initialize its
-    // previously-focused-element tracking after this layout effect.
-    const active = popup?.ownerDocument.activeElement;
-    if (active instanceof HTMLElement && !popup?.contains(active)) openerRef.current = active;
     // Transfer our default/ref target before the passive isolation effect.
     // Boolean and interaction-dependent policies remain owned by Base UI.
     if (!popup || typeof initialFocus === "boolean" || typeof initialFocus === "function") return;
@@ -184,7 +184,7 @@ function DialogContentPopup({
       !popup?.contains(active)
     )
       return false;
-    return openerRef.current?.isConnected ? openerRef.current : requested;
+    return connectedPopupOpener(popup) ?? requested;
   };
   return (
     <DialogPrimitive.Popup

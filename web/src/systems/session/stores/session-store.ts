@@ -339,14 +339,16 @@ function flushDraftWrite(): void {
 /**
  * Reads storage and puts the changes this window has not written yet on top, or returns null when
  * storage cannot be read. Text that waits here wins over another window's text, which can be older.
- * A removal is different: it is written at once, so it is newer than the waiting text, and a sent
- * draft must not come back. A draft that storage never held is new only here and stays.
+ * It also stays when another window removes the draft, because that window sent or discarded the
+ * stored text and never saw this one. Only the stored text itself must not come back.
  */
 function mergeUnwrittenDrafts(): Record<string, string> | null {
   const persisted = readPersistedDrafts();
   if (!persisted) return null;
-  for (const sessionId of Object.keys(storedDrafts)) {
-    if (!(sessionId in persisted)) unwrittenDrafts.delete(sessionId);
+  for (const [sessionId, stored] of Object.entries(storedDrafts)) {
+    if (!(sessionId in persisted) && observedDrafts[sessionId] === stored) {
+      unwrittenDrafts.delete(sessionId);
+    }
   }
   storedDrafts = persisted;
   const drafts = { ...persisted };
@@ -384,16 +386,24 @@ sessionStore.subscribe(snapshot => {
 
 sessionStore.on("composerSubmissionAccepted", flushDraftWrite);
 
+/** Takes the drafts that another window wrote. */
+function hydrateStoredDrafts(): void {
+  const drafts = mergeUnwrittenDrafts();
+  if (!drafts) return;
+  // Storage already holds what the other window wrote: observing it here schedules no write.
+  observedDrafts = drafts;
+  sessionStore.trigger.persistedDraftsHydrated({ drafts });
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", event => {
-    // A cleared storage has no key.
-    if (event.key !== null && event.key !== SESSION_DRAFTS_STORAGE_KEY) return;
-    // The event can be older than a write of this window, so storage itself is the source.
-    const drafts = mergeUnwrittenDrafts();
-    if (!drafts) return;
-    // Storage already holds what the other window wrote: observing it here schedules no write.
-    observedDrafts = drafts;
-    sessionStore.trigger.persistedDraftsHydrated({ drafts });
+    // A cleared storage has no key. The event can be older than a write of this window, so storage
+    // itself is the source.
+    if (event.key === null || event.key === SESSION_DRAFTS_STORAGE_KEY) hydrateStoredDrafts();
+  });
+  // A page that the browser kept for Back or Forward received no storage event while it was away.
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) hydrateStoredDrafts();
   });
   window.addEventListener("pagehide", flushDraftWrite);
   document.addEventListener("visibilitychange", () => {

@@ -13,7 +13,12 @@ import type {
   AutomationScope,
 } from "../types";
 
-export function formatRelativeTime(dateStr?: string | null, locale = getLocale()): string {
+/** `now` has no default: a clock that the React Compiler cannot see freezes the text on screen. */
+export function formatRelativeTime(
+  dateStr: string | null | undefined,
+  now: number,
+  locale = getLocale()
+): string {
   if (!dateStr) {
     return m.automation_not_scheduled({}, { locale });
   }
@@ -23,7 +28,7 @@ export function formatRelativeTime(dateStr?: string | null, locale = getLocale()
     return dateStr;
   }
 
-  const diffMs = date.getTime() - Date.now();
+  const diffMs = date.getTime() - now;
   const diffMinutes = Math.round(diffMs / (1000 * 60));
   const absMinutes = Math.abs(diffMinutes);
 
@@ -65,6 +70,21 @@ export function describeFireLimit(limit: AutomationFireLimit, locale = getLocale
     },
     { locale }
   );
+}
+
+/** `Paused after 5 failed runs`: why the daemon turned a schedule off. */
+export function describeFailurePause(failedRuns: number, locale = getLocale()): string {
+  return new Intl.PluralRules(locale).select(failedRuns) === "one"
+    ? m.automation_paused_after_one_failed_run({ count: failedRuns }, { locale })
+    : m.automation_paused_after_failed_runs({ count: failedRuns }, { locale });
+}
+
+/** `After 5 failed runs in a row` or `Never`. */
+export function describeFailureLimit(limit: number | undefined, locale = getLocale()): string {
+  if (!limit) return m.automation_failure_limit_never({}, { locale });
+  return new Intl.PluralRules(locale).select(limit) === "one"
+    ? m.automation_failure_limit_after_one_failed_run({ count: limit }, { locale })
+    : m.automation_failure_limit_after_failed_runs({ count: limit }, { locale });
 }
 
 /** `1h` → `hour`, `30m` → `30 minutes`; unknown formats stay verbatim. */

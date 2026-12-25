@@ -277,6 +277,11 @@ func parseLinuxStatFields(rest string) (state, ppid, pgid, flags, start string, 
 	return "", "", "", "", "", false
 }
 
+// WorkingDirectory reads the current directory of one process.
+func WorkingDirectory(pid int) (string, error) {
+	return os.Readlink(filepath.Join(linuxProcRoot, strconv.Itoa(pid), "cwd"))
+}
+
 // ProcessOwnedByOtherUser requires all process credentials to exclude the daemon user.
 // A non-dumpable process can have root-owned proc files even when its effective UID matches.
 func ProcessOwnedByOtherUser(pid int) bool {

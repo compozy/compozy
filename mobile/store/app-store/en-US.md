@@ -33,7 +33,7 @@ agents,ai,coding,sessions,approvals,developer,automation,remote,prompt,devtools,
 CompozyOS is the autonomous control plane for your agents. The phone app keeps you in control of the agent sessions that run on your computers when you are away from your desk.
 
 SEE EVERY SESSION
-• One list of the sessions on all of your computers, grouped as Needs you, Working, and Recent.
+• One list of the sessions on all of your computers, grouped by computer and project, or by status.
 • Open a session to read the live transcript: messages, plans, and tool calls.
 • Send a prompt, attach an image, or stop a turn.
 • Start a new session on a computer, in a project, with an agent that you choose.

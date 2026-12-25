@@ -177,6 +177,11 @@ func (t *liveTab) blockDocumentLocked(raw string) {
 }
 
 func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
+	return t.decideNavigation(ctx, cfg, t.describeNavigation(req))
+}
+
+// describeNavigation adds the tab, the actor and the current address of the page to a request.
+func (t *liveTab) describeNavigation(req NavigationRequest) NavigationRequest {
 	// The desktop relay can request a guard before the tab has a controller.
 	ready := true
 	if m := t.manager; m != nil {
@@ -199,6 +204,10 @@ func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req N
 		}
 	}
 	t.mu.Unlock()
+	return req
+}
+
+func (t *liveTab) decideNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
 	if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil || cfg.PreNavigate == nil {
 		return err
 	}

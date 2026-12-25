@@ -68,6 +68,18 @@ Have teardown create a new unpushed commit and confirm normal removal refuses an
 checkout; explicit force follows the existing removal risk policy. Output and failure events for
 per-run worktrees retain their run attribution.
 
+## Large copy list
+
+QA impact 2026-12-24: the copy of ignored files reads the complete Git list and no longer stops at 1 MiB of names.
+
+1. In a repository with an ignored folder of 20,000 or more files, set `worktrees.copy_list` to that folder.
+2. Create a worktree. Expect the same number of files in the folder of the new checkout and of the project.
+3. Read the log. Expect one INFO event `worktree bootstrap files copied` with `files`, `missing` and `duration_ms`.
+4. Add a symbolic link with a missing target to the folder and create a second worktree. Expect a ready worktree,
+   `missing` at 1 and no link in the checkout.
+5. Register a project on an external disk, make its folder unreadable, and create a worktree in another project.
+   Expect a ready worktree.
+
 ## Shared child checkout key
 
 QA impact 2026-12-21 (`swarm-cow-checkouts`, QA-001): steps 1 to 8 passed on 2026-12-21.

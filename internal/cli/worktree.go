@@ -34,6 +34,7 @@ func newWorktreeListCommand(deps commandDeps) *cobra.Command {
 	var refresh, includeRemoved bool
 	cmd := &cobra.Command{
 		Use: worktreeListVerb, Short: "List registered worktrees",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if wantsAllWorkspaces(cmd) {
 				return writeAggregateCatalog(cmd, deps, aggregateWorktrees)
@@ -54,6 +55,7 @@ func newWorktreeListCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&includeRemoved, "include-removed", false, "Include removed worktree records")
 	addAllWorkspacesFlag(cmd)
 	cmd.MarkFlagsMutuallyExclusive("refresh", "all-workspaces")
+	addWideTableFlag(cmd)
 	return cmd
 }
 

@@ -35,7 +35,7 @@ O CompozyOS é o plano de controle autônomo para seus agentes. O app para celul
 O app está em português do Brasil e em inglês.
 
 VEJA TODAS AS SESSÕES
-• Uma lista das sessões de todos os seus computadores, agrupadas em Precisa de você, Trabalhando e Recentes.
+• Uma lista das sessões de todos os seus computadores, agrupadas por computador e projeto, ou por status.
 • Abra uma sessão para ler a transcrição ao vivo: mensagens, planos e chamadas de ferramentas.
 • Envie um prompt, anexe uma imagem ou pare um turno.
 • Inicie uma nova sessão em um computador, em um projeto, com o agente que você escolher.

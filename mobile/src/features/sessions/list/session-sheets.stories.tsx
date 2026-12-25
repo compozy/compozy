@@ -186,6 +186,7 @@ export const Notices: Story = {
       <SessionNoticeBar notice={{ kind: "forking", busy: true }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 1, onUndo: noop }} />
       <SessionNoticeBar notice={{ kind: "archived", count: 2, onUndo: noop }} />
+      <SessionNoticeBar notice={{ kind: "started", onOpen: noop }} />
     </View>
   ),
 };

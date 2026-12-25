@@ -53,7 +53,7 @@ export function CaseScreen({
 
   return (
     <div className="@container/case min-h-0 flex-1 overflow-y-auto">
-      <PageContent className="px-4 @md/case:px-6 @2xl/case:px-9" density="comfortable">
+      <PageContent density="comfortable">
         <div className="mx-auto flex w-full max-w-260 flex-col gap-7">
           {notice}
           <CaseHeader

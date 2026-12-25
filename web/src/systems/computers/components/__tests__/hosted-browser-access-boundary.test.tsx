@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,8 +14,13 @@ import {
   type BrowserKeyStore,
 } from "@/lib/hosted-browser-auth";
 
+import { resetSessionPromptRecovery, sessionPromptRecovery } from "@/systems/session";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+
+import { BrowserSignInGate } from "../browser-sign-in-gate";
 import { HostedBrowserAccessBoundary } from "../hosted-browser-access-boundary";
 import { HostedComputerMenu } from "../hosted-computer-menu";
+import { HostedPhoneSessionView } from "../hosted-phone-session-view";
 import { useHostedBrowserContext } from "../../hooks/use-hosted-browser-context";
 
 function createMemoryKeyStore(): BrowserKeyStore {
@@ -455,6 +461,26 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
     }
   });
 
+  it("tells where to approve this device in one Portuguese sentence", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <BrowserSignInGate
+          browserFingerprint="SHA256:observed"
+          computerName="studio"
+          deviceName="Chrome no Mac"
+          hostname="studio.example.com"
+          kind="waiting_approval"
+          trustedAdminDeviceName="notebook"
+        />
+      </LocaleProvider>
+    );
+    expect(
+      screen.getByText(/ou em um dispositivo com permissão de administrador/)
+    ).toHaveTextContent(
+      "Aprove Chrome no Mac em studio, em Configurações → Computadores, ou em um dispositivo com permissão de administrador, como notebook, em Configurações → Conta."
+    );
+  });
+
   it("renders phone layout below 1024px and hides Terminal tab when terminal:operate scope is absent", async () => {
     setHostedBrowserMode(true);
     setViewportWide(false);
@@ -521,6 +547,41 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
     expect(screen.getByTestId("phone-tab-sessions")).toBeInTheDocument();
     expect(screen.getByTestId("phone-tab-approvals")).toBeInTheDocument();
     expect(screen.queryByTestId("phone-tab-terminal")).not.toBeInTheDocument();
+  });
+
+  // Invariant: a send that lost its answer keeps its text and offers Retry on the phone too.
+  // Owner: the hosted phone session view.
+  it("Should offer Retry on the phone for a send that lost its answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>().mockImplementation(async () => jsonResponse({}, 404))
+    );
+    resetSessionPromptRecovery();
+    sessionPromptRecovery.retainUnconfirmed(
+      { workspaceId: primarySessionFixture.workspace_id!, sessionId: primarySessionFixture.id },
+      {
+        action: "prompt",
+        attachments: [],
+        expectedTurnId: null,
+        identity: { idempotencyKey: "key-lost", messageId: "msg-lost" },
+        runtime: null,
+        text: "Sent from the train",
+      }
+    );
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <HostedPhoneSessionView
+          canOperateTerminal={false}
+          onBack={vi.fn()}
+          projectName="Atlas"
+          session={primarySessionFixture}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByTestId("composer-queued-retry")).toBeEnabled();
+    expect(screen.getByText("Sent from the train")).toBeInTheDocument();
   });
 
   it("offers a document reload if the phone import fails after resizing a ready desktop", async () => {

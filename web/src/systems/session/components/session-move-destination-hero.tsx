@@ -11,6 +11,7 @@ import {
   Skeleton,
 } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
 
 import {
@@ -95,7 +96,9 @@ function DestinationDetails({
       )}
       {unavailableCount > 0 ? (
         <span className="shrink-0 text-micro text-faint tabular-nums">
-          {unavailableCount} {m.session_moves_unavailable({}, { locale })}
+          {isSingular(unavailableCount, locale)
+            ? m.session_moves_unavailable_count_one({ count: unavailableCount }, { locale })
+            : m.session_moves_unavailable_count_other({ count: unavailableCount }, { locale })}
         </span>
       ) : null}
     </div>

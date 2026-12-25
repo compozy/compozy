@@ -61,10 +61,13 @@ function RadioCardIconWell({
 }
 
 /**
- * Single radio choice rendered as a card.:
+ * Single radio choice rendered as a card:
  * - resting state: `--canvas-soft` surface, no border (flat-depth).
  * - selected state: `--selected` background + `box-shadow: 0 0 0 1px var(--color-line-strong) inset`.
  *   No accent border, no `--color-brand-tint` fill — accent stays reserved for true CTAs.
+ * - blocked state (`disabled`, or `aria-disabled` when the card keeps the focus): 60% and no hover.
+ *
+ * A set of cards goes in a `RadioCardGroup`, which owns the arrow keys and the one tab stop.
  */
 function RadioCard({
   selected,
@@ -104,7 +107,10 @@ function RadioCard({
       onKeyDown={handleKeyDown}
       className={cn(
         "group flex w-full min-w-0 flex-col gap-1.5 rounded-lg bg-card px-3 py-2.5 text-left transition-colors duration-base ease-out focus-visible:outline-none focus-visible:shadow-focus-ring",
-        selected ? "bg-selected shadow-inset-strong" : "shadow-card hover:bg-surface-2",
+        "disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
+        selected
+          ? "bg-selected shadow-inset-strong"
+          : "shadow-card not-disabled:not-aria-disabled:hover:bg-surface-2",
         className
       )}
       {...props}
@@ -128,7 +134,14 @@ function RadioCard({
         ) : null}
       </div>
       {description ? (
-        <p data-slot="radio-card-description" className="text-form-label text-muted-foreground">
+        <p
+          data-slot="radio-card-description"
+          className={cn(
+            "text-form-label text-muted-foreground",
+            // One text edge: the sentence starts under the title, past the icon well and its 8px gap.
+            Icon && (iconWellSize === "lg" ? "ps-9" : "ps-7")
+          )}
+        >
           {description}
         </p>
       ) : null}

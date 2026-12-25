@@ -1,0 +1,258 @@
+---
+title: "Backup, restauração e mudança de computador"
+description: "Copie todo o diretório inicial do CompozyOS com a chave do Vault, restaure-o depois de uma falha e leve-o para outro computador."
+---
+
+O CompozyOS guarda os dados em um único diretório, o diretório inicial. O padrão é `~/.compozy`. No Windows, é `%USERPROFILE%\.compozy`. A variável `COMPOZY_HOME` pode selecionar outro diretório.
+
+<OperatorNote>
+  O CompozyOS não faz backup dos seus dados sozinho. Um backup apenas dos bancos de dados não é
+  suficiente. Sem a chave do Vault, ninguém consegue abrir de novo os segredos armazenados. Copie
+  todo o diretório inicial.
+</OperatorNote>
+
+## Backup de todo o diretório inicial
+
+Use este backup por padrão. Ele copia cada arquivo do diretório inicial e, por isso, inclui também os dados de novos recursos. Faça-o com regularidade, antes de uma atualização e antes de reparar ou remover algo.
+
+1. Feche o app desktop.
+2. Execute `compozy daemon stop` e aguarde o encerramento do daemon. Se um serviço de usuário executa o daemon, [pare também o serviço](/docs/operations/daemon#stop-and-restart-the-daemon).
+3. Confira se há espaço livre em disco para uma cópia do diretório inicial.
+
+   ```bash
+   du -sh "${COMPOZY_HOME:-$HOME/.compozy}"
+   ```
+
+4. Faça a cópia. Estes comandos Bash são para macOS e Linux.
+
+   ```bash
+   (
+     set -eu
+     umask 077
+     source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+     destination="$(cd "$HOME" && pwd -P)"
+     case "$destination/" in
+       "${source_dir%/}/"*)
+         echo "Choose a backup location outside the CompozyOS home." >&2
+         exit 1
+         ;;
+     esac
+     backup="$(mktemp -d "$destination/compozy-backup.XXXXXXXX")"
+     cp -a "$source_dir" "$backup/home"
+     printf '%s\n' "$backup/home"
+   )
+   ```
+
+   A última linha da saída é o caminho da cópia, em um novo diretório privado. É normal aparecer uma mensagem sobre um socket que não foi copiado. Se o caminho não aparecer, a cópia não está completa. Para usar outro local, altere `destination`.
+
+5. Anote a versão que fez a cópia.
+
+   ```bash
+   compozy version
+   ```
+
+6. Abra o app desktop ou execute `compozy daemon start`.
+
+No Windows, feche o app, execute `compozy daemon stop` e copie o diretório inicial para um local privado.
+
+A cópia contém a chave que abre os segredos armazenados. Não dê acesso a outras pessoas e criptografe a cópia antes que ela saia do computador.
+
+### O que a cópia contém
+
+| Dados                                        | Local                                                        | Está na cópia | O que você perde sem eles                                                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Chave do Vault                               | `vault.key`                                                  | Sim           | Todos os segredos armazenados: chaves de providers, logins de MCP, credenciais de computadores remotos e logins do browser do app. |
+| Chave do Vault movida para fora do diretório | `COMPOZY_VAULT_KEY` ou o chaveiro do sistema                 | **Não**       | Os mesmos segredos. Guarde [uma cópia da chave](/docs/configuration/vault#opt-in-to-the-os-keyring) em um local seguro.            |
+| Sessões                                      | `compozy.db`, `compozy.db.telemetry.db`, `sessions/`         | Sim           | Sessões, mensagens, a lista de projetos, automações e execuções de Loops.                                                          |
+| Arquivos das mensagens e versões de arquivos | `session-attachments/`, `checkpoints/`                       | Sim           | As imagens e os arquivos que você anexou e as versões de arquivos dos [checkpoints](/docs/sessions/checkpoints).                   |
+| Configuração                                 | `config.toml`, `mcp.json`, `profiles/`                       | Sim           | A sua configuração e cada perfil.                                                                                                  |
+| Agentes, skills, Loops e notas de agentes    | `agents/`, `skills/`, `loops/`, `agent-memory/`              | Sim           | Cada definição e nota que não está em um projeto.                                                                                  |
+| Dados que o CompozyOS guarda para um projeto | `workspaces/`                                                | Sim           | Por exemplo, gravações do terminal.                                                                                                |
+| Extensões                                    | `extensions/`, `extension-data/`                             | Sim           | As extensões instaladas e os dados delas, por exemplo os do Swarm.                                                                 |
+| Estado do browser e das janelas              | `browser/`, `state/`, `electron/`                            | Sim           | Perfis do browser e layouts das janelas.                                                                                           |
+| Worktrees gerenciadas                        | `worktrees/`                                                 | Sim           | Alterações sem commit. Um [local diferente para worktrees](/docs/worktrees/configuration) não entra na cópia.                      |
+| Projetos                                     | As pastas dos projetos, com os diretórios `.compozy/`        | **Não**       | O seu código e os agentes, as skills e a configuração do projeto.                                                                  |
+| Destinos de links simbólicos                 | Fora do diretório inicial                                    | **Não**       | A cópia contém o link, mas não os arquivos.                                                                                        |
+| Logins e histórico das CLIs de agentes       | Diretórios de cada CLI, por exemplo `~/.claude` e `~/.codex` | **Não**       | Você entra de novo no provider.                                                                                                    |
+| Chaves da conta neste computador             | O chaveiro do sistema                                        | **Não**       | Você entra de novo no CompozyOS.                                                                                                   |
+
+A página [Locais dos arquivos](/docs/configuration/file-locations) descreve cada caminho. Se você usa Swarm, [verifique os dados de cada workspace e perfil](/docs/extensions/swarm#recover-after-a-swarm-upgrade) na cópia.
+
+### Reduza o tamanho da cópia
+
+Alguns diretórios contêm logs antigos e arquivos que o CompozyOS baixa ou cria de novo. Você pode excluí-los da **cópia**. Defina `backup_home` com o caminho que o backup mostrou.
+
+```bash
+backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+(
+  set -eu
+  test -f "$backup_home/compozy.db"
+  cd "$backup_home"
+  rm -rf cache logs tools voice-models support-bundles
+  rm -f compozy.db.search.db compozy.db.search.db-wal compozy.db.search.db-shm
+)
+```
+
+## Backup com o daemon em execução
+
+Use este procedimento somente quando não puder parar o daemon. Ele precisa do comando `sqlite3`. O SQLite faz uma cópia correta de cada banco, mas cada arquivo reflete um momento diferente.
+
+```bash
+(
+  set -eu
+  umask 077
+  source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+  backup="$(mktemp -d "$HOME/compozy-live-backup.XXXXXXXX")"
+  mkdir "$backup/home"
+  cd "$source_dir"
+
+  find . -maxdepth 3 -type f \( -path './compozy.db' -o -path './compozy.db.telemetry.db' \
+    -o -path './sessions/*/events.db' -o -path './workspaces/*/compozy.db' \) -print0 |
+  while IFS= read -r -d '' db; do
+    mkdir -p "$backup/home/$(dirname "$db")"
+    sqlite3 "$db" ".backup '$backup/home/$db'"
+  done
+
+  find sessions -mindepth 2 -maxdepth 2 -name meta.json -type f -print0 |
+  while IFS= read -r -d '' meta; do
+    mkdir -p "$backup/home/$(dirname "$meta")"
+    cp -p "$meta" "$backup/home/$meta"
+  done
+
+  for item in vault.key vault.keyring-ready mcp-digest.key config.toml mcp.json profiles \
+    agents skills loops agent-memory session-attachments extensions; do
+    if [ -e "$item" ]; then cp -a "$item" "$backup/home/"; fi
+  done
+  printf '%s\n' "$backup/home"
+)
+```
+
+A última linha da saída é o caminho da cópia. Se o caminho não aparecer, repita o procedimento.
+
+Esta cópia **não** contém os dados do Swarm e de outras extensões, os checkpoints, as worktrees gerenciadas, as gravações do terminal, os perfis do browser e os layouts das janelas. Faça uma cópia de todo o diretório inicial quando puder parar o daemon.
+
+## Restaure um backup
+
+Use a versão que fez o backup ou uma versão posterior. Uma versão anterior recusa um banco mais novo. Para voltar a uma versão anterior, use [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback).
+
+Um diretório inicial restaurado tem o estado do momento do backup. Se o diretório atual ainda abre, faça antes commit ou uma cópia das alterações nas worktrees gerenciadas dele.
+
+1. Feche o app desktop e pare o daemon, como no backup.
+2. Defina `backup_home` com o caminho do backup e coloque a cópia no lugar.
+
+   ```bash
+   backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+   (
+     set -eu
+     test -f "$backup_home/compozy.db"
+     home_dir="${COMPOZY_HOME:-$HOME/.compozy}"
+     if [ -d "$home_dir" ]; then
+       home_dir="$(cd "$home_dir" && pwd -P)"
+       test ! -e "$home_dir.before-restore"
+       mv "$home_dir" "$home_dir.before-restore"
+     fi
+     cp -a "$backup_home" "$home_dir"
+     chmod -R go-rwx "$home_dir"
+     ls -l "$home_dir/vault.key"
+   )
+   ```
+
+   Esses comandos mantêm o diretório atual com um novo nome, copiam o backup para o local original e removem o acesso de outros usuários. A última linha da saída mostra a chave do Vault. O seu usuário deve ser o proprietário, e as permissões devem ser `-rw-------`. O CompozyOS recusa uma chave que outros usuários podem ler.
+
+   Se os comandos pararem sem mensagem, nada mudou. Confira se `backup_home` está correto e se nenhum diretório de uma restauração anterior tem o novo nome. Se a própria cópia falhar, exclua o diretório incompleto e devolva o nome original ao diretório que termina em `.before-restore`.
+
+3. Se `vault.key` não estiver no backup, disponibilize a chave antes de iniciar o daemon. Defina a mesma `COMPOZY_VAULT_KEY`. Para uma chave no chaveiro do sistema, use o mesmo computador, o mesmo usuário e o mesmo caminho do diretório inicial. Não inicie sem a chave, porque o CompozyOS pode criar uma nova, e uma chave nova não abre os segredos armazenados.
+4. Inicie o daemon e verifique o estado dele.
+
+   ```bash
+   compozy daemon start
+   compozy status
+   compozy doctor
+   ```
+
+5. Abra uma sessão e leia as mensagens dela.
+6. Inicie uma sessão com um provider que usa uma chave do Vault. Esta etapa prova que a chave do Vault está correta. `compozy vault list` não abre os segredos e, por isso, não serve como prova.
+
+No Windows, renomeie o diretório atual no Explorador de Arquivos, copie o backup para o local original e continue na etapa 3.
+
+Mantenha o diretório que termina em `.before-restore` até ter certeza de que não precisa dele. Não copie bancos isolados de um diretório inicial para o outro. Os bancos de um diretório inicial formam um conjunto.
+
+### Teste um backup
+
+Faça este teste antes de precisar do backup. Ele usa uma segunda cópia, porque o SQLite pode gravar em um banco que ele abre.
+
+```bash
+backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+(
+  set -eu
+  umask 077
+  test -f "$backup_home/vault.key" || echo "The Vault key is not in this backup." >&2
+  test_dir="$(mktemp -d "$HOME/compozy-backup-test.XXXXXXXX")"
+  cp -a "$backup_home" "$test_dir/home"
+  find "$test_dir/home" -maxdepth 3 -type f \( -name compozy.db -o -name compozy.db.telemetry.db \
+    -o -name events.db \) -print0 |
+  while IFS= read -r -d '' db; do
+    printf '%s: %s\n' "${db#"$test_dir/home/"}" "$(sqlite3 "$db" 'pragma quick_check')"
+  done
+  rm -rf "$test_dir"
+)
+```
+
+Cada banco deve mostrar `ok`. Para um teste completo, faça a restauração em outro computador ou em uma máquina virtual.
+
+<OperatorNote>
+  Não inicie um daemon com a cópia enquanto o daemon original estiver em execução. A cópia tem as
+  mesmas automações e os mesmos agentes sempre ativos, e cada um deles seria executado duas vezes.
+</OperatorNote>
+
+## Leve o CompozyOS para outro computador
+
+O CompozyOS armazena caminhos completos, por exemplo o caminho de cada pasta de projeto e de cada extensão instalada.
+
+- No novo computador, use o mesmo caminho para o diretório inicial e para cada pasta de projeto.
+- Se um caminho precisar ser diferente, crie um link simbólico no caminho antigo que aponte para a nova pasta. Faça isso antes da primeira inicialização.
+- Não adicione um projeto de novo em um caminho diferente. O CompozyOS cria um novo projeto para ele, e as sessões anteriores ficam no projeto antigo.
+
+Siga estas etapas.
+
+1. No computador antigo, faça commit ou push do trabalho nos projetos e nas worktrees.
+2. Com o daemon em execução, saia da conta e remova dela o computador antigo.
+
+   ```bash
+   compozy account logout --unlink
+   ```
+
+3. [Faça backup de todo o diretório inicial](#back-up-the-complete-home). Não inicie mais o CompozyOS no computador antigo.
+4. Confira se você tem a chave do Vault. Se você a moveu para o chaveiro do sistema, precisa da [cópia de `vault.key`](/docs/configuration/vault#opt-in-to-the-os-keyring) que guardou. Nenhum comando exporta a chave do chaveiro.
+5. Copie o backup e as pastas dos projetos para o novo computador por uma conexão criptografada.
+6. No novo computador, instale a mesma versão ou uma versão posterior. Não abra o app desktop. Se usar o script de instalação, acrescente `--skip-bootstrap`.
+7. Se o sistema operacional ou o tipo de processador for diferente, exclua `bin/` e `tools/` da cópia. Eles contêm programas para o computador antigo.
+8. Siga as etapas 1 e 2 do [procedimento de restauração](#restore-a-backup). Não inicie o daemon.
+9. Se `config.toml` contiver `key_provider = "os-keyring"`, coloque a sua cópia de `vault.key` no diretório inicial com as permissões `0600`. Depois, coloque a chave no chaveiro do novo computador.
+
+   ```bash
+   compozy vault key migrate
+   ```
+
+10. Instale as CLIs de agentes e entre em cada provider.
+11. Siga as etapas 3 a 6 do procedimento de restauração e entre no CompozyOS.
+
+    ```bash
+    compozy account login
+    ```
+
+12. Se o caminho de um projeto ou de uma worktree mudou, execute [`git worktree repair`](https://git-scm.com/docs/git-worktree) no projeto, com o novo caminho de cada worktree.
+
+Uma CLI de agente guarda o próprio histórico fora do diretório inicial. Se ela não tiver uma sessão no novo computador, o CompozyOS continua com [uma reprodução limitada do histórico](/docs/sessions/compaction).
+
+Em um sistema operacional ou tipo de processador diferente, uma extensão que contém um programa para o computador antigo não inicia. Instale essa extensão de novo.
+
+## Páginas relacionadas
+
+- A página [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback) explica o que uma atualização muda.
+- A página [Operações de banco de dados](/docs/operations/database) descreve cada banco e a recuperação de um arquivo danificado.
+- A página [Desinstalar o CompozyOS](/docs/operations/uninstall) remove o CompozyOS e, se você quiser, os dados.
+- A página [Vault](/docs/configuration/vault) explica a chave do Vault.

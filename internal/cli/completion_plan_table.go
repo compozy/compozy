@@ -276,16 +276,22 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"toolsets info": singleArgSpec(kindToolset),
 }
 
+const (
+	extensionBuildCommand    = "extension build"
+	extensionInstallCommand  = "extension install"
+	extensionValidateCommand = "extension validate"
+)
+
 var completionCommandFileOptOut = map[string]struct{}{
-	"browser upload":     {},
-	"app open":           {},
-	"extension build":    {},
-	"extension dev":      {},
-	"extension install":  {},
-	"extension publish":  {},
-	"extension validate": {},
-	"workspace add":      {},
-	"worktree adopt":     {},
+	"browser upload":         {},
+	"app open":               {},
+	extensionBuildCommand:    {},
+	"extension dev":          {},
+	extensionInstallCommand:  {},
+	"extension publish":      {},
+	extensionValidateCommand: {},
+	"workspace add":          {},
+	"worktree adopt":         {},
 }
 
 var completionCommandOptOut = map[string]struct{}{
@@ -328,14 +334,14 @@ var completionCommandOptOut = map[string]struct{}{
 	"worktree create":            {}, // new worktree name
 
 	// File/directory arguments (keep Cobra default file completion)
-	"app open":           {}, // file or directory path
-	"extension build":    {}, // directory path
-	"extension dev":      {}, // directory path
-	"extension install":  {}, // local path or marketplace source
-	"extension publish":  {}, // generation directory path
-	"extension validate": {}, // directory path
-	"workspace add":      {}, // workspace directory path
-	"worktree adopt":     {}, // linked worktree path
+	"app open":               {}, // file or directory path
+	extensionBuildCommand:    {}, // directory path
+	"extension dev":          {}, // directory path
+	extensionInstallCommand:  {}, // local path or marketplace source
+	"extension publish":      {}, // generation directory path
+	extensionValidateCommand: {}, // directory path
+	"workspace add":          {}, // workspace directory path
+	"worktree adopt":         {}, // linked worktree path
 
 	// Commands with built-in ValidArgs
 	"browser logins sync": {}, // defines static ValidArgs

@@ -5,6 +5,8 @@ import { GitBranchIcon, GitCommitHorizontalIcon } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogContent,
@@ -41,6 +43,8 @@ interface WorktreeCommitDialogProps {
   /** Captured hook output from a failed attempt; kept with the typed message. */
   hookOutput?: string;
   hookError?: string;
+  /** Why the daemon refused to start the action. The typed message stays for a new try. */
+  error?: string;
   isSubmitting?: boolean;
   /** Writes a reviewable prompt into the bound session's composer. Never sends it. */
   onStagePrompt?: (message: string) => void;
@@ -200,6 +204,7 @@ export function WorktreeCommitDialog({
   blockedReason,
   hookOutput,
   hookError,
+  error,
   isSubmitting = false,
   onStagePrompt,
   onStartSession,
@@ -216,7 +221,7 @@ export function WorktreeCommitDialog({
   if (!primary) return null;
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog disablePointerDismissal onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className={`grid-rows-[auto_minmax(6rem,1fr)_auto] ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-agent-staged={agentStagedState(onStagePrompt, onStartSession, promptStaged)}
@@ -264,6 +269,11 @@ export function WorktreeCommitDialog({
               promptStaged={promptStaged}
             />
           </Field>
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+            </Alert>
+          ) : null}
         </EntityDialogBody>
         <DialogFooter
           className="min-h-editor-footer flex-row flex-wrap items-center justify-end gap-x-3 gap-y-2"

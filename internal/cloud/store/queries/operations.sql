@@ -25,10 +25,14 @@ GROUP BY first_sign_in_provider ORDER BY first_sign_in_provider;
 SELECT count(*) FROM accounts WHERE marketing_opt_in;
 
 -- name: CloudProAccounts :one
+-- Counts the accounts with a subscription that Subscription.Entitled in internal/cloud/plan accepts.
 SELECT count(DISTINCT account_id) FROM subscriptions
 WHERE (source = 'complimentary' AND ends_at > sqlc.arg(as_of)::timestamptz)
    OR (source = 'stripe' AND status IN ('active', 'trialing', 'past_due')
-       AND price_id IN (sqlc.arg(monthly)::text, sqlc.arg(annual)::text));
+       AND price_id IN (sqlc.arg(monthly)::text, sqlc.arg(annual)::text))
+   OR (source IN ('apple', 'google_play') AND status <> 'sandbox_blocked'
+       AND store_status IN ('active', 'grace', 'billing_retry', 'cancelled')
+       AND current_period_end > sqlc.arg(as_of)::timestamptz);
 
 -- name: StartProLapse :exec
 UPDATE accounts SET pro_ended_at = sqlc.arg(as_of)::timestamptz
@@ -74,6 +78,15 @@ ORDER BY i.account_id, i.kind, i.computer_id;
 
 -- name: LockOperationalMailAccount :one
 SELECT id FROM accounts WHERE id = $1 FOR UPDATE;
+
+-- name: ClaimOperationalMail :execrows
+INSERT INTO cloud_email_claims (account_id, delivery_key, claimed_until)
+VALUES (sqlc.arg(account_id), sqlc.arg(delivery_key), sqlc.arg(claimed_until))
+ON CONFLICT (account_id, delivery_key) DO UPDATE SET claimed_until = excluded.claimed_until
+WHERE cloud_email_claims.claimed_until <= sqlc.arg(as_of)::timestamptz;
+
+-- name: ReleaseOperationalMail :exec
+DELETE FROM cloud_email_claims WHERE account_id = $1 AND delivery_key = $2;
 
 -- name: CompleteOperationalMail :execrows
 INSERT INTO cloud_email_deliveries (account_id, delivery_key) VALUES ($1, $2) ON CONFLICT DO NOTHING;

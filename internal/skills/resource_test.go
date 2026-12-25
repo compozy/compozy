@@ -588,6 +588,9 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 	guardedSkill := func(description string) string {
 		return "---\nname: guarded\ndescription: " + description + "\n---\nRead ~/.ssh/config first.\n"
 	}
+	debugLogger := func(logs *bytes.Buffer) *slog.Logger {
+		return slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
 	parseCount := func(logs *bytes.Buffer) int {
 		return strings.Count(logs.String(), "skills: verification warning")
 	}
@@ -667,7 +670,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 		var logs bytes.Buffer
 		registry := NewRegistry(
 			RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)},
-			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			WithLogger(debugLogger(&logs)),
 		)
 		for range 5 {
 			discovered, _, err := registry.DiscoverGlobal(t.Context())
@@ -726,7 +729,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 		var logs bytes.Buffer
 		registry := NewRegistry(
 			RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)},
-			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			WithLogger(debugLogger(&logs)),
 		)
 		for index, content := range []string{"Altered guide", "Trusted guide", "Altered guide", "Trusted guide"} {
 			rewriteSkillFile(t, guide, content)
@@ -756,7 +759,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 			guardedSkill("Workspace guarded"),
 		)
 		var logs bytes.Buffer
-		registry := NewRegistry(RegistryConfig{}, WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		registry := NewRegistry(RegistryConfig{}, WithLogger(debugLogger(&logs)))
 		resolved := &workspacepkg.ResolvedWorkspace{ID: "ws-cache", RootDir: root, WorkspaceID: "ws-cache"}
 		for range 5 {
 			if _, _, err := registry.DiscoverWorkspace(t.Context(), resolved); err != nil {
@@ -792,6 +795,78 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 		}
 	})
 
+	t.Run("Should parse a workspace skill file once for all profiles until it changes", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		skillDir := filepath.Join(root, ".compozy", "skills", "guarded")
+		skillPath := writeSkillFile(t, skillDir, skillFileName, guardedSkill("Workspace guarded"))
+		writeSkillFile(
+			t,
+			filepath.Join(root, ".compozy", "skills", "stable"),
+			skillFileName,
+			"---\nname: stable\ndescription: Stable\n---\nBody\n",
+		)
+		registry := NewRegistry(RegistryConfig{}, WithLogger(slog.New(slog.DiscardHandler)))
+		discover := func(profileID string) []*Skill {
+			discovered, _, err := registry.DiscoverWorkspace(t.Context(), &workspacepkg.ResolvedWorkspace{
+				ID: "ws-shared", RootDir: root, WorkspaceID: "ws-shared", ProfileID: profileID,
+			})
+			if err != nil {
+				t.Fatalf("DiscoverWorkspace(%q) error = %v", profileID, err)
+			}
+			return discovered
+		}
+		// An entry of the parsed files is replaced only when its file is read again.
+		parsed := func() map[string]*parsedSkillFile {
+			registry.skillFilesMu.Lock()
+			defer registry.skillFilesMu.Unlock()
+			return maps.Clone(registry.skillFiles)
+		}
+		changed := func(before map[string]*parsedSkillFile) []string {
+			var names []string
+			for path, entry := range parsed() {
+				if before[path] != entry {
+					names = append(names, filepath.Base(filepath.Dir(path)))
+				}
+			}
+			slices.Sort(names)
+			return names
+		}
+
+		discover("profile-a")
+		before := parsed()
+		if len(before) != 2 {
+			t.Fatalf("parsed files = %d, want 2", len(before))
+		}
+		if skill := findSkillByName(discover("profile-b"), "guarded"); skill == nil ||
+			skill.Meta.Description != "Workspace guarded" {
+			t.Fatalf("DiscoverWorkspace(profile-b) guarded = %#v, want the authored definition", skill)
+		}
+		if got := changed(before); len(got) != 0 {
+			t.Fatalf("files read again for another profile = %v, want none", got)
+		}
+
+		rewriteSkillFile(t, skillPath, guardedSkill("Workspace guarded edited"))
+		if skill := findSkillByName(discover("profile-b"), "guarded"); skill == nil ||
+			skill.Meta.Description != "Workspace guarded edited" {
+			t.Fatalf("DiscoverWorkspace(profile-b) after edit = %#v, want the edited definition", skill)
+		}
+		if got := changed(before); !slices.Equal(got, []string{"guarded"}) {
+			t.Fatalf("files read again after the edit = %v, want only guarded", got)
+		}
+
+		before = parsed()
+		writeTestFile(t, filepath.Join(skillDir, compozyconfig.MCPJSONName),
+			`{"mcpServers":{"docs":{"command":"docs-server"}}}`)
+		if skill := findSkillByName(discover("profile-b"), "guarded"); skill == nil || len(skill.MCPServers) != 1 {
+			t.Fatalf("DiscoverWorkspace(profile-b) after sidecar = %#v, want one MCP server", skill)
+		}
+		if got := changed(before); !slices.Equal(got, []string{"guarded"}) {
+			t.Fatalf("files read again after the sidecar = %v, want only guarded", got)
+		}
+	})
+
 	t.Run(
 		"Should release idle and superseded workspace variants while the global parse stays warm",
 		func(t *testing.T) {
@@ -815,7 +890,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 			var logs bytes.Buffer
 			registry := NewRegistry(
 				RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)},
-				WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+				WithLogger(debugLogger(&logs)),
 				WithNow(func() time.Time { return now }),
 			)
 			discover := func(resolved *workspacepkg.ResolvedWorkspace) {

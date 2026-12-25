@@ -166,7 +166,7 @@ shown on that side of its tab; with no window there they do nothing.
 
 Retired in v0.7.0: `window.minimize`, `window.zoom`, `window.toggle_floating`,
 `window.tile.top-left`, `.top-right`, `.bottom-left`, `.bottom-right`, `window.merge_all`, and
-`window.tab.detach`. A binding to one of them still loads until v0.8.0 and does nothing; Settings →
+`window.tab.detach`. A binding to one of them still loads and does nothing; Settings →
 Shortcuts marks the row **retired**, and resetting it removes the binding.
 
 Press `?` outside an editable field, or press ⌘/ anywhere, to open the live keyboard reference.
@@ -191,8 +191,9 @@ Shortcuts keep working while focus is in a text field, the composer, or a termin
 - On Linux and Windows, bound Alt chords leave the terminal, so readline or tmux bindings on Alt+H/J/K/L,
   Alt+O, Alt+T or Alt+W no longer reach the shell. Rebind or clear those rows to give them back.
 - Holding a bound chord runs it once; the key repeat is swallowed instead of typed.
-- While the palette or the "Open in this tab…" picker is open, only the palette chord runs, so a
-  window chord cannot change the layout behind it.
+- While the palette, the "Open in this tab…" picker, or a dialog that covers the desktop is open, only
+  the palette chord runs, so a window chord cannot change the layout behind it. The workspace picker
+  and the sessions list also keep the chord that opened them, which closes them again.
 
 Edit any binding in Settings → Shortcuts. The old Terminal preset is gone: its window, tab, and
 session chords are now defaults. Its attention (⌥I), tab-jump (⌃⌥1–9), workspace, and desktop chords did not

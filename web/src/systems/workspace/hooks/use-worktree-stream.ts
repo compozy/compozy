@@ -21,7 +21,7 @@ import {
   WORKTREE_REREAD_COALESCE_MS,
   WORKTREE_REREAD_MAX_WAIT_MS,
 } from "../lib/worktree-reread";
-import { invalidateWorktreeExitScope } from "./use-worktree-exit";
+import { rereadWorktreeExitScope } from "./use-worktree-exit";
 import { worktreeStreamLogic, type WorktreeStreamStatus } from "./worktree-stream-store";
 
 export interface WorktreeEventSource {
@@ -87,7 +87,7 @@ function buildWorktreeListeners(
   const { queryClient, workspaceID, worktreeID, computerId, onExitEvent } = binding;
   const reread = createCoalescedReread(
     () => {
-      void invalidateWorktreeExitScope(queryClient, workspaceID, worktreeID, computerId);
+      void rereadWorktreeExitScope(queryClient, workspaceID, worktreeID, computerId);
     },
     WORKTREE_REREAD_COALESCE_MS,
     WORKTREE_REREAD_MAX_WAIT_MS

@@ -103,7 +103,7 @@ describe("SettingsSkillCustomSources", () => {
     await user.click(screen.getByTestId("settings-page-skills-custom-sources-add"));
 
     const error = screen.getByTestId("settings-page-skills-custom-sources-error");
-    expect(error).toHaveTextContent("can only be added in Workspace scope");
+    expect(error).toHaveTextContent("can only be added in Project scope");
     expect(error).toHaveTextContent("invalid_source_path");
     expect(onAdd).not.toHaveBeenCalled();
   });

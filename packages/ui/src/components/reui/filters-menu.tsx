@@ -157,7 +157,6 @@ interface FiltersMenuFieldListProps<T = unknown> {
   addFilter: (fieldKey: string) => void;
   filters: Filter<T>[];
   filteredFields: FilterFieldConfig<T>[];
-  highlightRootOption: (index: number) => void;
   i18n: FilterI18nConfig;
   markLastAddedFilter: (filterId: string) => void;
   onChange: (filters: Filter<T>[]) => void;
@@ -173,7 +172,6 @@ function FiltersMenuFieldList<T = unknown>({
   addFilter,
   filters,
   filteredFields,
-  highlightRootOption,
   i18n,
   markLastAddedFilter,
   onChange,
@@ -256,10 +254,7 @@ function FiltersMenuFieldList<T = unknown>({
             role="option"
             aria-selected={isHighlighted}
             data-highlighted={isHighlighted || undefined}
-            onMouseEnter={() => {
-              highlightRootOption(index);
-              setMenuState({ activeMenu: "root" });
-            }}
+            onMouseEnter={() => setMenuState({ highlightedIndex: index, activeMenu: "root" })}
             className="data-highlighted:bg-surface-2 data-highlighted:text-fg"
           >
             {field.icon}
@@ -319,7 +314,7 @@ function FiltersMenuFieldList<T = unknown>({
         role="option"
         aria-selected={isHighlighted}
         data-highlighted={isHighlighted || undefined}
-        onMouseEnter={() => highlightRootOption(index)}
+        onMouseEnter={() => setMenuState({ highlightedIndex: index })}
         onClick={() => field.key && addFilter(field.key)}
         className="data-highlighted:bg-surface-2 data-highlighted:text-fg"
       >

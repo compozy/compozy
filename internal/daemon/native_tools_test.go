@@ -1421,6 +1421,19 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should return a retryable refusal when the provider does not start", func(t *testing.T) {
+		t.Parallel()
+		err := nativeSessionOrchestrationError(toolspkg.ToolIDSessionPrompt, &session.ProviderStartError{
+			Provider: "codex", Cause: errors.New("initialize timed out"),
+		})
+		refusal, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || string(refusal.Code) != session.ProviderStartFailedCode || !refusal.Retryable ||
+			refusal.HTTPStatus != http.StatusConflict || refusal.ProviderError != "initialize timed out" ||
+			!strings.Contains(refusal.PublicMessage, "Retry, or select another provider.") {
+			t.Fatalf("native prompt error = %+v, want the retryable provider refusal", err)
+		}
+	})
+
 	t.Run("Should return a retryable rebind timeout from a native session prompt", func(t *testing.T) {
 		t.Parallel()
 		const secret = "sk-live-0123456789abcdefghijklmnopqrstuv"
@@ -3778,6 +3791,110 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should page retained tool results as complete UTF-8 text", func(t *testing.T) {
+		t.Parallel()
+
+		store := openDaemonTestToolArtifactStore(t)
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			ToolArtifacts: store,
+		}, nativeApproveAllPolicyInputs())
+		retain := func(content []byte) string {
+			ref, err := store.Put(t.Context(), workspaceaccess.ScopeTarget("workspace-a", ""), content)
+			if err != nil {
+				t.Fatalf("Put() error = %v", err)
+			}
+			return ref.URI
+		}
+		read := func(ctx context.Context, uri string, offset, limit int64, encoding string) (toolspkg.ToolResult, error) {
+			return registry.Call(ctx, toolspkg.Scope{WorkspaceID: "workspace-a"}, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDToolArtifactRead,
+				Input: json.RawMessage(fmt.Sprintf(
+					`{"artifact_uri":%q,"offset":%d,"limit":%d,"encoding":%q}`, uri, offset, limit, encoding,
+				)),
+			})
+		}
+
+		content := strings.Repeat("plain é 漢 🙂 <b>&\"\\\n\x01", 12)
+		contentURI := retain([]byte(content))
+		for _, limit := range []int64{1, 7, 64, toolspkg.MaxToolArtifactPageBytes} {
+			var joined strings.Builder
+			for eof := false; !eof; {
+				offset := int64(joined.Len())
+				result, err := read(t.Context(), contentURI, offset, limit, "text")
+				if err != nil {
+					t.Fatalf("Call(limit %d, offset %d) error = %v", limit, offset, err)
+				}
+				requireNativeStructuredExcludes(t, result, []byte("data_base64"))
+				var page struct {
+					Offset     int64           `json:"offset"`
+					Bytes      int64           `json:"bytes"`
+					TotalBytes int64           `json:"total_bytes"`
+					Text       json.RawMessage `json:"text"`
+					NextOffset int64           `json:"next_offset"`
+					EOF        bool            `json:"eof"`
+				}
+				if err := json.Unmarshal(result.Structured, &page); err != nil {
+					t.Fatalf("json.Unmarshal(page) error = %v", err)
+				}
+				var text string
+				if err := json.Unmarshal(page.Text, &text); err != nil {
+					t.Fatalf("json.Unmarshal(text) error = %v", err)
+				}
+				next := offset + int64(len(text))
+				if text == "" || page.Offset != offset || page.Bytes != int64(len(text)) || page.NextOffset != next ||
+					page.TotalBytes != int64(len(content)) || page.EOF != (next == page.TotalBytes) {
+					t.Fatalf("page at offset %d with limit %d = %s", offset, limit, result.Structured)
+				}
+				// A text page must not need a larger result budget than the base64 page of the same limit.
+				encoded, budget := len(page.Text)-len(`""`), base64.StdEncoding.EncodedLen(int(max(limit, 4)))
+				if encoded > budget {
+					t.Fatalf("text page = %d JSON bytes, want at most %d", encoded, budget)
+				}
+				joined.WriteString(text)
+				eof = page.EOF
+			}
+			if joined.String() != content {
+				t.Fatalf("joined text pages with limit %d = %q, want %q", limit, joined.String(), content)
+			}
+		}
+
+		end, err := read(t.Context(), contentURI, int64(len(content)), 16, "text")
+		if err != nil {
+			t.Fatalf("Call(end offset) error = %v", err)
+		}
+		requireNativeStructuredContains(t, end, []byte(`"text":""`))
+		requireNativeStructuredContains(t, end, []byte(`"eof":true`))
+
+		for _, testCase := range []struct {
+			name     string
+			uri      string
+			offset   int64
+			encoding string
+		}{
+			{name: "Should reject binary data", uri: retain([]byte{0xff, 0xd8, 0xff, 0xe0}), encoding: "text"},
+			{name: "Should reject an offset inside a character", uri: retain([]byte("é")), offset: 1, encoding: "text"},
+			{name: "Should reject an unknown encoding", uri: contentURI, encoding: "hex"},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := read(t.Context(), testCase.uri, testCase.offset, 16, testCase.encoding)
+				toolErr, matched := errors.AsType[*toolspkg.ToolError](err)
+				if !matched || toolErr.Code != toolspkg.ErrorCodeInvalidInput {
+					t.Fatalf("Call() error = %v, want invalid input", err)
+				}
+				// The schema check reports the accepted values in the operator cause, not in the message.
+				guidance := toolErr.Message
+				if toolErr.Operator != nil {
+					guidance += " " + toolErr.Operator.Cause
+				}
+				if !strings.Contains(guidance, "base64") {
+					t.Fatalf("Call() guidance = %q, want the base64 encoding", guidance)
+				}
+			})
+		}
+	})
+
 	t.Run("Should project clarification after its boot-scoped broker becomes available", func(t *testing.T) {
 		t.Parallel()
 
@@ -3909,9 +4026,10 @@ func TestDaemonNativeTools(t *testing.T) {
 				}
 				references := []resourceExpectation{
 					{path: "references/loops.md", wantOffload: true},
-					{path: "references/tools-and-skills.md", wantOffload: true},
-					{path: "references/native-tools.md", wantOffload: true},
-					{path: "references/runtime-operations.md", wantOffload: true},
+					{path: "references/configuration.md", wantOffload: true},
+					{path: "references/tools-and-skills.md"},
+					{path: "references/native-tools.md"},
+					{path: "references/runtime-operations.md"},
 				}
 				for _, reference := range references {
 					t.Run("Should read the complete "+reference.path+" resource", func(t *testing.T) {
@@ -3999,6 +4117,72 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read the outline and each section of a skill resource", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(t.TempDir(), compozyconfig.DirName))
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Skills:    bundledSkills,
+			HomePaths: homePaths,
+		}, nativeApproveAllPolicyInputs())
+		const resource = "references/native-tools-subagents.md"
+		skill, ok := bundledSkills.Get("compozy")
+		if !ok {
+			t.Fatal("bundled compozy skill is missing")
+		}
+		document, err := bundledSkills.LoadResource(t.Context(), skill, resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := registry.Get(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.ToolIDSkillView)
+		if err != nil {
+			t.Fatalf("Registry.Get(skill_view) error = %v", err)
+		}
+		type skillViewPart struct {
+			Content *string        `json:"content"`
+			Outline []skillHeading `json:"outline"`
+		}
+		read := func(input map[string]any) skillViewPart {
+			t.Helper()
+			input["name"], input["file"] = "compozy", resource
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSkillView, Input: raw,
+			})
+			if err != nil {
+				t.Fatalf("Registry.Call(skill_view, %s) error = %v", raw, err)
+			}
+			requireNativeOutputSchemaAccepts(t, view.Descriptor, result.Structured)
+			var part skillViewPart
+			if err := json.Unmarshal(result.Structured, &part); err != nil {
+				t.Fatal(err)
+			}
+			return part
+		}
+
+		outline := read(map[string]any{"outline": true})
+		if outline.Content != nil {
+			t.Fatal("skill_view outline returned the document text")
+		}
+		if len(outline.Outline) < 2 || outline.Outline[0].Bytes != len(document) {
+			t.Fatalf("skill_view outline = %#v, want the title with %d bytes first", outline.Outline, len(document))
+		}
+		for _, heading := range outline.Outline {
+			section := read(map[string]any{"section": strings.ToUpper(heading.Heading)})
+			if section.Content == nil || len(*section.Content) != heading.Bytes ||
+				!strings.HasPrefix(*section.Content, strings.Repeat("#", heading.Level)+" "+heading.Heading) ||
+				!strings.Contains(document, *section.Content) {
+				t.Fatalf("skill_view section %q does not match the document", heading.Heading)
+			}
+		}
+	})
+
 	t.Run("Should read a bundled skill resource in a User session without a workspace lookup", func(t *testing.T) {
 		t.Parallel()
 		skillRegistry := newLoadedNativeSkillRegistry(t)
@@ -4050,7 +4234,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		for _, tc := range []struct{ name, input, resource string }{
 			{"Should infer User scope from the session", `{"name":"compozy","file":"references/tools-and-skills.md"}`, "references/tools-and-skills.md"},
 			{"Should accept the explicit User selector", `{"name":"compozy","file":"references/tools-and-skills.md","workspace":"@user"}`, "references/tools-and-skills.md"},
-			{"Should recover an oversized User resource through artifact pages", `{"name":"compozy","file":"references/runtime-operations.md"}`, "references/runtime-operations.md"},
+			{"Should recover an oversized User resource through artifact pages", `{"name":"compozy","file":"references/loops.md"}`, "references/loops.md"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -4064,7 +4248,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Registry.Call(skill_view) error = %v", err)
 				}
-				if tc.resource == "references/runtime-operations.md" && !result.Truncated {
+				if tc.resource == "references/loops.md" && !result.Truncated {
 					t.Fatal("large User resource was not offloaded")
 				}
 				if result.Truncated {
@@ -4289,6 +4473,20 @@ func TestDaemonNativeTools(t *testing.T) {
 			{
 				name:       "Should reject a skill resource path outside its skill",
 				input:      json.RawMessage(`{"name":"compozy","file":"../terminal.md"}`),
+				wantCode:   toolspkg.ErrorCodeInvalidInput,
+				wantCause:  toolspkg.ErrToolInvalidInput,
+				wantReason: toolspkg.ReasonSchemaInvalid,
+			},
+			{
+				name:       "Should reject a section that the document does not have",
+				input:      json.RawMessage(`{"name":"compozy","section":"No such heading"}`),
+				wantCode:   toolspkg.ErrorCodeInvalidInput,
+				wantCause:  toolspkg.ErrToolInvalidInput,
+				wantReason: toolspkg.ReasonSchemaInvalid,
+			},
+			{
+				name:       "Should reject an outline together with a section",
+				input:      json.RawMessage(`{"name":"compozy","section":"Delegation","outline":true}`),
 				wantCode:   toolspkg.ErrorCodeInvalidInput,
 				wantCause:  toolspkg.ErrToolInvalidInput,
 				wantReason: toolspkg.ReasonSchemaInvalid,
@@ -6800,8 +6998,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		requireNativeStructuredContains(t, marketplaceResult, []byte(`"applied":true`))
 		requireNativeStructuredContains(t, marketplaceResult, []byte(`"apply_record_id":"cfgapp-native-marketplace"`))
 		requireNativeStructuredContains(t, marketplaceResult, []byte(`"active_generation":7`))
-		if settingsService.reloadCalls != 3 {
-			t.Fatalf("Settings.Reload calls = %d, want 3", settingsService.reloadCalls)
+		if settingsService.reloadCalls != 4 {
+			t.Fatalf("Settings.Reload calls = %d, want 4", settingsService.reloadCalls)
 		}
 
 		guardedWorkspaceRoot = t.TempDir()
@@ -6862,8 +7060,8 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 		requireNativeStructuredContains(t, unsetResult, []byte(`"applied":true`))
 		requireNativeStructuredContains(t, unsetResult, []byte(`"apply_record_id":"cfgapp-native-marketplace"`))
-		if settingsService.reloadCalls != 4 {
-			t.Fatalf("Settings.Reload calls = %d, want 4", settingsService.reloadCalls)
+		if settingsService.reloadCalls != 5 {
+			t.Fatalf("Settings.Reload calls = %d, want 5", settingsService.reloadCalls)
 		}
 
 		loginSetResult, err := registry.Call(
@@ -6952,6 +7150,123 @@ func TestDaemonNativeTools(t *testing.T) {
 				)
 				requireToolReason(t, err, toolspkg.ErrToolDenied, tc.reason)
 			})
+		}
+	})
+
+	t.Run("Should unset a retired config path in each scope and refuse to set it", func(t *testing.T) {
+		t.Parallel()
+
+		const retiredPath = "task.orchestration.max_active_runs_per_workspace"
+		homePaths := testHomePaths(t)
+		workspaceRoot := t.TempDir()
+		workspaceConfig := filepath.Join(workspaceRoot, compozyconfig.DirName, compozyconfig.ConfigName)
+		if err := os.MkdirAll(filepath.Dir(workspaceConfig), 0o755); err != nil {
+			t.Fatalf("MkdirAll(workspace config) error = %v", err)
+		}
+		for _, file := range []string{homePaths.ConfigFile, workspaceConfig} {
+			content := []byte("[task.orchestration]\nmax_active_runs_per_workspace = 3\n")
+			if err := os.WriteFile(file, content, 0o600); err != nil {
+				t.Fatalf("WriteFile(retired config) error = %v", err)
+			}
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			HomePaths: homePaths,
+			Workspaces: apitest.StubWorkspaceService{
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{
+						ID: "ws-retired", RootDir: workspaceRoot, WorkspaceID: "ws-retired",
+					}, nil
+				},
+			},
+		}, nativeApproveAllPolicyInputs())
+		call := func(id toolspkg.ToolID, input map[string]any) (toolspkg.ToolResult, error) {
+			encoded, err := json.Marshal(input)
+			if err != nil {
+				t.Fatalf("json.Marshal(%s input) error = %v", id, err)
+			}
+			return registry.Call(
+				t.Context(),
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{ToolID: id, Input: encoded},
+			)
+		}
+
+		_, err := call(toolspkg.ToolIDConfigSet, map[string]any{"path": retiredPath, "scope": "user", "value": 4})
+		requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonConfigPathForbidden)
+
+		for file, input := range map[string]map[string]any{
+			homePaths.ConfigFile: {"path": retiredPath, "scope": "user"},
+			workspaceConfig:      {"path": retiredPath, "scope": "workspace", "workspace": workspaceRoot},
+		} {
+			result, err := call(toolspkg.ToolIDConfigUnset, input)
+			if err != nil {
+				t.Fatalf("Registry.Call(config_unset retired path in %v scope) error = %v", input["scope"], err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"deleted":true`))
+			content, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("ReadFile(%v config) error = %v", input["scope"], err)
+			}
+			if strings.Contains(string(content), "max_active_runs_per_workspace") {
+				t.Fatalf("%v config still has the retired key: %s", input["scope"], content)
+			}
+		}
+	})
+
+	t.Run("Should let an agent set and unset the case retention", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		settingsService := &nativeConfigSettingsService{result: settingspkg.ApplyResult{
+			Applied:    true,
+			NextAction: lifecycle.NextActionNone,
+			Record: settingspkg.ApplyRecord{
+				ID: "cfgapp-native-cases", Lifecycle: lifecycle.Live, Status: lifecycle.StatusApplied,
+			},
+		}}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			HomePaths: homePaths,
+			Settings: func() core.SettingsService {
+				return settingsService
+			},
+		}, nativeApproveAllPolicyInputs())
+		inherited, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+
+		for _, step := range []struct {
+			tool  toolspkg.ToolID
+			input string
+			want  time.Duration
+		}{
+			{
+				tool:  toolspkg.ToolIDConfigSet,
+				input: `{"path":"cases.retention","scope":"user","value":"1000h"}`,
+				want:  1000 * time.Hour,
+			},
+			{
+				tool:  toolspkg.ToolIDConfigUnset,
+				input: `{"path":"cases.retention","scope":"user"}`,
+				want:  inherited.Cases.Retention,
+			},
+		} {
+			result, err := registry.Call(
+				t.Context(),
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{ToolID: step.tool, Input: json.RawMessage(step.input)},
+			)
+			if err != nil {
+				t.Fatalf("Registry.Call(%s cases.retention) error = %v", step.tool, err)
+			}
+			requireNativeStructuredContains(t, result, []byte(`"applied":true`))
+			cfg, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome(after %s) error = %v", step.tool, err)
+			}
+			if cfg.Cases.Retention != step.want {
+				t.Fatalf("Cases.Retention after %s = %v, want %v", step.tool, cfg.Cases.Retention, step.want)
+			}
 		}
 	})
 
@@ -9954,7 +10269,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDListLogs,
-				Input:  json.RawMessage(`{"workspace":"ws-native","limit":1}`),
+				Input:  json.RawMessage(`{"workspace":"ws-native","limit":2}`),
 			},
 		)
 		if err != nil {
@@ -11739,6 +12054,67 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not decide a request from an agent shell above the level of its session", func(t *testing.T) {
+		t.Parallel()
+		cfg := testConfig(t, testHomePaths(t))
+		cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+		for _, tc := range []struct {
+			name  string
+			scope toolspkg.Scope
+			want  toolspkg.PermissionMode
+		}{
+			{
+				name: "Should lower a call that names no session", scope: toolspkg.Scope{ShellSessionID: "sess-reads"},
+				want: toolspkg.PermissionModeApproveReads,
+			},
+			{
+				name:  "Should lower a call that names another session",
+				scope: toolspkg.Scope{ShellSessionID: "sess-reads", SessionID: "sess-all"},
+				want:  toolspkg.PermissionModeApproveReads,
+			},
+			{
+				name:  "Should never raise the level of the named session",
+				scope: toolspkg.Scope{ShellSessionID: "sess-all", SessionID: "sess-reads"},
+				want:  toolspkg.PermissionModeApproveReads,
+			},
+			{
+				name:  "Should keep the global level for a session that does not exist",
+				scope: toolspkg.Scope{ShellSessionID: "sess-gone"}, want: toolspkg.PermissionModeApproveAll,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				info := func(id string, level compozyconfig.PermissionMode) *session.Info {
+					return &session.Info{
+						ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder", State: session.StateActive,
+						Type: session.SessionTypeUser, EffectivePermissions: string(level),
+					}
+				}
+				resolver, err := newNativeToolPolicyResolver(nativeToolPolicyResolverDeps{
+					Config: &cfg,
+					Sessions: &fakeSessionManager{infos: []*session.Info{
+						info("sess-reads", compozyconfig.PermissionModeApproveReads),
+						info("sess-all", compozyconfig.PermissionModeApproveAll),
+					}},
+					AgentResolver: &nativeToolPolicyAgentResolverStub{agent: compozyconfig.AgentDef{
+						Name: "coder", Provider: "opencode", Prompt: "Write code.",
+					}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.scope.Operator, tc.scope.AgentShell = true, true
+				inputs, err := resolver.Resolve(t.Context(), tc.scope)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if inputs.SystemPermissionMode != tc.want {
+					t.Fatalf("mode = %q, want %q", inputs.SystemPermissionMode, tc.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should resolve daemon policy without treating its audit label as an authored agent", func(t *testing.T) {
 		t.Parallel()
 
@@ -12503,6 +12879,56 @@ func (s *nativeModelCatalogService) ListSourceStatus(
 
 func (s *nativeModelCatalogService) totalCalls() int {
 	return s.listCalls + s.refreshCalls + s.statusCalls
+}
+
+func TestSkillSectionsIgnoreCodeAndKeepSubsections(t *testing.T) {
+	t.Parallel()
+
+	const document = "# Guide\nintro\n" +
+		"## Setup\n1. Run this:\n   ```bash\n   echo\n# comment\n## not a heading\n   ```\n### Detail\n#tag is text\n" +
+		"## Errors\nfirst\n" +
+		"## Usage\ntext\n### Errors\nsecond\n"
+
+	t.Run("Should list only the headings outside fenced code", func(t *testing.T) {
+		t.Parallel()
+
+		var got []string
+		for _, heading := range skillOutline(document) {
+			got = append(got, fmt.Sprintf("%d %s", heading.Level, heading.Heading))
+		}
+		want := []string{"1 Guide", "2 Setup", "3 Detail", "2 Errors", "2 Usage", "3 Errors"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("skillOutline() = %q, want %q", got, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		heading string
+		want    string
+	}{
+		{
+			name:    "Should return a section with its code and subsections",
+			heading: "## setup",
+			want: "## Setup\n1. Run this:\n   ```bash\n   echo\n# comment\n## not a heading\n   ```\n" +
+				"### Detail\n#tag is text\n",
+		},
+		{
+			name:    "Should return each section of a repeated heading",
+			heading: "Errors",
+			want:    "## Errors\nfirst\n### Errors\nsecond\n",
+		},
+		{name: "Should not match a comment in fenced code", heading: "not a heading"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := skillSection(document, tc.heading)
+			if got != tc.want || ok != (tc.want != "") {
+				t.Fatalf("skillSection(%q) = %q, %t, want %q", tc.heading, got, ok, tc.want)
+			}
+		})
+	}
 }
 
 func newLoadedNativeSkillRegistry(t *testing.T) *skills.Registry {
@@ -15487,6 +15913,33 @@ func TestDaemonNativeSessionSpawnOrchestration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report the configured child cap that the spawn engine enforces", func(t *testing.T) {
+		t.Parallel()
+
+		manager := newManager(nil)
+		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID: id, ProfileID: store.DefaultProfileID, AgentName: "creator",
+				WorkspaceID: workspaceID, State: session.StateActive,
+				Lineage: &store.SessionLineage{RootSessionID: id},
+			}, nil
+		}
+		var config compozyconfig.Config
+		config.Session.Spawn.MaxChildren = 2
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Config: config, Sessions: manager,
+			Workspaces: nativeTestWorkspaceServiceWithRootAndIdentity(t, t.TempDir(), workspaceID),
+		}, nativeApproveAllPolicyInputs())
+		result, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionStatus,
+			Input:  json.RawMessage(`{"session_id":"` + callerID + `","result_view":"full"}`),
+		})
+		if err != nil {
+			t.Fatalf("Registry.Call(session_status) error = %v", err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"spawn_budget":{"max_children":2,`))
+	})
+
 	t.Run("Should keep the runtime override rule when a spawn passes model without provider", func(t *testing.T) {
 		t.Parallel()
 
@@ -15697,7 +16150,7 @@ func TestDaemonNativeSessionResultsMatchOutputSchemas(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			envelope, err := json.Marshal(map[string]any{"session": core.SessionPayloadFromInfo(info)})
+			envelope, err := json.Marshal(map[string]any{"session": core.SessionPayloadFromInfo(info, 0)})
 			if err != nil {
 				t.Fatalf("marshal session envelope error = %v", err)
 			}
@@ -15994,6 +16447,159 @@ func TestNativeGrantSelection(t *testing.T) {
 		}
 		if policy.last.Target.ProfileID != "p2" || policy.last.Target.Kind != workspaceaccess.TargetUser {
 			t.Fatalf("profile authorization = %+v", policy.last)
+		}
+	})
+}
+
+// nativeLedgerObserver answers for a ledger of head rows without keeping them. The summary of each row in
+// deploys contains the searched text.
+type nativeLedgerObserver struct {
+	nativeObserverStub
+	head    int64
+	deploys []int64
+	rows    int
+}
+
+func (o *nativeLedgerObserver) QueryEvents(
+	_ context.Context,
+	query store.EventSummaryQuery,
+) ([]store.EventSummary, error) {
+	first, last := max(query.AfterSequence+1, 1), o.head
+	if query.BeforeSequence > 0 {
+		last = query.BeforeSequence - 1
+	}
+	if query.ReadsForward() {
+		last = min(last, first+int64(query.Limit)-1)
+	} else {
+		first = max(first, last-int64(query.Limit)+1)
+	}
+	events := make([]store.EventSummary, 0, query.Limit)
+	for sequence := first; sequence <= last; sequence++ {
+		event := store.EventSummary{
+			ID: fmt.Sprintf("evt-%d", sequence), Sequence: sequence, Summary: "review",
+			Timestamp: time.Unix(sequence, 0).UTC(),
+		}
+		if slices.Contains(o.deploys, sequence) {
+			event.Summary = "deploy completed"
+		}
+		events = append(events, event)
+	}
+	o.rows += len(events)
+	return events, nil
+}
+
+// Invariant: one log tool call reads a bounded part of the ledger, and its cursor reaches every other row.
+func TestNativeLogToolsReadBoundedPages(t *testing.T) {
+	t.Parallel()
+
+	type logsPage struct {
+		Logs          []contract.LogEventPayload `json:"logs"`
+		Events        []contract.LogEventPayload `json:"events"`
+		Truncated     bool                       `json:"truncated"`
+		NextBeforeSeq int64                      `json:"next_before_seq"`
+		NextAfterSeq  int64                      `json:"next_after_seq"`
+	}
+	call := func(t *testing.T, observer *nativeLedgerObserver, toolID toolspkg.ToolID, input string) (logsPage, []string) {
+		t.Helper()
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Observer: observer, Sessions: nativeTestSessionManager("ws-1"), Workspaces: nativeUserWorkspaceService{},
+		}, nativeApproveAllPolicyInputs())
+		result, err := registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true, ProfileID: "profile-user"},
+			toolspkg.CallRequest{ToolID: toolID, Input: json.RawMessage(input)},
+		)
+		if err != nil {
+			t.Fatalf("Registry.Call(%s, %s) error = %v", toolID, input, err)
+		}
+		var page logsPage
+		if err := json.Unmarshal(result.Structured, &page); err != nil {
+			t.Fatalf("decode %s result: %v", toolID, err)
+		}
+		ids := []string{}
+		for index := range page.Logs {
+			ids = append(ids, page.Logs[index].ID)
+		}
+		for index := range page.Events {
+			ids = append(ids, page.Events[index].ID)
+		}
+		return page, ids
+	}
+
+	for _, tc := range []struct {
+		name          string
+		toolID        toolspkg.ToolID
+		input         string
+		wantIDs       []string
+		wantTruncated bool
+		wantBefore    int64
+		wantAfter     int64
+	}{
+		{
+			name: "Should list the newest rows", toolID: toolspkg.ToolIDListLogs,
+			input:   `{"workspace":"@user","limit":2}`,
+			wantIDs: []string{"evt-2599", "evt-2600"}, wantTruncated: true, wantBefore: 2599,
+		},
+		{
+			name: "Should list older rows", toolID: toolspkg.ToolIDListLogs,
+			input:   `{"workspace":"@user","limit":2,"before_seq":2599}`,
+			wantIDs: []string{"evt-2597", "evt-2598"}, wantTruncated: true, wantBefore: 2597,
+		},
+		{
+			name: "Should list the last page", toolID: toolspkg.ToolIDListLogs,
+			input:   `{"workspace":"@user","limit":5,"before_seq":3}`,
+			wantIDs: []string{"evt-1", "evt-2"},
+		},
+		{
+			name: "Should find the newest match", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"Deploy","limit":1}`,
+			wantIDs: []string{"evt-2500"}, wantTruncated: true, wantBefore: 2500,
+		},
+		{
+			name: "Should return all matches in event order", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"deploy"}`,
+			wantIDs: []string{"evt-5", "evt-2500"},
+		},
+		{
+			name: "Should find older matches", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"deploy","before_seq":2500}`,
+			wantIDs: []string{"evt-5"},
+		},
+		{
+			name: "Should search forward", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"deploy","after_seq":1,"limit":1}`,
+			wantIDs: []string{"evt-5"}, wantTruncated: true, wantAfter: 5,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			observer := &nativeLedgerObserver{head: 2600, deploys: []int64{5, 2500}}
+			page, ids := call(t, observer, tc.toolID, tc.input)
+			if !slices.Equal(ids, tc.wantIDs) || page.Truncated != tc.wantTruncated ||
+				page.NextBeforeSeq != tc.wantBefore || page.NextAfterSeq != tc.wantAfter {
+				t.Fatalf("page = %v truncated=%t before=%d after=%d, want %v truncated=%t before=%d after=%d",
+					ids, page.Truncated, page.NextBeforeSeq, page.NextAfterSeq,
+					tc.wantIDs, tc.wantTruncated, tc.wantBefore, tc.wantAfter)
+			}
+		})
+	}
+
+	t.Run("Should stop a search without matches and continue it from the cursor", func(t *testing.T) {
+		t.Parallel()
+
+		observer := &nativeLedgerObserver{head: nativeLogSearchRows + 1500, deploys: []int64{7}}
+		page, ids := call(t, observer, toolspkg.ToolIDObserveSearch, `{"workspace":"@user","query":"deploy"}`)
+		if len(ids) != 0 || page.Events == nil || !page.Truncated || page.NextBeforeSeq <= 0 {
+			t.Fatalf("bounded search = %v, %+v, want an empty truncated page with a cursor", ids, page)
+		}
+		if observer.rows > nativeLogSearchRows+store.MaxEventSummaryLimit {
+			t.Fatalf("one search read %d rows, want at most about %d", observer.rows, nativeLogSearchRows)
+		}
+		page, ids = call(t, observer, toolspkg.ToolIDObserveSearch,
+			fmt.Sprintf(`{"workspace":"@user","query":"deploy","before_seq":%d}`, page.NextBeforeSeq))
+		if !slices.Equal(ids, []string{"evt-7"}) || page.Truncated {
+			t.Fatalf("continued search = %v truncated=%t, want evt-7 and no more rows", ids, page.Truncated)
 		}
 	})
 }
@@ -16352,6 +16958,35 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should clean up the processes of an archived tree in one operation", func(t *testing.T) {
+		t.Parallel()
+		processes := &nativeProcessPolicyService{supported: true, alive: true}
+		tree := &nativeTreeSessions{
+			StubSessionManager: nativeTestSessionManager("ws-1"),
+			descendants: []*session.Info{
+				{ID: "sess-child", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"},
+			},
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Sessions: tree, Workspaces: nativeTestWorkspaceService(t),
+			Processes: func() core.SessionProcessService { return processes },
+		}, nativeApproveAllPolicyInputs())
+		if _, err := registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true, WorkspaceID: "ws-1"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionArchive,
+				Input:  json.RawMessage(`{"session_id":"sess-target","with_children":true,"processes":"terminate"}`),
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if len(processes.operations) != 1 ||
+			!slices.Equal(processes.operations[0], []string{"sess-target", "sess-child"}) {
+			t.Fatalf("cleanup operations = %v, want one for the root and its child", processes.operations)
+		}
+	})
 }
 
 type nativeProcessPolicyService struct {
@@ -16359,6 +16994,7 @@ type nativeProcessPolicyService struct {
 	supported  bool
 	refreshErr error
 	alive      bool
+	operations [][]string
 }
 
 func (s *nativeProcessPolicyService) Refresh(context.Context) (sessionprocess.Snapshot, error) {
@@ -16371,11 +17007,18 @@ func (*nativeProcessPolicyService) Acquire() func() { return func() {} }
 func (s *nativeProcessPolicyService) AfterStop(_ string, await func(context.Context) error) {
 	s.afterStop = await
 }
-func (s *nativeProcessPolicyService) Terminate(
+func (*nativeProcessPolicyService) Terminate(
+	context.Context,
+	string,
+	[]sessionprocess.Identity,
+	sessionprocess.Scope,
+	func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	return nil, errors.New("lifecycle cleanup must stop every member in one operation")
+}
+func (s *nativeProcessPolicyService) TerminateSessions(
 	ctx context.Context,
-	id string,
-	targets []sessionprocess.Identity,
-	scope sessionprocess.Scope,
+	ids []string,
 	allowed func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -16384,13 +17027,14 @@ func (s *nativeProcessPolicyService) Terminate(
 	if _, bounded := ctx.Deadline(); !bounded {
 		return nil, errors.New("cleanup has no deadline")
 	}
-	// Lifecycle cleanup stops tool calls too: the session is going away with them.
-	if id != "sess-target" || scope != sessionprocess.AllIncludingTools || len(targets) != 0 ||
-		!allowed(sessionprocess.Owner{ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}) ||
-		allowed(sessionprocess.Owner{ProfileID: "foreign", WorkspaceID: "ws-1"}) ||
-		allowed(sessionprocess.Owner{ProfileID: store.DefaultProfileID, WorkspaceID: "foreign"}) {
-		return nil, errors.New("cleanup escaped the target owner")
+	for _, id := range ids {
+		if !allowed(sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: "foreign", WorkspaceID: "ws-1"}) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "foreign"}) {
+			return nil, errors.New("cleanup escaped the target owner")
+		}
 	}
+	s.operations = append(s.operations, slices.Clone(ids))
 	s.alive = false
 	return []sessionprocess.Result{{Outcome: "terminated"}}, nil
 }
@@ -16813,8 +17457,9 @@ func TestNativeHiddenTriage(t *testing.T) {
 // nativeTreeSessions adds the tree operations to the native session stub.
 type nativeTreeSessions struct {
 	*apitest.StubSessionManager
-	calls []session.ArchiveTreeOptions
-	err   error
+	calls       []session.ArchiveTreeOptions
+	descendants []*session.Info
+	err         error
 }
 
 func (m *nativeTreeSessions) Descendants(context.Context, string, string) ([]*session.Info, error) {
@@ -16822,13 +17467,14 @@ func (m *nativeTreeSessions) Descendants(context.Context, string, string) ([]*se
 }
 
 func (m *nativeTreeSessions) ArchiveWithChildren(
-	_ context.Context, _ string, id string, opts session.ArchiveTreeOptions,
+	_ context.Context, workspaceID, id string, opts session.ArchiveTreeOptions,
 ) (*session.Tree, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.calls = append(m.calls, opts)
-	return &session.Tree{Root: &session.Info{ID: id, WorkspaceID: "ws-native"}}, nil
+	root := &session.Info{ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID}
+	return &session.Tree{Root: root, Descendants: m.descendants}, nil
 }
 
 func (m *nativeTreeSessions) DeleteWithChildren(context.Context, string, string) ([]string, error) {
@@ -17626,7 +18272,7 @@ func TestNativeSessionResultViews(t *testing.T) {
 						t.Fatalf("%s reduction %.2f%% < 80%%", tc.id, reduction)
 					}
 					if tc.id == toolspkg.ToolIDSessionStatus {
-						previous, err := core.SessionPayloadWithQueue(t.Context(), manager, info)
+						previous, err := core.SessionPayloadWithQueue(t.Context(), manager, info, 0)
 						if err != nil {
 							t.Fatal(err)
 						}

@@ -23,7 +23,7 @@ fi
 stop_output=
 if stop_output=$("$binary" daemon stop 2>&1); then
   echo "dev: stopped the daemon owned by this development session"
-elif [[ "$stop_output" != *"cli: daemon is not running"* ]]; then
+elif [[ "$stop_output" != *"daemon is not running"* ]]; then
   echo "dev: failed to stop the daemon owned by this development session" >&2
   printf '%s\n' "$stop_output" >&2
   exit 1

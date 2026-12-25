@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/settings_layout";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { Input, cn } from "@compozy/ui";
+import { Input, cn, isImeKey } from "@compozy/ui";
 
 import type { WindowManagerLayoutDesktop } from "../../lib/window-manager-layout-types";
 
@@ -33,7 +33,7 @@ export function LayoutDesktopTabs({
       aria-label={m.settings_layout_desktops({}, { locale })}
       className="flex flex-wrap items-center gap-1 border-b border-line-soft px-2.5 py-2"
       data-testid="layout-desktop-tabs"
-      role="tablist"
+      role="group"
     >
       {desktops.map((desktop, index) => {
         const active = index === activeIndex;
@@ -51,7 +51,7 @@ export function LayoutDesktopTabs({
         }
         return (
           <button
-            aria-selected={active}
+            aria-pressed={active}
             className={cn(
               "inline-flex h-control-compact items-center gap-1.5 rounded-pill px-2.5",
               "text-small-body font-medium text-muted-foreground transition-colors duration-base ease-out",
@@ -61,7 +61,6 @@ export function LayoutDesktopTabs({
             )}
             data-testid={`layout-desktop-tab-${desktop.id}`}
             key={desktop.id}
-            role="tab"
             type="button"
             onClick={() => (active ? setRenaming(index) : onSelect(index))}
             onDoubleClick={() => setRenaming(index)}
@@ -96,6 +95,7 @@ function DesktopNameInput({ name, onCommit }: { name: string; onCommit: (name: s
       defaultValue={name}
       onBlur={event => onCommit(event.target.value.trim() || name)}
       onKeyDown={event => {
+        if (isImeKey(event)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           event.currentTarget.blur();

@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type KeyboardEvent } from "react";
 
-import { Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Eyebrow, hasKeyModifier, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
@@ -85,6 +85,7 @@ export function SessionMessageTrail({
   const tabIndexFor = (index: number) => (index === (focusedIndex ?? anchorIndex) ? 0 : -1);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Escape") {
       (event.currentTarget as HTMLElement).blur();
       setFocusedIndex(null);

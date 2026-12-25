@@ -2,6 +2,7 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import { toast } from "@compozy/ui";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isSingular } from "@/lib/plural";
 import type { SessionPayload } from "../types";
 import {
   batchActionLabel,
@@ -16,28 +17,33 @@ import { parseSessionRowKey, sessionComputerOf, sessionRowKeyFor } from "./sessi
 type FeedbackVerb = BatchVerb | "mark-seen" | "make-top-level" | "move-under";
 
 const sessionCount = (count: number, locale: Locale) =>
-  `${count} ${count === 1 ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })}`;
+  `${count} ${isSingular(count, locale) ? m.session_list_session({}, { locale }) : m.session_list_sessions({}, { locale })}`;
+
+/** One session and more sessions: Portuguese agrees with the number. */
+const VERB_PAST = {
+  "mark-seen": [m.session_list_marked_as_seen_one, m.session_list_marked_as_seen_other],
+  "make-top-level": [m.session_list_made_top_level_one, m.session_list_made_top_level_other],
+  "move-under": [m.session_list_moved_one, m.session_list_moved_other],
+  later: [m.session_list_moved_to_later_one, m.session_list_moved_to_later_other],
+  "back-from-later": [m.session_list_back_from_later_2, m.session_list_back_from_later_2],
+  stop: [m.session_list_stopped_one, m.session_list_stopped_other],
+  archive: [m.session_list_archived_past, m.session_list_archived_many],
+  unarchive: [m.session_list_unarchived_past, m.session_list_unarchived_many],
+} as const satisfies Record<FeedbackVerb, readonly unknown[]>;
 
 export function batchVerbPast(action: FeedbackVerb, count = 1, locale: Locale): string {
-  if (action === "mark-seen") return m.session_list_marked_as_seen({}, { locale });
-  if (action === "make-top-level") return m.session_list_made_top_level({}, { locale });
-  if (action === "move-under") return m.session_list_moved({}, { locale });
-  if (action === "later") return m.session_list_moved_to_later({}, { locale });
-  if (action === "back-from-later") return m.session_list_back_from_later_2({}, { locale });
-  if (action === "stop") return m.session_list_stopped({}, { locale });
-  if (action === "archive")
-    return count === 1
-      ? m.session_list_archived_past({}, { locale })
-      : m.session_list_archived_many({}, { locale });
-  return count === 1
-    ? m.session_list_unarchived_past({}, { locale })
-    : m.session_list_unarchived_many({}, { locale });
+  const [one, other] = VERB_PAST[action];
+  return isSingular(count, locale) ? one({}, { locale }) : other({}, { locale });
 }
 
 /** "Couldn't move 2 sessions to Later". */
-function batchFailureTitle(action: FeedbackVerb, count: string, locale: Locale): string {
-  if (action === "mark-seen")
-    return m.session_list_couldnt_mark_count_as_seen({ count }, { locale });
+function batchFailureTitle(action: FeedbackVerb, failed: number, locale: Locale): string {
+  if (action === "mark-seen") {
+    return isSingular(failed, locale)
+      ? m.session_list_couldnt_mark_as_seen_one({ count: failed }, { locale })
+      : m.session_list_couldnt_mark_as_seen_other({ count: failed }, { locale });
+  }
+  const count = sessionCount(failed, locale);
   if (action === "make-top-level")
     return m.session_list_couldnt_make_count_top_level({ count }, { locale });
   if (action === "move-under") return m.session_list_couldnt_move_count({ count }, { locale });
@@ -74,10 +80,17 @@ export function batchSkipNote(
   return m.session_list_total_skipped_reasons_next({ total, reasons, next }, { locale });
 }
 
+/** What the operator can still do about a settled batch, and what that does not give back. */
+export interface SessionBatchFollowUp {
+  note?: string;
+  action: { label: string; onClick: () => void };
+}
+
 /**
  * Non-delete batches have no result dialog, so one toast carries the outcome:
  * the success count, each failed session by name with its own error, and the
- * selected sessions the verb does not apply to, by reason.
+ * selected sessions the verb does not apply to, by reason. `followUp` adds an
+ * action to it, such as Undo.
  */
 export function reportBatch(
   action: FeedbackVerb,
@@ -86,14 +99,17 @@ export function reportBatch(
   skipped: ReadonlyMap<string, number>,
   computerNameOf?: (computerId: ComputerId) => string | undefined,
   titleOf: (session: SessionPayload) => string = getSessionDisplayTitle,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  followUp?: SessionBatchFollowUp
 ): void {
   const done = results.filter(result => result.status === "done").length;
   const verb = batchVerbPast(action, done, locale);
   const failures = results.filter(result => result.status === "failed");
-  const skipNote = batchSkipNote(skipped, locale);
+  const notes =
+    [batchSkipNote(skipped, locale), followUp?.note].filter(Boolean).join(" ") || undefined;
+  const button = followUp ? { action: followUp.action } : {};
   if (failures.length === 0) {
-    toast.success(`${sessionCount(done, locale)} ${verb}`, { description: skipNote });
+    toast.success(`${sessionCount(done, locale)} ${verb}`, { description: notes, ...button });
     return;
   }
   const byId = new Map(sessions.map(session => [sessionRowKeyFor(session), session]));
@@ -134,7 +150,7 @@ export function reportBatch(
       })
       .join("; ");
   }
-  const description = failureDetails.concat(skipNote ? ` ${skipNote}` : "");
+  const description = failureDetails.concat(notes ? ` ${notes}` : "");
   const title =
     done > 0
       ? m.session_list_value_verb_length_failed(
@@ -145,6 +161,6 @@ export function reportBatch(
           },
           { locale }
         )
-      : batchFailureTitle(action, sessionCount(failures.length, locale), locale);
-  toast.error(title, { description });
+      : batchFailureTitle(action, failures.length, locale);
+  toast.error(title, { description, ...button });
 }

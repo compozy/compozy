@@ -233,6 +233,25 @@ describe("toRequest stdio", () => {
     expect(request.secret_values).toBeUndefined();
   });
 
+  it("keeps the start folder, the home policy and the time limit of the saved definition", () => {
+    const draft = toDraft({
+      ...stdioEntry(),
+      cwd: "tools",
+      home_policy: "operator",
+      tool_timeout: "10m",
+    });
+    expect(toRequest(draft).server).toMatchObject({
+      cwd: "tools",
+      home_policy: "operator",
+      tool_timeout: "10m",
+    });
+
+    const remote = toRequest({ ...withTransport(draft, "http"), url: "https://mcp.example/mcp" });
+    expect(remote.server.tool_timeout).toBe("10m");
+    expect(remote.server.cwd).toBeUndefined();
+    expect(remote.server.home_policy).toBeUndefined();
+  });
+
   it("preserves an unchanged plain env value without serializing a redaction marker", () => {
     const request = toRequest(toDraft(stdioEntry()));
 

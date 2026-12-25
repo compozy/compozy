@@ -8,7 +8,7 @@ import {
   Field,
   FieldLabel,
   Input,
-  RadioCard,
+  RadioCardGroup,
   Skeleton,
   SkeletonRegion,
 } from "@compozy/ui";
@@ -104,33 +104,28 @@ export function StepDefaultModel({ model }: StepDefaultModelProps) {
         <Eyebrow id="onboarding-auth-label" className="mb-2.5 block text-subtle">
           {m.onboarding_sign_in({}, { locale })}
         </Eyebrow>
-        <div
-          role="radiogroup"
+        <RadioCardGroup
           aria-labelledby="onboarding-auth-label"
-          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-        >
-          {AUTH_OPTIONS.map(option => {
-            const selected = option.mode === model.authMode;
-            return (
-              <RadioCard
-                key={option.mode}
-                selected={selected}
-                onSelect={() => model.onAuthModeChange(option.mode)}
-                title={option.title}
-                titleClassName="min-w-0 flex-1"
-                description={option.description}
-                badge={
-                  <Check
-                    aria-hidden="true"
-                    className={selected ? "size-3.5 text-fg" : "size-3.5 opacity-0"}
-                  />
+          className="grid-cols-1 gap-2.5 sm:grid-cols-2"
+          onValueChange={model.onAuthModeChange}
+          options={AUTH_OPTIONS.map(option => ({
+            value: option.mode,
+            title: option.title,
+            titleClassName: "min-w-0 flex-1",
+            description: option.description,
+            badge: (
+              <Check
+                aria-hidden="true"
+                className={
+                  option.mode === model.authMode ? "size-3.5 text-fg" : "size-3.5 opacity-0"
                 }
-                className="p-3"
-                data-testid={`onboarding-auth-${option.mode}`}
               />
-            );
-          })}
-        </div>
+            ),
+            className: "p-3",
+            "data-testid": `onboarding-auth-${option.mode}`,
+          }))}
+          value={model.authMode}
+        />
 
         {model.authMode === "bound_secret" ? (
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">

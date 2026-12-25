@@ -54,6 +54,7 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   useAggregateDestination: () => aggregateDestination.value,
 }));
 
+import * as computersApi from "@/systems/computers/adapters/computers-api";
 import { AutomationEditorDialog } from "../automation-editor-dialog";
 import {
   automationCondition,
@@ -191,6 +192,44 @@ describe("AutomationEditorDialog", () => {
     expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Only if", "04Does"]);
   });
 
+  it("Should count the steps once when a schedule can run on more than one computer", async () => {
+    const computers = vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
+      local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+      computers: [
+        {
+          account_id: "acct_1",
+          id: "cmp_7f3k2q9x",
+          name: "devbox",
+          platform: "linux_x86_64",
+          version: "0.8.0",
+          protocol: { min: 1, max: 1 },
+          status: "connected",
+          enabled: true,
+          plan_state: "ok",
+          route_in_use: null,
+          routes: [],
+          scopes: ["sessions:operate"],
+          load_balancing_weight: 50,
+          diagnosis: null,
+          added_at: "2026-04-01T00:00:00Z",
+          last_connected_at: "2026-04-10T00:00:00Z",
+        },
+      ],
+    });
+    try {
+      render(<EditorHarness />);
+      await screen.findByTestId("automation-run-on-picker");
+
+      expect(sectionTitles()).toEqual(["01Name", "02Where it runs", "03Starts", "04Does"]);
+
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+
+      expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Only if", "04Does"]);
+    } finally {
+      computers.mockRestore();
+    }
+  });
+
   it("UT-091 rewrites the sentence on each change and gates Create on Ready", () => {
     const onSubmit = vi.fn();
     render(<EditorHarness onSubmit={onSubmit} />);
@@ -294,6 +333,31 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).not.toHaveTextContent("UTC");
   });
 
+  it.each([
+    {
+      zone: "the automation time zone",
+      schedule: { mode: "cron" as const, expr: "0 9 * * *" },
+      timeZone: "America/Sao_Paulo",
+      relative: "in 17h",
+    },
+    {
+      zone: "the time zone of the job",
+      schedule: { mode: "cron" as const, expr: "0 9 * * *", timezone: "Asia/Tokyo" },
+      timeZone: "Asia/Tokyo",
+      relative: "in 5h",
+    },
+  ])("Should show the runs at their real times in $zone", ({ schedule, timeZone, relative }) => {
+    automationTimeZone.value = "America/Sao_Paulo";
+    render(<EditorHarness draft={readyDraft({ schedule })} />);
+    expect(readout()).toHaveTextContent(`Every day at 09:00 ${timeZone} · next ${relative}`);
+
+    togglePreview();
+    expect(screen.getByTestId("automation-preview")).toHaveTextContent(timeZone);
+    const [first] = within(screen.getByTestId("automation-next-runs")).getAllByRole("listitem");
+    expect(first).toHaveTextContent(relative);
+    expect(first).toHaveTextContent("Thu Oct 8, 09:00");
+  });
+
   it("UT-095 reads out Every… and Once in plain words and uses zero native time inputs", () => {
     const { container } = render(<EditorHarness draft={readyDraft()} />);
     expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
@@ -368,7 +432,7 @@ describe("AutomationEditorDialog", () => {
       "Link automations always live in User. They aren't tied to one project."
     );
     fireEvent.change(screen.getByLabelText("Link name"), { target: { value: "deploy" } });
-    fireEvent.change(screen.getByLabelText("Webhook id"), { target: { value: "wbh_abc123" } });
+    fireEvent.change(screen.getByLabelText("Webhook ID"), { target: { value: "wbh_abc123" } });
     const secret = screen.getByLabelText(/Signing secret/);
     expect(secret).toHaveAttribute("type", "password");
     expect(screen.getByText(/CompozyOS never shows it again\./)).toBeInTheDocument();
@@ -413,7 +477,7 @@ describe("AutomationEditorDialog", () => {
     expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
   });
 
-  it("Should insert the workspace template unchanged from a localized event chip", () => {
+  it("Should insert the project template unchanged from a localized event chip", () => {
     const previous = getLocalePreference();
     try {
       render(<EditorHarness draft={readyDraft()} />);
@@ -423,7 +487,7 @@ describe("AutomationEditorDialog", () => {
       });
       const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
       prompt.setSelectionRange(prompt.value.length, prompt.value.length);
-      fireEvent.click(screen.getByRole("button", { name: "Inserir workspace" }));
+      fireEvent.click(screen.getByRole("button", { name: "Inserir projeto" }));
       expect(prompt).toHaveValue("Summarize yesterday's sessions.{{ .WorkspaceID }}");
     } finally {
       act(() => {
@@ -442,7 +506,7 @@ describe("AutomationEditorDialog", () => {
       within(details)
         .getAllByRole("button")
         .map(chip => chip.textContent)
-    ).toEqual(["session_id", "agent_name", "stop_reason", "workspace"]);
+    ).toEqual(["session_id", "agent_name", "stop_reason", "project"]);
     const prompt = screen.getByTestId("automation-prompt-input") as HTMLTextAreaElement;
     prompt.setSelectionRange(prompt.value.length, prompt.value.length);
     fireEvent.click(within(details).getByRole("button", { name: "Insert stop_reason" }));
@@ -552,6 +616,10 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-options-toggle"));
     expect(screen.getByTestId("automation-missed-runs")).toBeInTheDocument();
+    const failureLimit = screen.getByLabelText("Failed runs in a row");
+    expect(failureLimit).toHaveValue(5);
+    fireEvent.change(failureLimit, { target: { value: "" } });
+    expect(failureLimit).toHaveValue(0);
     fireEvent.click(screen.getByTestId("automation-retry-backoff"));
     expect(screen.getByTestId("automation-options-summary")).toHaveTextContent(
       "Up to 3 retries · up to 12/hour · skip missed · on"
@@ -559,6 +627,7 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
     expect(screen.queryByTestId("automation-missed-runs")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Failed runs in a row")).not.toBeInTheDocument();
     unmount();
 
     const { unmount: unmountOff } = render(
@@ -707,6 +776,48 @@ describe("AutomationEditorDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear date and time" }));
     expect(status()).toHaveTextContent("Needs a fix");
+  });
+
+  it("Should open and save a schedule that an agent wrote with weekday names", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "0 9 * * MON-FRI" } })}
+        mode="edit"
+      />
+    );
+
+    expect(readout()).toHaveTextContent("Every weekday at 09:00 UTC");
+    expect(screen.getByRole("button", { name: "Friday" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "false");
+    expect(submit()).toBeEnabled();
+  });
+
+  it("Should save an edit that keeps a schedule which the form cannot read", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "CRON_TZ=Asia/Tokyo 0 9 * * *" } })}
+        mode="edit"
+      />
+    );
+    expect(submit()).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Cron expression"), {
+      target: { value: "CRON_TZ=Asia/Tokyo 0 25 * * *" },
+    });
+    expect(submit()).toBeDisabled();
+  });
+
+  it("Should need a fix when all days of a saved schedule are cleared", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "cron", expr: "0 8 * * 1" } })}
+        mode="edit"
+      />
+    );
+    expect(submit()).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Monday" }));
+    expect(submit()).toBeDisabled();
   });
 
   it("m-19 never submits while a save is pending", () => {

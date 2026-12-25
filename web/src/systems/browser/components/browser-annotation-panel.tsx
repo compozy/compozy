@@ -1,12 +1,13 @@
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useState } from "react";
+import { useState, type RefCallback } from "react";
 import {
   Button,
   Checkbox,
   Eyebrow,
   Input,
+  isImeKey,
   Select,
   SelectContent,
   SelectItem,
@@ -21,10 +22,13 @@ import {
 import { Eraser, MousePointerClick, Pencil, Square, SlidersHorizontal, X } from "@compozy/ui/icons";
 import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
 import { VoiceModelDialog } from "@/components/assistant-ui/session-voice-model-dialog";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { MAX_RECORDING_MS } from "@/systems/session/hooks/use-voice-dictation";
 import type { BrowserAnnotationEditor } from "../hooks/use-browser-annotations";
 import { useBrowserAnnotationKeys } from "../hooks/use-browser-annotation-keys";
 import { useBrowserDictation } from "../hooks/use-browser-dictation";
+import { useKeptFocus } from "../hooks/use-desktop-layer";
+import { AbovePage } from "./desktop-layers";
 
 const toolsForLocale = (locale: Locale) =>
   [
@@ -53,12 +57,44 @@ interface PanelProps {
   editor: BrowserAnnotationEditor;
 }
 
+interface ToolsProps extends PanelProps {
+  voice: ReturnType<typeof useBrowserDictation>;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+  commentRef: RefCallback<HTMLElement>;
+}
+
+/**
+ * Puts the tools beside the page of a wide window, and above the page of a narrow one. A native
+ * page gets new tools when the width changes, so the dictation and the open styles stay here.
+ */
 export function BrowserAnnotationPanel({ editor }: PanelProps) {
+  const voice = useBrowserDictation(editor);
+  const [expanded, setExpanded] = useState(false);
+  const commentRef = useKeptFocus();
+  const [probe, setProbe] = useState<HTMLElement | null>(null);
+  // The container query that puts the tools beside the page also makes the probe wider.
+  const covers = useMeasuredWidth(probe) === 1;
+  return (
+    <>
+      <div ref={setProbe} aria-hidden className="absolute top-0 left-0 w-px @3xl/annotation:w-4" />
+      <AbovePage className="z-3" covers={covers}>
+        <AnnotationTools
+          editor={editor}
+          voice={voice}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          commentRef={commentRef}
+        />
+      </AbovePage>
+    </>
+  );
+}
+
+function AnnotationTools({ editor, voice, expanded, onExpandedChange, commentRef }: ToolsProps) {
   const locale = useLocale();
 
-  const voice = useBrowserDictation(editor);
   const panel = useBrowserAnnotationKeys(editor, voice.dictation.phase === "idle");
-  const [expanded, setExpanded] = useState(false);
   const {
     targets,
     marks,
@@ -77,7 +113,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
       ref={panel}
       tabIndex={-1}
       aria-label={m.browser_annotation_tools({}, { locale })}
-      className="absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
+      className="pointer-events-auto absolute right-0 bottom-0 z-20 flex min-h-0 max-h-[55%] w-full max-w-[26rem] shrink-0 flex-col gap-3 self-stretch p-3 outline-none @3xl/annotation:static @3xl/annotation:max-h-full"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-line bg-popover p-1 shadow-pop">
         {toolsForLocale(locale).map(([key, label, Icon]) => (
@@ -160,6 +196,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
             </div>
           ))}
           <Textarea
+            ref={commentRef}
             aria-label={m.browser_comment({}, { locale })}
             placeholder={m.browser_describe_the_change({}, { locale })}
             disabled={busy}
@@ -198,7 +235,7 @@ export function BrowserAnnotationPanel({ editor }: PanelProps) {
               size="sm"
               aria-expanded={expanded}
               disabled={targets.length !== 1 || busy}
-              onClick={() => setExpanded(!expanded)}
+              onClick={() => onExpandedChange(!expanded)}
             >
               <SlidersHorizontal />
               {m.browser_live_styles({}, { locale })}
@@ -273,7 +310,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
               defaultValue={previous}
               placeholder={inherited.get(property) || m.browser_inherited({}, { locale })}
               onKeyDown={event => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) onApply();
+                if (event.key === "Enter" && !isImeKey(event)) onApply();
               }}
               onBlur={event => {
                 const value = event.target.value.trim();
@@ -305,10 +342,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
     </div>
   );
 }
-function AnnotationVoice({
-  editor,
-  voice,
-}: PanelProps & { voice: ReturnType<typeof useBrowserDictation> }) {
+function AnnotationVoice({ editor, voice }: Pick<ToolsProps, "editor" | "voice">) {
   const { engine, dictation, elapsedMs, levels, notice, start } = voice;
   if (engine.kind === "none") return null;
   return (

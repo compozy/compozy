@@ -4,9 +4,10 @@ import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { Eye } from "@compozy/ui/icons";
 
-import { formatRelativeTime, Pill, Time } from "@compozy/ui";
+import { formatAbsoluteTime, Pill, Time } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { isSingular } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import type { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
@@ -62,16 +63,18 @@ function buildAlwaysOnCardAriaLabel(
     status.label,
     summaryView.line2Text,
     watchText,
-    summaryView.attentionCount > 0
-      ? m.session_board_attention_count_need_you(
-          { attention_count: summaryView.attentionCount },
-          { locale }
-        )
-      : null,
-    formatRelativeTime(updatedAt, undefined, locale),
+    summaryView.attentionCount > 0 ? attentionLabel(summaryView.attentionCount, locale) : null,
+    // The label does not tick: an absolute time stays true while the visible `Time` advances.
+    formatAbsoluteTime(updatedAt, locale),
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+function attentionLabel(count: number, locale: Locale): string {
+  return isSingular(count, locale)
+    ? m.session_board_attention_one({ count }, { locale })
+    : m.session_board_attention_many({ count }, { locale });
 }
 
 function AlwaysOnCardMetaRow({
@@ -166,7 +169,7 @@ function AlwaysOnCardFooterRow({
       {rollup ? <SessionBoardCardRollupMark rollup={rollup} sessionId={sessionId} /> : null}
       {attentionCount > 0 ? (
         <Pill data-testid={`session-board-card-attention-${sessionId}`} size="xs" tone="attn">
-          {attentionCount} {m.session_board_need_you({}, { locale })}
+          {attentionLabel(attentionCount, locale)}
         </Pill>
       ) : null}
       <Time
@@ -260,6 +263,7 @@ export function SessionBoardAlwaysOnCardView({
         data-workspace-id={session.workspace_id ?? ""}
         onClick={event => (onActivate ? onActivate(event) : onOpen(session))}
         {...intentHandlers}
+        title={title}
         type="button"
       />
 

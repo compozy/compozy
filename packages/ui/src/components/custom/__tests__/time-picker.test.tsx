@@ -64,8 +64,7 @@ describe("TimePicker", () => {
     const { container } = render(<Harness initial="08:00" onChange={onChange} />);
 
     expect(container.querySelector('input[type="time"]')).toBeNull();
-    const trigger = screen.getByRole("button", { name: "Start time" });
-    expect(trigger).toHaveTextContent("08:00");
+    const trigger = screen.getByRole("button", { name: "Start time 08:00" });
 
     await user.click(trigger);
     const hours = await screen.findByRole("group", { name: "Hour" });
@@ -95,7 +94,7 @@ describe("TimePicker", () => {
     const user = userEvent.setup();
     render(<Harness initial="08:17" minuteStep={15} />);
 
-    await user.click(screen.getByRole("button", { name: "Start time" }));
+    await user.click(screen.getByRole("button", { name: "Start time 08:17" }));
     const minutes = await screen.findByRole("group", { name: "Min" });
     const buttons = within(minutes).getAllByRole("button");
     expect(buttons.map(button => button.textContent)).toEqual(["00", "15", "17", "30", "45"]);
@@ -117,7 +116,7 @@ describe("TimePicker", () => {
       />
     );
 
-    await user.click(screen.getByRole("button", { name: "Start time" }));
+    await user.click(screen.getByRole("button", { name: "Start time 08:00" }));
     await user.click(await screen.findByRole("button", { name: "Now" }));
     expect(onChange).toHaveBeenLastCalledWith("17:30");
   });
@@ -126,7 +125,7 @@ describe("TimePicker", () => {
     const user = userEvent.setup();
     render(<Harness initial="08:00" />);
 
-    await user.click(screen.getByRole("button", { name: "Start time" }));
+    await user.click(screen.getByRole("button", { name: "Start time 08:00" }));
     const hours = await screen.findByRole("group", { name: "Hour" });
     const zero = within(hours).getByRole("button", { name: "00" });
     zero.focus();
@@ -154,7 +153,7 @@ describe("TimePicker", () => {
       </UIProvider>
     );
 
-    await user.click(screen.getByRole("button", { name: "Start time" }));
+    await user.click(screen.getByRole("button", { name: "Start time 08:00" }));
     expect(await screen.findByRole("group", { name: "Hour" })).toBeInTheDocument();
 
     rerender(

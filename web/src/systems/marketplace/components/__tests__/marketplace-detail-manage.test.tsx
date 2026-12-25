@@ -231,7 +231,7 @@ function eventSource(): ExtensionLogEventSource {
   queueMicrotask(() => source.onopen?.(new Event("open")));
   return source;
 }
-async function renderDetail(data: MarketplaceCatalogEntryResponse) {
+function mountDetail(data: MarketplaceCatalogEntryResponse) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -250,6 +250,10 @@ async function renderDetail(data: MarketplaceCatalogEntryResponse) {
       <RouterProvider router={router} />
     </QueryClientProvider>
   );
+  return client;
+}
+async function renderDetail(data: MarketplaceCatalogEntryResponse) {
+  const client = mountDetail(data);
   if (mocks.extensionError) await screen.findByTestId("marketplace-extension-manage-error");
   else {
     await screen.findByTestId("extension-environment-state");
@@ -591,6 +595,30 @@ describe("Marketplace installed-detail management", () => {
     expect(within(disabled).getByRole("button", { name: "Turn on" })).toBeInTheDocument();
   });
 
+  it("Should hold the sections of the page under one announcement while the record loads", async () => {
+    let releaseRecord!: () => void;
+    const record = new Promise<void>(resolve => (releaseRecord = resolve));
+    server.use(
+      http.get("*/api/extensions", async () => {
+        await record;
+        return HttpResponse.json({ extensions: [extensionPayload()] });
+      })
+    );
+    mountDetail(extensionDetailData());
+
+    const loading = await screen.findByTestId("marketplace-extension-manage-loading");
+    expect(screen.getAllByRole("status")).toEqual([loading]);
+    for (const title of ["What's inside", "Activity", "What it can do"]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: title })).not.toBeInTheDocument();
+    }
+
+    releaseRecord();
+    expect(await screen.findByRole("button", { name: /^What's inside/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Activity/ })).toBeVisible();
+    expect(screen.queryByTestId("marketplace-extension-manage-loading")).not.toBeInTheDocument();
+  });
+
   it("Should show a recoverable state when installed extension management fails", async () => {
     mocks.extensionError = new Error("Extension detail failed");
 
@@ -600,5 +628,7 @@ describe("Marketplace installed-detail management", () => {
       "Extension detail failed"
     );
     expect(screen.getByRole("button", { name: "Retry management" })).toBeInTheDocument();
+    // Nothing loads after a failure, so no section keeps a placeholder.
+    expect(screen.queryByText("What's inside")).not.toBeInTheDocument();
   });
 });

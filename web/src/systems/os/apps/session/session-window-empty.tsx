@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
-import { lazy, Suspense, use, type ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import { MessagesSquare, Plus } from "@compozy/ui/icons";
 
 import { Button, Empty } from "@compozy/ui";
@@ -9,22 +9,7 @@ import { useDataScope } from "@/systems/workspace";
 import { useEmptySessionPane } from "./hooks/use-empty-session-pane";
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
 import { SessionDeriveContext, SessionSidebar, SessionSidebarLayout } from "@/systems/session";
-
-const SessionProcessChoiceDialog = lazy(() =>
-  import("@/systems/session").then(module => ({
-    default: module.SessionProcessChoiceDialog,
-  }))
-);
-const SessionLaterDialog = lazy(() =>
-  import("@/systems/session").then(module => ({
-    default: module.SessionLaterDialog,
-  }))
-);
-const SessionRenameDialog = lazy(() =>
-  import("@/systems/session").then(module => ({
-    default: module.SessionRenameDialog,
-  }))
-);
+import { SessionWindowRowDialogs } from "./session-window-row-dialogs";
 
 function SessionWindowEmptyHost({ children }: { children: ReactNode }) {
   const scope = useDataScope();
@@ -89,27 +74,7 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
           />
         </div>
       </SessionSidebarLayout>
-      {sidebar.rowProcessDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionProcessChoiceDialog {...sidebar.rowProcessDialog} />
-        </Suspense>
-      ) : null}
-      {sidebar.rowLaterDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionLaterDialog {...sidebar.rowLaterDialog} />
-        </Suspense>
-      ) : null}
-      {sidebar.rowRenameDialog.open && sidebar.rowRenameDialog.session ? (
-        <Suspense fallback={null}>
-          <SessionRenameDialog
-            open
-            onOpenChange={sidebar.rowRenameDialog.onOpenChange}
-            session={sidebar.rowRenameDialog.session}
-            isRenaming={sidebar.rowRenameDialog.isRenaming}
-            onConfirm={sidebar.rowRenameDialog.onConfirm}
-          />
-        </Suspense>
-      ) : null}
+      <SessionWindowRowDialogs sidebar={sidebar} />
     </div>
   );
 }

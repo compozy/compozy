@@ -47,7 +47,7 @@ func (f MCPSourceListerFunc) ListMCPSources(ctx context.Context) ([]SourceRef, e
 type MCPProvider struct {
 	discoveryMu          sync.Mutex
 	discoveryGenerations map[SourceRef]mcpDiscoveryGeneration
-	discovered           sync.Map // source identity -> last discovered descriptors
+	discovered           mcpDiscoveredCatalogs
 	discoveryFailures    sync.Map // source identity -> failed latest discovery
 	catalog              *mcpCatalogRefresh
 
@@ -273,6 +273,7 @@ func (h *mcpHandle) Call(ctx context.Context, req CallRequest) (ToolResult, erro
 		ToolID:      h.descriptor.ID,
 		RawToolName: h.descriptor.Source.RawToolName,
 		Input:       cloneRawMessage(req.Input),
+		SessionID:   req.SessionID,
 	})
 }
 

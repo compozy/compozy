@@ -41,8 +41,6 @@ const (
 )
 
 const (
-	configEnvKey        = "env"
-	configSecretEnvKey  = "secret_env"
 	configProvidersKey  = "providers"
 	configModelsKey     = "models"
 	configDiscoveryKey  = "discovery"
@@ -50,11 +48,7 @@ const (
 	configSessionMCPKey = "session_mcp"
 )
 
-type configEntry struct {
-	Path     string `json:"path"`
-	Value    any    `json:"value"`
-	Redacted bool   `json:"redacted"`
-}
+type configEntry = compozyconfig.Entry
 
 type configShowRecord struct {
 	Scope         string         `json:"scope"`
@@ -131,6 +125,7 @@ type configValidateRecord struct {
 	ConfigFile    string                            `json:"config_file"`
 	Redacted      bool                              `json:"redacted"`
 	Errors        []configValidationError           `json:"errors,omitempty"`
+	Warnings      []string                          `json:"warnings,omitempty"`
 	DotEnv        *compozyconfig.DotEnvRepairReport `json:"dot_env,omitzero"`
 }
 

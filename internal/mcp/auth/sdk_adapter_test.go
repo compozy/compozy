@@ -3,10 +3,12 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1362,12 +1365,22 @@ func TestHostedOAuthRootResourceDiscovery(t *testing.T) {
 		otherOrigin    bool
 		rootStatus     int
 		wantLogin      bool
+		wantReason     string
 	}{
 		{name: "Should authorize with a slash-terminated root resource", resourceSuffix: "/", wantLogin: true},
 		{name: "Should authorize with an empty-path root resource", wantLogin: true},
-		{name: "Should reject a root resource on another origin", otherOrigin: true},
-		{name: "Should reject an unrelated resource path", resourceSuffix: "/other"},
-		{name: "Should bound discovery when root metadata returns HTTP 429", rootStatus: http.StatusTooManyRequests},
+		{
+			name: "Should reject a root resource on another origin", otherOrigin: true,
+			wantReason: "did not return valid sign-in metadata",
+		},
+		{
+			name: "Should reject an unrelated resource path", resourceSuffix: "/other",
+			wantReason: "did not return valid sign-in metadata",
+		},
+		{
+			name: "Should bound discovery when root metadata returns HTTP 429", rootStatus: http.StatusTooManyRequests,
+			wantReason: "answered HTTP 429 to the request for sign-in metadata",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1438,7 +1451,7 @@ func TestHostedOAuthRootResourceDiscovery(t *testing.T) {
 				t.Fatal("discovery fetched root metadata again after accepting the empty-path resource")
 			}
 			if !tc.wantLogin {
-				const want = "mcp auth: protected resource metadata discovery failed"
+				want := "mcp auth: " + strings.TrimPrefix(server.URL, "http://") + " " + tc.wantReason
 				if err == nil || err.Error() != want {
 					t.Fatalf("Begin() error = %v, want %q", err, want)
 				}
@@ -1482,6 +1495,150 @@ func TestHostedOAuthRootResourceDiscovery(t *testing.T) {
 			}
 		})
 	}
+}
+
+type authRoundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f authRoundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+// Invariant: sign-in says why the server gave no metadata and names the host only.
+// Owner: OAuth discovery; canonical suite: sdk_adapter_test.go.
+func TestSignInExplainsDiscoveryFailure(t *testing.T) {
+	t.Parallel()
+	const private = "private-detail"
+	dialError := func(cause error) error {
+		return &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("%s: %w", private, cause)}
+	}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		want   string
+	}{
+		{
+			name: "Should report a refused connection", err: dialError(syscall.ECONNREFUSED),
+			want: "could not reach mcp.example.test: connection refused",
+		},
+		{
+			name: "Should report an unknown host name", err: dialError(&net.DNSError{Name: private, IsNotFound: true}),
+			want: "could not reach mcp.example.test: the host name was not found",
+		},
+		{
+			name: "Should report an invalid certificate",
+			err:  dialError(&tls.CertificateVerificationError{Err: errors.New(private)}),
+			want: "could not reach mcp.example.test: the TLS certificate is not valid",
+		},
+		{
+			name: "Should report a server that does not answer", err: dialError(context.DeadlineExceeded),
+			want: "could not reach mcp.example.test: no answer in time",
+		},
+		{
+			name: "Should report a server without sign-in metadata", status: http.StatusNotFound,
+			want: "mcp.example.test does not publish sign-in metadata",
+		},
+		{
+			name: "Should prefer an outage over a missing candidate", status: http.StatusBadGateway,
+			want: "mcp.example.test answered HTTP 502 to the request for sign-in metadata",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &http.Client{Transport: authRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+				if tc.err != nil {
+					return nil, tc.err
+				}
+				status := http.StatusNotFound
+				if strings.HasSuffix(request.URL.Path, "/oauth-protected-resource/mcp") {
+					status = tc.status
+				}
+				return &http.Response{StatusCode: status, Body: http.NoBody, Request: request}, nil
+			})}
+			service, err := NewService(&adapterTestStore{}, withHTTPClientForTest(client))
+			if err != nil {
+				t.Fatalf("NewService() error = %v", err)
+			}
+			_, err = service.BeginLogin(t.Context(), ServerConfig{
+				Target:       Target{Scope: ScopeUser, ServerName: "fixture"},
+				Type:         authTypeOAuth,
+				RemoteURL:    "https://mcp.example.test/mcp?key=" + private,
+				Registration: RegistrationAuto,
+			}, "http://127.0.0.1:2123/callback")
+			if err == nil || err.Error() != "mcp auth: "+tc.want {
+				t.Fatalf("BeginLogin() error = %v, want %q", err, "mcp auth: "+tc.want)
+			}
+			if got := errors.Is(err, context.DeadlineExceeded); got != errors.Is(tc.err, context.DeadlineExceeded) {
+				t.Fatalf("BeginLogin() deadline = %v, want the transport result", got)
+			}
+		})
+	}
+}
+
+// Invariant: an unreachable server costs one warning in each hour and few requests, and an explicit
+// check retries immediately. Owner: OAuth renewal; canonical suite: sdk_adapter_test.go.
+func TestRefreshOutageLimitsWarningsAndRetries(t *testing.T) {
+	t.Parallel()
+	t.Run("Should warn once in each hour and lengthen the retry interval", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.NotFoundHandler())
+		t.Cleanup(server.Close)
+		var cause error = &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
+		client := &http.Client{Transport: authRoundTripperFunc(func(*http.Request) (*http.Response, error) {
+			return nil, cause
+		})}
+		now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+		var logs bytes.Buffer
+		store := &adapterTestStore{}
+		service, cfg := newPreRegisteredTestService(t, store, server, withHTTPClientForTest(client),
+			WithNow(func() time.Time { return now }),
+			WithLogger(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))))
+		token := managerBoundToken(t, cfg, "expired-access")
+		token.RefreshToken, token.ExpiresAt = "refresh", now
+		if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {
+			t.Fatal(err)
+		}
+		requireAttempt := func(ctx context.Context) error {
+			t.Helper()
+			_, err := service.Refresh(ctx, cfg)
+			if err == nil || errors.Is(err, ErrRefreshBackoff) {
+				t.Fatalf("Refresh() error = %v, want a failed attempt", err)
+			}
+			return err
+		}
+		requireBackoff := func() {
+			t.Helper()
+			if _, err := service.Refresh(t.Context(), cfg); !errors.Is(err, ErrRefreshBackoff) {
+				t.Fatalf("Refresh() error = %v, want ErrRefreshBackoff", err)
+			}
+		}
+		requireWarnings := func(want int) {
+			t.Helper()
+			if got := strings.Count(logs.String(), "mcp.auth.refresh_failed"); got != want {
+				t.Fatalf("refresh warnings = %d, want %d: %s", got, want, logs.String())
+			}
+		}
+		want := "could not reach " + strings.TrimPrefix(server.URL, "http://") + ": connection refused"
+		for range 12 {
+			if got := RefreshFailureReason(requireAttempt(t.Context())); got != want {
+				t.Fatalf("RefreshFailureReason() = %q, want %q", got, want)
+			}
+			now = now.Add(15 * time.Minute)
+		}
+		requireWarnings(3)
+
+		requireAttempt(t.Context())
+		now = now.Add(14 * time.Minute)
+		requireBackoff()
+		requireWarnings(4)
+
+		cause = &net.DNSError{IsNotFound: true}
+		requireAttempt(WithRetryNow(t.Context()))
+		requireWarnings(5)
+		requireBackoff()
+		now = now.Add(time.Minute)
+		requireAttempt(t.Context())
+	})
 }
 
 func TestRegisterClientReportsRejectionStatus(t *testing.T) {
@@ -2383,7 +2540,9 @@ func TestOAuthFailuresPreserveTokensAndRedactSecrets(t *testing.T) {
 			var logs bytes.Buffer
 			store := &adapterTestStore{}
 			service, cfg := newPreRegisteredTestService(t, store, server,
-				WithNow(func() time.Time { return now }), WithLogger(slog.New(slog.NewJSONHandler(&logs, nil))))
+				WithNow(func() time.Time { return now }),
+				// An unchanged failure logs its retries at the debug level.
+				WithLogger(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 			token := managerBoundToken(t, cfg, "sensitive-access-token")
 			token.RefreshToken, token.ExpiresAt = "sensitive-refresh-token", now
 			if err := store.SaveMCPAuthToken(t.Context(), token); err != nil {

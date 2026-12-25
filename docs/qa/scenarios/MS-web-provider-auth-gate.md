@@ -138,7 +138,8 @@ Claude alias with its own `CLAUDE_CONFIG_DIR`) and an `auth_status_command` whos
 1. Sign the provider out and restart the lab daemon. After `provider_auth.startup_probe_done`,
    `compozy provider list` reports `needs_login` and Settings → Providers shows `Needs sign-in`.
 2. Sign the provider in outside CompozyOS. Do not run a manual probe or restart the daemon.
-3. After the next successful usage collection (`provider_usage.collect ... status=ok`), the daemon log
+3. After the next successful usage collection (`provider_usage.collect ... status=ok`, at INFO because the
+   status changes; a repeated result is DEBUG), the daemon log
    shows one `provider_auth.startup_probe` for that provider with `state=authenticated`.
    `compozy provider list` reports `authenticated` and Settings shows `Ready`, matching the Provider usage
    popover. Until that re-check finishes, the provider reads `Sign-in unverified`, never `needs_login`.
@@ -147,6 +148,22 @@ Claude alias with its own `CLAUDE_CONFIG_DIR`) and an `auth_status_command` whos
 Automated owners: `internal/providers` `TestAuthVerdicts` (a newer verified sign-in drops only an older
 `needs_login`) and `internal/daemon` `TestProviderAuthStartup` (a dropped verdict is re-checked once and
 converges to `authenticated`). Real-lab walk pending.
+
+## A check that nobody waits for still finishes
+
+Isolated lab only: a synthetic `native_cli` provider whose `auth_status_command` is a script. The script
+writes `started`, waits for the file `release`, and then writes `stored`.
+
+1. Select **Check sign-in** in Settings → Providers. Reload the page after `started` exists, then create
+   `release`. The script writes `stored`, and no status process remains.
+2. Repeat with `compozy provider auth status <provider> --remote` and Ctrl-C. The script writes `stored`.
+3. Repeat, and stop the lab daemon after `started` exists. Create `release` immediately. The script writes
+   `stored` before the daemon exits.
+4. Repeat without `release`. After 30 seconds the script receives the stop signal, and 5 seconds later no
+   status process remains.
+
+Automated owners: `internal/providers` `TestAuthStatusCommandStoresItsLogin` and `internal/daemon`
+`TestProviderAuthStartup`. Lab walk pending.
 
 ## A stored verdict never hides a current failure (#1267)
 

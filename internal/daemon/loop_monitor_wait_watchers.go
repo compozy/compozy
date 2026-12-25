@@ -183,7 +183,8 @@ func monitorSessionResult(
 // facts through the daemon's shared pull request service.
 type monitorPullRequestReader interface {
 	Branch(context.Context, string, string) (string, error)
-	Read(context.Context, string, string, string) (worktree.PullRequestEntry, error)
+	// Read asks the forge again when the cached facts are from before the given time.
+	Read(context.Context, string, string, string, time.Time) (worktree.PullRequestEntry, error)
 }
 
 // pullRequestMonitorWaiter settles on the predicate selected by until. Stale or
@@ -220,6 +221,9 @@ func (w pullRequestMonitorWaiter) Wait(
 	if until == "" {
 		until = dsl.MonitorPRChecksSettled
 	}
+	gate := pullRequestSettleGate{
+		until: until, head: strings.TrimSpace(target.Spec.Head), since: target.CreatedAt,
+	}
 	var failingSince time.Time
 	poll := w.poll
 	if poll <= 0 {
@@ -228,7 +232,7 @@ func (w pullRequestMonitorWaiter) Wait(
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
-		entry, err := reader.Read(ctx, target.WorkspaceID, target.ProfileID, branch)
+		entry, err := reader.Read(ctx, target.WorkspaceID, target.ProfileID, branch, target.CreatedAt)
 		view := sessionPullRequestView(entry)
 		payload := core.SessionPullRequestPayloadFor(view)
 		if ctx.Err() != nil {
@@ -247,7 +251,7 @@ func (w pullRequestMonitorWaiter) Wait(
 		} else {
 			// A confirmed absence is a healthy observation: the PR may still be created.
 			failingSince = time.Time{}
-			if payload != nil && monitorPullRequestSettled(until, payload) {
+			if payload != nil && gate.settled(view.Lookup.ObservedAt, payload) {
 				return monitorWaitOutcome{
 					Kind: dsl.MonitorKindPullRequest, Status: monitorWaitStatusSettled,
 					Reason: until, PullRequest: payload,

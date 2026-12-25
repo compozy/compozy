@@ -3,8 +3,6 @@ import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { Button } from "@compozy/ui";
-
 import { useCmdPaletteDeclarativeView } from "../hooks/use-cmd-palette-declarative-view";
 import { useCmdPaletteProgramView } from "../hooks/use-cmd-palette-program-view";
 import type { CmdPaletteDispatch } from "../hooks/use-cmd-palette-dispatch";
@@ -19,6 +17,7 @@ import type { PaletteBreadcrumb, PaletteViewSearch } from "../lib/palette-view-s
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { useProfilesPaletteView } from "@/systems/profiles";
 
+import { OsPaletteRetryButton } from "./os-palette-retry-button";
 import { OsPaletteSessionsView } from "./os-palette-sessions-view";
 import { OsPaletteViewShell } from "./os-palette-view-shell";
 import type { OsPaletteDomainRow } from "../lib/os-palette-domain-search";
@@ -115,9 +114,7 @@ function DeclarativePaletteViewFrame({
                   ? m.shell_view_unavailable({ source }, { locale })
                   : m.shell_view_unavailable_2({}, { locale })}
               </p>
-              <Button size="sm" variant="secondary" onClick={model.retry}>
-                {m.shell_retry({}, { locale })}
-              </Button>
+              <OsPaletteRetryButton onRetry={model.retry} />
             </div>
           ),
           note: null,

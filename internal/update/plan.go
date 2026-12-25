@@ -46,11 +46,15 @@ func (m *Manager) PlanOperation(
 	defer func() {
 		returnErr = errors.Join(returnErr, os.RemoveAll(tempDir))
 	}()
-	downloaded, err := m.downloadReleaseArtifacts(ctx, tempDir, assets)
+	// The signed catalog already has the archive digest. The coordinator downloads the archive once, in its
+	// own phase, so a slow connection cannot outlive this request or the lease of its holder.
+	catalog := assets
+	catalog.archive = ReleaseAsset{}
+	downloaded, err := m.downloadReleaseArtifacts(ctx, tempDir, catalog, nil)
 	if err != nil {
 		return OperationRequest{}, err
 	}
-	if err := m.verifyReleaseArtifacts(ctx, downloaded, assets.archive.Name); err != nil {
+	if err := m.verifyReleaseArtifacts(ctx, downloaded, ""); err != nil {
 		return OperationRequest{}, err
 	}
 	compatibility, err := readCompatibility(downloaded.compatibilityPath)

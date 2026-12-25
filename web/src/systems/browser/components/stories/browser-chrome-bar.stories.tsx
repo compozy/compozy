@@ -87,6 +87,16 @@ export const AgentHasControl: Story = {
   args: { locked: true, passive: true, control: chipFixtures.passive },
 };
 
+/** On a phone, Forward is in the menu and the return action says who has control. */
+export const YouHaveControlNarrow: Story = {
+  args: { control: chipFixtures.you },
+  render: args => (
+    <div className="w-92">
+      <BrowserChromeBar {...args} />
+    </div>
+  ),
+};
+
 /** A viewer reads the address and cannot change the page. */
 export const ReadOnly: Story = {
   args: { viewer: true, locked: true, control: chipFixtures.viewer },

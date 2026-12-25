@@ -52,6 +52,7 @@ function Navigation() {
   );
   return (
     <SettingsNavFrame
+      activeSlug="labels"
       search={
         <SearchInput
           placeholder="Search settings"
@@ -78,16 +79,13 @@ function Navigation() {
                   key={item.slug}
                   type="button"
                   aria-current={active ? "page" : undefined}
+                  data-active={active ? "true" : undefined}
                   disabled={!active}
                   className={cn(
                     SETTINGS_NAV_ITEM_CLASS,
                     settingsNavItemTone(active),
                     "text-left focus-visible:shadow-focus-ring"
                   )}
-                  ref={node => {
-                    if (active && node && window.innerWidth < 740)
-                      node.scrollIntoView({ block: "nearest", inline: "center" });
-                  }}
                   onClick={() => {
                     setQuery("");
                     document.getElementById("catalog-search")?.focus();

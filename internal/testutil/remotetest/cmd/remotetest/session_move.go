@@ -151,7 +151,7 @@ func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	sourceProject := cloneMoveProject(f, origin, controller.OperatorHome)
 	cliJSON[map[string]any](f, controller, cloudURL, "workspace", "add", sourceProject)
 	session := cliJSON[contract.SessionPayload](f, controller, cloudURL, "session", "new",
-		"--workspace", sourceProject, "--new-worktree", moveWorktreeName,
+		"--workspace", sourceProject, "--new-worktree="+moveWorktreeName,
 		"--agent", remotetest.SSHAgent, "--name", moveSessionTitle)
 	if session.ID == "" {
 		f.Fatal("session move fixture returned no session ID")

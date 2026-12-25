@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -58,6 +59,9 @@ func newTerminalDatabasePool(homeDir string, state *bootState) (*workspacedb.Poo
 		workspaceID string,
 	) (workspacedb.ResolvedRoot, error) {
 		resolved, resolveErr := state.workspaceResolver.Resolve(resolveCtx, workspaceID)
+		if workspacepkg.IsRootUnavailable(resolveErr) {
+			return unavailableDatabaseRoot(resolveCtx, state, workspaceID, resolveErr)
+		}
 		if resolveErr != nil {
 			return workspacedb.ResolvedRoot{}, resolveErr
 		}
@@ -79,6 +83,24 @@ func newTerminalDatabasePool(homeDir string, state *bootState) (*workspacedb.Poo
 		return nil, fmt.Errorf("daemon: create workspace database pool: %w", err)
 	}
 	return databasePool, nil
+}
+
+// unavailableDatabaseRoot reads the registration of a project whose folder is missing or unreadable, so the
+// browser tabs and the journals in the CompozyOS home stay available.
+func unavailableDatabaseRoot(
+	ctx context.Context,
+	state *bootState,
+	workspaceID string,
+	cause error,
+) (workspacedb.ResolvedRoot, error) {
+	registration, err := state.workspaceResolver.Get(ctx, workspaceID)
+	if err != nil {
+		return workspacedb.ResolvedRoot{}, errors.Join(cause, err)
+	}
+	if registration.ID != workspaceID {
+		return workspacedb.ResolvedRoot{}, cause
+	}
+	return workspacedb.ResolvedRoot{RootDir: registration.RootDir, RootUnavailable: true}, nil
 }
 
 func terminalManagerOptions(

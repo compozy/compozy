@@ -153,6 +153,15 @@ are derived from it. Full catalog and source ceilings:
 daemon process environment and `{{config_dir}}` for the extension root. `secret_env` binds resolved
 secrets; their values are masked in logs, events, and every transport.
 
+CompozyOS keeps `COMPOZY_VAULT_KEY` and each `COMPOZY_INTERNAL_*` variable for itself. A template or
+an `env:` reference that names one fails, and the other extensions continue to work. Read a
+credential through `secret_env`, not through a template. A template that reads a name such as
+`SIGNING_KEY` or `MYSQL_PWD` still works and writes a warning to the daemon log. CompozyOS refuses it
+from v0.9.0.
+
+The provenance of an installed extension lists each daemon variable that the manifest reads as
+`daemon_env:<NAME>`. Run `compozy extension provenance <name>` to see the list.
+
 A manifest requires a subprocess when it declares `subprocess.command`, `capabilities.provides`, or
 tools.
 
@@ -360,13 +369,13 @@ operator policy in `[extensions.resources]`, and the session scope.
 
 ## Retired manifest entries
 
-Starting in v0.9.0, manifests declaring retired `tasks/*` Host API methods, `task.read` /
+Starting in v0.8.5, manifests declaring retired `tasks/*` Host API methods, `task.read` /
 `task.write` permissions, or retired `task.*` / `coordinator.*` hook events continue loading with
 those entries dropped and logged once as a warning. Calling a retired `tasks/*` Host API method at
 runtime returns `host_api_retired`; migrate to `loops/executions/list`, `loops/executions/get`, and
 `loops/executions/result` (`loop:read`). Saved `job.task` automation resources stay listed as
 disabled (`retired_target`) and never fire. See the
-[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+[v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 Starting in v0.6.1, manifests reject the removed memory backend capability, retired memory method/consent entries,
 and `compaction_reason` / `compaction_strategy` hook matchers. Remove those declarations and

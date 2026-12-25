@@ -2,11 +2,13 @@ package browser
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"image/jpeg"
 	"log/slog"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -228,7 +230,8 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	vp := info.pageViewport()
 	current := pic.Metadata.DeviceWidth == 0 ||
 		math.Abs(pic.Metadata.DeviceWidth-float64(vp.Width)) <= 1 &&
-			math.Abs(pic.Metadata.DeviceHeight-float64(vp.Height)) <= 1
+			math.Abs(pic.Metadata.DeviceHeight-float64(vp.Height)) <= 1 &&
+			!staleSurface(pic.Data, vp)
 	c.pending = nil
 	if current && available && painted && !t.vault.Tainted(t.id) && !info.VaultTainted {
 		c.pending = &castFrame{
@@ -258,6 +261,19 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	}
 	c.pending = nil
 	return nil
+}
+
+// Chromium can describe the new page size and still send the pixels of the previous surface.
+// It keeps the proportions of the surface, so other proportions show an earlier size.
+func staleSurface(data string, page Viewport) bool {
+	cfg, err := jpeg.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(data)))
+	if err != nil {
+		// The viewer path reports a damaged picture.
+		return false
+	}
+	// Each side of the picture and of the page can differ by one pixel after rounding.
+	difference := cfg.Width*page.Height - cfg.Height*page.Width
+	return max(difference, -difference) > cfg.Width+cfg.Height+page.Width+page.Height
 }
 
 func (c *tabCast) wake() {

@@ -269,6 +269,9 @@ func (s *ManagedHeartbeatAuthoringService) Put(ctx context.Context, req PutReque
 	if err != nil {
 		return MutationResult{}, err
 	}
+	if err := s.preserveCurrent(ctx, target, &current); err != nil {
+		return MutationResult{}, err
+	}
 	if err := target.managedPath.Write([]byte(req.Body), s.mode); err != nil {
 		return MutationResult{}, authoringDiagnosticError(
 			diagnosticHeartbeatPathError,
@@ -323,6 +326,9 @@ func (s *ManagedHeartbeatAuthoringService) Delete(
 	}
 	snapshotID, revisionID, err := s.newPostMutationIDs()
 	if err != nil {
+		return MutationResult{}, err
+	}
+	if err := s.preserveCurrent(ctx, target, &current); err != nil {
 		return MutationResult{}, err
 	}
 	if err := target.managedPath.Remove(); err != nil {

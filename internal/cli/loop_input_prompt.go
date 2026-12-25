@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -114,7 +113,7 @@ func promptForMissingLoopInputs(
 				return nil, wrapCLIError("cli: write Loop input catalog warning", err)
 			}
 		}
-		raw, err := promptLoopInputValue(cmd.ErrOrStderr(), reader, field, declaration, choices)
+		raw, err := promptLoopInputValue(cmd.Context(), cmd.ErrOrStderr(), reader, field, declaration, choices)
 		if err != nil {
 			return nil, err
 		}
@@ -277,6 +276,7 @@ func loopEntityCatalogChoices(
 }
 
 func promptLoopInputValue(
+	ctx context.Context,
 	output io.Writer,
 	reader *bufio.Reader,
 	field string,
@@ -299,9 +299,9 @@ func promptLoopInputValue(
 	if _, err := fmt.Fprint(output, humanLabel("Value: ")); err != nil {
 		return "", wrapCLIError("cli: write Loop input prompt", err)
 	}
-	line, err := reader.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", wrapCLIError("cli: read Loop input", err)
+	line, err := readPromptLine(ctx, reader, output, "cli: read Loop input")
+	if err != nil {
+		return "", err
 	}
 	answer := strings.TrimSpace(line)
 	if selected, err := strconv.Atoi(answer); err == nil && selected >= 1 && selected <= len(choices) {

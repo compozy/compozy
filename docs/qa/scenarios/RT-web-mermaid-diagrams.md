@@ -22,13 +22,24 @@ copy the original source. The following heading and paragraph must remain separa
 
 During streaming, keep the fence readable as code, including syntactically valid prefixes. Finish
 the message and confirm it becomes a diagram. Invalid syntax and a failed renderer-chunk request
-must retain code without a blank area or an error panel. Navigate away during rendering and verify
-there is no orphaned temporary SVG or late update to another message.
+must retain code without a blank area or an error panel. When the message ends, that diagram is one
+plain code block with one copy button, and it has no View source or Fullscreen. Navigate away
+during rendering and verify there is no orphaned temporary SVG or late update to another message.
 
 Check that ordinary messages and streaming diagrams do not load Mermaid. Exercise two completed
 diagrams together and resize the session pane. Raw HTML, SVG, script, and iframe Markdown remain
 blocked. Diagram directives must not enable HTML labels or relax strict security; generated SVG
 is displayed as an isolated image, without clickable script callbacks or external resources.
+
+A diagram never contacts another host. With the network panel open, send a flowchart node with
+`img: "https://remote.invalid/a.png"`, a state diagram with
+`classDef x fill:url(https://remote.invalid/a.png)`, and a sequence label with an `<img>` tag. The
+panel shows no request to that host. The first two stay as source, the label loses its image, and a
+safe diagram after them is drawn.
+
+Before its picture is ready, a completed diagram shows a placeholder and never its source. Scroll a
+drawn diagram out of the transcript and back: its picture is there at once, with no placeholder. In a
+long session with many diagrams, only the diagrams near the screen are drawn.
 
 Repeat in the desktop shell. Record browser-rendering evidence separately from the complete
 session journey and desktop verification; a passing story alone does not establish those journeys.
@@ -48,6 +59,8 @@ pinch zoom the diagram in proportional steps while that detail stays under the p
 With the viewer focused, `+`/`=` zooms in, `-` zooms out and `0` resets; Cmd/Ctrl+0 stays with the
 app. Pan by Space+drag and middle-button drag as well as left drag. The toolbar hint reads
 "⌘+scroll to zoom · drag to pan" on macOS and "Ctrl+scroll to zoom · drag to pan" elsewhere.
+
+QA impact 2026-12-24: the plain code block of a diagram that cannot be drawn is not walked.
 
 2026-11-03 #1164 Storybook probe in real Chromium: inside a scrollable transcript wrapper, a 300px
 wheel over the inline diagram and over the invalid-syntax source left `scrollTop` unchanged before the

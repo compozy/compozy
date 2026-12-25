@@ -17,10 +17,16 @@ import { collectFindRanges } from "../session-find-ranges";
  * Ranges never touch React's DOM; a mutation observer repaints once per frame
  * while rows stream or mount, and the marks drop with the query. Browsers
  * without the API show the list and the row landing only.
+ *
+ * The highlight rules hold only under `FIND_HOST_ATTRIBUTE`, so the page pays
+ * for them only where a search is open. The attribute stays while the query or
+ * the active match changes, because its change restyles the whole transcript.
  */
 
 export const FIND_MATCH_HIGHLIGHT = "session-find-match";
 export const FIND_ACTIVE_HIGHLIGHT = "session-find-active";
+/** Marks a searched transcript; `src/styles.css` scopes the highlight rules to it. */
+export const FIND_HOST_ATTRIBUTE = "data-session-find-highlights";
 
 interface HostRanges {
   matches: Range[];
@@ -55,6 +61,13 @@ export function useSessionFindHighlights(
   activeMessageId: string | null
 ): void {
   const hostId = useId();
+  const searching = needles.length > 0;
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root || !searching) return undefined;
+    root.setAttribute(FIND_HOST_ATTRIBUTE, "");
+    return () => root.removeAttribute(FIND_HOST_ATTRIBUTE);
+  }, [contentRef, searching]);
   // The list is new on each render. Its content decides when the marks change.
   const signature = JSON.stringify(needles);
   useEffect(() => {

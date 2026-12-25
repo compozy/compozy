@@ -12,13 +12,24 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compozy/compozy/internal/download"
 	"github.com/compozy/compozy/internal/githubauth"
 	"github.com/compozy/compozy/internal/registry"
 	"github.com/compozy/compozy/internal/retry"
 )
 
-func (c *Client) doRequest(
+func (c *Client) doRequest(ctx context.Context, rawURL string, accept string) (*http.Response, error) {
+	return c.doRequestWith(ctx, c.httpClient, rawURL, accept)
+}
+
+// openArchive requests a file, which can take longer than the total limit of an API call.
+func (c *Client) openArchive(ctx context.Context, rawURL string, accept string) (*http.Response, error) {
+	return c.doRequestWith(ctx, download.NewClient(c.httpClient, download.Limits{}), rawURL, accept)
+}
+
+func (c *Client) doRequestWith(
 	ctx context.Context,
+	httpClient *http.Client,
 	rawURL string,
 	accept string,
 ) (*http.Response, error) {
@@ -48,7 +59,7 @@ func (c *Client) doRequest(
 				return nil, &githubRequestAttemptError{cause: err}
 			}
 
-			response, err := c.httpClient.Do(request)
+			response, err := httpClient.Do(request)
 			if err != nil {
 				return nil, newGitHubTransportAttemptError(ctx, githubauth.RedactError(request, err))
 			}
@@ -83,7 +94,7 @@ func (c *Client) openDownloadResponse(
 ) (*http.Response, string, int64, error) {
 	switch {
 	case selection.asset != nil:
-		response, err := c.doRequest(
+		response, err := c.openArchive(
 			ctx,
 			firstNonEmpty(selection.asset.URL, selection.asset.BrowserDownloadURL),
 			acceptBinary,
@@ -97,7 +108,7 @@ func (c *Client) openDownloadResponse(
 		}
 		return response, strings.TrimSpace(selection.asset.Digest), size, nil
 	case selection.useTarball:
-		response, err := c.doRequest(ctx, strings.TrimSpace(release.TarballURL), acceptJSON)
+		response, err := c.openArchive(ctx, strings.TrimSpace(release.TarballURL), acceptJSON)
 		if err != nil {
 			return nil, "", -1, fmt.Errorf("github: download source archive for %q: %w", repo.full, err)
 		}

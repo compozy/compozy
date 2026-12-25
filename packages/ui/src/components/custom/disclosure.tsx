@@ -81,7 +81,10 @@ function Disclosure({
           "focus-visible:outline-none",
           framed ? "focus-visible:shadow-focus-inset" : "focus-visible:shadow-focus-ring",
           size === "sm" ? "gap-1 text-meta" : "gap-2 text-small-body",
-          framed ? "w-full px-4 py-3 hover:bg-surface-2" : "w-fit rounded-sm py-1",
+          // The panel clips its corners, so the row takes the same corners for its inset focus ring.
+          framed
+            ? "w-full rounded-lg px-4 py-3 hover:bg-surface-2 data-panel-open:rounded-b-none"
+            : "w-fit rounded-sm py-1",
           triggerClassName
         )}
         {...restTrigger}

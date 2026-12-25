@@ -43,6 +43,8 @@ enum CloudAuth {
 /// Work that started in an older generation can no longer save tokens or wipe credentials.
 actor CloudSession {
   static let shared = CloudSession()
+  /// The user waits for the revoke of a sign-out, so it gets 10 seconds in total.
+  private static let revokeLimit: UInt64 = 10_000_000_000
   static var signedOut: BridgeFailure { BridgeFailure("signed_out", "This phone was signed out.") }
 
   struct Enrollment: Sendable {
@@ -90,7 +92,10 @@ actor CloudSession {
     DeviceKey.delete()
     PushKey.delete()
     BridgeClientHolder.shared.forget()
-    return Enrollment(key: try DeviceKey.create(), generation: generation)
+    let key = try DeviceKey.create()
+    // The mark belongs to the former session, and the next start must keep the new one.
+    SignOutMark.delete()
+    return Enrollment(key: key, generation: generation)
   }
 
   /// Stores tokens from an enrollment response (`/v1/mobile/token`, `/v1/mobile/sign-in/apple`).
@@ -117,16 +122,87 @@ actor CloudSession {
     BridgeClientHolder.shared.forget()
   }
 
-  /// Deletes every credential of this phone (sign-out). Runs whatever the revoke result is.
-  func wipe() {
+  /// Signs this phone out and returns false when the revoke failed. The local cleanup runs whatever
+  /// the revoke result is (Business Rule 1). The mark comes first, so the next start of the app
+  /// finishes a sign-out that stopped halfway.
+  func signOut() async -> Bool {
+    SignOutMark.set()
+    // The revoke does not need this key. Without it, a notification shows no text of a session.
+    PushKey.delete()
+    let revoked = await finishSignOut()
+    StorageKey.delete()
+    return revoked
+  }
+
+  /// Returns true when the app stopped during a sign-out. The phone then is signed out, and the
+  /// rest of the sign-out runs in the background.
+  func resumeSignOut() throws -> Bool {
+    guard try SignOutMark.isSet() else { return false }
+    // JavaScript empties its store after this answer and asks for a key. A later deletion would
+    // take the key of a store in use.
+    StorageKey.delete()
+    Task { _ = await self.finishSignOut() }
+    return true
+  }
+
+  private func finishSignOut() async -> Bool {
+    let started = generation
+    let revoked = await revokeSelf()
+    // A new sign-in, or the answer that the device is revoked, already deleted these credentials.
+    if started == generation { wipe() }
+    return revoked
+  }
+
+  /// Ends the wait after `revokeLimit`. A cancelled task still waits for a shared refresh, so the
+  /// first answer ends the wait, and not the end of both tasks.
+  private func revokeSelf() async -> Bool {
+    let (answers, answer) = AsyncStream<Bool>.makeStream()
+    let request = Task {
+      let revoked = await self.requestRevoke()
+      answer.yield(revoked)
+    }
+    let limit = Task {
+      try await Task.sleep(nanoseconds: Self.revokeLimit)
+      answer.yield(false)
+    }
+    defer {
+      request.cancel()
+      limit.cancel()
+    }
+    for await revoked in answers { return revoked }
+    return false
+  }
+
+  /// `DELETE /v1/devices/{self}` revokes the device, its keys, its sessions, and its push
+  /// registration. No logout call follows it (Business Rule 1).
+  private func requestRevoke() async -> Bool {
+    do {
+      guard let session = try StoredSession.load() else { return false }
+      let id = session.deviceID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? session.deviceID
+      let response = try await send(method: "DELETE", path: "/v1/devices/\(id)", auth: .device)
+      return (200..<300).contains(response.status) || response.status == 404
+    } catch let failure as BridgeFailure where failure.code == "signed_out" {
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// Deletes every credential of this phone. The session goes first, because it opens the account.
+  private func wipe() {
     endSession()
     LocalCredentials.wipeKeys()
+    SignOutMark.clear()
   }
 
   /// The cloud no longer accepts this device: wipe local credentials and tell JavaScript.
   private func revokeLocally(_ started: Int) {
     guard started == generation else { return }
+    let signingOut = (try? SignOutMark.isSet()) ?? false
     wipe()
+    // JavaScript already knows that this phone signs out.
+    if signingOut { return }
+    StorageKey.delete()
     onRevoked?()
   }
 
@@ -249,7 +325,24 @@ enum LocalCredentials {
   static func wipeKeys() {
     DeviceKey.delete()
     PushKey.delete()
-    StorageKey.delete()
     BridgeClientHolder.shared.forget()
   }
+}
+
+/// A sign-out that started and did not finish. It is in the Keychain, so it stays after the end of
+/// the process.
+enum SignOutMark {
+  static let account = "sign-out-pending"
+
+  static func set() { try? Keychain.write(account, Data([1])) }
+
+  static func isSet() throws -> Bool { try Keychain.read(account) != nil }
+
+  /// Keeps the mark while the session is still on the phone, so the next start tries again.
+  static func clear() {
+    guard let removed = try? Keychain.read(StoredSession.account) == nil, removed else { return }
+    delete()
+  }
+
+  static func delete() { Keychain.delete(account) }
 }

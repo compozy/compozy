@@ -23,7 +23,8 @@ overlaps: ET-terminal-browser-lifecycle
 3. Trigger a bell in the background. Check for a silent indicator and clear it by focusing the terminal.
 4. Select one line of repeated output. Open Find with Command+F or Ctrl+Shift+F.
 5. Check case, whole words, and regex. Leave an invalid expression open during output. Its warning must persist until correction.
-6. Inspect the counter. Use Enter and Shift+Enter to cycle. Escape returns focus to the terminal.
+6. Inspect the counter. Use Enter and Shift+Enter to cycle. Focus the regex toggle, then use Command+G and
+   Command+Shift+G (Ctrl off macOS) for the same steps. Escape returns focus to the terminal.
 7. Scroll back with Shift+Page Up while output continues. Select **Show new output** and type at the prompt.
 8. Test the menu and selection with mouse reporting disabled. With mouse reporting enabled, use Shift+right-click.
 9. Clear the local buffer with Command+Shift+K or Ctrl+Shift+K. Check that matches disappear and the journal remains.
@@ -48,8 +49,8 @@ Walk:
 4. Use the dock's right-click Open in split; confirm another terminal opens in a split beside the focused terminal, each window with its own head, without touching the existing terminals.
 5. Use Stop and confirm the window stays on the exit bar. Close it with the window's Close control without a running warning. Close a verified idle shell without a warning. Run `cat` in another terminal and check the confirmation. The header has no duplicate Close action.
 
-2026-09-30 queued adoption acceptance: seed eight running terminals, open Terminal from the dock,
-and immediately use New terminal while the adopted terminal's route is settling. The deliberate
+2026-09-30 queued adoption acceptance: set `terminal.max_per_workspace` to 8 (the default is 32 since
+2026-12-24), seed eight running terminals, open Terminal from the dock, and immediately use New terminal while the adopted terminal's route is settling. The deliberate
 new window must use the accepted revision of the preceding adoption; it must show the unchanged
 workspace-cap dialog naming all eight terminals rather than losing the action to a layout revision
 conflict. Ordinary identity-based opens must still preserve their semantic lookup revision fence

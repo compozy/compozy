@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/listcursor"
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -226,12 +227,12 @@ func latestSessionAttempt(steps []cases.Step, sessionID string) string {
 }
 
 func matchedCaseSignal(signals []cases.Signal, search string) *cases.MatchedSignal {
-	needle := strings.ToLower(search)
+	needle := searchtext.MatchKey(search)
 	for index := range signals {
 		signal := &signals[index]
-		if strings.Contains(strings.ToLower(signal.Key), needle) ||
-			strings.Contains(strings.ToLower(signal.Title), needle) ||
-			strings.Contains(strings.ToLower(signal.URL), needle) {
+		if strings.Contains(searchtext.MatchKey(signal.Key), needle) ||
+			strings.Contains(searchtext.MatchKey(signal.Title), needle) ||
+			strings.Contains(searchtext.MatchKey(signal.URL), needle) {
 			title, _ := cases.BoundText(signal.Title, 280)
 			return &cases.MatchedSignal{Key: signal.Key, Title: title}
 		}
@@ -315,7 +316,7 @@ func (b *casePredicateBuilder) search(text string) {
 		return
 	}
 	search := b.bind(text)
-	title := "instr(compozy_unicode_lower(%s),compozy_unicode_lower(" + search + "))>0"
+	title := "instr(compozy_search_key(%s),compozy_search_key(" + search + "))>0"
 	b.where = append(
 		b.where,
 		"("+b.origin+") AND (EXISTS (SELECT 1 FROM case_keys k WHERE k.case_id=c.id AND k.key="+search+")"+

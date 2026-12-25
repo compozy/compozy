@@ -13,18 +13,27 @@ for request in "$@"; do
   id="${request%@*}"
   version="latest"
   if [ "$id" != "$request" ]; then version="${request##*@}"; fi
+  manifest='{"private":true}'
   case "$id" in
     claude-agent-acp | codex-acp) package="@agentclientprotocol/$id" ;;
-    pi-acp) package="pi-acp" ;;
+    pi-acp)
+      package="pi-acp"
+      # pi-acp asks for zod 3, which has no fix for GHSA-mrhx-c7xc-m3w5. Only its ACP SDK uses zod,
+      # through "zod/v4", and the SDK also accepts zod 4.
+      manifest='{"private":true,"overrides":{"zod":"^4.6.6"}}'
+      ;;
     qwen-code) package="@qwen-code/qwen-code" ;;
     *) echo "unknown adapter: $id" >&2; exit 1 ;;
   esac
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  printf '{\n  "private": true\n}\n' >"$work/package.json"
+  temporary="$(mktemp -d)"
+  trap 'rm -rf "$temporary"' EXIT
+  # npm writes the directory name into the lockfile, so the directory has a fixed one.
+  work="$temporary/baseline"
+  mkdir "$work"
+  printf '%s\n' "$manifest" >"$work/package.json"
   (cd "$work" && npm install --package-lock-only --ignore-scripts --save-exact --no-audit --no-fund \
     --registry=https://registry.npmjs.org/ "$package@$version")
   mkdir -p "$root/$id"
   cp "$work/package.json" "$work/package-lock.json" "$root/$id/"
-  rm -rf "$work"
+  rm -rf "$temporary"
 done

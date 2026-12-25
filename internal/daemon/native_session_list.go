@@ -217,7 +217,7 @@ func (n *daemonNativeTools) sessionListRows(
 	placements map[string]store.SessionPlacement,
 ) ([]contract.SessionPayload, error) {
 	var err error
-	payload := core.SessionPayloadsFromInfos(infos)
+	payload := core.SessionPayloadsFromInfos(infos, n.deps.Config.Session.Spawn.MaxChildren)
 	if includeHealth {
 		pageReader, ok := n.deps.Sessions.(core.SessionHealthPageReader)
 		if !ok {
@@ -226,7 +226,9 @@ func (n *daemonNativeTools) sessionListRows(
 				"session health page capability is unavailable",
 			)
 		}
-		payload, err = core.SessionPayloadsWithPageHealth(ctx, infos, pageReader)
+		payload, err = core.SessionPayloadsWithPageHealth(
+			ctx, infos, n.deps.Config.Session.Spawn.MaxChildren, pageReader,
+		)
 		if err != nil {
 			return nil, err
 		}

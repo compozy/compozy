@@ -116,6 +116,7 @@ func withHandlerServices(cfg *handlerConfig, base *core.BaseHandlerConfig) *core
 	base.SessionChanges = cfg.sessionChanges
 	base.SessionPanels = cfg.sessionPanels
 	base.TelemetryStatus = cfg.telemetryStatus
+	base.HeldSources = cfg.heldSources
 	base.Ingress = cfg.ingress
 	base.MigrationNotices = cfg.migrationNotices
 	base.Computers = cfg.computers

@@ -34,6 +34,9 @@ Integrated Browser · S5 · US-005 · E2E-004
 13. Restore a profile with a dormant tab that has no window. Verify the preview counts it. Cancel the operation.
 14. Connect to a computer without preview support. Verify the update message, disabled **Clear data** button and unchanged cookies.
 15. Inspect the preview request. Verify one `GET` to `/browser-profiles/{id}/clear-preview` and no `POST` before confirmation.
+16. Open a headless page that embeds a page of another site. Check the arguments of the Chromium process for `--site-per-process`.
+    Read a snapshot, click a button in the embedded page and copy text from it. Change the appearance of the tab to Dark.
+    Expect the embedded page to follow the appearance. Record the memory of the Chromium processes with 5 such tabs.
 
 ## Keep agent accounts separate
 

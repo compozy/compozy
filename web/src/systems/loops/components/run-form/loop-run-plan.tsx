@@ -2,6 +2,8 @@ import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
 import { Eyebrow, Pill } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import { humanizeLoopNodeId } from "../../lib/loop-node-labels";
 import type { LoopDryRunPreview } from "../../types";
 
@@ -13,6 +15,8 @@ export function LoopRunPlan({ plan }: LoopRunPlanProps) {
   const locale = useLocale();
 
   const inputEntries = Object.entries(plan.resolved_inputs ?? {});
+  const generation = plan.generation;
+  const count = plan.nodes.length;
   return (
     <div
       className="@container/plan rounded-lg bg-card shadow-card p-4 wrap-anywhere"
@@ -20,12 +24,11 @@ export function LoopRunPlan({ plan }: LoopRunPlanProps) {
     >
       <div className="flex items-center gap-2">
         <Eyebrow className="text-muted-foreground">
-          {m.loops_dry_run_round({}, { locale })} {plan.generation} {m.loops_plan_2({}, { locale })}
+          {m.loops_dry_run_plan_of_round({ generation }, { locale })}
         </Eyebrow>
       </div>
       <p className="mt-1.5 text-form-label leading-relaxed text-muted-foreground">
-        {m.loops_your_inputs_look_good_this_is_what_round({}, { locale })} {plan.generation}{" "}
-        {m.loops_would_run_nothing_was_started({}, { locale })}
+        {m.loops_your_inputs_look_good_round_would_run_this({ generation }, { locale })}
       </p>
       {inputEntries.length > 0 ? (
         <div className="mt-3">
@@ -47,8 +50,9 @@ export function LoopRunPlan({ plan }: LoopRunPlanProps) {
       ) : null}
       <div className="mt-3">
         <Eyebrow className="text-subtle">
-          {m.loops_plan({}, { locale })} {plan.nodes.length}{" "}
-          {plan.nodes.length === 1 ? m.loops_step({}, { locale }) : m.loops_steps({}, { locale })}
+          {isSingular(count, locale)
+            ? m.loops_plan_steps_one({ count }, { locale })
+            : m.loops_plan_steps_other({ count }, { locale })}
         </Eyebrow>
         <ol className="mt-1.5 flex flex-col gap-1">
           {plan.nodes.map((node, index) => (

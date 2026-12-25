@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -187,6 +188,7 @@ func newHandlerFixtureWithRuntime(
 	engine.GET("/sessions/:session_id/transcript", handlers.SessionTranscript)
 	engine.GET("/sessions/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	engine.GET("/sessions/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
+	engine.GET("/sessions/:session_id/transcript/images/:digest", handlers.SessionTranscriptImage)
 	engine.POST("/sessions", handlers.CreateSession)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id", handlers.GetSession)
 	engine.PATCH("/workspaces/:workspace_id/sessions/:session_id", handlers.RenameSession)
@@ -258,8 +260,14 @@ func newHandlerFixtureWithRuntime(
 	engine.GET("/automation/triggers/:id/runs", handlers.AutomationTriggerRuns)
 	engine.GET("/automation/runs", handlers.ListAutomationRuns)
 	engine.GET("/automation/runs/:id", handlers.GetAutomationRun)
-	engine.POST("/webhooks/global/:endpoint", handlers.DeliverGlobalWebhook)
-	engine.POST("/webhooks/workspaces/:workspace_id/:endpoint", handlers.DeliverWorkspaceWebhook)
+	engine.POST(
+		"/webhooks/global/:endpoint",
+		handlers.WebhookHandler(automationpkg.AutomationScopeGlobal, core.WebhookIngressPolicy{}),
+	)
+	engine.POST(
+		"/webhooks/workspaces/:workspace_id/:endpoint",
+		handlers.WebhookHandler(automationpkg.AutomationScopeWorkspace, core.WebhookIngressPolicy{}),
+	)
 
 	engine.GET("/scheduler", handlers.GetScheduler)
 	engine.POST("/scheduler/pause", handlers.PauseScheduler)

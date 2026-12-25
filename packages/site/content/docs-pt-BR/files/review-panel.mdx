@@ -26,11 +26,13 @@ O painel começa com 45% da largura da janela. Você pode ajustar a largura entr
 | **Branch**     | Do ancestral comum com a branch base até a árvore de trabalho, incluindo arquivos sem commit e não rastreados. |
 | **Sem commit** | De `HEAD` até a árvore de trabalho, incluindo arquivos não rastreados.                                         |
 
-Se o Git não encontrar uma base para a raiz, só a opção **Sem commit** estará disponível.
+Se o Git não encontrar uma base para a raiz, só a opção **Sem commit** estará disponível. Em um repositório sem commits, ela mostra todos os arquivos como novos.
 
 ### Base
 
-A base padrão é a branch base da worktree. Se não houver uma, o sistema tenta a branch padrão do remoto, depois `main` e, por último, `master`. O seletor lista branches locais e remotas, filtra enquanto você digita e marca a opção **padrão**. Você também pode usar qualquer referência que o Git consiga resolver, como `main~1` ou uma tag. Se a base não existir mais, você verá **Base não encontrada** e **Escolher base**. Se uma base salva deixar de existir, Alterações descarta a seleção, volta à base padrão e informa “A base `<ref>` não existe mais. Exibindo as alterações em relação à base padrão.”
+A base padrão é a branch base da worktree. Se não houver uma, o sistema tenta a branch padrão do remoto, depois `main` e, por último, `master`. Depois de um merge ou rebase, a branch pode conter commits mais novos da branch padrão do remoto. Nesse caso, essa branch padrão passa a ser a base, e Alterações mostra só o trabalho da branch. Uma branch criada sobre outra branch mantém essa outra branch como base.
+
+O seletor lista branches locais e remotas, filtra enquanto você digita e marca a opção **padrão**. Você também pode usar qualquer referência que o Git consiga resolver, como `main~1` ou uma tag. Se a base não existir mais, você verá **Base não encontrada** e **Escolher base**. Se uma base salva deixar de existir, Alterações descarta a seleção, volta à base padrão e informa “A base `<ref>` não existe mais. Exibindo as alterações em relação à base padrão.”
 
 ### Leitura do diff
 
@@ -50,7 +52,7 @@ A base padrão é a branch base da worktree. Se não houver uma, o sistema tenta
 
 ### Atualização e dados desatualizados
 
-Alterações acompanha o fluxo ao vivo da sessão. Quando as chamadas de ferramentas do agente terminam ou o turno acaba, o resumo é atualizado uma vez após uma breve pausa. Apenas os arquivos com mudanças de conteúdo são recarregados. Dar foco à janela da sessão, inclusive ao voltar de outra janela do CompozyOS, ou selecionar **Atualizar** também atualiza o resumo.
+Alterações acompanha o fluxo ao vivo da sessão. Quando as chamadas de ferramentas do agente terminam ou o turno acaba, o resumo é atualizado uma vez após uma breve pausa. Apenas os arquivos com mudanças de conteúdo são recarregados. As linhas que você está lendo continuam na tela até o novo diff substituí-las. Dar foco à janela da sessão, inclusive ao voltar de outra janela do CompozyOS, ou selecionar **Atualizar** também atualiza o resumo.
 
 O CompozyOS compara cada patch com o resumo de origem. Se a branch avançar ou um arquivo mudar durante o carregamento do patch, o CompozyOS recarregará uma vez o resumo e os arquivos afetados. Se os dados continuarem desatualizados, o painel mostrará **Não foi possível atualizar · Tentar novamente** e manterá o último diff válido na tela.
 

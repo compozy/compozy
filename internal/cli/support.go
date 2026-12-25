@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -95,6 +94,9 @@ func runSupportBundleCommand(cmd *cobra.Command, deps commandDeps, opts supportB
 	if err != nil {
 		return err
 	}
+	if mode, err := resolveInheritedOutputFormat(cmd); err == nil && mode == OutputHuman {
+		cmd.PrintErrln(humanLabel("Creating the support bundle. This can take some minutes."))
+	}
 	includeStatus := !opts.noStatus
 	created, err := client.CreateSupportBundle(cmd.Context(), CreateSupportBundleRequest{
 		Yes:           confirmed,
@@ -111,8 +113,11 @@ func runSupportBundleCommand(cmd *cobra.Command, deps commandDeps, opts supportB
 	if err != nil {
 		return err
 	}
-	if err := downloadSupportBundle(cmd.Context(), client, operation.OperationID, path); err != nil {
-		return err
+	// The default path is the archive of a daemon that uses the same home, so no copy is necessary.
+	if strings.TrimSpace(opts.outputPath) != "" || !supportArchiveStored(path, operation.SizeBytes) {
+		if err := downloadSupportBundle(cmd.Context(), client, operation.OperationID, path); err != nil {
+			return err
+		}
 	}
 	return writeSupportBundleResult(cmd, supportBundleResult{
 		Operation: operation,
@@ -135,18 +140,18 @@ func confirmSupportBundleCreation(cmd *cobra.Command, yes bool) (bool, error) {
 	if !supportBundleInputIsTerminal(input) {
 		return false, cliErrorf("cli: support bundle creation requires --yes when stdin is not interactive")
 	}
-	return readSupportBundleConsent(input, cmd.ErrOrStderr())
+	return readSupportBundleConsent(cmd.Context(), input, cmd.ErrOrStderr())
 }
 
-func readSupportBundleConsent(input io.Reader, output io.Writer) (bool, error) {
-	const message = "Support bundles include redacted config, log tail, provider metadata, " +
-		"event summaries, and status artifacts. Create support bundle? [y/N] "
+func readSupportBundleConsent(ctx context.Context, input io.Reader, output io.Writer) (bool, error) {
+	const message = "Support bundles include redacted config, log tails, crash reports, update history, " +
+		"provider metadata, event summaries, and status artifacts. Create support bundle? [y/N] "
 	if _, err := fmt.Fprint(output, humanLabel(message)); err != nil {
 		return false, wrapCLIError("cli: write support bundle consent prompt", err)
 	}
-	line, err := bufio.NewReader(input).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, wrapCLIError("cli: read support bundle consent", err)
+	line, err := readPromptLine(ctx, input, output, "cli: read support bundle consent")
+	if err != nil {
+		return false, err
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {
@@ -280,6 +285,11 @@ func resolveSupportBundleOutputPath(
 		return "", wrapCLIError("cli: inspect support bundle output path", err)
 	}
 	return resolved, nil
+}
+
+func supportArchiveStored(path string, sizeBytes int64) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() == sizeBytes
 }
 
 func downloadSupportBundle(

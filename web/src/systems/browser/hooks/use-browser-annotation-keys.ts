@@ -1,3 +1,4 @@
+import { isImeKey } from "@compozy/ui";
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { BrowserAnnotationEditor } from "./use-browser-annotations";
 import type { BrowserAnnotationTool } from "../lib/browser-annotations";
@@ -13,7 +14,7 @@ export function useBrowserAnnotationKeys(editor: BrowserAnnotationEditor, idle: 
   const handle = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target;
     if (
-      event.isComposing ||
+      isImeKey(event) ||
       event.defaultPrevented ||
       !idle ||
       editor.busy ||
@@ -46,7 +47,8 @@ export function useBrowserAnnotationKeys(editor: BrowserAnnotationEditor, idle: 
   useEffect(() => {
     const node = panel.current;
     if (!node) return;
-    node.focus({ preventScroll: true });
+    // The comment keeps the focus when the panel moves to or from the layer above the page.
+    if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
     function key(event: KeyboardEvent) {
       handle(event);
     }

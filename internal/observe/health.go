@@ -2,15 +2,12 @@ package observe
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -24,25 +21,25 @@ const (
 	sessionActivityHealthStatusActive  = "active"
 	sessionActivityHealthStatusWarning = "warning"
 	sessionActivityHealthStatusStalled = "stalled"
-	maxFailureHealthBytes              = 2048
 	observeHealthStatusOK              = "ok"
 	observeHealthStatusDegraded        = "degraded"
-	// The measurement stats every session database on disk. Clients poll status each 10 seconds, so a shorter
-	// lifetime measures again on every poll. A session start, a stop, and a retention sweep still invalidate it.
-	sessionDBSizeCacheTTL = time.Minute
 )
 
-type sessionDBSizeCacheEntry struct {
-	valid     bool
-	dir       string
-	dirMod    time.Time
-	cachedAt  time.Time
-	sizeBytes int64
+// RuntimeSummary is the part of the health snapshot that the daemon reads from its live state.
+type RuntimeSummary struct {
+	UptimeSeconds  int64
+	ActiveSessions int
+	ActiveAgents   int
+	Version        string
 }
 
 // Health is the daemon-local observability health snapshot.
 type Health struct {
-	Status             string                  `json:"status"`
+	Status string `json:"status"`
+	// Reasons explains Status. A reason of severity info does not degrade it.
+	Reasons []HealthReason `json:"reasons,omitempty"`
+	// RecentUse lists the agents and providers with session activity in the last 30 days.
+	RecentUse          []store.SessionUse      `json:"-"`
 	UptimeSeconds      int64                   `json:"uptime_seconds"`
 	ActiveSessions     int                     `json:"active_sessions"`
 	ActiveAgents       int                     `json:"active_agents"`
@@ -109,6 +106,24 @@ type SessionActivityHealth struct {
 	StallReason        string     `json:"stall_reason,omitempty"`
 }
 
+// RuntimeSummary returns the counts, uptime and version for readers that do not show the health report.
+func (o *Observer) RuntimeSummary(ctx context.Context) (RuntimeSummary, error) {
+	activeSessions, activeAgents, _, _, err := o.activeSnapshot(ctx)
+	if err != nil {
+		return RuntimeSummary{}, err
+	}
+	return RuntimeSummary{
+		UptimeSeconds:  o.uptimeSeconds(),
+		ActiveSessions: activeSessions,
+		ActiveAgents:   activeAgents,
+		Version:        o.versionSource().Version,
+	}, nil
+}
+
+func (o *Observer) uptimeSeconds() int64 {
+	return max(int64(o.now().Sub(o.startedAt).Seconds()), 0)
+}
+
 // Health returns the current daemon-local observability health snapshot.
 func (o *Observer) Health(ctx context.Context) (Health, error) {
 	activeSessions, activeAgents, activities, liveIDs, err := o.activeSnapshot(ctx)
@@ -116,12 +131,12 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		return Health{}, err
 	}
 
-	globalDBSize, err := databaseSize(o.registry.Path())
+	globalDBSize, err := globalDatabaseSize(o.registry.Path())
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: measure global database size: %w", err)
 	}
 
-	sessionDBSize, err := o.cachedSessionDBSize(o.homePaths.SessionsDir)
+	sessionDBSize, err := o.sessionDBSize.read(ctx, o.homePaths.SessionsDir, o.now())
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: measure session database size: %w", err)
 	}
@@ -134,7 +149,7 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: collect scheduler pause health: %w", err)
 	}
-	failureHealth, err := o.collectFailureHealth(ctx)
+	failureHealth, failureReasons, err := o.collectFailureHealth(ctx)
 	if err != nil {
 		return Health{}, err
 	}
@@ -142,8 +157,11 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 	if err != nil {
 		return Health{}, err
 	}
+	recentUse, err := o.recentSessionUse(ctx)
+	if err != nil {
+		return Health{}, err
+	}
 
-	uptimeSeconds := max(int64(o.now().Sub(o.startedAt).Seconds()), 0)
 	retentionHealth := o.retentionHealthSnapshot()
 	persistenceHealth := PersistenceHealth{
 		Status:             persistenceStatus(retentionHealth),
@@ -151,13 +169,17 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		SessionDBSizeBytes: sessionDBSize,
 	}
 
+	reasons := slices.Concat(
+		retentionReasons(retentionHealth),
+		failureReasons,
+		agentProbeReasons(agentProbes, recentUse, o.now().Add(-agentProbeUseWindow)),
+	)
+
 	return Health{
-		Status: observeHealthStatus(
-			persistenceHealth.Status,
-			failureHealth.Status,
-			agentProbeStatus(agentProbes),
-		),
-		UptimeSeconds:      uptimeSeconds,
+		Status:             healthReasonStatus(reasons),
+		Reasons:            reasons,
+		RecentUse:          recentUse,
+		UptimeSeconds:      o.uptimeSeconds(),
 		ActiveSessions:     activeSessions,
 		ActiveAgents:       activeAgents,
 		GlobalDBSizeBytes:  globalDBSize,
@@ -180,24 +202,6 @@ func persistenceStatus(retention RetentionHealth) string {
 	return observeHealthStatusOK
 }
 
-func observeHealthStatus(statuses ...string) string {
-	for _, status := range statuses {
-		if strings.TrimSpace(status) == observeHealthStatusDegraded {
-			return observeHealthStatusDegraded
-		}
-	}
-	return observeHealthStatusOK
-}
-
-func agentProbeStatus(probes []acp.ProbeResult) string {
-	for _, probe := range probes {
-		if strings.TrimSpace(probe.Status) != "" && strings.TrimSpace(probe.Status) != acp.ProbeStatusOK {
-			return observeHealthStatusDegraded
-		}
-	}
-	return observeHealthStatusOK
-}
-
 func (o *Observer) collectAgentProbeHealth(ctx context.Context) ([]acp.ProbeResult, error) {
 	if o.agentProbeSource == nil {
 		return nil, nil
@@ -210,42 +214,6 @@ func (o *Observer) collectAgentProbeHealth(ctx context.Context) ([]acp.ProbeResu
 		Timeout: o.agentProbeTimeout,
 		Now:     o.now,
 	}), nil
-}
-
-func (o *Observer) collectFailureHealth(ctx context.Context) (FailureHealth, error) {
-	summary, err := o.registry.SessionFailureSummary(ctx, store.ReadScope{AllProfiles: true})
-	if err != nil {
-		return FailureHealth{}, fmt.Errorf("observe: read failure summary: %w", err)
-	}
-	health := FailureHealth{Status: observeHealthStatusOK, Total: summary.Total, ByKind: summary.ByKind}
-	for kind, count := range summary.ByKind {
-		if count > 0 && failureDegradesHealth(kind) {
-			health.Status = observeHealthStatusDegraded
-		}
-	}
-	for i := range summary.Recent {
-		info := &summary.Recent[i]
-		failure := info.Failure.Normalize()
-		health.Recent = append(health.Recent, SessionFailureHealth{
-			SessionID:       strings.TrimSpace(info.ID),
-			AgentName:       strings.TrimSpace(info.AgentName),
-			Provider:        strings.TrimSpace(info.Provider),
-			WorkspaceID:     strings.TrimSpace(info.WorkspaceID),
-			State:           strings.TrimSpace(info.State),
-			FailureKind:     failure.Kind,
-			Summary:         diagnostics.RedactAndBound(failure.Summary, maxFailureHealthBytes),
-			CrashBundlePath: diagnostics.RedactAndBound(failure.CrashBundlePath, maxFailureHealthBytes),
-			UpdatedAt:       info.UpdatedAt,
-		})
-	}
-	if health.Total == 0 {
-		health.ByKind = nil
-	}
-	return health, nil
-}
-
-func failureDegradesHealth(kind store.FailureKind) bool {
-	return kind != store.FailureCanceled
 }
 
 func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActivityHealth, map[string]struct{}, error) {
@@ -365,117 +333,4 @@ func cloneHealthTime(value *time.Time) *time.Time {
 	}
 	cloned := value.UTC()
 	return &cloned
-}
-
-func (o *Observer) invalidateSessionDBSizeCache() {
-	if o == nil {
-		return
-	}
-	o.sessionDBSizeMu.Lock()
-	o.sessionDBSizeCache.valid = false
-	o.sessionDBSizeMu.Unlock()
-}
-
-func (o *Observer) cachedSessionDBSize(sessionsDir string) (int64, error) {
-	cleanDir := strings.TrimSpace(sessionsDir)
-	if cleanDir == "" {
-		return 0, nil
-	}
-	dirInfo, err := os.Stat(cleanDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	dirMod := dirInfo.ModTime()
-	now := o.now()
-
-	o.sessionDBSizeMu.Lock()
-	entry := o.sessionDBSizeCache
-	o.sessionDBSizeMu.Unlock()
-	if entry.valid && entry.dir == cleanDir && entry.dirMod.Equal(dirMod) {
-		age := now.Sub(entry.cachedAt)
-		if age >= 0 && age < sessionDBSizeCacheTTL {
-			return entry.sizeBytes, nil
-		}
-	}
-
-	total, err := totalSessionDBSize(cleanDir)
-	if err != nil {
-		return 0, err
-	}
-	o.sessionDBSizeMu.Lock()
-	o.sessionDBSizeCache = sessionDBSizeCacheEntry{
-		valid:     true,
-		dir:       cleanDir,
-		dirMod:    dirMod,
-		cachedAt:  now,
-		sizeBytes: total,
-	}
-	o.sessionDBSizeMu.Unlock()
-	return total, nil
-}
-
-func totalSessionDBSize(sessionsDir string) (int64, error) {
-	cleanDir := strings.TrimSpace(sessionsDir)
-	if cleanDir == "" {
-		return 0, nil
-	}
-
-	dir, err := os.Open(cleanDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	// Unsorted ReadDir avoids O(N log N) sorting and reuses d_type from getdirentries.
-	entries, readErr := dir.ReadDir(-1)
-	closeErr := dir.Close()
-	if readErr != nil {
-		return 0, readErr
-	}
-	if closeErr != nil {
-		return 0, closeErr
-	}
-
-	var total int64
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		size, err := databaseSize(store.SessionDBFile(filepath.Join(cleanDir, entry.Name())))
-		if err != nil {
-			return 0, err
-		}
-		total += size
-	}
-
-	return total, nil
-}
-
-func databaseSize(path string) (int64, error) {
-	cleanPath := strings.TrimSpace(path)
-	if cleanPath == "" {
-		return 0, nil
-	}
-
-	var total int64
-	candidates := [3]string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"}
-	for _, candidate := range candidates {
-		info, err := os.Stat(candidate)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return 0, err
-		}
-		if !info.IsDir() {
-			total += info.Size()
-		}
-	}
-
-	return total, nil
 }

@@ -183,6 +183,9 @@ func (e *CallExecutor) refreshAuth(
 	if err != nil {
 		return mcpauth.Status{}, fmt.Errorf("mcp: build auth config: %w", err)
 	}
+	if toolspkg.FreshMCPDiscovery(ctx) {
+		ctx = mcpauth.WithRetryNow(ctx)
+	}
 	return e.auth.Refresh(ctx, cfg)
 }
 

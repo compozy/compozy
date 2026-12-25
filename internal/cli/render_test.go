@@ -210,6 +210,32 @@ func TestListBundleRendersJSONHumanAndToon(t *testing.T) {
 	}
 }
 
+func TestCommandOutputWithoutMachineRenderer(t *testing.T) {
+	t.Parallel()
+	bundle := outputBundle{
+		jsonValue: map[string]any{"id": "one", "state": "ready"},
+		human:     func() (string, error) { return "one", nil },
+	}
+	for _, tc := range []struct {
+		mode OutputFormat
+		want string
+	}{
+		{OutputJSONL, "{\"id\":\"one\",\"state\":\"ready\"}\n"},
+		{OutputToon, "{\n  \"id\": \"one\",\n  \"state\": \"ready\"\n}\n"},
+	} {
+		t.Run("Should print the JSON value as "+string(tc.mode), func(t *testing.T) {
+			t.Parallel()
+			cmd, output := newOutputTestCommand(t, tc.mode)
+			if err := writeCommandOutput(cmd, bundle); err != nil {
+				t.Fatalf("writeCommandOutput(%s) error = %v", tc.mode, err)
+			}
+			if output.String() != tc.want {
+				t.Fatalf("%s output = %q, want %q", tc.mode, output.String(), tc.want)
+			}
+		})
+	}
+}
+
 func TestVersionCommandFormats(t *testing.T) {
 	t.Parallel()
 

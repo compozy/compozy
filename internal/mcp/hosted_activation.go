@@ -41,7 +41,7 @@ func (s *HostedService) ActivationCatalog(
 		return tools.AdvertisedCatalog{}, "", ErrHostedBindNotFound
 	}
 	record := s.binds[launch.bindID].clone()
-	if record == nil && launch.everBound {
+	if record == nil && launch.everBound || s.lostBindLocked(launch) {
 		s.mu.Unlock()
 		return tools.AdvertisedCatalog{}, "", ErrHostedBindNotFound
 	}

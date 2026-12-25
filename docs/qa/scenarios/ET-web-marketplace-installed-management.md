@@ -144,3 +144,9 @@ the On or Off label stays next to its switch.
 
 With updates available, narrow the window and check that every update summary is readable and
 Update all remains accessible. Inspect dormant profiles and the expanded placement matrix.
+
+At 390px, the target version stays beside Update, and the server status stays beside Authorize. In
+Portuguese, the complete On or Off word shows beside the switch, and the row does not move when the
+switch changes. Remove uses the name of the row in its title and asks for the technical name.
+
+QA impact 2026-12-25: the paragraph above is new and is not walked.

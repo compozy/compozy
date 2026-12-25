@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -56,12 +57,25 @@ func NewStripe(cfg StripeConfig) (*Stripe, error) {
 }
 
 type stripeFailure struct {
-	Status int
+	Status int // Zero when no answer arrived.
 	Code   string
 }
 
 func (e *stripeFailure) Error() string {
+	if e.Status == 0 {
+		return "cannot reach Stripe"
+	}
 	return fmt.Sprintf("Stripe request failed with status %d", e.Status)
+}
+
+// ErrorClass names the failure for logs.
+func (e *stripeFailure) ErrorClass() string { return providerClass("stripe", e.Status) }
+
+func providerClass(provider string, status int) string {
+	if status == 0 {
+		return provider + "_unreachable"
+	}
+	return provider + "_" + strconv.Itoa(status)
 }
 
 func stripeCode(err error, code string) bool {
@@ -95,7 +109,7 @@ func (s *Stripe) request(
 	}
 	res, err := s.client.Do(req)
 	if err != nil {
-		return errors.New("cannot reach Stripe")
+		return &stripeFailure{}
 	}
 	defer func() {
 		_, drainErr := io.Copy(io.Discard, res.Body)

@@ -27,6 +27,7 @@ Integrated Browser · S9 · US-015 · IT-015 · E2E-009
 7. On a 2× display, repeat in a 2500 × 600 CSS pixel viewport. Check the full mask through the last column.
 8. Delay a frame acknowledgment before the fill. Resume and reconnect both viewers. Confirm that no queued image exposes the value.
 9. Verify that the read-only viewer receives no tainted frame. Check the operator screenshot and annotation crop for the same protection.
+   Verify that the viewer shows a lock and the reason in place of the page.
 
 ## Profile and All Projects coverage
 

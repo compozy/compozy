@@ -23,6 +23,8 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/searchdb"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -175,6 +177,37 @@ func TestHealthFallsBackToRegistryWithoutSessionSource(t *testing.T) {
 	}
 }
 
+func TestGlobalDatabaseSize(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count the telemetry and search databases beside the main database", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		var want int64
+		for index, file := range []string{
+			path,
+			telemetrydb.Path(path),
+			telemetrydb.Path(path) + "-wal",
+			searchdb.Path(path),
+			searchdb.Path(path) + "-shm",
+		} {
+			content := bytes.Repeat([]byte("x"), 1<<index)
+			if err := os.WriteFile(file, content, 0o600); err != nil {
+				t.Fatalf("WriteFile(%q) error = %v", file, err)
+			}
+			want += int64(len(content))
+		}
+		got, err := globalDatabaseSize(path)
+		if err != nil {
+			t.Fatalf("globalDatabaseSize() error = %v", err)
+		}
+		if got != want {
+			t.Fatalf("globalDatabaseSize() = %d, want %d", got, want)
+		}
+	})
+}
+
 func TestSessionDBSizeHelpers(t *testing.T) {
 	t.Parallel()
 
@@ -203,12 +236,17 @@ func TestSessionDBSizeHelpers(t *testing.T) {
 		t.Fatalf("databaseSize() = %d", gotDB)
 	}
 
-	gotTotal, err := totalSessionDBSize(dir)
+	gotTotal, err := totalSessionDBSize(testutil.Context(t), dir)
 	if err != nil {
 		t.Fatalf("totalSessionDBSize() error = %v", err)
 	}
 	if gotTotal != gotDB {
 		t.Fatalf("totalSessionDBSize() = %d, want %d", gotTotal, gotDB)
+	}
+	canceled, cancel := context.WithCancel(testutil.Context(t))
+	cancel()
+	if _, err := totalSessionDBSize(canceled, dir); !errors.Is(err, context.Canceled) {
+		t.Fatalf("totalSessionDBSize(canceled) error = %v, want a stop when the reader leaves", err)
 	}
 
 	empty, err := databaseSize("")
@@ -337,7 +375,7 @@ func TestMissingPathHelpers(t *testing.T) {
 	t.Parallel()
 
 	missingDir := filepath.Join(t.TempDir(), "missing")
-	size, err := totalSessionDBSize(missingDir)
+	size, err := totalSessionDBSize(testutil.Context(t), missingDir)
 	if err != nil {
 		t.Fatalf("totalSessionDBSize(missing) error = %v", err)
 	}

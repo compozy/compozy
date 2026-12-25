@@ -88,7 +88,7 @@ func runConfirmComputerMove(cmd *cobra.Command, client computerMoveClient, id st
 		}
 		if !yes {
 			fmt.Fprint(out, commandLabel(cmd, "Confirm these writers? [y/N] "))
-			if err := readMoveConfirmation(reader, commandLabel(cmd, "writer confirmation declined")); err != nil {
+			if err := readMoveConfirmation(cmd, reader, commandLabel(cmd, "writer confirmation declined")); err != nil {
 				return err
 			}
 		}

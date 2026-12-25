@@ -54,7 +54,9 @@ export function NestedProvenanceMark({
   if (provenance.status === "removed") {
     return (
       <span
-        className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+        aria-label={label}
+        className="flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+        role="img"
         title={label}
       >
         {children}
@@ -67,7 +69,8 @@ export function NestedProvenanceMark({
         render={
           <span
             aria-label={label}
-            className="mt-0.5 flex size-5 shrink-0 cursor-default items-center justify-center rounded-xs text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+            className="flex size-5 shrink-0 cursor-default items-center justify-center rounded-xs text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+            role="img"
             tabIndex={0}
             title={label}
           />

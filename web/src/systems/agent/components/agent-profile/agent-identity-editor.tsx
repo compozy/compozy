@@ -9,6 +9,7 @@ import {
   Button,
   FieldError,
   Input,
+  isImeKey,
   PillGroup,
   Popover,
   PopoverContent,
@@ -322,6 +323,7 @@ export function AgentInlineText({
     if (next !== value) onSave(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Escape") setDraft(null);
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();

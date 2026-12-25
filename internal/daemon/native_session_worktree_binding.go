@@ -77,7 +77,7 @@ func (n *daemonNativeTools) sessionWorktreeBinding(
 		}
 		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
 	}
-	payload := core.SessionPayloadFromInfo(updated)
+	payload := core.SessionPayloadFromInfo(updated, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }
 

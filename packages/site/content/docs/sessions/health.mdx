@@ -99,6 +99,10 @@ To list sessions with health summary attached:
 curl -s "http://localhost:2123/api/sessions?include_health=true"
 ```
 
+`compozy session status` adds what explains the state of the session: `stop_reason`, `stop_detail`,
+`failure`, `runtime`, `supervision`, `computer_move`, and `created_at`. A field that does not apply is
+absent, such as `failure` for a session that did not fail.
+
 `compozy session inspect` adds Heartbeat policy correlation (snapshot id, digest, wake state, last
 audit) and any redacted last-error context for diagnostics.
 

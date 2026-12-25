@@ -10,7 +10,7 @@ import * as React from "react";
 import { XIcon } from "../icons";
 import { defaultDialogInitialFocus } from "../lib/dialog-initial-focus";
 import { DIALOG_CLOSE_BUTTON_CLASS } from "../lib/dialog-shell";
-import { MOTION_DURATION_SLOW, MOTION_EASE_IN_OUT, MOTION_EASE_OUT } from "../lib/motion";
+import { MOTION_DURATION_SLOW, MOTION_EASE_OUT } from "../lib/motion";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import {
@@ -171,7 +171,7 @@ function SheetContent({
                 exit="hidden"
                 transition={{
                   duration: reduced ? 0 : MOTION_DURATION_SLOW,
-                  ease: MOTION_EASE_IN_OUT,
+                  ease: MOTION_EASE_OUT,
                 }}
               />
             }

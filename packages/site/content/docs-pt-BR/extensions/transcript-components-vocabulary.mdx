@@ -9,7 +9,7 @@ Cada exemplo representa um nó. Inclua o nó em `children` de um `card` ou `stac
 
 <section id="node-examples">
 
-### card
+## card
 
 É a raiz da maioria dos blocos. O título aparece no cabeçalho do cartão. Um cartão aninhado aparece como uma seção com uma linha fina acima dela.
 
@@ -26,7 +26,7 @@ Cada exemplo representa um nó. Inclua o nó em `children` de um `card` ou `stac
 }
 ```
 
-### stack
+## stack
 
 Organiza os elementos filhos em coluna, linha ou grade. A grade usa uma coluna quando a largura do cartão é inferior a 420 px. Uma sequência horizontal de nós `stat` aparece em uma única faixa de indicadores.
 
@@ -38,7 +38,7 @@ Organiza os elementos filhos em coluna, linha ou grade. A grade usa uma coluna q
 }
 ```
 
-### text
+## text
 
 Texto simples. `variant: "callout"` exibe um aviso de uma linha na cor indicada por `tone`.
 
@@ -53,7 +53,7 @@ Texto simples. `variant: "callout"` exibe um aviso de uma linha na cor indicada 
 }
 ```
 
-### markdown
+## markdown
 
 Markdown seguro, sem HTML. Os marcadores `[n]` levam ao item `n` de um nó `sources` no mesmo nível.
 
@@ -61,13 +61,13 @@ Markdown seguro, sem HTML. Os marcadores `[n]` levam ao item `n` de um nó `sour
 { "type": "markdown", "props": { "content": "Retention rose **6 points** after the change [1]." } }
 ```
 
-### badge
+## badge
 
 ```json
 { "type": "badge", "props": { "label": "Canary", "tone": "warning" } }
 ```
 
-### metadata
+## metadata
 
 Pares de rótulos e valores. `image` é uma URL `https:` que aponta para um avatar pequeno. `icon` é um token de ícone.
 
@@ -83,7 +83,7 @@ Pares de rótulos e valores. `image` é uma URL `https:` que aponta para um avat
 }
 ```
 
-### table
+## table
 
 As colunas definem o tipo e o formato das células. A ação “Copiar como planilha” do CompozyOS copia a tabela com os valores separados por tabulações.
 
@@ -127,7 +127,7 @@ As colunas definem o tipo e o formato das células. A ação “Copiar como plan
 }
 ```
 
-### stat
+## stat
 
 Exibe um número. Com `previous`, o CompozyOS mostra a variação, como “−6”. `goodWhen` define a cor da variação. Com `"down"`, as reduções aparecem em verde.
 
@@ -144,7 +144,7 @@ Exibe um número. Com `previous`, o CompozyOS mostra a variação, como “−6�
 }
 ```
 
-### progress
+## progress
 
 Use `value` de 0 a 1 ou `null` enquanto o valor for desconhecido. A barra usa a cor de aviso a partir de `warnAt`. Ao chegar a 1, exibe “Limite atingido”.
 
@@ -152,7 +152,7 @@ Use `value` de 0 a 1 ou `null` enquanto o valor for desconhecido. A barra usa a 
 { "type": "progress", "props": { "value": 0.86, "label": "API calls", "warnAt": 0.8 } }
 ```
 
-### image
+## image
 
 Só URLs `https:` exibem imagens. O CompozyOS descarta imagens sem URL válida.
 
@@ -167,7 +167,7 @@ Só URLs `https:` exibem imagens. O CompozyOS descarta imagens sem URL válida.
 }
 ```
 
-### actions
+## actions
 
 Botões. Ações `url` abrem um link e ações `copy` copiam texto. Os demais tipos só aparecem onde o host pode executá-los.
 
@@ -194,7 +194,7 @@ Botões. Ações `url` abrem um link e ações `copy` copiam texto. Os demais ti
 }
 ```
 
-### chart
+## chart
 
 `line`, `area`, `bar`, `stacked`, `sparkline` ou `heatmap`. Os valores de `previous` aparecem em uma linha tracejada. `null` indica uma lacuna. `limit` traça uma linha de referência pontilhada.
 
@@ -218,7 +218,7 @@ Botões. Ações `url` abrem um link e ações `copy` copiam texto. Os demais ti
 }
 ```
 
-### breakdown
+## breakdown
 
 Mostra as partes de um todo em uma barra ou em um anel. Use esse nó no lugar de um gráfico de pizza.
 
@@ -236,7 +236,7 @@ Mostra as partes de um todo em uma barra ou em um anel. Use esse nó no lugar de
 }
 ```
 
-### list
+## list
 
 Linhas com valores opcionais no início e no fim. Use o controle “Mais N” para ver as linhas que excedem `max`.
 
@@ -262,7 +262,7 @@ Linhas com valores opcionais no início e no fim. Use o controle “Mais N” pa
 }
 ```
 
-### timeline
+## timeline
 
 Use `steps` para um processo e `agenda` para uma agenda.
 
@@ -280,7 +280,7 @@ Use `steps` para um processo e `agenda` para uma agenda.
 }
 ```
 
-### gallery
+## gallery
 
 Cartões com imagens em duas ou três colunas.
 
@@ -305,7 +305,7 @@ Cartões com imagens em duas ou três colunas.
 }
 ```
 
-### draft
+## draft
 
 Uma mensagem para o operador enviar. A ação `copy` ou `prompt_session` com `"content": "$active_draft"` usa a variante selecionada pelo operador.
 
@@ -328,7 +328,7 @@ Uma mensagem para o operador enviar. A ação `copy` ou `prompt_session` com `"c
 }
 ```
 
-### sources
+## sources
 
 Fontes numeradas para os marcadores `[n]` do conteúdo Markdown no mesmo nível.
 
@@ -348,7 +348,7 @@ Fontes numeradas para os marcadores `[n]` do conteúdo Markdown no mesmo nível.
 }
 ```
 
-### choice
+## choice
 
 Uma pergunta com duas a cinco opções. Quando o operador seleciona uma opção, o CompozyOS pede confirmação e envia o título da opção à mesma sessão.
 

@@ -72,6 +72,7 @@ type Service struct {
 	tombstoneOrder      []terminalKey
 	pendingByScope      map[terminalScope]int
 	pendingDaemon       int
+	pendingExecs        int
 	workspaceProducers  map[string]int
 	registeredProducers map[string]int
 	unpublishedExecs    map[terminalKey]*session

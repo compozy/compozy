@@ -28,6 +28,7 @@ import {
 import type { AgentSessionApproval } from "../../lib/agent-settings-draft";
 import type { AgentPayload } from "../../types";
 import { EditorHead } from "./editor-head";
+import { ReadOnlyNotice } from "./editor-states";
 import { PermissionRulesSection } from "./permission-rules-section";
 import { UnsavedDock } from "./unsaved-dock";
 
@@ -49,7 +50,6 @@ export interface AgentPermissionsViewProps {
   /** The Settings level an on-demand agent follows when nothing is set. */
   settingsLevel?: string;
   readOnly: boolean;
-  owner?: string;
   changes: number;
   saving: boolean;
   blocked?: string;
@@ -198,7 +198,7 @@ const REACH_OPTIONS = (
 export function AgentPermissionsView(props: AgentPermissionsViewProps) {
   const locale = useLocale();
 
-  const { agent, level, legacyLevel, sessionApproval, readOnly, owner } = props;
+  const { agent, level, legacyLevel, sessionApproval, readOnly } = props;
   const alwaysOn = agent.kind === "always_on";
   const effective = level === "" && alwaysOn ? ALWAYS_ON_DEFAULT_PERMISSION : level;
   const reach = sessionApproval || "children";
@@ -216,63 +216,57 @@ export function AgentPermissionsView(props: AgentPermissionsViewProps) {
     })
   );
   return (
-    <div className="flex flex-col gap-8" data-testid="agent-permissions-page">
+    <div className="flex min-w-0 flex-col gap-6 py-2" data-testid="agent-permissions-page">
       <EditorHead
         agent={agent}
         subtitle={m.agent_editors_choose_how_much_it_can_do_without_you({}, { locale })}
         title={m.agent_editors_permissions({}, { locale })}
       />
-      {readOnly ? (
-        <Alert data-testid="agent-permissions-read-only">
-          <AlertDescription>
-            {m.agent_editors_owner_read_only(
-              { owner: owner ?? m.agent_editors_an_extension({}, { locale }) },
-              { locale }
-            )}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <FormSection
-        help={levelHelp}
-        title={m.agent_editors_what_can_it_do_on_its_own({}, { locale })}
-      >
-        {legacyLevel ? (
-          <p className="text-small-body text-warning" data-testid="agent-permissions-legacy">
-            {m.agent_editors_legacy_mode({ mode: legacyLevel }, { locale })}
-          </p>
-        ) : null}
-        <LevelGroup {...props} alwaysOn={alwaysOn} />
-        {effective ? (
-          <LevelNote
-            degraded={props.degraded}
-            level={effective}
-            providerName={props.providerName}
-            reviewer={props.reviewer}
-          />
-        ) : null}
-      </FormSection>
-      {alwaysOn ? (
+      {readOnly ? <ReadOnlyNotice agent={agent} /> : null}
+      {/* The sections carry their own rule and space, so no gap goes between them. */}
+      <div className="flex min-w-0 flex-col">
         <FormSection
-          help={m.agent_editors_only_you_can_change_this_an_agent_cant({}, { locale })}
-          title={m.agent_editors_whose_requests_can_it_answer({}, { locale })}
+          help={levelHelp}
+          title={m.agent_editors_what_can_it_do_on_its_own({}, { locale })}
         >
-          <RadioCardGroup
-            aria-label={m.agent_editors_approval_reach({}, { locale })}
-            className="flex flex-col"
-            data-testid="agent-permissions-reach"
-            disabled={readOnly}
-            onValueChange={props.onSessionApprovalChange}
-            options={reachOptions}
-            value={reach}
-          />
+          {legacyLevel ? (
+            <p className="text-small-body text-warning" data-testid="agent-permissions-legacy">
+              {m.agent_editors_legacy_mode({ mode: legacyLevel }, { locale })}
+            </p>
+          ) : null}
+          <LevelGroup {...props} alwaysOn={alwaysOn} />
+          {effective ? (
+            <LevelNote
+              degraded={props.degraded}
+              level={effective}
+              providerName={props.providerName}
+              reviewer={props.reviewer}
+            />
+          ) : null}
         </FormSection>
-      ) : null}
-      <PermissionRulesSection
-        invalid={props.invalidRule}
-        onChange={props.onRulesChange}
-        readOnly={readOnly}
-        rules={props.rules}
-      />
+        {alwaysOn ? (
+          <FormSection
+            help={m.agent_editors_only_you_can_change_this_an_agent_cant({}, { locale })}
+            title={m.agent_editors_whose_requests_can_it_answer({}, { locale })}
+          >
+            <RadioCardGroup
+              aria-label={m.agent_editors_approval_reach({}, { locale })}
+              className="flex flex-col"
+              data-testid="agent-permissions-reach"
+              disabled={readOnly}
+              onValueChange={props.onSessionApprovalChange}
+              options={reachOptions}
+              value={reach}
+            />
+          </FormSection>
+        ) : null}
+        <PermissionRulesSection
+          invalid={props.invalidRule}
+          onChange={props.onRulesChange}
+          readOnly={readOnly}
+          rules={props.rules}
+        />
+      </div>
       {readOnly ? null : (
         <UnsavedDock
           blocked={props.blocked}

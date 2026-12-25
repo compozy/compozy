@@ -49,3 +49,13 @@ mouse, no control in the topbar shows a focus ring. Development evidence only; t
 outstanding.
 
 qa-impact: 2026-11-13 window-tabs-split S10. In-product windows lost minimize and zoom; their head keeps Close window and, inside a split, Move to new tab. The native Electron window controls are unchanged and still minimize, zoom and close the whole app window. Walk: on packaged macOS, confirm the traffic lights still minimize and zoom the app window, and an in-product window head shows no minimize or zoom button.
+
+qa-impact: 2026-12-24 dialogs, menus and toasts take the clicks that fall on the topbar band. Before,
+the native drag area of the topbar was still active under them. Walk on the packaged app at 1280 x 800:
+
+1. Open **Create agent** and click once on the middle of its close button. The dialog closes and the window does not move.
+2. Close a toast with one click on its close button. The first toast starts below the topbar.
+3. Open the workspaces overview and click its empty top band. The overview closes.
+4. With no dialog open, drag the window by an empty part of the topbar. The window still moves.
+
+Not walked yet. No automated test can read native drag areas.

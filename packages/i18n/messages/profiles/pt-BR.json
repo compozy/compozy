@@ -104,7 +104,6 @@
     "profiles_deleted_the_name_is_free": "Perfil {name} excluído. O nome está disponível.",
     "profiles_could_not_switch_profile": "Não foi possível trocar de perfil.",
     "profiles_current": "atual",
-    "profiles_unarchive_3": "desarquivar",
     "profiles_show_all_profiles": "Mostrar todos os perfis",
     "profiles_no_profiles_match": "Nenhum perfil corresponde a \"{query}\".",
     "profiles_work_is_separate_per_profile_project_folders_and": "Cada perfil tem seu próprio trabalho. Os perfis compartilham as pastas de projetos e as ferramentas da máquina.",

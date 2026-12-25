@@ -86,9 +86,7 @@ func (r *Registry) scanConfiguredGlobalRoots(
 			return nil, nil, err
 		}
 		maps.Copy(snapshots, result.Snapshots)
-		if err := recordSidecarSnapshots(result.Paths, snapshots); err != nil {
-			return nil, nil, err
-		}
+		recordSidecarSnapshots(result.Paths, snapshots)
 		scans = append(scans, configuredRootScan{spec: root, result: result})
 	}
 	return scans, snapshots, nil
@@ -151,15 +149,16 @@ func (r *Registry) loadRootSkillPaths(
 		if err := checkRegistryContext(ctx); err != nil {
 			return err
 		}
-		skill, content, err := parseSkillFileDocument(skillPath)
+		skill, scan, err := r.parseSkillFile(skillPath)
 		if err != nil {
 			appendSkillDiagnostic(diagnostics, skillDefinitionFailedDiagnostic(skillPath, root.SourceSlug, err))
 			continue
 		}
 		if err := r.assignRootAndProvenance(skill, root); err != nil {
-			return err
+			appendSkillDiagnostic(diagnostics, skillDefinitionFailedDiagnostic(skillPath, root.SourceSlug, err))
+			continue
 		}
-		if !r.processSkillWithDiagnostics(dst, skill, content, disabledSkills, diagnostics) {
+		if !r.processSkillWithDiagnostics(dst, skill, scan.warnings(skill), disabledSkills, diagnostics) {
 			continue
 		}
 		*candidates = append(*candidates, cloneSkill(skill))
@@ -181,7 +180,7 @@ func (r *Registry) loadWorkspaceSkills(
 			return nil, nil, nil, err
 		}
 
-		skill, content, err := parseSkillFileDocument(path.filePath)
+		skill, scan, err := r.parseSkillFile(path.filePath)
 		if err != nil {
 			diagnostics = append(
 				diagnostics,
@@ -190,9 +189,13 @@ func (r *Registry) loadWorkspaceSkills(
 			continue
 		}
 		if err := r.assignRootAndProvenance(skill, path.root); err != nil {
-			return nil, nil, nil, err
+			diagnostics = append(
+				diagnostics,
+				skillDefinitionFailedDiagnostic(path.filePath, path.root.SourceSlug, err),
+			)
+			continue
 		}
-		if !r.processSkillWithDiagnostics(skills, skill, content, disabledSkills, &diagnostics) {
+		if !r.processSkillWithDiagnostics(skills, skill, scan.warnings(skill), disabledSkills, &diagnostics) {
 			continue
 		}
 		candidates = append(candidates, cloneSkill(skill))
@@ -223,12 +226,12 @@ func (r *Registry) loadBundledSkills(
 			return err
 		}
 
-		skill, content, err := parseBundledSkillDocument(bundledFS, skillPath)
+		skill, _, err := parseBundledSkillDocument(bundledFS, skillPath)
 		if err != nil {
 			appendSkillDiagnostic(diagnostics, skillDefinitionFailedDiagnostic(skillPath, registryBundledKey, err))
 			continue
 		}
-		if !r.processSkillWithDiagnostics(dst, skill, content, disabledSkills, diagnostics) {
+		if !r.processSkillWithDiagnostics(dst, skill, nil, disabledSkills, diagnostics) {
 			continue
 		}
 		*candidates = append(*candidates, cloneSkill(skill))
@@ -238,22 +241,21 @@ func (r *Registry) loadBundledSkills(
 }
 
 func (r *Registry) processSkill(dst map[string]*Skill, skill *Skill, content string, disabledSkills []string) bool {
-	return r.processSkillWithDiagnostics(dst, skill, content, disabledSkills, nil)
+	return r.processSkillWithDiagnostics(dst, skill, VerifySkillContent(skill, content), disabledSkills, nil)
 }
 
 func (r *Registry) processSkillWithDiagnostics(
 	dst map[string]*Skill,
 	skill *Skill,
-	content string,
+	warnings []Warning,
 	disabledSkills []string,
 	diagnostics *[]SkillDiagnostic,
 ) bool {
 	r.applyDisabled(skill, disabledSkills)
 
 	verifyErr := r.verifyMarketplaceSkill(skill)
-	var warnings []Warning
-	if skill.Source != SourceBundled {
-		warnings = VerifyContent(content)
+	if skill.Source == SourceBundled {
+		warnings = nil
 	}
 	r.logVerificationWarnings(skill, warnings)
 	if verifyErr != nil {

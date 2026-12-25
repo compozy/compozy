@@ -43,6 +43,11 @@ another profile and verify run/request lists and `@user&all_profiles=true` retai
 and owner labels. Worker coverage lives in the canonical Goal command and SQLite loop suites; the
 full User-session transport journey waits for U2 integration.
 
+QA impact 2026-12-25: in the same User session, pause, resume, stop, and clear the Goal. Then ask the
+agent to use `compozy__goal_get`, `compozy__goal_control`, and `compozy__goal_report`. The three tools
+must be available without a `workspace` input, and a project workspace in `compozy__goal_control` must
+be refused.
+
 ### Verified external waits (#1149)
 
 Use a provider-free acpmock worker that calls the real `compozy__monitor_create` tool during its
@@ -60,6 +65,9 @@ pending, and with a prior queued input registering a monitor before the Goal tic
 Neither may submit Goal work or compaction while the wait is live. Pause and Stop while waiting must
 remain effective; an explicit complete claim must still reach the judge. Check Waiting and Pause
 in the Web Goal strip and inspect the CLI/HTTP Goal snapshot. A stuck wait must pause with a reason.
+Set a small token budget on the run and let a sibling node use it during the wait. The Goal must stop
+with the budget cause within ten seconds after the sibling node ends. The next turn after a wake must
+start within ten seconds.
 
 2026-11-02 baseline: issue #1149 reproduced before the fix for timers and async children. Both
 consumed 8/8 turns and exhausted before the wait ended. acpmock drove the real native-tool and

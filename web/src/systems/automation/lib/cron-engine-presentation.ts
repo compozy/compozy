@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
-import { pad2, parseCron } from "./cron-engine-parsing";
+import { decodeCron, pad2 } from "./cron-engine-parsing";
 
 const dowLongForLocale = (locale = getLocale()) =>
   [
@@ -22,28 +22,15 @@ const dowShortForLocale = (locale = getLocale()) =>
     m.automation_fri({}, { locale }),
     m.automation_sat({}, { locale }),
   ] as const;
-const monthShortForLocale = (locale = getLocale()) =>
-  [
-    m.automation_jan({}, { locale }),
-    m.automation_feb({}, { locale }),
-    m.automation_mar({}, { locale }),
-    m.automation_apr({}, { locale }),
-    m.automation_may({}, { locale }),
-    m.automation_jun({}, { locale }),
-    m.automation_jul({}, { locale }),
-    m.automation_aug({}, { locale }),
-    m.automation_sep({}, { locale }),
-    m.automation_oct({}, { locale }),
-    m.automation_nov({}, { locale }),
-    m.automation_dec({}, { locale }),
-  ] as const;
-
 export function formatClock(hour: number, minute: number): string {
   return `${pad2(hour)}:${pad2(minute)}`;
 }
 
-function weekdayPhrase(set: Set<number>, locale = getLocale()): string {
-  const days = [...set].sort((left, right) => left - right);
+function clockPhrase({ hour, minute }: { hour: number; minute: number }, locale = getLocale()) {
+  return m.automation_at_value({ value: formatClock(hour, minute) }, { locale });
+}
+
+function weekdayPhrase(days: readonly number[], locale = getLocale()): string {
   if (days.length === 5 && days.join(",") === "1,2,3,4,5")
     return m.automation_every_weekday({}, { locale });
   if (days.length === 2 && days.join(",") === "0,6") return m.automation_weekends({}, { locale });
@@ -57,81 +44,34 @@ function weekdayPhrase(set: Set<number>, locale = getLocale()): string {
 
 /** Plain-language rendering of a cron expression, or `null` for custom shapes. */
 export function humanCron(expr: string, locale = getLocale()): string | null {
-  const parts = String(expr).trim().split(/\s+/);
-  const parsed = parseCron(expr, locale);
-  if (!parsed) return null;
-
-  const [minuteField, hourField, domField, monthField, dowField] = parts;
-  const token = (field: string): number | null =>
-    !field.includes(",") && !field.includes("-") && !field.includes("/") && field !== "*"
-      ? Number.parseInt(field, 10)
-      : null;
-  const minute = token(minuteField);
-  const hour = token(hourField);
-  const everyMatch = minuteField.match(/^\*\/(\d+)$/);
-
-  if (
-    everyMatch &&
-    hourField === "*" &&
-    domField === "*" &&
-    monthField === "*" &&
-    dowField === "*"
-  ) {
-    return m.automation_every_value_minutes({ value: everyMatch[1] }, { locale });
-  }
-  if ([minuteField, hourField, domField, monthField, dowField].every(field => field === "*")) {
-    return m.automation_every_minute({}, { locale });
-  }
-  if (
-    minute !== null &&
-    hourField === "*" &&
-    domField === "*" &&
-    monthField === "*" &&
-    dowField === "*"
-  ) {
-    return minute === 0
-      ? m.automation_every_hour_on_the_hour({}, { locale })
-      : m.automation_every_hour_at_value({ value: pad2(minute) }, { locale });
-  }
-  if (minute !== null && hour !== null && domField === "*" && monthField === "*") {
-    const isMidnight = hour === 0 && minute === 0;
-    const time = isMidnight
-      ? m.automation_midnight({}, { locale })
-      : m.automation_at_value({ value: formatClock(hour, minute) }, { locale });
-    if (dowField === "*")
-      return isMidnight
+  const model = decodeCron(expr);
+  switch (model?.frequency) {
+    case "minutes":
+      return model.everyMinutes === 1
+        ? m.automation_every_minute({}, { locale })
+        : m.automation_every_value_minutes({ value: String(model.everyMinutes) }, { locale });
+    case "hourly":
+      return model.hourlyMinute === 0
+        ? m.automation_every_hour_on_the_hour({}, { locale })
+        : m.automation_every_hour_at_value({ value: pad2(model.hourlyMinute) }, { locale });
+    case "daily":
+      return model.hour === 0 && model.minute === 0
         ? m.automation_every_day_at_midnight({}, { locale })
-        : m.automation_every_day_time({ time }, { locale });
-    return `${weekdayPhrase(parsed.dayOfWeek.set, locale)} ${isMidnight ? m.automation_at_midnight({}, { locale }) : time}`;
-  }
-  if (
-    minute !== null &&
-    hour !== null &&
-    monthField === "*" &&
-    dowField === "*" &&
-    domField !== "*"
-  ) {
-    const day = token(domField);
-    if (day !== null)
+        : m.automation_every_day_time({ time: clockPhrase(model, locale) }, { locale });
+    case "weekly":
+      return `${weekdayPhrase(model.weekdays, locale)} ${
+        model.hour === 0 && model.minute === 0
+          ? m.automation_at_midnight({}, { locale })
+          : clockPhrase(model, locale)
+      }`;
+    case "monthly":
       return m.automation_on_day_day_of_every_month_at_value(
-        { day, value: formatClock(hour, minute) },
+        { day: model.monthDay, value: formatClock(model.hour, model.minute) },
         { locale }
       );
+    default:
+      return null;
   }
-  return null;
-}
-
-export function formatAbsoluteUtc(date: Date, locale = getLocale()): string {
-  return (
-    m.automation_value_value2_value3(
-      {
-        value: dowShortForLocale(locale)[date.getUTCDay()],
-        value2: monthShortForLocale(locale)[date.getUTCMonth()],
-        value3: date.getUTCDate(),
-      },
-      { locale }
-    ) + formatClock(date.getUTCHours(), date.getUTCMinutes())
-  );
 }
 
 export function formatRelative(date: Date, now: number = Date.now(), locale = getLocale()): string {
@@ -167,7 +107,6 @@ export function scheduleConstants(locale = getLocale()) {
   return {
     DOW_LONG: dowLongForLocale(locale),
     DOW_SHORT: dowShortForLocale(locale),
-    MONTH_SHORT: monthShortForLocale(locale),
   } as const;
 }
 
@@ -177,8 +116,5 @@ export const SCHEDULE_CONSTANTS = {
   },
   get DOW_SHORT() {
     return scheduleConstants().DOW_SHORT;
-  },
-  get MONTH_SHORT() {
-    return scheduleConstants().MONTH_SHORT;
   },
 } as const;

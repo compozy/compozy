@@ -76,7 +76,10 @@ func (m *Manager) UpdateJob(ctx context.Context, job Job) (Job, error) {
 	if err := ValidateImmutableJobTarget(currentStored, next); err != nil {
 		return Job{}, err
 	}
-	if err := m.validateJobDefinition(ctx, next); err != nil {
+	if err := m.validateJobUpdate(ctx, currentStored, next); err != nil {
+		return Job{}, err
+	}
+	if err := validateOneTimeSchedule(currentStored.Schedule, next.Schedule, m.now()); err != nil {
 		return Job{}, err
 	}
 

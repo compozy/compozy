@@ -125,6 +125,22 @@ describe("cmd-palette argument validation (UT-121)", () => {
     expect(submission.state.focusField).toBe("tag");
   });
 
+  it("Should accept the start of an option while the operator types it, and still block it", () => {
+    const state = fill(createArgsState(captureCommand()), {
+      title: "Standup follow-ups",
+      tag: "in",
+    });
+    expect(state.fields[1]?.error).toBe("");
+    const submission = submitArgs(state);
+    expect(submission.values).toBeNull();
+    expect(submission.state.fields[1]?.error).toBe("expected one of inbox, idea");
+  });
+
+  it("Should state a missing value in the locale", () => {
+    const submission = submitArgs(createArgsState(captureCommand()), "pt-BR");
+    expect(submission.state.fields[0]?.error).toBe("obrigatório");
+  });
+
   it("Should clear a field message as soon as the value becomes valid", () => {
     const blocked = fill(createArgsState(captureCommand()), { tag: "archive" });
     expect(blocked.fields[1]?.error).not.toBe("");

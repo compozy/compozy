@@ -1,0 +1,6 @@
+# Report a vulnerability in private. Do not open a public issue.
+Contact: https://github.com/compozy/compozy/security
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en, pt-BR
+Canonical: https://compozy.com/.well-known/security.txt
+Policy: https://github.com/compozy/compozy/blob/main/SECURITY.md

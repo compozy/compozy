@@ -90,6 +90,41 @@ describe("createComputerSessionsApi", () => {
     expect((await api.get(REF)).session_labels).toBeUndefined();
   });
 
+  it("Should show the new name of a project after a minute, and nothing after a sign-out", async () => {
+    const { api, answers, sent } = setup({
+      "GET /api/sessions": {
+        body: {
+          sessions: [
+            { ...session, session_labels: [urgent] },
+            { ...session, id: "ses_2" },
+          ],
+          page: { has_more: false },
+        },
+      },
+    });
+    const now = jest.spyOn(Date, "now").mockReturnValue(0);
+    const projects = async () => (await api.list(REF.computerId)).projects;
+    const reads = () => sent("GET /api/workspaces").length;
+    await projects();
+    answers["GET /api/workspaces"] = {
+      body: { workspaces: [{ id: "ws_platform", name: "payments" }] },
+    };
+
+    now.mockReturnValue(59_000);
+    expect(await projects()).toEqual([{ id: "ws_platform", name: "platform" }]);
+    expect(reads()).toBe(1);
+
+    now.mockReturnValue(60_000);
+    await projects();
+    expect(await projects()).toEqual([{ id: "ws_platform", name: "payments" }]);
+    expect(reads()).toBe(2);
+
+    api.reset();
+    expect((await api.get(REF)).session_labels).toBeUndefined();
+    expect(reads()).toBe(3);
+    now.mockRestore();
+  });
+
   it("Should send the order and each facet as the computer reads them", async () => {
     const { api, sent } = setup({
       "GET /api/sessions": {
@@ -147,6 +182,25 @@ describe("createComputerSessionsApi", () => {
     });
     await api.clearRuntime(REF, 5);
     expect(sent(`DELETE ${SESSION}/runtime`)[0]!.url.search).toBe("?expected_revision=5");
+  });
+
+  it("Should start a session on an older computer, which refuses the key", async () => {
+    let refused = false;
+    const { api, sent } = setup({
+      "POST /api/sessions": () => {
+        if (refused) return { status: 201, body: { session } };
+        refused = true;
+        return { status: 403, body: { code: "field_not_allowed_for_device_kind", error: "No." } };
+      },
+    });
+    const input = { workspaceId: REF.workspaceId, agentName: "coder", idempotencyKey: "start-1" };
+    await expect(api.create(REF.computerId, input)).resolves.toMatchObject({ id: REF.sessionId });
+
+    const fields = { workspace: REF.workspaceId, agent_name: "coder" };
+    expect(sent("POST /api/sessions").map(request => request.body)).toEqual([
+      { ...fields, idempotency_key: "start-1" },
+      fields,
+    ]);
   });
 
   it("Should map the runtime options of the computer", async () => {
@@ -229,12 +283,81 @@ describe("createComputerSessionsApi", () => {
     // A request of a subagent names its parent and the subagent.
     report("session_attention_changed", { session_id: "ses_parent", source_session_id: "ses_sub" });
     report("session_catalog_changed", { kind: "label_catalog", session_id: "" });
+    report("session_catalog_changed", { kind: "deleted", session_id: "ses_replay" });
+    // A computer with an earlier release does not say that only a turn makes progress.
+    report("session_catalog_changed", {
+      kind: "upserted",
+      session_id: "ses_replay",
+      activity_only: true,
+    });
     report("heartbeat", {});
     expect(onEvent.mock.calls).toEqual([
       [{ sessionIds: ["ses_replay"] }],
       [{ sessionIds: ["ses_parent", "ses_sub"] }],
-      [{ sessionIds: [] }],
+      [{ sessionIds: [], wholeList: true }],
+      [{ sessionIds: ["ses_replay"], wholeList: true }],
+      [{ sessionIds: ["ses_replay"], activityOnly: true }],
     ]);
+  });
+
+  it("Should share one change stream of a computer between its owners", () => {
+    const streams: {
+      report(event: string, data: unknown): void;
+      fail(code: string): void;
+      close: jest.Mock;
+    }[] = [];
+    const openStream: ComputerTransport["openStream"] = (
+      _id,
+      _path,
+      _cursor,
+      onEvent,
+      handlers
+    ) => {
+      const close = jest.fn();
+      streams.push({
+        report: (event, data) => onEvent({ id: "1", event, data: JSON.stringify(data) }),
+        fail: code => handlers.onError?.(Object.assign(new Error("Lost."), { code })),
+        close,
+      });
+      return { close };
+    };
+    const { api } = setup({}, { openStream });
+    const owner = () => {
+      const handlers = { onEvent: jest.fn(), onError: jest.fn(), onClose: jest.fn() };
+      return { ...handlers, stream: api.watchList(REF.computerId, handlers) };
+    };
+    const change = { kind: "upserted", session_id: "ses_replay" };
+    const list = owner();
+    const session = owner();
+    expect(streams).toHaveLength(1);
+    streams[0]!.report("session_catalog_changed", change);
+    expect(list.onEvent).toHaveBeenCalledTimes(1);
+    expect(session.onEvent).toHaveBeenCalledTimes(1);
+
+    // The open session leaves, and the list still needs the stream.
+    session.stream.close();
+    streams[0]!.report("session_catalog_changed", change);
+    expect(session.onEvent).toHaveBeenCalledTimes(1);
+    expect(list.onEvent).toHaveBeenCalledTimes(2);
+    expect(streams[0]!.close).not.toHaveBeenCalled();
+
+    // In the background the stream waits. A dropped one ends, so the next owner opens another.
+    streams[0]!.fail("suspended");
+    expect(list.onClose).not.toHaveBeenCalled();
+    const next = owner();
+    expect(streams).toHaveLength(1);
+    streams[0]!.fail("tunnel_lost");
+    expect(streams[0]!.close).toHaveBeenCalledTimes(1);
+    expect(list.onError).toHaveBeenCalledTimes(2);
+    expect(list.onClose).toHaveBeenCalledTimes(1);
+    expect(next.onClose).toHaveBeenCalledTimes(1);
+
+    const later = owner();
+    expect(streams).toHaveLength(2);
+    list.stream.close();
+    expect(streams[1]!.close).not.toHaveBeenCalled();
+    later.stream.close();
+    expect(streams[1]!.close).toHaveBeenCalledTimes(1);
   });
 
   it("Should unwrap the result of a prompt and of a queued message", async () => {

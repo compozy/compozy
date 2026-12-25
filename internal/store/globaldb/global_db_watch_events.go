@@ -51,6 +51,8 @@ type normalizedWatchEventsQuery struct {
 	streams     map[string]int64
 	kinds       []string
 	limit       int
+	// since is the lower time limit of ReadMatches. The zero time is before each stored row.
+	since time.Time
 }
 
 // ReadCursors returns the current max replay cursor for each requested stream.
@@ -76,7 +78,8 @@ func (g *WatchEventsRepo) ReadCursors(
 	return cursors, nil
 }
 
-// ReadMatches returns replay rows strictly after each stream cursor.
+// ReadMatches returns replay rows strictly after each stream cursor and not older than the lower
+// time limit of the query.
 func (g *WatchEventsRepo) ReadMatches(
 	ctx context.Context,
 	query looppkg.WatchEventsQuery,
@@ -100,15 +103,19 @@ func (g *WatchEventsRepo) ReadMatches(
 }
 
 func normalizeWatchEventsQuery(query looppkg.WatchEventsQuery) (normalizedWatchEventsQuery, error) {
-	workspaceID := strings.TrimSpace(query.WorkspaceID)
-	if workspaceID == "" {
-		return normalizedWatchEventsQuery{}, fmt.Errorf("%w: workspace_id is required", looppkg.ErrValidation)
-	}
 	if err := query.ReadScope.Validate(); err != nil {
 		return normalizedWatchEventsQuery{}, fmt.Errorf(
 			"%w: watch-events read scope: %w",
 			looppkg.ErrValidation,
 			err,
+		)
+	}
+	// An empty workspace is the User scope, which exists only inside one profile.
+	workspaceID := strings.TrimSpace(query.WorkspaceID)
+	if workspaceID == "" && query.ReadScope.AllProfiles {
+		return normalizedWatchEventsQuery{}, fmt.Errorf(
+			"%w: workspace_id is required to read watch events of all profiles",
+			looppkg.ErrValidation,
 		)
 	}
 	streams := make(map[string]int64, len(query.Streams))
@@ -155,6 +162,7 @@ func normalizeWatchEventsQuery(query looppkg.WatchEventsQuery) (normalizedWatchE
 		streams:     streams,
 		kinds:       kinds,
 		limit:       limit,
+		since:       query.Since.UTC(),
 	}, nil
 }
 

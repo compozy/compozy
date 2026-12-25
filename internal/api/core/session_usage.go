@@ -2,9 +2,11 @@ package core
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/store"
@@ -52,8 +54,10 @@ func (h *BaseHandlers) SessionUsage(c *gin.Context) {
 	}
 	input, err := h.sessionContextInput(c.Request.Context(), sessionID, info)
 	if err != nil {
-		h.sessionStreamLogger().
-			WarnContext(c.Request.Context(), "api: session context unavailable", "session_id", sessionID, "error", err)
+		h.sessionStreamLogger().Log(
+			c.Request.Context(), loggerpkg.ErrorLevel(err, slog.LevelWarn),
+			"api: session context unavailable", "session_id", sessionID, "error", err,
+		)
 	}
 	payload.Context = contextUsagePayload(contextusage.Derive(input))
 	if err == nil {

@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	"strings"
@@ -141,9 +139,11 @@ func promptExtensionUnverifiedConsent(cmd *cobra.Command, flag, message string) 
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), message); err != nil {
 		return wrapCLIError("cli: write extension trust prompt", err)
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return wrapCLIError("cli: read extension trust prompt", err)
+	line, err := readPromptLine(
+		cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "cli: read extension trust prompt",
+	)
+	if err != nil {
+		return err
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {

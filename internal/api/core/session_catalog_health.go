@@ -20,7 +20,7 @@ func (h *BaseHandlers) sessionPayloadsWithOptionalHealth(
 	var payloads []contract.SessionPayload
 	var err error
 	if !includeHealth {
-		payloads = SessionPayloadsFromInfos(infos)
+		payloads = SessionPayloadsFromInfos(infos, h.Config.Session.Spawn.MaxChildren)
 	} else {
 		if h.SessionHealth == nil {
 			return nil, errSessionHealthMissing
@@ -29,7 +29,7 @@ func (h *BaseHandlers) sessionPayloadsWithOptionalHealth(
 		if !ok {
 			return nil, errSessionHealthMissing
 		}
-		payloads, err = SessionPayloadsWithPageHealth(ctx, infos, pageReader)
+		payloads, err = SessionPayloadsWithPageHealth(ctx, infos, h.Config.Session.Spawn.MaxChildren, pageReader)
 		if err != nil {
 			return nil, err
 		}
@@ -51,6 +51,7 @@ func (h *BaseHandlers) sessionPayloadsWithOptionalHealth(
 func SessionPayloadsWithPageHealth(
 	ctx context.Context,
 	infos []*session.Info,
+	spawnMaxChildren int,
 	pageReader SessionHealthPageReader,
 ) ([]contract.SessionPayload, error) {
 	if pageReader == nil {
@@ -65,7 +66,7 @@ func SessionPayloadsWithPageHealth(
 		if info == nil {
 			continue
 		}
-		payload := SessionPayloadFromInfo(info)
+		payload := SessionPayloadFromInfo(info, spawnMaxChildren)
 		health, exists := healthByID[payload.ID]
 		if !exists {
 			return nil, fmt.Errorf(

@@ -394,6 +394,7 @@ func (c *Client) ListPeerComputerMoves(ctx context.Context) (*[]Journal, error) 
 // ListPermissionEntriesParams carries the path, query, and header parameters.
 type ListPermissionEntriesParams struct {
 	Days        *string `url:"days"`
+	Tz          *string `url:"tz"`
 	Agent       *string `url:"agent"`
 	Unattended  *bool   `url:"unattended"`
 	Profile     *string `url:"profile"`
@@ -406,6 +407,9 @@ func (c *Client) ListPermissionEntries(ctx context.Context, params ListPermissio
 	query := url.Values{}
 	if params.Days != nil {
 		query.Set("days", *params.Days)
+	}
+	if params.Tz != nil {
+		query.Set("tz", *params.Tz)
 	}
 	if params.Agent != nil {
 		query.Set("agent", *params.Agent)

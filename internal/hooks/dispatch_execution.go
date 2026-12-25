@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (h *Hooks) executeDispatch[P any, R any](
+func (h *Hooks) executeDispatch[P profileOwnedHookPayload, R any](
 	ctx context.Context,
 	event HookEvent,
 	payload P,
@@ -88,7 +88,7 @@ func (h *Hooks) executeDispatch[P any, R any](
 	return result, dispatchErr
 }
 
-func (h *Hooks) matchingDispatchHooks[P any](
+func (h *Hooks) matchingDispatchHooks[P profileOwnedHookPayload](
 	event HookEvent,
 	payload P,
 	match matcherFunc[P],
@@ -125,11 +125,16 @@ func (h *Hooks) reportDispatchResult(
 			"pipeline_trace", traceStrings(report.Trace),
 		)
 	case dispatchErr != nil || report.FailedHook != "":
+		cause := dispatchErr
+		if cause == nil {
+			// An optional hook does not stop the dispatch, so only the report has its error.
+			cause = report.FailedCause
+		}
 		logger.Warn(
 			"hook.dispatch.failed",
 			"event", event.String(),
 			"dispatch_depth", dispatchDepth,
-			"error", dispatchErr,
+			"error", cause,
 			"failed_hook", report.FailedHook,
 			"required", report.FailedRequired,
 			"pipeline_trace", traceStrings(report.Trace),

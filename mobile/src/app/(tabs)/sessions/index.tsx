@@ -21,7 +21,7 @@ import { SessionsHeaderActions } from "@/features/sessions/list/sessions-header-
 import { SessionsList } from "@/features/sessions/list/sessions-list";
 import { useSessionActions } from "@/features/sessions/list/use-session-actions";
 import { useSessionSearch } from "@/features/sessions/list/use-session-search";
-import { useSessionsList } from "@/features/sessions/list/use-sessions-list";
+import { useFreshSessionsList, useSessionsList } from "@/features/sessions/list/use-sessions-list";
 import { haptic } from "@/lib/haptics";
 import { useNow } from "@/lib/use-now";
 import { useThemeColor } from "@/theme/use-theme-color";
@@ -33,6 +33,7 @@ export default function SessionsRoute() {
   const params = useLocalSearchParams<{ computer?: string }>();
   const now = useNow();
   const { state: list, refreshing, loadingMore, refresh, loadMore } = useSessionsList();
+  useFreshSessionsList();
   const [facets, setFacets] = useState(NO_FILTER);
   const [search, setSearch] = useState("");
   const { view, change: changeView } = useSessionView();

@@ -380,7 +380,7 @@ func localDaemonProviderAuthProbe(
 		if err != nil {
 			return contract.ProviderAuthProbeResponse{}, err
 		}
-		client, err := deps.newClient(target)
+		client, err := newClientForTarget(deps, target)
 		if err != nil {
 			return contract.ProviderAuthProbeResponse{}, err
 		}
@@ -421,7 +421,11 @@ func newProviderAuthStatusCommand(deps commandDeps) *cobra.Command {
 			if local && remote {
 				return cliErrorf("cli: --local and --remote cannot be used together")
 			}
-			if remote {
+			otherComputer := otherComputerSelected(deps)
+			if otherComputer && local {
+				return computerNotApplicable(cmd, commandVerb(cmd)+" --local")
+			}
+			if remote || otherComputer {
 				client, err := clientFromDeps(deps)
 				if err != nil {
 					return err

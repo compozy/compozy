@@ -135,31 +135,6 @@ func (s *CheckService) preview(ctx context.Context, req CheckRequest) (CheckResu
 	return CheckResult{OccurrenceID: occurrence, State: "running", Preview: true}, nil
 }
 
-func (s *CheckService) recoverPreviews(ctx context.Context) error {
-	repo, ok := s.store.(CheckPreviewStore)
-	if !ok {
-		return nil
-	}
-	rows, err := repo.ListRunningCheckPreviews(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		if row.TriageSessionID != "" {
-			if err := s.dispatcher.Stop(ctx, row.TriageSessionID); err != nil {
-				return err
-			}
-		}
-		req := &FinishRequest{InstanceID: row.InstanceID, OccurrenceID: row.OccurrenceID, Preview: true,
-			Result: string(WakeResultFailed), Reason: string(WakeReasonTriageInterrupted), Now: s.now(),
-			ReadStatus: string(WakeResultFailed)}
-		if err := repo.CompleteCheckPreview(ctx, req); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *CheckService) finishPreview(ctx context.Context, req *FinishRequest) error {
 	repo, ok := s.store.(CheckPreviewStore)
 	if !ok {

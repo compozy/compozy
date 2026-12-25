@@ -11,7 +11,7 @@ Se o aplicativo para desktop falhar ao iniciar, use o arquivo de diagnóstico lo
 compozy app diagnose --bundle --yes -o json
 ```
 
-O comando funciona mesmo se o daemon estiver indisponível. Ele consulta o socket de controle do aplicativo ou o último relatório salvo do desktop. O pacote contém `manifest.json` com os dados sensíveis de `DiagnosticReport` ocultos. Também pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual, com tamanho limitado e dados sensíveis ocultos. Ele sempre exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições. O comando não cria uma operação de pacote de suporte, não envia arquivos e não exclui dados. Use `compozy support bundle` apenas quando o daemon estiver ativo e você precisar de um diagnóstico mais amplo do runtime.
+O comando funciona mesmo se o daemon estiver indisponível. Ele consulta o socket de controle do aplicativo ou o último relatório salvo do desktop. O pacote contém `manifest.json` com os dados sensíveis de `DiagnosticReport` ocultos. Também pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl` da inicialização atual e da que falhou antes dela, com tamanho limitado e dados sensíveis ocultos. Ele sempre exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições. O comando não cria uma operação de pacote de suporte, não envia arquivos e não exclui dados. Use `compozy support bundle` apenas quando o daemon estiver ativo e você precisar de um diagnóstico mais amplo do runtime.
 
 ## Como criar um pacote
 
@@ -21,7 +21,7 @@ Use a CLI na máquina que contém o diretório de dados do CompozyOS.
 compozy support bundle
 ```
 
-No modo interativo, o comando pede consentimento. O pacote inclui metadados operacionais, configurações com dados sensíveis ocultos, um trecho final do log, resumos de eventos recentes, metadados dos provedores e caminhos do diretório de dados. Para automatizar a operação, use `--yes`.
+No modo interativo, o comando pede consentimento. O pacote inclui metadados operacionais, configurações com dados sensíveis ocultos, trechos finais dos logs, relatórios de falhas, o histórico de atualizações, resumos de eventos recentes, metadados dos provedores e caminhos do diretório de dados. Para automatizar a operação, use `--yes`.
 
 ```bash
 compozy support bundle --yes
@@ -35,7 +35,7 @@ A saída estruturada exige autorização explícita para gravar.
 compozy support bundle --yes --json
 ```
 
-O daemon salva o arquivo em `$COMPOZY_HOME/support-bundles/`. Use `--output` para baixar o pacote concluído em um arquivo ou diretório específico.
+O daemon salva o arquivo em `$COMPOZY_HOME/support-bundles/`. Sem `--output`, o comando retorna o caminho desse arquivo. Use `--output` para baixar o pacote concluído em um arquivo ou diretório específico.
 
 ## API de operações
 
@@ -61,25 +61,34 @@ Todo pacote contém `manifest.json`. O manifesto registra a versão do esquema, 
 | `doctor.json`               | Diagnóstico atual do doctor.                                                                 |
 | `status.json`               | Estado do runtime, salvo se a solicitação pedir sua exclusão.                                |
 | `providers.json`            | Inventário e estado dos provedores.                                                          |
-| `config-apply-records.json` | Registros recentes de auditoria da aplicação de configurações.                               |
-| `event-summaries.json`      | Resumos de eventos globais recentes, com tamanho limitado e dados sensíveis ocultos.         |
-| `sessions.json`             | Metadados resumidos das sessões, sem transcrições.                                           |
+| `config-apply-records.json` | Registros recentes de auditoria da aplicação de configurações, do mais novo ao mais antigo.  |
+| `event-summaries.json`      | Resumos de eventos globais recentes, do mais novo ao mais antigo.                            |
+| `sessions.json`             | Metadados resumidos das sessões, sem transcrições. As atualizadas por último vêm primeiro.   |
+| `crash-bundles.json`        | Os 20 pacotes de diagnóstico de falhas de sessão mais recentes.                              |
 | `config-redacted.json`      | Configuração em vigor após a ocultação de dados sensíveis pelo diagnóstico.                  |
-| `logs-tail.txt`             | Trecho final recente de `compozy.log` com os dados sensíveis ocultos pelo diagnóstico.       |
+| `logs-tail.txt`             | Texto recente de `compozy.log`. As cópias da rotação completam o trecho.                     |
+| `daemon-stdio-tail.txt`     | Saída bruta recente do daemon, com o registro de uma falha do próprio daemon.                |
+| `update-history-tail.jsonl` | Registros recentes de atualizações.                                                          |
 | `versions.json`             | Metadados da versão e do build do CompozyOS, do sistema operacional e da arquitetura.        |
 | `home-tree.json`            | Apenas metadados da árvore de diretórios do CompozyOS. O conteúdo dos arquivos fica de fora. |
+
+`config-apply-records.json`, `event-summaries.json`, `sessions.json` e `crash-bundles.json` são listas. Cada uma registra `total`, o número de linhas que existem na fonte, e `included`, o número de linhas no arquivo. Para resumos de eventos e registros de configuração, a fonte é a janela recente que o daemon lê. O arquivo `home-tree.json` lista primeiro as pastas do nível superior e tem no máximo 2.000 entradas.
+
+Os diagnósticos de falhas e a saída do daemon podem conter textos de erro e caminhos. O CompozyOS oculta os dados sensíveis, mas leia o pacote antes de compartilhá-lo.
 
 O contrato v1 exclui transcrições e bancos de eventos de cada sessão. Os pacotes de suporte servem para triagem operacional e não exportam o conteúdo dos prompts.
 
 ## Limites e ocultação de dados sensíveis
 
-O daemon limita o pacote a 25 MiB antes da compactação. O limite é de 1 MiB para a maioria dos artefatos, 2 MiB para o trecho final do log e 5 MiB para resumos de eventos. Se a fonte exceder o limite, o CompozyOS inclui apenas parte do artefato e registra o corte em `manifest.json`.
+O daemon limita o pacote a 25 MiB antes da compactação. O limite é de 1 MiB para a maioria dos artefatos, 2 MiB para o trecho final de `compozy.log` e 5 MiB para resumos de eventos. Se a fonte exceder o limite, o CompozyOS inclui apenas parte do artefato e registra o corte em `manifest.json`. Uma lista mantém as linhas mais novas. Um trecho de log mantém as linhas completas mais novas.
 
-A camada de diagnóstico oculta dados sensíveis em todos os artefatos JSON. Os trechos finais dos logs passam por ocultação com tamanho limitado. A árvore de diretórios inclui apenas metadados dos caminhos. Cabe ao operador proteger a transmissão do arquivo após o download.
+A camada de diagnóstico oculta dados sensíveis em todos os artefatos JSON e em todos os trechos de log. A árvore de diretórios inclui apenas metadados dos caminhos. Cabe ao operador proteger a transmissão do arquivo após o download.
 
 ## Retenção
 
-O daemon mantém as operações na memória durante a execução atual e as remove após o período de retenção dos pacotes de suporte. Os arquivos permanecem em `$COMPOZY_HOME/support-bundles/` até que o operador os remova.
+Uma operação e o arquivo dela em `$COMPOZY_HOME/support-bundles/` expiram 24 horas após a conclusão do pacote. O daemon exclui os dois quando você solicita o próximo pacote. Use `--output` ou copie o arquivo para outra pasta para mantê-lo.
+
+Uma reinicialização do daemon descarta as operações. Um arquivo de um processo anterior do daemon permanece na pasta até que você o exclua.
 
 ## Rotação de logs
 
@@ -91,7 +100,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 ```
 
 Na versão v1, essas chaves são `restart-required`. Reinicie o daemon depois de alterar as configurações de rotação de logs.

@@ -496,6 +496,233 @@ func TestListEventSummariesPreservesHarnessFiltersAndRecentOrdering(t *testing.T
 	}
 }
 
+// Invariant: each ledger read is one bounded page of the newest arrivals, and its cursor reaches
+// every other matching row once. Owner: ObserveRepo. Canonical suite: the ledger reads above.
+func TestListEventSummariesReadsBoundedPages(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 4, 18, 13, 0, 0, 0, time.UTC)
+	allProfiles := store.ReadScope{AllProfiles: true}
+	eventIDs := func(events []EventSummary) string {
+		ids := make([]string, 0, len(events))
+		for _, event := range events {
+			ids = append(ids, event.ID)
+		}
+		return strings.Join(ids, " ")
+	}
+	// The fourth arrival is late: its event time is before the second one.
+	seedLedger := func(t *testing.T) (*GlobalDB, string) {
+		t.Helper()
+		globalDB := openTestGlobalDB(t)
+		root := t.TempDir()
+		first := registerWorkspaceForGlobalTests(t, globalDB, "pages-first", filepath.Join(root, "first"))
+		second := registerWorkspaceForGlobalTests(t, globalDB, "pages-second", filepath.Join(root, "second"))
+		summaries := make([]EventSummary, 0, 7)
+		for _, row := range []struct {
+			id, eventType, workspaceID, outcome string
+			minute                              int
+		}{
+			{id: "a", eventType: "settings.changed", workspaceID: first, minute: 0},
+			{id: "b", eventType: "hook.dispatch.start", workspaceID: second, minute: 10},
+			{id: "c", eventType: "hook.dispatch.complete", workspaceID: first, outcome: "failure", minute: 20},
+			{id: "late", eventType: "settings.changed", workspaceID: first, minute: 5},
+			{id: "d", eventType: "hook.dispatch.start", minute: 30},
+			{id: "e", eventType: "hook.dispatch.complete", workspaceID: first, outcome: "success", minute: 40},
+			{id: "f", eventType: "settings.changed", workspaceID: second, outcome: "warning", minute: 50},
+		} {
+			summaries = append(summaries, EventSummary{
+				ID: row.id, ProfileID: store.DefaultProfileID, WorkspaceID: row.workspaceID,
+				Type: row.eventType, Outcome: row.outcome,
+				Timestamp: base.Add(time.Duration(row.minute) * time.Minute),
+			})
+		}
+		if err := globalDB.WriteEventSummaries(testutil.Context(t), summaries); err != nil {
+			t.Fatalf("WriteEventSummaries() error = %v", err)
+		}
+		return globalDB, first
+	}
+
+	t.Run("Should reach each row once in both directions", func(t *testing.T) {
+		t.Parallel()
+		globalDB, _ := seedLedger(t)
+		ctx := testutil.Context(t)
+
+		var pages []string
+		query := EventSummaryQuery{ReadScope: allProfiles, Limit: 3}
+		for {
+			page, err := store.ReadEventSummaryPage(ctx, query, globalDB.ListEventSummaries)
+			if err != nil {
+				t.Fatalf("ReadEventSummaryPage(%d) error = %v", query.BeforeSequence, err)
+			}
+			pages = append(pages, eventIDs(page.Events))
+			if !page.Truncated {
+				break
+			}
+			query.BeforeSequence = page.NextBeforeSequence
+		}
+		if got, want := strings.Join(pages, " | "), "d e f | late b c | a"; got != want {
+			t.Fatalf("pages to older rows = %q, want %q", got, want)
+		}
+
+		pages = nil
+		query = EventSummaryQuery{ReadScope: allProfiles, Limit: 3, Forward: true}
+		for {
+			page, err := store.ReadEventSummaryPage(ctx, query, globalDB.ListEventSummaries)
+			if err != nil {
+				t.Fatalf("ReadEventSummaryPage(%d) error = %v", query.AfterSequence, err)
+			}
+			pages = append(pages, eventIDs(page.Events))
+			if !page.Truncated {
+				break
+			}
+			query.AfterSequence = page.NextAfterSequence
+		}
+		if got, want := strings.Join(pages, " | "), "a b c | late d e | f"; got != want {
+			t.Fatalf("pages to newer rows = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should return the newest matches of each filter", func(t *testing.T) {
+		t.Parallel()
+		globalDB, workspaceID := seedLedger(t)
+		ownProfile := store.ReadScope{ProfileID: store.DefaultProfileID}
+		for _, tc := range []struct {
+			name  string
+			query EventSummaryQuery
+			want  string
+		}{
+			{name: "profile", query: EventSummaryQuery{ReadScope: ownProfile, Limit: 2}, want: "e f"},
+			{
+				name:  "workspace",
+				query: EventSummaryQuery{ReadScope: ownProfile, WorkspaceID: workspaceID, Limit: 2}, want: "late e",
+			},
+			{
+				name:  "user scope",
+				query: EventSummaryQuery{ReadScope: ownProfile, WorkspaceID: workspaceaccess.UserSelector}, want: "d",
+			},
+			{
+				name:  "type",
+				query: EventSummaryQuery{ReadScope: allProfiles, Type: "settings.changed", Limit: 2}, want: "late f",
+			},
+			{
+				name:  "component with two types",
+				query: EventSummaryQuery{ReadScope: allProfiles, Component: "hook", Limit: 3}, want: "c d e",
+			},
+			{
+				name: "component of a workspace",
+				query: EventSummaryQuery{
+					ReadScope: allProfiles, Component: "hook", WorkspaceID: workspaceID,
+				},
+				want: "c e",
+			},
+			{
+				name:  "component of another type",
+				query: EventSummaryQuery{ReadScope: allProfiles, Component: "hook", Type: "settings.changed"},
+			},
+			{name: "errors", query: EventSummaryQuery{ReadScope: allProfiles, ErrorOnly: true}, want: "c f"},
+			{
+				name:  "one outcome",
+				query: EventSummaryQuery{ReadScope: allProfiles, Outcome: "failure", ErrorOnly: true}, want: "c",
+			},
+			{
+				name:  "contradicting outcome",
+				query: EventSummaryQuery{ReadScope: allProfiles, Outcome: "success", ErrorOnly: true},
+			},
+			{
+				name:  "time window with a late arrival",
+				query: EventSummaryQuery{ReadScope: ownProfile, Since: base.Add(10 * time.Minute)}, want: "b c d e f",
+			},
+			{
+				name:  "time window without rows",
+				query: EventSummaryQuery{ReadScope: ownProfile, Since: base.Add(time.Hour)},
+			},
+			{
+				name: "arrival order",
+				query: EventSummaryQuery{
+					ReadScope: allProfiles, SequenceOrder: true, Limit: 5,
+				},
+				want: "c late d e f",
+			},
+		} {
+			events, err := globalDB.ListEventSummaries(testutil.Context(t), tc.query)
+			if err != nil {
+				t.Fatalf("%s: ListEventSummaries() error = %v", tc.name, err)
+			}
+			if got := eventIDs(events); got != tc.want {
+				t.Fatalf("%s: events = %q, want %q", tc.name, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("Should look for the start of a time window once for all its pages", func(t *testing.T) {
+		t.Parallel()
+		globalDB, _ := seedLedger(t)
+		ctx := testutil.Context(t)
+		floorOf := func(since time.Time) int64 {
+			t.Helper()
+			floor, found, err := globalDB.eventSummaryFloor(
+				ctx,
+				EventSummaryQuery{ReadScope: allProfiles, Since: since},
+			)
+			if err != nil || !found {
+				t.Fatalf("eventSummaryFloor(%s) = %d, %t, %v, want a floor", since, floor, found, err)
+			}
+			return floor
+		}
+		window := base.Add(10 * time.Minute)
+		first := floorOf(window)
+		// A row that disappears without a cleanup shows which floor comes from the first page.
+		if _, err := globalDB.telemetry.DB().ExecContext(
+			ctx, `DELETE FROM event_summaries WHERE seq = ?`, first,
+		); err != nil {
+			t.Fatalf("delete the first row of the window: %v", err)
+		}
+		if next := floorOf(window); next != first {
+			t.Fatalf("floor of the next page = %d, want %d without another read of the window", next, first)
+		}
+		if other := floorOf(window.Add(time.Second)); other <= first {
+			t.Fatalf("floor of another window = %d, want a sequence above %d", other, first)
+		}
+	})
+
+	t.Run("Should bound a read with no limit and with a very large one", func(t *testing.T) {
+		t.Parallel()
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		const rows = store.MaxEventSummaryLimit + 5
+		summaries := make([]EventSummary, 0, rows)
+		for index := range rows {
+			summaries = append(summaries, EventSummary{
+				ID: fmt.Sprintf("bound-%04d", index), ProfileID: store.DefaultProfileID,
+				Type: "settings.changed", Timestamp: base.Add(time.Duration(index) * time.Second),
+			})
+		}
+		if err := globalDB.WriteEventSummaries(ctx, summaries); err != nil {
+			t.Fatalf("WriteEventSummaries() error = %v", err)
+		}
+		for _, tc := range []struct {
+			name             string
+			limit, wantCount int
+		}{
+			{name: "no limit", wantCount: store.DefaultEventSummaryLimit},
+			{name: "large limit", limit: 1 << 30, wantCount: store.MaxEventSummaryLimit},
+		} {
+			page, err := store.ReadEventSummaryPage(ctx, EventSummaryQuery{
+				ReadScope: allProfiles, Limit: tc.limit,
+			}, globalDB.ListEventSummaries)
+			if err != nil {
+				t.Fatalf("%s: ReadEventSummaryPage() error = %v", tc.name, err)
+			}
+			if len(page.Events) != tc.wantCount || !page.Truncated ||
+				page.Events[len(page.Events)-1].ID != summaries[rows-1].ID ||
+				page.NextBeforeSequence != page.Events[0].Sequence {
+				t.Fatalf("%s: page has %d events, truncated = %t, next = %d; want the newest %d and a cursor",
+					tc.name, len(page.Events), page.Truncated, page.NextBeforeSequence, tc.wantCount)
+			}
+		}
+	})
+}
+
 func TestGlobalDBWorkspaceHelperUtilities(t *testing.T) {
 	t.Parallel()
 

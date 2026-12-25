@@ -139,7 +139,7 @@ type Info struct {
 	LastSeenRevision       int64
 	LastSeenAt             *time.Time
 	AttentionChangedAt     *time.Time
-	// EndedEarlyTurnID names the settled turn that ended without delivering work.
+	// EndedEarlyTurnID names the settled turn that ended without delivering work, or marks a failed turn.
 	EndedEarlyTurnID    string
 	PendingInteractions []store.PendingInteraction
 	ArchivedAt          *time.Time
@@ -168,6 +168,7 @@ type Session struct {
 	interactionLifecycleMu       sync.Mutex
 	lifecycleNotifyMu            sync.Mutex // Orders creation and terminal callbacks across activation hooks.
 	hostedMCPRequiresReload      bool
+	startReportsHostedTools      bool // The start tells the reader about unavailable CompozyOS tools.
 	activation                   activationState
 	hostedMCPDigest              string
 	directMCPDigest              string
@@ -327,6 +328,7 @@ type Session struct {
 	metaPath                   string
 	dbPath                     string
 	recorder                   EventRecorder
+	contextHistory             *contextHistory // belongs to recorder
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool

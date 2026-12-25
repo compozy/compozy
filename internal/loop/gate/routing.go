@@ -293,7 +293,7 @@ func defaultRoute(placement Placement, outcome VerdictOutcome) RouteDecision {
 	case VerdictOutcomeTimeout:
 		decision.Action = RouteHalt
 		decision.TerminalStatus = terminalFailed
-		decision.ReasonCode = "gate_timeout"
+		decision.ReasonCode = blockerGateTimeout
 	case VerdictOutcomeInvalidOutput:
 		decision.Action = RouteHalt
 		decision.TerminalStatus = terminalFailed

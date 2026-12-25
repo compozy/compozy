@@ -94,9 +94,19 @@ export function marketplaceSourceDegradedSentence(
   locale: Locale = getLocale()
 ): string {
   const noun = marketplaceSourceNoun(origin, locale);
-  return source.error_class === "source_unreachable"
-    ? m.settings_forms_the_noun_is_not_reachable_right_now({ noun }, { locale })
-    : m.settings_forms_compozyos_could_not_refresh_this_noun({ noun }, { locale });
+  switch (source.error_class) {
+    case "source_unreachable":
+    case "host_unreachable":
+      return m.settings_forms_the_noun_is_not_reachable_right_now({ noun }, { locale });
+    case "repository_not_found":
+      return m.settings_forms_source_repository_not_found({}, { locale });
+    case "authentication_required":
+      return m.settings_forms_source_authentication_required({}, { locale });
+    case "ref_not_found":
+      return m.settings_forms_source_ref_not_found({}, { locale });
+    default:
+      return m.settings_forms_compozyos_could_not_refresh_this_noun({ noun }, { locale });
+  }
 }
 
 export function marketplaceSourceReason(source: MarketplaceSource): string | null {

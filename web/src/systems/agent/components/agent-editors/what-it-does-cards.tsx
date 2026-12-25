@@ -1,4 +1,4 @@
-import { type Locale } from "@compozy/i18n";
+import { type Locale, locales } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
 /** S6's side column: how the agent sounds, and what it must never do. */
@@ -60,11 +60,21 @@ const TONES = (locale: Locale): readonly { value: SoulTone; label: string; sampl
 ];
 
 const NEVER_IDEAS = [
-  { text: "Merge anything on its own", label: m.agent_editors_suggestion_merge },
-  { text: "Delete files", label: m.agent_editors_suggestion_delete },
-  { text: "Message people outside the team", label: m.agent_editors_suggestion_message },
-  { text: "Spend money", label: m.agent_editors_suggestion_spend },
+  m.agent_editors_suggestion_merge,
+  m.agent_editors_suggestion_delete,
+  m.agent_editors_suggestion_message,
+  m.agent_editors_suggestion_spend,
 ];
+
+/** The first ideas that the list does not hold. A saved item keeps the language it was added in. */
+function openIdeas(items: readonly string[], locale: Locale): readonly string[] {
+  const held = new Set(items);
+  const ideas = NEVER_IDEAS.flatMap(idea => {
+    const texts = locales.map(saved => idea({}, { locale: saved }));
+    return texts.some(text => held.has(text)) ? [] : [idea({}, { locale })];
+  });
+  return ideas.slice(0, 3);
+}
 
 export function SoundCard({
   agent,
@@ -129,7 +139,7 @@ export function NeverCard({
     if (next && !items.includes(next)) onChange([...items, next]);
     setText("");
   };
-  const ideas = NEVER_IDEAS.filter(idea => !items.includes(idea.text)).slice(0, 3);
+  const ideas = openIdeas(items, locale);
   return (
     <EditorCard className="gap-4">
       <h2 className="text-item-title font-medium text-fg">
@@ -187,12 +197,12 @@ export function NeverCard({
             <div className="flex flex-wrap gap-1.5">
               {ideas.map(idea => (
                 <Pill
-                  key={idea.text}
-                  render={<button onClick={() => add(idea.text)} type="button" />}
+                  key={idea}
+                  render={<button onClick={() => add(idea)} type="button" />}
                   size="sm"
                 >
                   <Plus aria-hidden="true" />
-                  {idea.label({}, { locale })}
+                  {idea}
                 </Pill>
               ))}
             </div>

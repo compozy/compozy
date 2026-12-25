@@ -1,17 +1,21 @@
 // Invariant: a verb shows only when the session can take it, asks before it ends work, and puts the
 // old state back when the computer refuses it (Business Rule 18c). Owning layer: the menu and the
 // verbs of a session.
-import { renderHook } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { Alert } from "react-native";
 
 import { ComputerApiError } from "@/data/api-error";
 import type { CompozyDataSource } from "@/data/data-source";
 import { DataSourceProvider } from "@/data/data-source-context";
+import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import { fixtureSessionSummary, fixtureStudioSessions } from "@/data/fixture-sessions";
 import { fixtureComputersByStatus, minutesAgo } from "@/data/fixtures";
 import type { SessionRef, SessionsApi, SessionSummary } from "@/data/sessions";
 
+import { shareOpenSession } from "../../details/open-sessions";
+import { useOpenSessionActions } from "../../details/use-open-session-actions";
+import type { SessionStore } from "../../session-store";
 import { actionFailureReason } from "../session-action-failure";
 import { sessionChangesStoreFor, withChanges } from "../session-changes-store";
 import { forkSession } from "../session-fork";
@@ -237,6 +241,54 @@ describe("useSessionActions", () => {
   });
 });
 
+describe("useOpenSessionActions", () => {
+  /** Archives from a screen that the user closes before the computer answers. */
+  async function closeBeforeAnswer(store: SessionStore) {
+    let end = () => {};
+    const request = new Promise<SessionSummary>(resolve => {
+      end = () => resolve(session());
+    });
+    const source = createFixtureDataSource({ latencyMs: 0 });
+    const archive = jest.fn(() => request);
+    const sessions: SessionsApi = { ...source.sessions, descendants: async () => [], archive };
+    const onClosed = jest.fn();
+    const summary = session();
+    const { result, unmount } = await renderHook(
+      () => useOpenSessionActions({ session: ref, store, summary, onClosed }),
+      {
+        wrapper: ({ children }) => (
+          <DataSourceProvider value={{ ...source, sessions }}>{children}</DataSourceProvider>
+        ),
+      }
+    );
+    await act(async () => result.current.onAction("archive"));
+    await waitFor(() => expect(archive).toHaveBeenCalledTimes(1));
+    await unmount();
+    await act(async () => end());
+    await waitFor(() =>
+      expect(sessionNoticeStoreFor(sessions).getSnapshot()).toMatchObject({ kind: "archived" })
+    );
+    await act(async () => undefined);
+    return onClosed;
+  }
+  const openStore = () =>
+    ({ setLeaving: jest.fn(), refresh: jest.fn() }) as unknown as SessionStore;
+
+  it("Should keep the screen that the user opened before the archive ended", async () => {
+    expect(await closeBeforeAnswer(openStore())).not.toHaveBeenCalled();
+  });
+
+  it("Should leave the archived session that still shows under its closed details", async () => {
+    const store = openStore();
+    const stopSharing = shareOpenSession(ref, store);
+    try {
+      expect(await closeBeforeAnswer(store)).toHaveBeenCalledTimes(1);
+    } finally {
+      stopSharing();
+    }
+  });
+});
+
 describe("withChanges", () => {
   it("Should take an archived parent off the list and keep it over its child", () => {
     const entry = {
@@ -313,6 +365,16 @@ describe("session labels", () => {
     expect(titles([])).toEqual(["Priority", "Area"]);
     expect(titles([release.id])).toEqual(["Priority", "Area", "Ungrouped"]);
   });
+
+  it("Should find a label without its accents and capital letters, as the list search does", () => {
+    const labels = [{ ...release, name: "Revisão" }, urgent];
+    const found = (search: string) =>
+      labelSections({ ...fixtureLabelCatalog, labels }, new Set(), search, "en").flatMap(section =>
+        section.labels.map(label => label.name)
+      );
+    expect(found("revisao")).toEqual(["Revisão"]);
+    expect(found(" REVISÃO ")).toEqual(["Revisão"]);
+  });
 });
 
 describe("laterPresetTime", () => {
@@ -330,7 +392,11 @@ describe("laterPresetTime", () => {
 
   it("Should write the return time as each language does", () => {
     const at = laterPresetTime("tomorrow", monday);
-    expect(formatReturnTime(at, "en")).toMatch(/^Tue, Dec 22, 9:00\sAM$/);
-    expect(formatReturnTime(at, "pt-BR")).toMatch(/^ter\., 22 de dez\., 0?9:00$/);
+    expect(formatReturnTime(at, monday, "en")).toMatch(/^Tue, Dec 22, 9:00\sAM$/);
+    expect(formatReturnTime(at, monday, "pt-BR")).toMatch(/^ter\., 22 de dez\., 0?9:00$/);
+
+    const nextYear = laterPresetTime("two-weeks", monday);
+    expect(formatReturnTime(nextYear, monday, "en")).toMatch(/^Mon, Jan 4, 2027, 9:00\sAM$/);
+    expect(formatReturnTime(nextYear, monday, "pt-BR")).toMatch(/ de 2027, 0?9:00$/);
   });
 });

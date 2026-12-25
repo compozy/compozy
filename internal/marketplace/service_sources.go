@@ -18,6 +18,7 @@ type registeredSource struct {
 	generation   int64
 	flight       *refreshFlight
 	lastAttempt  time.Time
+	failures     int
 	backoffUntil time.Time
 	lastRefresh  *refreshFlight
 }

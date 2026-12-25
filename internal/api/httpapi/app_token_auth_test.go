@@ -425,6 +425,8 @@ func TestAppTokenAuthenticationFailureWindows(t *testing.T) {
 			request("", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
 		}
 		request("", "cpz_app_invalid", http.StatusTooManyRequests, "app_token_rate_limited")
+		// Another local process has no origin either. A bad token must not block its valid one.
+		request("", "cpz_app_valid", http.StatusOK, "")
 		now = now.Add(time.Minute)
 		request("http://a.test", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
 		request("", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
@@ -500,7 +502,7 @@ func TestAppTokenRequestLogging(t *testing.T) {
 			return apptoken.Token{ID: "apt_logged"}, nil
 		}}
 		router := gin.New()
-		router.Use(requestLoggingMiddleware(logger))
+		router.Use(requestLoggingMiddleware(logger, router))
 		server := &Server{host: "127.0.0.1:2123", appTokenAuth: auth}
 		WithAppTokenAuthLimiter(remotehost.NewAuthFailureLimiter(10, time.Minute, nil))(server)
 		router.Use(server.appTokenAuthMiddleware())

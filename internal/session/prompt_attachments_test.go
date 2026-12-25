@@ -152,6 +152,50 @@ func TestResolvePromptAttachments(t *testing.T) {
 			t.Fatalf("attachment opener calls = %d, want 0 before capability gate", opener.calls)
 		}
 	})
+
+	// Invariant: the files of one prompt always fit in one message to the coding agent, so a prompt that
+	// is too large ends with an error that names both sizes and not with a lost session.
+	t.Run("Should refuse attachments that do not fit in one message before opening bytes", func(t *testing.T) {
+		t.Parallel()
+
+		opener := &promptAttachmentOpenerStub{}
+		manager := &Manager{attachmentOpener: opener}
+		metas := []AttachmentMeta{
+			{ID: "att-one", Name: "one.pdf", MIMEType: "application/pdf", Bytes: 10 << 20},
+			{ID: "att-two", Name: "two.pdf", MIMEType: "application/pdf", Bytes: 10 << 20},
+			{ID: "att-three", Name: "three.pdf", MIMEType: "application/pdf", Bytes: 5 << 20},
+		}
+		_, err := manager.resolvePromptAttachments(
+			t.Context(), "ws-test", "sess-test", metas, acp.Caps{PromptEmbeddedContext: true},
+		)
+		refusal, ok := errors.AsType[*PromptAttachmentsTooLargeError](err)
+		if !ok || refusal.Bytes != 25<<20 || refusal.Limit != maxPromptAttachmentsBytes {
+			t.Fatalf("resolvePromptAttachments() error = %v, want the total and the limit", err)
+		}
+		if opener.calls != 0 {
+			t.Fatalf("attachment opener calls = %d, want 0 before the size check", opener.calls)
+		}
+	})
+
+	t.Run("Should refuse a queued prompt by the stored size and not by the size of the request", func(t *testing.T) {
+		t.Parallel()
+
+		data := []byte("stored file")
+		opener := &promptAttachmentOpenerStub{
+			data: map[string][]byte{"att-one": data, "att-two": data},
+			refs: map[string]attachmentspkg.AttachmentRef{
+				"att-one": {ID: "att-one", Name: "one.pdf", MIMEType: "application/pdf", Bytes: 12 << 20},
+				"att-two": {ID: "att-two", Name: "two.pdf", MIMEType: "application/pdf", Bytes: 12 << 20},
+			},
+		}
+		manager := &Manager{attachmentOpener: opener}
+		_, err := manager.canonicalPromptAttachments(
+			t.Context(), "ws-test", "sess-test", []AttachmentMeta{{ID: "att-one"}, {ID: "att-two"}},
+		)
+		if _, ok := errors.AsType[*PromptAttachmentsTooLargeError](err); !ok {
+			t.Fatalf("canonicalPromptAttachments() error = %v, want a refusal of the total size", err)
+		}
+	})
 }
 
 func storedPromptAttachmentRef(

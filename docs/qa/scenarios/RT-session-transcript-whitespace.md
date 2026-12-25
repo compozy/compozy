@@ -48,3 +48,9 @@ without closing the active text or reasoning part, preserving following whitespa
 Existing version-4 session databases upgrade affected entries in place via
 `internal/store/sessiondb/transcript_projection_upgrade.go` without altering raw event bytes or
 unrelated entries.
+
+Finished text keeps the marks that its author wrote. Send `what does *args do in Python?` and
+`pass **kwargs to it`. Each message shows its stars, before and after reload, and no word becomes
+italic or bold. Ask the agent to end an answer with `src/**/*.ts` outside code: the finished answer
+shows it as written. While an answer still streams, a mark that is not closed yet can show its style
+early.

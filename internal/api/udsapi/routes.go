@@ -67,6 +67,10 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerProviderUsageRoutes(api, handlers)
 	})
 	signIn.Validate()
+
+	if engine, ok := router.(*gin.Engine); ok {
+		engine.NoRoute(core.RespondRouteNotFound)
+	}
 }
 
 func registerSignedOutRoutes(api gin.IRouter, handlers *Handlers) {

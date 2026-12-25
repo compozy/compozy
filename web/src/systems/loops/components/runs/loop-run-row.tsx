@@ -5,6 +5,7 @@ import { cn, StateGlyph, TableCell, TableRow, Time } from "@compozy/ui";
 
 import { formatClockDuration, runElapsedSeconds } from "../../lib/loop-run-usage";
 import type { LoopRunRow as LoopRunRowModel } from "../../lib/loop-runs-view";
+import { LOOP_CELL_CLASS } from "./loop-runs-roster-columns";
 import { ProfileOwnerTag, type ProfileOwner } from "@/systems/profiles";
 import {
   itemBindingSearch,
@@ -47,7 +48,7 @@ export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
       data-status={run.status}
       data-testid="loop-run-row"
     >
-      <TableCell className="w-full min-w-64 max-w-0 py-2.5">
+      <TableCell className={cn(LOOP_CELL_CLASS, "py-2.5")}>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <Link

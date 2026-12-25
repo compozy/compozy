@@ -122,6 +122,10 @@ beforeEach(() => {
   mockUseVaultPage.mockReturnValue(makeState());
 });
 
+function headCount() {
+  return document.querySelector('[data-slot="topbar-count"]');
+}
+
 describe("VaultPage", () => {
   it("renders the security note, filters, and friendly secret rows", () => {
     render(<VaultPage />);
@@ -134,6 +138,7 @@ describe("VaultPage", () => {
     expect(screen.getByTestId("vault-page-list")).toHaveTextContent("github-token");
     expect(screen.getByTestId("vault-page-list")).not.toHaveTextContent("super-secret-token");
     expect(screen.getByTestId("listing-view-toggle")).toBeInTheDocument();
+    expect(headCount()).toHaveTextContent("1");
   });
 
   it("forwards prefix search changes to the page state hook", () => {
@@ -163,6 +168,7 @@ describe("VaultPage", () => {
     expect(loading).toHaveAttribute("aria-busy", "true");
     expect(loading).toHaveTextContent("Loading secrets");
     expect(screen.queryByTestId("vault-page-list")).not.toBeInTheDocument();
+    expect(headCount()).toBeNull();
   });
 
   it("shows the empty list, not a loading state, when a background refetch finds no secrets", () => {
@@ -363,5 +369,7 @@ describe("VaultPage", () => {
     expect(retry).toBeInTheDocument();
     fireEvent.click(retry);
     expect(refetch).toHaveBeenCalled();
+    // An unread vault has an unknown count, not zero secrets.
+    expect(headCount()).toBeNull();
   });
 });

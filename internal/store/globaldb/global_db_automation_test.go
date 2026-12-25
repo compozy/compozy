@@ -87,6 +87,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"delivery_mode",
 		"respect_quiet_window",
 		"required_reads",
+		"failure_limit",
 	})
 	// Migration 00181 rebuilds the table with grant_ceiling first and
 	// target_instance_scope after target_kind, on fresh and upgraded databases alike. The fresh
@@ -805,6 +806,50 @@ func TestGlobalDBAutomationListsSearchPageAndIsolateWorkspaces(t *testing.T) {
 		}
 		if jobs.Total != 0 || triggers.Total != 0 {
 			t.Fatalf("catalog totals after delete = jobs %d triggers %d, want zero", jobs.Total, triggers.Total)
+		}
+	})
+
+	t.Run("Should ignore case and accents in the stored search text", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		job := automationJobForTest(
+			automation.AutomationScopeGlobal,
+			"Gestão de notas",
+			"",
+			automation.JobSourceDynamic,
+		)
+		other := automationJobForTest(automation.AutomationScopeGlobal, "Notas", "", automation.JobSourceDynamic)
+		trigger := automationNonWebhookTriggerForTest(
+			automation.AutomationScopeGlobal,
+			"Notas",
+			"",
+			automation.JobSourceDynamic,
+		)
+		trigger.Filter = map[string]string{"data.team": "Gestão"}
+		seeded := seedAutomationCatalogDefinitionsForTest(t, globalDB, []Job{job, other}, []Trigger{trigger})
+		for _, search := range []string{"gestao", "GESTÃO"} {
+			jobs, err := globalDB.ListJobs(
+				ctx,
+				JobListQuery{ReadScope: automationAllProfiles, Search: search, Limit: 10},
+			)
+			if err != nil {
+				t.Fatalf("ListJobs(%q) error = %v", search, err)
+			}
+			if len(jobs.Jobs) != 1 || jobs.Jobs[0].ID != seeded.jobs[0].ID {
+				t.Fatalf("ListJobs(%q) = %#v, want the accented job", search, jobs.Jobs)
+			}
+			triggers, err := globalDB.ListTriggers(
+				ctx,
+				TriggerListQuery{ReadScope: automationAllProfiles, Search: search, Limit: 10},
+			)
+			if err != nil {
+				t.Fatalf("ListTriggers(%q) error = %v", search, err)
+			}
+			if len(triggers.Triggers) != 1 || triggers.Triggers[0].ID != seeded.triggers[0].ID {
+				t.Fatalf("ListTriggers(%q) = %#v, want the accented trigger", search, triggers.Triggers)
+			}
 		}
 	})
 
@@ -1961,6 +2006,7 @@ func TestGlobalDBAutomationLoopTargetsPersistFilterAndCorrelateRuns(t *testing.T
 			},
 			InputCommand: "scripts/next-spec.sh",
 		}
+		loopJob.FailureLimit = 5
 		createdLoopJob, err := globalDB.CreateJob(ctx, loopJob)
 		if err != nil {
 			t.Fatalf("CreateJob(loop target) error = %v", err)
@@ -1981,7 +2027,11 @@ func TestGlobalDBAutomationLoopTargetsPersistFilterAndCorrelateRuns(t *testing.T
 		if got, want := storedLoopJob.LoopTarget.InputCommand, "scripts/next-spec.sh"; got != want {
 			t.Fatalf("GetJob(loop target).LoopTarget.InputCommand = %q, want %q", got, want)
 		}
+		if got, want := storedLoopJob.FailureLimit, 5; got != want {
+			t.Fatalf("GetJob(loop target).FailureLimit = %d, want %d", got, want)
+		}
 		storedLoopJob.LoopTarget.InputCommand = ""
+		storedLoopJob.FailureLimit = 3
 		if _, err := globalDB.UpdateJob(ctx, storedLoopJob); err != nil {
 			t.Fatalf("UpdateJob(clear loop input command) error = %v", err)
 		}
@@ -1991,6 +2041,9 @@ func TestGlobalDBAutomationLoopTargetsPersistFilterAndCorrelateRuns(t *testing.T
 		}
 		if got := clearedLoopJob.LoopTarget.InputCommand; got != "" {
 			t.Fatalf("GetJob(cleared loop input command).LoopTarget.InputCommand = %q, want empty", got)
+		}
+		if got, want := clearedLoopJob.FailureLimit, 3; got != want {
+			t.Fatalf("GetJob(updated).FailureLimit = %d, want %d", got, want)
 		}
 		agentJob := automationJobForTest(
 			automation.AutomationScopeWorkspace,

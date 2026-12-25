@@ -125,11 +125,13 @@ export interface CompozyShellBridge {
     set(preference: ThemePreference): Promise<void>;
   };
   /**
-   * Shows the open attention count on the app icon (macOS Dock, Linux launchers);
-   * `0` hides it. Absent on desktop shells that predate it.
+   * Shows the open attention count on the app icon (macOS Dock, Linux launchers,
+   * Windows taskbar); `0` hides it. Absent on desktop shells that predate it.
    */
   readonly attention?: {
     setBadgeCount(count: number): Promise<void>;
+    /** Restores and raises the app window. Absent on desktop shells that predate it. */
+    reveal?(): Promise<void>;
   };
   /**
    * Native OS dialogs. `pickDirectory` resolves the chosen absolute folder, or
@@ -184,6 +186,18 @@ export function reportDesktopAttentionBadge(count: number): void {
     ?.attention?.setBadgeCount(count)
     .catch((error: unknown) => {
       console.warn("Failed to report the attention count to the desktop shell", error);
+    });
+}
+
+/**
+ * Brings the desktop app window forward. The page cannot do this: its own `window.focus()` leaves a
+ * minimized or covered native window where it is. A plain browser has no window to raise here.
+ */
+export function revealDesktopWindow(): void {
+  desktopShellBridge()
+    ?.attention?.reveal?.()
+    .catch((error: unknown) => {
+      console.warn("Failed to bring the desktop window forward", error);
     });
 }
 

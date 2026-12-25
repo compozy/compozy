@@ -226,24 +226,28 @@ func resolveFanOutCollection(
 	namespace map[string]any,
 ) ([]any, error) {
 	key := fmt.Sprintf("nodes.%s.collection", node.ID)
+	var value any
 	if tmpl := resolved.Templates[key]; tmpl != nil && len(tmpl.References) == 1 &&
 		isPureTemplateReference(node.Collection, tmpl.References[0]) {
-		value, ok := valueAtPath(namespace, tmpl.References[0].Path)
+		referenced, ok := valueAtPath(namespace, tmpl.References[0].Path)
 		if !ok {
-			return nil, fmt.Errorf(
-				"%w: fan-out collection reference %q is unavailable: %w",
-				ErrActionMaterialization,
-				tmpl.References[0].Raw,
-				ErrValidation,
-			)
+			return nil, materializationError(key, fmt.Errorf(
+				"%w: fan-out collection reference %q is unavailable", ErrValidation, tmpl.References[0].Raw,
+			))
 		}
-		return collectionItems(value)
+		value = referenced
+	} else {
+		rendered, err := refs.RenderTemplateString(key, node.Collection, namespace)
+		if err != nil {
+			return nil, materializationError(key, err)
+		}
+		value = rendered
 	}
-	rendered, err := refs.RenderTemplateString(key, node.Collection, namespace)
+	items, err := collectionItems(value)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrActionMaterialization, key, err)
+		return nil, materializationError(key, err)
 	}
-	return collectionItems(rendered)
+	return items, nil
 }
 
 func evaluateFanOutFilter(

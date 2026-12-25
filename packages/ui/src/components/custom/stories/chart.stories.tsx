@@ -71,6 +71,29 @@ export const BarWithLimit: Story = {
   },
 };
 
+/** In a narrow card, a long limit name takes two lines in the gutter beside the newest bar. */
+export const LongLimitName: Story = {
+  tags: ["play-fn"],
+  render: args => (
+    <div className="w-80 rounded-lg bg-card p-4 shadow-card">
+      <Chart {...args} />
+    </div>
+  ),
+  args: {
+    ...BarWithLimit.args,
+    limit: { value: 600, label: "Daily cap of the team" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const plot = canvas.getByRole("group", { name: /Spend per weekday/ }).getBoundingClientRect();
+    const name = canvas.getByText("Daily cap of the team").getBoundingClientRect();
+    const chart = canvasElement.querySelector('[data-slot="chart"]')!.getBoundingClientRect();
+    await expect(name.left).toBeGreaterThanOrEqual(plot.right);
+    await expect(name.right).toBeLessThanOrEqual(chart.right + 0.5);
+    await expect(name.height).toBeLessThan(29);
+  },
+};
+
 export const Stacked: Story = {
   tags: ["play-fn"],
   args: {

@@ -54,3 +54,10 @@ raise one needs-you item, and confirm the badge shows `1`. Acknowledge it and co
 clears. Stop the runtime and confirm the badge clears while the app shows the boot window. On Linux,
 check a LauncherEntry-capable dock. Windows shows no count. Not walked yet: local Electron labs are
 deferred to the operator by explicit instruction.
+
+QA impact 2026-12-24 (Windows taskbar): the Windows app now shows the same count as an overlay on its
+taskbar button. This replaces the statement "Windows shows no count" above. On Windows, raise one
+needs-you item, go to another app and confirm the overlay shows `1`. Raise more than nine items and
+confirm `9+`. Point a screen reader at the taskbar button and confirm that it reads the exact count in
+the language of the app. Acknowledge the items and confirm that the overlay goes. Not walked yet: this
+needs a Windows computer.

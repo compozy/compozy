@@ -33,7 +33,7 @@ The app follows one boot ladder:
 3. If that file is absent, verify the bundled runtime, copy it into the home, and start it.
 
 The boot window reports the active phase. Runtime start retries use bounded backoff; a terminal
-failure leaves **Retry operation**, **Open logs**, **Load diagnostics**, and **Quit** available.
+failure leaves **Try again**, **Open logs**, **Load diagnostics**, and **Quit** available.
 The app never executes a bundled runtime that fails its embedded integrity check.
 
 A `config.toml` that cannot be loaded is reported once, without retries. The boot window names the
@@ -61,6 +61,17 @@ this behavior open the app once they are fully ready, as before.
 After a restart on the same runtime version the window keeps its page and refreshes its data, so
 open windows and drafts stay. The window reloads when the runtime now serves another version, when
 the page failed to load during the outage, or when the runtime predates this behavior.
+
+A window that cannot show the product always names the cause and an action:
+
+- If the first page does not load, or does not answer in 10 seconds, the boot window shows the cause
+  and **Try again**.
+- If the page crashes, the app opens the same page in a new window. After the fourth crash in one
+  minute, a dialog offers **Reopen window**, **Open logs**, and **Quit CompozyOS**.
+- If the page stops responding, a dialog offers **Wait** and **Reload**. A reload discards the text
+  that you did not send or save.
+- If the app itself cannot start, a message shows the cause and the path of `desktop.log`. Then the
+  app quits.
 
 ## Develop locally
 
@@ -91,7 +102,8 @@ compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz
 
 Without `--bundle-output`, the archive is written under `$COMPOZY_HOME/support-bundles/`.
 It contains `manifest.json` and may contain bounded, redacted tails from `desktop.log` and
-`desktop-bootstrap.jsonl`. It is separate from the daemon-owned
+`desktop-bootstrap.jsonl`. The tails cover the current run and a run that crashed before it, with the
+cause of each error. The archive is separate from the daemon-owned
 [support bundle](/docs/operations/support-bundles).
 
 ## Runtime ownership
@@ -124,8 +136,8 @@ runtime, one app package carries both updates; the new app starts its bundled ru
 stays open while its native installer prepares the verified package. A closed app is staged for
 the next launch. Standalone runtime updates keep their existing update path.
 
-If the daemon still runs the previous executable, the desktop shows **Daemon restart needed**.
-Select **Restart daemon** to use the installed version. The notice warns if there are active
+If the daemon still runs the previous executable, the desktop shows **Restart needed**.
+Select **Restart CompozyOS** to use the installed version. The notice warns if there are active
 sessions, and the tab reconnects when the daemon returns.
 
 On Windows, the app verifies the installer signature before installation. The app relaunches

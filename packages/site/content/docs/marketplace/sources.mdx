@@ -80,12 +80,33 @@ its last successful listing. Disabled sources are neither fetched nor listed in 
 has not been read reports `never`. `compozy marketplace refresh` reports every source and exits with
 status 1 only when all attempted sources failed.
 
+The CompozyOS feed can be newer than your installed version. CompozyOS ignores a field that it does not
+know. It leaves out an entry that it cannot use and names that entry and the reason in `diagnostics`.
+The other entries stay available. The complete feed fails only when the document is not valid JSON, has
+another `manifest_version`, or has no entry that this version can use.
+
+After a failed refresh, the next read of the catalog tries the source again after 1, 2, 5, and then
+15 minutes. After four retries the source returns to `marketplace.catalog.ttl`. An explicit refresh runs
+immediately and starts this schedule again. A GitHub rate limit keeps its own retry deadline. A source
+that used its complete refresh budget waits for the TTL.
+
 GitHub source acquisition pins the document and repository archive to one commit. A source may
 therefore fail even when its marketplace JSON is reachable. The safe `error_class` distinguishes
 upstream HTTP status (for example, `http_415`), `rate_limited`, `dns_failed`, `tls_failed`, and
-`network_blocked`; unknown failures retain `fetch_failed`. Upstream response text and credentials
-are not included. Retry uses the same source and network policy, with only the daemon credential
-described above; extension-instance credentials are never borrowed.
+`network_blocked`; unknown failures retain `fetch_failed`. A Git repository also reports:
+
+| `error_class`             | Meaning                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `repository_not_found`    | The host does not have the repository. Check the address.                               |
+| `authentication_required` | The repository requires a sign-in. Many hosts give the same answer for a missing one.   |
+| `ref_not_found`           | The repository does not have the requested branch, tag or commit.                       |
+| `host_unreachable`        | The host refuses the connection, or a source that you add sends no data for 30 seconds. |
+
+A slow repository download continues while data arrives, within the 10-minute limit of one source
+refresh. A download that receives no data for 30 seconds stops, and a refresh reports it as
+`timeout`. Upstream response text and credentials are not included. Retry uses the same source and
+network policy, with only the daemon credential described above; extension-instance credentials are
+never borrowed.
 
 A name collision returns `marketplace_source_exists` with `suggested_name`. A name retained by an
 installed extension returns `marketplace_source_name_retained` with `retained_by`. Use another name

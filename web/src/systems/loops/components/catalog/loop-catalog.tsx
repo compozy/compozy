@@ -180,7 +180,7 @@ export function LoopCatalog({
       {catalog}
       {errorMessage ? (
         <p
-          className="text-caption text-destructive"
+          className="text-form-hint text-destructive"
           data-testid="loop-catalog-page-error"
           role="alert"
         >

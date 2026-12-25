@@ -63,6 +63,10 @@ describe("ConfirmDialog", () => {
     await waitFor(() => expect(screen.getByTestId("cancel-action")).toHaveFocus());
     expect(screen.getByTestId("confirm-error")).toHaveAttribute("role", "alert");
     expect(screen.getByTestId("confirm-error")).toHaveTextContent("Delete rejected");
+    expect(screen.getByTestId("confirm-error").querySelector("svg")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    );
     const note = screen.getByTestId("confirm-note");
     expect(note).toHaveAttribute("role", "note");
     expect(note).toHaveAttribute("data-variant", "info");

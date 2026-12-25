@@ -1,6 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { stripMarkdownLineMarkers } from "./markdown-plain-text";
+import { sessionMoveArrivalBubbleText } from "./session-move-arrival";
 
 /**
  * One-line preview of a queued follow-up (US-005.EC-3). Multi-line text shows
@@ -24,7 +25,9 @@ export function queuedPromptPreview(
   text: string,
   locale: Locale = getLocale()
 ): QueuedPromptPreview {
-  const lines = text.split(/\r?\n/).map(line => line.trim());
+  const lines = sessionMoveArrivalBubbleText(text)
+    .split(/\r?\n/)
+    .map(line => line.trim());
   const firstIndex = lines.findIndex(line => line.length > 0);
   if (firstIndex < 0) {
     return EMPTY_PREVIEW(locale);

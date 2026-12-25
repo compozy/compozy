@@ -12,9 +12,11 @@ import (
 )
 
 const (
-	promptDeliveryCatchUpInterval = 25 * time.Millisecond
-	promptDeliveryPageSize        = 200
-	promptDeliveryReadAttempts    = 3
+	// The pause between two catch-up reads starts at the interval and doubles while nothing arrives.
+	promptDeliveryCatchUpInterval    = 25 * time.Millisecond
+	promptDeliveryCatchUpMaxInterval = time.Second
+	promptDeliveryPageSize           = 200
+	promptDeliveryReadAttempts       = 3
 )
 
 type durablePromptDelivery struct {
@@ -23,9 +25,12 @@ type durablePromptDelivery struct {
 	cancel          context.CancelFunc
 }
 
-// openDurablePromptDelivery anchors live delivery while retaining this turn's setup output.
+// openDurablePromptDelivery anchors live delivery while retaining this turn's setup output. The turn cannot
+// start without its cursor, so the reads use the execution context. deliveryCtx bounds only the stream: a
+// client that left before this point receives a closed stream, and the turn still starts.
 func (m *Manager) openDurablePromptDelivery(
 	ctx context.Context,
+	deliveryCtx context.Context,
 	session *Session,
 	turnID string,
 ) (durablePromptDelivery, error) {
@@ -44,8 +49,8 @@ func (m *Manager) openDurablePromptDelivery(
 	if len(setup) > 0 && setup[0].Sequence > 0 {
 		afterSequence = min(afterSequence, setup[0].Sequence-1)
 	}
-	deliveryCtx, cancel := context.WithCancel(ctx)
-	persisted, unsubscribe, err := m.subscribePersistedSessionEvents(deliveryCtx, session.ID, afterSequence)
+	streamCtx, cancel := context.WithCancel(deliveryCtx)
+	persisted, unsubscribe, err := m.subscribePersistedSessionEvents(streamCtx, session.ID, afterSequence)
 	if err != nil {
 		cancel()
 		return durablePromptDelivery{}, err
@@ -55,7 +60,7 @@ func (m *Manager) openDurablePromptDelivery(
 	persistenceDone := make(chan struct{})
 	m.startTrackedPromptTask(func() {
 		m.runDurablePromptDelivery(
-			deliveryCtx,
+			streamCtx,
 			session,
 			turnID,
 			afterSequence,
@@ -138,6 +143,8 @@ func (m *Manager) runDurablePromptDelivery(
 }
 
 // catchUpDurablePromptDelivery replays through a live watermark, or awaits a terminal when it is zero.
+// The cursor starts at the turn's first event, so the reads need no turn filter. A turn filter would make
+// SQLite read and sort the complete turn for each poll.
 func (m *Manager) catchUpDurablePromptDelivery(
 	ctx context.Context,
 	session *Session,
@@ -148,8 +155,6 @@ func (m *Manager) catchUpDurablePromptDelivery(
 	persistenceComplete bool,
 	out chan<- acp.AgentEvent,
 ) (int64, bool) {
-	ticker := time.NewTicker(promptDeliveryCatchUpInterval)
-	defer ticker.Stop()
 	recorder := session.recorderHandle()
 	if recorder == nil {
 		m.deliverPromptProjectionFailure(ctx, session, turnID, out)
@@ -157,14 +162,13 @@ func (m *Manager) catchUpDurablePromptDelivery(
 	}
 
 	completedReadFailures := 0
+	interval := promptDeliveryCatchUpInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
-		query := store.EventQuery{
-			TurnID: turnID, AfterSequence: afterSequence, Limit: promptDeliveryPageSize, Forward: true,
-		}
-		if throughSequence > 0 {
-			query.TurnID = ""
-		}
-		persisted, err := recorder.Query(ctx, query)
+		persisted, err := recorder.Query(ctx, store.EventQuery{
+			AfterSequence: afterSequence, Limit: promptDeliveryPageSize, Forward: true,
+		})
 		if errors.Is(err, store.ErrClosed) {
 			return afterSequence, true
 		}
@@ -202,13 +206,18 @@ func (m *Manager) catchUpDurablePromptDelivery(
 			return afterSequence, true
 		}
 
+		if len(persisted) > 0 {
+			interval = promptDeliveryCatchUpInterval
+		}
+		timer.Reset(interval)
 		select {
 		case <-ctx.Done():
 			return afterSequence, true
 		case <-persistenceDone:
 			persistenceDone = nil
 			persistenceComplete = true
-		case <-ticker.C:
+		case <-timer.C:
+			interval = min(2*interval, promptDeliveryCatchUpMaxInterval)
 		}
 	}
 }

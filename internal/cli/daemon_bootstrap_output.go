@@ -45,12 +45,36 @@ func writeBootstrapMigrationProgress(cmd *cobra.Command, progress contract.Resta
 		})
 	}
 	percent := restartProgressPercent(progress)
+	message := commandLabel(cmd, "Upgrading CompozyOS data (%d%%).")
+	if progress.Stage == globaldb.MigrationStageSessionRecovery {
+		message = commandLabel(cmd, "Checking CompozyOS sessions (%d%%).")
+	}
 	completed, total := max(progress.Completed, 0), max(progress.Total, 0)
 	return writeBootstrapEvent(cmd, bootstrapEvent{
 		Type: bootstrapEventType, Phase: bootstrapPhaseProvision, Status: bootstrapStatusStarted,
 		Resolution: bootstrapResolutionProvision, Stage: bootstrapStageMigrate, Percent: &percent,
 		Completed: &completed, Total: &total, Migration: progress.Stage,
-		Message: fmt.Sprintf(commandLabel(cmd, "Upgrading CompozyOS data (%d%%)."), percent),
+		Message: fmt.Sprintf(message, percent),
+	})
+}
+
+// writeBootstrapRestartStatus tells the desktop which runtime a replacement waits for: the previous one
+// that stops, or the new one that starts.
+func writeBootstrapRestartStatus(cmd *cobra.Command, status contract.RestartOperationStatus) error {
+	var phase contract.DaemonReadinessPhase
+	var message string
+	switch status {
+	case contract.RestartOperationStopping, contract.RestartOperationWaitingRelease:
+		phase, message = contract.DaemonReadinessStopping, "The previous CompozyOS runtime is stopping."
+	case contract.RestartOperationStarting:
+		phase, message = contract.DaemonReadinessStarting, "The CompozyOS runtime is starting."
+	default:
+		return nil
+	}
+	return writeBootstrapEvent(cmd, bootstrapEvent{
+		Type: bootstrapEventType, Phase: bootstrapPhaseProvision, Status: bootstrapStatusStarted,
+		Resolution: bootstrapResolutionProvision, Message: message,
+		Readiness: &bootstrapReadiness{Phase: string(phase)},
 	})
 }
 

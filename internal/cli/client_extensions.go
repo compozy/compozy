@@ -45,7 +45,7 @@ func (c *daemonClient) InstallExtension(
 	request InstallExtensionRequest,
 ) (ExtensionRecord, error) {
 	var response contract.InstallExtensionResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/extensions", nil, request, &response); err != nil {
+	if err := c.doDownloadJSON(ctx, http.MethodPost, "/api/extensions", request, &response); err != nil {
 		return ExtensionRecord{}, err
 	}
 	response.Extension.InstallEnableError = response.EnableError
@@ -58,11 +58,10 @@ func (c *daemonClient) PreviewExtensionInstall(
 	request InstallExtensionRequest,
 ) (ExtensionInstallPreviewRecord, error) {
 	var response ExtensionInstallPreviewRecord
-	if err := c.doJSON(
+	if err := c.doDownloadJSON(
 		ctx,
 		http.MethodPost,
 		"/api/extensions/preview-install",
-		nil,
 		request,
 		&response,
 	); err != nil {
@@ -79,11 +78,10 @@ func (c *daemonClient) UpdateExtension(
 	var response struct {
 		Update ExtensionUpdateRecord `json:"update"`
 	}
-	if err := c.doJSON(
+	if err := c.doDownloadJSON(
 		ctx,
 		http.MethodPut,
 		extensionPath(name, ""),
-		nil,
 		request,
 		&response,
 	); err != nil {
@@ -97,7 +95,7 @@ func (c *daemonClient) UpdateExtensions(
 	request UpdateExtensionsRequest,
 ) ([]ExtensionUpdateRecord, error) {
 	var response contract.ExtensionUpdateBatchResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/extensions/update", nil, request, &response); err != nil {
+	if err := c.doDownloadJSON(ctx, http.MethodPost, "/api/extensions/update", request, &response); err != nil {
 		return nil, err
 	}
 	return append([]ExtensionUpdateRecord(nil), response.Updates...), nil

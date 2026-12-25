@@ -1,9 +1,17 @@
 import type { PromptAttachmentRef } from "@compozy/client-core";
+import {
+  AppState,
+  Platform,
+  type AppStateStatus,
+  type NativeEventSubscription,
+} from "react-native";
 
-import { ComputerApiError } from "@/data/api-error";
+import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
+import { createMemoryStore } from "@/data/key-value-store";
 import type { PreparedImage } from "@/data/sessions";
 
 import { canSendDraft, ComposerStore, MAX_IMAGE_BYTES } from "../composer-store";
+import { findInterruptedPick, takeInterruptedPick, withPickMark } from "../interrupted-pick";
 import { discardImage, prepareImage } from "../prepare-image";
 
 const PICKED = { uri: "file:///photos/camera.jpg", width: 4032, height: 3024 };
@@ -93,6 +101,10 @@ beforeEach(() => {
   mockEncoded.bytes = jpeg(JFIF, GPS_EXIF, IMAGE_DATA);
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe("composer images (UT-055)", () => {
   it("Should upload a camera photo as a JPEG without EXIF and delete the original", async () => {
     const uploaded: Uint8Array[] = [];
@@ -170,5 +182,59 @@ describe("composer images (UT-055)", () => {
     composer.retryImage(failed.images[0]!.id);
     await settled(composer);
     expect(canSendDraft(composer.getSnapshot())).toBe(true);
+  });
+
+  it("Should upload an image again when the app returns from the background", async () => {
+    const listeners = new Set<(status: AppStateStatus) => void>();
+    jest.replaceProperty(AppState, "currentState", "background");
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) } as unknown as NativeEventSubscription;
+    });
+    const upload = jest
+      .fn<Promise<PromptAttachmentRef>, [PreparedImage]>()
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0, code: SUSPENDED_CODE }))
+      .mockResolvedValueOnce(ATTACHMENT);
+    const composer = createComposer(upload);
+    composer.addImages([PICKED]);
+    expect(await settled(composer)).toMatchObject({
+      images: [{ status: "uploading" }],
+      notice: null,
+    });
+
+    for (const listener of listeners) listener("active");
+    await settled(composer);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(canSendDraft(composer.getSnapshot())).toBe(true);
+    expect(listeners.size).toBe(0);
+  });
+});
+
+describe("a picker behind which Android ended the app", () => {
+  const session = { computerId: "cmp_1", workspaceId: "ws_1", sessionId: "ses_1" };
+
+  beforeEach(() => {
+    jest.replaceProperty(Platform, "OS", "android");
+  });
+
+  it("Should give its photo once, and only to the session that opened it", () => {
+    const store = createMemoryStore();
+    // The picker never answers this launch of the app.
+    void withPickMark(store, session, () => new Promise(() => undefined));
+
+    expect(findInterruptedPick(store)).toBe(true);
+    expect(takeInterruptedPick(store, { ...session, sessionId: "ses_2" })).toBe(false);
+    expect(takeInterruptedPick(store, session)).toBe(true);
+    expect(takeInterruptedPick(store, session)).toBe(false);
+    // The next launch has no reason to keep the file.
+    expect(findInterruptedPick(store)).toBe(false);
+  });
+
+  it("Should leave no mark after a picker that answered", async () => {
+    const store = createMemoryStore();
+    await withPickMark(store, session, async () => "picked");
+    const failed = withPickMark(store, session, () => Promise.reject(new Error("no camera")));
+    await expect(failed).rejects.toThrow("no camera");
+    expect(findInterruptedPick(store)).toBe(false);
   });
 });

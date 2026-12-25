@@ -17,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
+	"github.com/jonboulle/clockwork"
 )
 
 func TestAutomationResourceCodecsRejectInvalidSpecs(t *testing.T) {
@@ -972,6 +973,95 @@ func TestAutomationResourceManagerCRUDUsesTypedResourceStores(t *testing.T) {
 	})
 }
 
+// Invariant: the on and off switch of one job never ends a run of another job.
+func TestAutomationResourceJobSwitchKeepsOtherRuns(t *testing.T) {
+	t.Parallel()
+
+	h := newManagerResourceHarness(t)
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	h.sessions = newManagerSessionStub(sessionAttemptPlan{promptStarted: started, promptRelease: release})
+	now := time.Date(2026, 7, 20, 8, 0, 0, 0, time.UTC)
+	clock := clockwork.NewFakeClockAt(now)
+	manager := h.startFakeClockManager(t, clock)
+
+	running := testJob(AutomationScopeWorkspace, "running", h.workspace.ID)
+	running.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: now.Add(time.Hour).Format(time.RFC3339)}
+	running, err := manager.CreateJob(h.ctx, running)
+	if err != nil {
+		t.Fatalf("manager.CreateJob(running) error = %v", err)
+	}
+	other := testJob(AutomationScopeWorkspace, "other", h.workspace.ID)
+	other.Schedule.Interval = "3h"
+	other, err = manager.CreateJob(h.ctx, other)
+	if err != nil {
+		t.Fatalf("manager.CreateJob(other) error = %v", err)
+	}
+
+	waitForTimers(t, clock, 2)
+	clock.Advance(time.Hour)
+	waitForAutomationSignal(t, started, "the scheduled run")
+	switched, err := manager.SetJobEnabled(h.ctx, other.ID, false)
+	if err != nil || switched.Enabled {
+		t.Fatalf("SetJobEnabled(false) = %#v, %v, want a disabled job", switched, err)
+	}
+	close(release)
+	joinScheduledJobs(t, manager)
+
+	runs := listManagerRuns(t, h.managerHarness, manager)
+	if len(runs) != 1 || runs[0].JobID != running.ID || runs[0].Status != RunCompleted {
+		t.Fatalf("runs = %#v, want one completed run of the other job", runs)
+	}
+	record, err := h.jobStore.Get(h.ctx, h.actor, other.ID)
+	if err != nil || record.Spec.Enabled {
+		t.Fatalf("stored job = %#v, %v, want a disabled job", record.Spec, err)
+	}
+}
+
+// Invariant: an edit replaces the scheduler while a failed run pauses its job, and the two never wait for
+// each other.
+func TestAutomationResourceEditJoinsJobPause(t *testing.T) {
+	t.Parallel()
+
+	h := newManagerResourceHarness(t)
+	h.sessions = newManagerSessionStub(sessionAttemptPlan{createErr: errors.New("provider is down")})
+	clock := clockwork.NewFakeClockAt(time.Date(2026, 7, 20, 8, 0, 0, 0, time.UTC))
+	manager := h.startFakeClockManager(t, clock)
+	job := testJob(AutomationScopeWorkspace, "failing", h.workspace.ID)
+	job.Schedule.Interval = "1h"
+	job, err := manager.CreateJob(h.ctx, job)
+	if err != nil {
+		t.Fatalf("manager.CreateJob() error = %v", err)
+	}
+	failed, paused := make(chan struct{}), make(chan error, 1)
+	manager.schedulerSnapshot().afterFailedRun = func(ctx context.Context, _ string) {
+		close(failed)
+		<-ctx.Done()
+		_, err := manager.SetJobEnabled(h.ctx, job.ID, false)
+		paused <- err
+	}
+	waitForTimers(t, clock, 1)
+	clock.Advance(time.Hour)
+	waitForAutomationSignal(t, failed, "the failed run")
+
+	edited := cloneJob(job)
+	edited.Prompt = "Review the release notes"
+	if _, err := manager.UpdateJob(h.ctx, edited); err != nil {
+		t.Fatalf("manager.UpdateJob() error = %v", err)
+	}
+	select {
+	case err := <-paused:
+		if err != nil {
+			t.Fatalf("SetJobEnabled(false) error = %v", err)
+		}
+	default:
+		t.Fatal("UpdateJob() returned before the failed run paused its job")
+	}
+	record, err := h.jobStore.Get(h.ctx, h.actor, job.ID)
+	if err != nil || record.Spec.Enabled || record.Spec.Prompt != edited.Prompt {
+		t.Fatalf("stored job = %#v, %v, want the edited job off", record.Spec, err)
+	}
+}
+
 func TestAutomationResourceManagerCRUDRollsBackCommittedMutationsOnApplyFailure(t *testing.T) {
 	t.Parallel()
 
@@ -1868,6 +1958,26 @@ func newManagerResourceHarness(t *testing.T) *managerResourceHarness {
 			MaxScope: resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
 		},
 	}
+}
+
+// startFakeClockManager starts a manager whose schedules and runs follow the clock.
+func (h *managerResourceHarness) startFakeClockManager(t *testing.T, clock *clockwork.FakeClock) *Manager {
+	t.Helper()
+
+	manager := h.newResourceManager(t,
+		WithManagerNow(clock.Now),
+		WithDispatcherOptions(WithDispatcherNow(clock.Now)),
+		WithSchedulerOptions(WithSchedulerClock(clock)),
+	)
+	if err := manager.Start(h.ctx); err != nil {
+		t.Fatalf("manager.Start() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Shutdown(testutil.Context(t)); err != nil {
+			t.Errorf("manager.Shutdown() error = %v", err)
+		}
+	})
+	return manager
 }
 
 func (h *managerResourceHarness) newResourceManager(t *testing.T, opts ...Option) *Manager {

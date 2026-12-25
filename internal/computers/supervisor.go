@@ -17,9 +17,15 @@ import (
 )
 
 const (
-	reconnectInterval = time.Second
-	renewalLead       = 5 * time.Minute
-	renewalRetry      = 5 * time.Second
+	renewalLead  = 5 * time.Minute
+	renewalRetry = 5 * time.Second
+
+	// failoverMisses finds another route inside the ten-second failover rule: two checks end at most
+	// six seconds after the interruption. Without another route, one more miss keeps a busy computer.
+	failoverMisses  = 2
+	onlyRouteMisses = 3
+
+	causeMuxClosed = "mux_closed"
 )
 
 type supervisor struct {
@@ -29,6 +35,8 @@ type supervisor struct {
 	computer store.Computer
 	health   map[string]routeHealth
 	errors   map[string]string
+	pace     reconnectPace
+	wake     chan struct{}
 }
 
 type routeProbe struct {
@@ -47,6 +55,10 @@ type routeProblem struct {
 type routeDrop struct {
 	err   error
 	cause string
+	// missed marks a check without an answer. The computer can still be busy, so one miss is not final.
+	missed bool
+	misses int
+	took   time.Duration
 }
 
 func (s *registryScope) start(entry *registryEntry) {
@@ -60,7 +72,7 @@ func (s *registryScope) start(entry *registryEntry) {
 	entry.view.Routes = routes
 	run := &supervisor{
 		scope: s, ctx: ctx, cancel: cancel, computer: entry.view.Computer,
-		health: make(map[string]routeHealth), errors: make(map[string]string),
+		health: make(map[string]routeHealth), errors: make(map[string]string), wake: make(chan struct{}, 1),
 	}
 	entry.run = run
 	s.workers.Go(run.run)
@@ -87,6 +99,7 @@ func (s *registryScope) restart(entry *registryEntry) {
 func (s *supervisor) run() {
 	r := s.scope.registry
 	var link *connection
+	var since time.Time
 	defer func() {
 		if link != nil {
 			link.close()
@@ -106,6 +119,7 @@ func (s *supervisor) run() {
 			if !s.install(link, nil) {
 				return
 			}
+			since = r.clock.Now()
 		}
 		replacement, drop := s.observe(link)
 		if replacement != nil {
@@ -113,9 +127,21 @@ func (s *supervisor) run() {
 				replacement.close()
 				return
 			}
-		} else if drop.err != nil && s.ctx.Err() == nil {
+			s.retire(link)
+			link = replacement
+			continue
+		}
+		if drop.err != nil && s.ctx.Err() == nil {
 			r.logger.WarnContext(s.ctx, "computers.route_drop",
-				"computer_id", s.computer.ID, "route_kind", link.route.Kind, "cause", drop.cause)
+				"computer_id", s.computer.ID, "route_kind", link.route.Kind, "cause", drop.cause,
+				"misses", drop.misses, "check_ms", drop.took.Milliseconds())
+			if r.clock.Since(since) >= stableLink {
+				s.pace = reconnectPace{}
+			}
+			if link.route.Kind == remoteproto.RouteCloud {
+				// The network can be new, so the next probe must not use a connection of the old one.
+				r.routeHTTP(remoteproto.RouteCloud).CloseIdleConnections()
+			}
 			if errors.Is(drop.err, ErrOffline) {
 				s.health[link.route.ID] = s.health[link.route.ID].dropped(r.clock.Now(), r.routeRecoveryDelay)
 			}
@@ -124,29 +150,13 @@ func (s *supervisor) run() {
 			link.drainPolicyClose(s.ctx, drop.err)
 		}
 		link.close()
-		link = replacement
-	}
-}
-
-func (s *supervisor) retry(err error) bool {
-	clock := s.scope.registry.clock
-	delay := reconnectInterval
-	if describe(err).Code == "device_pending_approval" {
-		delay = 5 * time.Second
-	}
-	timer := clock.NewTimer(max(delay, cloudclient.RetryDelay(clock.Now(), err)))
-	defer timer.Stop()
-	select {
-	case <-s.ctx.Done():
-		return false
-	case <-timer.Chan():
-		return true
+		link = nil
 	}
 }
 
 func (s *supervisor) reconnect() (*connection, routeProblem) {
 	clock := s.scope.registry.clock
-	routes := s.computer.Routes
+	routes := s.routes()
 	link, problem := s.connect(s.probe(routes, false))
 	if link != nil || s.ctx.Err() != nil || cloudclient.RetryDelay(clock.Now(), problem.err) > 0 {
 		return link, problem
@@ -168,7 +178,7 @@ func (s *supervisor) probe(routes []store.ComputerRoute, fallback bool) []routeP
 		probes[i].route = route
 		health := s.health[route.ID]
 		held := now.Before(health.heldUntil)
-		if held != fallback || (fallback && now.Before(health.retryAt)) {
+		if held != fallback || (fallback && now.Before(health.retryAt)) || now.Before(health.refusedUntil) {
 			continue
 		}
 		jobs.Go(func() { probes[i] = s.preflight(route) })
@@ -225,6 +235,7 @@ func (s *supervisor) connect(probes []routeProbe) (*connection, routeProblem) {
 			continue
 		}
 		s.errors[probe.route.ID] = describe(problem.err).Code
+		s.refused(probe.route.ID, problem.err)
 		if errors.Is(best.err, ErrOffline) && !errors.Is(problem.err, ErrOffline) {
 			best = problem
 		}
@@ -292,14 +303,27 @@ func (s *supervisor) observe(link *connection) (*connection, routeDrop) {
 	defer better.Stop()
 	renewal := clock.NewTimer(renewalDelay(link.auth.Load(), clock.Now()))
 	defer renewal.Stop()
+	misses := 0
 	for {
 		select {
 		case <-s.ctx.Done():
 			return nil, routeDrop{}
 		case <-link.CloseChan():
-			return nil, routeDrop{err: ErrOffline, cause: "mux_closed"}
+			return nil, routeDrop{err: ErrOffline, cause: causeMuxClosed}
 		case <-health.Chan():
-			if drop := link.check(s.ctx, clock.Now()); drop.err != nil {
+			drop := link.check(s.ctx, clock.Now())
+			switch {
+			case drop.err == nil:
+				misses = 0
+				continue
+			case !drop.missed:
+				return nil, drop
+			case link.IsClosed():
+				return nil, routeDrop{err: ErrOffline, cause: causeMuxClosed}
+			}
+			misses++
+			if misses >= s.missLimit() {
+				drop.misses = misses
 				return nil, drop
 			}
 		case <-renewal.Chan():
@@ -312,6 +336,14 @@ func (s *supervisor) observe(link *connection) (*connection, routeDrop) {
 			}
 		}
 	}
+}
+
+// missLimit counts the checks in a row that a computer can miss before the link closes.
+func (s *supervisor) missLimit() int {
+	if len(s.routes()) > 1 {
+		return failoverMisses
+	}
+	return onlyRouteMisses
 }
 
 func renewalDelay(auth *connectionAuth, now time.Time) time.Duration {
@@ -347,14 +379,20 @@ func (s *supervisor) renew(link *connection, timer clockwork.Timer) error {
 }
 
 func (s *supervisor) betterLink(current *connection) *connection {
-	index := slices.IndexFunc(s.computer.Routes, func(route store.ComputerRoute) bool {
+	routes := s.routes()
+	index := slices.IndexFunc(routes, func(route store.ComputerRoute) bool {
 		return route.ID == current.route.ID
 	})
 	if index <= 0 {
 		return nil
 	}
-	probes := s.probe(s.computer.Routes[:index], false)
+	probes := s.probe(routes[:index], false)
 	replacement, _ := s.connect(probes)
+	if replacement != nil && !listsRoute(s.routes(), replacement.route) {
+		// A refresh removed the better route during the dial, so the current link stays.
+		replacement.close()
+		replacement = nil
+	}
 	if replacement == nil {
 		s.scope.mu.Lock()
 		defer s.scope.mu.Unlock()
@@ -382,6 +420,12 @@ func (s *supervisor) install(link, previous *connection) bool {
 	defer scope.mu.Unlock()
 	entry := s.currentEntry()
 	if entry == nil {
+		return false
+	}
+	if !listsRoute(entry.view.Routes, link.route) {
+		// A refresh removed this route during the dial.
+		scope.restart(entry)
+		scope.changed(entry.view)
 		return false
 	}
 	at := r.clock.Now().UTC()

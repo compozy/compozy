@@ -238,8 +238,11 @@ func (d *Driver) session(id string) (string, error) {
 	if id == "" {
 		id = d.root
 	}
-	if _, ok := d.sessions[id]; !ok || d.closed {
+	if d.closed {
 		return "", os.ErrClosed
+	}
+	if _, ok := d.sessions[id]; !ok {
+		return "", cdp.ErrTargetDetached
 	}
 	return id, nil
 }

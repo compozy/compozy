@@ -63,7 +63,8 @@ export default async function DocsRouteLayout({
             </DocsFrame>
           </main>
           <SiteFooter />
-          <DocsSearch tabs={shell.tabs} total={shell.total} suggested={suggested} icons={icons} />
+          {/* The frame and the palette share one `sections` object, which the page carries once. */}
+          <DocsSearch sections={sections} total={shell.total} suggested={suggested} icons={icons} />
         </div>
       </DocsChromeProvider>
     </SiteMotionProvider>

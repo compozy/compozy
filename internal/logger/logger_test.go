@@ -2,7 +2,9 @@ package logger
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/redact"
 )
@@ -186,6 +189,26 @@ func TestParseLevelAcceptsConfiguredValues(t *testing.T) {
 	}
 }
 
+func TestErrorLevel(t *testing.T) {
+	t.Parallel()
+	t.Run("Should lower only a call that its caller canceled", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			err  error
+			want slog.Level
+		}{
+			{err: fmt.Errorf("read sessions: %w", context.Canceled), want: slog.LevelDebug},
+			{err: fmt.Errorf("read sessions: %w", context.DeadlineExceeded), want: slog.LevelWarn},
+			{err: errors.New("read sessions failed"), want: slog.LevelWarn},
+			{err: nil, want: slog.LevelWarn},
+		} {
+			if got := ErrorLevel(tc.err, slog.LevelWarn); got != tc.want {
+				t.Errorf("ErrorLevel(%v) = %s, want %s", tc.err, got, tc.want)
+			}
+		}
+	})
+}
+
 func TestNewWithoutFileStillBuildsLogger(t *testing.T) {
 	t.Parallel()
 
@@ -233,6 +256,109 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 		joined := strings.Join(sandbox, "\n")
 		if !strings.Contains(joined, "COMPOZY_INTERNAL_LOG_MIRROR_STDERR=0") {
 			t.Fatalf("WithMirrorToStderrEnv(false) = %q, want COMPOZY_INTERNAL_LOG_MIRROR_STDERR=0", joined)
+		}
+	})
+}
+
+func TestRepeatedMessageLimit(t *testing.T) {
+	t.Parallel()
+
+	newFileLogger := func(t *testing.T, level string) (*slog.Logger, func() []map[string]any) {
+		t.Helper()
+		logFile := filepath.Join(t.TempDir(), "compozy.log")
+		log, closeFn, err := New(WithLevel(level), WithFile(logFile), WithMirrorToStderr(false))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		return log, func() []map[string]any {
+			t.Helper()
+			if err := closeFn(); err != nil {
+				t.Fatalf("closeFn() error = %v", err)
+			}
+			data, err := os.ReadFile(logFile)
+			if err != nil {
+				t.Fatalf("ReadFile() error = %v", err)
+			}
+			var records []map[string]any
+			for line := range strings.Lines(string(data)) {
+				var record map[string]any
+				if err := json.Unmarshal([]byte(line), &record); err != nil {
+					t.Fatalf("log line %q error = %v", line, err)
+				}
+				records = append(records, record)
+			}
+			return records
+		}
+	}
+	countLines := func(records []map[string]any, level, message string) int {
+		count := 0
+		for _, record := range records {
+			if record["level"] == level && record["msg"] == message {
+				count++
+			}
+		}
+		return count
+	}
+	const summary = "logger: repeated message limited"
+
+	t.Run("Should limit one message for one minute and report the dropped lines", func(t *testing.T) {
+		t.Parallel()
+		log, closeAndRead := newFileLogger(t, "info")
+		start := time.Now()
+		write := func(log *slog.Logger, at time.Time, level slog.Level, message string) {
+			t.Helper()
+			if err := log.Handler().Handle(t.Context(), slog.NewRecord(at, level, message, 0)); err != nil {
+				t.Fatalf("Handle(%q) error = %v", message, err)
+			}
+		}
+		derived := log.With("component", "session").WithGroup("retry")
+		for range repeatLimitPerWindow {
+			write(log, start, slog.LevelInfo, "retry failed")
+		}
+		for range 7 {
+			write(derived, start.Add(time.Second), slog.LevelInfo, "retry failed")
+		}
+		write(log, start.Add(time.Second), slog.LevelError, "retry failed")
+		write(log, start.Add(time.Second), slog.LevelInfo, "first failure")
+		write(log, start.Add(time.Minute), slog.LevelInfo, "retry failed")
+
+		records := closeAndRead()
+		if got, want := countLines(records, "INFO", "retry failed"), repeatLimitPerWindow+1; got != want {
+			t.Fatalf("repeated lines = %d, want %d", got, want)
+		}
+		if countLines(records, "ERROR", "retry failed") != 1 || countLines(records, "INFO", "first failure") != 1 {
+			t.Fatalf("other events are missing from %d records", len(records))
+		}
+		if got := countLines(records, "WARN", summary); got != 1 {
+			t.Fatalf("summary lines = %d, want 1", got)
+		}
+		reported := records[len(records)-2]
+		limited, ok := reported["limited"].(map[string]any)
+		if !ok || reported["msg"] != summary || reported["dropped"] != float64(7) ||
+			limited["message"] != "retry failed" || limited["level"] != "INFO" {
+			t.Fatalf("summary = %#v, want 7 dropped lines before the next window", reported)
+		}
+	})
+
+	t.Run("Should report the dropped lines when the logger closes", func(t *testing.T) {
+		t.Parallel()
+		log, closeAndRead := newFileLogger(t, "info")
+		for range repeatLimitPerWindow + 2 {
+			log.Warn("retry failed")
+		}
+		if got := countLines(closeAndRead(), "WARN", summary); got != 1 {
+			t.Fatalf("summary lines = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should keep every debug line", func(t *testing.T) {
+		t.Parallel()
+		log, closeAndRead := newFileLogger(t, "debug")
+		for range repeatLimitPerWindow + 2 {
+			log.Debug("step")
+		}
+		if got, want := countLines(closeAndRead(), "DEBUG", "step"), repeatLimitPerWindow+2; got != want {
+			t.Fatalf("debug lines = %d, want %d", got, want)
 		}
 	})
 }

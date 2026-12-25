@@ -1,6 +1,6 @@
 // Encrypted MMKV instance for the few things the app keeps on disk (Business Rule 35): the
 // session-list snapshot per computer, notification preferences, app-lock timestamps, message drafts,
-// and the last choices of a new session.
+// the session of an open photo picker, and the last choices of a new session.
 // The encryption key comes from the Keychain / Keystore through compozy-bridge.
 import { createMMKV, deleteMMKV, type MMKV } from "react-native-mmkv";
 

@@ -119,13 +119,13 @@ func (s *HostedService) streamProjection(
 		RecordProjectionObservation(
 			ctx,
 			telemetry.MCPProjectionHostedStream,
-			"",
+			"", "",
 			tools.ErrProjectionObservationUnavailable,
 		)
 		return s.streamProjectionForGeneration(ctx, record, registry)
 	}
 	projectionCtx, _ := runtime.HostedProjectionContext(ctx)
-	listingCtx, builtAt := s.withProjectionListings(projectionCtx, fence.epoch)
+	listingCtx, builtAt := s.withProjectionListings(projectionCtx, fence)
 	observation, observationErr := s.observeProjection(listingCtx, runtime, record.scope())
 	if observationErr != nil {
 		return s.streamUnobservedProjection(
@@ -137,14 +137,15 @@ func (s *HostedService) streamProjection(
 	response := cached.response
 	reused := cached.fence == fence && cached.observation != nil && *cached.observation == observation &&
 		!now.Before(cached.builtAt) && s.projectionFence() == fence
-	outcome := telemetry.OutcomeProjectionReused
+	outcome, reason := telemetry.OutcomeProjectionReused, ""
 	if !reused {
 		outcome = telemetry.OutcomeProjectionRebuilt
+		reason = projectionRebuildReason(&cached, fence, observation)
 		built, admissionErr, err := s.buildObservedStreamProjection(
 			projectionCtx, listingCtx, runtime, record, observation, fence,
 		)
 		if err != nil || admissionErr != nil {
-			RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", cmp.Or(admissionErr, err))
+			RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", "", cmp.Or(admissionErr, err))
 			if err == nil && transientObservationFailure(ctx, admissionErr) {
 				s.deferProjection(record, &hostedUnversionedProjection{fence: fence, builtAt: builtAt, response: built})
 			}
@@ -157,7 +158,7 @@ func (s *HostedService) streamProjection(
 	}
 	return s.publishObservedProjection(ctx, record, &hostedUnversionedProjection{
 		fence: fence, builtAt: builtAt, response: response, observation: &observation,
-	}, outcome)
+	}, outcome, reason)
 }
 
 // streamUnobservedProjection answers a read whose observation failed. A transient failure keeps
@@ -170,7 +171,7 @@ func (s *HostedService) streamUnobservedProjection(
 	snapshot *hostedUnversionedProjection,
 	observationErr error,
 ) (HostedProjectionResponse, error) {
-	RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", observationErr)
+	RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", "", observationErr)
 	transient := transientObservationFailure(ctx, observationErr)
 	if transient {
 		if verified, ok := s.deferVerifiedProjection(record, snapshot.fence, s.now()); ok {
@@ -191,20 +192,20 @@ func (s *HostedService) publishObservedProjection(
 	ctx context.Context,
 	record *hostedBindRecord,
 	snapshot *hostedUnversionedProjection,
-	outcome string,
+	outcome, reason string,
 ) (HostedProjectionResponse, error) {
 	current, owned := s.storeObservedProjection(record, snapshot)
 	if !owned {
 		return HostedProjectionResponse{}, ErrHostedBindNotFound
 	}
 	if current {
-		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, outcome, nil)
+		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, outcome, reason, nil)
 		return snapshot.response, nil
 	}
 	RecordProjectionObservation(
 		ctx,
 		telemetry.MCPProjectionHostedStream,
-		"",
+		"", "",
 		tools.ErrProjectionObservationUnstable,
 	)
 	if outcome != telemetry.OutcomeProjectionReused {
@@ -354,7 +355,7 @@ func (s *HostedService) boundedUnversionedProjection(
 	for attempt := 0; ; attempt++ {
 		var listingCtx context.Context
 		var err error
-		listingCtx, builtAt = s.withProjectionListings(ctx, fence.epoch)
+		listingCtx, builtAt = s.withProjectionListings(ctx, fence)
 		response, err = buildHostedProjection(listingCtx, registry, record)
 		if err != nil {
 			return HostedProjectionResponse{}, err
@@ -391,11 +392,11 @@ func (s *HostedService) projectionFence() hostedProjectionFence {
 	return fence
 }
 
-// ownsBindRecord reports whether record is still the active bind; callers hold s.mu.
+// ownsBindRecord reports whether record is still the active bind; callers hold s.mu. The bind id is random,
+// and a replacement proxy can take the bind over during a build.
 func (s *HostedService) ownsBindRecord(record *hostedBindRecord) bool {
 	active := s.binds[record.bindID]
-	return active != nil && active.sessionID == record.sessionID &&
-		active.peer.PID == record.peer.PID && active.peer.UID == record.peer.UID
+	return active != nil && active.sessionID == record.sessionID
 }
 
 // releaseProjectionCaches drops released binds' snapshots and wakes their streams so they observe

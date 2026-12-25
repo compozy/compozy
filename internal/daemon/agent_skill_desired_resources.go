@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"fmt"
+	"slices"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -36,6 +37,11 @@ type indexedAgentSkillResources struct {
 	heartbeats map[string]managedResourceValue[heartbeat.ResourceSpec]
 	skills     map[string]desiredSkillResource
 	mcpServers map[string]desiredMCPServerResource
+	// held lists the sources that this pass left out.
+	held heldSources
+	// invalidOwners lists the agents and skills that this pass left out. Their MCP servers, soul and
+	// heartbeat stay out too.
+	invalidOwners map[string]struct{}
 }
 
 // Isolated extension errors retain the complete healthy publication set.
@@ -57,8 +63,9 @@ func (s *agentSkillSourceSyncer) desiredResources(ctx context.Context) (indexedA
 			return desired, err
 		}
 	}
+	s.held.report(ctx, "agents and skills", slices.Concat(desired.held, heldExtensions(projectionErr)))
 
-	return desired, projectionErr
+	return desired, joinExtensionProjectionErrors(projectionErr, desired.held.extensionError())
 }
 
 func newIndexedAgentSkillResources() indexedAgentSkillResources {
@@ -68,6 +75,8 @@ func newIndexedAgentSkillResources() indexedAgentSkillResources {
 		heartbeats: make(map[string]managedResourceValue[heartbeat.ResourceSpec]),
 		skills:     make(map[string]desiredSkillResource),
 		mcpServers: make(map[string]desiredMCPServerResource),
+
+		invalidOwners: make(map[string]struct{}),
 	}
 }
 
@@ -77,6 +86,7 @@ func (s *agentSkillSourceSyncer) appendDesiredResources(
 	agentIDsBySourceKey map[string]string,
 	items agentSkillDeclarations,
 ) error {
+	desired.held = append(desired.held, items.held...)
 	if err := s.appendDesiredAgents(ctx, desired, agentIDsBySourceKey, items); err != nil {
 		return err
 	}
@@ -97,9 +107,20 @@ func (s *agentSkillSourceSyncer) appendDesiredAgents(
 ) error {
 	for i := range items.agents {
 		item := &items.agents[i]
+		if items.held.leavesOut(item.scope, item.owner) {
+			continue
+		}
 		spec, encoded, err := validateAndEncodeAgent(ctx, s.agentCodec, item.scope, item.spec)
+		if err == nil {
+			err = checkPublishedSpecSize(encoded)
+		}
 		if err != nil {
-			return err
+			if err := desired.holdInvalid(ctx, item.sourceKey, heldSource{
+				kind: heldSourceAgent, name: item.spec.Name, path: item.spec.SourcePath, scope: item.scope,
+			}, item.owner, err); err != nil {
+				return err
+			}
+			continue
 		}
 		spec.SourcePath = strings.TrimSpace(item.spec.SourcePath)
 		id := managedPublicationID(agentManagedIDPrefix, item.scope.Normalize(), item.sourceKey, encoded, item.owner)
@@ -121,10 +142,22 @@ func (s *agentSkillSourceSyncer) appendDesiredSkills(
 	desired *indexedAgentSkillResources,
 	items agentSkillDeclarations,
 ) error {
-	for _, item := range items.skills {
+	for i := range items.skills {
+		item := &items.skills[i]
+		if items.held.leavesOut(item.scope, item.owner) {
+			continue
+		}
 		spec, encoded, err := validateAndEncodeSkill(ctx, s.skillCodec, item.scope, item.spec)
+		if err == nil {
+			err = checkPublishedSpecSize(encoded)
+		}
 		if err != nil {
-			return err
+			if err := desired.holdInvalid(ctx, item.sourceKey, heldSource{
+				kind: heldSourceSkill, name: item.spec.Name, path: item.spec.FilePath, scope: item.scope,
+			}, item.owner, err); err != nil {
+				return err
+			}
+			continue
 		}
 		id := managedPublicationID(skillManagedIDPrefix, item.scope.Normalize(), item.sourceKey, encoded, item.owner)
 		desired.skills[id] = desiredSkillResource{
@@ -139,10 +172,23 @@ func (s *agentSkillSourceSyncer) appendDesiredMCPServers(
 	desired *indexedAgentSkillResources,
 	items agentSkillDeclarations,
 ) error {
-	for _, item := range items.mcpServers {
+	for i := range items.mcpServers {
+		item := &items.mcpServers[i]
+		ownerKey, _, _ := strings.Cut(item.sourceKey, mcpServerSourceKeySeparator)
+		if items.held.leavesOut(item.scope, item.owner) || desired.ownerInvalid(item.scope, ownerKey) {
+			continue
+		}
 		spec, encoded, err := validateAndEncodeMCPServer(ctx, s.mcpCodec, item.scope, item.spec)
+		if err == nil {
+			err = checkPublishedSpecSize(encoded)
+		}
 		if err != nil {
-			return err
+			if err := desired.holdInvalid(ctx, item.sourceKey, heldSource{
+				kind: heldSourceMCPServer, name: item.spec.Name, path: item.spec.DefinitionSource, scope: item.scope,
+			}, item.owner, err); err != nil {
+				return err
+			}
+			continue
 		}
 		id := managedPublicationID(
 			mcpServerManagedIDPrefix,
@@ -156,6 +202,27 @@ func (s *agentSkillSourceSyncer) appendDesiredMCPServers(
 		}
 	}
 	return nil
+}
+
+func (r *indexedAgentSkillResources) holdInvalid(
+	ctx context.Context,
+	sourceKey string,
+	item heldSource,
+	owner *resources.ResourceOwner,
+	err error,
+) error {
+	held, err := heldInvalidItem(ctx, item, owner, err)
+	if err != nil {
+		return err
+	}
+	r.held = append(r.held, held)
+	r.invalidOwners[scopedAgentSourceKey(item.scope, sourceKey)] = struct{}{}
+	return nil
+}
+
+func (r *indexedAgentSkillResources) ownerInvalid(scope resources.ResourceScope, sourceKey string) bool {
+	_, invalid := r.invalidOwners[scopedAgentSourceKey(scope, sourceKey)]
+	return invalid
 }
 
 func (s *agentSkillSourceSyncer) stageAgentTransientSpecs(desired map[string]*desiredAgentResource) {
@@ -173,6 +240,7 @@ func (s *agentSkillSourceSyncer) stageAgentTransientSpecs(desired map[string]*de
 func (s *agentSkillSourceSyncer) syncAgents(
 	ctx context.Context,
 	desired map[string]*desiredAgentResource,
+	held heldSources,
 ) (bool, error) {
 	source := s.actor.Source
 	current, err := s.raw.ListRaw(ctx, s.actor, resources.ResourceFilter{
@@ -216,6 +284,9 @@ func (s *agentSkillSourceSyncer) syncAgents(
 		delete(currentByID, id)
 	}
 	for _, stale := range currentByID {
+		if held.keepsRecord(stale.Scope, stale.Owner) {
+			continue
+		}
 		if err := s.agentStore.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
 			return false, fmt.Errorf("daemon: delete stale agent %q: %w", stale.ID, err)
 		}
@@ -227,6 +298,7 @@ func (s *agentSkillSourceSyncer) syncAgents(
 func (s *agentSkillSourceSyncer) syncSkills(
 	ctx context.Context,
 	desired map[string]desiredSkillResource,
+	held heldSources,
 ) (bool, error) {
 	source := s.actor.Source
 	current, err := s.raw.ListRaw(ctx, s.actor, resources.ResourceFilter{
@@ -270,6 +342,9 @@ func (s *agentSkillSourceSyncer) syncSkills(
 		delete(currentByID, id)
 	}
 	for _, stale := range currentByID {
+		if held.keepsRecord(stale.Scope, stale.Owner) {
+			continue
+		}
 		if err := s.skillStore.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
 			return false, fmt.Errorf("daemon: delete stale skill %q: %w", stale.ID, err)
 		}
@@ -281,6 +356,7 @@ func (s *agentSkillSourceSyncer) syncSkills(
 func (s *agentSkillSourceSyncer) syncMCPServers(
 	ctx context.Context,
 	desired map[string]desiredMCPServerResource,
+	held heldSources,
 ) (bool, error) {
 	source := s.actor.Source
 	current, err := s.raw.ListRaw(ctx, s.actor, resources.ResourceFilter{
@@ -324,6 +400,9 @@ func (s *agentSkillSourceSyncer) syncMCPServers(
 		delete(currentByID, id)
 	}
 	for _, stale := range currentByID {
+		if held.keepsRecord(stale.Scope, stale.Owner) {
+			continue
+		}
 		if err := s.mcpStore.Delete(ctx, s.actor, stale.ID, stale.Version); err != nil {
 			return false, fmt.Errorf("daemon: delete stale agent/skill mcp server %q: %w", stale.ID, err)
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -19,8 +20,10 @@ type PassiveCheckpointer struct {
 	done          chan struct{}
 	err           error
 	restart       *walRestartGuard
+	database      string
 	walPath       string
 	truncateAbove int64
+	statistics    *statisticsSchedule
 }
 
 // WithWALTruncation enables nonwaiting reclamation above thresholdBytes; nonpositive values disable it.
@@ -62,7 +65,11 @@ func openPassiveCheckpointer(
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	workerCtx, cancel := context.WithCancel(context.Background())
-	worker := &PassiveCheckpointer{cancel: cancel, done: make(chan struct{}), walPath: cleanPath + "-wal"}
+	worker := &PassiveCheckpointer{
+		cancel: cancel, done: make(chan struct{}),
+		database: filepath.Base(cleanPath), walPath: cleanPath + "-wal",
+		statistics: &statisticsSchedule{},
+	}
 	for _, option := range options {
 		option(worker)
 	}
@@ -85,7 +92,6 @@ func (p *PassiveCheckpointer) run(ctx context.Context, db *sql.DB) {
 	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	var nextOptimizeAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -94,29 +100,14 @@ func (p *PassiveCheckpointer) run(ctx context.Context, db *sql.DB) {
 			if err := p.checkpoint(ctx, db); err != nil && ctx.Err() == nil && !IsSQLiteBusy(err) {
 				slog.Warn("sqlite passive checkpoint failed", "error", err)
 			}
-			if !now.Before(nextOptimizeAt) {
-				if err := optimizeSQLite(ctx, db); err != nil {
-					nextOptimizeAt = now.Add(time.Minute)
-					if ctx.Err() == nil && !IsSQLiteBusy(err) && !errors.Is(err, context.DeadlineExceeded) {
-						slog.Warn("sqlite statistics maintenance failed", "error", err)
-					}
-				} else {
-					nextOptimizeAt = now.Add(time.Hour)
+			if p.statistics != nil && !now.Before(p.statistics.nextAt) {
+				err := optimizeSQLite(ctx, db)
+				if p.statistics.finish(now, err) && ctx.Err() == nil {
+					slog.Warn("sqlite statistics maintenance failed", "database", p.database, "error", err)
 				}
 			}
 		}
 	}
-}
-
-// optimizeSQLite bounds statistics maintenance with cancellation on the nonwaiting maintenance handle.
-func optimizeSQLite(ctx context.Context, db *sql.DB) error {
-	ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer cancel()
-	// Maintenance has no query history; consider all tables while retaining SQLite's analysis limit.
-	if _, err := db.ExecContext(ctx, "PRAGMA optimize = 0x10012"); err != nil {
-		return fmt.Errorf("store: optimize sqlite statistics: %w", err)
-	}
-	return nil
 }
 
 // checkpoint keeps WAL reclamation on maintenance connections with nonwaiting SQLite lock admission.

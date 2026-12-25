@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import { Eyebrow, MonoId, Pill, cn } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import type { WorktreeForgeCapabilities, WorktreeStatusPayload } from "../types";
 import { WorktreeAheadBehindSignal, WorktreeDirtySignal } from "./worktree-signal-parts";
 
@@ -122,7 +124,9 @@ function DirtyCell({ status }: { status: WorktreeStatusPayload["status"] }) {
         <span>{m.workspace_uncommitted({}, { locale })}</span>
       )}
       <span dir="ltr" className="text-eyebrow text-subtle">
-        {m.workspace_dirty_files_files({ dirty_files: status.dirty_files }, { locale })}
+        {isSingular(status.dirty_files, locale)
+          ? m.workspace_dirty_files_count_one({ count: status.dirty_files }, { locale })
+          : m.workspace_dirty_files_count_other({ count: status.dirty_files }, { locale })}
       </span>
     </Cell>
   );

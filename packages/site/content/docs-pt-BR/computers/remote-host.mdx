@@ -31,23 +31,43 @@ O computador usa a própria chave para salvar o novo nome na conta. Ele mantém 
 
 Por padrão, o encaminhamento SSH usa o endereço de loopback `127.0.0.1:47823`. Para aceitar conexões também pela rede local ou tailnet, defina `remote.direct.enabled = true`. Você pode limitar o acesso a endereços específicos em `remote.direct.addresses`. Nas duas rotas, o computador verifica as autorizações do dispositivo e a prova de posse dentro do túnel criptografado.
 
+Quando a rede do computador muda, o daemon abre os novos endereços e envia a lista atual ao Compozy Cloud em cerca de um minuto. Um endereço indisponível não interrompe os outros endereços.
+
+Cada porta de escuta limita as conexões que aguardam o login e as tentativas de login com credenciais inválidas. Ao atingir um limite, uma nova conexão recebe `429 remote_tunnel_limit`. Um computador ou celular que já fez login mantém a conexão.
+
 O HTTP local e o UDS compartilham as mesmas rotas remotas, inclusive `GET /api/remote`, para consultar o status, as configurações do vínculo e os dispositivos. A ferramenta `compozy__remote_status` informa aos agentes o mesmo status que a CLI exibe em JSON.
 
 Use HTTP local ou UDS no computador para chamar `POST /api/remote/link` ou `DELETE /api/remote/link`. Você também pode remover o vínculo do computador pela conta no Compozy Cloud.
 
+### Quando o acesso remoto não inicia
+
+Se o acesso remoto não puder iniciar, o daemon e as sessões locais continuam funcionando. **Configurações → Computadores** e `compozy remote status` mostram o motivo. `compozy remote status --json` o retorna em `diagnosis`, com um `code` e uma `message`. O daemon tenta novamente de forma automática.
+
+| `diagnosis.code`               | Causa e ação                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `remote_port_in_use`           | Outro programa usa a porta de `remote.listener`. Pare esse programa ou altere a porta.                                                                                               |
+| `remote_address_unavailable`   | O computador não consegue usar o endereço de `remote.listener`. Verifique a rede ou altere o endereço.                                                                               |
+| `remote_keys_missing`          | As chaves do vínculo não estão neste computador, por exemplo, após uma cópia do diretório inicial do CompozyOS. Execute `compozy remote link` ou desative e ative **Acesso remoto**. |
+| `remote_key_store_unavailable` | O armazenamento de credenciais do sistema operacional está bloqueado ou indisponível. Desbloqueie-o.                                                                                 |
+| `remote_start_failed`          | Outro erro impediu o início. Consulte o log do daemon.                                                                                                                               |
+
+Um vínculo sem as chaves não volta a funcionar neste computador. Um novo vínculo dá a este computador um novo ID e usa o nome do host como nome. Adicione-o novamente nos dispositivos. O computador que ainda tem as chaves mantém o vínculo dele.
+
 ## Permissões do operador
 
-| Permissão          | Acesso neste computador                                                                                                                                     |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions:operate` | Sessões, prompts, aprovações, Automações, listas de perfis e workspaces, estado do login nos provedores, catálogos de modelos e nomes das entradas do Vault |
-| `terminal:operate` | Abrir e fechar terminais, conectar-se a eles, escrever e enviar sinais                                                                                      |
-| `files:read`       | Navegar pelos arquivos do workspace, ler Alterações e inspecionar worktrees                                                                                 |
-| `files:write`      | Gravar arquivos e criar ou remover worktrees                                                                                                                |
-| `tasks:operate`    | Gerenciar tarefas, enfileirar execuções e operar o agendador de tarefas                                                                                     |
-| `settings:write`   | Gerenciar configurações, provedores, extensões, MCP, entradas do Vault, hooks e agentes                                                                     |
-| `remote:admin`     | Gerenciar acesso remoto, dispositivos, vínculos de entrada e tokens de app                                                                                  |
+| Permissão          | Acesso neste computador                                                                                                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions:operate` | Sessões, prompts, aprovações, Automações, listas de perfis e workspaces, estado do login nos provedores, catálogos de modelos, agentes com os quais uma sessão pode continuar e nomes das entradas do Vault |
+| `terminal:operate` | Abrir e fechar terminais, conectar-se a eles, escrever e enviar sinais                                                                                                                                      |
+| `files:read`       | Navegar pelos arquivos do workspace, ler Alterações e inspecionar worktrees                                                                                                                                 |
+| `files:write`      | Gravar arquivos e criar ou remover worktrees                                                                                                                                                                |
+| `tasks:operate`    | Gerenciar tarefas, enfileirar execuções e operar o agendador de tarefas                                                                                                                                     |
+| `settings:write`   | Gerenciar configurações, provedores, extensões, MCP, entradas do Vault, hooks e agentes                                                                                                                     |
+| `remote:admin`     | Gerenciar acesso remoto, dispositivos, vínculos de entrada e tokens de app                                                                                                                                  |
 
 Nos [checkpoints de sessão](/docs/sessions/checkpoints), `sessions:operate` permite listar checkpoints, prever o impacto na conversa e voltar a um ponto anterior. Acrescente `files:read` para ver os caminhos e o hash do plano na prévia. Sem essa permissão, a prévia retorna `200` e `files_read_scope_required`, sem caminhos nem hash. Restaurar arquivos exige `sessions:operate` e `files:write`. Sem acesso de gravação, o daemon retorna `403 remote_scope_required` antes de interromper um turno ou alterar arquivos. Somente um operador com `files:write` pode confirmar remotamente que está ciente de uma recuperação incompleta. Antes da inspeção, use `files:read` para obter `recovery_checkout_root` e `recovery_token` na prévia.
+
+Um computador que só tem `sessions:operate` pode trocar o agente de uma sessão e usar [Continuar com outro agente](/docs/sessions/lifecycle). Ele lê `GET /api/sessions/agent-choices`. A resposta traz o nome, o avatar, o modelo e as rotas alternativas de cada agente, além das sessões principais dos agentes sempre ativos. Ela não contém instruções, ambiente, servidores MCP, comandos de conta nem dados de permissão. Para ler ou alterar as definições dos agentes, o computador precisa de `settings:write`.
 
 Um dispositivo com acesso ao terminal pode executar comandos como o usuário do sistema operacional que executa o daemon. Após uma queda de conexão, um terminal ativo reproduz a saída retida a partir do último byte recebido pelo cliente. O shell e o comando de login do provedor são executados neste computador.
 
@@ -55,7 +75,7 @@ Um dispositivo com acesso ao terminal pode executar comandos como o usuário do 
 
 Em um computador vinculado com Compozy Pro, execute `compozy remote cloud-route enable`. O Compozy Cloud atribui um nome de host em `compozy.run`. No primeiro uso, o daemon baixa e verifica o conector. O conector abre uma conexão de saída com a Cloudflare e encaminha as solicitações para a porta de escuta da rota hospedada, por padrão em `127.0.0.1:47824`.
 
-Use `compozy remote status --json` para consultar o nome de host atribuído e o estado da rota. A rota informa `ready` quando o nome de host público passa na verificação de TLS e retorna o descritor deste computador. Se o TLS falhar, o daemon tenta novamente e informa o problema em `cloud_route.diagnosis`. Se aparecer **A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)**, permita a conexão de saída pela porta 7844.
+Use `compozy remote status --json` para consultar o nome de host atribuído e o estado da rota. A rota informa `ready` quando o nome de host público passa na verificação de TLS e retorna o descritor deste computador. Após uma falha, o daemon tenta novamente e informa o problema em `cloud_route.diagnosis`, com um nome estável em `cloud_route.diagnosis_code`. O log do daemon tem uma linha para cada mudança no estado da rota. Se aparecer **A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)**, permita a conexão de saída pela porta 7844.
 
 Se o resolvedor do sistema retornar uma resposta DNS negativa para o nome de host atribuído, o daemon tenta novamente pelo resolvedor público da Cloudflare. Só a verificação de prontidão usa essa alternativa. Se a verificação não resolver o nome de host, consulte `cloud_route.diagnosis`.
 
@@ -114,7 +134,8 @@ Um celular só gerencia as sessões do perfil padrão:
   `GET /api/mobile/session-options`. Com a query `workspace_id`, a lista tem os agentes desse
   projeto e os agentes globais. Um agente de outro projeto retorna
   `403 field_not_allowed_for_device_kind`. A sessão usa as configurações padrão do projeto e do
-  agente.
+  agente. Quando o pedido tem uma `idempotency_key`, a repetição do mesmo pedido em até 10 minutos
+  retorna a primeira sessão. A mesma chave em outro pedido retorna `409 idempotency_conflict`.
 - Uma resposta enviada pelo celular registra `resolved_by` como `device:<device_id>`. A primeira
   resposta vale. Uma resposta posterior retorna `200` com `outcome: "already-resolved"`,
   `resolved_by` e `resolved_at`.
@@ -200,13 +221,14 @@ dele.
 ## Notificações push
 
 Este computador envia uma notificação aos celulares da conta quando um pedido de permissão ou uma
-pergunta do agente fica pendente e quando alguém responde. Um celular também pode receber uma
-notificação ao fim de um turno em uma sessão do perfil padrão. Os pedidos e as perguntas geram
-notificação em todos os perfis. O computador criptografa o texto para cada celular com uma chave push
-assinada pela chave do dispositivo do celular. O Compozy Cloud repassa a mensagem criptografada à
-Apple ou ao Google. Nenhum deles consegue ler o texto. Eles veem o tipo do evento, o nome do
-computador, o token push, o horário e os IDs do evento, da sessão, do projeto e do pedido. O celular
-mostra as próprias palavras no idioma do app.
+pergunta do agente fica pendente e quando alguém responde. Quando uma janela visível do CompozyOS
+mostra a sessão, o computador espera 30 segundos, e uma resposta nesse tempo não envia nada. Um
+celular também pode receber uma notificação ao fim de um turno em uma sessão do perfil padrão. Os
+pedidos e as perguntas geram notificação em todos os perfis. O computador criptografa o texto para
+cada celular com uma chave push assinada pela chave do dispositivo do celular. O Compozy Cloud
+repassa a mensagem criptografada à Apple ou ao Google. Nenhum deles consegue ler o texto. Eles veem
+o tipo do evento, o nome do computador, o token push, o horário e os IDs do evento, da sessão, do
+projeto e do pedido. O celular mostra as próprias palavras no idioma do app.
 
 Os destinatários são os celulares que este computador aceita agora: não revogados, aprovados quando a
 aprovação é exigida, com `sessions:operate` e com a rota hospedada ativada. Um celular sem uma
@@ -294,5 +316,5 @@ Com `--json`, cada resultado tem um `stage` e um `preview`:
 ### Eventos de hook do push
 
 Hooks podem observar `remote.push.sent` e `remote.push.failed` neste computador. Os dois payloads têm
-`event_id`, `kind`, `session_id`, `device_count`, `state` e um `reason` opcional. Eles nunca contêm o
+`event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state` e um `reason` opcional. Eles nunca contêm o
 texto da notificação. Consulte [Eventos de push remoto](/docs/hooks/event-catalog#remote-push-events).

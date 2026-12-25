@@ -1,43 +1,80 @@
-import type { App, WebContents } from "electron";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/desktop_menu";
+import type { App, BrowserWindow, nativeImage, WebContents } from "electron";
+
+import { attentionOverlay } from "./attention-overlay";
 
 /** Platforms where Electron draws a counter badge on the app icon: the Dock and Linux launchers. */
 const BADGE_PLATFORMS = new Set<NodeJS.Platform>(["darwin", "linux"]);
 
 /** The page that reported the count. A navigation, a renderer crash or its destruction drops it. */
-export type AttentionBadgeSource = Pick<WebContents, "once" | "removeListener">;
+interface AttentionBadgeSource {
+  readonly window: BrowserWindow;
+  readonly page: WebContents;
+}
+
+/** The text that a screen reader gets with the overlay. */
+function attentionText(count: number): string {
+  const locale = getLocale();
+  return count === 1
+    ? m.desktop_menu_attention_one({}, { locale })
+    : m.desktop_menu_attention_count(
+        { count: new Intl.NumberFormat(locale).format(count) },
+        { locale }
+      );
+}
 
 /**
  * Mirrors the product page's open attention count onto the app icon. The renderer owns the
  * count; the shell only shows it. The badge shows the count only while the shell shows a live
  * product page, so a runtime disconnect clears it and a soft reconnect restores it. A reload,
  * navigation or renderer crash of the reporting page drops the count until a live page reports.
+ *
+ * Windows has no badge for an app. There, the taskbar button of the window has an overlay icon.
  */
 export class AttentionBadge {
   readonly #app: Pick<App, "setBadgeCount">;
-  readonly #supported: boolean;
+  readonly #platform: NodeJS.Platform;
+  readonly #images: Pick<typeof nativeImage, "createFromBitmap">;
   #reported = 0;
   #live = false;
   #shown = 0;
   #source: AttentionBadgeSource | null = null;
   readonly #drop = (): void => {
-    this.#unbind();
     this.#reported = 0;
     this.#apply();
+    this.#unbind();
+  };
+  /**
+   * Windows ignores an overlay until the taskbar has the button of the window, and it gives no
+   * error. The button exists when the operator leaves the window, and that is when the overlay
+   * becomes useful.
+   */
+  readonly #redraw = (): void => {
+    if (this.#shown > 0) this.#drawOverlay();
   };
 
-  constructor(app: Pick<App, "setBadgeCount">, platform: NodeJS.Platform) {
+  constructor(
+    app: Pick<App, "setBadgeCount">,
+    platform: NodeJS.Platform,
+    images: Pick<typeof nativeImage, "createFromBitmap">
+  ) {
     this.#app = app;
-    this.#supported = BADGE_PLATFORMS.has(platform);
+    this.#platform = platform;
+    this.#images = images;
   }
 
-  /** Records the count that `source` reports and shows it while the shell is live. */
-  report(count: number, source: AttentionBadgeSource): void {
-    if (source !== this.#source) {
-      this.#unbind();
-      this.#source = source;
-      source.once("did-navigate", this.#drop);
-      source.once("render-process-gone", this.#drop);
-      source.once("destroyed", this.#drop);
+  /** Records the count that the page of `window` reports and shows it while the shell is live. */
+  report(count: number, window: BrowserWindow): void {
+    const page = window.webContents;
+    if (page !== this.#source?.page) {
+      // The count of an earlier page ends, and also the overlay on its window.
+      this.#drop();
+      this.#source = { window, page };
+      page.once("did-navigate", this.#drop);
+      page.once("render-process-gone", this.#drop);
+      page.once("destroyed", this.#drop);
+      if (this.#platform === "win32") window.on("blur", this.#redraw);
     }
     this.#reported = count;
     this.#apply();
@@ -58,15 +95,30 @@ export class AttentionBadge {
     const source = this.#source;
     if (!source) return;
     this.#source = null;
-    source.removeListener("did-navigate", this.#drop);
-    source.removeListener("render-process-gone", this.#drop);
-    source.removeListener("destroyed", this.#drop);
+    source.page.removeListener("did-navigate", this.#drop);
+    source.page.removeListener("render-process-gone", this.#drop);
+    source.page.removeListener("destroyed", this.#drop);
+    source.window.removeListener("blur", this.#redraw);
   }
 
   #apply(): void {
     const next = this.#live ? this.#reported : 0;
-    if (!this.#supported || next === this.#shown) return;
+    if (next === this.#shown) return;
     this.#shown = next;
-    this.#app.setBadgeCount(next);
+    if (BADGE_PLATFORMS.has(this.#platform)) this.#app.setBadgeCount(next);
+    if (this.#platform === "win32") this.#drawOverlay();
+  }
+
+  #drawOverlay(): void {
+    const window = this.#source?.window;
+    if (!window || window.isDestroyed()) return;
+    const count = this.#shown;
+    if (count === 0) {
+      window.setOverlayIcon(null, "");
+      return;
+    }
+    const { pixels, width, height } = attentionOverlay(count);
+    const icon = this.#images.createFromBitmap(pixels, { width, height });
+    window.setOverlayIcon(icon, attentionText(count));
   }
 }

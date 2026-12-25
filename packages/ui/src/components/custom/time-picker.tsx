@@ -76,6 +76,9 @@ export function TimePicker({
     providedDoneLabel === undefined ? m.ui_controls_done({}, { locale }) : providedDoneLabel;
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
+  const valueId = `${triggerId}-value`;
+  // A label alone would hide the time, so the name is the field and then its value.
+  const fieldId = ariaLabel ? triggerId : ariaLabelledBy;
   const resolvedTestId = testId ?? dataTestId;
   const {
     open,
@@ -101,9 +104,7 @@ export function TimePicker({
             aria-describedby={ariaDescribedBy}
             aria-invalid={ariaInvalid}
             aria-label={ariaLabel}
-            aria-labelledby={
-              !ariaLabel && ariaLabelledBy ? `${ariaLabelledBy} ${triggerId}` : undefined
-            }
+            aria-labelledby={fieldId ? `${fieldId} ${valueId}` : undefined}
             className={cn(
               "w-32 justify-start rounded-md border-line bg-canvas px-3 font-mono font-normal tabular-nums hover:border-line-strong hover:bg-canvas",
               className
@@ -119,7 +120,9 @@ export function TimePicker({
         }
       >
         <Clock3 aria-hidden="true" className="size-3.5 text-subtle" />
-        <span className={cn(parsed.valid ? "text-fg" : "text-subtle")}>{displayValue}</span>
+        <span className={cn(parsed.valid ? "text-fg" : "text-subtle")} id={valueId}>
+          {displayValue}
+        </span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-48 p-0" data-slot="time-picker-popover">
         <div className="grid grid-cols-2 divide-x divide-line-soft">
@@ -139,14 +142,14 @@ export function TimePicker({
                   return (
                     <Button
                       aria-pressed={selected}
-                      className="w-full justify-center font-mono font-normal tabular-nums aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
+                      className="w-full justify-center font-mono font-normal text-muted-foreground tabular-nums hover:text-fg aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
                       data-slot="time-picker-hour"
                       key={hour}
                       onClick={() => pickHour(hour)}
                       ref={selected ? selectedHourRef : undefined}
                       size="xs"
                       type="button"
-                      variant="quiet"
+                      variant="ghost"
                     >
                       {hour}
                     </Button>
@@ -171,14 +174,14 @@ export function TimePicker({
                   return (
                     <Button
                       aria-pressed={selected}
-                      className="w-full justify-center font-mono font-normal tabular-nums aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
+                      className="w-full justify-center font-mono font-normal text-muted-foreground tabular-nums hover:text-fg aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-fg-strong"
                       data-slot="time-picker-minute"
                       key={minute}
                       onClick={() => pickMinute(minute)}
                       ref={selected ? selectedMinuteRef : undefined}
                       size="xs"
                       type="button"
-                      variant="quiet"
+                      variant="ghost"
                     >
                       {minute}
                     </Button>

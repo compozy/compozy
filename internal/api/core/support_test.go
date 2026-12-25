@@ -52,6 +52,51 @@ func TestSessionsSnapshotDecoratesProfileOwners(t *testing.T) {
 	}
 }
 
+// Invariant: a byte cap drops the oldest rows of a snapshot, so the snapshot gives the newest rows first.
+func TestSupportSnapshotsListTheNewestRowsFirst(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
+	fixture := newHandlerFixture(
+		t,
+		&testutil.StubSessionManager{ListAllFn: func(context.Context) ([]*session.Info, error) {
+			return []*session.Info{
+				{
+					ID: "sess-idle", ProfileID: store.DefaultProfileID, State: session.StateStopped,
+					UpdatedAt: start,
+				},
+				{
+					ID: "sess-active", ProfileID: store.DefaultProfileID, State: session.StateStopped,
+					UpdatedAt: start.Add(time.Hour),
+				},
+			}, nil
+		}},
+		testutil.StubObserver{
+			QueryEventsFn: func(context.Context, store.EventSummaryQuery) ([]store.EventSummary, error) {
+				return []store.EventSummary{
+					{ID: "event-old", Timestamp: start},
+					{ID: "event-new", Timestamp: start.Add(time.Hour)},
+				}, nil
+			},
+		},
+		testutil.StubWorkspaceService{},
+	)
+	sessions, err := fixture.Handlers.SessionsSnapshot(t.Context())
+	if err != nil {
+		t.Fatalf("SessionsSnapshot() error = %v", err)
+	}
+	if len(sessions.Sessions) != 2 || sessions.Sessions[0].ID != "sess-active" {
+		t.Fatalf("SessionsSnapshot().Sessions = %#v, want the last updated session first", sessions.Sessions)
+	}
+	events, err := fixture.Handlers.EventSummariesSnapshot(t.Context())
+	if err != nil {
+		t.Fatalf("EventSummariesSnapshot() error = %v", err)
+	}
+	if len(events.Events) != 2 || events.Events[0].ID != "event-new" {
+		t.Fatalf("EventSummariesSnapshot().Events = %#v, want the newest event first", events.Events)
+	}
+}
+
 func (s supportBundleServiceStub) Create(
 	ctx context.Context,
 	request support.CreateRequest,

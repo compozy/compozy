@@ -21,11 +21,13 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 )
 
-const portBlockedDiagnosis = "Hosted route can't reach Cloudflare (port 7844 blocked)"
+const maxConnectorLine = 512
 
 type cloudflaredDiagnostics struct {
+	token   string
 	tail    []byte
 	blocked atomic.Bool
+	last    atomic.Pointer[string] // The last complete line of the connector, without its token.
 }
 
 var _ io.Writer = (*cloudflaredDiagnostics)(nil)
@@ -37,19 +39,34 @@ func (d *cloudflaredDiagnostics) Write(p []byte) (int, error) {
 			d.blocked.Store(true)
 		}
 	}
-	_, last, found := bytes.CutLast(d.tail, []byte{'\n'})
+	complete, last, found := bytes.CutLast(d.tail, []byte{'\n'})
 	if !found {
 		last = d.tail
+	} else if complete = bytes.TrimSpace(complete); len(complete) > 0 {
+		line := string(complete[bytes.LastIndexByte(complete, '\n')+1:])
+		if d.token != "" {
+			line = strings.ReplaceAll(line, d.token, "[redacted]")
+		}
+		d.last.Store(new(line[:min(len(line), maxConnectorLine)]))
 	}
 	d.tail = append(d.tail[:0], last[max(0, len(last)-2048):]...)
 	return len(p), nil
 }
 
-func (d *cloudflaredDiagnostics) diagnosis() string {
+// diagnosis prefers a cause that the connector reported to the general one of the caller.
+func (d *cloudflaredDiagnostics) diagnosis(general RemoteDiagnosis) RemoteDiagnosis {
 	if d.blocked.Load() {
-		return portBlockedDiagnosis
+		return hostedPortBlocked
 	}
-	return ""
+	return general
+}
+
+// failure describes the end of the connector with its last line.
+func (d *cloudflaredDiagnostics) failure(event string, err error) error {
+	if last := d.last.Load(); last != nil {
+		event += ": " + *last
+	}
+	return errors.Join(errors.New("hosted connector "+event), err)
 }
 
 func cloudflaredEnv(home, token string) []string {
@@ -94,7 +111,7 @@ func startCloudflared(
 	if err != nil {
 		return nil, err
 	}
-	diagnostics := &cloudflaredDiagnostics{}
+	diagnostics := &cloudflaredDiagnostics{token: token}
 	cmd := execabs.Command(executable, "tunnel", "--config", config, "--metrics", address, "--no-autoupdate", "run")
 	cmd.Env = cloudflaredEnv(canonicalHome, token)
 	cmd.Stderr = diagnostics

@@ -1,3 +1,5 @@
+import { hasKeyModifier } from "@compozy/ui";
+
 const DOCK_ITEM_SELECTOR = '[data-slot="os-dock-item"]:not(:disabled)';
 
 const STEP_KEYS = {
@@ -13,6 +15,7 @@ export function moveDockRovingFocus(
   event: React.KeyboardEvent<HTMLElement>,
   orientation: keyof typeof STEP_KEYS
 ): void {
+  if (hasKeyModifier(event)) return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(DOCK_ITEM_SELECTOR));
   const index = items.findIndex(item => item === event.target);
   const keys = STEP_KEYS[orientation];

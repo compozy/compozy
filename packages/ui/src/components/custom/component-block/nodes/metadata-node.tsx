@@ -54,6 +54,7 @@ function MetadataOverflow({ count }: { count: number | undefined }) {
 /**
  * `metadata`: up to three short facts render as a fact strip; longer sets render as a
  * label/value list. `image` draws a small avatar before the value; `icon` draws a token glyph.
+ * A table opens with a rule of its own, so the closing rule goes before one.
  */
 export function MetadataNodeView({ items, overflow }: MetadataNode["props"]) {
   if (items.length === 0) return null;
@@ -61,7 +62,10 @@ export function MetadataNodeView({ items, overflow }: MetadataNode["props"]) {
   if (fitsFactStrip(items) && !overflow) {
     return (
       <dl
-        className={cn("m-0 grid border-y border-line-soft", factStripColumns(items.length))}
+        className={cn(
+          "m-0 grid border-y border-line-soft [&:has(+[data-slot=component-block-table])]:border-b-0",
+          factStripColumns(items.length)
+        )}
         data-slot="component-block-fact-strip"
       >
         {items.map(item => (
@@ -80,7 +84,10 @@ export function MetadataNodeView({ items, overflow }: MetadataNode["props"]) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col" data-slot="component-block-metadata">
+    <div
+      className="flex min-w-0 flex-col [&:has(+[data-slot=component-block-table])>[data-slot=component-block-metadata-list]]:border-b-0"
+      data-slot="component-block-metadata"
+    >
       <MetadataList
         className="gap-y-0 divide-y divide-line-soft border-y border-line-soft"
         data-slot="component-block-metadata-list"

@@ -2,14 +2,7 @@ import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import {
-  type ComponentProps,
-  type ContextType,
-  type ReactNode,
-  use,
-  useEffect,
-  useState,
-} from "react";
+import { type ComponentProps, type ContextType, type ReactNode, use, useEffect } from "react";
 
 import {
   SessionContinueDivider,
@@ -30,6 +23,8 @@ import {
 } from "@/systems/session/lib/session-message-payload";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import { SubagentOriginContext } from "@/systems/session/contexts/session-subagents-context-value";
+import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
 import { AssistantMessage } from "./session-assistant-message";
 import { deriveSessionRows } from "./session-timeline.logic";
@@ -40,6 +35,7 @@ import {
   SessionAgentMessage,
   SessionAutomatedMessage,
   SessionChildWakeMessage,
+  SessionChildrenWakeMessage,
   SessionSubagentWakeMessage,
   SessionMonitorWakeMessage,
   SessionReplyMessage,
@@ -53,7 +49,7 @@ import {
   useSessionTransportState,
 } from "@/systems/session";
 
-function SessionThreadMessage() {
+function SessionThreadMessageContent() {
   const locale = useLocale();
 
   const role = useAuiState(state => state.message.role);
@@ -67,6 +63,8 @@ function SessionThreadMessage() {
       return <SessionMonitorWakeMessage wake={wake.monitor} />;
     case "child":
       return <SessionChildWakeMessage child={wake.child} />;
+    case "children":
+      return <SessionChildrenWakeMessage />;
     case "subagent":
       return <SessionSubagentWakeMessage />;
   }
@@ -83,6 +81,15 @@ function SessionThreadMessage() {
     return <AssistantMessage />;
   }
   return null;
+}
+
+function SessionThreadMessage() {
+  const messageId = useAuiState(state => state.message.id);
+  return (
+    <DisclosureOwner id={messageId}>
+      <SessionThreadMessageContent />
+    </DisclosureOwner>
+  );
 }
 
 type MessageComponents = ComponentProps<typeof ThreadPrimitive.Unstable_MessageById>["components"];
@@ -328,10 +335,11 @@ export function ThreadMessages({
   const origin = use(SessionOriginContext);
   // Held here, not in the virtualized first row, so the block stays open while
   // that row scrolls out of the window and back.
-  const [inheritedExpanded, setInheritedExpanded] = useState(false);
+  const [inheritedChoice, chooseInherited] = useDisclosureChoice("inherited");
+  const inheritedExpanded = inheritedChoice === true;
   const inherited: InheritedDisclosure = {
     expanded: inheritedExpanded,
-    toggle: () => setInheritedExpanded(expanded => !expanded),
+    toggle: () => chooseInherited(!inheritedExpanded),
   };
   const syncFailure =
     transport.phase === "failed" && transport.failure !== null

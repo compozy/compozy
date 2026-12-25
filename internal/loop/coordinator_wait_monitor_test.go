@@ -30,6 +30,17 @@ func TestRenderedMonitorTargetsShouldEnforceSessionRange(t *testing.T) {
 	}
 }
 
+// Invariant: a declared head that renders to no commit id fails the node, because an empty head
+// would accept the result of each commit.
+func TestRenderedMonitorHeadShouldRequireCommitID(t *testing.T) {
+	t.Parallel()
+	namespace := map[string]any{"inputs": map[string]any{"head": " "}}
+	monitor := &dsl.MonitorWait{Kind: dsl.MonitorKindPullRequest, Head: "{{ .inputs.head }}"}
+	if err := renderMonitorHead(dsl.Node{ID: "wait"}, monitor, namespace); !errors.Is(err, ErrValidation) {
+		t.Fatalf("blank rendered head error = %v, want validation", err)
+	}
+}
+
 // Invariant: the persisted monitor spec carries the canonical kind and states the
 // watcher compares, not the authored padding.
 func TestWaitIntentShouldCanonicalizeMonitorFields(t *testing.T) {
@@ -65,14 +76,17 @@ func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
 
 	now := time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
 	definition := dsl.Definition{
-		Inputs: map[string]dsl.Input{"branch": {Type: dsl.InputTypeString, Required: true}},
+		Inputs: map[string]dsl.Input{
+			"branch": {Type: dsl.InputTypeString, Required: true},
+			"head":   {Type: dsl.InputTypeString, Required: true},
+		},
 		Graph: dsl.Graph{
 			Nodes: []dsl.Node{
 				{ID: "ci_wait", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
 					Params: dsl.NodeParams{
 						"monitor": map[string]any{
 							"kind": "pull_request", "branch": "{{ .inputs.branch }}",
-							"until": "checks_settled",
+							"head": "{{ .inputs.head }}", "until": "checks_settled",
 						},
 						"expires": map[string]any{"after": "1h"},
 					}},
@@ -83,7 +97,9 @@ func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
 		},
 	}
 	resolved := compileCoordinatorControlDefinition(t, definition)
-	loopRun := controlLoopRun("looprun-monitor-wait", map[string]any{"branch": "feature/ci"})
+	loopRun := controlLoopRun("looprun-monitor-wait", map[string]any{
+		"branch": "feature/ci", "head": "bbbbbbbb22",
+	})
 	coordinatorRun := controlCoordinatorRun(loopRun, 1)
 	runner := newCoordinatorRunnerForControlTest(
 		t,
@@ -126,8 +142,8 @@ func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
 		t.Fatalf("decode persisted monitor spec error = %v", err)
 	}
 	if monitor.Kind != dsl.MonitorKindPullRequest || monitor.Branch != "feature/ci" ||
-		monitor.Until != dsl.MonitorPRChecksSettled {
-		t.Fatalf("persisted monitor spec = %#v, want rendered pull_request branch", monitor)
+		monitor.Head != "bbbbbbbb22" || monitor.Until != dsl.MonitorPRChecksSettled {
+		t.Fatalf("persisted monitor spec = %#v, want rendered pull_request branch and head", monitor)
 	}
 	if len(payload.Events) != 1 || payload.Events[0].Kind != GenerationLifecycleEventNodeWaitStarted ||
 		payload.Events[0].WaitKind != NodeWaitKindMonitor {

@@ -149,7 +149,13 @@ export function useMemoryEditor(
     restore: (revision: string) =>
       rollback.mutate(
         { ...scope, params: { revision } },
-        { onSuccess: () => toast.message(m.agent_editors_back_to_that_version({}, { locale })) }
+        {
+          onSuccess: () => toast.message(m.agent_editors_back_to_that_version({}, { locale })),
+          onError: error =>
+            toast.error(m.agent_editors_failed_restore({ file: "MEMORY.md" }, { locale }), {
+              description: error.message,
+            }),
+        }
       ),
   };
 }

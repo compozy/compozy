@@ -243,6 +243,7 @@ func sessionCatalogEventPayload(event session.CatalogEvent) contract.SessionCata
 		Name:                     name,
 		NameChanged:              event.NameChanged,
 		ExecutionLocationChanged: event.ExecutionLocationChanged,
+		ActivityOnly:             event.TurnProgress,
 		Kind:                     string(event.Kind),
 		ProfileID:                event.ProfileID,
 		ProfileName:              event.ProfileName,

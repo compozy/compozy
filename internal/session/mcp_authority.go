@@ -117,8 +117,8 @@ func (m *Manager) decorateMCPAuthorities(ctx context.Context, infos []*Info, row
 	}
 }
 
-// archived reports archive state from the session or its catalog row; listings carry the
-// archive timestamp only on the row.
+// archived reports archive state from the session or its catalog row; a live snapshot carries no
+// archive timestamp.
 func (rows sessionInventory) archived(info *Info) bool {
 	if info.ArchivedAt != nil {
 		return true

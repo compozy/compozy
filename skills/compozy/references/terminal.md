@@ -196,6 +196,10 @@ that do not depend on it. For a plain delay, use `kind="timer"` instead. End you
 remaining step waits on a registered monitor or subagent; the daemon wakes this session when the
 monitor fires. If the exit code matters, read it from the wake's status line.
 
+A terminal limit never stops a command that runs: a command that passes `yield_ms` keeps its process and
+gets a terminal, also above the limit. `terminal_limit_reached` from `exec` says that the command did not
+start, so it is safe to run it again after you close a terminal that you own and do not need.
+
 Claude provider-native subagents cannot receive daemon monitor wakes: they share the parent's
 MCP session identity. Their `monitor_create` calls are refused by a PreToolUse hook when `agent_id`
 is present. Return pending work and any `terminal_id` to the parent, which can register the monitor
@@ -228,6 +232,8 @@ offer only a one-time allow or rejection; blocked command shapes never run. Reme
 approval is bound to the command, arguments, working directory, and environment.
 
 `terminal_write` uses the ordinary native-tool policy and has no terminal-specific typing grant.
+Each call asks for approval at every level below `approve-all`. An operator can set an agent-wide
+decision for `compozy__terminal_write`.
 Every authorized operator and agent in the same workspace and profile may write, answer input,
 resize, signal, or close the terminal while other actors remain attached. Each write call is one
 atomic submission: its bytes cannot interleave with another submission, and submissions are applied
@@ -316,6 +322,8 @@ Read only the bounded output needed. `terminal_read` supports bounded screen or 
 CLI `terminal quote` fallback when a conversation needs the canonical `<terminal_context>` envelope.
 The envelope escapes markup and remains untrusted.
 
+A stream attachment replays the retained output, up to `scrollback_bytes`, in `OUTPUT` frames of at most
+32 KiB. When `ATTACHED` reports `truncated`, write its `preamble` before the first of these frames.
 Web attachments use `flow: "drop"`. After a gap, restore the screen before applying newer frames.
 HTTP and UDS screen reads accept `view=screen&include_modes=true`.
 When present, apply `mode_preamble` before the screen text at that sequence.

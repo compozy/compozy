@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -801,6 +802,19 @@ func TestToolErrorResponses(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report an unknown agent of a tool scope as missing", func(t *testing.T) {
+		t.Parallel()
+
+		err := fmt.Errorf("resolve tool policy: %w: ghost", workspacepkg.ErrAgentNotAvailable)
+		status := core.StatusForToolError(err)
+		payload := core.ToolErrorResponseForError(err, status, true)
+
+		if status != http.StatusNotFound || payload.Error.Code != toolspkg.ErrorCodeAgentNotFound ||
+			!strings.Contains(payload.Error.Message, "compozy agent list") {
+			t.Fatalf("unknown agent payload = %#v status=%d, want an actionable 404", payload.Error, status)
+		}
+	})
+
 	t.Run("Should describe a missing config path without reporting the tool missing", func(t *testing.T) {
 		t.Parallel()
 
@@ -1457,6 +1471,11 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 				if registry.callCount(toolID) != 1 {
 					t.Fatal("the call did not reach the tool")
 				}
+				// The daemon lowers the permission level of the call to the level of this session.
+				want := tc.headers[agentidentity.HeaderShellSession]
+				if got := registry.lastCallScope.ShellSessionID; got != want {
+					t.Fatalf("shell session of the call = %q, want %q", got, want)
+				}
 				return
 			}
 			var payload contract.ToolErrorResponse
@@ -1465,6 +1484,92 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 				!containsReason(payload.Error.ReasonCodes, toolspkg.ReasonVisibilityDenied) ||
 				registry.callCount(toolID) != 0 {
 				t.Fatalf("invoke denial = %#v", payload)
+			}
+		})
+	}
+}
+
+// Invariant: only the operator mints a single-use approval; an agent session cannot approve its own call.
+// Owner: tool approval route. Suite: this file.
+func TestCreateToolApprovalBelongsToTheOperator(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		status  int
+		reason  toolspkg.ReasonCode
+		message string
+	}{
+		{name: "Should mint a token for a person", status: http.StatusCreated},
+		{
+			name:    "Should refuse the shell of an agent session",
+			headers: map[string]string{agentidentity.HeaderShellSession: "sess-1"},
+			status:  http.StatusForbidden, reason: toolspkg.ReasonApprovalSelfDenied,
+		},
+		{
+			name: "Should refuse agent credentials",
+			headers: map[string]string{
+				agentidentity.HeaderSessionID: "sess-1", agentidentity.HeaderAgent: "coder",
+			},
+			status: http.StatusForbidden, reason: toolspkg.ReasonApprovalSelfDenied,
+		},
+		{
+			name:    "Should explain an ended session to a person",
+			headers: map[string]string{agentidentity.HeaderShellSession: "sess-ended"},
+			status:  http.StatusUnauthorized, message: "clear COMPOZY_SESSION_ID and COMPOZY_AGENT",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			registry := newAPITestToolRegistry(t, false)
+			homePaths, cfg := testutil.NewHomeConfig(t)
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+				TransportName: "api-core-test",
+				Sessions: &testutil.StubSessionManager{
+					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+						if id != "sess-1" {
+							return nil, session.ErrSessionNotFound
+						}
+						return &session.Info{
+							ID: "sess-1", AgentName: "coder", ProfileID: store.DefaultProfileID,
+							WorkspaceID: "ws-workspace", State: session.StateActive,
+							EffectivePermissions: string(toolspkg.PermissionModeApproveAll),
+						}, nil
+					},
+				},
+				Observer:      testutil.StubObserver{},
+				Workspaces:    defaultCoreWorkspaceService(testutil.StubWorkspaceService{}),
+				Tools:         registry,
+				Toolsets:      registry,
+				ToolApprovals: toolspkg.NewApprovalTokenStore(time.Minute),
+				HomePaths:     homePaths,
+				Config:        cfg,
+				Logger:        testutil.DiscardLogger(),
+				PollInterval:  time.Millisecond,
+				StreamDone:    make(chan struct{}),
+			})
+			response := testutil.PerformRequestWithHeaders(
+				t,
+				newToolCoreEngine(t, handlers),
+				http.MethodPost,
+				"/tools/"+toolspkg.ToolIDSkillView.String()+"/approvals",
+				[]byte(`{"session_id":"sess-1","workspace_id":"ws-1","input":{"name":"review"}}`),
+				tc.headers,
+			)
+			if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.message) {
+				t.Fatalf("approval = %d %s, want %d", response.Code, response.Body, tc.status)
+			}
+			if minted := strings.Contains(response.Body.String(), "approval_token"); minted != (tc.reason == "" &&
+				tc.message == "") {
+				t.Fatalf("approval body = %s", response.Body)
+			}
+			if tc.reason == "" {
+				return
+			}
+			var payload contract.ToolErrorResponse
+			decodeToolJSON(t, response.Body.Bytes(), &payload)
+			if payload.Error.Code != toolspkg.ErrorCodeDenied || !containsReason(payload.Error.ReasonCodes, tc.reason) {
+				t.Fatalf("approval denial = %#v", payload)
 			}
 		})
 	}

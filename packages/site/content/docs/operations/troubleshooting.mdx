@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Diagnose and resolve common CompozyOS daemon, socket, agent, session, and database issues.
+description: Find the message that you see and correct common problems with providers, sessions, and the CompozyOS daemon.
 ---
 
 Use this guide when an operational command fails or the daemon is not behaving as expected. Each
@@ -12,13 +12,178 @@ entry has symptoms, diagnosis, and a resolution path.
   startup problem.
 </OperatorNote>
 
+## Provider and session failures
+
+A provider is the agent program that a session uses, for example Claude Code or Codex. These failures
+appear in the conversation, in the new session form, or in the output of a `compozy` command. Find your
+message in the table. The section below it gives the steps.
+
+| Message                                                                                                           | Meaning                                                           | Action                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `rate limit`, `usage limit`, `quota exceeded`, or HTTP `429`                                                      | Your provider account reached a limit.                            | [Wait, or continue with another agent](#usage-limit-or-rate-limit)                         |
+| `Authentication required`                                                                                         | The provider has no valid sign-in.                                | [Sign in to the provider](#authentication-required)                                        |
+| `npx adapter package preparation failed`, `npx could not resolve`, or `npx launched but ACP initialize timed out` | The npm package of the provider did not install or did not start. | [Correct the npm problem, then try again](#the-npm-package-of-the-provider-does-not-start) |
+| `model is not available`, `unknown model`, `model not found`, or `unknown provider for model`                     | The provider does not offer this model to your account.           | [Select another model](#the-model-is-not-available)                                        |
+| `requires approve-all permissions`                                                                                | A provider option asks for more access than the session has.      | [Change the option or the permission level](#a-provider-option-requires-full-access)       |
+| `exceeds permission ceiling`, or `outside the folders that this agent instance can use`                           | An always-on agent used a folder outside its project.             | [Use an allowed folder](#an-always-on-agent-uses-a-folder-outside-its-project)             |
+| An error that names `session/load`                                                                                | The provider did not open the old conversation.                   | [Send the prompt again](#the-provider-does-not-open-the-old-conversation)                  |
+| `This chat uses openai, but your current provider is`                                                             | The provider configuration changed after the chat started.        | [Continue, or restore the configuration](#the-chat-belongs-to-another-provider)            |
+| `mcp: hosted tool projection failed`, or `mcp: hosted MCP bind did not establish`                                 | The session did not receive the CompozyOS tools in time.          | [Start the session again](#the-compozyos-tools-do-not-connect)                             |
+| `workspace root directory no longer exists`, `worktree_missing`, or `acp: canonicalize additional_dirs`           | A folder that the session needs is not on the disk.               | [Restore or remove the folder](#a-folder-or-a-worktree-is-missing)                         |
+| `ENOTFOUND`, `ECONNREFUSED`, or `no such host`                                                                    | The computer did not reach the provider or the npm registry.      | [Check the network and the proxy](#no-network-dns-or-proxy)                                |
+| A refusal that names a usage policy or a safety policy                                                            | The provider does not answer this request.                        | [Change the request](#the-provider-refuses-the-request)                                    |
+
+### Usage limit or rate limit
+
+The provider refused the request because your account reached a limit. CompozyOS does not send your
+prompt again by itself.
+
+1. Read the error in the session. Many providers give the reset time in it.
+2. Send the prompt again after the reset time, or continue the work with another agent:
+
+```bash
+compozy session continue <session-id> --agent <agent-name>
+```
+
+In the app, open the menu of the session and select **Continue with another agent…**. The new session
+receives the context of the source session, and the source session stays as it was.
+
+[Provider usage](/docs/agents/provider-usage) shows how much of each limit is left. A
+[fallback chain](/docs/agents/definitions#fallback-chain) selects another route when the provider refuses
+a session at its start. It does not act after the conversation starts.
+
+### Authentication required
+
+Check the sign-in, then sign in with the CLI of the provider:
+
+```bash
+compozy provider auth status <provider>
+compozy provider auth login <provider>
+```
+
+In the app, open **Settings → Providers**, open the provider, and select **Check sign-in**.
+
+When the sign-in disappears during a prompt, the session shows **Waiting for the provider sign-in…**.
+CompozyOS tries again for ten minutes. If you sign in during this time, the prompt continues. After this
+time, sign in and send a new prompt. CompozyOS opens the same conversation. To change the wait, see
+[`[session.auth_recovery]`](/docs/configuration/config-toml#sessionauth_recovery).
+
+### The npm package of the provider does not start
+
+Some providers start through `npx`, which installs a package from the npm registry. CompozyOS prepares
+the package before the Agent Client Protocol (ACP) handshake.
+
+| Message                                                   | Action                                                                                                                      |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `npx adapter package preparation failed`                  | Check the connection to the npm registry and the permissions of the npm folders. Then try the session again.                |
+| `npx could not resolve the configured package or version` | Correct the package name, the version, or the registry in the provider command.                                             |
+| `npx launched but ACP initialize timed out`               | Try the session again. If the message returns, run the provider command in a terminal to see the npm error. Then try again. |
+
+The preparation has a limit of five minutes, which includes the wait for another preparation. The
+handshake keeps its limit of 30 seconds.
+
+An interrupted install can leave an npm lock. npm repairs this lock during the next preparation. Do not
+delete the npm cache. You do not need to restart CompozyOS.
+
+`compozy doctor` shows the failure for seven days, or until a later session of that provider starts.
+[Cold npm adapter installs](/docs/agents/spawning#cold-npm-adapter-installs) gives the supported forms of
+the `npx` command.
+
+### The model is not available
+
+List the models that the provider offers now:
+
+```bash
+compozy provider models list <provider> --refresh
+```
+
+Select one of these models in the message box. If each new session of an agent fails, correct `model` in
+the [agent definition](/docs/agents/definitions). If the error names an unknown provider for the model,
+check that `provider` and `model` belong together.
+
+### A provider option requires Full access
+
+The complete message is `acp: unrestricted ACP mode "bypassPermissions" requires approve-all permissions`,
+or it names another option. The option lets the provider act without approval, but the session has a lower
+permission level.
+
+- To keep the permission level, remove the option from `acp_options` of the agent, or select another mode
+  in the session.
+- To let the agent act without approval, select **Full access** on the **Permissions** page of the agent.
+  Select it only for an agent that you trust.
+
+[Permission modes](/docs/sessions/permissions#permission-modes) gives each level and its label.
+
+### An always-on agent uses a folder outside its project
+
+An always-on agent, and each session that it starts, can use only the folders of its project and the
+worktrees of that project. CompozyOS records these folders when you create the agent in the project. It
+refuses a session that starts in another folder or adds another folder.
+
+Start the session in a folder of the project. For work in another project, use an agent of that project.
+
+### The provider does not open the old conversation
+
+CompozyOS keeps its own copy of each conversation, so your history is safe. When you send a prompt to a
+stopped session, CompozyOS asks the provider to open the old conversation with `session/load`. If the
+provider no longer has it, CompozyOS starts a new provider conversation and sends a short copy of the
+history. For other failures, send the prompt again.
+
+If the failure returns, read the history and continue in a new session:
+
+```bash
+compozy session recap <session-id>
+compozy session continue <session-id> --agent <agent-name>
+```
+
+[Resume Attach and Replay](/docs/sessions/resume#restoring-a-stopped-session-rebuilds-a-bounded-context)
+explains what the copy contains.
+
+### The chat belongs to another provider
+
+Codex opens a conversation only with the `model_provider` that started it. When that setting changes,
+CompozyOS starts a new provider conversation, sends a short copy of the history, and shows one notice in
+the session. You can continue to work.
+
+If you did not want this change, restore `model_provider` in the configuration of Codex.
+
+### The CompozyOS tools do not connect
+
+CompozyOS gives its own tools to each session through a local MCP server. A computer with a high load can
+miss the time limit of this connection. Wait until the load decreases, then start the session again. If
+the message returns, run `compozy doctor`.
+
+### A folder or a worktree is missing
+
+| Message                                                                                        | Action                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace root directory no longer exists`, `workspace_root_missing`, or **Folder not found** | Put the project folder back at its path, or connect its drive. The history stays readable. See [Workspaces](/docs/workspaces).                                   |
+| `acp: canonicalize additional_dirs`                                                            | Restore the extra folder, or remove it with `compozy workspace edit <name-or-id> --remove-dir <path>`. See [Multi-root workspaces](/docs/workspaces/multi-root). |
+| `worktree_missing`                                                                             | Restore the checkout and adopt it, or dismiss its record. See [Recover a missing path](/docs/worktrees/removal-and-recovery#recover-a-missing-path).             |
+
+### No network, DNS, or proxy
+
+1. Check that a browser on the same computer opens the site of the provider.
+2. If the network uses a proxy, set `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` in the environment that
+   starts CompozyOS. Agents receive this environment. Then restart CompozyOS.
+3. If the network inspects TLS traffic, see
+   [Proxy and certificate variables](/docs/configuration/env-vars#proxy-and-certificate-variables).
+
+`ECONNREFUSED` with `localhost` or `127.0.0.1` names a local program that does not run, for example a
+local model server. Start that program.
+
+### The provider refuses the request
+
+The provider applies its usage policy to the content of the request. The same prompt gets the same
+refusal, so another attempt does not help. Change the request, or continue the work with another agent.
+
 ## Daemon reports "already running"
 
-| Field      | What to check                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- |
-| Symptoms   | `cli: daemon already running (pid=12345)` or `daemon: already running with pid 12345`.                              |
-| Diagnosis  | The lock file is held by a live process, or `daemon.json` points at a process that is still alive.                  |
-| Resolution | Use the existing daemon, or stop it with `compozy daemon stop`. Do not remove `daemon.lock` while the PID is alive. |
+| Field      | What to check                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Symptoms   | ``error: daemon already running (pid=12345); start it again with `compozy daemon restart` `` or `error: daemon: already running with pid 12345`. |
+| Diagnosis  | The lock file is held by a live process, or `daemon.json` points at a process that is still alive.                                               |
+| Resolution | Use the existing daemon, or stop it with `compozy daemon stop`. Do not remove `daemon.lock` while the PID is alive.                              |
 
 Inspect the current discovery files:
 
@@ -32,27 +197,68 @@ cat "$COMPOZY_HOME/daemon.lock"
 If the recorded PID is not alive, a new daemon start should acquire the lock, remove the stale socket
 path, and clean up orphan child processes from the old daemon.
 
-## Detached start times out or exits before readiness
+## Detached start exits before readiness
 
 | Field      | What to check                                                                                                                                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Symptoms   | `cli: daemon did not become ready before timeout` or `cli: detached daemon exited before readiness`.                                                                           |
+| Symptoms   | `error: detached daemon exited before readiness`, then the last lines of the daemon start log.                                                                                 |
 | Diagnosis  | The detached child failed before `/api/status` became available over UDS. Common causes are invalid config, a port conflict, a socket path conflict, or database open failure. |
-| Resolution | Read the recent log lines, then run foreground mode to see the startup error directly.                                                                                         |
+| Resolution | Read the log lines that the command prints. Then run `compozy doctor`, which also works without a daemon.                                                                      |
 
-Commands:
+The command waits while the new process runs. An upgrade of the data can take some minutes, and the
+command prints `The daemon is still starting` during this time. Do not stop the process.
+
+If the printed lines do not show the cause, read the logs or start in the foreground:
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
+compozy doctor
+tail -n 120 "$COMPOZY_HOME/logs/daemon-stdio.log" "$COMPOZY_HOME/logs/compozy.log"
 compozy daemon start --foreground
 ```
 
-Fix the error reported by foreground mode, then start normally:
+`compozy.log` records the reason as `daemon: exited with an error`. `daemon-stdio.log` contains errors
+from before the log opened and the trace of a crash.
+
+Fix the reported error, then start normally:
 
 ```bash
 compozy daemon start
 ```
+
+## User service does not start the daemon
+
+| Field      | What to check                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | `cli: the user service daemon did not become ready` or `cli: the user service did not start a daemon for this home`.                              |
+| Diagnosis  | launchd or systemd starts the process again after each failure. The daemon writes the reason of each failure to `$COMPOZY_HOME/logs/compozy.log`. |
+| Resolution | Read the reason, correct it, then start the daemon again. If the binary moved, run `compozy service install`.                                     |
+
+Commands:
+
+```bash
+compozy service status
+grep "daemon: exited with an error" "$COMPOZY_HOME/logs/compozy.log" | tail -n 5
+```
+
+For the raw output of the service, read `$COMPOZY_HOME/logs/daemon-stdio.log` on macOS. On Linux, run
+`journalctl --user -u compozy.service -n 120`.
+
+## The daemon does not answer in time
+
+| Field      | What to check                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A command exits with code 69 and says that a request `got no answer in 30s`. With `-o json`, `code` is `daemon_request_timeout`.                           |
+| Diagnosis  | The daemon accepted the connection, but the operation took longer than `client.request_timeout`. The limit ends only the wait of the command.              |
+| Resolution | Run `compozy status`. After a command that changes something, check the result before you send it again, because the daemon can still complete the change. |
+
+Wait longer for one command:
+
+```bash
+COMPOZY_CLIENT_TIMEOUT=5m compozy worktree list
+```
+
+To keep a longer wait, set [`client.request_timeout`](/docs/configuration/config-toml) in `config.toml`.
 
 ## Desktop app could not start because of a config error
 
@@ -67,6 +273,20 @@ To check the file from a terminal:
 ```bash
 compozy config validate
 ```
+
+## A command reports that the configuration does not load
+
+| Field      | What to check                                                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A command prints the config file and its error, then "run `compozy config validate`". Some commands print a warning that defaults apply, and continue.                        |
+| Diagnosis  | A configuration file of this home does not load. A daemon that already runs keeps its configuration, so commands still reach it. A daemon that is stopped cannot start.       |
+| Resolution | Run `compozy config validate` to see the file and the setting. Correct the value with `compozy config set`, or edit the file when its TOML is invalid. Then start the daemon. |
+
+These commands do not need a valid configuration or a running daemon: `compozy config`, `compozy doctor`,
+and `compozy uninstall`. `compozy daemon stop` also works while the configuration does not load.
+
+Without a daemon, the `compozy config` commands use the current folder as the workspace and the default
+profile. They print a note when they do this. Another profile needs the daemon.
 
 ## Desktop app waits for another update or restart
 
@@ -88,11 +308,11 @@ sessions; new prompts and new sessions are accepted once it reaches `ready`.
 
 ## CompozyOS refuses an incompatible database
 
-| Field      | What to check                                                                                                                                                                                                                                                                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Symptoms   | A daemon-global refusal stops boot and names `$COMPOZY_HOME/compozy.db`. A per-session refusal can instead appear after CompozyOS is ready when `compozy session history <id> -o json` or the HTTP/UDS session-history route opens that session's `events.db`.                                                                                   |
-| Diagnosis  | `legacy_database` means the file predates CompozyOS's Goose stream. `schema_ahead` means the recorded Goose version is newer than the running binary. Both refusals leave the incompatible file unchanged; daemon readiness only proves the global stream, not every lazily opened per-session stream.                                           |
-| Resolution | For `schema_ahead`, run a newer compatible CompozyOS binary against the stopped, intact database family—the preferred state-preserving path. For `legacy_database`, cold-move the complete `COMPOZY_HOME` or workspace `.compozy` family and select a separate fresh home. Never edit a version table or move one database/sidecar in isolation. |
+| Field      | What to check                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A daemon-global refusal stops boot and names `$COMPOZY_HOME/compozy.db` or `$COMPOZY_HOME/compozy.db.telemetry.db`. A refusal of one session's `events.db` never stops boot: CompozyOS starts without that session, and `compozy doctor` names it. A restart checks both daemon-global databases first, and keeps the running daemon when the new binary refuses one. |
+| Diagnosis  | `legacy_database` means the file predates CompozyOS's Goose stream. `schema_ahead` means the recorded Goose version is newer than the running binary. Both refusals leave the incompatible file unchanged; daemon readiness only proves the daemon-global streams, not every per-session stream.                                                                      |
+| Resolution | For `schema_ahead`, run a newer compatible CompozyOS binary against the stopped, intact database family—the preferred state-preserving path. For `legacy_database`, cold-move the complete `COMPOZY_HOME` or workspace `.compozy` family and select a separate fresh home. Never edit a version table or move one database/sidecar in isolation.                      |
 
 Stopped-daemon provider-auth, extension, and MCP-auth commands return the same refusal as one structured error
 document under `-o json`. Match `diagnostic.code` as `legacy_database` or `schema_ahead`; the diagnostic evidence
@@ -115,7 +335,36 @@ schema digest. It does not validate every per-session `events.db`; exercise the 
 reader separately. Do not copy legacy tables or session directories into the fresh home. Keep
 `$legacy_home` separate for inspection with its matching pre-Goose binary. For `schema_ahead`, keep the
 original home in place and use a newer compatible binary instead of this state-discarding path. See
-[Database Operations](/docs/operations/database) for cold and live backup rules.
+[Back up, restore and move](/docs/operations/backup-and-restore) for the backup and restore procedures.
+
+## CompozyOS starts without one session
+
+One damaged session never stops the start. CompozyOS holds that session back, keeps its files, and
+starts the other sessions. To see which session it is, run this command:
+
+```bash
+compozy doctor --only runtime.session_recovery -o json
+```
+
+Each warning names the session, the cause, and the next step. The log has one `daemon: session held back`
+error with the same data. CompozyOS tries the session again at the next start.
+
+| Cause              | Meaning                                                         | Next step                                                         |
+| ------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `corrupt`          | The session database is damaged.                                | Restore the complete session folder from a backup.                |
+| `missing_database` | The session database does not exist.                            | Restore the complete session folder from a backup.                |
+| `owner_mismatch`   | The database belongs to another session.                        | Restore the complete session folder from a backup.                |
+| `schema_ahead`     | A newer CompozyOS version opened the session last.              | Install that version or a newer one.                              |
+| `legacy_database`  | The database is older than the supported migrations.            | Keep the folder unchanged. Only the older version can read it.    |
+| `io`               | The disk or the permissions of the session folder cause errors. | Check the permissions and the free disk space. Restart CompozyOS. |
+| `timeout`          | Another program holds the session files.                        | Close that program. Restart CompozyOS.                            |
+| `stop_pending`     | CompozyOS could not record the end of the session's last run.   | Correct the cause that the error names. Restart CompozyOS.        |
+| `other`            | The error does not match another cause.                         | Correct the cause that the error names. Restart CompozyOS.        |
+
+Stop CompozyOS before you restore a session folder.
+
+A failure that the sessions share still stops the start: the global or telemetry database does not open,
+no session database can be read, or the sessions folder accepts no file. The error names the cause.
 
 ## Sessions disappear after an upgrade or metadata warnings repeat
 
@@ -186,8 +435,13 @@ compozy status
 curl -s http://localhost:2123/api/status | jq '.daemon'
 ```
 
-The default HTTP bind is `localhost:2123`. For local production use, keep the host on `localhost`
-unless you intentionally place CompozyOS behind a protected reverse proxy.
+The default HTTP bind is `localhost:2123`. Keep a loopback host: with another host, the operator
+API answers `403` to each request. To use CompozyOS from another computer, use
+[Remote Computers](/docs/computers/remote-host). On a host that you share, read
+[Who can use the HTTP port](/docs/operations/production#who-can-use-the-http-port).
+
+The API also answers `403` with `cross-site request is forbidden` when a page of another site starts the
+request, for example with a link or an image. Open the address from CompozyOS, or type it in the browser.
 
 ## Agent fails to spawn
 
@@ -293,8 +547,8 @@ compozy daemon stop
 sqlite3 -readonly "/path/to/cold-backup/compozy.db" "pragma integrity_check;"
 ```
 
-CompozyOS does not rename or recreate a database after classifying corruption. For cold backup, family
-preservation, and restore details, see [Database Operations](/docs/operations/database).
+CompozyOS does not rename or recreate a database after classifying corruption. For the recovery steps, see
+[Database Operations](/docs/operations/database#handle-corrupt-database-files).
 
 ## Permission errors in COMPOZY_HOME
 
@@ -326,8 +580,35 @@ keys in the same environment.
 See [Archived retired settings](/docs/configuration/config-toml#archived-retired-settings) for what
 the loader archives.
 
+## Get help and report a problem
+
+1. Create a [support bundle](/docs/operations/support-bundles). It contains redacted runtime data and no
+   conversations:
+
+   ```bash
+   compozy support bundle
+   ```
+
+   If the desktop app does not start, use `compozy app diagnose --bundle --yes`.
+
+2. Search the [open and closed issues](https://github.com/compozy/compozy/issues?q=is%3Aissue). The
+   problem can have an answer there.
+3. If you find no issue, [open a new issue](https://github.com/compozy/compozy/issues/new/choose). In the
+   app, open **Help** and select **Report an issue**. Write the version, the operating system, the steps,
+   and the exact message.
+
+GitHub issues are public. Read the bundle before you attach it. Do not include API keys, tokens, or
+private prompts.
+
+| Subject                               | Contact                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A question about the use of CompozyOS | [GitHub Discussions](https://github.com/compozy/compozy/discussions)                     |
+| Your account, your plan, or a payment | [support@compozy.com](mailto:support@compozy.com)                                        |
+| A security vulnerability              | [A private report on GitHub](https://github.com/compozy/compozy/security/advisories/new) |
+
 ## Related pages
 
 - [Daemon Operations](/docs/operations/daemon) covers lock, socket, logs, and service manager behavior.
-- [Database Operations](/docs/operations/database) covers backup and inspection steps.
+- [Database Operations](/docs/operations/database) covers inspection steps.
+- [Back up, restore and move](/docs/operations/backup-and-restore) covers the complete home.
 - [Production Checklist](/docs/operations/production) turns these checks into a readiness gate.

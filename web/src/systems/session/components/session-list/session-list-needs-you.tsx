@@ -92,20 +92,19 @@ function PriorityTabsBar({
     <div className="sticky top-0 z-10 flex min-w-0 items-center gap-1 bg-sunken py-1">
       <div
         aria-label={m.session_sidebar_priority_views({}, { locale })}
-        className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md bg-surface-1/60 p-0.5"
-        role="tablist"
+        className="flex min-w-0 flex-1 items-center gap-0.5 p-0.5"
+        role="group"
       >
         <button
-          aria-selected={effectiveTab === "needs_you"}
+          aria-pressed={effectiveTab === "needs_you"}
           className={cn(
             "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
             effectiveTab === "needs_you"
-              ? "bg-surface-2 text-fg"
-              : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
+              ? "bg-selected text-fg"
+              : "text-subtle hover:bg-surface-2 hover:text-fg-2"
           )}
           data-testid={`${testIdPrefix}-tab-needs-you`}
           onClick={() => selectTab("needs_you")}
-          role="tab"
           type="button"
         >
           <StateGlyph size="sm" state="attention" still />
@@ -117,16 +116,15 @@ function PriorityTabsBar({
 
         {hasPinned ? (
           <button
-            aria-selected={effectiveTab === "pinned"}
+            aria-pressed={effectiveTab === "pinned"}
             className={cn(
               "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
               effectiveTab === "pinned"
-                ? "bg-surface-2 text-fg"
-                : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
+                ? "bg-selected text-fg"
+                : "text-subtle hover:bg-surface-2 hover:text-fg-2"
             )}
             data-testid={`${testIdPrefix}-tab-pinned`}
             onClick={() => selectTab("pinned")}
-            role="tab"
             type="button"
           >
             <Icon aria-hidden="true" as={Pin} className="shrink-0 text-subtle" size="sm" />
@@ -316,7 +314,6 @@ function SessionListPriorityTabsSection({
           data-testid={
             effectiveTab === "pinned" ? `${testIdPrefix}-pinned` : `${testIdPrefix}-needs-you`
           }
-          role="tabpanel"
         >
           <PriorityTabPanel
             effectiveTab={effectiveTab}

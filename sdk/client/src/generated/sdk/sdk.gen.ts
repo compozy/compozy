@@ -1387,6 +1387,9 @@ import type {
   ListRuntimeMCPServersData,
   ListRuntimeMCPServersErrors,
   ListRuntimeMCPServersResponses,
+  ListSessionAgentChoicesData,
+  ListSessionAgentChoicesErrors,
+  ListSessionAgentChoicesResponses,
   ListSessionChangeBasesData,
   ListSessionChangeBasesErrors,
   ListSessionChangeBasesResponses,
@@ -1711,6 +1714,9 @@ import type {
   ReadFilePreviewData,
   ReadFilePreviewErrors,
   ReadFilePreviewResponses,
+  ReadGlobalSessionTranscriptImageData,
+  ReadGlobalSessionTranscriptImageErrors,
+  ReadGlobalSessionTranscriptImageResponses,
   ReadLoopExecutionResultData,
   ReadLoopExecutionResultErrors,
   ReadLoopExecutionResultResponses,
@@ -1726,6 +1732,9 @@ import type {
   ReadSessionPanelData,
   ReadSessionPanelErrors,
   ReadSessionPanelResponses,
+  ReadSessionTranscriptImageData,
+  ReadSessionTranscriptImageErrors,
+  ReadSessionTranscriptImageResponses,
   ReadTerminalData,
   ReadTerminalErrors,
   ReadTerminalResponses,
@@ -13234,6 +13243,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List the agents a session can continue with and the main sessions of always-on agents
+   */
+  public listSessionAgentChoices<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionAgentChoicesData, ThrowOnError>
+  ): RequestResult<
+    ListSessionAgentChoicesResponses,
+    ListSessionAgentChoicesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListSessionAgentChoicesResponses,
+      ListSessionAgentChoicesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/agent-choices",
+      ...options,
+    });
+  }
+
+  /**
    * Archive every stopped thread of one workspace or all workspaces that is not running, waiting on the operator, holding queued input, pinned, in Later, or an always-on agent's main session; dry_run reports the same result without archiving
    */
   public archiveStoppedSessions<ThrowOnError extends boolean = true>(
@@ -13886,6 +13918,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/transcript",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one image of a tool output that a transcript page references for a Global session
+   */
+  public readGlobalSessionTranscriptImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadGlobalSessionTranscriptImageData, ThrowOnError>
+  ): RequestResult<
+    ReadGlobalSessionTranscriptImageResponses,
+    ReadGlobalSessionTranscriptImageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadGlobalSessionTranscriptImageResponses,
+      ReadGlobalSessionTranscriptImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/transcript/images/{digest}",
       ...options,
     });
   }
@@ -16052,6 +16107,29 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one image of a tool output that a transcript page references
+   */
+  public readSessionTranscriptImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionTranscriptImageData, ThrowOnError>
+  ): RequestResult<
+    ReadSessionTranscriptImageResponses,
+    ReadSessionTranscriptImageErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadSessionTranscriptImageResponses,
+      ReadSessionTranscriptImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
       ...options,
     });
   }

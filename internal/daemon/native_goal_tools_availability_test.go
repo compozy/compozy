@@ -18,10 +18,20 @@ import (
 func TestGoalToolProjectionShouldFollowBoundGoalPrompt(t *testing.T) {
 	t.Parallel()
 
-	const (
-		workspaceID = "workspace-claim"
-		sessionID   = "session-claim"
-	)
+	t.Run("Should follow the prompt of a project session", func(t *testing.T) {
+		t.Parallel()
+		requireGoalToolsFollowBoundPrompt(t, "workspace-claim")
+	})
+	t.Run("Should follow the prompt of a User session", func(t *testing.T) {
+		t.Parallel()
+		requireGoalToolsFollowBoundPrompt(t, "")
+	})
+}
+
+func requireGoalToolsFollowBoundPrompt(t *testing.T, workspaceID string) {
+	t.Helper()
+
+	const sessionID = "session-claim"
 	epoch := mcppkg.NewProjectionEpoch()
 	claimStore, owner := newManagedLifecycleClaimStore()
 	claimStore.claimed = goalpkg.ClaimedPrompt{

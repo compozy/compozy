@@ -110,6 +110,53 @@ func TestCloudPublicEndpoints(t *testing.T) {
 			t.Fatalf("tampered policy = %v", err)
 		}
 	})
+
+	t.Run("Should stay ready while a request holds the last database connection", func(t *testing.T) {
+		// A busy replica must not leave the edge, because the other replicas would then fail for the same load.
+		t.Parallel()
+		db, config := controlDatabase(t)
+		config.Postgres = db.Config(t, "busy")
+		config.Postgres.MaxConns = 1
+		replica := remotetest.StartReplica(t, config, nil)
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		err := replica.App.Store.Transaction(ctx, func(*store.Queries) error {
+			// Anyone can read the public keys, so that read must not take a readiness connection either.
+			for name, read := range map[string]func(context.Context) error{
+				"gate policy": func(ctx context.Context) error {
+					_, err := replica.App.Store.GatePolicy(ctx)
+					return err
+				},
+				"public keys": func(ctx context.Context) error {
+					_, err := replica.App.Store.RetiredSigningKeys(ctx)
+					return err
+				},
+			} {
+				short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+				err := read(short)
+				stop()
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("%s request with no free connection = %v", name, err)
+				}
+			}
+			body, _ := getCloud(t, replica.Server.Client(), replica.Server.URL+"/healthz")
+			if body != `{"status":"ok"}` {
+				t.Errorf("health response = %s", body)
+			}
+			samples := make(map[string]float64)
+			for _, sample := range replica.App.Store.PoolSamples() {
+				samples[sample.Name] = sample.Value
+			}
+			if samples["cloud_db_pool_in_use"] != 1 || samples["cloud_db_pool_max"] != 1 ||
+				samples["cloud_db_pool_canceled_waits_total"] < 1 {
+				t.Errorf("pool samples = %v", samples)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func getCloud(t *testing.T, client *http.Client, url string) (string, http.Header) {

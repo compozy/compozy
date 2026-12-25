@@ -20,6 +20,9 @@ const (
 	// outcomeDelay gives Compozy Cloud time to reach the push service before the stage read for status.
 	outcomeDelay = 3 * time.Second
 	sendTimeout  = 15 * time.Second
+	// watchedDelay is the time that the operator has to answer a request on the screen that shows it.
+	// The alert goes out after it, because an open window does not prove that a person sits there.
+	watchedDelay = 30 * time.Second
 )
 
 // Emitter relays session transitions to the phones of this computer. All of its state is in memory:
@@ -28,6 +31,7 @@ type Emitter struct {
 	source      Source
 	eligibility Eligibility
 	relay       Relay
+	watched     func(sessionID string) bool
 	observe     Observer
 	now         func() time.Time
 	logger      *slog.Logger
@@ -49,6 +53,8 @@ type delivery struct {
 	attempts int
 	next     time.Time
 	failure  string
+	// held marks an alert of a watched session before its first send.
+	held bool
 	// canceled marks an alert whose request was resolved while a send was in flight.
 	canceled bool
 }
@@ -70,8 +76,13 @@ func NewEmitter(options Options) *Emitter {
 	if observe == nil {
 		observe = func(context.Context, Observation) {}
 	}
+	watched := options.Watched
+	if watched == nil {
+		watched = func(string) bool { return false }
+	}
 	return &Emitter{
-		source: options.Source, eligibility: options.Eligibility, relay: options.Relay, observe: observe,
+		source: options.Source, eligibility: options.Eligibility, relay: options.Relay,
+		watched: watched, observe: observe,
 		now: now, logger: cmp.Or(options.Logger, slog.Default()), wake: make(chan struct{}, 1),
 		config: options.Config, seen: make(map[string]time.Time), lastAlert: make(map[string]int64),
 	}
@@ -156,6 +167,7 @@ func (e *Emitter) accept(event Event) {
 	if now.Sub(at) > ReplayWindow {
 		return
 	}
+	watched := event.Kind == KindNeedsYou && e.watched(event.SessionID)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for key, expires := range e.seen {
@@ -169,25 +181,45 @@ func (e *Emitter) accept(event Event) {
 	if repeated || !e.config.Enabled {
 		return
 	}
-	if event.Kind == KindResolved {
-		e.cancelRequestLocked(event.RequestID)
+	if event.Kind == KindResolved && e.cancelRequestLocked(event.RequestID) {
+		return
 	}
-	if event.alert() {
-		e.stampSilentLocked(&event, now)
+	item := &delivery{event: event, next: now}
+	switch {
+	case watched:
+		item.held, item.next = true, at.Add(watchedDelay)
+	case event.alert():
+		e.releaseLocked(event.SessionID, now)
+		e.stampSilentLocked(&item.event, now)
 	}
-	e.pending = append(e.pending, &delivery{event: event, next: now})
+	e.pending = append(e.pending, item)
 	e.signal()
 }
 
-// cancelRequestLocked drops an alert that waits for a retry: its request no longer needs an answer.
-func (e *Emitter) cancelRequestLocked(requestID string) {
+// cancelRequestLocked drops an alert that waits: its request no longer needs an answer. It reports whether
+// the alert was held, so that no phone has a notification to remove.
+func (e *Emitter) cancelRequestLocked(requestID string) bool {
+	held := false
 	e.pending = slices.DeleteFunc(e.pending, func(item *delivery) bool {
 		if item.event.Kind != KindNeedsYou || item.event.RequestID != requestID {
 			return false
 		}
 		item.canceled = true
+		held = item.held
 		return true
 	})
+	return held
+}
+
+// releaseLocked sends the held alerts of a session now. A new alert went past the screen, so nobody
+// watches the session any more, and the older alerts must come first.
+func (e *Emitter) releaseLocked(sessionID string, now time.Time) {
+	for _, item := range e.pending {
+		if item.held && item.event.SessionID == sessionID {
+			item.held, item.next = false, now
+			e.stampSilentLocked(&item.event, now)
+		}
+	}
 }
 
 // stampSilentLocked mutes an alert that follows another alert of its session within 30 seconds (Rule 29).
@@ -271,6 +303,16 @@ func (e *Emitter) attempt(ctx context.Context, item *delivery) {
 	e.mu.Lock()
 	expired := item.attempts > 0 && !e.now().Before(item.event.deadline())
 	preview := e.config.Preview
+	if item.held {
+		if item.canceled {
+			// The answer came after the item was due. No phone gets the resolution of a held alert.
+			e.mu.Unlock()
+			return
+		}
+		// The sound depends on the alerts that phones got, so a held alert reads them at its first send.
+		item.held = false
+		e.stampSilentLocked(&item.event, e.now())
+	}
 	if !expired {
 		item.attempts++
 	}
@@ -376,7 +418,8 @@ func (e *Emitter) expire(ctx context.Context, item *delivery) {
 
 func (e *Emitter) reportFailure(ctx context.Context, event Event, reason string) {
 	e.report(ctx, Observation{
-		EventID: event.EventID, Kind: event.Kind, SessionID: event.SessionID, State: ObservationFailed, Reason: reason,
+		EventID: event.EventID, Kind: event.Kind, ProfileID: event.ProfileID, SessionID: event.SessionID,
+		State: ObservationFailed, Reason: reason,
 	})
 }
 
@@ -401,8 +444,8 @@ func (e *Emitter) recordSent(event Event, result remoteproto.PushRelayResult) (O
 		}
 	}
 	return Observation{
-		EventID: event.EventID, Kind: event.Kind, SessionID: event.SessionID, DeviceCount: stored,
-		State: ObservationSent,
+		EventID: event.EventID, Kind: event.Kind, ProfileID: event.ProfileID, SessionID: event.SessionID,
+		DeviceCount: stored, State: ObservationSent,
 	}, true
 }
 

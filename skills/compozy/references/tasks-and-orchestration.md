@@ -15,7 +15,7 @@
 
 ## Authority Model
 
-In CompozyOS v0.9.0, the user-facing Tasks, Coordinator, and Autonomy surfaces were removed and
+In CompozyOS v0.8.5, the user-facing Tasks, Coordinator, and Autonomy surfaces were removed and
 replaced by the dedicated daemon-owned Loop execution substrate (`loop_executions`). Treat
 persisted Loop runs, node cells, execution attempts, session records, and CompozyOS native tools as
 authority. Prompts, memory notes, and UI projections are evidence only.
@@ -47,35 +47,38 @@ Host API:
 Execution attempts carry either an inline `result` (up to 16 KiB) or an external `result_ref` plus
 exact `result_bytes`. Read either form through `compozy__loop_execution_result`, CLI
 `compozy loop execution result`, HTTP/UDS `.../result`, or Host API `loops/executions/result`. Page
-by byte offset from `next_offset` until `eof`; the default and maximum page is 64 KiB. Structured
-pages carry base64. Join decoded bytes before decoding UTF-8 text because a multi-byte character may
-cross a page boundary. CLI `--output <path>` streams all pages directly to disk without base64
+by byte offset from `next_offset` until `eof`; the default and maximum page is 64 KiB. In
+`compozy__loop_execution_result`, set `encoding: "text"` to get each page in `text`. Such a page ends at
+a complete character. Without `encoding`, and on the other surfaces, structured pages carry base64.
+Join decoded bytes before decoding UTF-8 text because a multi-byte character may cross a page
+boundary. CLI `--output <path>` streams all pages directly to disk without base64
 round-tripping. Missing, no-result, and foreign-workspace reads share not-found behavior. Never pass
 a `result_ref` to `compozy__tool_artifact_read`.
 
 Execution detail includes the operational token/cost summary. Apply the status semantics in
-`references/runtime-operations.md`'s Usage cost truth section: estimates remain projections,
+`references/runtime-operations-context-usage.md`'s Usage cost truth section: estimates remain projections,
 `included`/`unknown` carry no amount, and incompatible aggregate provenance suppresses only money,
 not token totals.
 
 ## Quarantined Node Recovery And Bulk Operations
 
 When a Loop node exhausts attempts, hits a supervised silence or lease-recovery bound, or is parked
-during a `v0.8.x` -> `v0.9.0` upgrade (`pause_reason = upgrade_quarantine`), CompozyOS quarantines
+during a `v0.8.4` -> `v0.8.5` upgrade (`pause_reason = upgrade_quarantine`), CompozyOS quarantines
 the node cell and surfaces it in **Needs you** / `compozy loop nodes --state quarantined`.
 
 Inspect quarantined nodes before recovering:
 
-- CLI: `compozy loop nodes --state quarantined [--workspace <ref>] [--all-workspaces] -o json`
+- CLI: `compozy loop nodes --state quarantined [--workspace <ref>] [--all-profiles] -o json`
 - Native tool: `compozy__loop_nodes`
 - HTTP/UDS: `GET /api/loop-nodes?attention=true` (all-projects attention aggregate) or
   `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes`
 
-Recover one node cell using its exact run, node, and optional `item_index` identity:
+Recover one node cell using its exact run and node. For one fan-out item, `cancel` and `amend` also
+accept `--item <n>`:
 
-- `compozy loop node requeue --run-id <run-id> --node <node-id> [--item-index <n>] [--note <note>] -o json` (`compozy__loop_node_requeue`) — clears quarantine and starts a bounded successor generation.
-- `compozy loop node cancel --run-id <run-id> --node <node-id> [--item-index <n>] [--note <note>] -o json` (`compozy__loop_node_cancel`) — immediately fences the node and stops owned sessions.
-- `compozy loop node amend --run-id <run-id> --node <node-id> ...` (`compozy__loop_node_amend`) — appends an effective-output amendment or updates a quarantined `watch-events` node's subscription.
+- `compozy loop node requeue --run-id <run-id> --node <node-id> [--reason <text>] -o json` (`compozy__loop_node_requeue`) — clears quarantine and starts a bounded successor generation.
+- `compozy loop node cancel --run-id <run-id> --node <node-id> [--item <n>] [--reason <text>] -o json` (`compozy__loop_node_cancel`) — immediately fences the node and stops owned sessions.
+- `compozy loop node amend --run-id <run-id> --node <node-id> [--item <n>] ...` (`compozy__loop_node_amend`) — appends an effective-output amendment or updates a quarantined `watch-events` node's subscription.
 
 When multiple nodes share a quarantine reason (for example `upgrade_quarantine` or a retired watch
 event), operate on them in bulk by passing `--reason <reason>` (with optional `--limit` and
@@ -103,7 +106,7 @@ dispatch.
 
 `compozy scheduler drain` pauses dispatch and waits for active claims to finish. Its default timeout
 is `60s`; `--timeout` accepts whole-second durations from `0s` through `9223372036s`, and `0s`
-returns immediately after pausing. `compozy scheduler backlog` was removed in v0.9.0 — use
+returns immediately after pausing. `compozy scheduler backlog` was removed in v0.8.5 — use
 `compozy loop executions --status queued` instead.
 
 Scheduler controls are daemon-wide and affect dispatch, not Loop run truth: they do not complete
@@ -115,7 +118,10 @@ Active Loop executions per workspace are bounded by `loops.max_active_executions
 (default `16`; `0` disables; restart-required). User-scope (`@user`) executions are exempt. If
 `loops.max_active_executions_per_workspace` is unset in a config layer, CompozyOS falls back
 per-layer to a saved `task.orchestration.max_active_runs_per_workspace` value without rewriting
-`config.toml`. When capacity is full, executions remain queued until an active execution completes.
+`config.toml`. Coordinators and Goals in a verified wait do not use a place. When capacity is full,
+other executions remain `queued` until an active execution completes or its Goal starts to wait. The
+daemon log records this wait once per execution. A Goal that continues after its wait can exceed the
+limit for a short time.
 
 Action nodes have no inherited duration limit. Only `timeout` or lifecycle deadlines written on the
 node bound execution time; the Loop silence window raises attention without canceling work. Session
@@ -167,9 +173,12 @@ answer: without it nothing wakes you when the other session finishes.
 Governed child sessions have a parallel session-level feedback path. `compozy spawn` and
 `compozy__session_spawn` default `notify_creator` to true, then queue one sanitized synthetic turn
 on the parent when the child completes a turn, stops, fails, or enters a needs-you state. A canceled
-child turn sends no completed wake. When the parent holds an open reply watch on the child (a spawn
+child turn sends no completed wake. A child turn that ends with an error sends a `failed` wake with
+the error, and the child reads `needs-attention` with `attention: "turn_failed"`. Read the error, then
+prompt the child again or stop it. One turn of yours can carry the results of several children, so
+handle each result in it. When the parent holds an open reply watch on the child (a spawn
 `prompt`, or `session_prompt` with `notify_on_complete`), the reply watch carries the child's answer
-and any follow-up. A session monitor that covers the child's completion also carries the wake unless
+or failure, and any follow-up. A session monitor that covers the child's completion also carries the wake unless
 the child has queued input. The standalone completed wake points at `compozy__session_history` for
 the answer; pass `type: "agent_message"` and the reply's `turn_id` to omit tool payloads. Use CLI
 `--no-notify-creator` or explicit `notify_creator: false` on the API/tool request for a child that
@@ -192,7 +201,7 @@ again or stop it; its next prompt clears the mark. Subagents report through
 their source no delivery and are never marked. Swarm members and helpers report through the Swarm
 feed and are never marked; read `ext__swarm__status` for a member that ended its turn without
 `ext__swarm__done`.
-Read `references/native-tools.md` for reply outcomes and truncation. A reply is communication and
+Read `references/native-tools-messaging.md` for reply outcomes and truncation. A reply is communication and
 does not confer a Loop execution lease, permission, or approval.
 
 ## Subagents Versus Spawned Workers
@@ -201,7 +210,7 @@ Use `compozy__subagent_delegate` when your current turn needs one self-contained
 from another agent, provider, or model: a second opinion, parallel research, a review round, or a
 bounded implementation slice. The subagent inherits your permission budget unless you narrow it, has
 no TTL, appears as a live card in your transcript, and wakes you with a pointer when it settles.
-Follow the protocol in `references/native-tools.md`: capabilities → delegate async → end turn →
+Follow the protocol in `references/native-tools-subagents.md`: capabilities → delegate async → end turn →
 woken → `compozy__subagent_status` → answer.
 
 Use `compozy__session_spawn` for a long-lived governed worker that outlives your turn, needs an
@@ -220,8 +229,10 @@ enforces for you. Only spawned-type ancestors count toward depth, so a user sess
 display `lineage.spawn_depth` is above 0; a spawned child cannot (`can_spawn_children: false`), so it
 delegates subagents instead. An exhausted budget fails with reason `spawn_budget_exhausted`, whose
 cause names the cap (`max_children`, `max_active_per_workspace`, or `max_depth`), its value, and the
-live count; stop a finished child to free a slot. A subagent is bounded by the caller's active turn
-instead: no TTL, depth, or count cap. Pick spawn for a fleet of governed workers, and subagents for
+live count; stop a finished child to free a slot. When the user sets `limits.max_concurrent_agents`, a
+spawn or a delegation that finds no free agent slot in 20 seconds fails with `agent_limit_reached`:
+wait until an agent ends its turn, then retry. A subagent is bounded by the caller's active turn
+instead: no TTL, depth, or count cap of its own. Pick spawn for a fleet of governed workers, and subagents for
 answers your current turn waits on.
 
 A subagent's result is evidence for your turn; it does not approve a Loop gate or bypass daemon
@@ -249,8 +260,8 @@ attributable.
 
 ## Archived Task Export And Retired Surfaces
 
-Upgrading to CompozyOS v0.9.0 retains the 17 historical Task tables in read-only archive tables inside
-SQLite so pre-v0.9.0 history is never dropped silently. Export archived history offline with the
+Upgrading to CompozyOS v0.8.5 retains the 17 historical Task tables in read-only archive tables inside
+SQLite so pre-v0.8.5 history is never dropped silently. Export archived history offline with the
 operator CLI:
 
 ```bash
@@ -265,11 +276,11 @@ kinds (`task`, `task_dependency`, `task_run`, `task_run_review`, `task_event`, `
 `task_execution_profile`, `task_lease`, `task_artifact`, `task_notification_cursor`). Any persisted
 claim tokens are redacted before output. Pass `--force` to overwrite an existing file.
 
-Retired surfaces in v0.9.0 and their replacements:
+Retired surfaces in v0.8.5 and their replacements:
 
-| Retired surface                                                                                                                   | Behavior in v0.9.0                                       | Replacement                                                                           |
+| Retired surface                                                                                                                   | Behavior in v0.8.5                                       | Replacement                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `compozy task ...`                                                                                                                | Hidden stub; exits 1 with migration pointer              | `compozy loop executions`, `compozy sessions`, `tasks-archive`                        |
+| `compozy task ...`                                                                                                                | Hidden stub; exits 1 with migration pointer              | `compozy loop executions`, `compozy session`, `compozy tasks-archive`                 |
 | `compozy scheduler backlog`                                                                                                       | Removed                                                  | `compozy loop executions --status queued`                                             |
 | `/api/tasks*`, `/api/task-runs*`, `/api/observe/tasks*`, `/api/agent/tasks*`, `/api/agent/coordinator*`, `/api/scheduler/backlog` | `410 Gone` (`task_surface_removed`)                      | `/api/workspaces/{ws}/loop-runs/{run}/executions*`, `/api/loop-executions*`           |
 | `compozy__task_*`, toolsets `compozy__tasks` and `compozy__autonomy`                                                              | Removed; saved `AGENT.md` entries dropped with warning   | `compozy__loop_executions`, `compozy__loop_execution_result`, `compozy__loop_nodes_*` |

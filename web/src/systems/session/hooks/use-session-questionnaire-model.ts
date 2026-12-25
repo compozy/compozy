@@ -34,6 +34,11 @@ export interface UseSessionQuestionnaireModelOptions {
   onClosePanel: () => void;
   onSubmit: (body: AnswerClarificationBody) => void;
   onCancel: () => void;
+  /**
+   * Set when the question settled without these answers. They stay readable, nothing can be sent,
+   * and dismissing drops them. `errorMessage` then says why.
+   */
+  onDismiss?: (() => void) | null;
   submitting: boolean;
   /** What is being sent now, for the status line. */
   submittingKind: "answer" | "cancel" | null;
@@ -53,6 +58,7 @@ export function useSessionQuestionnaireModel({
   onClosePanel,
   onSubmit,
   onCancel,
+  onDismiss = null,
   submitting,
   submittingKind,
   errorMessage,
@@ -84,25 +90,27 @@ export function useSessionQuestionnaireModel({
     locale
   );
   const showSend = next === null;
+  const closed = onDismiss !== null;
+  const locked = submitting || closed;
 
   const goTo = (next: number) => {
     if (next < 0 || next >= total) return;
     trigger.moved({ requestId, index: next });
   };
   const update = (next: QuestionnaireDraftAnswer) => {
-    if (submitting) return;
+    if (locked) return;
     trigger.answered({ requestId, key: current.key, answer: next });
   };
   // The note of a multiple question keeps the marks the draft already carries,
   // so the note never reads a stale mark set from the render that typed it.
   const note = (text: string) => {
-    if (submitting) return;
+    if (locked) return;
     trigger.noted({ requestId, key: current.key, text });
   };
   // Marking a choice keeps the note the draft already carries, for the same
   // reason.
   const mark = (choice: number, marked: boolean) => {
-    if (submitting) return;
+    if (locked) return;
     trigger.marked({ requestId, key: current.key, choice, marked });
   };
   const setConfirming = (confirming: boolean) =>
@@ -113,7 +121,7 @@ export function useSessionQuestionnaireModel({
   };
 
   const advance = () => {
-    if (submitting) return;
+    if (locked) return;
     if (next !== null) {
       goTo(next);
       return;
@@ -125,7 +133,7 @@ export function useSessionQuestionnaireModel({
   return {
     questionnaire,
     mode: questionnaire.mode,
-    shortcuts,
+    shortcuts: shortcuts && !closed,
     current,
     index,
     forward: draft.forward,
@@ -141,7 +149,10 @@ export function useSessionQuestionnaireModel({
     submitting,
     submittingKind,
     errorMessage,
-    deadlineHint: formatClarifyDeadline(questionnaire.deadline, locale),
+    /** The question settled without these answers. */
+    closed,
+    dismiss: onDismiss,
+    deadlineHint: closed ? null : formatClarifyDeadline(questionnaire.deadline, locale),
     confirming: draft.confirming,
     canOpenPanel: onOpenPanel !== null,
     goTo,
@@ -159,7 +170,7 @@ export function useSessionQuestionnaireModel({
     },
     closePanel: onClosePanel,
     advance,
-    canAdvance: !submitting && (!showSend || complete),
+    canAdvance: !locked && (!showSend || complete),
     showSend,
     action,
   };

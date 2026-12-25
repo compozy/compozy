@@ -291,6 +291,7 @@ export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutoma
     enabled: draft.enabled,
     retry: draft.retry,
     fire_limit: draft.fire_limit,
+    failure_limit: draft.failure_limit,
     ...(draft.expires_at !== undefined ? { expires_at: draft.expires_at } : {}),
     ...(isAgentInstance
       ? {

@@ -2,12 +2,11 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"slices"
 	"sync"
 	"time"
-
-	"errors"
-
-	"log/slog"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
@@ -78,6 +77,7 @@ type toolMCPSourceSyncer struct {
 	config           toolMCPConfigDeclarationProvider
 	providers        []toolMCPDeclarationProvider
 	prepareMCP       func(context.Context, []toolMCPDesiredResources) error
+	held             *heldSourceTracker
 }
 
 func newToolMCPSourceSyncer(
@@ -159,12 +159,12 @@ func (s *toolMCPSourceSyncer) Sync(ctx context.Context) error {
 
 func (s *toolMCPSourceSyncer) SyncConfig(ctx context.Context, cfg *compozyconfig.Config) error {
 	if s == nil || s.declarationWatch == nil || ctx == nil {
-		return s.syncConfig(ctx, cfg)
+		return ignoreHeldExtensions(s.syncConfig(ctx, cfg))
 	}
 	watcher := s.declarationWatch
 	watcher.mu.Lock()
 	defer watcher.mu.Unlock()
-	err := s.syncConfig(ctx, cfg)
+	err := ignoreHeldExtensions(s.syncConfig(ctx, cfg))
 	// Settings already wrote desired files. Observe both apply and rollback so the
 	// file watcher does not silently reapply a rejected desired configuration.
 	observeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -189,9 +189,9 @@ func (s *toolMCPSourceSyncer) syncConfig(ctx context.Context, cfg *compozyconfig
 		return err
 	}
 
-	desired, err := s.desiredResources(ctx, cfg)
-	if err != nil {
-		return err
+	desired, projectionErr := s.desiredResources(ctx, cfg)
+	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
+		return projectionErr
 	}
 
 	toolChanged, err := s.syncTools(ctx, desired.tools)
@@ -214,7 +214,7 @@ func (s *toolMCPSourceSyncer) syncConfig(ctx context.Context, cfg *compozyconfig
 		}
 	}
 
-	return nil
+	return projectionErr
 }
 
 type desiredToolResource struct {
@@ -237,8 +237,11 @@ type toolMCPDesiredSet struct {
 	tools         map[string]*desiredToolResource
 	mcpServers    map[string]desiredMCPServerResource
 	heldMCPScopes map[resources.ResourceScope]struct{}
+	// held lists the items that this pass left out.
+	held heldSources
 }
 
+// An isolated extension error comes with the complete healthy set.
 func (s *toolMCPSourceSyncer) desiredResources(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
@@ -249,6 +252,7 @@ func (s *toolMCPSourceSyncer) desiredResources(
 		heldMCPScopes: make(map[resources.ResourceScope]struct{}),
 	}
 
+	var projectionErr error
 	providers := make([]toolMCPDesiredResources, 0, len(s.providers)+1)
 	if s.config != nil {
 		items, err := s.config(ctx, cfg)
@@ -262,9 +266,10 @@ func (s *toolMCPSourceSyncer) desiredResources(
 			continue
 		}
 		items, err := provider(ctx)
-		if err != nil {
+		if err != nil && !isExtensionProjectionError(err) {
 			return desired, err
 		}
+		projectionErr = joinExtensionProjectionErrors(projectionErr, err)
 		providers = append(providers, items)
 	}
 
@@ -277,42 +282,99 @@ func (s *toolMCPSourceSyncer) desiredResources(
 		for _, scope := range items.heldMCPScopes {
 			desired.heldMCPScopes[scope.Normalize()] = struct{}{}
 		}
-		for i := range items.tools {
-			item := &items.tools[i]
-			spec, encoded, err := validateAndEncodeTool(ctx, s.toolCodec, item.scope, item.spec)
-			if err != nil {
-				return desired, err
-			}
-			id := managedPublicationID(toolManagedIDPrefix, item.scope.Normalize(), item.sourceKey, encoded, item.owner)
-			desired.tools[id] = &desiredToolResource{
-				id:      id,
-				scope:   item.scope.Normalize(),
-				owner:   item.owner,
-				spec:    spec,
-				encoded: encoded,
-			}
+		if err := s.appendDesiredTools(ctx, &desired, items.tools); err != nil {
+			return desired, err
 		}
-		for _, item := range items.mcpServers {
-			spec, encoded, err := validateAndEncodeMCPServer(ctx, s.mcpCodec, item.scope, item.spec)
-			if err != nil {
-				return desired, err
-			}
-			id := managedPublicationID(
-				mcpServerManagedIDPrefix,
-				item.scope.Normalize(),
-				item.sourceKey,
-				encoded,
-				item.owner,
-			)
-			desired.mcpServers[id] = desiredMCPServerResource{
-				id:      id,
-				scope:   item.scope.Normalize(),
-				owner:   item.owner,
-				spec:    spec,
-				encoded: encoded,
-			}
+		if err := s.appendDesiredMCPServers(ctx, &desired, items.mcpServers); err != nil {
+			return desired, err
+		}
+	}
+	// A partial set of a held scope would sit beside the servers that stay.
+	for id := range desired.mcpServers {
+		server := desired.mcpServers[id]
+		if _, held := desired.heldMCPScopes[server.scope]; held && server.owner == nil {
+			delete(desired.mcpServers, id)
 		}
 	}
 
-	return desired, nil
+	s.held.report(ctx, "tools and MCP servers", slices.Concat(desired.held, heldExtensions(projectionErr)))
+
+	return desired, joinExtensionProjectionErrors(projectionErr, desired.held.extensionError())
+}
+
+func (s *toolMCPSourceSyncer) appendDesiredTools(
+	ctx context.Context,
+	desired *toolMCPDesiredSet,
+	items []toolPublicationInput,
+) error {
+	for i := range items {
+		item := &items[i]
+		spec, encoded, err := validateAndEncodeTool(ctx, s.toolCodec, item.scope, item.spec)
+		if err == nil {
+			err = checkPublishedSpecSize(encoded)
+		}
+		if err != nil {
+			held, err := heldInvalidItem(ctx, heldSource{
+				kind: heldSourceTool, name: item.spec.ID.String(), scope: item.scope,
+			}, item.owner, err)
+			if err != nil {
+				return err
+			}
+			desired.held = append(desired.held, held)
+			continue
+		}
+		id := managedPublicationID(toolManagedIDPrefix, item.scope.Normalize(), item.sourceKey, encoded, item.owner)
+		desired.tools[id] = &desiredToolResource{
+			id:      id,
+			scope:   item.scope.Normalize(),
+			owner:   item.owner,
+			spec:    spec,
+			encoded: encoded,
+		}
+	}
+	return nil
+}
+
+// appendDesiredMCPServers holds the complete config scope of an invalid server, because its config
+// does not load as a whole. An extension loses only its invalid server.
+func (s *toolMCPSourceSyncer) appendDesiredMCPServers(
+	ctx context.Context,
+	desired *toolMCPDesiredSet,
+	items []mcpServerPublicationInput,
+) error {
+	for i := range items {
+		item := &items[i]
+		spec, encoded, err := validateAndEncodeMCPServer(ctx, s.mcpCodec, item.scope, item.spec)
+		if err == nil {
+			err = checkPublishedSpecSize(encoded)
+		}
+		if err != nil {
+			held, err := heldInvalidItem(ctx, heldSource{
+				kind: heldSourceMCPServer, name: item.spec.Name, path: item.spec.DefinitionSource, scope: item.scope,
+			}, item.owner, err)
+			if err != nil {
+				return err
+			}
+			desired.held = append(desired.held, held)
+			if item.owner == nil {
+				desired.heldMCPScopes[item.scope.Normalize()] = struct{}{}
+			}
+			continue
+		}
+		id := managedPublicationID(
+			mcpServerManagedIDPrefix,
+			item.scope.Normalize(),
+			item.sourceKey,
+			encoded,
+			item.owner,
+		)
+		desired.mcpServers[id] = desiredMCPServerResource{
+			id:      id,
+			scope:   item.scope.Normalize(),
+			owner:   item.owner,
+			spec:    spec,
+			encoded: encoded,
+		}
+	}
+	return nil
 }

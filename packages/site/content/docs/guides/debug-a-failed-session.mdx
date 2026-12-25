@@ -66,10 +66,10 @@ Check:
 
 - session state
 - agent name and workspace
-- stop reason
+- stop reason and detail (`stop_reason`, `stop_detail`)
 - attachability
-- failure kind and bounded summary
-- current prompt state
+- failure kind and bounded summary (`failure.kind`, `failure.summary`)
+- current prompt state and provider process (`active_prompt`, `runtime`)
 - created and updated timestamps
 
 What happened: the daemon returned the current session record, not a reconstructed transcript. Use
@@ -160,14 +160,18 @@ data-loss problem.
 
 ## Common symptoms
 
-| Symptom                                    | First check                                                     | Then read                                         |
-| ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------- |
-| `compozy session prompt` hangs             | `compozy session events sess_1234 --follow`                     | [Event Streaming](/docs/sessions/events)          |
-| Prompt prints a partial answer, then fails | `compozy session status sess_1234 -o json` and the crash bundle | [Session Lifecycle](/docs/sessions/lifecycle)     |
-| Session is stopped unexpectedly            | `compozy session status sess_1234 -o json`                      | [Session Lifecycle](/docs/sessions/lifecycle)     |
-| Web UI is stale                            | `compozy status` and `compozy doctor`                           | [Web UI](/docs/getting-started/web-ui)            |
-| Attach is refused                          | `compozy session list --resumable` and `compozy session recap`  | [Resume Attach and Replay](/docs/sessions/resume) |
-| Agent cannot see project context           | `compozy workspace info <name>`                                 | [Workspace Resolver](/docs/workspaces/resolver)   |
+If the session shows an error from the provider, such as a usage limit, a missing sign-in, or an npm
+failure, start with [Provider and session failures](/docs/operations/troubleshooting#provider-and-session-failures).
+
+| Symptom                                     | First check                                                                                               | Then read                                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `compozy session prompt` prints nothing     | `compozy session events sess_1234 --follow`                                                               | [Event Streaming](/docs/sessions/events)                                               |
+| Prompt prints a partial answer, then fails  | `compozy session history sess_1234`, then `compozy session status sess_1234 -o json` and the crash bundle | [Session Lifecycle](/docs/sessions/lifecycle)                                          |
+| A command says that a request got no answer | `compozy status`                                                                                          | [Troubleshooting](/docs/operations/troubleshooting#the-daemon-does-not-answer-in-time) |
+| Session is stopped unexpectedly             | `compozy session status sess_1234 -o json`                                                                | [Session Lifecycle](/docs/sessions/lifecycle)                                          |
+| Web UI is stale                             | `compozy status` and `compozy doctor`                                                                     | [Web UI](/docs/getting-started/web-ui)                                                 |
+| Attach is refused                           | `compozy session list --resumable` and `compozy session recap`                                            | [Resume Attach and Replay](/docs/sessions/resume)                                      |
+| Agent cannot see project context            | `compozy workspace info <name>`                                                                           | [Workspace Resolver](/docs/workspaces/resolver)                                        |
 
 ## Evidence to collect before filing a bug
 
@@ -182,6 +186,9 @@ compozy session repair sess_1234 --dry-run -o json
 Do not include raw secrets, provider API keys, OAuth tokens, or claim tokens in bug reports. CompozyOS
 redacts sensitive runtime fields in the bundle, but copied terminal context and session transcripts
 may still contain private project or prompt content.
+
+[Get help and report a problem](/docs/operations/troubleshooting#get-help-and-report-a-problem) shows where
+to look for an answer and where to file the bug.
 
 ## Next steps
 

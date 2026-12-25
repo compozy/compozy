@@ -240,10 +240,19 @@ func siblingBackupPath(targetPath string, now time.Time) string {
 
 // RuntimeInstallPath returns the install path for a running executable or its update backup.
 func RuntimeInstallPath(path string) string {
+	if installPath, _, ok := splitBackupPath(path); ok {
+		return installPath
+	}
+	return path
+}
+
+// splitBackupPath returns the install path and the creation time in the name of an update backup.
+func splitBackupPath(path string) (installPath string, createdAt int64, ok bool) {
 	name, timestamp, found := strings.CutLast(filepath.Base(path), binaryBackupMarker)
 	name, hidden := strings.CutPrefix(name, ".")
-	if _, err := strconv.ParseInt(timestamp, 10, 64); !found || !hidden || name == "" || err != nil {
-		return path
+	createdAt, err := strconv.ParseInt(timestamp, 10, 64)
+	if !found || !hidden || name == "" || err != nil {
+		return "", 0, false
 	}
-	return filepath.Join(filepath.Dir(path), name)
+	return filepath.Join(filepath.Dir(path), name), createdAt, true
 }

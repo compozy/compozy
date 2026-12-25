@@ -27,6 +27,8 @@ func TestDoctorMCPFilterIncludesDurableDeadEntities(t *testing.T) {
 
 		workspaceID := "ws-doctor-dead"
 		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+			Observer: apitestutil.StubObserver{},
+			Sessions: &apitestutil.StubSessionManager{},
 			Workspaces: apitestutil.StubWorkspaceService{
 				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
 					return []workspacepkg.Workspace{{ID: workspaceID, Name: "Doctor Dead"}}, nil

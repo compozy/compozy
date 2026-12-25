@@ -316,6 +316,50 @@ func TestWatcherDetectChangesUsesDynamicRootsProvider(t *testing.T) {
 		}
 	})
 
+	// Invariant: a skill folder that does not load never stops the reload of the other folders.
+	t.Run("Should observe the healthy roots beside a root that is a file", func(t *testing.T) {
+		t.Parallel()
+
+		brokenRoot := filepath.Join(t.TempDir(), "skills")
+		if err := os.WriteFile(brokenRoot, []byte("not a directory"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		healthyRoot := t.TempDir()
+		watcher := newTestWatcher(nil, time.Millisecond, t.TempDir())
+		watcher.SetRootsProvider(func(context.Context) ([]string, error) {
+			return []string{brokenRoot, healthyRoot}, nil
+		})
+		observe := func(wantPath string) {
+			t.Helper()
+			changed, snapshots, changes, err := watcher.detectChanges(t.Context())
+			if err != nil {
+				t.Fatalf("detectChanges() error = %v", err)
+			}
+			if !changed || len(changes) != 1 || changes[0].path != wantPath || changes[0].action != "added" {
+				t.Fatalf("detectChanges() = %v, %#v; want one added change for %q", changed, changes, wantPath)
+			}
+			watcher.commitSnapshots(snapshots)
+		}
+
+		_, _, _, firstErr := watcher.detectChanges(t.Context())
+		if firstErr == nil || !strings.Contains(firstErr.Error(), brokenRoot) {
+			t.Fatalf("detectChanges() first error = %v, want the cause for %q", firstErr, brokenRoot)
+		}
+		if changed, _, _, err := watcher.detectChanges(t.Context()); err != nil || changed {
+			t.Fatalf("detectChanges() repeated failure = %v, %v; want a baseline of the healthy roots", changed, err)
+		}
+		observe(writeSkillFile(
+			t, healthyRoot, filepath.Join("healthy", skillFileName), skillWithDescription("healthy", "Healthy"),
+		))
+
+		if err := os.Remove(brokenRoot); err != nil {
+			t.Fatal(err)
+		}
+		observe(writeSkillFile(
+			t, brokenRoot, filepath.Join("repaired", skillFileName), skillWithDescription("repaired", "Repaired"),
+		))
+	})
+
 	t.Run("Should rederive the polled roots and refresh after a source replacement", func(t *testing.T) {
 		t.Parallel()
 

@@ -181,7 +181,7 @@ func (s *service) setPublishedMCPServerEnabled(
 	s.mcpProbeGeneration++
 	var item mcpCollectionItem
 	if req.Owner == "" || req.Owner == mcpManualOwner {
-		item = publishedMCPCollectionItem(definition, req)
+		item = publishedMCPCollectionItem(&definition, req)
 	} else {
 		item = extensionMCPCollectionItem(&MCPExtensionDefinition{
 			Target: definition.Target, ManagementTarget: definition.ManagementTarget, Server: definition.Server,

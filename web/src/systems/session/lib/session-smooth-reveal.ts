@@ -1,13 +1,17 @@
 // Smooth streaming reveal (ADR-008), presentation only. The transport still
-// coalesces chunks (~100ms); the reveal drains each burst over a short window at
-// a velocity that tracks arrival, capped so a pasted code block stays bounded,
-// and snaps to the full text the moment the stream settles. Reduced motion and
-// the client-local "Smooth streaming" setting render chunks directly. Expensive
-// consumers (syntax highlighting) read a separately throttled value so a growing
-// code block never re-tokenizes at the reveal cadence. Policy ported from the
-// synara reference, never the library internals.
+// coalesces chunks (25 to 250ms, longer for a larger turn); the reveal drains
+// each burst over a short window at a velocity that tracks arrival, capped so a
+// pasted code block stays bounded, and snaps to the full text the moment the
+// stream settles. Reduced motion and the client-local "Smooth streaming" setting
+// render chunks directly. Expensive consumers (syntax highlighting) read a
+// separately throttled value so a growing code block never re-tokenizes at the
+// reveal cadence. Policy ported from the synara reference, never the library
+// internals.
 
-/** Drain the current backlog over this window; above the transport flush so the reveal never runs dry. */
+/**
+ * Drain the current backlog over this window. The rate falls with the backlog, so the text also
+ * moves between two flushes at the longest interval.
+ */
 export const REVEAL_DRAIN_WINDOW_SECONDS = 0.16;
 /** Hard ceiling so one huge flush is fast but bounded. */
 export const REVEAL_MAX_CHARS_PER_SECOND = 2_000;

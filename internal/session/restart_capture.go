@@ -55,21 +55,30 @@ func (m *Manager) cancelPendingRestart(ctx context.Context, id string) error {
 	return m.appendRestartEvent(ctx, &meta, restartSkippedEvent, checkpoint, "Stopped by user.")
 }
 
-// CaptureRestartInterruptions runs before pending-interaction expiration and history repair.
+// CaptureRestartInterruptions runs before pending-interaction expiration and history repair. A session
+// that cannot be captured does not hide the sessions after it.
 func (m *Manager) CaptureRestartInterruptions(ctx context.Context, infos []*Info) error {
+	var errs []error
 	for _, info := range infos {
 		if info.StopReason != store.StopShutdown {
 			continue
 		}
-		meta, err := m.readMetaWithContext(ctx, info.ID)
-		if err != nil {
-			return err
+		if err := m.captureStoppedSession(ctx, info.ID); err != nil {
+			errs = append(errs, fmt.Errorf("session: capture restart interruption for %s: %w", info.ID, err))
 		}
-		if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
-			return fmt.Errorf("session: capture restart interruption for %s: %w", info.ID, err)
+		if ctx.Err() != nil {
+			break
 		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return err
+	}
+	return m.captureRestartInterruption(ctx, &meta, "")
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {
@@ -118,4 +127,24 @@ func (m *Manager) HasPendingRestart(ctx context.Context, id string) (bool, error
 	}
 	_, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
 	return pending, err
+}
+
+// RestartInterruptionSettled reports whether the stored events hold no interruption that waits for
+// recovery. It reads no metadata, so the answer stays true while the session files do not change.
+func (m *Manager) RestartInterruptionSettled(ctx context.Context, id string) (bool, error) {
+	rows, err := m.Events(ctx, id, store.EventQuery{Type: restartInterruptedEvent, Limit: 1,
+		Archive: store.EventArchiveUnarchived})
+	if err != nil {
+		return false, err
+	}
+	if len(rows) == 0 {
+		return true, nil
+	}
+	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
+		settled, err := m.restartEventExists(ctx, id, rows[0].TurnID, eventType)
+		if err != nil || settled {
+			return settled, err
+		}
+	}
+	return false, nil
 }

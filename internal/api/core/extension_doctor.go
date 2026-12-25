@@ -36,6 +36,15 @@ func (h *BaseHandlers) registerExtensionDoctorProbe(registry *doctor.Registry) e
 				}
 				items = append(items, extra...)
 			}
+			if source, ok := h.Extensions.(interface {
+				OrphanedFolderDiagnostics(context.Context) ([]contract.DiagnosticItem, error)
+			}); ok {
+				orphans, err := source.OrphanedFolderDiagnostics(ctx)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, orphans...)
+			}
 			return items, nil
 		},
 	})

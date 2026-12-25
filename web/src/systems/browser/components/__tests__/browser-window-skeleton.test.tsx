@@ -763,11 +763,17 @@ it("finds text on a free page without evaluating code or taking control", async 
   await screen.findByText("3/3+");
   fireEvent.keyDown(search, { key: "Enter" });
   await screen.findByText("No match");
+  find.mockResolvedValueOnce({ active_index: 2, count: 3, truncated: false });
+  fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+  const back = { key: "G", code: "KeyG", metaKey: true, shiftKey: true };
+  expect(fireEvent.keyDown(search, back)).toBe(false);
+  await screen.findByText("2/3");
   fireEvent.keyDown(search, { key: "Escape" });
   expect(find.mock.calls.map(([, id, body]) => [id, body])).toEqual([
     [tab.tab_id, { query: "price", direction: "forward" }],
     [tab.tab_id, { query: "price", direction: "backward" }],
     [tab.tab_id, { query: "price", direction: "forward" }],
+    [tab.tab_id, { query: "price", direction: "backward" }],
     [tab.tab_id, { direction: "close" }],
   ]);
   expect(evaluate).not.toHaveBeenCalled();
@@ -1077,6 +1083,12 @@ it.each([
   ["net::ERR_TOO_MANY_REDIRECTS", "globe", notLoaded, /redirected the browser too many times/],
   ["net::ERR_ABORTED", "globe", notLoaded, /stopped loading the page/],
   ["net::ERR_BLOCKED_BY_CLIENT", "ban", "A rule blocked this page", /does not permit this address/],
+  [
+    "renderer_crashed",
+    "triangle-alert",
+    "This page stopped unexpectedly",
+    /Select Retry to load the page again/,
+  ],
   ["load_failed", "globe", notLoaded, /could not open this address/],
 ] as const)("explains the navigation failure %s in the tab", (code, icon, title, message) => {
   const { container } = render(
@@ -2480,7 +2492,13 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     pick: vi.fn(),
     on: () => () => {},
   };
-  const page = { ask: vi.fn(), download: vi.fn(), annotationEnded: vi.fn(), connect: vi.fn() };
+  const page = {
+    ask: vi.fn(),
+    download: vi.fn(),
+    annotationEnded: vi.fn(),
+    connect: vi.fn(),
+    attached: vi.fn(),
+  };
   const { rerender, unmount } = renderHook(
     (visible: boolean) =>
       useDesktopPage({
@@ -2537,12 +2555,14 @@ it("refreshes only the visible native tab from a paused read viewer and preserve
     })
   );
   expect(page.annotationEnded).toHaveBeenCalledExactlyOnceWith("annotation", 8);
+  expect(page.attached).toHaveBeenCalledOnce();
   rerender(false);
   expect(socket.close).toHaveBeenCalledOnce();
   rerender(true);
   await waitFor(() => expect(sockets).toHaveLength(2));
   client.setQueryData(key, current);
   act(() => sockets[1]!.onmessage?.({ data: JSON.stringify({ type: "control" }) }));
+  expect(page.attached).toHaveBeenCalledTimes(2);
   expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   unmount();
   expect(sockets[1]!.close).toHaveBeenCalledOnce();
@@ -2765,6 +2785,18 @@ it("asks the desktop app for a file that waits in the app", async () => {
   expect(daemon).not.toHaveBeenCalled();
 });
 
+it("offers to stop a file only when the desktop app can do it", async () => {
+  const current: BrowserTab = { ...tab, runtime: "desktop" };
+  const row = { id: "large", name: "disk.iso", received: 10, status: "progress" as const };
+  const cancelDownload = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  expect(renderPageInbox(current).result.current.downloads.onCancel).toBeUndefined();
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, cancelDownload } });
+  const { result } = renderPageInbox(current);
+  act(() => result.current.downloads.onCancel?.(row));
+  expect(cancelDownload).toHaveBeenCalledExactlyOnceWith("large");
+});
+
 it("lists the newest download first, before and after a save", async () => {
   Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -2881,6 +2913,48 @@ it("saves the file of the operator's gesture once, and keeps the others for late
     size: 2048,
     status: "done",
   });
+});
+
+it("shows a file of the page until it is ready, and keeps the reason of a failure", async () => {
+  const { result, receive } = renderPageInbox();
+  const rows = () => result.current.downloads.items;
+  const file = { type: "download", filename: "catalog.csv", size: 4096 } as const;
+  await receive({ ...file, transfer_id: "t1", state: "started" });
+  await receive({ ...file, transfer_id: "t2", state: "started" });
+  await receive({ ...file, transfer_id: "t1", state: "progress", received: 1024 });
+  await receive({ ...file, transfer_id: "t2", state: "failed", reason: "stalled" });
+  const running = { name: "catalog.csv", size: 4096, status: "progress", transfer: true };
+  expect(rows()).toEqual([
+    expect.objectContaining({
+      id: "t2",
+      status: "failed",
+      error: "The site stopped sending the file. Start the download again.",
+    }),
+    { ...running, id: "t1", received: 1024 },
+  ]);
+
+  // The stream returned. The daemon names only the files that are not ready.
+  act(() => result.current.pageEvents.attached());
+  expect(rows().map(({ id }) => id)).toEqual(["t2"]);
+  await receive({ ...file, transfer_id: "t3", state: "progress", received: 2048 });
+  expect(rows()[0]).toEqual({ ...running, id: "t3", received: 2048 });
+
+  Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.spyOn(browserApi, "download").mockResolvedValue(new Blob(["file"]));
+  await receive({
+    ...file,
+    transfer_id: "t3",
+    state: "ready",
+    download_id: "d3",
+    auto_save: true,
+  });
+  await waitFor(() =>
+    expect(rows().map(({ id, status }) => [id, status])).toEqual([
+      ["d3", "done"],
+      ["t2", "failed"],
+    ])
+  );
 });
 
 it("goes to a new page only in the client that clicked, and lists a blocked one", async () => {

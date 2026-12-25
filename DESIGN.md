@@ -80,7 +80,7 @@ tokens:
       group-8: "#99bdd3"
       group-quiet: "#9e9e9e"
       neutral: "#7a7a80"
-      neutral-ink: "#8a8a90"
+      neutral-ink: "#9e9ea4"
       neutral-tint: "rgba(150, 150, 155, 0.06)"
       viz-line: "rgba(255, 255, 255, 0.42)"
       viz-fill: "rgba(255, 255, 255, 0.055)"
@@ -164,7 +164,7 @@ tokens:
       canvas: "#ffffff"
       canvas-soft: "#ffffff"
       sunken: "#f7f7f8"
-      surface-2: "#f4f4f5"
+      surface-2: "#f1f1f3"
       selected: "#ededef"
       code-bg: "#f6f6f7"
       elevated: "#ffffff"
@@ -218,7 +218,7 @@ tokens:
       group-8: "#47687c"
       group-quiet: "#626262"
       neutral: "#8a8a90"
-      neutral-ink: "#6b6b70"
+      neutral-ink: "#63636a"
       neutral-tint: "rgba(110, 110, 120, 0.07)"
       viz-line: "rgba(10, 13, 18, 0.45)"
       viz-fill: "rgba(10, 13, 18, 0.05)"
@@ -245,6 +245,7 @@ tokens:
       avatar-human-1-fg: "#6e5a3f"
       avatar-human-2-bg: "rgba(170, 130, 140, 0.16)"
       avatar-human-2-fg: "#74525c"
+      avatar-system-bg: "rgba(10, 13, 18, 0.06)"
       destructive-foreground: "#ffffff"
       ring: "#808080"
     fonts:
@@ -396,8 +397,6 @@ tokens:
       height-sidebar-row: "32px"
       height-tabs-list: "40px"
       height-tab-underline: "1.5px"
-      spacing-count-chip: "19px"
-      spacing-count-chip-sm: "17px"
       height-property-row: "30px"
       spacing-property-row-y: "3px"
       size-empty-icon: "48px"
@@ -603,8 +602,10 @@ asset work that cannot consume CSS variables.
 Accessibility floor: body text and labels must meet WCAG AA contrast against
 their owning surface, in both themes (`muted-foreground`, `subtle`, and `faint` all carry
 text, so each clears 4.5:1). Non-text indicators such as dots, bars, and rails must
-meet the 3:1 non-text floor. If a token retune drops below those floors, fix the
-token or component at the source; do not locally override one callsite.
+meet the 3:1 non-text floor. Syntax inks are text: `packages/ui/src/lib/code-themes.ts`
+corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff
+tints. If a token retune drops below those floors, fix the token or component at
+the source; do not locally override one callsite.
 
 ### Surface ramp
 
@@ -619,7 +620,7 @@ token or component at the source; do not locally override one callsite.
 | `--color-canvas`        | `#131313`                | `#ffffff`                |
 | `--color-canvas-soft`   | `#1a1a1a`                | `#ffffff`                |
 | `--color-sunken`        | `#0a0a0a`                | `#f7f7f8`                |
-| `--color-surface-2`     | `#232323`                | `#f4f4f5`                |
+| `--color-surface-2`     | `#232323`                | `#f1f1f3`                |
 | `--color-selected`      | `#2e2e2e`                | `#ededef`                |
 | `--color-code-bg`       | `#1a1a1a`                | `#f6f6f7`                |
 | `--color-sidebar`       | `var(--color-sunken)`    | `var(--color-sunken)`    |
@@ -769,7 +770,7 @@ families so owner color is deterministic by kind and id.
 | `--color-avatar-human-1-fg` | `#d6c5aa`                   | `#6e5a3f`                   |
 | `--color-avatar-human-2-bg` | `rgba(192, 173, 178, 0.2)`  | `rgba(170, 130, 140, 0.16)` |
 | `--color-avatar-human-2-fg` | `#d2bfc5`                   | `#74525c`                   |
-| `--color-avatar-system-bg`  | `var(--color-elevated)`     | `var(--color-elevated)`     |
+| `--color-avatar-system-bg`  | `var(--color-elevated)`     | `rgba(10, 13, 18, 0.06)`    |
 | `--color-avatar-system-fg`  | `var(--color-subtle)`       | `var(--color-subtle)`       |
 
 <!-- END:tokens:owner-avatar -->
@@ -1000,8 +1001,16 @@ head (`--height-window-head`, 48px), which is the route's `<Topbar>` with the
 window controls injected into its leading zone. Detail surfaces may add `<DetailHeader>` inside the window body, but
 list and route pages should not invent body-side page H1s.
 
+A head narrower than 448px keeps the page name first. Back stands for the
+parent crumbs, each `<TopbarAction>` folds to its icon and keeps its name for
+assistive technology, and status text leaves the row. Use `<TopbarAction>` when
+the labels of the actions take the width that the page name needs. One short
+action in a root head keeps its label.
+
 The page envelope is calm by default. Route content gets constrained width,
 predictable gutters, generous row rhythm, and scrollable interior panels.
+`PAGE_CONTENT_GUTTER` is the one page inset. It follows the width of the window:
+36px, 24px below 672px, and 16px below 448px.
 Compact geometry belongs to inspection surfaces built for comparison — event
 trails, tables, wire views — never to a route's default read. Repeated list
 rows should hold their geometry when hover states, icons, counts, or loading
@@ -1034,54 +1043,54 @@ widths come from `--site-*` tokens.
 
 <!-- BEGIN:tokens:component-sizes -->
 
-| Token                                | Value                            | Token                                   | Value                                                       | Token                                      | Value     |
-| ------------------------------------ | -------------------------------- | --------------------------------------- | ----------------------------------------------------------- | ------------------------------------------ | --------- |
-| `--height-button-xs`                 | `22px`                           | `--height-button-sm`                    | `26px`                                                      | `--height-button-default`                  | `30px`    |
-| `--height-button-lg`                 | `34px`                           | `--height-button-cta`                   | `36px`                                                      | `--height-button-cta-lg`                   | `44px`    |
-| `--size-button-icon-xs`              | `22px`                           | `--size-button-icon-sm`                 | `26px`                                                      | `--size-button-icon-default`               | `28px`    |
-| `--size-button-icon-lg`              | `32px`                           | `--height-transcript-row`               | `22px`                                                      | `--height-transcript-line`                 | `24px`    |
-| `--size-transcript-icon-well`        | `18px`                           | `--spacing-transcript-inline-gap`       | `7px`                                                       | `--spacing-transcript-detail-indent`       | `25px`    |
-| `--spacing-transcript-detail-gutter` | `11px`                           | `--spacing-transcript-message-y`        | `7px`                                                       | `--spacing-transcript-turn-gap`            | `18px`    |
-| `--spacing-transcript-meta-gap`      | `3px`                            | `--height-input`                        | `30px`                                                      | `--height-control-compact`                 | `26px`    |
-| `--height-search`                    | `26px`                           | `--width-symbol-picker-color-input`     | `7.5rem`                                                    | `--size-symbol-picker-cell`                | `1.75rem` |
-| `--height-color-picker-area`         | `9rem`                           | `--height-symbol-picker-grid`           | `14rem`                                                     | `--height-textarea-min`                    | `84px`    |
-| `--height-switch-default`            | `18px`                           | `--width-switch-default`                | `32px`                                                      | `--height-switch-sm`                       | `14px`    |
-| `--width-switch-sm`                  | `24px`                           | `--height-pill-xs`                      | `18px`                                                      | `--height-pill-sm`                         | `20px`    |
-| `--height-pill-md`                   | `24px`                           | `--height-sidebar-row`                  | `32px`                                                      | `--height-tabs-list`                       | `40px`    |
-| `--height-tab-underline`             | `1.5px`                          | `--spacing-count-chip`                  | `19px`                                                      | `--spacing-count-chip-sm`                  | `17px`    |
-| `--height-property-row`              | `30px`                           | `--spacing-property-row-y`              | `3px`                                                       | `--size-empty-icon`                        | `48px`    |
-| `--width-worktree-submenu`           | `320px`                          | `--height-worktree-submenu-max`         | `420px`                                                     | `--breakpoint-shell-wide`                  | `60rem`   |
-| `--width-workspaces-stage`           | `min(1080px, calc(100% - 32px))` | `--width-workspaces-tile`               | `94px`                                                      | `--width-workspaces-tile-wide`             | `86px`    |
-| `--width-workspaces-menu`            | `340px`                          | `--width-workspaces-edge`               | `56px`                                                      | `--width-workspaces-edge-wide`             | `72px`    |
-| `--size-workspaces-well`             | `56px`                           | `--size-workspaces-well-wide`           | `52px`                                                      | `--height-workspaces-caption`              | `48px`    |
-| `--height-workspaces-caption-wide`   | `52px`                           | `--height-workspaces-menu-max`          | `min(420px, calc(50vh + clamp(80px, 15vh, 150px) - 265px))` | `--spacing-workspaces-tile-gap`            | `7px`     |
-| `--spacing-workspaces-caption-gap`   | `3px`                            | `--spacing-workspaces-menu-gap`         | `5px`                                                       | `--size-qr-code-sm`                        | `128px`   |
-| `--size-qr-code-default`             | `176px`                          | `--size-qr-code-lg`                     | `224px`                                                     | `--size-icon-well-row`                     | `34px`    |
-| `--size-topbar-glyph`                | `22px`                           | `--size-profile-glyph-sm`               | `18px`                                                      | `--height-profile-row`                     | `54px`    |
-| `--size-status-dot`                  | `7px`                            | `--size-status-dot-sm`                  | `6px`                                                       | `--size-avatar-sm`                         | `20px`    |
-| `--size-avatar-default`              | `24px`                           | `--size-avatar-lg`                      | `32px`                                                      | `--height-editor-footer`                   | `52px`    |
-| `--width-detail-inspector-inline`    | `320px`                          | `--width-kv-label`                      | `140px`                                                     | `--width-table-cell-sm`                    | `224px`   |
-| `--width-table-cell-md`              | `288px`                          | `--container-content-max`               | `1320px`                                                    | `--min-width-search-input`                 | `220px`   |
-| `--min-width-search-input-floor`     | `140px`                          | `--width-filters-menu-default`          | `200px`                                                     | `--width-filters-menu-stack`               | `220px`   |
-| `--width-settings-nav`               | `264px`                          | `--container-settings-takeover`         | `56rem`                                                     | `--container-task-detail-rail`             | `64rem`   |
-| `--width-settings-sheet`             | `640px`                          | `--width-task-properties-rail`          | `320px`                                                     | `--spacing-settings-sheet-viewport-gutter` | `24px`    |
-| `--height-setting-row`               | `54px`                           | `--container-setting-description`       | `52ch`                                                      | `--container-settings-page-form`           | `768px`   |
-| `--container-settings-page-wide`     | `960px`                          | `--container-settings-page-canvas`      | `1040px`                                                    | `--container-layout-stage-split`           | `720px`   |
-| `--width-layout-inspector`           | `236px`                          | `--container-settings-page-description` | `72ch`                                                      | `--spacing-settings-page-bottom`           | `96px`    |
-| `--spacing-layout-node-indent`       | `12px`                           | `--container-settings-save-bar`         | `560px`                                                     | `--size-settings-save-dot`                 | `7px`     |
-| `--height-modal-md`                  | `760px`                          | `--height-modal-tall`                   | `900px`                                                     | `--height-modal-wizard`                    | `960px`   |
-| `--height-modal-xl`                  | `840px`                          | `--width-rail`                          | `60px`                                                      | `--size-rail-item`                         | `40px`    |
-| `--height-menubar`                   | `52px`                           | `--width-traffic-lights`                | `84px`                                                      | `--height-window-head`                     | `48px`    |
-| `--height-window-toolbar`            | `44px`                           | `--size-deck-glyph`                     | `13px`                                                      | `--min-width-deck-badge`                   | `14px`    |
-| `--height-setup-head`                | `52px`                           | `--height-setup-steps`                  | `44px`                                                      | `--height-setup-footer`                    | `58px`    |
-| `--height-setup-split`               | `300px`                          | `--height-setup-row`                    | `30px`                                                      | `--size-setup-step-marker`                 | `18px`    |
-| `--width-setup-panel`                | `660px`                          | `--width-setup-panel-wide`              | `960px`                                                     | `--overlay-blur`                           | `3px`     |
-| `--width-modal-sm`                   | `560px`                          | `--width-modal-md`                      | `720px`                                                     | `--width-modal-lg`                         | `880px`   |
-| `--width-modal-xl`                   | `1180px`                         | `--size-catalog-logo`                   | `1.5rem`                                                    | `--size-provider-logo-well`                | `2.5rem`  |
-| `--height-pill-group-segment-md`     | `26px`                           | `--height-pill-group-segment-sm`        | `20px`                                                      | `--space-pill-group-segment-sm-x`          | `8px`     |
-| `--space-pill-group-segment-md-x`    | `10px`                           | `--space-home-pulse-gap`                | `3px`                                                       | `--size-home-pulse-label`                  | `34px`    |
-| `--size-home-pulse-cell-min`         | `18px`                           | `--size-home-pulse-cell`                | `15px`                                                      | `--size-home-pulse-min-w`                  | `640px`   |
-| `--space-switch-thumb-inset`         | `2px`                            | `--space-chart-tooltip-y`               | `6px`                                                       | `--space-chart-tooltip-x`                  | `8px`     |
+| Token                                      | Value    | Token                               | Value                            | Token                                   | Value                                                       |
+| ------------------------------------------ | -------- | ----------------------------------- | -------------------------------- | --------------------------------------- | ----------------------------------------------------------- |
+| `--height-button-xs`                       | `22px`   | `--height-button-sm`                | `26px`                           | `--height-button-default`               | `30px`                                                      |
+| `--height-button-lg`                       | `34px`   | `--height-button-cta`               | `36px`                           | `--height-button-cta-lg`                | `44px`                                                      |
+| `--size-button-icon-xs`                    | `22px`   | `--size-button-icon-sm`             | `26px`                           | `--size-button-icon-default`            | `28px`                                                      |
+| `--size-button-icon-lg`                    | `32px`   | `--height-transcript-row`           | `22px`                           | `--height-transcript-line`              | `24px`                                                      |
+| `--size-transcript-icon-well`              | `18px`   | `--spacing-transcript-inline-gap`   | `7px`                            | `--spacing-transcript-detail-indent`    | `25px`                                                      |
+| `--spacing-transcript-detail-gutter`       | `11px`   | `--spacing-transcript-message-y`    | `7px`                            | `--spacing-transcript-turn-gap`         | `18px`                                                      |
+| `--spacing-transcript-meta-gap`            | `3px`    | `--height-input`                    | `30px`                           | `--height-control-compact`              | `26px`                                                      |
+| `--height-search`                          | `26px`   | `--width-symbol-picker-color-input` | `7.5rem`                         | `--size-symbol-picker-cell`             | `1.75rem`                                                   |
+| `--height-color-picker-area`               | `9rem`   | `--height-symbol-picker-grid`       | `14rem`                          | `--height-textarea-min`                 | `84px`                                                      |
+| `--height-switch-default`                  | `18px`   | `--width-switch-default`            | `32px`                           | `--height-switch-sm`                    | `14px`                                                      |
+| `--width-switch-sm`                        | `24px`   | `--height-pill-xs`                  | `18px`                           | `--height-pill-sm`                      | `20px`                                                      |
+| `--height-pill-md`                         | `24px`   | `--height-sidebar-row`              | `32px`                           | `--height-tabs-list`                    | `40px`                                                      |
+| `--height-tab-underline`                   | `1.5px`  | `--height-property-row`             | `30px`                           | `--spacing-property-row-y`              | `3px`                                                       |
+| `--size-empty-icon`                        | `48px`   | `--width-worktree-submenu`          | `320px`                          | `--height-worktree-submenu-max`         | `420px`                                                     |
+| `--breakpoint-shell-wide`                  | `60rem`  | `--width-workspaces-stage`          | `min(1080px, calc(100% - 32px))` | `--width-workspaces-tile`               | `94px`                                                      |
+| `--width-workspaces-tile-wide`             | `86px`   | `--width-workspaces-menu`           | `340px`                          | `--width-workspaces-edge`               | `56px`                                                      |
+| `--width-workspaces-edge-wide`             | `72px`   | `--size-workspaces-well`            | `56px`                           | `--size-workspaces-well-wide`           | `52px`                                                      |
+| `--height-workspaces-caption`              | `48px`   | `--height-workspaces-caption-wide`  | `52px`                           | `--height-workspaces-menu-max`          | `min(420px, calc(50vh + clamp(80px, 15vh, 150px) - 265px))` |
+| `--spacing-workspaces-tile-gap`            | `7px`    | `--spacing-workspaces-caption-gap`  | `3px`                            | `--spacing-workspaces-menu-gap`         | `5px`                                                       |
+| `--size-qr-code-sm`                        | `128px`  | `--size-qr-code-default`            | `176px`                          | `--size-qr-code-lg`                     | `224px`                                                     |
+| `--size-icon-well-row`                     | `34px`   | `--size-topbar-glyph`               | `22px`                           | `--size-profile-glyph-sm`               | `18px`                                                      |
+| `--height-profile-row`                     | `54px`   | `--size-status-dot`                 | `7px`                            | `--size-status-dot-sm`                  | `6px`                                                       |
+| `--size-avatar-sm`                         | `20px`   | `--size-avatar-default`             | `24px`                           | `--size-avatar-lg`                      | `32px`                                                      |
+| `--height-editor-footer`                   | `52px`   | `--width-detail-inspector-inline`   | `320px`                          | `--width-kv-label`                      | `140px`                                                     |
+| `--width-table-cell-sm`                    | `224px`  | `--width-table-cell-md`             | `288px`                          | `--container-content-max`               | `1320px`                                                    |
+| `--min-width-search-input`                 | `220px`  | `--min-width-search-input-floor`    | `140px`                          | `--width-filters-menu-default`          | `200px`                                                     |
+| `--width-filters-menu-stack`               | `220px`  | `--width-settings-nav`              | `264px`                          | `--container-settings-takeover`         | `56rem`                                                     |
+| `--container-task-detail-rail`             | `64rem`  | `--width-settings-sheet`            | `640px`                          | `--width-task-properties-rail`          | `320px`                                                     |
+| `--spacing-settings-sheet-viewport-gutter` | `24px`   | `--height-setting-row`              | `54px`                           | `--container-setting-description`       | `52ch`                                                      |
+| `--container-settings-page-form`           | `768px`  | `--container-settings-page-wide`    | `960px`                          | `--container-settings-page-canvas`      | `1040px`                                                    |
+| `--container-layout-stage-split`           | `720px`  | `--width-layout-inspector`          | `236px`                          | `--container-settings-page-description` | `72ch`                                                      |
+| `--spacing-settings-page-bottom`           | `96px`   | `--spacing-layout-node-indent`      | `12px`                           | `--container-settings-save-bar`         | `560px`                                                     |
+| `--size-settings-save-dot`                 | `7px`    | `--height-modal-md`                 | `760px`                          | `--height-modal-tall`                   | `900px`                                                     |
+| `--height-modal-wizard`                    | `960px`  | `--height-modal-xl`                 | `840px`                          | `--width-rail`                          | `60px`                                                      |
+| `--size-rail-item`                         | `40px`   | `--height-menubar`                  | `52px`                           | `--width-traffic-lights`                | `84px`                                                      |
+| `--height-window-head`                     | `48px`   | `--height-window-toolbar`           | `44px`                           | `--size-deck-glyph`                     | `13px`                                                      |
+| `--min-width-deck-badge`                   | `14px`   | `--height-setup-head`               | `52px`                           | `--height-setup-steps`                  | `44px`                                                      |
+| `--height-setup-footer`                    | `58px`   | `--height-setup-split`              | `300px`                          | `--height-setup-row`                    | `30px`                                                      |
+| `--size-setup-step-marker`                 | `18px`   | `--width-setup-panel`               | `660px`                          | `--width-setup-panel-wide`              | `960px`                                                     |
+| `--overlay-blur`                           | `3px`    | `--width-modal-sm`                  | `560px`                          | `--width-modal-md`                      | `720px`                                                     |
+| `--width-modal-lg`                         | `880px`  | `--width-modal-xl`                  | `1180px`                         | `--size-catalog-logo`                   | `1.5rem`                                                    |
+| `--size-provider-logo-well`                | `2.5rem` | `--height-pill-group-segment-md`    | `26px`                           | `--height-pill-group-segment-sm`        | `20px`                                                      |
+| `--space-pill-group-segment-sm-x`          | `8px`    | `--space-pill-group-segment-md-x`   | `10px`                           | `--space-home-pulse-gap`                | `3px`                                                       |
+| `--size-home-pulse-label`                  | `34px`   | `--size-home-pulse-cell-min`        | `18px`                           | `--size-home-pulse-cell`                | `15px`                                                      |
+| `--size-home-pulse-min-w`                  | `640px`  | `--space-switch-thumb-inset`        | `2px`                            | `--space-chart-tooltip-y`               | `6px`                                                       |
+| `--space-chart-tooltip-x`                  | `8px`    |                                     |                                  |                                         |                                                             |
 
 <!-- END:tokens:component-sizes -->
 
@@ -1106,7 +1115,8 @@ darkest outside → lightest inside: rail chrome → canvas pane → `card`
   an inverted pill). Dialogs share the `bg-popover` fill with
   `--shadow-overlay`.
 - Pressed toggles and active segments take the `surface-2` plate, never a
-  ring or outline.
+  ring or outline. On a `sunken` rail, where `surface-2` is only the hover
+  plate, they take `selected`, as the selected row does.
 - `--shadow-overlay` separates modals and sheets. `--shadow-highlight` is the
   small active rim used by selected controls that need a top-edge lift.
 - Focus rings live in the same shadow namespace because they replace
@@ -1170,10 +1180,15 @@ edge fades dissolve tiles into its popover surface.
 Motion is short, functional, and interruptible. It clarifies state changes,
 panel entry, hover feedback, and activity. It should not create spectacle.
 
-Use the named duration and easing tokens. Reduced motion is global and
+Use the named duration and easing tokens (`duration-fast`, `duration-base`,
+`duration-slow` and the `duration-shell-*` tiers). JavaScript motion reads the
+same values from `packages/ui/src/lib/motion.ts`. Reduced motion is global and
 implemented in `tokens-runtime.css` with a near-zero duration so animation
 lifecycle callbacks still fire. An endless loop would spin at that duration, so
-a looping animation stops outright under reduced motion (`animation: none`).
+the same rule runs each animation once and the loop rests on its base style. A
+loop whose base style is not a good still frame sets its own (`animation: none`
+plus the rest style). In the desktop shell the Reduce motion switch sets that
+CSS and the `MotionConfig` of React motion together.
 
 Animate only `opacity` and `transform`: they run on the compositor, so a long
 list can move without repainting or reflowing.
@@ -1268,13 +1283,23 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   actions; text links ("Edit ›", "View all ›") are `link` or `quiet` at `sm`,
   `muted-foreground` ink stepping to `fg` on hover. A pressed toggle (`aria-pressed`) is
   the `surface-2` plate, never a ring; a pressed `quiet` icon toggle (window and
-  session head toggles) is its glyph in `brand` ink with no plate. New callsites should not use outline as
-  the default secondary choice.
+  session head toggles) is its glyph in `brand` ink with no plate. A toggle with a text
+  label uses `ghost` or `outline`: pressed text in `brand` ink reads as a link. New
+  callsites should not use outline as the default secondary choice. An `<Alert>`
+  paints `surface-2` or a signal tint, so a `secondary`, `neutral`, `outline` or
+  disabled button inside one shows a `line-strong` edge. A callsite adds no class
+  for this.
+- `<Checkbox>`, `<RadioGroupItem>` and the `<Slider>` thumb: the outline is
+  `indicator`, because it alone shows the empty control. `line-strong` is a
+  decorative hairline and does not reach 3:1.
 - `<Pill>`: compact status/category chip. Neutral pills are tint-only.
   Status indicators ("Idle", "Running") use `form="plain"` — dot + 12px
   `muted-foreground` text, no plate — so a state never reads as a button. Identifier
   chips should use `<MonoId>` unless the product specifically needs pill
   chrome.
+- `<MetaLine>`: a quiet line of short facts, for example under a page head. It
+  draws the dot between two facts, and no wrapped line starts or ends with one.
+  Do not write a `·` between facts that can wrap.
 - `<PillGroup>`: segmented selector. The active segment takes the `surface-2`
   plate with full ink — never a ring, never solid brand.
 - `<Tabs>`: route/content navigation. Line tabs use the foreground underline;
@@ -1315,7 +1340,8 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   Each part picks its size, weight, and padding from `data-compact` on the
   prose root. Block margins are the exception: the root density recipes own
   them and override the reading defaults that `li`, `hr`, and the streamed
-  code block carry. Neither primitive sets a reading measure: prose, tables,
+  code block carry. A task in a list shows its state as a static mark in the
+  place of the bullet. Neither primitive sets a reading measure: prose, tables,
   and code fill the container. The session transcript is full-bleed, so its
   messages grow with the pane; a surface that wants a measure sets it at the
   callsite.
@@ -1352,6 +1378,10 @@ is listed.
   reject white/black ring ink and hand-rolled `shadow-[…rgba(255,255,255,…)]`
   rings in favor of `shadow-focus-ring` / `shadow-focus-inset`. Rule:
   `compozy-design-system/no-low-contrast-focus-ring`.
+- Utilities without a token. Pattern: a named `bg-*`, `text-*`, `border-*`,
+  `shadow-*` or `duration-*` class that no `@theme` token defines. Tailwind drops
+  the class without an error, so the surface is transparent or the text inherits
+  its size. Rule: `compozy-design-system/no-unknown-design-utility`.
 - Banned loading imports. Pattern: direct runtime imports of Lucide loading
   glyphs that bypass the shared spinner semantics. Replace with `<Spinner>` or
   the entity activity dot. Rule: `compozy-design-system/no-banned-imports`.

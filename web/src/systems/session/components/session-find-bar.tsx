@@ -6,6 +6,8 @@ import { useEffect, useRef, type ComponentProps, type KeyboardEvent } from "reac
 
 import {
   Button,
+  hasKeyModifier,
+  isImeKey,
   Kbd,
   KbdGroup,
   SearchInput,
@@ -15,6 +17,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 
+import { findStepOf } from "@/lib/find-step";
 import { cn } from "@/lib/utils";
 
 import { formatMessageTimestamp } from "../lib/format-timestamp";
@@ -103,7 +106,7 @@ function FindKeys() {
  * Find in conversation (S8): a 40px bar docked under the window head — never
  * an overlay. The field queries the daemon's full-history search; the count
  * says how many in the whole session; the list gives who/snippet/time and
- * marks hits behind a fold. Enter steps, Shift+Enter steps back, Esc closes;
+ * marks hits behind a fold. Enter or ⌘G steps, Shift goes back, Esc closes;
  * ↑/↓ move the selection without jumping. Jumping loads older history and
  * opens folds through the host's handlers; the reader owns the position.
  */
@@ -134,18 +137,20 @@ export function SessionFindBar({
     find.activeSequence === null ? undefined : `session-find-match-${find.activeSequence}`;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       onClose();
       return;
     }
-    if (event.key === "Enter") {
+    const step = event.key === "Enter" ? (event.shiftKey ? -1 : 1) : findStepOf(event);
+    if (step !== null) {
       event.preventDefault();
-      if (hasMatches) find.step(event.shiftKey ? -1 : 1);
+      if (hasMatches) find.step(step);
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (!hasMatches) return;
+      if (!hasMatches || hasKeyModifier(event)) return;
       event.preventDefault();
       const delta = event.key === "ArrowDown" ? 1 : -1;
       const next = (activeIndex + delta + find.matches.length) % find.matches.length;
@@ -186,7 +191,7 @@ export function SessionFindBar({
           <FindStatus find={find} hasQuery={hasQuery} activeIndex={activeIndex} />
         </span>
         {hasMatches ? (
-          <div className="flex shrink-0 items-center">
+          <div className="flex shrink-0 items-center gap-0.5">
             <FindIconButton
               label={m.transcript_previous_match({}, { locale })}
               shortcut="⇧⏎"

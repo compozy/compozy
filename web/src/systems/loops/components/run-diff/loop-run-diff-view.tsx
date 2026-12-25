@@ -52,6 +52,7 @@ function DiffGroup({ group }: DiffGroupProps) {
       data-testid={`loop-diff-group-${group.change}`}
     >
       <ListGroupHeader
+        className="px-3"
         count={group.rows.length}
         label={<span id={headingId}>{group.label}</span>}
       />

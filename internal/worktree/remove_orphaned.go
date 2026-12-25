@@ -37,6 +37,16 @@ func (s *Service) runCheckoutRemoval(ctx context.Context, dir string, args ...st
 	return s.runner.Run(ctx, dir, args...)
 }
 
+// liveCheckoutRemovalArgs starts a `git worktree remove` of a checkout on disk. Git refuses an unforced removal when
+// it finds new files, but status.showUntrackedFiles=no in the configuration of the user hides them from Git too.
+func liveCheckoutRemovalArgs(commonDir string, force bool) []string {
+	args := []string{gitDirFlag, commonDir}
+	if force {
+		return append(args, worktreeDescriptorName, exitRemoveAction, "--force")
+	}
+	return append(args, "-c", "status.showUntrackedFiles=normal", worktreeDescriptorName, exitRemoveAction)
+}
+
 // orphanedCheckout is a linked worktree whose directory survives while its
 // .git link is gone. Git lists the entry as prunable and refuses to remove it,
 // even when forced, because it can no longer validate the checkout.

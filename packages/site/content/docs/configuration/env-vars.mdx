@@ -11,7 +11,7 @@ subprocesses, and lets some extension providers use process-level overrides.
 | Source                        | Applies to                                  | Precedence                                                                                                                                |
 | ----------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Process environment           | All CompozyOS commands and daemon startup.  | Base environment.                                                                                                                         |
-| `<workspace>/.env`            | Config loads that include a workspace root. | Loaded before `$COMPOZY_HOME` is resolved. Does not override variables already set by the process loader.                                 |
+| `<workspace>/.env`            | Config loads that include a workspace root. | Does not override variables already set in the process. A `COMPOZY_HOME` in this file does not change the home of the daemon.             |
 | `config.toml`                 | Runtime config values.                      | Used for CompozyOS config. There is no `COMPOZY_CONFIG` or `COMPOZY_LOG_LEVEL` override today.                                            |
 | Managed session env injection | Agent subprocesses.                         | Starts from daemon environment, sets CompozyOS session variables, sets `COMPOZY_BIN`, and prepends the daemon binary directory to `PATH`. |
 | Hook subprocess env           | Hook subprocesses.                          | Starts from an allowlist of parent env vars, then applies hook `env` overrides.                                                           |
@@ -21,7 +21,8 @@ subprocesses, and lets some extension providers use process-level overrides.
 On macOS and Linux, a daemon started from the desktop app resolves `PATH` from the operator's login
 shell before it starts runtime services. Only `PATH` is imported; other shell variables do not
 replace the desktop process environment. If shell resolution fails or exceeds its bound, startup
-continues with the inherited `PATH` and records a warning.
+continues with the inherited `PATH` and records a warning. To give the app a proxy or a certificate, see
+[Networks and proxies](/docs/operations/networks).
 
 This behavior applies only while durable install provenance identifies the runtime as desktop-owned.
 A daemon started or installed by the operator keeps the environment from its own launcher. Windows
@@ -29,12 +30,43 @@ keeps the inherited desktop environment.
 
 ## Core Variables CompozyOS Reads
 
-| Variable                               | Type           | Default      | Valid values                                        | Description                                                                                                                                                               |
-| -------------------------------------- | -------------- | ------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `COMPOZY_HOME`                         | path           | `~/.compozy` | Non-empty path.                                     | Overrides the global CompozyOS home directory. If a workspace `.env` sets it, that value can affect config loading for that workspace before home paths are resolved.     |
-| `COMPOZY_DEV_VERIFY_BOUNDARIES`        | boolean string | unset        | `1`, `true`, or `yes` enable boundary verification. | Development-only daemon boundary import verification toggle.                                                                                                              |
-| `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL            | unset        | Absolute `http`, `https`, or local `file` URL.      | Runtime-only catalog source override. Development commands set it to the checkout catalog; it takes precedence over `config.toml` and is never written back to that file. |
-| `GITHUB_TOKEN`                         | token string   | unset        | Non-empty token.                                    | Used by the GitHub registry client for private repositories and higher rate limits.                                                                                       |
+| Variable                               | Type           | Default      | Valid values                                        | Description                                                                                                                                                                                                       |
+| -------------------------------------- | -------------- | ------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_HOME`                         | path           | `~/.compozy` | Non-empty path.                                     | Overrides the global CompozyOS home directory. Set it in the environment of the daemon and of the CLI. The daemon [ignores a value in a workspace `.env`](/docs/workspaces/config-overlays#env-and-compozy_home). |
+| `COMPOZY_DEV_VERIFY_BOUNDARIES`        | boolean string | unset        | `1`, `true`, or `yes` enable boundary verification. | Development-only daemon boundary import verification toggle.                                                                                                                                                      |
+| `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL            | unset        | Absolute `http`, `https`, or local `file` URL.      | Runtime-only catalog source override. Development commands set it to the checkout catalog; it takes precedence over `config.toml` and is never written back to that file.                                         |
+| `GITHUB_TOKEN`                         | token string   | unset        | Non-empty token.                                    | Used by the GitHub registry client for private repositories and higher rate limits.                                                                                                                               |
+
+## CLI and headless variables
+
+Set these variables in the shell or the service that starts the command. If the description starts with "Daemon", the
+variable must be in the environment of the daemon when it starts.
+
+| Variable                  | Default       | Valid values                                         | Description                                                                                                                                                           |
+| ------------------------- | ------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_PROFILE`         | unset         | Profile name.                                        | [Selects the profile](/docs/profiles/selection) for one command. The `--profile` option has priority.                                                                 |
+| `COMPOZY_WORKSPACE`       | unset         | Project ID, registered name or path.                 | [Selects the project](/docs/cli#workspace-inference-and-overrides) for one command. The `--workspace` option has priority.                                            |
+| `COMPOZY_LANG`            | English       | `pt-BR`. Each other value gives English.             | Language of the terminal text. Command names, flags and structured output do not change.                                                                              |
+| `COMPOZY_CLIENT_TIMEOUT`  | `30s`         | Duration from `5s` to `30m`.                         | Time that a command waits for the daemon. It has priority over `[client].request_timeout`.                                                                            |
+| `COMPOZY_ACCOUNT_TOKEN`   | unset         | [Account token](/docs/account/tokens).               | Daemon: signs in without a browser, for CI and servers. The daemon removes the variable from its environment.                                                         |
+| `COMPOZY_VAULT_KEY`       | unset         | Encryption key of the Vault.                         | Daemon: replaces `vault.key`. The key is then not in a backup of the home. See [Vault](/docs/configuration/vault).                                                    |
+| `COMPOZY_MCP_SERVE_TOKEN` | unset         | Secret with high entropy.                            | Bearer token for [`compozy mcp serve`](/docs/operations/mcp-serve) over HTTP. `--token-env` selects a different variable.                                             |
+| `COMPOZY_MANAGED`         | unset         | Name of the package manager, for example `homebrew`. | Tells CompozyOS that a package manager owns the installation. `compozy update`, `compozy uninstall` and `compozy config set`, `unset` and `edit` then change nothing. |
+| `COMPOZY_CLOUD_URL`       | Compozy Cloud | HTTP or HTTPS origin.                                | Daemon: selects the staging service. Only a [build from source](/docs/getting-started/installation#build-from-source) reads it.                                       |
+| `VISUAL`, `EDITOR`        | unset         | Editor command.                                      | `compozy config edit` uses `VISUAL`, then `EDITOR`. `compozy loop edit` uses only `EDITOR`.                                                                           |
+| `COMPOZY_WEB_DIST_DIR`    | unset         | Directory with an `index.html`.                      | Daemon: serves the web UI from this directory. Only for the development of CompozyOS.                                                                                 |
+
+## Installer variables
+
+The [install script](/docs/getting-started/installation#option-1-verified-binary-installer) reads these variables. Each option
+of the script has priority over its variable.
+
+| Variable                 | Same as            | Description                                                                          |
+| ------------------------ | ------------------ | ------------------------------------------------------------------------------------ |
+| `COMPOZY_VERSION`        | `--version`        | Release to install, for example `v0.8.17`. The default is the latest stable release. |
+| `COMPOZY_INSTALL_DIR`    | `--dir`            | Directory for the `compozy` command.                                                 |
+| `COMPOZY_SKIP_BOOTSTRAP` | `--skip-bootstrap` | Installs only the command. An empty value and `0` do not skip the bootstrap.         |
+| `COMPOZY_LANG`           | none               | Language of the messages: `en` or `pt-BR`.                                           |
 
 ## Provider credential variables
 
@@ -99,13 +131,18 @@ export COMPOZY_DEPLOY_WEBHOOK_SECRET="replace-with-secret"
 
 Managed ACP agent subprocesses start from the provider's `env_policy`. `filtered` inherits the
 daemon environment after removing secret-shaped variables; `isolated` keeps only a fixed
-operational allowlist. CompozyOS then applies these changes:
+operational allowlist. A secret-shaped name contains a word such as `TOKEN`, `SECRET`, `PASSWORD`,
+`PASSPHRASE`, `CREDENTIAL`, `AUTH`, `COOKIE` or `SESSION`, or ends with `_KEY`, `_PAT` or `_PWD`.
+Declare a variable in `session_env` when an agent needs it. CompozyOS then applies these changes:
 
 | Variable                       | Type          | Default                                                              | Valid values                          | Description                                                                            |
 | ------------------------------ | ------------- | -------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |
 | `COMPOZY_SESSION_ID`           | string        | set for every managed session                                        | Session ID.                           | Injected into the agent process and read by `compozy whoami`.                          |
 | `COMPOZY_AGENT`                | string        | resolved agent name                                                  | Agent name.                           | Injected for agent identity metadata.                                                  |
 | `COMPOZY_AGENT_NAME`           | string        | resolved agent name                                                  | Agent name.                           | Injected for agent identity metadata.                                                  |
+| `COMPOZY_PROFILE_ID`           | string        | profile of the session                                               | Profile ID.                           | Identifies the profile that owns the session.                                          |
+| `COMPOZY_WORKSPACE_ID`         | string        | project of the session                                               | Workspace ID.                         | Identifies the project of the session.                                                 |
+| `COMPOZY_REASONING_EFFORT`     | string        | set only when the session selects an effort                          | Reasoning effort of the model.        | Injected for provider-aware tools and diagnostics.                                     |
 | `COMPOZY_PROVIDER`             | string        | resolved provider id                                                 | Provider id.                          | Injected for provider-aware tools and diagnostics.                                     |
 | `COMPOZY_PROVIDER_HARNESS`     | string        | resolved provider harness                                            | `acp`, `pi_acp`.                      | Injected for provider-aware tools and diagnostics.                                     |
 | `COMPOZY_PROVIDER_AUTH_MODE`   | string        | resolved provider auth mode                                          | `native_cli`, `bound_secret`, `none`. | Identifies whether auth is native CLI, CompozyOS-bound secret, or none.                |
@@ -132,13 +169,17 @@ apply explicit hook `env` values from config, `AGENT.md`, or `SKILL.md`.
 
 | Variable              | Type      | Default          | Valid values                  | Description                                 |
 | --------------------- | --------- | ---------------- | ----------------------------- | ------------------------------------------- |
+| `ALL_PROXY`           | URL       | inherited if set | Proxy URL without a password. | Proxy for programs that read this name.     |
 | `COMSPEC`             | string    | inherited if set | Any string.                   | Windows command processor environment.      |
 | `HOME`                | path      | inherited if set | Path.                         | User home.                                  |
+| `HTTPS_PROXY`         | URL       | inherited if set | Proxy URL without a password. | Proxy for HTTPS addresses.                  |
+| `HTTP_PROXY`          | URL       | inherited if set | Proxy URL without a password. | Proxy for HTTP addresses.                   |
 | `LANG`                | string    | inherited if set | Locale string.                | Locale.                                     |
 | `LC_ALL`              | string    | inherited if set | Locale string.                | Locale override.                            |
 | `LC_CTYPE`            | string    | inherited if set | Locale string.                | Character classification locale.            |
 | `LOGNAME`             | string    | inherited if set | User name.                    | Login name.                                 |
 | `NODE_EXTRA_CA_CERTS` | path      | inherited if set | Path to a PEM bundle.         | Extra CA certificates for Node.js children. |
+| `NO_PROXY`            | host list | inherited if set | Hosts, separated by commas.   | Hosts that need no proxy.                   |
 | `PATH`                | path list | inherited if set | Path list.                    | Executable lookup path for hook commands.   |
 | `PATHEXT`             | string    | inherited if set | Windows extension list.       | Windows executable extension lookup.        |
 | `REQUESTS_CA_BUNDLE`  | path      | inherited if set | Path to a PEM bundle.         | CA bundle for Python `requests` children.   |
@@ -155,14 +196,15 @@ apply explicit hook `env` values from config, `AGENT.md`, or `SKILL.md`.
 
 Explicit hook `env` values override inherited values with the same key.
 
-### CA trust on networks with TLS inspection
+### Proxy and certificate variables
 
-On networks that re-sign TLS traffic (Netskope, Zscaler, corporate proxies), child processes must trust
-the corporate CA. Hooks, extension subprocesses, MCP stdio servers and isolated provider launches
-inherit `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_DIR` and `SSL_CERT_FILE` from the daemon
-environment when they are set. These hold CA bundle paths, not secrets. Extensions receive them only
-when non-empty. An extension, MCP server or hook definition that sets the same key overrides the
-inherited value.
+Hooks, extension subprocesses, MCP stdio servers and isolated provider launches inherit the proxy and
+certificate variables of the daemon when they are set and not empty. With a proxy, CompozyOS adds
+`localhost`, `127.0.0.1` and `::1` to `NO_PROXY`. A proxy address with a user name or a password is not
+passed. A definition that sets a variable replaces the inherited value.
+
+[Networks and proxies](/docs/operations/networks) shows how to set these variables for a shell, the user
+service and the desktop app, and lists the hosts that each feature uses.
 
 ## Not Supported As Environment Overrides
 

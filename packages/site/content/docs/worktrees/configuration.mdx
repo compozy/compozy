@@ -50,6 +50,11 @@ list and setup command apply only during managed creation, not adoption. Only ig
 files matching `copy_list` are candidates, so keep secret-bearing pathspecs narrow and never copy a
 file that the new checkout should not receive.
 
+A copy has no limit on the number of files. `checkout_timeout` also limits the time that Git has to list
+the files. When Git cannot return the complete list, creation fails and no part of the list is copied. A
+symbolic link whose target is missing is skipped. On a filesystem that can share blocks, such as APFS, a copy
+uses no extra disk space until one of the two files changes.
+
 ## Apply and verify
 
 `[worktrees]` keys have `live` lifecycle. Reload after a file change:
@@ -180,7 +185,9 @@ It uses the same shell and allowlisted environment as setup: `PATH`, `HOME`, `LA
 Each stdout/stderr stream is captured up to 16 KiB and redacted as a whole, including multiline
 secrets. When the command finishes, the worktree event stream publishes the captured output as
 `worktree.teardown_output` with `stream` and `chunk`. A launch failure, nonzero exit or timeout emits `worktree.teardown_failed`
-with a bounded diagnostic and continues removal. A timeout terminates the command's process group.
+with a bounded diagnostic and continues removal. At the timeout, the command and the processes that it
+started receive `SIGTERM`, and `SIGKILL` three seconds later when they still run. Setup commands stop in
+the same way.
 Removal rechecks checkout identity and unpushed-work risks after teardown; commands should be safe to retry.
 These events do not change the recorded setup result.
 

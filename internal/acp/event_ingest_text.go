@@ -28,7 +28,7 @@ func ingestTextKey(event AgentEvent) (string, bool) {
 	if json.Unmarshal(event.Raw, &raw) != nil {
 		return "", false
 	}
-	content, ok := raw["content"].(map[string]any)
+	content, ok := raw[contentField].(map[string]any)
 	if !ok || content["type"] != textContentType || content["text"] != event.Text {
 		return "", false
 	}
@@ -59,7 +59,7 @@ func materializeIngestText(entry *ingestEntry) (AgentEvent, error) {
 	if err := json.Unmarshal([]byte(entry.rawKey), &raw); err != nil {
 		return AgentEvent{}, fmt.Errorf("acp: decode admitted text key: %w", err)
 	}
-	content, ok := raw["content"].(map[string]any)
+	content, ok := raw[contentField].(map[string]any)
 	if !ok {
 		return AgentEvent{}, fmt.Errorf("acp: admitted text key is missing content")
 	}

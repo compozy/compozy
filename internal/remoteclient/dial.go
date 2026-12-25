@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -151,6 +152,9 @@ func FetchDescriptor(ctx context.Context, origin *url.URL, client *http.Client) 
 	case errors.Is(err, remoteproto.ErrDescriptorTLS):
 		return remoteproto.Descriptor{}, ErrHostedTLS
 	case err != nil:
+		if refusal, ok := errors.AsType[*remoteproto.DescriptorRefusal](err); ok {
+			return remoteproto.Descriptor{}, fmt.Errorf("%w: %w", ErrOffline, refusal)
+		}
 		return remoteproto.Descriptor{}, ErrOffline
 	default:
 		return descriptor, nil

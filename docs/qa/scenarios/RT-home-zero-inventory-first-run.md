@@ -75,3 +75,9 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Removed the retired `Create a task` (`/tasks/new`) action and Task reference from the zero-inventory Home state; verify all rendered first-run actions land on live routes. Reset to `untested`.
+
+QA impact 2026-12-24 (telemetry reads): Home now shows its zones before the overview answers, but only
+after another read reports work (a live session or Loop, an item that needs you, an outcome, or an agent
+with sessions). On a fresh install, hold the response of `GET /api/observe/overview`: Home must keep one
+loading shape, and must not show empty zones that then give way to the start screen. CI owns regression
+verification. No local runtime walk was run.

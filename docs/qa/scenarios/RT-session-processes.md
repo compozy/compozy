@@ -32,6 +32,13 @@ Stopping a tree stops every member, root first, with one toast. Start a long too
 turn** until it is stopped from its own row or `include_tools: true` is sent. Stop, archive, and
 delete with terminate still stop tool calls; nothing is reaped at turn end.
 
+Session tree cleanup: give a session and two of its children one background process each that ignores
+SIGTERM, and open a native terminal in one of them. Archive the session with children and terminate.
+The terminal closes first. The background processes must then end together after one grace period of
+three seconds, not one for each session. The background process of an unrelated session must survive.
+The audit must hold one `session.processes.terminated` event for each process.
+`TestTerminateSessions` owns the shared grace period and the isolation of the other session.
+
 Exercise stop, archive, and delete policy choices in the Web dialogs. Verify independent API reads
 and cross-profile isolation. On macOS, observe the protected sleep while attached before releasing
 its parent; the documented pre-observation blind spot is not a passing attribution case.
@@ -122,6 +129,7 @@ remains a failed result after the answer.
   from a resumed session survive that cleanup.
 - Archive/delete with terminate retain verified-stop cleanup after caller disconnect.
 - Unauthorized process identities return an ownership-neutral result.
+- A stop of a listed process that exited after the last scan returns `already_exited`, not `unproven`.
 
 - In a partially successful bulk delete, Retry rereads and deletes only failed targets;
   already deleted targets are not fetched again. Readable targets proceed even if another

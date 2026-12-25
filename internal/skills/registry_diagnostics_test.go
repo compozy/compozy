@@ -1,9 +1,12 @@
 package skills
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 func TestRegistrySkillDiagnostics(t *testing.T) {
@@ -127,6 +130,54 @@ func TestRegistrySkillDiagnostics(t *testing.T) {
 		}
 		if len(blocked.Warnings) == 0 || blocked.Warnings[0].Severity != SeverityCritical {
 			t.Fatalf("blocked warnings = %#v, want critical warning", blocked.Warnings)
+		}
+	})
+
+	t.Run("Should skip a skill with unreadable provenance and load the others", func(t *testing.T) {
+		t.Parallel()
+
+		userDir := t.TempDir()
+		writeSkillFile(
+			t,
+			userDir,
+			filepath.Join("healthy", skillFileName),
+			skillWithDescription("healthy", "Healthy skill"),
+		)
+		brokenPath := writeSkillFile(
+			t,
+			userDir,
+			filepath.Join("broken", skillFileName),
+			skillWithDescription("broken", "Skill with an interrupted install"),
+		)
+		sidecar := filepath.Join(filepath.Dir(brokenPath), sidecarFileName)
+		if err := os.WriteFile(sidecar, []byte(`{"hash":`), 0o600); err != nil {
+			t.Fatalf("os.WriteFile(%q) error = %v", sidecar, err)
+		}
+
+		registry := newTestRegistry(t, RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)})
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v, want one skill held back", err)
+		}
+		if _, ok := registry.Get("healthy"); !ok {
+			t.Fatal("Get(healthy) = missing, want the healthy skill")
+		}
+		if _, ok := registry.Get("broken"); ok {
+			t.Fatal("Get(broken) = found, want no skill without verified provenance")
+		}
+
+		diagnostics, err := registry.SkillDiagnostics(t.Context(), nil, "")
+		if err != nil {
+			t.Fatalf("SkillDiagnostics() error = %v", err)
+		}
+		held := findSkillDiagnostic(
+			t,
+			diagnostics,
+			"broken",
+			SkillDiagnosticStateVerificationFailed,
+			compozyconfig.SkillSourceCompozy,
+		)
+		if held.Failure == nil || held.Failure.Code != SkillFailureCodeDefinitionInvalid {
+			t.Fatalf("broken diagnostic = %#v, want an invalid definition", held)
 		}
 	})
 

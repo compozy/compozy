@@ -14,6 +14,7 @@ type loopCoordinatorBootGate struct {
 	backstop loopCoordinatorBackstopRunner
 	ready    atomic.Bool
 	signIn   func() error
+	wait     *loopCoordinatorWait
 }
 
 var _ loopCoordinatorBackstopRunner = (*loopCoordinatorBootGate)(nil)

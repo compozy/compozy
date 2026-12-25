@@ -53,14 +53,11 @@ flowchart TD
   H -->|expose the same target again| H1[Idempotent: already exposed, no change, not an error]
   H -->|unexpose| H2["Link removed, record removed, skills.exposure.removed; running it twice converges to not exposed"]
   H -->|marketplace update| H3[The skill's path is preserved, so existing links stay valid]
-  H -->|remove the skill| H4{Every owned link cleaned?}
-  H4 -->|yes| H5[Canonical directory deleted only after the last owned link is gone]
-  H4 -->|no| H6["skill_remove_blocked — names the failing link; the skill and its state are preserved; retry after fixing the cause"]
+  H -->|delete the skill folder| H4["The links stay as broken; unexpose still removes each one from its ownership record"]
   H1 --> Z
   H2 --> Z
   H3 --> Z
-  H5 --> Z
-  H6 --> Z
+  H4 --> Z
   Y --> Z
   Z["True end: the other tool opens the link and gets the canonical body; CLI, GET /api/skills/{name}, compozy__skill_view, and the web Exposures card report the same reconciled status for the same link; no foreign entry was ever modified; and nothing CompozyOS created was left behind"]
   D -.->|crash between the record and the link| X1["Resume: the exposure reads as missing afterwards, never as healthy; Expose again repairs it cleanly"]
@@ -101,8 +98,8 @@ journey:
       verb: "Repeat expose and unexpose on the same target"
       expected_observable: "Repeating either converges without error — expose is idempotent, unexpose runs twice to the same not-exposed end state."
     - step: 6
-      verb: "Update and then remove the skill"
-      expected_observable: "Update preserves the path so links stay valid; removal deletes the canonical directory only after every owned link is cleaned, and an uncleanable link blocks removal with a retryable named error instead of leaving residue."
+      verb: "Update the skill, then delete its folder"
+      expected_observable: "Update preserves the path so links stay valid; after the folder is gone the links read broken in the provider folder, and unexpose with the old name removes every link and record that CompozyOS owns."
   goal:
     observable: "Another tool reads the canonical skill body through a link CompozyOS created, and every inspection surface reports that link's true reconciled state."
     side_effects: [skill-exposure-record-written, symlink-created-in-target-root, preset-root-directory-created, skills-exposure-created-event, skills-exposure-removed-event, skills-exposure-operation-failed-event, skills-exposure-broken-detected-event, skills-exposure-cleanup-failed-event]

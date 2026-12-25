@@ -102,6 +102,7 @@ func (m *Manager) recordSessionDerivedEvent(ctx context.Context, spec *sessionSt
 		session.Info(),
 		*spec.derivation,
 		spec.deriveReceipt.Outcome,
+		m.now(),
 	); err != nil {
 		m.sessionLogger(session).Warn("session.derived.record_failed", "error", err)
 	}
@@ -113,6 +114,7 @@ func (m *Manager) writeSessionDerivedEvent(
 	info *Info,
 	derivation store.SessionDerivation,
 	outcome store.SessionDerivationOutcome,
+	at time.Time,
 ) error {
 	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
 	payload := sessionDerivedEventPayload{
@@ -137,7 +139,7 @@ func (m *Manager) writeSessionDerivedEvent(
 		AgentName:   info.AgentName,
 		Outcome:     string(eventspkg.OutcomeFor(eventspkg.SessionDerived)),
 		Summary:     fmt.Sprintf("%s from %s (%s)", payload.Kind, payload.SourceSessionID, payload.Seed),
-		Timestamp:   m.now(),
+		Timestamp:   at,
 		ProfileID:   strings.TrimSpace(info.ProfileID),
 		SessionID:   info.ID,
 		WorkspaceID: info.WorkspaceID,

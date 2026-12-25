@@ -59,7 +59,7 @@ func (s *FilesystemAttachmentStore) pinsLocked(ctx context.Context, session stri
 			return nil, nil
 		}
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read attachment retention pins for session %q: %w", session, err)
 		}
 		maps.Copy(pins, durable)
 	}
@@ -86,30 +86,8 @@ func (s *FilesystemAttachmentStore) PutStagedBatch(ctx context.Context, batch []
 		}
 		sizes[s.contentPath(ws, id, attachmentID(req.Data))] = int64(len(req.Data))
 	}
-	items, err := s.listAttachments(ctx)
-	if err != nil {
+	if err := s.requireBatchCapacityLocked(ctx, sizes); err != nil {
 		return nil, err
-	}
-	bySession := make(map[string]sessionPins)
-	for _, item := range items {
-		pins, ok := bySession[item.sessionID]
-		if !ok {
-			pins, err = s.pinsLocked(ctx, item.sessionID)
-			if err != nil {
-				return nil, err
-			}
-			bySession[item.sessionID] = pins
-		}
-		if pins.contains(item.id) {
-			sizes[item.contentPath] = item.bytes
-		}
-	}
-	remaining := s.retention.MaxBytes
-	for _, size := range sizes {
-		if len(sizes) > s.retention.MaxCount || size > remaining {
-			return nil, fmt.Errorf("%w: attachment batch exceeds retention capacity", ErrTooLarge)
-		}
-		remaining -= size
 	}
 	refs := make([]AttachmentRef, 0, len(batch))
 	for _, req := range batch {
@@ -126,6 +104,62 @@ func (s *FilesystemAttachmentStore) PutStagedBatch(ctx context.Context, batch []
 	return refs, nil
 }
 
+// requireBatchCapacityLocked refuses a batch that does not fit beside the pinned attachments. It counts
+// the oldest files out first and reads their pins only while the store and the batch exceed the bounds.
+// Unreadable pins keep each file of their session, so they refuse the batch only when no other file yields.
+func (s *FilesystemAttachmentStore) requireBatchCapacityLocked(ctx context.Context, sizes map[string]int64) error {
+	if s.index == nil {
+		if err := s.rebuildIndexLocked(ctx); err != nil {
+			return err
+		}
+	}
+	usage := retentionUsage{count: len(sizes)}
+	for _, size := range sizes {
+		usage.bytes += size
+	}
+	others := make([]retainedAttachment, 0, len(s.index))
+	for contentPath, item := range s.index {
+		if _, batched := sizes[contentPath]; !batched {
+			others = append(others, item)
+			usage.count++
+			usage.bytes += item.bytes
+		}
+	}
+	slices.SortFunc(others, compareRetainedAttachments)
+	bySession := make(map[string]sessionPins)
+	var unreadable error
+	for index := range others {
+		if !usage.exceeds(s.retention) {
+			return nil
+		}
+		item := &others[index]
+		pins, ok := bySession[item.sessionID]
+		if !ok {
+			var err error
+			if pins, err = s.pinsLocked(ctx, item.sessionID); err != nil {
+				if ctxErr := attachmentContextErr(ctx); ctxErr != nil {
+					return ctxErr
+				}
+				unreadable = errors.Join(unreadable, err)
+				// Nil pins keep each file of the session.
+				pins = nil
+			}
+			bySession[item.sessionID] = pins
+		}
+		if !pins.contains(item.id) {
+			usage.count--
+			usage.bytes -= item.bytes
+		}
+	}
+	if usage.exceeds(s.retention) {
+		return errors.Join(
+			fmt.Errorf("%w: attachment batch exceeds retention capacity", ErrTooLarge),
+			unreadable,
+		)
+	}
+	return nil
+}
+
 func (s *FilesystemAttachmentStore) DiscardStagedSession(workspaceID, sessionID string) error {
 	ws, id, err := sanitizeScopeIDs(workspaceID, sessionID)
 	if err != nil {
@@ -140,7 +174,11 @@ func (s *FilesystemAttachmentStore) DiscardStagedSession(workspaceID, sessionID 
 	if err != nil {
 		return err
 	}
-	return errors.Join(root.RemoveAll(filepath.Join(ws, id)), root.Close())
+	removeErr := root.RemoveAll(filepath.Join(ws, id))
+	if removeErr == nil {
+		s.dropScopeLocked(ws, id)
+	}
+	return errors.Join(removeErr, root.Close())
 }
 
 // A single lease prevents a family delete from acquiring the store mutex twice.
@@ -149,18 +187,18 @@ func (s *FilesystemAttachmentStore) AcquireScopeBatch(
 	workspace string,
 	ids []string,
 ) (ScopeLeaseGuard, error) {
-	keys := make([]string, 0, len(ids))
+	scopes := make([]attachmentScope, 0, len(ids))
 	for _, id := range ids {
 		ws, session, err := sanitizeScopeIDs(workspace, id)
 		if err != nil {
 			return nil, err
 		}
-		keys = append(keys, attachmentScopeKey(ws, session))
+		scopes = append(scopes, attachmentScope{workspaceID: ws, sessionID: session})
 	}
 	s.mu.Lock()
 	if err := attachmentContextErr(ctx); err != nil {
 		s.mu.Unlock()
 		return nil, err
 	}
-	return &filesystemScopeLeaseGuard{store: s, keys: keys}, nil
+	return &filesystemScopeLeaseGuard{store: s, scopes: scopes}, nil
 }

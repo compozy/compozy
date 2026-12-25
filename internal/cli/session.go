@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/session"
@@ -85,7 +86,7 @@ func newSessionStopCommand(deps commandDeps) *cobra.Command {
 
 func newSessionRemoveCommand(deps commandDeps) *cobra.Command {
 	flags := processPolicyFlags{}
-	var withChildren bool
+	var withChildren, yes bool
 	cmd := &cobra.Command{
 		Use:   "remove <id>",
 		Short: "Remove a session and its persisted history",
@@ -104,6 +105,9 @@ func newSessionRemoveCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := confirmDestructive(cmd, deps, sessionRemoveQuestion(&info, withChildren), yes); err != nil {
+				return err
+			}
 			if err := client.DeleteSession(cmd.Context(), args[0], withChildren, flags.policy()); err != nil {
 				return err
 			}
@@ -117,7 +121,16 @@ func newSessionRemoveCommand(deps commandDeps) *cobra.Command {
 		false,
 		"Also remove the session's child sessions, recursively, deepest first; a failure leaves the rest in place",
 	)
+	bindConfirmFlag(cmd, &yes)
 	return cmd
+}
+
+func sessionRemoveQuestion(info *SessionRecord, withChildren bool) string {
+	label := "Delete session %s (%s) and its history for good?"
+	if withChildren {
+		label = "Delete session %s (%s), its child sessions and their history for good?"
+	}
+	return fmt.Sprintf(humanLabel(label), info.ID, stringOrDash(info.Name))
 }
 
 func newSessionStatusCommand(deps commandDeps) *cobra.Command {
@@ -301,7 +314,7 @@ func newSessionApproveCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.ApproveSession(cmd.Context(), args[0], request)
+			result, err := client.ApproveSession(withClientAgentShell(cmd.Context(), deps), args[0], request)
 			if err != nil {
 				return err
 			}

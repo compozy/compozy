@@ -38,6 +38,7 @@ func newExtensionExecCommand(deps commandDeps) *cobra.Command {
 		Use:                "exec <extension> --cmd <path> [flags]",
 		Short:              "Invoke an extension command through daemon tool policy",
 		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			extensionName, host, projectedArgv, err := parseExtensionExecArgs(args)
 			if err != nil {
@@ -202,7 +203,7 @@ func applyExtensionExecOutputFlags(cmd *cobra.Command, host extensionExecHostFla
 			return wrapCLIError("cli: set json output", err)
 		}
 	}
-	return nil
+	return validateOutputFormat(cmd)
 }
 
 func selectExtensionCommand(

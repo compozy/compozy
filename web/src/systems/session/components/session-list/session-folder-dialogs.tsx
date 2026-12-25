@@ -94,7 +94,7 @@ export function SessionFolderDialogs({
     <Dialog open={state !== null} onOpenChange={close}>
       <DialogContent
         showCloseButton={!pending}
-        className="max-w-md"
+        className="sm:max-w-md"
         data-testid="session-folder-name-dialog"
       >
         {state !== null ? (

@@ -1,5 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 import {
   addressProblemMessage,
   browserLocation,
@@ -105,8 +106,7 @@ export function useBrowserAddress(options: BrowserAddressOptions, editable: bool
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    // Safari ends the composition before it sends its Enter, which keeps the code 229.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isImeKey(event)) return;
     if (event.key === "Escape") {
       if (listed || failed || onEscape) event.stopPropagation();
       setTyping(false);

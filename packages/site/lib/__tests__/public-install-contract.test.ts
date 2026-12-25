@@ -34,6 +34,7 @@ const installTemplatePath = resolve(repoRoot, "scripts/install.template.sh");
 const renderScriptPath = resolve(repoRoot, "scripts/render-install-script.sh");
 const installPagePath = resolve(siteRoot, "content/docs/getting-started/installation.mdx");
 const migrationPagePath = resolve(siteRoot, "content/docs/migration/index.mdx");
+const portugueseMigrationPagePath = resolve(siteRoot, "content/docs-pt-BR/migration/index.mdx");
 const launchPostPath = resolve(siteRoot, "content/blog/posts/introducing-compozyos.mdx");
 const landingContentPath = resolve(siteRoot, "components/landing/content.ts");
 const readmePath = resolve(repoRoot, "README.md");
@@ -129,11 +130,20 @@ function writeRenderedInstallScript(root: string, tag: string): string {
   return scriptPath;
 }
 
-function runInstallScript(args: string[], languages: Record<string, string> = {}) {
+function runInstallScript(
+  args: string[],
+  languages: Record<string, string> = {},
+  installedVersion?: string
+) {
   const root = mkdtempSync(resolve(tmpdir(), "compozy-install-contract-"));
   try {
     const scriptPath = writeRenderedInstallScript(root, renderedTestTag);
     const installDir = join(root, "bin");
+    if (installedVersion) {
+      mkdirSync(installDir);
+      const command = `#!/bin/sh\n[ "$1" = version ] && echo "compozy ${installedVersion}"\n`;
+      writeFileSync(join(installDir, "compozy"), command, { mode: 0o755 });
+    }
     return spawnSync("sh", [scriptPath, ...args, "--dir", installDir], {
       cwd: siteRoot,
       encoding: "utf8",
@@ -517,6 +527,31 @@ describe("public install contract", () => {
     expect(badOption.stderr).toContain("unknown option: --not-a-real-option");
   });
 
+  it.each([
+    ["9.9.10", { COMPOZY_LANG: "en" }, "9.9.10 at"],
+    ["10.0.0-beta.1", { COMPOZY_LANG: "pt-BR" }, "10.0.0-beta.1 em"],
+  ])("does not replace a newer compozy %s with its default version", (installed, env, named) => {
+    const result = runInstallScript(["--dry-run"], env, installed);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(named);
+    expect(result.stderr).toContain(`--version ${renderedTestTag}`);
+  });
+
+  it.each<[string, string, string[], Record<string, string>]>([
+    ["an older release", "9.8.12", [], {}],
+    ["the same release", "9.9.9", [], {}],
+    ["a beta of the default release", "9.9.9-beta.2", [], {}],
+    ["a local build", "dev", [], {}],
+    ["a newer release when --version asks for it", "9.9.10", ["--version", "v0.1.0"], {}],
+    ["a newer release when --version= asks for it", "9.9.10", ["--version=v0.1.0"], {}],
+    ["a newer release for COMPOZY_VERSION", "9.9.10", [], { COMPOZY_VERSION: "v0.1.0" }],
+  ])("replaces %s", (_, installed, args, env) => {
+    const result = runInstallScript(["--dry-run", ...args], env, installed);
+
+    expect(result.status, result.stderr).toBe(0);
+  });
+
   it("keeps public installer release guarantees and recovery text in source", () => {
     const script = readInstallTemplate();
 
@@ -764,8 +799,13 @@ exit 23
     expect(landing).toContain('command: "compozy install"');
     expect(landing).toContain('command: "compozy account login"');
     expect(landing).toContain(firstSessionCommand);
-    for (const guidePath of [rootMigrationGuidePath, migrationPagePath]) {
+    for (const guidePath of [
+      rootMigrationGuidePath,
+      migrationPagePath,
+      portugueseMigrationPagePath,
+    ]) {
       expect(readSiteFile(guidePath)).toContain(latestReleaseUrl);
+      expect(readSiteFile(guidePath)).not.toContain("go install github.com/compozy/compozy@");
     }
     expect(launchPost).toContain(`records ${historicalLaunchBeta}`);
     expect(launchPost).toContain("[installation guide](/docs/getting-started/installation)");

@@ -970,6 +970,28 @@ func TestReconcileTurnSpans(t *testing.T) {
 			t.Fatalf("provider notices = %d, %q, %v", count, message, err)
 		}
 	})
+	t.Run("Should prefer the reset time of the host over the provider text", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		applySQL(t, c.db, "UPDATE members SET latest_turn_id = 'current' WHERE name = 'api'")
+		at := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventError, TurnID: "current", Timestamp: at, Data: map[string]any{
+				"provider_error": map[string]any{
+					"code":     "provider_rate_limited",
+					"retry_at": at.Add(3*time.Hour + 20*time.Minute).Format(time.RFC3339),
+				},
+				"error": "session limit, resets 9:50pm (retry after 1s)",
+			}},
+		}
+		if err := storeTurnEventPage(t.Context(), c.db, id, "api", 0, events); err != nil {
+			t.Fatal(err)
+		}
+		status, err := readStatus(t.Context(), c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "3h20m0s") {
+			t.Fatalf("missing reset time in status: %+v, %v", status.Members, err)
+		}
+	})
 	t.Run("Should reconcile a rate limit that arrived before its catalog snapshot", func(t *testing.T) {
 		t.Parallel()
 		c, id, _ := messageFixture(t, "api")

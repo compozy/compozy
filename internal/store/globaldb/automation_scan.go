@@ -14,7 +14,8 @@ func scanAutomationJob(scanner rowScanner) (automation.Job, error) {
 	var row sqlcgen.AutomationJob
 	if err := scanner.Scan(
 		&row.ProfileID, &row.TargetInstanceScope, &row.ExpiresAt, &row.DeliveryMode,
-		&row.RespectQuietWindow, &row.RequiredReads, &row.GrantCeiling, &row.ID, &row.Scope, &row.Name,
+		&row.RespectQuietWindow, &row.RequiredReads, &row.FailureLimit, &row.GrantCeiling,
+		&row.ID, &row.Scope, &row.Name,
 		&row.AgentName, &row.WorkspaceID, &row.Prompt, &row.Schedule, &row.Task,
 		&row.Enabled, &row.Retry, &row.FireLimit, &row.Source, &row.TargetKind,
 		&row.LoopWorkspaceID, &row.LoopName, &row.LoopInputs, &row.LoopInputMapping,

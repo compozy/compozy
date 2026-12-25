@@ -392,14 +392,14 @@ func TestDaemonNativeAutomationTools(t *testing.T) {
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDAutomationJobsUpdate,
-				Input:  json.RawMessage(`{"job_id":"job-1","name":"daily-updated"}`),
+				Input:  json.RawMessage(`{"job_id":"job-1","name":"daily-updated","failure_limit":3}`),
 			},
 		)
 		if err != nil {
 			t.Fatalf("Registry.Call(automation_jobs_update) error = %v", err)
 		}
-		if updateJob.ID != job.ID || updateJob.Name != "daily-updated" {
-			t.Fatalf("updated job = %#v, want renamed job-1", updateJob)
+		if updateJob.ID != job.ID || updateJob.Name != "daily-updated" || updateJob.FailureLimit != 3 {
+			t.Fatalf("updated job = %#v, want renamed job-1 with failure limit 3", updateJob)
 		}
 
 		_, err = registry.Call(

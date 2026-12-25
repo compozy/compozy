@@ -7,7 +7,6 @@ import { cn } from "@compozy/ui";
 
 import { CmdPaletteRegistryProvider } from "../contexts/cmd-palette-registry-context";
 import { DeskProfileContext } from "../contexts/desk-profile-context";
-import { OsShellContext } from "../contexts/os-shell-context";
 import { useCmdPaletteRegistry } from "../hooks/use-cmd-palette-registry";
 import { WorktreeDialogActionsContext } from "../contexts/worktree-dialog-actions-context";
 import { useDesktopChromeController } from "../hooks/use-desktop-chrome-controller";
@@ -49,6 +48,7 @@ import {
 } from "./desktop-shell-overlays";
 import { DesktopShellSkeleton } from "./desktop-shell-skeleton";
 import { OsAppPreloader } from "./os-app-preloader";
+import { OsShellProvider } from "./os-shell-provider";
 import { OsWallpaper } from "./os-wallpaper";
 import { TerminalCloseDialog } from "./terminal-close-dialog";
 import { LiveOsDeskLayer } from "./os-desk-layer";
@@ -111,7 +111,7 @@ function DesktopChrome({ firstRun, update }: { firstRun: boolean; update: Menuba
 
   return (
     <WorktreeDialogActionsContext.Provider value={controller.worktreeDialogs}>
-      <OsShellContext.Provider value={controller.chrome.shell}>
+      <OsShellProvider shell={controller.chrome.shell}>
         <WindowNavigationGuardContext value={navigationGuard}>
           <DeskProfileContext value={controller.chrome.profileId}>
             <TerminalCloseDialog controller={controller.chrome.terminalClose} />
@@ -126,7 +126,7 @@ function DesktopChrome({ firstRun, update }: { firstRun: boolean; update: Menuba
             />
           </DeskProfileContext>
         </WindowNavigationGuardContext>
-      </OsShellContext.Provider>
+      </OsShellProvider>
     </WorktreeDialogActionsContext.Provider>
   );
 }

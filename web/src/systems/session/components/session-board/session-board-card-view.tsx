@@ -14,13 +14,13 @@ import {
   type LucideIcon,
   PencilLine,
 } from "@compozy/ui/icons";
-import { formatAbsoluteTime, formatRelativeTime, StateGlyph, Time } from "@compozy/ui";
+import { formatAbsoluteTime, StateGlyph, Time } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionRuntimeLabel } from "../../types";
-import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
+import { namesTurnEnd, sessionAttentionReason } from "../../lib/session-attention-reason";
 import {
   sessionBoardCardGroup,
   sessionBoardCardLineage,
@@ -137,7 +137,8 @@ function sessionBoardCardLabel(
     rollup?.needsYou ? m.session_board_a_child_needs_you({}, { locale }) : null,
     draft ? m.session_board_unsent_draft({}, { locale }) : null,
     sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale),
-    formatRelativeTime(session.updated_at, undefined, locale),
+    // The label does not tick: an absolute time stays true while the visible `Time` advances.
+    formatAbsoluteTime(session.updated_at, locale),
   ]
     .filter(Boolean)
     .join(", ");
@@ -164,10 +165,9 @@ function buildSessionBoardCardViewModel(
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null), locale);
   const untitled = title === getUntitledSessionTitle({}, { locale });
   const status = sessionBoardCardStatus(session, undefined, locale);
-  const attention =
-    session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, session.badge, locale)
-      : null;
+  const attention = namesTurnEnd(session.attention)
+    ? sessionAttentionReason(session, session.badge, locale)
+    : null;
   const meta = sessionBoardCardMeta(session, workspaceName);
   const waiting = sessionBoardCardWaiting(session, locale);
   const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);

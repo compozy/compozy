@@ -8,12 +8,10 @@ import { type SettingsAutomationSection, useSettingsAutomation } from "@/systems
 export function automationTimeZoneOf(
   section: Pick<SettingsAutomationSection, "config" | "runtime"> | undefined
 ): string | undefined {
-  return (
-    section?.config?.timezone?.trim() ||
-    section?.runtime?.inherited_timezone?.trim() ||
-    section?.runtime?.host_timezone?.trim() ||
-    undefined
-  );
+  const zone = section?.config?.timezone?.trim() || section?.runtime?.inherited_timezone?.trim();
+  // Earlier releases stored `Local`, which is the zone of the daemon host.
+  const named = zone === "Local" ? undefined : zone;
+  return named || section?.runtime?.host_timezone?.trim() || undefined;
 }
 
 /**

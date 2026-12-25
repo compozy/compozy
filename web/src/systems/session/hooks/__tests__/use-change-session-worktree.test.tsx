@@ -164,6 +164,59 @@ describe("useChangeSessionWorktree", () => {
     });
   });
 
+  it("Should keep the fork dialog open with the reason when the daemon refuses the fork", async () => {
+    vi.stubGlobal("WebSocket", undefined);
+    let refuse = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.endsWith("/worktree-fork")) {
+          return refuse
+            ? Response.json({ error: "the worktree is gone" }, { status: 409 })
+            : Response.json({ session: { ...primarySessionFixture, id: "sess_forked" } });
+        }
+        if (url.includes("/api/profiles")) return Response.json([]);
+        if (/\/worktrees(\?|$)/.test(url)) {
+          return Response.json({
+            worktrees: [],
+            discovered: [],
+            repo: { git_backed: true, git_available: true },
+          });
+        }
+        return Response.json({ workspaces: [] });
+      })
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(
+      () =>
+        useSessionEnvironmentControl({
+          sessionId: SESSION_ID,
+          workspaceId: WORKSPACE_ID,
+          currentWorktreeId: "",
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    act(() => result.current.open());
+    act(() => result.current.setTarget("wt_target"));
+
+    act(() => result.current.confirm());
+
+    await waitFor(() => expect(result.current.forkError).toBe("the worktree is gone"));
+    expect(result.current.forkOpen).toBe(true);
+    expect(result.current.target).toBe("wt_target");
+
+    refuse = false;
+    act(() => result.current.confirm());
+
+    await waitFor(() => expect(result.current.forkOpen).toBe(false));
+    expect(result.current.forkError).toBeUndefined();
+  });
+
   // Regression test for AST-008: forking and creating worktrees from the session environment
   // control must route through `/c/{computerId}` and invalidate computer-scoped lists.
   it("AST-008: Should route fork and environment-control worktree creation to the owning remote computer", async () => {

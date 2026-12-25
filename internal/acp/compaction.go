@@ -11,7 +11,10 @@ import (
 
 const EventTypeCompaction = "compaction"
 const compactionSummaryLimit = 16 * 1024
-const textContentType = "text"
+const (
+	textContentType = "text"
+	contentField    = "content"
+)
 const compactionTruncationMark = " [summary truncated]"
 const compactionStatusCancelled = "cancelled" //nolint:misspell // ACP wire spelling.
 
@@ -85,7 +88,7 @@ func (p *AgentProcess) handleCompactionUpdate(
 			}
 			return nil
 		}
-		state.appendSummary(compactionText(fields["content"]))
+		state.appendSummary(compactionText(fields[contentField]))
 		state.bufferDirty = true
 		// A chunk-first frame establishes the id without exposing partial summary text.
 		if exists {
@@ -136,7 +139,7 @@ func (p *AgentProcess) retainTerminalCompactionLocked(id string) {
 
 func (s *compactionState) applyPatch(fields map[string]json.RawMessage) {
 	if status, ok := fields["status"]; ok {
-		if string(status) == "null" {
+		if string(status) == jsonNull {
 			s.snapshot.Status = ""
 		} else {
 			var value string
@@ -156,7 +159,7 @@ func (s *compactionState) applyPatch(fields map[string]json.RawMessage) {
 		s.bufferDirty = false
 	}
 	if failure, ok := fields["error"]; ok {
-		if string(failure) == "null" {
+		if string(failure) == jsonNull {
 			s.snapshot.Error = ""
 		} else {
 			var value string

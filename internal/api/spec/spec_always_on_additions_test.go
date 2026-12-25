@@ -17,6 +17,24 @@ var alwaysOnHardeningAdditions = []struct {
 	pathPrefix string
 	keys       []string
 }{
+	// The production readiness sweep: MCP launch settings, safe retries, and readable states.
+	{"#/components/schemas/AgentMCPServerInput", []string{"cwd", "home_policy", "tool_timeout"}},
+	{"#/components/schemas/AgentMCPServerJSON", []string{"cwd", "home_policy", "tool_timeout"}},
+	{"#/components/schemas/CreateSessionRequest", []string{"idempotency_key"}},
+	{"#/components/schemas/ObserveHealthPayload", []string{"reasons"}},
+	{"#/components/schemas/ProviderStatusPayload", []string{"enabled", "in_use", "unverified"}},
+	{"#/components/schemas/SessionStatusResponse", []string{
+		"computer_move",
+		"created_at",
+		"failure",
+		"runtime",
+		"stop_detail",
+		"stop_reason",
+		"supervision",
+	}},
+	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
+	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
+	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
@@ -94,6 +112,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"side"}},
 	{"#/components/schemas/SessionDeriveErrorPayload", []string{"child_session_id"}},
 	{"#/components/schemas/SessionCatalogEventPayload", []string{"name", "side_session_id"}},
+	// A catalog wake says when a running turn only made progress.
+	{"#/components/schemas/SessionCatalogEventPayload", []string{"activity_only"}},
 	// Structured wake classification is optional on durable inputs and their events.
 	{"#/components/schemas/SessionInputPayload", []string{"synthetic_kind"}},
 	{"#/components/schemas/SessionEventPayload", []string{"synthetic_kind"}},
@@ -101,6 +121,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/WorkSignal", []string{"held_reason", "held_instance_id"}},
+	// A provider limit carries its reset time on the refusal and on each wake that waits for it.
+	{"#/components/schemas/ProviderErrorDiagnostic", []string{"retry_at"}},
+	{"#/components/schemas/SessionInputPayload", []string{"held_until"}},
 	// Queued input rows: input held while an always-on lineage is paused.
 	{"#/", []string{"held"}},
 	// Agent definitions: operator-only approval reach and exceptions.
@@ -156,6 +179,12 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/AttentionNotificationPayload", []string{"mcp_auth"}},
 	// The attention bell can name and open the subject of a notice that has no session.
 	{"#/components/schemas/AttentionNotificationPayload", []string{"action", "resource"}},
+	// The failure limit of a scheduled job, and the run and the bell item that report it.
+	{"#/components/schemas/CreateJobRequest", []string{"failure_limit"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"failure_limit"}},
+	{"#/components/schemas/JobPayload", []string{"failure_limit"}},
+	{"#/components/schemas/AutomationLastRunPayload", []string{"failure_streak", "paused_job"}},
+	{"#/components/schemas/AttentionNotificationPayload", []string{"failure_streak", "paused_job"}},
 }
 
 // addAlwaysOnHardeningSchemas copies exactly the approved fields from the current document into
@@ -183,6 +212,7 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	relaxAutomationCreatePrompt(t, baseline, "/api/automation/triggers")
 	relaxAutomationCreatePrompt(t, baseline, "/api/automation/jobs")
 	addScheduledJobFilters(t, baseline)
+	removeWorkspaceProfileSelection(t, baseline)
 	components := current["components"].(map[string]any)["schemas"].(map[string]any)
 	walker := approvedAdditionWalker{
 		oldComponents: baseline["components"].(map[string]any)["schemas"].(map[string]any),
@@ -487,6 +517,23 @@ func copyApprovedRequired(expected, actual map[string]any, added []string) {
 
 func escapePointerToken(token string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(token, "~", "~0"), "/", "~1")
+}
+
+// The profile choice for one workspace expired in v0.5.0. Only the shared choice remains.
+func removeWorkspaceProfileSelection(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	get := paths["/api/profiles/selection"].(map[string]any)["get"].(map[string]any)
+	params := get["parameters"].([]any)
+	if len(params) != 2 {
+		t.Fatalf("historical profile selection parameters = %d, want 2", len(params))
+	}
+	scope := params[0].(map[string]any)
+	if scope["name"] != "scope" || params[1].(map[string]any)["name"] != "workspace_id" {
+		t.Fatal("missing historical profile selection parameters")
+	}
+	scope["schema"].(map[string]any)["enum"] = []any{"global"}
+	get["parameters"] = params[:1]
 }
 
 func addScheduledJobFilters(t *testing.T, baseline map[string]any) {

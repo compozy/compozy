@@ -47,7 +47,7 @@ func HookDeclarationOverlayValues(decl hookspkg.HookDecl) map[string]any {
 	if decl.Timeout > 0 {
 		values["timeout"] = decl.Timeout.String()
 	}
-	if matcher := hookMatcherOverlayValues(decl.Matcher); len(matcher) > 0 {
+	if matcher := HookMatcherOverlayValues(decl.Matcher); len(matcher) > 0 {
 		values["matcher"] = matcher
 	}
 	if decl.Command != "" {
@@ -58,6 +58,12 @@ func HookDeclarationOverlayValues(decl hookspkg.HookDecl) map[string]any {
 	}
 	if len(decl.Env) > 0 {
 		values["env"] = mergeStringMaps(nil, decl.Env)
+	}
+	if len(decl.SecretEnv) > 0 {
+		values["secret_env"] = mergeStringMaps(nil, decl.SecretEnv)
+	}
+	if len(decl.Metadata) > 0 {
+		values["metadata"] = mergeStringMaps(nil, decl.Metadata)
 	}
 	if decl.ExecutorKind != "" && decl.ExecutorKind != hookspkg.HookExecutorSubprocess {
 		values["executor"] = map[string]any{"kind": string(decl.ExecutorKind)}

@@ -51,6 +51,7 @@
     "skill_that_link_isnt_ours_to_remove": "that link isn't ours to remove",
     "skill_that_source_is_turned_off": "that source is turned off",
     "skill_the_link_was_deleted": "the link was deleted",
+    "skill_the_request_failed_try_again": "The request failed. Try again.",
     "skill_the_skills_folder_moved": "the skill's folder moved",
     "skill_the_target_that_had_finished_was_undone": " The target that had finished was undone.",
     "skill_this_filesystem_cant_create_the_link": "this filesystem can't create the link",

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ShellSnapshot } from "../../state/app-state";
 import { bootstrapSnapshot } from "../bootstrap-state";
-import { detailFor, formatUpgradeStep, statusWordFor, titleFor } from "../page/copy";
+import { detailFor, formatUpgradeStep, statusWordFor, titleFor, workNameFor } from "../page/copy";
 import { BootJourney, LONG_AFTER_MS, STALL_AFTER_MS, formatDuration } from "../page/journey";
 
 const UP = { from_version: "0.5.4", to_version: "0.6.0" } as const;
@@ -279,6 +279,33 @@ describe("boot page lifecycle copy", () => {
     expect(phaseOnly.detail).toBe("Starting the runtime with your data.");
     const unknown = shown({ ...starting, boot: { readiness: "warming", step: "bootNewStep" } });
     expect(unknown).toEqual({ detail: null, word: "Working" });
+  });
+
+  it("Should say which runtime a replacement waits for and that it checks the sessions", () => {
+    const provision = { type: "bootstrap", phase: "provision", status: "started" } as const;
+    const closing = bootstrapSnapshot({
+      ...provision,
+      message: "Waiting",
+      readiness: { phase: "stopping" },
+    });
+    expect(shown(closing).detail).toBe("Closing the previous runtime.");
+    const starting = bootstrapSnapshot({
+      ...provision,
+      message: "Waiting",
+      readiness: { phase: "starting" },
+    });
+    expect(shown(starting).detail).toBe("Starting the runtime with your data.");
+    const checking = bootstrapSnapshot({
+      ...provision,
+      message: "Checking",
+      stage: "migrate",
+      migration: "session_recovery",
+      completed: 1,
+      total: 4,
+    });
+    expect(shown(checking).detail).toBe("Checking your sessions.");
+    expect(workNameFor("migrate", checking)).toBe("Checking sessions");
+    expect(workNameFor("migrate", migrate(1))).toBe("Upgrading sessions");
   });
 
   it("Should say another update or restart is running, with its process when known", () => {

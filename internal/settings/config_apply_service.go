@@ -40,19 +40,7 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 		}
 		return s.recordFailedApply(ctx, req.Section, req.Scope, req.WorkspaceID, configLifecycle, err)
 	}
-	var applied ApplyResult
-	switch {
-	case result.Section == SectionWindowManager && result.Scope == ScopeUser:
-		applied, err = s.recordWindowManagerSectionApply(ctx, result)
-	case result.Section == SectionAttention:
-		applied, err = s.recordAttentionSectionApply(ctx, result)
-	case result.Section == SectionProviderUsage:
-		applied, err = s.recordProviderUsageSectionApply(ctx, result)
-	case result.Section == SectionShell:
-		applied, err = s.recordShellSectionApply(ctx, result)
-	default:
-		applied, err = s.recordMutationApply(ctx, result)
-	}
+	applied, err := s.recordMutationApply(ctx, result)
 	if err != nil {
 		return applied, err
 	}
@@ -72,7 +60,8 @@ func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPut
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
-	if _, err := s.ensureActiveConfigState(ctx); err != nil {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
 		return ApplyResult{}, err
 	}
 	before, err := s.collectionItemExistsBeforeMutation(ctx, req.CollectionRequest, req.Name)
@@ -95,12 +84,9 @@ func (s *service) ApplyCollectionItem(ctx context.Context, req CollectionItemPut
 		return s.recordExtensionMCPApply(ctx, result)
 	}
 	result = applyCollectionLifecycle(result, req.Collection, collectionMutationPut, before)
-	if req.Collection == CollectionProviders &&
-		result.Lifecycle == lifecycle.Live &&
-		!mutationResultHasNoChanges(result) {
-		return s.recordProviderModelsMutationApply(ctx, result, req.Name)
-	}
-	return s.recordMutationApply(ctx, result)
+	return s.recordMutationApply(
+		ctx, result, collectionLiveRoots(&state.config, req.Collection, result.Lifecycle, req.Name)...,
+	)
 }
 
 // ApplyCollectionDelete persists a collection deletion through the config apply lifecycle.
@@ -111,7 +97,8 @@ func (s *service) ApplyCollectionDelete(
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
-	if _, err := s.ensureActiveConfigState(ctx); err != nil {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
 		return ApplyResult{}, err
 	}
 	expected := applyCollectionLifecycle(MutationResult{}, req.Collection, collectionMutationDelete, true)
@@ -130,7 +117,9 @@ func (s *service) ApplyCollectionDelete(
 		return s.recordExtensionMCPApply(ctx, result)
 	}
 	result = applyCollectionLifecycle(result, req.Collection, collectionMutationDelete, true)
-	return s.recordMutationApply(ctx, result)
+	return s.recordMutationApply(
+		ctx, result, collectionLiveRoots(&state.config, req.Collection, result.Lifecycle, req.Name)...,
+	)
 }
 
 // Reload reconciles desired config.toml with the daemon active generation.
@@ -150,25 +139,20 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 		return skippedReloadResult(&state, desiredHash), nil
 	}
 
-	configLifecycle := classifyReloadLifecycle(&state.config, &desiredConfig)
-	var warnings []string
-	if configLifecycle == lifecycle.RestartRequired {
-		if ids := changedProviderEnabledIDs(&state.config, &desiredConfig); len(ids) > 0 {
-			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(
-				ctx, &state, desiredHash, &desiredConfig, ids,
-			)
-			if splitErr != nil || applied {
-				return split, splitErr
-			}
-			warnings = splitWarnings
-		}
+	projection, err := projectActiveConfig(&state, desiredHash, &desiredConfig)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	configLifecycle := lifecycle.RestartRequired
+	if len(projection.applied) > 0 || len(projection.pending) == 0 {
+		configLifecycle = lifecycleForChangedPaths(projection.applied, lifecycle.RestartRequired)
 	}
 	record, plan, err := s.persistRuntimeApply(
 		ctx,
 		&state,
 		desiredHash,
-		desiredHash,
-		&desiredConfig,
+		projection.hash,
+		&projection.config,
 		configLifecycle,
 		false,
 		"",
@@ -177,15 +161,17 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	return ApplyResult{
+	result := ApplyResult{
 		Record:          record,
 		Applied:         plan.applied,
 		NextAction:      lifecycle.NextActionForLifecycle(configLifecycle, plan.status),
-		RestartRequired: configLifecycle == lifecycle.RestartRequired,
-		RestartScope:    restartScopeForLifecycle(configLifecycle),
-		Warnings:        warnings,
+		Warnings:        projection.warnings,
 		PartialFailures: plan.partialFailures,
-	}, nil
+	}
+	if len(projection.pending) > 0 {
+		reportPendingRestart(&result)
+	}
+	return result, nil
 }
 
 // ActiveConfig returns the daemon's last successfully applied config generation.

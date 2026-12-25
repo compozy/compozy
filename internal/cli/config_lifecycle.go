@@ -28,7 +28,7 @@ func configLifecycleFromRule(rule configlifecycle.Rule) configMutationLifecycle 
 	if rule.Lifecycle == configlifecycle.RestartRequired {
 		return restartRequiredConfigLifecycle()
 	}
-	nextAction := contract.SettingsApplyNextActionNone
+	nextAction := configlifecycle.NextActionForLifecycle(rule.Lifecycle, configlifecycle.StatusApplied)
 	return configMutationLifecycle{
 		Lifecycle:  string(rule.Lifecycle),
 		Applied:    true,

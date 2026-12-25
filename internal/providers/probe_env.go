@@ -443,6 +443,9 @@ func credentialStatus(
 	case vault.IsEnvRef(secretRef):
 		status.Source = "env"
 		envName, err := vault.EnvNameFromRef(secretRef)
+		if errors.Is(err, vault.ErrInternalEnvRef) {
+			return status, nil
+		}
 		if err != nil {
 			return CredentialStatus{}, err
 		}

@@ -43,8 +43,8 @@
     "desktop_dialog_changed": "The file changed while opening: {path}",
     "desktop_dialog_sensitive": "Open a file that may contain credentials?",
     "desktop_dialog_sensitive_detail": "{path}\n\nIt may contain credentials, such as keys or tokens.",
-    "desktop_dialog_outside": "Open file outside this workspace?",
-    "desktop_dialog_outside_detail": "{path}\n\nAn agent mentioned this file. It is outside the session's workspace.",
+    "desktop_dialog_outside": "Open file outside this project?",
+    "desktop_dialog_outside_detail": "{path}\n\nAn agent mentioned this file. It is outside the session's project.",
     "desktop_dialog_open": "Open",
     "desktop_dialog_cancel": "Cancel",
     "desktop_dialog_not_local": "Not a local file: {path}",
@@ -60,6 +60,13 @@
     "desktop_dialog_executable": "the executable cannot contain a placeholder",
     "desktop_dialog_invalid_reason": "It {reason}.",
     "desktop_dialog_allow_media": "Allow {site} to use your camera and microphone?",
-    "desktop_dialog_allow_location": "Allow {site} to access your location?",
-    "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?"
+    "desktop_dialog_allow_microphone": "Allow {site} to use your microphone?",
+    "desktop_dialog_allow_camera": "Allow {site} to use your camera?",
+    "desktop_dialog_microphone_blocked": "macOS does not let CompozyOS use the microphone",
+    "desktop_dialog_microphone_blocked_detail": "Open System Settings > Privacy & Security > Microphone. Turn on CompozyOS, then try again.",
+    "desktop_dialog_camera_blocked": "macOS does not let CompozyOS use the camera",
+    "desktop_dialog_camera_blocked_detail": "Open System Settings > Privacy & Security > Camera. Turn on CompozyOS, then try again.",
+    "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?",
+    "desktop_dialog_client_certificate": "{site} asks for a certificate that identifies you. Select the certificate to send.",
+    "desktop_dialog_client_certificate_choice": "{subject}, from {issuer}, valid until {date}"
 }

@@ -29,17 +29,15 @@ func (s *Sources) openArchive(ctx context.Context, ref string) (_ *Snapshot, err
 	if err := gitsrc.ValidateRepositoryRef(ref); err != nil {
 		return nil, err
 	}
-	client := http.Client{Timeout: fetchTimeout}
+	var client http.Client
 	if s.HTTPClient != nil {
 		client = *s.HTTPClient
-		client.Timeout, client.Jar = fetchTimeout, nil
+		client.Jar = nil
 	}
 	downloader, err := registry.NewHTTPArchiveDownloader(ref, "source", &client)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
 	download, err := downloader.Download(ctx, ref, registry.DownloadOpts{})
 	if err != nil {
 		return nil, remoteSourceError(err)

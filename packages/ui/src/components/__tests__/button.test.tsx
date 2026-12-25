@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Alert, AlertActions } from "../alert";
 import { Button } from "../button";
 
 describe("Button", () => {
@@ -62,5 +63,30 @@ describe("Button", () => {
     expect(quiet).toHaveClass("aria-pressed:text-brand-strong", "aria-pressed:bg-transparent");
     expect(quiet.className).not.toContain("aria-pressed:bg-surface-2");
     expect(screen.getByRole("button", { name: "Ghost" })).toHaveClass("aria-pressed:bg-surface-2");
+  });
+
+  // Invariant: an alert paints the same `surface-2` as a quiet button plate, so inside an alert
+  // these buttons draw an edge. The edge depends on the alert group and its `data-variant`.
+  it("Should keep an edge on quiet buttons inside an alert of any tone", () => {
+    render(
+      <Alert data-testid="alert">
+        <AlertActions>
+          <Button variant="secondary">Retry</Button>
+          <Button variant="outline">Details</Button>
+          <Button disabled>Save</Button>
+        </AlertActions>
+      </Alert>
+    );
+    const alert = screen.getByTestId("alert");
+    expect(alert).toHaveClass("group/alert");
+    expect(alert).toHaveAttribute("data-variant", "default");
+    for (const name of ["Retry", "Details"]) {
+      expect(screen.getByRole("button", { name })).toHaveClass(
+        "group-data-variant/alert:border-line-strong"
+      );
+    }
+    expect(screen.getByRole("button", { name: "Save" })).toHaveClass(
+      "group-data-variant/alert:disabled:border-line-strong"
+    );
   });
 });

@@ -2506,6 +2506,58 @@ func TestSessionStorageConversionCatalog(t *testing.T) {
 	})
 }
 
+// Invariant: a restart finds every session that still waits for a decision, and no other session.
+// Owner: session catalog.
+func TestSessionsWithOpenInteractions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should list each session once while one of its interactions has no decision", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, db, "decisions", filepath.Join(t.TempDir(), "decisions"))
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		interactions := map[string][]string{
+			"sess-orphaned": {store.PendingInteractionStatusOrphaned},
+			"sess-pending":  {store.PendingInteractionStatusPending, store.PendingInteractionStatusPending},
+			"sess-resolved": {store.PendingInteractionStatusResolved},
+			"sess-silent":   nil,
+		}
+		for id, statuses := range interactions {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspaceID, globalDBSessionStateStopped, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatalf("RegisterSession(%q) error = %v", id, err)
+			}
+			for index, status := range statuses {
+				interactionID := fmt.Sprintf("%s-%d", id, index)
+				if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+					InteractionID: interactionID, SessionID: id, Kind: store.PendingInteractionKindPermission,
+					ProviderRequestID: interactionID, Payload: store.PendingInteractionPayload{ToolID: "Bash"},
+					CreatedAt: at,
+				}); err != nil {
+					t.Fatalf("CreatePendingInteraction(%q) error = %v", interactionID, err)
+				}
+				if status == store.PendingInteractionStatusPending {
+					continue
+				}
+				transition := store.PendingInteractionTransition{
+					InteractionID: interactionID, Status: status, At: at.Add(time.Minute),
+				}
+				if status == store.PendingInteractionStatusResolved {
+					transition.Resolution, transition.ResolvedBy = "allow", "operator"
+				}
+				if _, err := db.TransitionPendingInteraction(ctx, transition); err != nil {
+					t.Fatalf("TransitionPendingInteraction(%q) error = %v", interactionID, err)
+				}
+			}
+		}
+		got, err := db.ListSessionsWithOpenInteractions(ctx)
+		if want := []string{"sess-orphaned", "sess-pending"}; err != nil || !slices.Equal(got, want) {
+			t.Fatalf("ListSessionsWithOpenInteractions() = %v, %v; want %v", got, err, want)
+		}
+	})
+}
+
 func TestPageSessionsStableKeyset(t *testing.T) {
 	t.Parallel()
 
@@ -3263,6 +3315,28 @@ func TestSessionAttentionEndedEarlyMarkDrivesDurableCatalog(t *testing.T) {
 	}
 	if got := page(store.SessionCatalogPageQuery{Badges: []string{"done"}}); !slices.Equal(got, []string{sessionID}) {
 		t.Fatalf("done page after clear = %#v, want the unseen settled session", got)
+	}
+
+	// A look at the session settles a failed turn, also when its result was already seen. An early stop stays.
+	failedMark := store.FailedTurnMark("turn-failed")
+	for _, tc := range []struct{ mark, want string }{
+		{mark: failedMark}, {mark: failedMark}, {mark: "turn-early", want: "turn-early"},
+	} {
+		if _, err := globalDB.MarkSessionEndedEarly(ctx, sessionID, tc.mark); err != nil {
+			t.Fatalf("MarkSessionEndedEarly(%q) error = %v", tc.mark, err)
+		}
+		if got := page(
+			store.SessionCatalogPageQuery{Badges: []string{"needs-attention"}},
+		); !slices.Equal(got, []string{sessionID}) {
+			t.Fatalf("needs-attention page with mark %q = %#v, want the session", tc.mark, got)
+		}
+		seen, err := globalDB.MarkSessionSeen(ctx, sessionID, time.Now())
+		if err != nil {
+			t.Fatalf("MarkSessionSeen() with mark %q error = %v", tc.mark, err)
+		}
+		if seen.After.EndedEarlyTurnID != tc.want || seen.After.Unseen() {
+			t.Fatalf("MarkSessionSeen() with mark %q = %#v, want mark %q", tc.mark, seen.After, tc.want)
+		}
 	}
 }
 
@@ -6377,6 +6451,21 @@ func TestSessionCatalogSummaries(t *testing.T) {
 			len(allFailures.Recent) != 10 || allFailures.Recent[0].ID != foreign.ID {
 			t.Fatalf("all-profile failures=%+v, %v", allFailures, err)
 		}
+		window, err := db.SessionFailuresSince(
+			ctx, store.ReadScope{ProfileID: store.DefaultProfileID}, at.Add(2*time.Minute),
+		)
+		if want := []store.SessionFailureCount{
+			{Kind: store.FailureCanceled, Count: 1, LastAt: at.Add(2 * time.Minute)},
+			{Kind: store.FailureProcess, Count: 11, LastAt: at.Add(13 * time.Minute)},
+		}; err != nil || !slices.Equal(window, want) {
+			t.Fatalf("failure window=%+v, %v; want %+v", window, err, want)
+		}
+		use, err := db.SessionUseSince(ctx, store.ReadScope{AllProfiles: true}, at.Add(30*time.Minute))
+		if want := []store.SessionUse{
+			{AgentName: foreign.AgentName, Provider: foreign.Provider, LastAt: foreign.UpdatedAt},
+		}; err != nil || !slices.Equal(use, want) {
+			t.Fatalf("session use=%+v, %v; want %+v", use, err, want)
+		}
 		// Corruption in an unrelated rich field cannot force a full session decode for aggregates.
 		if _, err := db.db.ExecContext(
 			ctx,
@@ -6410,6 +6499,11 @@ func TestSessionCatalogSummaries(t *testing.T) {
 				_, err = db.SessionStatusRows(ctx, tc.scope)
 				if !errors.Is(err, store.ErrReadScopeInvalid) || !strings.Contains(err.Error(), tc.message) {
 					t.Fatalf("status scope error = %v, want ErrReadScopeInvalid containing %q", err, tc.message)
+				}
+				_, failureErr := db.SessionFailuresSince(ctx, tc.scope, at)
+				_, useErr := db.SessionUseSince(ctx, tc.scope, at)
+				if !errors.Is(failureErr, store.ErrReadScopeInvalid) || !errors.Is(useErr, store.ErrReadScopeInvalid) {
+					t.Fatalf("window scope errors = %v, %v; want ErrReadScopeInvalid", failureErr, useErr)
 				}
 			})
 		}

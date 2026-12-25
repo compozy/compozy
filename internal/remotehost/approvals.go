@@ -166,14 +166,13 @@ func decideApproval(approval Approval, approved bool, jti string, now time.Time)
 	return approval
 }
 
-func (s *Sessions) checkDevice(ctx context.Context, session Session) error {
-	if s.retiredSigningKeys[session.SigningKeyID] || (session.SigningKeyID == "" && len(s.retiredSigningKeys) != 0) {
-		return ErrDeviceRevoked
-	}
-	if s.locallyRevoked[session.DeviceID] {
-		return ErrDeviceRevoked
-	}
-	if !s.policy.requireApproval {
+// checkApproval needs no serial lock. An approval never returns to pending, and a policy change that starts to
+// require approvals also revokes the sessions without one.
+func (s *Sessions) checkApproval(ctx context.Context, session Session) error {
+	s.mu.RLock()
+	required := s.policy.requireApproval
+	s.mu.RUnlock()
+	if !required {
 		return nil
 	}
 	approval, err := s.store.RemoteApproval(ctx, session.DeviceID, session.JKT)

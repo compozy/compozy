@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
 )
 
@@ -63,37 +64,41 @@ type WaitResumeResult struct {
 	Won         bool
 }
 
-type waitAheadRejectFence struct {
-	Policy  string           `json:"policy"`
-	Cursors map[string]int64 `json:"cursors"`
+// WaitEventFence is the event ledger position that a parked event wait stores. An event up to this
+// position cannot resume the wait: the reject policy refuses it, and the consume policy already
+// read it without a match.
+type WaitEventFence struct {
+	Policy  dsl.WaitAheadArrival `json:"policy"`
+	Cursors map[string]int64     `json:"cursors"`
 }
 
-func encodeWaitAheadRejectFence(cursors map[string]int64) (json.RawMessage, error) {
-	raw, err := json.Marshal(waitAheadRejectFence{Policy: "reject", Cursors: cloneInt64Map(cursors)})
+func encodeWaitEventFence(policy dsl.WaitAheadArrival, cursors map[string]int64) (json.RawMessage, error) {
+	raw, err := json.Marshal(WaitEventFence{Policy: policy, Cursors: cloneInt64Map(cursors)})
 	if err != nil {
-		return nil, fmt.Errorf("loop: encode wait ahead-arrival fence: %w", err)
+		return nil, fmt.Errorf("loop: encode wait event fence: %w", err)
 	}
 	return raw, nil
 }
 
-// DecodeWaitAheadRejectCursors returns the stream fence captured when a reject-policy wait entered.
-func DecodeWaitAheadRejectCursors(raw json.RawMessage) (map[string]int64, bool, error) {
+// DecodeWaitEventFence returns the ledger position of a parked event wait. A wait that an older
+// version parked with the consume policy has no fence.
+func DecodeWaitEventFence(raw json.RawMessage) (WaitEventFence, bool, error) {
 	if len(raw) == 0 {
-		return nil, false, nil
+		return WaitEventFence{}, false, nil
 	}
-	var fence waitAheadRejectFence
+	var fence WaitEventFence
 	if err := json.Unmarshal(raw, &fence); err != nil {
-		return nil, false, fmt.Errorf("%w: decode wait ahead-arrival fence: %v", ErrValidation, err)
+		return WaitEventFence{}, false, fmt.Errorf("%w: decode wait event fence: %v", ErrValidation, err)
 	}
-	if strings.TrimSpace(fence.Policy) != "reject" {
-		return nil, false, nil
+	if !dsl.IsKnownWaitAheadArrival(fence.Policy) {
+		return WaitEventFence{}, false, nil
 	}
 	for stream, cursor := range fence.Cursors {
 		if strings.TrimSpace(stream) == "" || cursor < 0 {
-			return nil, false, fmt.Errorf("%w: wait ahead-arrival fence is invalid", ErrValidation)
+			return WaitEventFence{}, false, fmt.Errorf("%w: wait event fence is invalid", ErrValidation)
 		}
 	}
-	return cloneInt64Map(fence.Cursors), true, nil
+	return fence, true, nil
 }
 
 // WaitAdmission owns the atomic wait claim and coordinator reservation.
@@ -171,7 +176,7 @@ func (i NodeWaitIntent) hasResumeProvenance() bool {
 
 // Validate rejects wait admissions that cannot preserve identity and provenance.
 func (m WaitResumeMutation) Validate() error {
-	if strings.TrimSpace(string(m.WorkspaceID)) == "" || strings.TrimSpace(string(m.RunID)) == "" ||
+	if strings.TrimSpace(string(m.RunID)) == "" ||
 		m.Generation < 1 || strings.TrimSpace(string(m.NodeID)) == "" || m.ItemIndex < 0 ||
 		strings.TrimSpace(m.ClaimedByKind) == "" || strings.TrimSpace(m.ClaimedByID) == "" ||
 		m.AdmissionAttempts < 1 || m.RequestedAt.IsZero() {

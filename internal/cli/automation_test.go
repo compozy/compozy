@@ -1969,6 +1969,7 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			"--delivery-mode",
 			"report_always",
 			"--ignore-quiet-window",
+			"--failure-limit", "0",
 			"--require-read", "id=thread,tool=mcp__fixture__read,arg:threadId=A,complete=true",
 			"--require-read", "id=calendar,tool=mcp__calendar__*",
 		)
@@ -1981,6 +1982,7 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			created.DeliveryMode != "report_always" ||
 			created.RespectQuietWindow == nil ||
 			*created.RespectQuietWindow ||
+			created.FailureLimit == nil || *created.FailureLimit != 0 ||
 			created.Schedule.Timezone != "America/New_York" {
 			t.Fatalf("create: %+v", created)
 		}
@@ -2013,9 +2015,13 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			updated.Schedule.Expr != "0 8 * * *" ||
 			updated.RespectQuietWindow == nil ||
 			!*updated.RespectQuietWindow ||
-			updated.DeliveryMode == nil ||
+			updated.DeliveryMode == nil || updated.FailureLimit != nil ||
 			*updated.DeliveryMode != "check" {
 			t.Fatalf("update: %+v", updated)
+		}
+		run("update", "job-1", "--failure-limit", "3")
+		if updated.FailureLimit == nil || *updated.FailureLimit != 3 {
+			t.Fatalf("failure limit update: %+v", updated)
 		}
 		run("update", "job-1", "--clear-require-reads")
 		if updated.RequiredReads == nil || len(*updated.RequiredReads) != 0 {

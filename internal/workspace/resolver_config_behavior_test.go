@@ -31,6 +31,34 @@ func TestResolveWorkspaceLensesComposeUserResourcesAndLocalOverridesIT040(t *tes
 		t.Parallel()
 		testResolveWithholdsMalformedSkillDefinitions(t)
 	})
+	t.Run("Should resolve the default profile of a project whose folder name has a percent sign", func(t *testing.T) {
+		t.Parallel()
+		testResolveProfileInPercentNamedProject(t)
+	})
+}
+
+func testResolveProfileInPercentNamedProject(t *testing.T) {
+	t.Helper()
+
+	homePaths := newTestHomePaths(t)
+	root := filepath.Join(t.TempDir(), "100% Design")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatalf("Mkdir(root) error = %v", err)
+	}
+	loader := &countingConfigLoader{cfg: validConfig(homePaths)}
+	resolver := newTestResolver(t, newMockWorkspaceStore(), WithHomePaths(homePaths), WithConfigLoader(loader.Load))
+
+	registered, err := resolver.Register(t.Context(), RegisterOptions{RootDir: root})
+	if err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+	resolved, err := resolver.ResolveForProfile(t.Context(), registered.ID, "default")
+	if err != nil {
+		t.Fatalf("ResolveForProfile(default) error = %v", err)
+	}
+	if want := mustCanonicalRoot(t, root); resolved.RootDir != want {
+		t.Fatalf("resolved root = %q, want %q", resolved.RootDir, want)
+	}
 }
 
 func testResolveWithholdsMalformedSkillDefinitions(t *testing.T) {

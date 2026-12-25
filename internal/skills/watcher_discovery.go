@@ -23,12 +23,14 @@ type watcherSidecarTarget struct {
 type watcherRootState struct {
 	snapshots      map[string]filesnap.Snapshot
 	sidecarTargets []watcherSidecarTarget
-	hasProvenance  bool
-	agentRoot      bool
+	// payloadDirs are the marketplace skills. payloads holds the snapshot of each file in them.
+	payloadDirs []string
+	payloads    map[string]filesnap.Snapshot
+	agentRoot   bool
 }
 
 func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
-	if s == nil || s.hasProvenance {
+	if s == nil {
 		return false, nil
 	}
 	for _, target := range s.sidecarTargets {
@@ -52,7 +54,19 @@ func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
 			return false, nil
 		}
 	}
-	return true, nil
+	return s.payloadsUnchanged(), nil
+}
+
+// payloadsUnchanged reads only the marketplace skills of this root again.
+func (s *watcherRootState) payloadsUnchanged() bool {
+	if len(s.payloadDirs) == 0 {
+		return true
+	}
+	current := make(map[string]filesnap.Snapshot, len(s.payloads))
+	for _, skillDir := range s.payloadDirs {
+		recordSkillPayloadSnapshots(skillDir, current)
+	}
+	return filesnap.Equal(s.payloads, current)
 }
 
 // allRootsUnchanged validates cached discovery and sidecar state across all roots without cloning maps.
@@ -66,11 +80,8 @@ func (w *Watcher) allRootsUnchanged(
 			return false, err
 		}
 		_, isAgentRoot := agentRoots[root]
-		unchanged, err := w.isRootUnchanged(ctx, root, isAgentRoot)
-		if err != nil {
-			return false, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
-		}
-		if !unchanged {
+		// The next scan of the roots handles a root whose state does not load.
+		if unchanged, err := w.isRootUnchanged(ctx, root, isAgentRoot); err != nil || !unchanged {
 			return false, nil
 		}
 	}
@@ -96,6 +107,9 @@ func (w *Watcher) isRootUnchanged(ctx context.Context, root string, agentRoot bo
 	return state.sidecarsUnchanged()
 }
 
+// snapshotRootsFor scans all roots. The first failure of a root can be temporary, so it fails the poll
+// and keeps the known state. A root that fails again in the next poll is left out, and the other roots
+// stay observed.
 func (w *Watcher) snapshotRootsFor(
 	ctx context.Context,
 	roots []string,
@@ -111,27 +125,40 @@ func (w *Watcher) snapshotRootsFor(
 	nextDiscoveries := make(map[string]skillscan.DirectoryResult, len(roots))
 	nextAgentDiscoveries := make(map[string]watcherAgentDiscovery, len(agentRoots))
 	nextRootStates := make(map[string]*watcherRootState, len(roots))
+	failedRoots := make(map[string]struct{})
+	var firstFailures error
 	for _, root := range roots {
 		if err := checkRegistryContext(ctx); err != nil {
 			return nil, err
 		}
-		if _, isAgentRoot := agentRoots[root]; isAgentRoot {
-			discovery, state, err := w.snapshotAgentRoot(root)
-			if err != nil {
-				return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
+		_, isAgentRoot := agentRoots[root]
+		var state *watcherRootState
+		var err error
+		if isAgentRoot {
+			nextAgentDiscoveries[root], state, err = w.snapshotAgentRoot(root)
+		} else {
+			nextDiscoveries[root], state, err = w.snapshotSkillRoot(ctx, root)
+		}
+		if err != nil {
+			if ctxErr := checkRegistryContext(ctx); ctxErr != nil {
+				return nil, ctxErr
 			}
-			nextAgentDiscoveries[root] = discovery
-			nextRootStates[root] = state
-			maps.Copy(snapshots, state.snapshots)
+			delete(nextAgentDiscoveries, root)
+			delete(nextDiscoveries, root)
+			failedRoots[root] = struct{}{}
+			if _, repeated := w.failedRoots[root]; !repeated {
+				firstFailures = errors.Join(
+					firstFailures, fmt.Errorf("skills: scan watcher root %q: %w", root, err),
+				)
+			}
 			continue
 		}
-		discovery, state, err := w.snapshotSkillRoot(ctx, root)
-		if err != nil {
-			return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
-		}
-		nextDiscoveries[root] = discovery
 		nextRootStates[root] = state
 		maps.Copy(snapshots, state.snapshots)
+	}
+	w.failedRoots = failedRoots
+	if firstFailures != nil {
+		return nil, firstFailures
 	}
 	w.discoveries = nextDiscoveries
 	w.agentDiscoveries = nextAgentDiscoveries
@@ -295,10 +322,14 @@ func buildWatcherRootState(
 			}
 		}
 		if hasProvenance {
-			state.hasProvenance = true
-			recordSkillPayloadSnapshots(skillDir, snapshots)
+			if state.payloads == nil {
+				state.payloads = make(map[string]filesnap.Snapshot)
+			}
+			state.payloadDirs = append(state.payloadDirs, skillDir)
+			recordSkillPayloadSnapshots(skillDir, state.payloads)
 		}
 	}
+	maps.Copy(snapshots, state.payloads)
 	return state, nil
 }
 

@@ -134,6 +134,9 @@ func (c *extensionKitItemCollector) appendAgentSkillItems(
 	if err := syncer.appendDesiredResources(ctx, &desired, make(map[string]string), declarations); err != nil {
 		return fmt.Errorf("daemon: project extension preview agent and skill resources: %w", err)
 	}
+	if err := desired.held.extensionError(); err != nil {
+		return fmt.Errorf("daemon: project extension preview agent and skill resources: %w", err)
+	}
 	for _, item := range desired.agents {
 		c.append(compozyconfig.AgentResourceKind, item.id, item.spec.Name, item.encoded)
 	}
@@ -249,11 +252,11 @@ func (c *extensionKitItemCollector) appendLoopItems(
 	}
 	syncer := &loopSourceSyncer{
 		codec: codec,
-		providers: []loopDeclarationProvider{func(context.Context) ([]loopPublicationInput, error) {
-			return inputs, nil
+		providers: []loopDeclarationProvider{func(context.Context) (loopDeclarations, error) {
+			return loopDeclarations{loops: inputs}, nil
 		}},
 	}
-	desired, err := syncer.desiredLoops(ctx)
+	desired, _, err := syncer.desiredLoops(ctx)
 	if err != nil {
 		return fmt.Errorf("daemon: project extension preview loop resources: %w", err)
 	}

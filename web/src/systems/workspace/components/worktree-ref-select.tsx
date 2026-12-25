@@ -162,13 +162,13 @@ export function WorktreeRefSelect({
         id={triggerId}
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label={ariaLabel}
         aria-invalid={invalid === true || missing || undefined}
         aria-describedby={describedBy}
         className={cn("w-full justify-between gap-2", className)}
         data-missing={missing ? "" : undefined}
         data-testid={testId}
         disabled={disabled === true}
+        fieldLabel={ariaLabel}
         selected={hasSelection}
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 text-left">

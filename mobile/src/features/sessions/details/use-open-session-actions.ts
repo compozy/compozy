@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/mobile_details";
 import { useLocale } from "@compozy/i18n/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { SessionRef, SessionSummary } from "@/data/sessions";
 import { useComputers } from "@/features/computers/use-computers";
@@ -12,6 +12,7 @@ import type { SessionTarget } from "../list/session-sheet-routes";
 import { useSessionActions } from "../list/use-session-actions";
 import { useSessionsList } from "../list/use-sessions-list";
 import type { SessionStore } from "../session-store";
+import { openSessionStore } from "./open-sessions";
 
 /** After these verbs, the session has no place on the screen. */
 const CLOSES: ReadonlySet<SessionAction> = new Set(["archive", "delete"]);
@@ -22,7 +23,7 @@ interface OpenSessionInput {
   session: SessionRef;
   store: SessionStore;
   summary: SessionSummary | null;
-  /** Leaves the session after it was archived or deleted. */
+  /** Leaves the session after it was archived or deleted. Not called when the user already left. */
   onClosed(): void;
 }
 
@@ -37,6 +38,13 @@ export function useOpenSessionActions({ session, store, summary, onClosed }: Ope
   const now = useNow();
   const locale = useLocale();
   const { computerId, workspaceId, sessionId } = session;
+  const shows = useRef(false);
+  useEffect(() => {
+    shows.current = true;
+    return () => {
+      shows.current = false;
+    };
+  }, []);
 
   const snapshot =
     computers.status === "ready"
@@ -67,7 +75,11 @@ export function useOpenSessionActions({ session, store, summary, onClosed }: Ope
     // The computer then answers "not found", and the screen must not show that as an error.
     if (closes) store.setLeaving(true);
     const done = await run(action, target);
-    if (closes && done) return onClosed();
+    if (closes && done) {
+      // A late answer must not close another screen. The session can still show under its details.
+      if (shows.current || openSessionStore(session)) onClosed();
+      return;
+    }
     if (closes) store.setLeaving(false);
     store.refresh();
   };

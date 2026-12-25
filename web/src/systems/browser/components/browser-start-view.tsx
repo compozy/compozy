@@ -9,6 +9,7 @@ import {
   TooltipContent,
   TooltipTrigger,
   formatRelativeTime,
+  useRelativeTick,
   useTopbarSlot,
 } from "@compozy/ui";
 import { Globe, History, Settings } from "@compozy/ui/icons";
@@ -120,6 +121,7 @@ type Controller = ReturnType<typeof useStartController>;
 function startLinks(
   { tabs, servers, recent }: Controller,
   props: BrowserWindowAppProps,
+  now: number,
   locale: Locale = getLocale()
 ) {
   const seen = new Set(tabs.tabs.map(tab => browserLocation(tab.url).href));
@@ -151,7 +153,7 @@ function startLinks(
     .map(row => ({
       url: row.url,
       title: browserPageTitle(row.title, row.url, locale),
-      detail: formatRelativeTime(row.visited_at, undefined, locale),
+      detail: formatRelativeTime(row.visited_at, now, locale),
     }));
   return { links, visits };
 }
@@ -234,7 +236,8 @@ export function BrowserStartView(
     installing,
     queued,
   } = controller;
-  const { links, visits } = startLinks(controller, props, locale);
+  const now = useRelativeTick(controller.recent.data?.visits?.[0]?.visited_at ?? "");
+  const { links, visits } = startLinks(controller, props, now, locale);
   const outage = useDesktopOutage(
     desktopDisconnected(props, controller.engine.data?.desktop_bridge)
   );

@@ -46,12 +46,15 @@ func (h *BaseHandlers) PromoteSessionSide(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, PromotedSidePayload(result))
+	c.JSON(http.StatusOK, PromotedSidePayload(result, h.Config.Session.Spawn.MaxChildren))
 }
 
-func PromotedSidePayload(result session.PromoteSideResult) contract.PromoteSessionSideResponse {
+func PromotedSidePayload(
+	result session.PromoteSideResult,
+	spawnMaxChildren int,
+) contract.PromoteSessionSideResponse {
 	return contract.PromoteSessionSideResponse{
-		Session:               SessionPayloadFromInfo(result.Session),
+		Session:               SessionPayloadFromInfo(result.Session, spawnMaxChildren),
 		FormerParentSessionID: result.FormerParentSessionID,
 	}
 }
@@ -113,7 +116,7 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 			payload.DeletedIDs = partial.DeletedIDs
 			payload.FailedID = partial.FailedID
 		}
-		c.JSON(http.StatusInternalServerError, payload)
+		c.JSON(FailureStatus(c, http.StatusInternalServerError, err), payload)
 		return
 	}
 	h.respondError(c, StatusForSessionError(err), err)

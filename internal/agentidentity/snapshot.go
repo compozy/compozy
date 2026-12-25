@@ -12,6 +12,7 @@ import (
 // SessionSnapshot is the daemon-authoritative session subset needed for identity validation.
 type SessionSnapshot struct {
 	EffectiveWorkspaceAccess string
+	EffectivePermissions     string
 	ID                       string
 	ProfileID                string
 	Name                     string
@@ -42,6 +43,7 @@ func SessionSnapshotFromInfo(info *session.Info) SessionSnapshot {
 	profileID := strings.TrimSpace(info.ProfileID)
 	return SessionSnapshot{
 		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
+		EffectivePermissions:     info.EffectivePermissions,
 		ID:                       info.ID,
 		ProfileID:                profileID,
 		Name:                     info.Name,

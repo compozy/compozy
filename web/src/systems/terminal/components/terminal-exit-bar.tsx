@@ -74,7 +74,7 @@ export function TerminalExitBar({
           {note}
         </span>
       ) : null}
-      <span className="ms-auto flex shrink-0 items-center gap-1.5">
+      <span className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5">
         <TerminalErrorHandoff
           code={exit.code}
           profile={terminal.profile_name}
@@ -136,6 +136,8 @@ export interface TerminalSizeVoteBarProps {
  */
 export function TerminalSizeVoteBar({ cols, rows }: TerminalSizeVoteBarProps) {
   const locale = useLocale();
+  const reason = m.terminal_sized_to_the_smallest_window_that_can_type({}, { locale });
+  const size = `${cols}×${rows}`;
 
   return (
     <div
@@ -144,11 +146,11 @@ export function TerminalSizeVoteBar({ cols, rows }: TerminalSizeVoteBarProps) {
         TERMINAL_ENTER_CLASS
       )}
       data-testid="terminal-size-vote"
+      title={`${reason} ${size}`}
     >
       <Scaling aria-hidden="true" className="size-3 shrink-0" />
-      <span>
-        {m.terminal_sized_to_the_smallest_window_that_can_type({}, { locale })} {cols}×{rows}
-      </span>
+      {/* The size is the fact, so a narrow pane cuts the reason. */}
+      <span className="min-w-0 truncate">{reason}</span> <span className="shrink-0">{size}</span>
     </div>
   );
 }

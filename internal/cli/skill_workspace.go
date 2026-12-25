@@ -108,16 +108,19 @@ func resolveSkillCommandScope(
 		return skillCommandScope{}, err
 	}
 
+	// The skills of this computer cannot stand in for the skills of another computer.
+	otherComputer := otherComputerSelected(deps)
+	needsDaemon := otherComputer || workspaceRef != "" || strings.TrimSpace(deps.getenv(workspaceEnvName)) != ""
 	client, err := clientFromDeps(deps)
 	if err != nil {
-		if workspaceRef != "" || strings.TrimSpace(deps.getenv(workspaceEnvName)) != "" {
+		if needsDaemon {
 			return skillCommandScope{}, err
 		}
 		return skillCommandScope{query: SkillQuery{ForAgent: agentRef}}, nil
 	}
 	resolution, resolved, err := resolveContextualCommandWorkspace(ctx, cmd, deps, client, workspaceRef)
 	if err != nil {
-		if workspaceRef != "" || strings.TrimSpace(deps.getenv(workspaceEnvName)) != "" {
+		if needsDaemon {
 			return skillCommandScope{}, err
 		}
 		return skillCommandScope{query: SkillQuery{ForAgent: agentRef}}, nil
@@ -127,7 +130,7 @@ func resolveSkillCommandScope(
 		query: SkillQuery{
 			ForAgent: agentRef,
 		},
-		useDaemon: resolved,
+		useDaemon: resolved || otherComputer,
 	}
 	if resolved {
 		scope.query.Workspace = resolution.ID

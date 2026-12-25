@@ -27,7 +27,7 @@ Em uma conversa lateral ativa, use o controle de agente para trocar de agente na
 
 O cabeçalho do painel lateral ocupa uma linha. Selecione o título da conversa atual para abrir o seletor. Ele mostra todas as conversas abertas e todos os rascunhos, com status, título e agente. Com mais de seis itens, o seletor inclui um filtro por título ou agente. **Nova conversa lateral** aparece no fim do seletor e no botão `+`.
 
-Cada conversa mostra o status mais urgente entre **Requer atenção**, **Trabalhando**, **Falha**, **Resposta não lida** e **Interrompida**. **Requer atenção** inclui pedidos de aprovação e perguntas dos subagentes da conversa. Uma resposta que você lê enquanto chega não aparece depois como não lida. **Mais ações da sessão** mostra o total de conversas laterais abertas e os mesmos indicadores.
+Cada conversa mostra o status mais urgente entre **Precisa de você**, **Trabalhando**, **Falhou**, **Resposta não lida** e **Parada**. **Precisa de você** inclui pedidos de aprovação e perguntas dos subagentes da conversa. Uma resposta que você lê enquanto chega não aparece depois como não lida. **Mais ações da sessão** mostra o total de conversas laterais abertas e os mesmos indicadores.
 
 Cada rascunho mantém seu texto, seus arquivos, seu agente e seu runtime quando você alterna entre conversas. Para renomear, pressione **F2** sobre o título, clique duas vezes nele ou escolha **Renomear** no menu `…`. Pressione **Enter** para salvar ou **Escape** para cancelar. **Escape** primeiro encerra a edição do nome, depois sai da visualização de subagente e, por fim, oculta o painel.
 
@@ -43,15 +43,15 @@ Uma conversa lateral não pode iniciar Loops, Goals ou workers sujeitos a regras
 
 Cada resposta da conversa lateral tem a ação **Enviar para a principal**. Ela adiciona a resposta ou o trecho selecionado ao rascunho da sessão principal. A ação nunca envia o rascunho. **Enviar para a principal** fica indisponível se a sessão principal foi arquivada, movida ou substituída.
 
-## Interrompa, feche, reabra e exclua conversas
+## Pare, feche, reabra e exclua conversas
 
 Ocultar o painel mantém todas as conversas laterais e rascunhos. O menu `…` da conversa selecionada oferece as ações a seguir.
 
-- **Interromper** encerra o turno em execução e os subagentes delegados. A conversa lateral permanece aberta. Envie uma mensagem para retomá-la.
-- **Fechar** arquiva a conversa lateral. Se ela estiver em execução, o CompozyOS pede confirmação e a interrompe. O botão **Conversas laterais fechadas** no cabeçalho lista as conversas fechadas com opções para reabrir ou excluir.
+- **Parar** encerra o turno em execução e os subagentes delegados. A conversa lateral permanece aberta. Envie uma mensagem para retomá-la.
+- **Fechar** arquiva a conversa lateral. Se ela estiver em execução, o CompozyOS pede confirmação antes de pará-la. O botão **Conversas laterais fechadas** no cabeçalho lista as conversas fechadas com opções para reabrir ou excluir.
 - **Excluir** remove de forma permanente a conversa lateral e as conversas dos agentes anteriores após uma troca de agente. Também exclui todos os subagentes delegados dessas conversas, inclusive os arquivados. A caixa de diálogo lista apenas o que você perde, incluindo turno ativo, total de subagentes, rascunho não enviado e histórico. Se um subagente iniciar com a caixa aberta, ela mostra o novo total e pede outra confirmação.
 
-Interromper a sessão principal explicitamente também interrompe suas conversas laterais. Arquivar a sessão principal interrompe e arquiva as conversas laterais abertas. Restaurar a sessão principal recupera as conversas arquivadas nessa operação. As que já estavam fechadas continuam fechadas. Excluir a sessão principal também exclui todas as conversas laterais, inclusive as arquivadas.
+Quando você para a sessão principal, as conversas laterais dela também param. Quando você arquiva a sessão principal, as conversas laterais abertas param e também são arquivadas. Desarquivar a sessão principal recupera as conversas arquivadas nessa operação. As que já estavam fechadas continuam fechadas. Excluir a sessão principal também exclui todas as conversas laterais, inclusive as arquivadas.
 
 Ao mover a sessão principal para outro perfil, as conversas laterais ficam com a original arquivada. A nova cópia começa sem conversas laterais. Mover a sessão principal para Mais tarde não move suas conversas laterais. Elas ficam fora dos catálogos de sessões, quadros, listas de subagentes, resumos de pendências e seleções de limpeza do histórico. O uso ainda conta nas métricas dos agentes. Se você excluir uma conversa lateral isoladamente, uma sessão filha antiga que permanecer fica oculta nas listas e nos catálogos do workspace. Ainda é possível abri-la pelo ID.
 

@@ -3,18 +3,15 @@ package worktree
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
-	"os/exec"
 	"slices"
 	"strings"
-	"time"
 )
 
-// NormalizeRepoKey strips transport and credentials; identity never contains secrets.
 // ErrOriginLookupFailed means git never answered, which says nothing about the repository's origin.
 var ErrOriginLookupFailed = errors.New("worktree: origin lookup failed")
 
+// NormalizeRepoKey strips transport and credentials; identity never contains secrets.
 func NormalizeRepoKey(remote string) (string, error) {
 	remote = strings.TrimSpace(remote)
 	if !strings.Contains(remote, "://") {
@@ -47,9 +44,12 @@ func NormalizeRepoKey(remote string) (string, error) {
 	return strings.ToLower(parsed.Hostname() + "/" + path), nil
 }
 
+// RepositoryKey returns the key that computers compare to find the same project. It keeps an SSH host alias,
+// because a computer with an earlier version sends and expects the alias.
 func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error) {
 	if s.pullRequests != nil {
-		return s.pullRequests.RepoKey(ctx, root)
+		fact := s.pullRequests.currentRepoFact(ctx, repoLookup{root: root})
+		return fact.originKey, fact.err
 	}
 	if s.runner == nil {
 		return "", ErrGitUnavailable
@@ -61,57 +61,48 @@ func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error
 	return NormalizeRepoKey(string(out))
 }
 
+// RepoKey answers with the current key of the repository on its forge, so an SSH host alias gives the key of
+// the forge. It waits for Git when the last answer is old. Reads that store, start or refuse work on the
+// key use this one.
 func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, error) {
-	s.mu.Lock()
-	cached, ok := s.repos[root]
-	s.mu.Unlock()
-	if ok && s.now().Before(cached.until) {
-		return cached.key, cached.err
-	}
-	out, _, err := s.runner.Run(ctx, root, "remote", "get-url", "origin")
-	if _, isExitError := errors.AsType[*exec.ExitError](err); err != nil && !isExitError {
-		return "", fmt.Errorf("%w: %w", ErrOriginLookupFailed, err)
-	}
-	key := ""
-	if err == nil {
-		key, err = NormalizeRepoKey(string(out))
-	}
-	// Cancellation belongs to this reader, not to the repository's identity.
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return key, err
-	}
-	s.mu.Lock()
-	// Missing/local origins are stable observations too. Otherwise every catalog
-	// and detail read starts Git again for a workspace that cannot have a hosted PR.
-	s.repos[root] = repoKeyCache{key: key, err: err, until: s.now().Add(time.Minute)}
-	s.mu.Unlock()
-	return key, err
+	fact := s.currentRepoFact(ctx, repoLookup{root: root})
+	return fact.value, fact.err
 }
 
-// IsDefaultBranch uses the local origin HEAD; absent metadata falls back to the
+// DisplayRepoKey answers a list or detail read with the last known identity at once. The changed
+// callback reports workspaceID when a refresh finds another one.
+func (s *PullRequestService) DisplayRepoKey(ctx context.Context, workspaceID, root string) (string, error) {
+	fact := s.displayRepoFact(ctx, workspaceID, repoLookup{root: root})
+	return fact.value, fact.err
+}
+
+// IsDefaultBranch uses the local remote HEAD; absent metadata falls back to the
 // conventional names. It never contacts the remote and caches each root briefly.
 func (s *PullRequestService) IsDefaultBranch(ctx context.Context, root, branch string) bool {
 	return slices.Contains(s.DefaultBranchNames(ctx, root), branch)
 }
 
-// DefaultBranchNames shares the cached local origin HEAD with display filtering.
+// DefaultBranchNames answers with the current local remote HEAD. When Git does not answer, the last known
+// name is better than the conventional names.
 func (s *PullRequestService) DefaultBranchNames(ctx context.Context, root string) []string {
-	s.mu.Lock()
-	cached, ok := s.defaults[root]
-	s.mu.Unlock()
-	if !ok || !s.now().Before(cached.until) {
-		out, _, err := s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
-		name := ""
-		if err == nil {
-			name = strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/")
-		}
-		cached = repoKeyCache{key: name, until: s.now().Add(time.Minute)}
+	lookup := repoLookup{root: root, defaultBranch: true}
+	fact := s.currentRepoFact(ctx, lookup)
+	if fact.err != nil {
 		s.mu.Lock()
-		s.defaults[root] = cached
+		fact = s.repoFacts[lookup]
 		s.mu.Unlock()
 	}
-	if cached.key == "" {
+	return defaultBranchNames(fact)
+}
+
+// DisplayDefaultBranchNames answers a list or detail read under the terms of DisplayRepoKey.
+func (s *PullRequestService) DisplayDefaultBranchNames(ctx context.Context, workspaceID, root string) []string {
+	return defaultBranchNames(s.displayRepoFact(ctx, workspaceID, repoLookup{root: root, defaultBranch: true}))
+}
+
+func defaultBranchNames(fact repoFact) []string {
+	if fact.value == "" {
 		return []string{"main", "master"}
 	}
-	return []string{cached.key}
+	return []string{fact.value}
 }

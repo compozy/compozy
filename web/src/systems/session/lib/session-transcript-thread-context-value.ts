@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import type { ThreadMessage } from "@assistant-ui/react";
 
+import { sessionMessageReplyIndex, type SessionMessageReplyIndex } from "./session-message-replies";
 import type { SessionTransportSnapshot } from "./session-transport";
 
 export type SessionTranscriptThreadStatus = "pending" | "error" | "success";
@@ -22,6 +23,13 @@ export const SessionTranscriptMessagesContext = createContext<readonly ThreadMes
 );
 /** Whether the transcript holds messages: it does not wake its readers on a streamed delta. */
 export const SessionTranscriptHasMessagesContext = createContext<boolean | undefined>(undefined);
+/**
+ * The session messages of the transcript, as the cards read them. A streamed delta wakes no card
+ * while it changes no session message. Without a provider no reply is loaded.
+ */
+export const SessionMessageReplyIndexContext = createContext<SessionMessageReplyIndex>(
+  sessionMessageReplyIndex([])
+);
 export const SessionDecisionMessagesContext = createContext<readonly ThreadMessage[] | undefined>(
   undefined
 );

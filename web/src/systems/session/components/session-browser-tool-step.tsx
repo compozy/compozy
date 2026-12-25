@@ -44,39 +44,52 @@ function StepImage({ scope, id, page }: { scope: BrowserScope; id: string; page:
 /** Adds the page link and the page image to the transcript line of a browser call. */
 function SessionBrowserToolStep({
   step,
+  images,
   children,
 }: {
   step: BrowserToolStep;
+  images?: ReactNode;
   children: ReactNode;
 }) {
   const locale = useLocale();
   const { scope, link, pending, follow } = useSessionBrowserStep(step);
   const page =
     step.title || browserStepHost(step) || m.session_work_browser_page_image({}, { locale });
+  const pageImage =
+    step.artifactId && scope.workspaceId ? (
+      <StepImage scope={scope} id={step.artifactId} page={page} />
+    ) : undefined;
   return (
-    <BrowserStepFrame
-      link={link}
-      pending={pending}
-      onLink={follow}
-      image={
-        step.artifactId && scope.workspaceId ? (
-          <StepImage scope={scope} id={step.artifactId} page={page} />
-        ) : undefined
-      }
-    >
-      {children}
-    </BrowserStepFrame>
+    <>
+      <BrowserStepFrame link={link} pending={pending} onLink={follow} image={pageImage}>
+        {children}
+      </BrowserStepFrame>
+      {pageImage ? null : images}
+    </>
   );
 }
 
 /** A tool line. A browser call also gets its page link and its page image. */
 export function SessionToolCallFrame({
   browserStep,
+  images,
   children,
 }: {
   browserStep: BrowserToolStep | null;
+  /** The images of the output. A stored page image is the same picture and takes their place. */
+  images?: ReactNode;
   children: ReactNode;
 }) {
-  if (!browserStep) return children;
-  return <SessionBrowserToolStep step={browserStep}>{children}</SessionBrowserToolStep>;
+  if (!browserStep)
+    return (
+      <>
+        {children}
+        {images}
+      </>
+    );
+  return (
+    <SessionBrowserToolStep step={browserStep} images={images}>
+      {children}
+    </SessionBrowserToolStep>
+  );
 }

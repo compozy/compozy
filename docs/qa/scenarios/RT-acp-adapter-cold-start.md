@@ -26,7 +26,8 @@ the slow first install. Repeat through a Loop run-agent node in CI.
 Hold initialize after process launch and confirm the ordinary 30-second deadline
 still applies. Inspect the session failure and `compozy doctor --only provider`:
 both must identify npx initialization and recommend retry/local command diagnosis.
-A successful retry must clear the session failure diagnostic.
+A successful retry must clear the session failure diagnostic. A later session of the same provider that starts
+must clear it too. Doctor must not show an adapter failure that is older than seven days.
 
 Owning checks: `TestLocalLauncherNPXPreparation`, `TestACPControlRequestDeadlines`,
 `TestNPXStartupDiagnostic`, `TestDoctorNPXStartupFailure`, and opt-in real npm

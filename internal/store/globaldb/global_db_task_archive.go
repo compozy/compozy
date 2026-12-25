@@ -170,15 +170,6 @@ func ExportTaskArchiveJSONLFromDB(
 	return summary, nil
 }
 
-// CountProfileArchivedTaskRecords returns the total archived Task-family and retirement rows
-// owned by profileID (for profile delete plans, Business Rule 17).
-func (g *GlobalDB) CountProfileArchivedTaskRecords(ctx context.Context, profileID string) (int, error) {
-	if g == nil || g.readDB == nil {
-		return 0, errors.New("store: global database is required")
-	}
-	return CountProfileArchivedTaskRecordsWithQueryer(ctx, g.readDB, profileID)
-}
-
 // CountProfileArchivedTaskRecordsWithQueryer counts all archived Task-family and retirement rows
 // owned by profileID using an existing queryer or transaction.
 func CountProfileArchivedTaskRecordsWithQueryer(

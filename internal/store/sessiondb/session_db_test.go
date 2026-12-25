@@ -4348,6 +4348,20 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		assertOutline("ReadOnlySessionDB", readOnlyOutline)
 	})
 
+	t.Run("Should not report corruption for a canceled projection read", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-canceled-projection")
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		cancel()
+		_, stateErr := loadProjectionState(ctx, db.db)
+		_, _, headErr := loadTranscriptWriteHead(ctx, db.db)
+		for name, err := range map[string]error{"state": stateErr, "write head": headErr} {
+			if !errors.Is(err, context.Canceled) || errors.Is(err, transcript.ErrProjectionCorrupt) {
+				t.Errorf("%s read error = %v, want only a cancellation", name, err)
+			}
+		}
+	})
+
 	t.Run("Should report projection corruption for invalid JSON in transcript outline", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -5006,6 +5020,110 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		raw, err := json.Marshal(page.Entries[1].Message)
 		if err != nil || !strings.Contains(string(raw), "late") {
 			t.Fatalf("late tool result missing from its routed entry: %s, %v", raw, err)
+		}
+	})
+
+	t.Run("Should read one tool call with the output that the complete page has", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		const sessionID = "sess-tool-part"
+		db := openTestSessionDB(t, sessionID)
+		image := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("pixels"), 1024))
+		for _, event := range []acp.AgentEvent{
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: "Look"},
+			{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "image", Title: "Read"},
+			{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "image", Raw: json.RawMessage(
+				`{"status":"completed","rawOutput":{"type":"image","mimeType":"image/png","data":"` + image + `"}}`)},
+			{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "failed", Title: "Bash"},
+			{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "failed", Raw: json.RawMessage(
+				`{"status":"failed","rawOutput":{"stderr":"exit 1"}}`)},
+		} {
+			event.SessionID = sessionID
+			if _, err := db.RecordPersisted(ctx, canonicalStoreEvent(t, event, "coder")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+		if err != nil || len(page.Entries) != 1 {
+			t.Fatalf("page = %+v, %v, want one turn", page, err)
+		}
+		parts := page.Entries[0].Message.Parts
+		if index := transcript.ToolPartIndex(parts, "image"); index < 0 ||
+			!strings.Contains(string(parts[index].Output), image) {
+			t.Fatalf("complete page has no image output: %+v", parts)
+		}
+		anyCall := func(transcript.UIMessagePart) bool { return true }
+		assertCalls := func(source string, reader transcript.ToolPartReader) {
+			t.Helper()
+			for _, id := range []string{"image", "failed"} {
+				index := transcript.ToolPartIndex(parts, id)
+				got, found, err := reader.TranscriptToolPart(ctx, id, anyCall)
+				if err != nil || !found || index < 0 || got.State != parts[index].State ||
+					string(got.Output) != string(parts[index].Output) || got.ErrorText != parts[index].ErrorText {
+					t.Fatalf("%s call %s = %+v, %t, %v, want the part of the page", source, id, got, found, err)
+				}
+			}
+			if got, found, err := reader.TranscriptToolPart(ctx, "other", anyCall); err != nil || found {
+				t.Fatalf("%s unknown call = %+v, %t, %v, want no call", source, got, found, err)
+			}
+		}
+		assertCalls("live", db)
+		readOnly, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := readOnly.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		assertCalls("read-only", readOnly)
+
+		// An entry of an older release holds its parts in the message.
+		message, err := json.Marshal(page.Entries[0].Message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `DELETE FROM transcript_entry_parts`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(
+			ctx, `UPDATE transcript_entries SET part_count=0, message_json=?`, string(message),
+		); err != nil {
+			t.Fatal(err)
+		}
+		assertCalls("older entry", db)
+	})
+
+	t.Run("Should read each call that shares a reused tool call ID", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		const sessionID = "sess-tool-part-reused"
+		db := openTestSessionDB(t, sessionID)
+		for _, turn := range []string{"first", "second", "third"} {
+			for _, event := range []acp.AgentEvent{
+				{Type: acp.EventTypeToolCall, TurnID: turn, ToolCallID: "reused", Title: "Read"},
+				{Type: acp.EventTypeToolResult, TurnID: turn, ToolCallID: "reused", Raw: json.RawMessage(
+					`{"status":"completed","rawOutput":{"stdout":"output of ` + turn + `"}}`)},
+			} {
+				event.SessionID = sessionID
+				if _, err := db.RecordPersisted(ctx, canonicalStoreEvent(t, event, "coder")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, tc := range []struct {
+			wanted  string
+			offered int
+		}{{"third", 1}, {"second", 2}, {"first", 3}, {"absent", 3}} {
+			offered := 0
+			got, found, err := db.TranscriptToolPart(ctx, "reused", func(part transcript.UIMessagePart) bool {
+				offered++
+				return strings.Contains(string(part.Output), "output of "+tc.wanted)
+			})
+			if err != nil || found != (tc.wanted != "absent") || offered != tc.offered {
+				t.Fatalf("call of %s = %+v, %t, %v after %d offers", tc.wanted, got, found, err, offered)
+			}
 		}
 	})
 

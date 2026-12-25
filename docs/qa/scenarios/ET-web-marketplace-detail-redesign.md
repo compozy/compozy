@@ -65,3 +65,23 @@ report's session matrix in a future QA cycle.
 Tile Marketplace beside another window on a wide desktop. Check the loading and loaded header
 and rail at 360px and 1024px of pane width. The properties move below the main content when
 narrow. Tab to external links and expand sections with reduced motion enabled.
+
+## Loading, trust and the Server card
+
+1. Open an installed extension in a window narrower than 896px with a slow daemon. While the record
+   loads, the page holds the places of What's inside, Activity and What it can do. When the record
+   arrives, Manage does not drop by the height of those sections. If the record fails, no
+   placeholder stays.
+2. On an entry that the CompozyOS catalog verified, About reads "Official · checked by CompozyOS" or
+   "Community · checked by CompozyOS". It never reads "not verified" beside a verified entry. An
+   unverified entry reads "Community · not verified".
+3. Open an installed extension whose server needs authorization. Authorize and Edit configuration
+   come directly after Status, and Technical details comes last. The head of the open Server card
+   does not repeat the status, and the head of the open About card does not repeat the version.
+   Close a card, and its head shows the status or the version again.
+4. In Portuguese, a catalog entry reads "Do catálogo do CompozyOS", and a server without inputs reads
+   "Nenhuma".
+5. Add an entry that needs a value, then remove it. Both dialogs use the name that the page shows.
+   The removal still asks for the technical name.
+
+QA impact 2026-12-25: this section is new and is not walked.

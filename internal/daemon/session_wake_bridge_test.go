@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +33,6 @@ type sessionWakeManagerStub struct {
 	promptID    string
 	promptOpts  session.SyntheticPromptOpts
 	promptCalls int
-	events      chan acp.AgentEvent
 	ctxErr      error
 	admitted    map[string]bool
 	ledgerErr   error
@@ -54,11 +51,11 @@ func (stub *sessionWakeManagerStub) SyntheticWakeAdmitted(_ context.Context, id,
 	return stub.admitted[messageID] || stub.admitted[id+":"+messageID], stub.ledgerErr
 }
 
-func (stub *sessionWakeManagerStub) PromptSynthetic(
+func (stub *sessionWakeManagerStub) EnqueueSyntheticWake(
 	ctx context.Context,
 	id string,
 	opts session.SyntheticPromptOpts,
-) (<-chan acp.AgentEvent, error) {
+) (store.SessionInputQueueEntry, error) {
 	stub.mu.Lock()
 	defer stub.mu.Unlock()
 	stub.ctxErr = ctx.Err()
@@ -68,7 +65,7 @@ func (stub *sessionWakeManagerStub) PromptSynthetic(
 	if stub.admitted != nil && stub.promptErr == nil {
 		stub.admitted[opts.MessageID] = true
 	}
-	return stub.events, stub.promptErr
+	return store.SessionInputQueueEntry{ID: "inq-1"}, stub.promptErr
 }
 
 func TestSessionWakeBridge(t *testing.T) {
@@ -90,7 +87,7 @@ func TestSessionWakeBridge(t *testing.T) {
 			status:   &session.Info{ID: "parent", State: session.StateActive},
 			admitted: make(map[string]bool),
 		}
-		bridge, err := newSessionWakeBridge(t.Context(), func() sessionWakeSessionManager { return manager }, nil)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +108,7 @@ func TestSessionWakeBridge(t *testing.T) {
 		if err := bridge.shutdown(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		bridge, err = newSessionWakeBridge(t.Context(), func() sessionWakeSessionManager { return manager }, nil)
+		bridge, err = newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,19 +141,13 @@ func TestSessionWakeBridge(t *testing.T) {
 		t.Log("same attention revision: 3 deliveries -> 1 admission; new revision: 1 -> 1")
 	})
 
-	t.Run("Should deliver detached bounded metadata and drain through shutdown", func(t *testing.T) {
+	t.Run("Should deliver detached bounded metadata", func(t *testing.T) {
 		t.Parallel()
 
-		events := make(chan acp.AgentEvent)
 		manager := &sessionWakeManagerStub{
 			status: &session.Info{ID: "parent-1", State: session.StateActive},
-			events: events,
 		}
-		bridge, err := newSessionWakeBridge(
-			testutil.Context(t),
-			func() sessionWakeSessionManager { return manager },
-			slog.New(slog.NewTextHandler(io.Discard, nil)),
-		)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 		if err != nil {
 			t.Fatalf("newSessionWakeBridge() error = %v", err)
 		}
@@ -267,13 +258,8 @@ func TestSessionWakeBridge(t *testing.T) {
 					t.Parallel()
 					manager := &sessionWakeManagerStub{
 						status: tc.recipient,
-						events: make(chan acp.AgentEvent),
 					}
-					bridge, err := newSessionWakeBridge(
-						testutil.Context(t),
-						func() sessionWakeSessionManager { return manager },
-						slog.New(slog.NewTextHandler(io.Discard, nil)),
-					)
+					bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 					if err != nil {
 						t.Fatalf("newSessionWakeBridge() error = %v", err)
 					}
@@ -311,13 +297,8 @@ func TestSessionWakeBridge(t *testing.T) {
 		t.Helper()
 		manager := &sessionWakeManagerStub{
 			status: &session.Info{ID: "parent-1", State: session.StateActive},
-			events: make(chan acp.AgentEvent),
 		}
-		bridge, err := newSessionWakeBridge(
-			testutil.Context(t),
-			func() sessionWakeSessionManager { return manager },
-			slog.New(slog.NewTextHandler(io.Discard, nil)),
-		)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 		if err != nil {
 			t.Fatalf("newSessionWakeBridge() error = %v", err)
 		}
@@ -392,11 +373,7 @@ func TestSessionWakeBridge(t *testing.T) {
 		t.Parallel()
 
 		manager := &sessionWakeManagerStub{status: &session.Info{ID: "parent-1", State: session.StateStopped}}
-		bridge, err := newSessionWakeBridge(
-			testutil.Context(t),
-			func() sessionWakeSessionManager { return manager },
-			nil,
-		)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 		if err != nil {
 			t.Fatalf("newSessionWakeBridge() error = %v", err)
 		}
@@ -418,7 +395,7 @@ func TestSessionWakeBridge(t *testing.T) {
 			t.Fatalf("blocked creator wake = %v, want ErrSpawnWakeSessionNotLive", err)
 		}
 		if manager.promptCalls != 0 {
-			t.Fatalf("PromptSynthetic() calls = %d, want 0", manager.promptCalls)
+			t.Fatalf("EnqueueSyntheticWake() calls = %d, want 0", manager.promptCalls)
 		}
 	})
 
@@ -426,11 +403,7 @@ func TestSessionWakeBridge(t *testing.T) {
 		t.Parallel()
 
 		manager := &sessionWakeManagerStub{status: &session.Info{ID: "parent-1", State: session.StateActive}}
-		bridge, err := newSessionWakeBridge(
-			testutil.Context(t),
-			func() sessionWakeSessionManager { return manager },
-			nil,
-		)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
 		if err != nil {
 			t.Fatalf("newSessionWakeBridge() error = %v", err)
 		}
@@ -446,6 +419,96 @@ func TestSessionWakeBridge(t *testing.T) {
 			t.Fatalf("WakeSpawnCreator() error = %v, want stopping rejection", err)
 		}
 	})
+
+	// Invariant: results of several children share one queue row of the creator, and an alarm that must
+	// still hold at dispatch keeps its own row.
+	for _, tc := range []struct {
+		name  string
+		event session.SpawnWakeEvent
+		key   string
+	}{
+		{
+			name: "Should merge a completed child", key: session.SpawnWakeCoalesceKey,
+			event: session.SpawnWakeEvent{Reason: session.SpawnWakeReasonCompleted, Badge: session.BadgeDone},
+		},
+		{
+			name: "Should merge a stopped child", key: session.SpawnWakeCoalesceKey,
+			event: session.SpawnWakeEvent{Reason: session.SpawnWakeReasonStopped, Badge: session.BadgeStopped},
+		},
+		{
+			name: "Should merge a failed child", key: session.SpawnWakeCoalesceKey,
+			event: session.SpawnWakeEvent{Reason: session.SpawnWakeReasonFailed, Badge: session.BadgeFailed},
+		},
+		{
+			name: "Should keep a request for input separate",
+			event: session.SpawnWakeEvent{
+				Reason: session.SpawnWakeReasonNeedsAttention, Badge: session.BadgeWaitingForInput,
+			},
+		},
+		{
+			name: "Should keep an early stop separate",
+			event: session.SpawnWakeEvent{
+				Reason: session.SpawnWakeReasonNeedsAttention, Badge: session.BadgeNeedsAttention, EndedEarly: true,
+			},
+		},
+		{
+			name: "Should keep a wake of an always-on main separate",
+			event: session.SpawnWakeEvent{
+				Reason: session.SpawnWakeReasonCompleted, Badge: session.BadgeDone, Automatic: true,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &sessionWakeManagerStub{status: &session.Info{ID: "parent-1", State: session.StateActive}}
+			bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.event.ChildSessionID, tc.event.WakeEventID = "child-1", "wake-1"
+			if err := bridge.WakeSpawnCreator(testutil.Context(t), "parent-1", tc.event); err != nil {
+				t.Fatalf("WakeSpawnCreator() error = %v", err)
+			}
+			opts := manager.promptOpts
+			if opts.CoalesceKey != tc.key || (opts.Coalesce != nil) != (tc.key != "") {
+				t.Fatalf("coalesce = %q %+v, want key %q", opts.CoalesceKey, opts.Coalesce, tc.key)
+			}
+			if opts.Coalesce != nil && opts.Coalesce.MaxMembers < 2 {
+				t.Fatalf("coalesce members = %d, want room for several children", opts.Coalesce.MaxMembers)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{
+			name: "Should keep a wake that a full queue refused",
+			err:  &store.SessionInputQueueFullError{SessionID: "parent-1", Cap: 10, Count: 10},
+			want: session.ErrSpawnWakeRetryable,
+		},
+		{
+			name: "Should drop a wake whose creator stopped before admission",
+			err:  session.ErrSessionNotActive, want: session.ErrSpawnWakeSessionNotLive,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &sessionWakeManagerStub{
+				status: &session.Info{ID: "parent-1", State: session.StateActive}, promptErr: tc.err,
+			}
+			bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return manager })
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = bridge.WakeSpawnCreator(testutil.Context(t), "parent-1", validSessionWakeEvent())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("WakeSpawnCreator() error = %v, want %v", err, tc.want)
+			}
+		})
+	}
 }
 
 func validSessionWakeEvent() session.SpawnWakeEvent {
@@ -684,8 +747,12 @@ func TestMonitorSessionTargets(t *testing.T) {
 				"sess-auth": {ID: "sess-auth", State: session.StateStopped, PendingPermission: true},
 				"sess-next": {ID: "sess-next", State: session.StateActive},
 				"sess-down": {ID: "sess-down", State: session.StateStopped, StopReason: store.StopShutdown},
+				"sess-failed": {ID: "sess-failed", State: session.StateActive,
+					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
+				"sess-again": {ID: "sess-again", State: session.StateActive,
+					EndedEarlyTurnID: store.FailedTurnMark("turn-1")},
 			},
-			queues: map[string]int{"sess-next": 1},
+			queues: map[string]int{"sess-next": 1, "sess-again": 1},
 			errs: map[string]error{
 				"sess-gone":  session.ErrSessionNotFound,
 				"sess-moved": store.ErrSessionSuperseded,
@@ -703,6 +770,8 @@ func TestMonitorSessionTargets(t *testing.T) {
 				"sess-gone",
 				"sess-moved",
 				"sess-flaky",
+				"sess-failed",
+				"sess-again",
 			},
 		})
 		want := []monitorpkg.TargetStatus{
@@ -714,6 +783,8 @@ func TestMonitorSessionTargets(t *testing.T) {
 			{SessionID: "sess-gone", State: monitorpkg.TargetStateGone},
 			{SessionID: "sess-moved", State: monitorpkg.TargetStateGone},
 			{SessionID: "sess-flaky", State: monitorpkg.TargetStateUnknown},
+			{SessionID: "sess-failed", State: monitorpkg.TargetStateFailed, TurnFailed: true},
+			{SessionID: "sess-again", State: string(session.BadgeRunning)},
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("ReadTargets() = %+v, want %+v", got, want)

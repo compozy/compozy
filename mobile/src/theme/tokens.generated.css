@@ -125,6 +125,9 @@
   --duration-fast: 120ms;
   --duration-base: 180ms;
   --duration-slow: 260ms;
+  --transition-duration-fast: 120ms;
+  --transition-duration-base: 180ms;
+  --transition-duration-slow: 260ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --distance-item-enter: 4px;
@@ -168,8 +171,6 @@
   --height-sidebar-row: 32px;
   --height-tabs-list: 40px;
   --height-tab-underline: 1.5px;
-  --spacing-count-chip: 19px;
-  --spacing-count-chip-sm: 17px;
   --height-property-row: 30px;
   --spacing-property-row-y: 3px;
   --size-empty-icon: 48px;
@@ -244,6 +245,9 @@
   --duration-shell-fast: 120ms;
   --duration-shell-base: 240ms;
   --duration-shell-slow: 320ms;
+  --transition-duration-shell-fast: 120ms;
+  --transition-duration-shell-base: 240ms;
+  --transition-duration-shell-slow: 320ms;
   --ease-spring: cubic-bezier(0.32, 0.72, 0.28, 1);
   --distance-desk-slide: 4%;
   --distance-workspaces-stage-entry: 8px;
@@ -308,12 +312,12 @@
       --color-canvas: #ffffff;
       --color-canvas-soft: #ffffff;
       --color-sunken: #f7f7f8;
-      --color-surface-2: #f4f4f5;
+      --color-surface-2: #f1f1f3;
       --color-selected: #ededef;
       --color-code-bg: #f6f6f7;
       --color-sidebar: #f7f7f8;
       --color-elevated: #ffffff;
-      --color-hover: #f4f4f5;
+      --color-hover: #f1f1f3;
       --color-disabled: #c4c7cc;
       --color-line: #e6e6e9;
       --color-line-soft: #efeff1;
@@ -364,7 +368,7 @@
       --color-group-8: #47687c;
       --color-group-quiet: #626262;
       --color-neutral: #8a8a90;
-      --color-neutral-ink: #6b6b70;
+      --color-neutral-ink: #63636a;
       --color-neutral-tint: #6e6e7812;
       --color-viz-line: #0a0d1273;
       --color-viz-fill: #0a0d120d;
@@ -391,7 +395,7 @@
       --color-avatar-human-1-fg: #6e5a3f;
       --color-avatar-human-2-bg: #aa828c29;
       --color-avatar-human-2-fg: #74525c;
-      --color-avatar-system-bg: #ffffff;
+      --color-avatar-system-bg: #0a0d120f;
       --color-avatar-system-fg: #6b6b6b;
       --color-background: #ffffff;
       --color-foreground: #1a1a1a;
@@ -442,7 +446,7 @@
       --wallpaper-flat: linear-gradient(#ffffff, #ffffff);
       --wallpaper-thumb-ember: radial-gradient(80% 95% at 12% 110%, #2448e638, transparent 62%), radial-gradient( 75% 90% at 92% -12%, #22555533, transparent 60% ), linear-gradient(180deg, #ffffff, #f2f2f3 60%);
       --wallpaper-thumb-mesh: radial-gradient( 70% 85% at 85% 108%, #0a765038, transparent 60% ), radial-gradient( 85% 95% at 8% -8%, #22555538, transparent 64% ), linear-gradient(180deg, #ffffff, #f2f2f3 60%);
-      --wallpaper-thumb-carbon: radial-gradient(75% 85% at 50% -14%, #0a0d120f, transparent 58%), linear-gradient(180deg, #f4f4f5, #f2f2f3 50%);
+      --wallpaper-thumb-carbon: radial-gradient(75% 85% at 50% -14%, #0a0d120f, transparent 58%), linear-gradient(180deg, #f1f1f3, #f2f2f3 50%);
       --wallpaper-thumb-flat: linear-gradient(#ffffff, #ffffff);
     }
 
@@ -510,7 +514,7 @@
       --color-group-8: #99bdd3;
       --color-group-quiet: #9e9e9e;
       --color-neutral: #7a7a80;
-      --color-neutral-ink: #8a8a90;
+      --color-neutral-ink: #9e9ea4;
       --color-neutral-tint: #96969b0f;
       --color-viz-line: #ffffff6b;
       --color-viz-fill: #ffffff0e;

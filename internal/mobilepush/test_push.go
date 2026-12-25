@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -74,7 +75,8 @@ func (e *Emitter) SendTest(ctx context.Context, device remoteproto.DeviceID) (re
 		return remoteproto.PushTestResult{}, err
 	}
 	event := Event{
-		Kind: KindTest, SessionID: testSessionID, TurnID: rand.Text(), Title: testTitle, Seq: e.now().UnixMilli(),
+		Kind: KindTest, ProfileID: store.DefaultProfileID, SessionID: testSessionID, TurnID: rand.Text(),
+		Title: testTitle, Seq: e.now().UnixMilli(),
 	}.stamp(computer)
 	if device != "" {
 		recipients = slices.DeleteFunc(recipients, func(item Recipient) bool { return item.DeviceID != device })

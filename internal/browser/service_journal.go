@@ -33,6 +33,12 @@ var errCloseUnrecorded = errors.New("browser tab closed without a journal entry"
 func (m *Manager) recordClose(
 	ctx context.Context, a Actor, info *TabSnapshot, values *RedactedValues, reason CloseReason,
 ) error {
+	return m.recordCloseCause(ctx, a, info, values, reason, "")
+}
+
+func (m *Manager) recordCloseCause(
+	ctx context.Context, a Actor, info *TabSnapshot, values *RedactedValues, reason CloseReason, cause string,
+) error {
 	if info.VaultTainted || info.Control.LoginReqID != "" {
 		sanitized := *info
 		sanitized.URL, sanitized.Title = "", ""
@@ -47,6 +53,13 @@ func (m *Manager) recordClose(
 		entry.Summary = "The tab closed because the Loop ended."
 	case CloseIdle:
 		entry.Summary = "The tab closed after the idle timeout."
+	case CloseCrashed:
+		entry.Outcome = journalFailed
+		entry.ErrorCode = browserCloseFailed
+		entry.Summary = "The tab closed after a browser failure."
+		if cause != "" {
+			entry.Summary = "The tab closed after a browser failure: " + cause + "."
+		}
 	}
 	if err := m.recordJournalEntry(ctx, a, info, values, entry); err != nil {
 		slog.WarnContext(ctx, "Cannot record the browser tab closure.", fieldTabID, info.TabID, "error", err)

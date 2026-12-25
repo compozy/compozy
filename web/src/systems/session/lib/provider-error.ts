@@ -14,6 +14,8 @@ export interface ProviderErrorView {
   nextAction: ProviderErrorNextAction;
   occurrenceCount: number;
   firstSeenAt: string | null;
+  /** When the provider accepts work again. Null when the provider did not say. */
+  retryAt: string | null;
 }
 
 const CODES: ReadonlySet<string> = new Set<ProviderErrorCode>([
@@ -38,6 +40,10 @@ function knownDiagnostic(
   return { ...diagnostic, code: diagnostic.code as ProviderErrorCode };
 }
 
+function validInstant(value: string | null | undefined): string | null {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+}
+
 export function providerErrorView(
   event: AgentEventPayload,
   locale: Locale
@@ -47,7 +53,6 @@ export function providerErrorView(
     return null;
   }
   const count = diagnostic.occurrence_count;
-  const firstSeen = diagnostic.first_seen_at;
   return {
     code: diagnostic.code,
     provider: diagnostic.provider?.trim() || m.session_status_the_provider({}, { locale }),
@@ -55,8 +60,8 @@ export function providerErrorView(
       ? (diagnostic.next_action as ProviderErrorNextAction)
       : "inspect",
     occurrenceCount: Number.isFinite(count) && count >= 1 ? Math.floor(count) : 1,
-    firstSeenAt:
-      typeof firstSeen === "string" && Number.isFinite(Date.parse(firstSeen)) ? firstSeen : null,
+    firstSeenAt: validInstant(diagnostic.first_seen_at),
+    retryAt: validInstant(diagnostic.retry_at),
   };
 }
 

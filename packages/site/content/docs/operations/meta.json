@@ -3,9 +3,13 @@
     "icon": "Wrench",
     "pages": [
         "daemon",
+        "networks",
         "desktop-app",
         "desktop-release",
         "mcp-serve",
+        "backup-and-restore",
+        "upgrade-and-rollback",
+        "uninstall",
         "database",
         "support-bundles",
         "telemetry-export",

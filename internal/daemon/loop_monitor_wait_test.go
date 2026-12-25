@@ -547,6 +547,101 @@ func TestMonitorWaitWatchersShouldSettleAndFailClosed(t *testing.T) {
 			t.Fatalf("outage outcome = %#v, %v", outcome, err)
 		}
 	})
+
+	// Invariant: a pull request wait settles only on the result of the current commit.
+	t.Run("Should settle a pull request only on the current commit", func(t *testing.T) {
+		t.Parallel()
+		const oldHead, newHead = "aaaaaaaa11", "bbbbbbbb22"
+		started := time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
+		observe := func(
+			after time.Duration, head string, checks worktree.ForgeChecks,
+		) worktree.PullRequestEntry {
+			number, state, draft, fetchedAt := 42, "open", false, started.Add(after)
+			return worktree.PullRequestEntry{
+				LookupState: "ok",
+				Facts: &worktree.ForgeStatus{
+					Provider: "github", PRNumber: &number, PRState: &state,
+					PRURL: "https://example.test/pull/42", Draft: &draft, Checks: &checks,
+					ReviewDecision: "none", Mergeable: "mergeable", HeadSHA: head, FetchedAt: &fetchedAt,
+				},
+			}
+		}
+		passing := worktree.ForgeChecks{State: "passing", Passed: 1}
+		pending := worktree.ForgeChecks{State: "pending", Pending: 1}
+		none := worktree.ForgeChecks{State: "none"}
+		// Each case must settle on its last observation and on none before it.
+		tests := []struct {
+			name         string
+			until        string
+			head         string
+			observations []worktree.PullRequestEntry
+		}{
+			{
+				name: "Should ignore a result from before the wait", until: dsl.MonitorPRChecksSettled,
+				observations: []worktree.PullRequestEntry{
+					observe(-time.Second, oldHead, passing), observe(time.Minute, newHead, passing),
+				},
+			},
+			{
+				name: "Should wait for the checks of a new commit", until: dsl.MonitorPRChecksSettled,
+				observations: []worktree.PullRequestEntry{
+					observe(0, newHead, none), observe(time.Minute, newHead, pending),
+					observe(2*time.Minute, newHead, passing),
+				},
+			},
+			{
+				name: "Should accept a commit that stays without checks", until: dsl.MonitorPRChecksSettled,
+				observations: []worktree.PullRequestEntry{
+					observe(0, newHead, none), observe(time.Minute, newHead, none),
+					observe(2*time.Minute, newHead, none),
+				},
+			},
+			{
+				name: "Should count the time without checks for each commit", until: dsl.MonitorPRChecksSettled,
+				observations: []worktree.PullRequestEntry{
+					observe(0, oldHead, none), observe(time.Minute, newHead, none),
+					observe(2*time.Minute, newHead, none), observe(3*time.Minute, newHead, none),
+				},
+			},
+			{
+				name: "Should not merge a new commit before its checks exist", until: dsl.MonitorPRReadyToMerge,
+				observations: []worktree.PullRequestEntry{
+					observe(0, newHead, none), observe(2*time.Minute, newHead, none),
+				},
+			},
+			{
+				name: "Should wait until the forge reports the declared commit", until: dsl.MonitorPRChecksSettled,
+				head: "BBBBBBB",
+				observations: []worktree.PullRequestEntry{
+					observe(0, oldHead, passing), observe(time.Minute, newHead, passing),
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				reader := &fakeMonitorPullRequestReader{sequence: tt.observations}
+				outcome, err := (pullRequestMonitorWaiter{
+					reader: func() monitorPullRequestReader { return reader },
+					poll:   time.Millisecond,
+				}).Wait(ctx, monitorWaitTarget{CreatedAt: started, Spec: dsl.MonitorWait{
+					Kind: dsl.MonitorKindPullRequest, Branch: "feature/ci", Until: tt.until, Head: tt.head,
+				}})
+				if err != nil || outcome.Status != monitorWaitStatusSettled || outcome.PullRequest == nil ||
+					outcome.PullRequest.HeadSHA != newHead {
+					t.Fatalf("outcome = %#v, %v, want settled on %s", outcome, err, newHead)
+				}
+				if reader.reads != len(tt.observations) {
+					t.Fatalf("settled after %d observations, want %d", reader.reads, len(tt.observations))
+				}
+				if !reader.since.Equal(started) {
+					t.Fatalf("read since = %s, want the start of the wait %s", reader.since, started)
+				}
+			})
+		}
+	})
 }
 
 type fakeMonitorWaitStore struct {
@@ -731,9 +826,13 @@ func (s *fakeClosedChangeTargets) TargetChanges(
 	return closed, func() {}, nil
 }
 
+// fakeMonitorPullRequestReader reports its sequence in order and then repeats the last entry.
 type fakeMonitorPullRequestReader struct {
-	entry worktree.PullRequestEntry
-	err   error
+	entry    worktree.PullRequestEntry
+	sequence []worktree.PullRequestEntry
+	err      error
+	reads    int
+	since    time.Time
 }
 
 func (r *fakeMonitorPullRequestReader) Branch(context.Context, string, string) (string, error) {
@@ -741,10 +840,14 @@ func (r *fakeMonitorPullRequestReader) Branch(context.Context, string, string) (
 }
 
 func (r *fakeMonitorPullRequestReader) Read(
-	context.Context,
-	string,
-	string,
-	string,
+	_ context.Context,
+	_, _, _ string,
+	since time.Time,
 ) (worktree.PullRequestEntry, error) {
-	return r.entry, r.err
+	r.since = since
+	r.reads++
+	if len(r.sequence) == 0 {
+		return r.entry, r.err
+	}
+	return r.sequence[min(r.reads, len(r.sequence))-1], r.err
 }

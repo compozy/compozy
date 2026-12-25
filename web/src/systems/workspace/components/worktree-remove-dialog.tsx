@@ -1,7 +1,13 @@
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
-import { Trash2, TriangleAlert } from "@compozy/ui/icons";
+import {
+  ArrowRight,
+  GitCommitHorizontalIcon,
+  Trash2,
+  TriangleAlert,
+  type LucideIcon,
+} from "@compozy/ui/icons";
 
 import {
   Alert,
@@ -10,6 +16,7 @@ import {
   Checkbox,
   ConfirmDialog,
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
   MetadataList,
@@ -23,6 +30,7 @@ import {
   removeDialogDescription,
   removeDialogTitle,
   resolveRemoveStage,
+  type WorktreeRemoveStage,
 } from "./worktree-remove-copy";
 import { WorktreePath } from "./worktree-path";
 import { WorktreeRemovalRiskRows } from "./worktree-remove-risk-rows";
@@ -32,6 +40,8 @@ export interface WorktreeRemoveDialogProps {
   onOpenChange: (open: boolean) => void;
   worktree: WorktreePayload;
   refusal: WorktreeRefusal | null;
+  /** Why the last removal failed. Shown only when the refusal has no step of its own. */
+  error?: string | null;
   /** Set once the user has passed through the refusal's force doorway. */
   forceRequested: boolean;
   onRequestForce: () => void;
@@ -46,6 +56,21 @@ export interface WorktreeRemoveDialogProps {
   onOpenSession?: () => void;
 }
 
+/** The mark of the primary action. Only a stage that deletes something shows a deletion mark. */
+function confirmIconForStage(stage: WorktreeRemoveStage): LucideIcon {
+  switch (stage) {
+    case "dirty-refusal":
+      return GitCommitHorizontalIcon;
+    case "bound-running":
+      return ArrowRight;
+    case "force":
+    case "orphaned":
+      return TriangleAlert;
+    default:
+      return Trash2;
+  }
+}
+
 /**
  * Two-step removal (ADR-006). A refusal never becomes a confirm by itself: the
  * user must pass the explicit force doorway, and the force step re-states the
@@ -56,6 +81,7 @@ export function WorktreeRemoveDialog({
   onOpenChange,
   worktree,
   refusal,
+  error,
   forceRequested,
   onRequestForce,
   boundSessions = { running: 0, idle: 0 },
@@ -72,6 +98,8 @@ export function WorktreeRemoveDialog({
   const stage = resolveRemoveStage(refusal, forceRequested, boundSessions);
   const risk = refusal?.risk ?? null;
   const isRefusal = stage === "dirty-refusal" || stage === "orphaned" || stage === "bound-running";
+  // These two primaries leave the checkout as it is, so they do not wear the destructive fill.
+  const keepsWork = stage === "dirty-refusal" || stage === "bound-running";
   const branchOptIn =
     !isRefusal && worktree.branch !== "" ? (
       <Field orientation="horizontal">
@@ -83,7 +111,7 @@ export function WorktreeRemoveDialog({
           data-testid="worktree-remove-delete-branch"
           onCheckedChange={checked => onDeleteBranchChange(checked === true)}
         />
-        <div className="grid gap-1">
+        <FieldContent>
           <FieldLabel htmlFor={branchId}>
             {m.workspace_also_delete_local_branch({}, { locale })}
           </FieldLabel>
@@ -95,21 +123,23 @@ export function WorktreeRemoveDialog({
               ? m.workspace_force_remove_also_deletes_this_branch_when_it({}, { locale })
               : m.workspace_kept_if_it_is_the_main_checkouts_branch_or_the_default({}, { locale })}
           </FieldDescription>
-        </div>
+        </FieldContent>
       </Field>
     ) : null;
 
   const facts = (
     <MetadataList data-testid="worktree-remove-facts">
-      <MetadataList.Row label={m.workspace_branch({}, { locale })}>
-        <MonoId
-          dir="ltr"
-          className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
-          value={worktree.branch}
-          preserveCase
-          size="sm"
-        />
-      </MetadataList.Row>
+      {worktree.branch ? (
+        <MetadataList.Row label={m.workspace_branch({}, { locale })}>
+          <MonoId
+            dir="ltr"
+            className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
+            value={worktree.branch}
+            preserveCase
+            size="sm"
+          />
+        </MetadataList.Row>
+      ) : null}
       <MetadataList.Row label={m.workspace_path({}, { locale })}>
         <WorktreePath wrap path={worktree.path} />
       </MetadataList.Row>
@@ -130,7 +160,7 @@ export function WorktreeRemoveDialog({
             ? boundIdleNote(boundSessions.idle, locale)
             : stage === "force"
               ? m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale })
-              : deleteBranch
+              : deleteBranch || !worktree.branch
                 ? m.workspace_run_history_stays_in_the_workspace({}, { locale })
                 : m.workspace_branch_and_run_history_stay_in_the_workspace({}, { locale })
       }
@@ -186,7 +216,8 @@ export function WorktreeRemoveDialog({
       }
       cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isRemoving}
-      confirmIcon={stage === "force" || stage === "orphaned" ? TriangleAlert : Trash2}
+      error={isRefusal || stage === "downgrade" ? null : error}
+      confirmIcon={confirmIconForStage(stage)}
       onConfirm={() => {
         if (stage === "bound-running") return onOpenSession?.();
         // The refusal's primary is the way out that keeps the work.
@@ -199,6 +230,7 @@ export function WorktreeRemoveDialog({
       contentProps={{ "data-testid": "worktree-remove-dialog", "data-stage": stage }}
       confirmButtonProps={{
         "data-testid": "worktree-remove-submit",
+        ...(keepsWork ? { variant: "default" as const } : {}),
         disabled:
           (stage === "bound-running" && !onOpenSession) ||
           (stage === "dirty-refusal" && !onCommitAndPush),

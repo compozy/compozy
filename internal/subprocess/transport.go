@@ -108,12 +108,14 @@ type transport struct {
 
 	pendingMu    sync.Mutex
 	pending      map[string]chan callResult
+	idle         chan struct{}
 	inboundMu    sync.Mutex
 	inbound      map[string]inboundCancel
 	inboundSeq   atomic.Uint64
 	trackInbound InboundTracker
 
-	writeMu   sync.Mutex
+	// writeSlot holds one token while a frame is on its way to the child.
+	writeSlot chan struct{}
 	handlerWG sync.WaitGroup
 
 	readerDone chan struct{}
@@ -164,6 +166,7 @@ func newTransport(process *Process, maxMessageBytes int) *transport {
 		handlers:        make(map[string]HandlerFunc),
 		pending:         make(map[string]chan callResult),
 		inbound:         make(map[string]inboundCancel),
+		writeSlot:       make(chan struct{}, 1),
 		readerDone:      make(chan struct{}),
 	}
 }
@@ -210,20 +213,18 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 		Method:  method,
 		Params:  params,
 	}
-	if err := t.writeJSON(request); err != nil {
-		t.pendingMu.Lock()
-		delete(t.pending, requestID.key)
-		t.pendingMu.Unlock()
+	if err := t.writeJSON(ctx, request); err != nil {
+		t.forgetPending(requestID.key)
+		if errors.Is(err, errFrameStarted) {
+			t.sendCancel(ctx, method, requestID.raw)
+		}
 		return err
 	}
 
 	select {
 	case response, ok := <-responseCh:
 		if !ok {
-			if transportErr := t.process.currentTransportError(); transportErr != nil {
-				return transportErr
-			}
-			return ErrTransportClosedBeforeResponse
+			return t.unansweredCallError(method)
 		}
 		if response.err != nil {
 			return response.err
@@ -236,34 +237,18 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 		}
 		return nil
 	case <-ctx.Done():
-		t.pendingMu.Lock()
-		delete(t.pending, requestID.key)
-		t.pendingMu.Unlock()
+		t.forgetPending(requestID.key)
 		callErr := fmt.Errorf("subprocess: call %q: %w", method, ctx.Err())
-		if err := t.sendCancel(method, requestID.raw); err != nil {
-			t.process.logger.Debug(
-				"subprocess cancellation notification failed",
-				transportMethodKey,
-				method,
-				transportErrorKey,
-				err,
-			)
-		}
+		t.sendCancel(ctx, method, requestID.raw)
 		return callErr
 	case <-t.process.Done():
-		return t.process.Wait()
+		waitErr := t.process.Wait()
+		if waitErr != nil || method == shutdownMethod {
+			return waitErr
+		}
+		// Only a shutdown request reads a clean exit as its answer.
+		return t.unansweredCallError(method)
 	}
-}
-
-func (t *transport) sendCancel(method string, id json.RawMessage) error {
-	if err := t.writeJSON(rpcRequest{
-		JSONRPC: jsonRPCVersion,
-		Method:  jsonRPCCancel,
-		Params:  rpcCancelParams{ID: id},
-	}); err != nil {
-		return fmt.Errorf("subprocess: cancel %q: %w", method, err)
-	}
-	return nil
 }
 
 func (t *transport) nextRequestID() rpcID {
@@ -281,19 +266,6 @@ func (t *transport) encodeJSONFrame(message any) ([]byte, error) {
 		return nil, fmt.Errorf("subprocess: message exceeds %d bytes", t.maxMessageBytes)
 	}
 	return append(encoded, '\n'), nil
-}
-
-func (t *transport) writeJSON(message any) error {
-	encoded, err := t.encodeJSONFrame(message)
-	if err != nil {
-		return err
-	}
-	t.writeMu.Lock()
-	defer t.writeMu.Unlock()
-	if _, err := t.process.stdin.Write(encoded); err != nil {
-		return fmt.Errorf("subprocess: write frame: %w", err)
-	}
-	return nil
 }
 
 func (t *transport) readLoop() {
@@ -350,7 +322,7 @@ func (t *transport) handleResponse(envelope rpcEnvelope) {
 	t.pendingMu.Lock()
 	responseCh, ok := t.pending[id.key]
 	if ok {
-		delete(t.pending, id.key)
+		t.forgetPendingLocked(id.key)
 	}
 	t.pendingMu.Unlock()
 	if !ok {
@@ -387,7 +359,7 @@ func redactedRPCError(rpcErr *RPCError) *RPCError {
 }
 
 func (t *transport) sendResult(id json.RawMessage, result any) error {
-	return t.writeJSON(rpcResponse{
+	return t.writeJSON(context.Background(), rpcResponse{
 		JSONRPC: jsonRPCVersion,
 		ID:      id,
 		Result:  result,
@@ -395,7 +367,7 @@ func (t *transport) sendResult(id json.RawMessage, result any) error {
 }
 
 func (t *transport) sendError(id json.RawMessage, err *RPCError) error {
-	return t.writeJSON(rpcResponse{
+	return t.writeJSON(context.Background(), rpcResponse{
 		JSONRPC: jsonRPCVersion,
 		ID:      id,
 		Error:   sanitizeRPCErrorForWire(err),
@@ -412,18 +384,6 @@ func sanitizeRPCErrorForWire(err *RPCError) *RPCError {
 		return err
 	}
 	return &RPCError{Code: err.Code, Message: message, Data: data}
-}
-
-func (t *transport) closePending(reason error) {
-	if reason != nil {
-		t.process.recordTransportError(reason)
-	}
-	t.pendingMu.Lock()
-	defer t.pendingMu.Unlock()
-	for key, responseCh := range t.pending {
-		delete(t.pending, key)
-		close(responseCh)
-	}
 }
 
 func (t *transport) failTransport(err error) {

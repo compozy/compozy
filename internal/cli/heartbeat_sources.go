@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -300,7 +299,7 @@ func confirmHeartbeatScriptApproval(cmd *cobra.Command, revoke bool) (bool, erro
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), commandLabel(cmd, prompt)); err != nil {
 		return false, err
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	line, err := readPromptAnswer(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
 	if err != nil {
 		return false, err
 	}

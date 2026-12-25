@@ -144,7 +144,7 @@ export function HostedPhoneApp() {
               { name: computer.name },
               { locale }
             )}
-            className="inline-flex min-h-10 min-w-0 max-w-52 items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
+            className="inline-flex min-h-10 min-w-0 max-w-52 items-center gap-1.5 rounded-pill border border-line bg-card px-2.5 text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
             data-testid="phone-computer-pill"
             onClick={() => model.setComputerMenuOpen(true)}
             type="button"

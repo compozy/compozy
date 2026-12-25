@@ -35,6 +35,8 @@ export interface UseSessionTopbarSlotInput {
   /** Absent for an unbound session — absence is the signal, not a placeholder. */
   worktreeBinding?: SessionTopbarWorktreeBinding;
   session: SessionPayload;
+  /** The session is an always-on main, also where this device may not read the instance. */
+  alwaysOnMain?: boolean;
   isStopping: boolean;
   isUnarchiving: boolean;
   inspectorOpen: boolean;

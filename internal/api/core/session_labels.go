@@ -58,6 +58,9 @@ func respondLabelError(c *gin.Context, err error) {
 	if !ok {
 		e = store.LabelFailure("unavailable", nil)
 	}
+	if err == nil {
+		err = e
+	}
 	status := http.StatusConflict
 	switch e.Code {
 	case "session_label_invalid":
@@ -70,7 +73,7 @@ func respondLabelError(c *gin.Context, err error) {
 		status = 503
 	}
 	c.JSON(
-		status,
+		FailureStatus(c, status, err),
 		contract.ErrorPayload{Code: e.Code, Error: e.Message, Details: e.Details, CurrentRevision: e.CurrentRevision},
 	)
 }

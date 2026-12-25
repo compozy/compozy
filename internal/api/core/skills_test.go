@@ -532,6 +532,52 @@ func TestSkillExposureEndpoints(t *testing.T) {
 			t.Fatalf("unexpose payload = %#v", payload)
 		}
 	})
+
+	t.Run("Should unexpose a deleted skill but keep an unknown name an error", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		skillDir := filepath.Join(root, "skills", "review-checklist")
+		if err := os.MkdirAll(skillDir, 0o755); err != nil {
+			t.Fatalf("MkdirAll(skill) error = %v", err)
+		}
+		scope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+		skill := exposureTestSkill("review-checklist", skillDir, scope)
+		skill.Source = skills.SourceUser
+		agentsRoot := filepath.Join(root, ".agents", "skills")
+		roots := []compozyconfig.SkillRootSpec{{
+			Dir: agentsRoot, SourceSlug: compozyconfig.SkillSourceAgents,
+			Kind: compozyconfig.RootKindPreset, ResourceScope: scope,
+		}}
+		repository := &exposureMemoryStore{}
+		exposed := performSkillExposureRequest(
+			t, newSkillExposureFixture(t, skill, roots, repository, testutil.StubWorkspaceService{}),
+			"/api/skills/review-checklist/expose", `{"targets":["agents"]}`,
+		)
+		if exposed.Code != http.StatusOK {
+			t.Fatalf("expose status = %d, body = %s", exposed.Code, exposed.Body.String())
+		}
+		if err := os.RemoveAll(skillDir); err != nil {
+			t.Fatalf("RemoveAll(skill) error = %v", err)
+		}
+		other := exposureTestSkill("other-skill", root, scope)
+		engine := newSkillExposureFixture(t, other, roots, repository, testutil.StubWorkspaceService{})
+
+		response := performSkillExposureRequest(
+			t, engine, "/api/skills/unknown-skill/unexpose", `{"targets":["agents"]}`,
+		)
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "skill not found") {
+			t.Fatalf("unknown unexpose = %d %s, want skill not found", response.Code, response.Body.String())
+		}
+		response = performSkillExposureRequest(
+			t, engine, "/api/skills/review-checklist/unexpose", `{"targets":["agents"]}`,
+		)
+		if response.Code != http.StatusOK {
+			t.Fatalf("unexpose status = %d, body = %s", response.Code, response.Body.String())
+		}
+		if _, err := os.Lstat(filepath.Join(agentsRoot, "review-checklist")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("link of the deleted skill remains, error = %v", err)
+		}
+	})
 }
 
 func TestSkillPayloadFromSkill(t *testing.T) {

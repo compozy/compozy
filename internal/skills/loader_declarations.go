@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/frontmatter"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	yaml "gopkg.in/yaml.v3"
@@ -56,11 +57,14 @@ func parseMCPServerDecls(skill *Skill, raw any) []MCPServerDecl {
 		}
 
 		server := MCPServerDecl{
-			Name:      strings.TrimSpace(stringValue(entry["name"])),
-			Command:   strings.TrimSpace(stringValue(entry["command"])),
-			Args:      stringSliceValue(skill, "metadata.compozy.mcp_servers", idx, "args", entry["args"]),
-			Env:       stringMapValue(skill, "metadata.compozy.mcp_servers", idx, "env", entry["env"]),
-			SecretEnv: stringMapValue(skill, "metadata.compozy.mcp_servers", idx, "secret_env", entry["secret_env"]),
+			Name:        strings.TrimSpace(stringValue(entry["name"])),
+			Command:     strings.TrimSpace(stringValue(entry["command"])),
+			Args:        stringSliceValue(skill, "metadata.compozy.mcp_servers", idx, "args", entry["args"]),
+			Env:         stringMapValue(skill, "metadata.compozy.mcp_servers", idx, "env", entry["env"]),
+			SecretEnv:   stringMapValue(skill, "metadata.compozy.mcp_servers", idx, "secret_env", entry["secret_env"]),
+			CWD:         strings.TrimSpace(stringValue(entry["cwd"])),
+			HomePolicy:  compozyconfig.MCPHomePolicy(strings.TrimSpace(stringValue(entry["home_policy"]))),
+			ToolTimeout: strings.TrimSpace(stringValue(entry["tool_timeout"])),
 		}
 		if raw, present := entry["disabled"]; present {
 			disabled, ok := raw.(bool)

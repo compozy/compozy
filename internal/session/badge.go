@@ -38,7 +38,7 @@ type BadgeInputs struct {
 	ActivePrompt           bool
 	Stalled                bool
 	Waiting                bool
-	// EndedEarly marks a settled turn that stopped without delivering or open work.
+	// EndedEarly marks a settled turn that failed, or that stopped without delivering or open work.
 	EndedEarly bool
 	// ReturnedFromLater marks a stopped session the daemon brought back from Later.
 	ReturnedFromLater bool
@@ -98,7 +98,7 @@ func seenFailureBadge(input BadgeInputs) Badge {
 }
 
 // settledBadge orders the badges of a session with no turn in flight: open work
-// first, then an early stop that needs the operator, then unseen and seen results.
+// first, then a failed turn or an early stop that needs the operator, then unseen and seen results.
 func settledBadge(input BadgeInputs) Badge {
 	if idleEligibleBadgeInput(input) && input.Waiting {
 		return BadgeWaiting

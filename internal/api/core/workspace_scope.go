@@ -33,14 +33,6 @@ func (s *workspaceScope) SessionWorkspaceID() string {
 	return strings.TrimSpace(s.RegistryID)
 }
 
-func (s *workspaceScope) BodyWorkspaceIDMatches(workspaceID string) bool {
-	trimmed := strings.TrimSpace(workspaceID)
-	if trimmed == "" {
-		return true
-	}
-	return trimmed == strings.TrimSpace(s.ID) || trimmed == strings.TrimSpace(s.RegistryID)
-}
-
 func (h *BaseHandlers) resolveWorkspaceScope(c *gin.Context) (workspaceScope, bool) {
 	if c == nil {
 		return workspaceScope{}, false

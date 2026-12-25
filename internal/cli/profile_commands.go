@@ -22,6 +22,7 @@ func newProfileCommand(deps commandDeps) *cobra.Command {
 func newProfileListCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use: agentListKey, Short: "List profiles",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			profiles, client, err := profileResolutionClientFromDeps(deps)
 			if err != nil {
@@ -43,6 +44,7 @@ func newProfileListCommand(deps commandDeps) *cobra.Command {
 func newProfileCurrentCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use: profileCurrentKey, Short: "Show the active profile",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			profiles, client, err := profileResolutionClientFromDeps(deps)
 			if err != nil {
@@ -154,6 +156,7 @@ func newProfileUpdateCommand(deps commandDeps) *cobra.Command {
 func newProfileOpsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use: profileOpsKey, Short: "List profile lifecycle operations",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			profiles, _, err := profileClientFromDeps(deps)
 			if err != nil {

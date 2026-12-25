@@ -31,6 +31,7 @@ import {
 } from "@compozy/ui";
 
 import { OsPaletteFooter } from "@/systems/os/components/os-palette-footer";
+import { OsPaletteRowMark } from "@/systems/os/components/os-palette-row-mark";
 import { OsShortcutChords } from "@/systems/os/components/os-shortcut-chords";
 import {
   paletteGroupClass,
@@ -143,13 +144,10 @@ export function PaletteAndCheatsheetStandIn({
                         onSelect={() => onRunCommand?.(row.id)}
                         value={row.id}
                       >
-                        <span
-                          aria-hidden="true"
-                          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                        >
-                          <IconComp className="size-3.5" />
-                        </span>
-                        <span className="min-w-0 truncate leading-none">{row.title}</span>
+                        <OsPaletteRowMark>
+                          <IconComp aria-hidden="true" className="size-3.5" />
+                        </OsPaletteRowMark>
+                        <span className="min-w-0 truncate">{row.title}</span>
                         <span className="hidden font-mono text-micro text-subtle sm:inline">
                           {row.id}
                         </span>
@@ -171,13 +169,10 @@ export function PaletteAndCheatsheetStandIn({
                   onSelect={() => onRunCommand?.("shortcuts.cheatsheet")}
                   value="shortcuts.cheatsheet"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
-                  >
-                    <Keyboard className="size-3.5" />
-                  </span>
-                  <span className="min-w-0 truncate leading-none">Keyboard shortcuts</span>
+                  <OsPaletteRowMark>
+                    <Keyboard aria-hidden="true" className="size-3.5" />
+                  </OsPaletteRowMark>
+                  <span className="min-w-0 truncate">Keyboard shortcuts</span>
                   <CommandShortcut>
                     <OsShortcutChords label={platform === "mac" ? "⌘/" : "Ctrl+/"} />
                   </CommandShortcut>

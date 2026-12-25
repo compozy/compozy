@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -75,7 +76,7 @@ func (r *nativeToolPolicyResolver) applyHostedSessionToolPolicy(
 	// Authority enumeration depends on the profile, workspace, and resolved policy, not session identity.
 	scope := plan.scope
 	scope.SessionID, scope.AgentName = "", ""
-	inputs.Session, err = toolspkg.CachedHostedSessionPolicy(ctx, scope, plan.inputs, ceiling,
+	inputs.Session, err = toolspkg.CachedHostedSessionPolicy(ctx, scope, plan.inputs, ceiling, r.toolSecretRevision,
 		func() (toolspkg.SessionToolPolicy, error) {
 			policy, cached, err := r.materializeMCPAuthorityWithTools(ctx, &plan)
 			if err != nil {
@@ -96,6 +97,14 @@ func (r *nativeToolPolicyResolver) applyHostedSessionToolPolicy(
 			return concrete.Session, err
 		})
 	return err
+}
+
+// toolSecretRevision identifies the registered secrets that can change an MCP tool in the policy.
+func (r *nativeToolPolicyResolver) toolSecretRevision() [sha256.Size]byte {
+	if r.readFence == nil {
+		return redact.SecretFingerprint()
+	}
+	return r.readFence().redaction
 }
 
 func hostedCeilingKey(tools, servers []string, intent string, root bool) string {

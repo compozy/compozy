@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 
-import { ListingRow, Time, cn } from "@compozy/ui";
+import { ListingRow, Time, cn, useRelativeTick } from "@compozy/ui";
 
 import {
   automationLocationLabel,
@@ -65,7 +65,8 @@ export function AutomationDetailLink({
 export function AutomationRow({ view, controls }: AutomationRowProps) {
   const locale = useLocale();
 
-  const stat = automationTimeStat(view, locale);
+  const now = useRelativeTick(view.nextRunAt ?? "");
+  const stat = automationTimeStat(view, now, locale);
   const failed = view.lastRun?.status === "failed";
   return (
     <ListingRow

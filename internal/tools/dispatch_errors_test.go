@@ -55,3 +55,28 @@ func TestProviderDisabledToolErrorPromotion(t *testing.T) {
 		}
 	})
 }
+
+// Invariant: a backend timeout keeps the explanation that the backend wrote for the caller.
+// Owner: dispatch error normalization; canonical suite: dispatch_errors_test.go.
+func TestBackendTimeoutErrorNormalization(t *testing.T) {
+	t.Parallel()
+	explained := NewToolError(ErrorCodeTimedOut, "", "limit reached", ErrToolTimedOut, ReasonCallTimedOut)
+	explained.PublicMessage = "The server did not answer in 5m0s."
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "Should keep the explanation of an explained timeout", err: fmt.Errorf("call: %w", explained),
+			want: "The server did not answer in 5m0s."},
+		{name: "Should use the stable text for an unexplained timeout", err: fmt.Errorf("call: %w", ErrToolTimedOut)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := errors.AsType[*ToolError](normalizeBackendError("mcp__demo__slow", tc.err))
+			if !ok || got.Code != ErrorCodeTimedOut || got.ToolID != "mcp__demo__slow" || got.PublicMessage != tc.want {
+				t.Fatalf("normalized timeout = %#v, want public message %q", got, tc.want)
+			}
+		})
+	}
+}

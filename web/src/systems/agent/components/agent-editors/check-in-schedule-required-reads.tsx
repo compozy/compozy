@@ -93,7 +93,10 @@ function ScheduleReadToolField({
         }}
         value={knownTool ? knownTool.tool_id : CUSTOM_TOOL_VALUE}
       >
-        <SelectTrigger className="h-8 bg-canvas text-small-body">
+        <SelectTrigger
+          aria-labelledby={`schedule-read-tool-label-${index}`}
+          className="h-8 bg-canvas text-small-body"
+        >
           <SelectValue>
             {knownTool
               ? toolLabel(knownTool)
@@ -252,7 +255,10 @@ function ScheduleRequiredReadRow({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor={`schedule-read-tool-${index}`}>
+            <FieldLabel
+              htmlFor={`schedule-read-tool-${index}`}
+              id={`schedule-read-tool-label-${index}`}
+            >
               {m.agent_editors_read_tool({}, { locale })}
             </FieldLabel>
             <ScheduleReadToolField

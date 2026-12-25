@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -53,6 +54,8 @@ type Gate struct {
 	// is a string action, {route: node_id}, or {action: <action>, terminal_status: <state>}.
 	OnResult     map[string]any
 	MaxRevisions int
+	// Timeout bounds one evaluation of the complete criteria bundle. Zero means no limit.
+	Timeout time.Duration
 }
 
 // GateFromNode adapts a DSL gate node into the evaluator input.
@@ -275,8 +278,14 @@ type CommandRequest struct {
 // CommandResult captures the deterministic command result.
 type CommandResult struct {
 	ExitCode int
-	Stdout   string
-	Stderr   string
+	// Stdout and Stderr hold the last part of each stream when the runner limits the output.
+	Stdout string
+	Stderr string
+	// StdoutTruncated and StderrTruncated report that the runner discarded the start of a stream.
+	StdoutTruncated bool
+	StderrTruncated bool
+	// StdoutContained reports that a discarded part of stdout held CommandRequest.Contains.
+	StdoutContained bool
 }
 
 // JudgeRunner executes agent-judge criteria.

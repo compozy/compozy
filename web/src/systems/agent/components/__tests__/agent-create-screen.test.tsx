@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -197,16 +198,28 @@ describe("AgentCreateScreen", () => {
     expect(screen.getByTestId("agent-create-name")).toHaveValue("My Mail Bot");
   });
 
-  it("Should replace an untouched starter description written in another language", async () => {
+  it("Should replace an untouched starter written in another language", async () => {
     const user = userEvent.setup();
     renderScreen({
       draft: {
         ...createDefaultAgentCreateDraft(true, "ws_alpha"),
+        displayName: "Assistente de e-mail",
         description: "Acompanha conversas sem resposta e prepara lembretes educados",
+        prompt: m.agent_starter_inbox_body({}, { locale: "pt-BR" }),
       },
     });
+    expect(screen.getByRole("button", { name: "Inbox follow-up" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
     await user.click(screen.getByRole("button", { name: "Daily calendar brief" }));
+    // The chip is pressed only when the prompt is the starter alone, with no text before it.
+    expect(screen.getByRole("button", { name: "Daily calendar brief" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Calendar Brief");
     expect(screen.getByTestId("agent-create-description")).toHaveValue(
       "Sends a concise morning agenda and flags conflicts"
     );
@@ -322,7 +335,7 @@ describe("AgentCreateScreen", () => {
 
     await user.click(screen.getByTestId("agent-create-kind-always-on"));
 
-    expect(screen.getByTestId("agent-create-where")).toHaveTextContent("alpha");
+    expect(screen.getByTestId("agent-create-where")).toHaveAccessibleName("Where it works alpha");
     expect(screen.getByTestId("submit-agent-create")).toHaveTextContent("Create and start");
   });
 
@@ -425,6 +438,18 @@ describe("AgentCreateScreen", () => {
     await user.click(advancedToggle());
 
     expect(screen.queryByText(/mcp/i)).toBeNull();
+  });
+
+  // Invariant: the rich-text editor is not a form control, so its label names it by reference and
+  // moves the focus into it.
+  it("Should name the instructions editor by its label and focus it from there", async () => {
+    const user = userEvent.setup();
+    renderScreen({ draft: validDraft() });
+
+    const editor = await screen.findByRole("textbox", { name: "Instructions" });
+    await user.click(screen.getByText("Instructions", { selector: "label" }));
+
+    expect(editor).toHaveFocus();
   });
 
   it("Should submit once name, prompt and runtime are valid", async () => {
@@ -591,9 +616,9 @@ describe("AgentCreateScreen", () => {
   it("Should retain the draft and stay open when the save fails", () => {
     renderScreen({ draft: validDraft(), submitError: "agent definition already exists" });
 
-    expect(screen.getByTestId("agent-create-submit-error")).toHaveTextContent(
-      "agent definition already exists"
-    );
+    const failure = screen.getByTestId("agent-create-submit-error");
+    expect(within(failure).getByText("Couldn't create this agent")).toBeVisible();
+    expect(within(failure).getByText("agent definition already exists")).toBeVisible();
     expect(screen.getByTestId("agent-create-name")).toHaveValue("Release Captain");
     expect(screen.getByTestId("submit-agent-create")).toBeEnabled();
   });

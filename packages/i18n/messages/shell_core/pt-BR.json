@@ -98,7 +98,7 @@
     "shell_core_profile_delete": "Excluir perfil",
     "shell_core_browser_open": "Abrir navegador",
     "shell_core_browser_new_tab": "Nova aba do navegador",
-    "shell_core_browser_journal": "Abrir diário de navegação do projeto",
+    "shell_core_browser_journal": "Abrir histórico do navegador do projeto",
     "shell_core_browser_annotate": "Anotar página",
     "shell_core_browser_toggle_devtools": "Mostrar ou ocultar DevTools",
     "shell_core_browser_clear_profile": "Limpar perfil do navegador",

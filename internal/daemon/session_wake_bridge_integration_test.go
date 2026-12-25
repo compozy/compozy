@@ -22,11 +22,7 @@ func TestSessionWakeBridgeRealACPIntegration(t *testing.T) {
 	t.Run("Should deliver a pending child stop to the successor main through real ACP", func(t *testing.T) {
 		t.Parallel()
 		h := newHeartbeatSourceRuntime(t, false, false)
-		bridge, err := newSessionWakeBridge(
-			t.Context(),
-			func() sessionWakeSessionManager { return nil },
-			discardLogger(),
-		)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,11 +94,7 @@ func TestSessionWakeBridgeRealACPIntegration(t *testing.T) {
 	t.Run("Should run one main turn for each settled provenance child through real ACP", func(t *testing.T) {
 		t.Parallel()
 		h := newHeartbeatSourceRuntime(t, false, false)
-		bridge, err := newSessionWakeBridge(
-			t.Context(),
-			func() sessionWakeSessionManager { return h.manager },
-			discardLogger(),
-		)
+		bridge, err := newSessionWakeBridge(func() sessionWakeSessionManager { return h.manager })
 		if err != nil {
 			t.Fatal(err)
 		}

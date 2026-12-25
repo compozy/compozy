@@ -745,6 +745,43 @@ func TestPipeRunnerContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should let a closed command run its TERM trap", func(t *testing.T) {
+		t.Parallel()
+		marker := filepath.Join(t.TempDir(), "cleaned")
+		proc := startTestProc(t, ProcSpec{
+			Argv: []string{
+				"sh", "-c", `trap 'echo done > "$1"; exit 0' TERM; echo ready; sleep 300 & while :; do wait; done`,
+				"sh", marker,
+			},
+			Mode: ModePipe,
+		})
+		if line, err := readUntilContaining(bufio.NewReader(proc.Reader()), "ready"); err != nil {
+			t.Fatalf("read readiness = %q error=%v", line, err)
+		}
+		if err := proc.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		exit, err := proc.Wait(t.Context())
+		if err != nil || exit.Cause != "exited" || exit.Code == nil || *exit.Code != 0 {
+			t.Fatalf("Wait() = %#v error=%v, want the exit of the trap", exit, err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("the closed command did not run its trap: %v", err)
+		}
+	})
+
+	t.Run("Should report a killed and closed command by its signal only", func(t *testing.T) {
+		t.Parallel()
+		proc := startTestProc(t, ProcSpec{Argv: []string{"sleep", "300"}, Mode: ModePipe})
+		if err := errors.Join(proc.Kill(SignalKILL), proc.Close()); err != nil {
+			t.Fatalf("Kill(KILL) and Close() error = %v", err)
+		}
+		exit, err := proc.Wait(t.Context())
+		if err != nil || exit.Cause != "signaled" || exit.Signal == nil || *exit.Signal != string(SignalKILL) {
+			t.Fatalf("Wait() = %#v error=%v, want SIGKILL without an error", exit, err)
+		}
+	})
+
 	t.Run("Should escalate an ignored pipe HUP to a process-group kill [UT-007]", func(t *testing.T) {
 		t.Parallel()
 		proc := startTestProc(t, ProcSpec{

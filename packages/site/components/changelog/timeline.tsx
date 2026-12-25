@@ -152,9 +152,9 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
           className="flex w-full cursor-pointer flex-wrap items-baseline gap-x-4 gap-y-1 rounded-[12px] bg-transparent px-4 py-1.5 text-left outline-none transition-colors hover:bg-site-light-040 focus-visible:ring-2 focus-visible:ring-brand"
         >
           <span className="font-mono text-[13.5px] text-fg/80 lg:hidden">{release.version}</span>
-          <span className="min-w-0 flex-1 text-[15.5px] text-muted-foreground">
+          <h2 className="m-0 min-w-0 flex-1 text-[15.5px] font-normal text-muted-foreground">
             {release.title}
-          </span>
+          </h2>
           <span className="text-[13px] text-subtle lg:hidden">
             {formatDate(release.date, locale)}
           </span>
@@ -176,14 +176,14 @@ function Entry({ release, branch }: { release: TimelineRelease; branch: boolean 
       <article className="relative overflow-hidden rounded-[22px] border border-site-light-090 bg-site-light-025 p-6 transition-[border-color,background-color] duration-300 group-hover/entry:border-site-light-200 group-hover/entry:bg-site-light-040 md:p-8">
         <MobileMeta release={release} />
         <Flags release={release} />
-        <Link
-          href={href}
-          className="mt-3 block cursor-pointer bg-transparent p-0 text-left outline-none focus-visible:underline"
-        >
-          <span className="block font-display text-[26px]/[1.12] tracking-[-0.02em] text-balance text-fg md:text-[36px]/[1.08]">
+        <h2 className="m-0 mt-3 font-display text-[26px]/[1.12] font-normal tracking-[-0.02em] text-balance text-fg md:text-[36px]/[1.08]">
+          <Link
+            href={href}
+            className="block cursor-pointer bg-transparent p-0 text-left outline-none focus-visible:underline"
+          >
             {release.title}
-          </span>
-        </Link>
+          </Link>
+        </h2>
         {capture ? (
           <ProductWindow glow={false} className="mt-6 bg-site-light-050">
             <img

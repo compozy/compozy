@@ -29,7 +29,7 @@ Quando o agente confirma o direcionamento em tempo real, o sistema salva uma ún
 
 A resposta de uma sessão ocupada contém `disposition`, `steer_delivery`, `turn_id`, `entry_id`, `message_id`, `idempotency_key`, `queue_position` e `replayed`. Respostas sem direcionamento omitem `steer_delivery`. HTTP e UDS retornam esse objeto em `prompt`. A saída JSON da CLI e as ferramentas nativas usam a mesma estrutura. Os campos antigos `status` e `delivery` e os campos da fila continuam disponíveis durante o período de compatibilidade. Consulte `steer_delivery` para saber o resultado da injeção. O campo antigo `delivery` descreve a programação do envio.
 
-Se você omitir `expected_turn_id`, o daemon registra o turno atual ao aceitar a solicitação. Se você informar um ID, a correspondência é obrigatória. Um ID desatualizado retorna `409 active_turn_mismatch` com `current_turn_id` antes de qualquer alteração na fila ou cancelamento. Na CLI, use `--expected-turn` para exigir essa correspondência. A flag antiga `--expected-turn-id` continua disponível com um aviso de descontinuação até a versão 0.5.0.
+Se você omitir `expected_turn_id`, o daemon registra o turno atual ao aceitar a solicitação. Se você informar um ID, a correspondência é obrigatória. Um ID desatualizado retorna `409 active_turn_mismatch` com `current_turn_id` antes de qualquer alteração na fila ou cancelamento. Na CLI, use `--expected-turn` para exigir essa correspondência. A flag antiga `--expected-turn-id` ainda funciona com um aviso de descontinuação. Uma versão futura a remove.
 
 Se não souber se o envio foi aceito, preserve os dois identificadores retornados ao tentar novamente.
 
@@ -89,7 +89,7 @@ Por exemplo, outro cliente pode limpar a fila enquanto você salva uma edição.
 
 A lista da fila e o status da sessão incluem `queue: {entries, cap}` para que os clientes exibam o limite antes de uma recusa. `entries` conta todas as entradas pendentes. `cap` limita as entradas do operador. Mensagens de agentes e ativações do daemon não consomem essa cota. Quando a fila está cheia, HTTP e UDS retornam `409 queue_full` com `queue_cap` e `queue_count` no diagnóstico. O sistema ainda aceita direcionamentos e substituições por interrupção no limite da fila. Uma interrupção sem texto nem anexos apenas encerra o turno ativo, sem criar substituição.
 
-As mensagens adicionais do daemon usam a mesma fila persistente com `owner_kind: "synthetic"`. Elas conservam os metadados do prompt após reiniciar e compartilham a ordem de envio com as mensagens humanas. Ativações de monitores pendentes para uma sessão formam uma única entrada que informa `coalesced_wakes`. Os prompts do mecanismo de Goals permanecem internos. A consulta e a contagem da fila os excluem. Limpar, editar, promover e remover entradas da fila não afeta esses prompts. Para pausar ou interromper o trabalho de um Goal, use os controles próprios dele.
+As mensagens adicionais do daemon usam a mesma fila persistente com `owner_kind: "synthetic"`. Elas conservam os metadados do prompt após reiniciar e compartilham a ordem de envio com as mensagens humanas. Ativações de monitores pendentes para uma sessão formam uma única entrada que informa `coalesced_wakes`. Os resultados das sessões filhas formam uma segunda entrada da mesma maneira. Os prompts do mecanismo de Goals permanecem internos. A consulta e a contagem da fila os excluem. Limpar, editar, promover e remover entradas da fila não afeta esses prompts. Para pausar ou interromper o trabalho de um Goal, use os controles próprios dele.
 
 ## Peça ao agente para compactar o contexto (experimental)
 
@@ -124,6 +124,8 @@ HTTP e UDS oferecem a mesma busca:
 | `POST /api/sessions/search/index/rebuild`       | Só para o operador. `202`. A criação ocorre em segundo plano. A requisição não tem efeito durante uma criação. |
 
 A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. Uma linha de `sessions` tem `match` quando `match_count` é maior que 0. `truncated` informa quais grupos têm mais resultados.
+
+Cada linha repete os comandos de barra, os recursos do provider e a política de permissões da sessão. Envie `include_capabilities=false` para receber linhas pequenas nesta busca ou em `GET /api/sessions`. Nesse caso, `available_commands` e as listas de `lineage.permission_policy` ficam vazias, e `runtime.acp_caps` não aparece. A leitura de uma sessão sempre os retorna.
 
 Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`, todos os grupos ficam vazios.
 

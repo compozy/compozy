@@ -64,9 +64,16 @@ type Service struct {
 	attempt      *loginAttempt
 	progress     map[chan SignInEvent]struct{}
 	session      deviceSession
-	retryAt      time.Time
-	retryErr     error
-	backoff      time.Duration
+	retry        refreshRetry
+}
+
+// refreshRetry holds the wait after a failed refresh. Its times have no monotonic part, because that clock stops
+// while the computer sleeps.
+type refreshRetry struct {
+	err     error
+	backoff time.Duration
+	// background is the next scheduled attempt. access is the next attempt for a caller that waits for credentials.
+	background, access time.Time
 }
 
 type deviceSession struct {
@@ -180,8 +187,7 @@ func (s *Service) transitionLocked(ctx context.Context, next *Installation, sess
 	s.updateGateLocked()
 	s.wakeGateLocked()
 	s.session = session
-	s.retryAt, s.backoff = time.Time{}, 0
-	s.retryErr = nil
+	s.retry = refreshRetry{}
 	s.signalRefresh()
 	return nil
 }
@@ -276,12 +282,20 @@ func reauthReason(err error) string {
 }
 
 func (s *Service) postponeRefreshLocked(err error) {
-	s.backoff = min(maxRefreshBackoff, max(minRefreshBackoff, 2*s.backoff))
-	now := s.clock.Now()
-	s.retryAt = now.Add(max(s.backoff, cloudclient.RetryDelay(now, err)))
-	s.retryErr = err
+	now := s.wallNow()
+	backoff := min(maxRefreshBackoff, max(minRefreshBackoff, 2*s.retry.backoff))
+	asked := cloudclient.RetryDelay(now, err)
+	s.retry = refreshRetry{
+		err: err, backoff: backoff,
+		background: now.Add(max(backoff, asked)),
+		// The user waits here, so a long outage must not extend the wait after the network returns.
+		access: now.Add(max(minRefreshBackoff, asked)),
+	}
 	s.signalRefresh()
 }
+
+// wallNow omits the monotonic reading, so a deadline also passes while the computer sleeps.
+func (s *Service) wallNow() time.Time { return s.clock.Now().Round(0) }
 
 func (s *Service) refreshLoop() {
 	for s.ctx.Err() == nil {
@@ -290,7 +304,7 @@ func (s *Service) refreshLoop() {
 		var next time.Time
 		token := s.token != "" && (current.Source == SourceToken || current.State != SignedIn)
 		if token || (current.State == SignedIn && current.Source == SourceSession) {
-			next = cmp.Or(s.retryAt, current.LastValidatedAt.Add(dailyRefresh))
+			next = cmp.Or(s.retry.background, current.LastValidatedAt.Add(dailyRefresh))
 		}
 		s.mu.Unlock()
 		if next.IsZero() {
@@ -328,7 +342,7 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
 	s.mu.Lock()
-	current, session, retryAt, retryErr := s.installation, s.session, s.retryAt, s.retryErr
+	current, session, retry := s.installation, s.session, s.retry
 	valid := !s.closed && s.generation == g && current.State == SignedIn
 	s.mu.Unlock()
 	if !valid {
@@ -340,16 +354,14 @@ func (s *Service) refresh(g *generation, forAccess bool) (cloudclient.Credential
 	case SourceLink:
 		return cloudclient.Credentials{}, ErrSignInRequired
 	}
-	now := s.clock.Now()
-	if forAccess && session.usable(now) {
+	now := s.wallNow()
+	switch {
+	case forAccess && session.usable(now):
 		return cloudclient.Credentials{Key: session.key, AccessToken: session.access}, nil
-	}
-	if now.Before(retryAt) ||
-		(!forAccess && retryAt.IsZero() && now.Before(current.LastValidatedAt.Add(dailyRefresh)) && !session.unsaved) {
-		if !forAccess {
-			return cloudclient.Credentials{}, nil
-		}
-		return cloudclient.Credentials{}, retryErr
+	case forAccess && now.Before(retry.access):
+		return cloudclient.Credentials{}, retry.err
+	case !forAccess && now.Before(cmp.Or(retry.background, current.LastValidatedAt.Add(dailyRefresh))):
+		return cloudclient.Credentials{}, nil
 	}
 	session, err := s.rotateSession(&current, session, now)
 	s.mu.Lock()
@@ -420,8 +432,7 @@ func (s *Service) saveRefreshLocked(session deviceSession, now time.Time) error 
 	}
 	s.session.unsaved = false
 	s.installation = next
-	s.retryAt, s.backoff = time.Time{}, 0
-	s.retryErr = nil
+	s.retry = refreshRetry{}
 	s.signalRefresh()
 	return nil
 }

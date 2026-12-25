@@ -119,10 +119,11 @@ export function useSessionRewind(workspaceId: string) {
         ...sessionDetailOptions(workspaceId, sessionId, computerId),
         staleTime: 0,
       });
+      const rewind = isRemoteComputerId(computerId)
+        ? rewindSession(workspaceId, sessionId, parent.profile_name, request, signal, computerId)
+        : rewindSession(workspaceId, sessionId, parent.profile_name, request, signal);
       try {
-        return await (isRemoteComputerId(computerId)
-          ? rewindSession(workspaceId, sessionId, parent.profile_name, request, signal, computerId)
-          : rewindSession(workspaceId, sessionId, parent.profile_name, request, signal));
+        return await rewind;
       } catch (error) {
         if (!lockedRequest && shouldReleaseEditAttempt(error)) {
           attempt.current = null;

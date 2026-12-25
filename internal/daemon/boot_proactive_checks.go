@@ -69,6 +69,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		Timeout:             cfg.TriageTimeout,
 		MaxConcurrent:       hb.MaxConcurrentTriage,
 		BatchSize:           hb.MaxWakesPerCycle,
+		AgentSlotAvailable:  manager.AgentSlotAvailable,
 	}, d.now)
 	if err != nil {
 		return fmt.Errorf("daemon: create proactive checks: %w", err)
@@ -80,7 +81,11 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	})
 	service.SetPauseHandler(state.agentInstances.Service.ApplyPause)
 	if err := service.Recover(ctx); err != nil {
-		return errors.Join(err, service.Shutdown(ctx))
+		if ctx.Err() != nil {
+			return errors.Join(err, service.Shutdown(context.WithoutCancel(ctx)))
+		}
+		// The checks retry on each maintenance tick, so one interrupted check does not stop the daemon.
+		state.logger.Error("daemon: proactive check recovery failed; continuing without blocking boot", "error", err)
 	}
 	state.agentInstances.Checks = service
 	state.agentInstances.CheckSettings = service

@@ -166,6 +166,30 @@ describe("Profile lifecycle dialogs", () => {
     expect(screen.getByTestId("profile-rename-confirm")).toBeDisabled();
   });
 
+  it("Should close rename from its header, and not while it saves", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const props = {
+      open: true,
+      onOpenChange,
+      profile: "marketing",
+      newName: "growth",
+      onNewNameChange: vi.fn(),
+      plan: undefined,
+      planLoading: false,
+      acceptedRepos: [],
+      onToggleRepo: vi.fn(),
+      onRename: vi.fn(),
+    };
+    const { rerender } = render(<ProfileRenameDialog {...props} isPending={false} />);
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    rerender(<ProfileRenameDialog {...props} isPending />);
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+  });
+
   it("Should disable archive and delete while their plans are refetching", () => {
     const archive = render(
       <ProfileArchiveDialog

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -324,6 +326,152 @@ func TestPipe(t *testing.T) {
 			err := <-done
 			if err == nil || IsCanceledFetchReply(err) != tc.canceled {
 				t.Fatalf("Unexpected classification for %s, %d, %q: %v", tc.method, tc.code, tc.message, err)
+			}
+		}
+	})
+	t.Run("Should answer the commands of a target that went away and keep the others", func(t *testing.T) {
+		t.Parallel()
+		for _, end := range []string{
+			`{"method":"Target.detachedFromTarget","sessionId":"root","params":{"sessionId":"child"}}`,
+			`{"id":%d,"error":{"code":-32001,"message":"Session with given id not found."}}`,
+		} {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			t.Cleanup(cancel)
+			child := async(func() error { return c.Call(ctx, "child", 0, "Fetch.enable", nil, nil) })
+			m := p.next(t, "Fetch.enable")
+			live := async(func() error { return c.Call(ctx, "live", 0, "Page.enable", nil, nil) })
+			other := p.next(t, "Page.enable")
+			if m.SessionID != "child" || other.SessionID != "live" {
+				t.Fatal("The commands reached the wrong sessions.")
+			}
+			if strings.Contains(end, "%d") {
+				end = fmt.Sprintf(end, m.ID)
+			}
+			p.send(t, end)
+			if err := <-child; !errors.Is(err, ErrTargetDetached) || !errors.Is(err, os.ErrClosed) {
+				t.Fatalf("Detached command = %v", err)
+			}
+			p.ack(t, other)
+			if err := <-live; err != nil {
+				t.Fatalf("Command of the live target = %v", err)
+			}
+		}
+	})
+	t.Run(
+		"Should refuse renderer commands after a crash until a navigation starts another renderer",
+		func(t *testing.T) {
+			t.Parallel()
+			c, p := newPeer(t, MaxFrameSize)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			events, err := c.SubscribeEvents(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const script = "Runtime.evaluate"
+			run := func(method string) <-chan error {
+				return async(func() error { return c.Call(ctx, "page", 0, method, nil, nil) })
+			}
+			pending := run(script)
+			p.next(t, script)
+			p.send(t, `{"sessionId":"page","method":"Inspector.targetCrashed"}`)
+			if err := <-pending; !errors.Is(err, ErrTargetCrashed) {
+				t.Fatalf("Pending command of the stopped renderer = %v", err)
+			}
+			for _, method := range []string{script, "Page.getFrameTree"} {
+				if err := <-run(method); !errors.Is(err, ErrTargetCrashed) {
+					t.Fatalf("%s after the crash = %v", method, err)
+				}
+			}
+			if err := c.FenceTakeover(ctx, 1); err != nil {
+				t.Fatalf("The stopped renderer still holds the page: %v", err)
+			}
+			pass := func(method string) {
+				t.Helper()
+				done := run(method)
+				p.ack(t, p.next(t, method))
+				if err := <-done; err != nil {
+					t.Fatalf("%s = %v", method, err)
+				}
+			}
+			pass("Page.getNavigationHistory")
+			pass("Page.navigate")
+			pass(script)
+			p.send(t, `{"sessionId":"page","method":"Inspector.targetCrashed"}`)
+			p.send(t, `{"sessionId":"page","method":"Inspector.targetReloadedAfterCrash"}`)
+			for e := range events {
+				if e.Method == "Inspector.targetReloadedAfterCrash" {
+					break
+				}
+			}
+			pass(script)
+		},
+	)
+	t.Run("Should fail only the command whose reply is above the limit", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, 4096)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		const evaluate = "Runtime.evaluate"
+		run := func(result any) error {
+			done := async(func() error { return c.Call(ctx, "page", 1, evaluate, nil, result) })
+			value, err := json.Marshal(
+				map[string]any{"list": []int{1, 2}, "text": strings.Repeat(`}],"result":`, 1000)},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.send(t, fmt.Sprintf(`{"id":%d,"result":{"value":%s},"sessionId":"page"}`, p.next(t, evaluate).ID, value))
+			return <-done
+		}
+		var result struct{ Value any }
+		if err := run(&result); !errors.Is(err, ErrFrameTooLarge) {
+			t.Fatalf("Large reply = %v", err)
+		}
+		if err := run(nil); err != nil {
+			t.Fatalf("Command without a result = %v", err)
+		}
+		done := async(func() error { return c.Call(ctx, "other", 0, "Page.enable", nil, nil) })
+		p.ack(t, p.next(t, "Page.enable"))
+		if err := <-done; err != nil {
+			t.Fatalf("Command of another tab = %v", err)
+		}
+	})
+	t.Run("Should deliver an event above the limit without the end of its long texts", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, 4096)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		events, err := c.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for encoded, text := range map[string]string{
+			"x": "x", `\"`: `"`, `\\`: `\`, `\u00e9`: "é", "€": "€", `{\"result\":[`: `{"result":[`,
+		} {
+			p.send(t, fmt.Sprintf(
+				`{"method":"Fetch.requestPaused","params":{"request":{"postData":"%s","url":"https://example.test/"},`+
+					`"requestId":"held"},"sessionId":"page"}`, strings.Repeat(encoded, 5000)))
+			select {
+			case e := <-events:
+				var paused struct {
+					RequestID string
+					Request   struct{ PostData, URL string }
+				}
+				if err := json.Unmarshal(e.Params, &paused); err != nil {
+					t.Fatal(err)
+				}
+				body := paused.Request.PostData
+				if e.SessionID != "page" || paused.RequestID != "held" ||
+					paused.Request.URL != "https://example.test/" {
+					t.Fatalf("The event lost its request: %s %+v", e.SessionID, paused)
+				}
+				if len(body) >= 4096 || body == "" || !strings.HasPrefix(strings.Repeat(text, 5000), body) {
+					t.Fatalf("%s: the text is not a short prefix: %q", encoded, body)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
 			}
 		}
 	})

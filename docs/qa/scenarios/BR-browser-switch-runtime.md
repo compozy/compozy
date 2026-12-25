@@ -31,6 +31,9 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
     - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
     - Set a phone size and the dark color scheme. Repeat the DevTools cycle. Confirm that the page keeps both settings.
     - Load a frame that its server forbids. Confirm that `compozy browser logs` shows the browser error.
+    - Open a desktop page with a payment form or a consent dialog in a frame of another site.
+      Have an agent read a snapshot and click a button of that frame. Repeat after a DevTools cycle.
+      Expect the content of the frame in the tree, and no `frame:` entry for it in `omitted`.
     - Search the page with **Find**. Confirm that the match has a highlight.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
 12. Open two desktop pages as the operator. Record both IDs, groups and positions. Select the second page.
@@ -43,6 +46,10 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
     - Select **Show in folder** beside a finished file. Confirm that Downloads contains the original and a numbered copy.
     - Interrupt a resumable transfer. Restore the connection. Check that the transfer completes with the same filename.
     - Interrupt a transfer that cannot resume. Check that the list shows the failure and that all saved files remain intact.
+    - Disconnect the network during a transfer and do not restore it. Verify that the list shows a failure after about two minutes.
+    - Start a large transfer. Select **Cancel** beside it. Verify that the row goes away and that Downloads has no partial file.
+    - On a Mac, run `xattr -p com.apple.quarantine` on a saved file. Verify that the value names CompozyOS.
+      Repeat for a file that waited for **Save**. Download an app that is not signed and verify that macOS refuses to open it.
     - Start a download without a click. Repeat with a download that starts six seconds after your click.
     - Have an agent download a file on the desktop page. Then click another download link in that document.
     - Verify that all four files wait for **Save**. Check that the agent received no file artifact.
@@ -52,8 +59,13 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
 18. Click a page control that requests full screen. Confirm that no prompt appears and the app window retains its bounds.
     Repeat with a **Copy** button and with pointer lock. Have an agent click each control and confirm that the request fails.
-19. On a fresh site, request clipboard read, camera and microphone access, and location access.
-20. Check each prompt for the site origin and a plain action.
+19. On a fresh site, request clipboard read, the microphone, the camera, and then both devices.
+20. Check each prompt for the site origin and a plain action. Request the location. Expect a refusal without a prompt.
+    - In a signed build on a Mac, allow the camera on the site. Verify that macOS asks one time and that the site shows a picture.
+    - Turn off the camera for CompozyOS in System Settings. Request the camera again.
+      Verify that the site gets a refusal and that the app names the setting.
+    - Install two client certificates. Open a site that asks for one. Verify that no certificate goes to the site before you select it.
+      Select **Deny** in a new app session. Verify that the site opens without a certificate or shows its own error.
 21. Open the same unused local port in separate desktop and headless profiles.
 22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 23. Start a popup during a headless-to-desktop switch. Confirm that the switch completes and only the migrated tabs remain.

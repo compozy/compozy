@@ -23,6 +23,8 @@ import {
   Pill,
 } from "@compozy/ui";
 
+import { inlineMessage } from "@/lib/inline-message";
+
 import type { SshHostSuggestionFixture } from "../mocks/remote-computers-fixtures";
 
 export interface SshTargetDraft {
@@ -130,6 +132,7 @@ export function AddComputerSshPicker({
         <FieldLabel htmlFor="add-computer-ssh-host">{m.computers_host({}, { locale })}</FieldLabel>
         <CommandSelect onOpenChange={setOpen} open={open}>
           <CommandSelectTrigger
+            fieldLabel={m.computers_host({}, { locale })}
             icon={<ServerIcon aria-hidden="true" className="size-3.5" />}
             id="add-computer-ssh-host"
             label={triggerLabel}
@@ -238,9 +241,10 @@ export function AddComputerSshPicker({
           <AlertTitle>{m.computers_not_supported_over_ssh({}, { locale })}</AlertTitle>
           <AlertDescription className="flex flex-col gap-1.5">
             <span>
-              {m.computers_this_computers_system_isnt_supported_over_ssh_link({}, { locale })}{" "}
-              <span className="font-mono text-mono-id text-fg">compozy remote link</span>
-              {m.computers_instead({}, { locale })}
+              {inlineMessage(
+                command => m.computers_system_not_supported_over_ssh({ command }, { locale }),
+                <span className="font-mono text-mono-id text-fg">compozy remote link</span>
+              )}
             </span>
             {onSwitchToCommand ? (
               <button

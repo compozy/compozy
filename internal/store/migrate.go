@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"time"
 )
 
@@ -31,6 +32,9 @@ type MigrationStream struct {
 	// Reconciliation optionally completes one published migration whose schema
 	// change already exists without its recorded version.
 	Reconciliation *MigrationReconciliation
+	// ManyDatabases marks a stream that owns one file for each session or workspace. An open that
+	// applies no migration is then logged at DEBUG, because a daemon opens thousands of them.
+	ManyDatabases bool
 }
 
 // StreamStatus describes the applied state of one migration stream.
@@ -75,7 +79,11 @@ func applyMigrationStream(
 		if _, err := prepareMigrationPlan(inspection.directory); err != nil {
 			return fmt.Errorf("store: prepare migration stream %q: %w", stream.Name, err)
 		}
-		logMigrationStreamStatus(ctx, inspection.status, startedAt)
+		level := slog.LevelInfo
+		if stream.ManyDatabases {
+			level = slog.LevelDebug
+		}
+		logMigrationStreamStatus(ctx, level, inspection.status, startedAt)
 		return nil
 	}
 	bootstrapped, err := tryBootstrapMigrationStream(ctx, db, stream, inspection)
@@ -139,12 +147,12 @@ func logAppliedMigrationStream(
 	if err != nil {
 		return err
 	}
-	logMigrationStreamStatus(ctx, status, startedAt)
+	logMigrationStreamStatus(ctx, slog.LevelInfo, status, startedAt)
 	return nil
 }
 
-func logMigrationStreamStatus(ctx context.Context, status StreamStatus, startedAt time.Time) {
-	migrationLogger(ctx).InfoContext(ctx, "store.migrations.applied",
+func logMigrationStreamStatus(ctx context.Context, level slog.Level, status StreamStatus, startedAt time.Time) {
+	migrationLogger(ctx).Log(ctx, level, "store.migrations.applied",
 		"stream", status.Stream,
 		"version", status.Version,
 		"applied_count", status.AppliedCount,

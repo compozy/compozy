@@ -1,12 +1,16 @@
 import { applyTranscriptDelta } from "@compozy/client-core";
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/transcript_tools";
 import { swarmAndOperatorTranscript } from "../../mocks/session-message-transcripts";
 import { extensionMessageSource, isOperatorPrompt } from "../session-message-payload";
 import { describe, expect, it } from "vitest";
 
 import { flattenTranscriptMessages, type SessionTranscriptData } from "../session-transcript-query";
+import { shareTranscriptData } from "../session-transcript-sharing";
 import {
   threadMessagesForTranscript,
   toReadonlyThreadMessages,
+  toThreadMessageLikes,
 } from "@/systems/session/lib/session-thread-repository";
 import type { SessionMessage, SessionTranscriptPage } from "../../types";
 
@@ -96,6 +100,95 @@ describe("session transcript presentation", () => {
     expect(otherView[1]).toBe(initial[1]);
     expect(threadMessagesForTranscript(transcriptData([first, second]))).toBe(initial);
     expect(toReadonlyThreadMessages([other, second])).toBe(otherView);
+  });
+
+  // Invariant: a stream frame replaces the live message, and a part that it did not change keeps
+  // its converted form. Owning layer: thread projection; canonical suite: this file.
+  it("Should keep the converted parts that a stream frame did not change", () => {
+    const live = (answer: string) =>
+      message("turn-a", [
+        {
+          type: "tool-Read",
+          toolCallId: "call-1",
+          state: "output-available",
+          input: { file_path: "main.go" },
+          output: { content: "package main" },
+        },
+        {
+          type: "data-compozy-event",
+          data: {
+            type: "transcript_marker.created",
+            turn_id: "turn-a",
+            timestamp: "2026-07-07T12:00:00Z",
+            raw: { kind: "transcript_marker.prompt_steered", summary: "Steered" },
+          },
+        },
+        { type: "text", text: answer },
+      ] as unknown as NonNullable<SessionMessage["parts"]>);
+    const before = transcriptData([live("First")]);
+    const frame = applyTranscriptDelta(
+      before,
+      {
+        cursor: 2,
+        entries: [{ message: live("First words"), sequence: 2, start_sequence: 1 }],
+        epoch: 1,
+        generation: 1,
+        has_more: false,
+        max_sequence: 2,
+        session_id: "sess-live",
+      },
+      2
+    );
+    const after = shareTranscriptData(before, frame) as SessionTranscriptData;
+
+    const held = toThreadMessageLikes(flattenTranscriptMessages(before))[0]!.content;
+    const next = toThreadMessageLikes(flattenTranscriptMessages(after))[0]!.content;
+    expect(next[0]).toBe(held[0]);
+    expect(next[1]).toBe(held[1]);
+    expect(next[2]).toMatchObject({ type: "text", text: "First words" });
+  });
+
+  it("Should give an unchanged call the turn and the time that a later frame brings", () => {
+    const call = {
+      type: "tool-Read",
+      toolCallId: "call-1",
+      state: "input-available",
+      input: {},
+    };
+    const recorded = {
+      type: "data-compozy-event",
+      data: {
+        type: "tool_call",
+        turn_id: "turn-a",
+        tool_call_id: "call-1",
+        timestamp: "2026-07-07T12:00:00Z",
+      },
+    };
+    const convert = (parts: readonly unknown[]) =>
+      toThreadMessageLikes([
+        message("turn-a", parts as unknown as NonNullable<SessionMessage["parts"]>),
+      ])[0]!.content[0];
+
+    expect(convert([call])).not.toHaveProperty("turnId");
+    expect(convert([call, recorded])).toMatchObject({
+      turnId: "turn-a",
+      timestamp: "2026-07-07T12:00:00Z",
+    });
+  });
+
+  it("Should state a failure without a text in the language of the reader", () => {
+    const failed = message("failed", [
+      { type: "tool-Read", toolCallId: "call-1", state: "output-error", input: {} },
+    ] as unknown as NonNullable<SessionMessage["parts"]>);
+    const data = transcriptData([failed]);
+    const expectFailure = (locale: Locale) =>
+      expect(threadMessagesForTranscript(data, locale)[0]!.content[0]).toMatchObject({
+        result: { error: m.transcript_tools_tool_execution_failed({}, { locale }) },
+      });
+
+    expectFailure("en");
+    expectFailure("pt-BR");
+    expectFailure("en");
   });
 
   // Invariant: provider failure precedence is recomputed across the current

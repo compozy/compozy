@@ -1092,6 +1092,21 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, transcriptOperation, "limit", openapi3.ParameterInQuery, false)
 				assertParameter(t, transcriptOperation, "before_sequence", openapi3.ParameterInQuery, false)
 				assertParameterAbsent(t, transcriptOperation, "after_sequence", openapi3.ParameterInQuery)
+				assertEnumValues(
+					t,
+					parameterSchema(t, transcriptOperation, "tool_images", openapi3.ParameterInQuery),
+					contract.SessionToolImagesInline,
+					contract.SessionToolImagesReference,
+				)
+				imageOperation := operationFor(
+					t,
+					doc,
+					"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
+					"GET",
+				)
+				assertParameter(t, imageOperation, "digest", openapi3.ParameterInPath, true)
+				assertParameter(t, imageOperation, "tool_call_id", openapi3.ParameterInQuery, true)
+				assertResponseStatus(t, imageOperation, 404)
 				transcriptResponse := jsonResponseSchema(t, transcriptOperation, 200)
 				assertRequired(
 					t,
@@ -2770,6 +2785,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved extension input state field: no historical extension input schemas found")
 		}
 		addNativeReadPagingSchemas(t, baseline)
+		addLogsPageSchemas(t, baseline)
 		addManualJobWaitParameters(t, baseline)
 		if addToolDescriptorSchemaFields(baseline) == 0 {
 			t.Fatal("approved output_views and remote_scope additions: no historical tool descriptors found")
@@ -2779,6 +2795,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSettingsMCPHeaderPresence(t, baseline)
 		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
+		correctSessionTimeoutRemovalRelease(t, baseline)
+		deprecateObservabilityTranscriptSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
 		addWindowManagerTabHookSchemas(t, baseline)
@@ -2957,6 +2975,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
+		// A session list and a search accept a choice to leave out the repeated capabilities of each row.
+		addSessionCatalogCapabilitiesParameter(t, baseline, current)
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
@@ -3012,6 +3032,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
 		addTranscriptSearchWords(t, baseline, current)
+		addTranscriptToolImages(t, baseline, current)
 		addBrowserAnnotationFields(t, baseline, newComponents)
 		addBrowserUXSchemas(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)
@@ -3021,6 +3042,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addTerminalAppearance(t, baseline)
 		addTerminalOwnershipContext(t, baseline)
 		addMobileAppSchemas(t, baseline)
+		addToolReadAgentNotFoundBody(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -3034,6 +3056,19 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			)
 		}
 	})
+}
+
+// A tool read answers 404 with a tool error for an unknown agent. The profile error stays the first body.
+func addToolReadAgentNotFoundBody(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	for _, read := range []struct{ path, method string }{
+		{"/api/tools", "get"}, {"/api/tools/search", "post"}, {"/api/toolsets", "get"},
+	} {
+		responses := nodeAt(t, baseline, "paths", read.path, read.method, "responses")
+		notFound := nodeAt(t, responses, "404", "content", "application/json")
+		toolError := nodeAt(t, responses, "500", "content", "application/json", "schema")
+		notFound["schema"] = map[string]any{"oneOf": []any{notFound["schema"], toolError}}
+	}
 }
 
 // Marketplace catalog metadata and discovery notices are approved additive contracts.
@@ -3199,7 +3234,7 @@ func addSessionLabelFields(t *testing.T, baseline, components map[string]any) {
 		component         string
 		signature, fields []string
 	}{
-		{"SessionPayload", []string{"agent_name", "attachable", "runtime", "state"}, []string{
+		{"SessionPayload", []string{"id", "agent_name", "attachable", "runtime", "state"}, []string{
 			"label_root_id", "session_labels", "label_revision", "label_sort_key", "label_last_activity_at",
 		}},
 		{"SessionCatalogResponse", []string{"sessions", "page", "ancestors"}, []string{"label_buckets", "label_catalog_revision"}},
@@ -3874,6 +3909,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	}
 	if addToolErrorCode(baseline, string(tools.ErrorCodeAttentionRequiresAction)) == 0 {
 		t.Fatal("approved mark-seen tool error: no historical tool error enums found")
+	}
+	// A tool scope that names an unknown agent has its own code; existing codes stay unchanged.
+	if addToolErrorCode(baseline, string(tools.ErrorCodeAgentNotFound)) == 0 {
+		t.Fatal("approved unknown agent tool error: no historical tool error enums found")
 	}
 	// #1149: additive Goal wait status and attention reasons; no existing value is removed.
 	if addGoalWaitSchemas(baseline) == 0 {
@@ -5860,7 +5899,7 @@ func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
 func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[string]any) {
 	t.Helper()
 	source := components["SessionPayload"].(map[string]any)["properties"].(map[string]any)
-	if addSchemaPropertiesBySignature(baseline, []string{"agent_name", "attachable", "runtime", "state"}, 0,
+	if addSchemaPropertiesBySignature(baseline, []string{"id", "agent_name", "attachable", "runtime", "state"}, 0,
 		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
 		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
 	}
@@ -5987,6 +6026,43 @@ func addSessionCatalogAncestorsSchema(t *testing.T, baseline map[string]any) {
 			t.Fatalf("session ancestors: %s has no sessions schema", path)
 		}
 		properties["ancestors"] = properties["sessions"]
+	}
+}
+
+// addSessionCatalogCapabilitiesParameter inserts include_capabilities after include_health on each session
+// list. The document comparison reads only the schema of a parameter, and it has no history of the search.
+// So the helper also pins the parameter in the current document.
+func addSessionCatalogCapabilitiesParameter(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	want := map[string]any{
+		"in": "query", "name": "include_capabilities", "schema": map[string]any{"type": "boolean"},
+	}
+	named := func(name string) func(any) bool {
+		return func(parameter any) bool { return parameter.(map[string]any)["name"] == name }
+	}
+	for _, path := range []string{
+		"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/search",
+	} {
+		parameters, _ := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
+		index := slices.IndexFunc(parameters, named("include_capabilities"))
+		if index < 0 {
+			t.Fatalf("%s: include_capabilities parameter is missing", path)
+		}
+		actual := maps.Clone(parameters[index].(map[string]any))
+		delete(actual, "description")
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("%s: include_capabilities parameter = %#v, want %#v", path, actual, want)
+		}
+		if path == "/api/sessions/search" {
+			continue
+		}
+		operation := nodeAt(t, baseline, "paths", path, "get")
+		historical, _ := operation["parameters"].([]any)
+		health := slices.IndexFunc(historical, named("include_health"))
+		if health < 0 {
+			t.Fatalf("%s: historical list parameters are missing include_health", path)
+		}
+		operation["parameters"] = slices.Insert(historical, health+1, any(want))
 	}
 }
 
@@ -7795,7 +7871,7 @@ func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string
 		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
 		{
 			"SessionPayload",
-			[]string{"agent_name", "attachable", "runtime", "state"},
+			[]string{"id", "agent_name", "attachable", "runtime", "state"},
 			[]string{"computer_move", "computer_move_request"},
 			0,
 		},
@@ -8061,7 +8137,8 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 				properties["mode"] != nil {
 				properties["definition_digest"] = map[string]any{"type": "string"}
 			}
-			if properties["lineage"] != nil && properties["runtime"] != nil && properties["queue"] != nil {
+			if properties["id"] != nil && properties["lineage"] != nil && properties["runtime"] != nil &&
+				properties["queue"] != nil {
 				properties["mcp_summary"] = sessionProperties["mcp_summary"]
 			}
 			if properties["auth_acp_method"] != nil && properties["runtime_provider"] != nil &&

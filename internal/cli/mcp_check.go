@@ -57,11 +57,29 @@ func newMCPCheckCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, outputBundle{
 				jsonValue: result,
 				human: func() (string, error) {
-					return fmt.Sprintf("%s: %s\n", result.Name, humanState("mcp_runtime.", state)), nil
+					return fmt.Sprintf(
+						"%s: %s\n%s",
+						result.Name,
+						humanState("mcp_runtime.", state),
+						mcpStartHint(&result),
+					), nil
 				},
 			})
 		},
 	}
 	addMCPAuthTargetFlags(cmd, &opts)
 	return cmd
+}
+
+// mcpCommandFailure is the failure class of a stdio server that did not start.
+const mcpCommandFailure = "command"
+
+// mcpStartHint explains the private home of a stdio server that did not start.
+func mcpStartHint(server *contract.SettingsMCPServerItemPayload) string {
+	if server.RuntimeStatus == nil || server.RuntimeStatus.FailureClass != mcpCommandFailure ||
+		server.Launch == nil || server.Launch.Home != mcpHomeIsolated {
+		return ""
+	}
+	return humanLabel("The server has its own home folder. If it needs the files or the sign-ins in your home "+
+		"folder, set home_policy to operator.") + "\n"
 }

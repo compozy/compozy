@@ -1,13 +1,17 @@
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rootCertificates } from "node:tls";
+import type { App } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { BrowserSession, browserUserAgent, PartitionGrants, tlsKey } from "../browser-session";
+import { refuseClientCertificates } from "../client-certificate";
 import { GuestGestures } from "../guest-gestures";
 import { NavigationGuard } from "../navigation";
 import type { UntrustedCertificate } from "../page-certificates";
+import type { MediaDevice } from "../page-permissions";
 import { certificateOf, electronFixture, origin, policy, userAgent } from "./browser-fixture";
 
 const a = "https://a.invalid";
@@ -87,6 +91,10 @@ function attachedSession(grants = new PartitionGrants("", "incognito-0123456789a
     window: electron.browserWindow,
     check: vi.fn(async () => true),
     prompt: vi.fn(async () => true),
+    choose: vi.fn<(message: string, choices: readonly string[]) => Promise<number | undefined>>(
+      async () => 0
+    ),
+    useDevices: vi.fn<(devices: readonly MediaDevice[]) => Promise<boolean>>(async () => true),
     open: vi.fn(),
     dependent: vi.fn(() => true),
     dependents: vi.fn(),
@@ -109,22 +117,63 @@ function attachedSession(grants = new PartitionGrants("", "incognito-0123456789a
 }
 
 describe("Electron partition handlers", () => {
-  it.each([
-    ["media", "use your camera and microphone"],
-    ["geolocation", "access your location"],
-    ["clipboard-read", "read the clipboard"],
+  it.each<[string, string, { mediaTypes?: string[]; mediaType?: string }]>([
+    ["media", "use your camera and microphone", { mediaTypes: ["audio", "video"] }],
+    ["media", "use your microphone", { mediaTypes: ["audio"], mediaType: "audio" }],
+    ["media", "use your camera", { mediaTypes: ["video"], mediaType: "video" }],
+    ["clipboard-read", "read the clipboard", {}],
   ])(
-    "names the site and action only for a same-origin main frame requesting %s",
-    async (permission, action) => {
+    "names the site and action only for a same-origin main frame requesting %s to %s",
+    async (permission, action, options) => {
       const { request, guestPolicy, check } = attachedSession();
-      expect(await request(permission, { requestingUrl: b })).toBe(false);
-      expect(await request(permission, { isMainFrame: false })).toBe(false);
+      expect(await request(permission, { ...options, requestingUrl: b })).toBe(false);
+      expect(await request(permission, { ...options, isMainFrame: false })).toBe(false);
       expect(guestPolicy.prompt).not.toHaveBeenCalled();
-      expect(await request(permission)).toBe(true);
+      expect(await request(permission, options)).toBe(true);
       expect(guestPolicy.prompt).toHaveBeenCalledExactlyOnceWith(`Allow ${a} to ${action}?`);
-      expect(check(permission)).toBe(true);
+      expect(check(permission, options)).toBe(true);
     }
   );
+
+  it("stores one answer for each device, and reads an older answer as both", async () => {
+    const { check, request, guestPolicy } = attachedSession();
+    const permits = (mediaType: string) => check("media", { mediaType });
+    expect(await request("media", { mediaTypes: ["audio"] })).toBe(true);
+    expect(["audio", "video", "unknown"].map(permits)).toEqual([true, false, false]);
+    expect(await request("media", { mediaTypes: ["audio"] })).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledOnce();
+    expect(await request("media", { mediaTypes: ["video"] })).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledTimes(2);
+    // Together, the two answers cover a request for both devices.
+    expect(await request("media", { mediaTypes: ["audio", "video"] })).toBe(true);
+    expect(guestPolicy.prompt).toHaveBeenCalledTimes(2);
+
+    const older = attachedSession();
+    older.grants.allow(JSON.stringify([a, "media"]));
+    expect(older.check("media", { mediaType: "audio" })).toBe(true);
+    expect(older.check("media", { mediaType: "video" })).toBe(true);
+    expect(await older.request("media", { mediaTypes: ["video"] })).toBe(true);
+    expect(older.guestPolicy.prompt).not.toHaveBeenCalled();
+  });
+
+  it("gives and stores no device that the system keeps from the app", async () => {
+    const { check, request, guestPolicy } = attachedSession();
+    const camera = { mediaTypes: ["video"] };
+    const stored = () => check("media", { mediaType: "video" });
+    guestPolicy.prompt.mockResolvedValueOnce(false);
+    expect(await request("media", camera)).toBe(false);
+    // The system asks its own question only after the operator accepts the site.
+    expect(guestPolicy.useDevices).not.toHaveBeenCalled();
+    guestPolicy.useDevices.mockResolvedValueOnce(false);
+    expect(await request("media", camera)).toBe(false);
+    expect(guestPolicy.useDevices).toHaveBeenCalledExactlyOnceWith(["camera"]);
+    expect(stored()).toBe(false);
+    expect(await request("media", camera)).toBe(true);
+    expect(stored()).toBe(true);
+    // The operator can turn off the camera of the app in the system later.
+    guestPolicy.useDevices.mockResolvedValueOnce(false);
+    expect(await request("media", camera)).toBe(false);
+  });
 
   // UT-039
   it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
@@ -212,7 +261,7 @@ describe("Electron partition handlers", () => {
     );
   });
 
-  it.each(["notifications", "local-fonts", "hid", "usb", "serial"])(
+  it.each(["notifications", "local-fonts", "geolocation", "hid", "usb", "serial"])(
     "denies %s without a prompt",
     async permission => {
       const { request, guestPolicy, check } = attachedSession();
@@ -236,20 +285,20 @@ describe("Electron partition handlers", () => {
     expect(check("media", {}, productContents)).toBe(false);
     expect(check("media", { embeddingOrigin: b })).toBe(false);
     expect(check("media", { securityOrigin: b })).toBe(false);
-    expect(check("geolocation")).toBe(false);
-    expect(await request("geolocation", { requestingUrl: b })).toBe(false);
-    expect(await request("geolocation", { isMainFrame: false })).toBe(false);
+    expect(check("clipboard-read")).toBe(false);
+    expect(await request("clipboard-read", { requestingUrl: b })).toBe(false);
+    expect(await request("clipboard-read", { isMainFrame: false })).toBe(false);
     expect(guestPolicy.prompt).not.toHaveBeenCalled();
-    expect(await request("geolocation")).toBe(true);
-    expect(check("geolocation")).toBe(true);
-    expect(await request("geolocation")).toBe(true);
+    expect(await request("clipboard-read")).toBe(true);
+    expect(check("clipboard-read")).toBe(true);
+    expect(await request("clipboard-read")).toBe(true);
     expect(guestPolicy.prompt).toHaveBeenCalledOnce();
     window.isVisible.mockReturnValue(false);
-    expect(check("geolocation")).toBe(false);
-    expect(await request("geolocation")).toBe(false);
+    expect(check("clipboard-read")).toBe(false);
+    expect(await request("clipboard-read")).toBe(false);
     window.isVisible.mockReturnValue(true);
     window.isDestroyed.mockReturnValue(true);
-    expect(check("geolocation")).toBe(false);
+    expect(check("clipboard-read")).toBe(false);
     expect(await request("media")).toBe(false);
     window.isDestroyed.mockReturnValue(false);
     guest.close();
@@ -326,6 +375,110 @@ describe("Electron partition handlers", () => {
     const late = intercept(owned);
     guest.close();
     expect(await late).toBe(true);
+  });
+
+  it("checks a request of a worker with an open page of the origin that started it", async () => {
+    const { intercept, guest, guestPolicy } = attachedSession();
+    const worker = { url: a + "/sw.js", resourceType: "script", initiatorOrigin: a };
+    expect(await intercept(worker)).toBe(false);
+    expect(guestPolicy.check).toHaveBeenCalledExactlyOnceWith(worker.url, "script", false, policy);
+    guestPolicy.check.mockResolvedValueOnce(false);
+    expect(await intercept(worker)).toBe(true);
+    guestPolicy.check.mockClear();
+    expect(await intercept({ ...worker, url: origin })).toBe(true);
+    expect(await intercept({ ...worker, resourceType: "mainFrame" })).toBe(true);
+    expect(await intercept({ ...worker, initiatorOrigin: b })).toBe(true);
+    expect(await intercept({ ...worker, initiatorOrigin: "null" })).toBe(true);
+    expect(await intercept({ url: worker.url, resourceType: "script" })).toBe(true);
+    expect(guestPolicy.check).not.toHaveBeenCalled();
+
+    // A service worker can load the next document before the page shows it.
+    const next = { url: b + "/", resourceType: "xhr", initiatorOrigin: b };
+    guest.emit("did-start-navigation", { url: next.url, isSameDocument: false });
+    expect(await intercept(next)).toBe(false);
+    const frame = "https://frame.invalid";
+    guest.mainFrame.framesInSubtree = [{ origin: b }, { origin: frame }];
+    guest.emit("did-navigate");
+    expect(await intercept(next)).toBe(false);
+    expect(await intercept({ ...next, initiatorOrigin: frame })).toBe(false);
+    expect(await intercept(worker)).toBe(true);
+    const late = intercept(next);
+    guest.close();
+    expect(await late).toBe(true);
+    expect(await intercept(next)).toBe(true);
+  });
+
+  it("sends only the client certificate that the operator selects, and stores no answer", async () => {
+    const { guest, guestPolicy, window } = attachedSession();
+    const certificates = [certificateOf("1", "work.invalid"), certificateOf("2", "home.invalid")];
+    const answers = vi.fn();
+    const select = () => {
+      const event = { preventDefault: vi.fn() };
+      const { promise, resolve } = Promise.withResolvers<unknown>();
+      answers.mockImplementationOnce(resolve);
+      guest.emit("select-client-certificate", event, "a.invalid:443", certificates, answers);
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+      return promise;
+    };
+    guestPolicy.choose.mockResolvedValueOnce(1);
+    expect(await select()).toBe(certificates[1]);
+    expect(guestPolicy.choose).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^a\.invalid asks/u),
+      [
+        expect.stringContaining("work.invalid, from Orchard CA"),
+        expect.stringContaining("home.invalid, from Orchard CA"),
+      ]
+    );
+    guestPolicy.choose.mockResolvedValueOnce(undefined);
+    expect(await select()).toBeUndefined();
+    guestPolicy.choose.mockRejectedValueOnce(new Error("window closed"));
+    expect(await select()).toBeUndefined();
+    window.isDestroyed.mockReturnValueOnce(true);
+    expect(await select()).toBeUndefined();
+    expect(guestPolicy.choose).toHaveBeenCalledTimes(3);
+    const late = select();
+    guest.close();
+    expect(await late).toBeUndefined();
+    expect(answers).toHaveBeenCalledTimes(5);
+  });
+
+  it("asks one time for the connections that a page opens to one server together", async () => {
+    const { guest, guestPolicy } = attachedSession();
+    const question = Promise.withResolvers<number | undefined>();
+    guestPolicy.choose.mockReturnValueOnce(question.promise);
+    const select = (server: string) => {
+      const { promise, resolve } = Promise.withResolvers<unknown>();
+      const certificates = [certificateOf("1", "work.invalid"), certificateOf("2", "home.invalid")];
+      const event = { preventDefault: vi.fn() };
+      guest.emit("select-client-certificate", event, server, certificates, resolve);
+      return promise;
+    };
+    const answers = Promise.all([select("a.invalid:443"), select("a.invalid:443")]);
+    expect(guestPolicy.choose).toHaveBeenCalledOnce();
+    // Another server is another question.
+    expect(await select("b.invalid:443")).toMatchObject({ data: "1" });
+    expect(guestPolicy.choose).toHaveBeenCalledTimes(2);
+    question.resolve(1);
+    expect(await answers).toMatchObject([{ data: "2" }, { data: "2" }]);
+    await select("a.invalid:443");
+    expect(guestPolicy.choose).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives no client certificate to contents that are not a page of the Browser", () => {
+    const app = new EventEmitter();
+    refuseClientCertificates(app as unknown as App);
+    const answer = vi.fn();
+    const select = (defaultPrevented: boolean) => {
+      const event = { defaultPrevented, preventDefault: vi.fn() };
+      const list = [certificateOf("1")];
+      app.emit("select-client-certificate", event, null, "a.invalid:443", list, answer);
+      return event.preventDefault;
+    };
+    expect(select(false)).toHaveBeenCalledOnce();
+    expect(answer).toHaveBeenCalledExactlyOnceWith();
+    // A page already took this question, and Electron accepts only one answer.
+    select(true);
+    expect(answer).toHaveBeenCalledOnce();
   });
 
   it("binds certificate decisions to the fingerprint, error, origin and living guest", async () => {

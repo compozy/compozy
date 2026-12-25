@@ -4,6 +4,7 @@ import {
   isClarifyEventData,
   isCompactionItemData,
   parseClarifyEvent,
+  parseProviderFailure,
   type AgentEventPayload,
 } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
@@ -157,8 +158,8 @@ function isSessionError(event: AgentEventPayload): boolean {
 
 function errorText(event: AgentEventPayload, { computerName, locale }: Place): string {
   const error =
-    textOf(event.failure?.summary) ??
-    textOf(event.error) ??
+    parseProviderFailure(event.failure?.summary).detail ??
+    parseProviderFailure(event.error).detail ??
     textOf(event.text) ??
     m.mobile_transcript_turn_not_completed({}, { locale });
   // The provider account is on the computer, so the phone cannot sign in to it (US-016.EC-2).
@@ -224,6 +225,10 @@ function markerRow(marker: Marker, key: string, locale: Locale): TranscriptRow |
   ) {
     const removed = m.mobile_transcript_queued_removed({}, { locale });
     return notice(key, "info", removed, marker.kind);
+  }
+  if (marker.kind === `${MARKER}tools_unavailable`) {
+    const unavailable = m.mobile_transcript_tools_unavailable({}, { locale });
+    return notice(key, "warning", unavailable, marker.kind);
   }
   if (SILENT_MARKER.test(marker.kind) || !text) return null;
   return notice(key, markerTone(marker.kind), text, marker.kind);

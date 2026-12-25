@@ -17,9 +17,13 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 
 	settingspkg "github.com/compozy/compozy/internal/settings"
-	"github.com/compozy/compozy/internal/store"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 )
+
+// settingsSessionCounter counts the stored sessions without a read of their rows.
+type settingsSessionCounter interface {
+	CountSessions(ctx context.Context) (int64, error)
+}
 
 type settingsRuntimeSurface struct {
 	mcpStatusCache    settingsMCPStatusCache
@@ -28,6 +32,7 @@ type settingsRuntimeSurface struct {
 	config            compozyconfig.Config
 	startedAt         time.Time
 	sessions          SessionManager
+	sessionCatalog    settingsSessionCounter
 	observer          Observer
 	automation        automationRuntime
 	mcpAuthStore      mcpauth.TokenStore
@@ -101,7 +106,7 @@ func newSettingsRuntimeSurface(d *Daemon, state *bootState) (*settingsRuntimeSur
 		lookupSecret = d.getenv
 	}
 
-	return &settingsRuntimeSurface{
+	surface := &settingsRuntimeSurface{
 		digestKey:         digestKey,
 		state:             state,
 		config:            state.cfg,
@@ -127,7 +132,11 @@ func newSettingsRuntimeSurface(d *Daemon, state *bootState) (*settingsRuntimeSur
 		now:               now,
 		pid:               pid,
 		info:              info,
-	}, nil
+	}
+	if catalog, ok := state.registry.(settingsSessionCounter); ok {
+		surface.sessionCatalog = catalog
+	}
+	return surface, nil
 }
 
 func (d *Daemon) settingsInfoSnapshot() Info {
@@ -170,31 +179,29 @@ func (s *settingsRuntimeSurface) GeneralRuntimeStatus(
 		return status, nil
 	}
 
-	health, err := s.observer.Health(ctx)
+	summary, err := s.observer.RuntimeSummary(ctx)
 	if err != nil {
-		return settingspkg.DaemonRuntimeStatus{}, fmt.Errorf("daemon: settings general runtime health: %w", err)
+		return settingspkg.DaemonRuntimeStatus{}, fmt.Errorf("daemon: settings general runtime summary: %w", err)
 	}
 	totalSessions, err := s.totalSessions(ctx)
 	if err != nil {
 		return settingspkg.DaemonRuntimeStatus{}, fmt.Errorf("daemon: settings general runtime sessions: %w", err)
 	}
 
-	status.UptimeSeconds = health.UptimeSeconds
-	status.ActiveSessions = health.ActiveSessions
-	status.ActiveAgents = health.ActiveAgents
+	status.UptimeSeconds = summary.UptimeSeconds
+	status.ActiveSessions = summary.ActiveSessions
+	status.ActiveAgents = summary.ActiveAgents
 	status.TotalSessions = totalSessions
-	status.Version = strings.TrimSpace(health.Version)
+	status.Version = strings.TrimSpace(summary.Version)
 	return status, nil
 }
 
-// totalSessions uses the count that the daemon status reports. ListAll hydrates every
+// totalSessions counts the catalog rows. The status summary and ListAll read the metadata of every
 // stored session, which costs seconds on a large catalog.
 func (s *settingsRuntimeSurface) totalSessions(ctx context.Context) (int, error) {
-	if reader, ok := s.sessions.(interface {
-		StatusSummary(context.Context) (store.SessionStatusSummary, error)
-	}); ok {
-		summary, err := reader.StatusSummary(ctx)
-		return summary.Total, err
+	if s.sessionCatalog != nil {
+		count, err := s.sessionCatalog.CountSessions(ctx)
+		return int(count), err
 	}
 	sessions, err := s.sessions.ListAll(ctx)
 	return len(sessions), err

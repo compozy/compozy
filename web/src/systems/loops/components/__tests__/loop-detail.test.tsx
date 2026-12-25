@@ -1,4 +1,5 @@
 import { fireEvent, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithTopbar } from "@/test/render-with-topbar";
@@ -278,6 +279,72 @@ describe("LoopDetailView pending reads", () => {
     expect(trigger).not.toHaveTextContent("Manual only");
     openRail(/Automations/);
     expect(screen.getByText("Loading automations")).toBeInTheDocument();
+    expect(screen.queryByTestId("loop-bindings-empty")).not.toBeInTheDocument();
+  });
+});
+
+// Invariant: a read that failed is not an answer either. The page says what it could not load, and
+// never prints "has not run yet" or "Manual only" about data that it does not have.
+describe("LoopDetailView failed reads", () => {
+  const failedPage = {
+    error: new Error("Failed to fetch"),
+    hasMore: false,
+    isFetchingMore: false,
+    loadMore: vi.fn(),
+    loaded: 0,
+    total: 0,
+  };
+  const emptyPage = { ...failedPage, error: null };
+
+  function renderFailed(props: Partial<ComponentProps<typeof LoopDetailView>>) {
+    const noop = vi.fn();
+    renderWithTopbar(
+      <LoopDetailView
+        loop={loop}
+        effectiveConfig={{ ...loopEffectiveConfigFixture, ...savedConfig }}
+        graph={readLoopGraph(loop.definition)}
+        recentRuns={[]}
+        bindings={[]}
+        bindingsLoading={false}
+        successRate={catalogEntry.success_rate_30d}
+        aggregate={catalogEntry.aggregate_30d}
+        deleteError={null}
+        deletePending={false}
+        onRun={noop}
+        onConfigure={noop}
+        onOpenEditor={noop}
+        onDelete={noop}
+        onDeleteReset={noop}
+        onAutomate={noop}
+        {...props}
+      />
+    );
+  }
+
+  it("Should say that the recent runs did not load and read them again on request", () => {
+    const onRetryRecentRuns = vi.fn();
+    renderFailed({ onRetryRecentRuns, recentRunsError: new Error("daemon unreachable") });
+
+    const failure = screen.getByTestId("loop-recent-runs-error");
+    expect(failure).toHaveTextContent("Couldn't load recent runs");
+    expect(failure).toHaveTextContent("daemon unreachable");
+    expect(screen.queryByTestId("loop-recent-runs-empty")).not.toBeInTheDocument();
+
+    fireEvent.click(within(failure).getByRole("button", { name: "Try again" }));
+    expect(onRetryRecentRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["schedules", { bindingJobs: failedPage, bindingTriggers: emptyPage }],
+    ["event automations", { bindingJobs: emptyPage, bindingTriggers: failedPage }],
+  ])("Should not say a Loop is manual-only when its %s did not load", (_name, pages) => {
+    renderFailed(pages);
+
+    const trigger = screen.getByRole("button", { name: /Automations/ });
+    expect(trigger).toHaveTextContent("Couldn't load");
+    expect(trigger).not.toHaveTextContent("Manual only");
+    openRail(/Automations/);
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
     expect(screen.queryByTestId("loop-bindings-empty")).not.toBeInTheDocument();
   });
 });

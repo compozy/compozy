@@ -94,7 +94,7 @@ func (s *HTTPSource) Fetch(ctx context.Context) (*Document, error) {
 	if body == nil {
 		return nil, err
 	}
-	document, decodeErr := DecodeDocument(body)
+	document, decodeErr := decodeFeed(body)
 	if err := errors.Join(err, decodeErr); err != nil {
 		return document, err
 	}
@@ -105,7 +105,7 @@ func (s *HTTPSource) Fetch(ctx context.Context) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return document, ApplyCompatibility(document, body, metadata)
+	return applyFeedCompatibility(document, body, metadata)
 }
 
 // FetchPresets reads the ordered v3 preset catalog through the same bounded transport.
@@ -118,7 +118,7 @@ func (s *HTTPSource) FetchPresets(ctx context.Context) (*PresetDocument, error) 
 	if body == nil {
 		return nil, err
 	}
-	document, decodeErr := DecodePresets(body)
+	document, decodeErr := decodeFeedPresets(body)
 	return document, errors.Join(err, decodeErr)
 }
 
@@ -206,45 +206,34 @@ func joinHTTPResponseErrors(primary error, additional ...error) error {
 	}
 }
 
-// DecodeDocument strictly validates the extension catalog family.
+// DecodeDocument strictly validates the extension catalog family for publication.
 func DecodeDocument(raw []byte) (*Document, error) {
 	document, err := decodeDocument(raw)
-	if err == nil || errors.Is(err, ErrCatalogDecode) {
-		return document, err
+	if err != nil {
+		return nil, classifyDocumentError(err)
+	}
+	return document, nil
+}
+
+// classifyDocumentError keeps a decode or version error and reports any other one as a contract violation.
+func classifyDocumentError(err error) error {
+	if errors.Is(err, ErrCatalogDecode) {
+		return err
 	}
 	if matched, ok := errors.AsType[*UnsupportedManifestVersionError](err); ok && matched != nil {
-		return nil, err
+		return err
 	}
-	return nil, fmt.Errorf("%w: %w", ErrCatalogValidation, err)
+	return fmt.Errorf("%w: %w", ErrCatalogValidation, err)
 }
 
 func decodeDocument(raw []byte) (*Document, error) {
-	var envelope documentEnvelope
-	if err := decodeStrict(raw, &envelope); err != nil {
-		return nil, fmt.Errorf("marketplace catalog document: %w", err)
-	}
-	if envelope.ManifestVersion == nil || *envelope.ManifestVersion == 0 {
-		return nil, errors.New("marketplace catalog manifest_version is required")
-	}
-	if *envelope.ManifestVersion != ManifestVersion {
-		return nil, &UnsupportedManifestVersionError{Version: *envelope.ManifestVersion}
-	}
-	if envelope.Entries == nil {
-		return nil, errors.New("marketplace catalog entries is required")
-	}
-	if len(*envelope.Entries) > maxCatalogEntriesPerSource {
-		return nil, fmt.Errorf(
-			"marketplace catalog entries exceeds limit %d",
-			maxCatalogEntriesPerSource,
-		)
-	}
-	generatedAt, err := time.Parse(time.RFC3339, strings.TrimSpace(envelope.GeneratedAt))
+	header, err := decodeDocumentHeader(raw, decodeStrict)
 	if err != nil {
-		return nil, fmt.Errorf("marketplace catalog generated_at must be RFC3339: %w", err)
+		return nil, err
 	}
-	entries := make([]Entry, 0, len(*envelope.Entries))
-	for index, entryRaw := range *envelope.Entries {
-		entry, err := decodeExtensionEntry(entryRaw)
+	entries := make([]Entry, 0, len(header.entries))
+	for index, entryRaw := range header.entries {
+		entry, err := decodeExtensionEntry(entryRaw, decodeStrict)
 		if err != nil {
 			return nil, fmt.Errorf("marketplace catalog entry %d: %w", index, err)
 		}
@@ -254,12 +243,49 @@ func decodeDocument(raw []byte) (*Document, error) {
 		return nil, err
 	}
 	return &Document{
-		ManifestVersion: *envelope.ManifestVersion,
-		GeneratedAt:     generatedAt.UTC(),
+		ManifestVersion: ManifestVersion,
+		GeneratedAt:     header.generatedAt,
 		Entries:         entries,
 	}, nil
 }
 
+// documentHeader is the checked envelope of a v3 document. Its entries are still encoded.
+type documentHeader struct {
+	generatedAt time.Time
+	entries     []json.RawMessage
+}
+
+func decodeDocumentHeader(raw []byte, decode documentDecoder) (documentHeader, error) {
+	var envelope documentEnvelope
+	if err := decode(raw, &envelope); err != nil {
+		return documentHeader{}, fmt.Errorf("marketplace catalog document: %w", err)
+	}
+	if envelope.ManifestVersion == nil || *envelope.ManifestVersion == 0 {
+		return documentHeader{}, errors.New("marketplace catalog manifest_version is required")
+	}
+	if *envelope.ManifestVersion != ManifestVersion {
+		return documentHeader{}, &UnsupportedManifestVersionError{Version: *envelope.ManifestVersion}
+	}
+	if envelope.Entries == nil {
+		return documentHeader{}, errors.New("marketplace catalog entries is required")
+	}
+	if len(*envelope.Entries) > maxCatalogEntriesPerSource {
+		return documentHeader{}, fmt.Errorf(
+			"marketplace catalog entries exceeds limit %d",
+			maxCatalogEntriesPerSource,
+		)
+	}
+	generatedAt, err := time.Parse(time.RFC3339, strings.TrimSpace(envelope.GeneratedAt))
+	if err != nil {
+		return documentHeader{}, fmt.Errorf("marketplace catalog generated_at must be RFC3339: %w", err)
+	}
+	return documentHeader{generatedAt: generatedAt.UTC(), entries: *envelope.Entries}, nil
+}
+
+// documentDecoder decides if a catalog field that this version does not know is an error.
+type documentDecoder func(raw []byte, destination any) error
+
+// decodeStrict rejects unknown fields. Publication uses it, because released readers can be strict too.
 func decodeStrict(raw []byte, destination any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()

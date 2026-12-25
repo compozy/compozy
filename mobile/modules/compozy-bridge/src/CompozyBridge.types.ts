@@ -128,6 +128,9 @@ export interface CompozyBridgeNative {
   /**
    * Rejects with `credentials_locked` before the first unlock after a restart (iOS). The session is
    * then unknown, not signed out.
+   *
+   * After a sign-out that stopped halfway, it answers signed out at once. Native code then finishes
+   * that sign-out in the background.
    */
   getSession(): Promise<NativeSessionState>;
   beginAuthorize(provider: SignInProvider, purpose: AuthPurpose): Promise<AuthorizeStart>;
@@ -160,10 +163,18 @@ export interface CompozyBridgeNative {
    */
   setVisibleSession(computerId: string | null, sessionId: string | null): void;
   /**
+   * Android only: the routing fields of the notifications that show now, with the wire names of the
+   * cloud. On iOS, `expo-notifications` reads the same fields.
+   */
+  deliveredNotifications(): Promise<Record<string, string>[]>;
+  /** Android only: removes the notifications of these events. */
+  dismissNotifications(eventIds: string[]): Promise<void>;
+  /**
    * Stores the language of the app (`en` or `pt-BR`, never "system") for the native code that draws
    * notifications without JavaScript.
    */
   setLocale(locale: string): void;
+  /** The revoke gets 10 seconds in total. Keys and tokens then go whatever its result is. */
   signOut(): Promise<SignOutResult>;
   storageKey(): Promise<string>;
   setSecureRecents(enabled: boolean): void;

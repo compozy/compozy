@@ -1,5 +1,6 @@
 // Suite: OS sessions modal
-// Invariant: the modal filters catalog truth, retains group state, and dismisses via Dialog.
+// Invariant: the modal filters catalog truth, retains group state, and dismisses via Dialog. A
+// session dialog that fails gives way to a recovery dialog and leaves the shell in place.
 // Boundary IN: OsSessionsModal, OS controller, and routing coordinator.
 // Boundary OUT: session catalog transport and full browser window journeys.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -56,6 +57,11 @@ vi.mock("@/systems/session/components/session-delete-dialog", () => ({
       { "data-testid": "session-delete-dialog-host", "data-open": String(open) },
       session.name
     ),
+}));
+vi.mock("@/systems/session/components/session-later-dialog", () => ({
+  SessionLaterDialog: () => {
+    throw new Error("the dialog failed");
+  },
 }));
 
 function session(overrides: Partial<SessionPayload> = {}): SessionPayload {
@@ -237,6 +243,36 @@ describe("OsSessionsModal", () => {
     view.rerender(renderHost(true));
     expect(screen.getByTestId("session-delete-dialog-host")).toBe(dialog);
     expect(dialog).toHaveAttribute("data-open", "true");
+  });
+
+  it("Should keep the shell when a session dialog fails", async () => {
+    // React reports the contained failure.
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    onTestFinished(() => report.mockRestore());
+    const lifecycle = makeLifecycle(false);
+    const onOpenChange = vi.fn();
+    render(
+      <TestShell value={createShell()}>
+        <p>Conversation</p>
+        <OsSessionsDialogHost
+          open={false}
+          onOpenChange={vi.fn()}
+          disconnected={false}
+          view={listView()}
+          currentWorkspaceId="workspace-1"
+          onNewSession={vi.fn()}
+          lifecycle={{
+            ...lifecycle,
+            laterDialog: { ...lifecycle.laterDialog, open: true, onOpenChange },
+          }}
+        />
+      </TestShell>
+    );
+
+    const recovery = await screen.findByRole("dialog", { name: "This dialog couldn't open" });
+    expect(screen.getByText("Conversation")).toBeInTheDocument();
+    fireEvent.click(within(recovery).getByRole("button", { name: "Close" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("Should mount the catalog on the first open and keep it mounted after a close", async () => {

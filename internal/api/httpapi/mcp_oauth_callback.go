@@ -16,6 +16,7 @@ var errLoopbackMCPCallbackRequired = errors.New(
 
 func (h *Handlers) completeMCPAuthCallback(c *gin.Context) {
 	if !requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(h.boundHost)) {
+		recordRefusal(c, errLoopbackMCPCallbackRequired)
 		core.RespondError(c, http.StatusForbidden, errLoopbackMCPCallbackRequired, false)
 		return
 	}

@@ -77,6 +77,8 @@ type BaseHandlerConfig struct {
 	Worktrees                    WorktreeService
 	WorkspaceAccess              workspaceaccess.Policy
 	WindowManager                WindowManagerProvider
+	// EventStreamPingInterval spaces event stream pings and heartbeats; zero keeps the default.
+	EventStreamPingInterval time.Duration
 	// WindowManagerPingInterval spaces stream pings and heartbeat frames; zero keeps the default.
 	WindowManagerPingInterval time.Duration
 	Terminal                  TerminalProvider
@@ -116,6 +118,7 @@ type BaseHandlerConfig struct {
 	HostLoad                    doctor.HostLoadSnapshotSource
 	DeadEntities                doctor.DeadEntitySource
 	TelemetryStatus             TelemetryStatusSource
+	HeldSources                 HeldSourceReader
 	AppTokens                   AppTokenManager
 	OpenAPI                     *OpenAPIDocument
 	Account                     AccountService
@@ -221,6 +224,7 @@ type BaseHandlers struct {
 	HostLoad                     doctor.HostLoadSnapshotSource
 	DeadEntities                 doctor.DeadEntitySource
 	TelemetryStatus              TelemetryStatusSource
+	HeldSources                  HeldSourceReader
 	AppTokens                    AppTokenManager
 	OpenAPI                      *OpenAPIDocument
 	Account                      AccountService
@@ -246,11 +250,14 @@ type BaseHandlers struct {
 	eventStreams              *streamLifecycle
 	commandEventDrains        *CommandEventDrain
 	windowManagerPingInterval time.Duration
+	eventStreamPingInterval   time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
 	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
 	voiceModels  *localmodel.Store
 	filePreviews *filePreviewGrants
+	// sessionCreates holds the recent keyed create requests of this transport.
+	sessionCreates sessionCreateReplays
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.
@@ -262,6 +269,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers := baseHandlersFromConfig(cfg, defaults)
 	handlers.applySessionServices(cfg)
 	handlers.TelemetryStatus = cfg.TelemetryStatus
+	handlers.HeldSources = cfg.HeldSources
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
@@ -276,6 +284,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.eventStreams = newStreamLifecycle("event")
 	handlers.commandEventDrains = NewCommandEventDrain()
 	handlers.windowManagerPingInterval = cfg.WindowManagerPingInterval
+	handlers.eventStreamPingInterval = cfg.EventStreamPingInterval
 	handlers.terminalStreams = newTerminalStreamLifecycle()
 	if cfg.Terminal != nil {
 		handlers.terminalCatalog = newTerminalCatalog(cfg.Terminal)
@@ -455,41 +464,4 @@ func (h *BaseHandlers) applyAuthoredContextConfig(cfg *BaseHandlerConfig) {
 	h.HeartbeatWake = cfg.HeartbeatWake
 	h.SessionHealth = cfg.SessionHealth
 	h.HeartbeatWakeEvents = cfg.HeartbeatWakeEvents
-}
-
-// SetStreamDone updates the transport shutdown bridge used by streaming handlers.
-func (h *BaseHandlers) SetStreamDone(done <-chan struct{}) {
-	if h == nil {
-		return
-	}
-	if done == nil {
-		if h.Logger != nil {
-			h.Logger.Warn(
-				"api: stream shutdown bridge cleared; streaming handlers will rely on caller context " +
-					"until a transport installs one",
-			)
-		}
-		done = make(chan struct{})
-	}
-	h.settingsMu.Lock()
-	h.streamDone = done
-	h.settingsMu.Unlock()
-	if h.windowManagerStreams != nil {
-		h.windowManagerStreams.reset()
-	}
-	if h.eventStreams != nil {
-		h.eventStreams.reset()
-	}
-	if h.terminalStreams != nil {
-		h.terminalStreams.reset()
-	}
-	h.resetCommandEventDrains()
-}
-
-// ShutdownWindowManagerStreams stops upgrades and waits for every window-manager stream.
-func (h *BaseHandlers) ShutdownWindowManagerStreams(ctx context.Context) error {
-	if h == nil || h.windowManagerStreams == nil {
-		return nil
-	}
-	return h.windowManagerStreams.shutdown(ctx)
 }

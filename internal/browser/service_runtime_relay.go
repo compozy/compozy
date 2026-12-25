@@ -250,6 +250,9 @@ func (t *liveTab) notifyDesktop(ctx context.Context, kind string, open bool, epo
 		c.mu.Unlock()
 	case "devtools":
 		t.control.Refs().Invalidate()
+		if open {
+			t.forgetFrames()
+		}
 		t.control.mu.Lock()
 		t.control.state.DevTools = open
 		t.control.signalLocked()

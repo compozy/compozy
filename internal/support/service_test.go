@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -670,6 +672,241 @@ func TestServiceCleanupRetention(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestBuilderRowSnapshots(t *testing.T) {
+	t.Parallel()
+
+	type row struct {
+		ID   string `json:"id"`
+		Note string `json:"note"`
+	}
+	type document struct {
+		Total    int   `json:"total"`
+		Included int   `json:"included"`
+		Events   []row `json:"events"`
+	}
+	const maxBytes = 4096
+	build := func(t *testing.T, rows []row) (document, ManifestArtifact, string) {
+		t.Helper()
+		homePaths := newSupportTestHome(t)
+		files, manifest := buildSupportTestBundle(t, &Builder{
+			HomePaths:            homePaths,
+			Config:               compozyconfig.DefaultWithHome(homePaths),
+			EventSummaryMaxBytes: maxBytes,
+			Sources: Sources{EventSummaries: func(context.Context) (any, error) {
+				return NewRowSnapshot("events", len(rows), rows), nil
+			}},
+		})
+		data := files["event-summaries.json"]
+		var got document
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("json.Unmarshal(event-summaries.json) error = %v; data=%s", err, data)
+		}
+		if got.Total != len(rows) || got.Included != len(got.Events) {
+			t.Fatalf("document counts = %d of %d with %d rows, want total %d",
+				got.Included, got.Total, len(got.Events), len(rows))
+		}
+		return got, supportManifestArtifact(t, manifest, "event-summaries.json"), string(data)
+	}
+
+	t.Run("Should keep the first rows when the list exceeds the cap", func(t *testing.T) {
+		t.Parallel()
+
+		rows := make([]row, 100)
+		for i := range rows {
+			rows[i] = row{ID: fmt.Sprintf("row-%03d", i), Note: strings.Repeat("n", 100)}
+		}
+		got, artifact, data := build(t, rows)
+		if got.Included == 0 || got.Included >= len(rows) || !artifact.Truncated || len(data) > maxBytes {
+			t.Fatalf("included = %d, artifact = %#v, bytes = %d; want a capped list", got.Included, artifact, len(data))
+		}
+		for i := range got.Events {
+			if got.Events[i] != rows[i] {
+				t.Fatalf("row %d = %#v, want %#v", i, got.Events[i], rows[i])
+			}
+		}
+	})
+
+	t.Run("Should skip a row that no artifact can hold", func(t *testing.T) {
+		t.Parallel()
+
+		got, artifact, _ := build(t, []row{
+			{ID: "huge", Note: strings.Repeat("n", 2*maxBytes)}, {ID: "small", Note: "kept"},
+		})
+		if got.Included != 1 || got.Events[0].ID != "small" || !artifact.Truncated {
+			t.Fatalf("document = %#v, artifact = %#v; want only the small row", got, artifact)
+		}
+	})
+
+	t.Run("Should redact a secret at the end of a value and keep the document readable", func(t *testing.T) {
+		t.Parallel()
+
+		got, artifact, data := build(t, []row{
+			{ID: "row-1", Note: "refused token=plain-row-secret"}, {ID: "row-2", Note: "kept"},
+		})
+		if strings.Contains(data, "plain-row-secret") {
+			t.Fatalf("event-summaries.json contains the raw secret: %s", data)
+		}
+		if got.Included != 2 || got.Events[1].Note != "kept" || artifact.Truncated ||
+			artifact.RedactionVersion != redactionVersion {
+			t.Fatalf("document = %#v, artifact = %#v; want two redacted rows", got, artifact)
+		}
+	})
+}
+
+func TestBuilderLogTails(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should fill the log tail from rotated copies", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := newSupportTestHome(t)
+		rotated := strings.TrimSuffix(homePaths.LogFile, ".log") + "-"
+		writeSupportTestFile(t, homePaths.LogFile, "active line\n")
+		writeSupportTestFile(t, rotated+"2026-12-24T10-00-00.000.log", "recent copy\n")
+		writeSupportTestFile(t, rotated+"2026-12-24T10-00-00.000.log.gz", "a compression in progress")
+		writeSupportTestFile(t, rotated+"2026-12-24T09-00-00.000.log.gz", gzipSupportText(t, "older copy\n"))
+		writeSupportTestFile(t, rotated+"notes.log", "not a rotated copy\n")
+
+		files, manifest := buildSupportTestBundle(t, &Builder{
+			HomePaths: homePaths, Config: compozyconfig.DefaultWithHome(homePaths),
+		})
+		if got, want := string(files["logs-tail.txt"]), "older copy\nrecent copy\nactive line\n"; got != want {
+			t.Fatalf("logs-tail.txt = %q, want %q", got, want)
+		}
+		if artifact := supportManifestArtifact(t, manifest, "logs-tail.txt"); artifact.Truncated {
+			t.Fatalf("logs-tail.txt artifact = %#v, want complete", artifact)
+		}
+	})
+
+	t.Run("Should drop the line that the cap cuts", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := newSupportTestHome(t)
+		writeSupportTestFile(t, homePaths.LogFile, "password="+strings.Repeat("plain-", 40)+"\nlast line\n")
+		files, manifest := buildSupportTestBundle(t, &Builder{
+			HomePaths: homePaths, Config: compozyconfig.DefaultWithHome(homePaths), LogTailMaxBytes: 64,
+		})
+		if got, want := string(files["logs-tail.txt"]), "last line\n"; got != want {
+			t.Fatalf("logs-tail.txt = %q, want %q", got, want)
+		}
+		if artifact := supportManifestArtifact(t, manifest, "logs-tail.txt"); !artifact.Truncated {
+			t.Fatalf("logs-tail.txt artifact = %#v, want truncated", artifact)
+		}
+	})
+
+	t.Run("Should include the redacted process evidence", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := newSupportTestHome(t)
+		sources := map[string]string{
+			"daemon-stdio-tail.txt":     filepath.Join(homePaths.LogsDir, "daemon-stdio.log"),
+			"update-history-tail.jsonl": filepath.Join(homePaths.LogsDir, "update-history.jsonl"),
+		}
+		for _, source := range sources {
+			writeSupportTestFile(t, source+".1", "earlier output\n")
+			writeSupportTestFile(t, source, "failed with token=plain-process-secret\n")
+		}
+		files, manifest := buildSupportTestBundle(t, &Builder{
+			HomePaths: homePaths, Config: compozyconfig.DefaultWithHome(homePaths),
+		})
+		for path := range sources {
+			got := string(files[path])
+			if !strings.HasPrefix(got, "earlier output\nfailed with token=") ||
+				strings.Contains(got, "plain-process-secret") {
+				t.Fatalf("%s = %q, want the redacted output of both files", path, got)
+			}
+			artifact := supportManifestArtifact(t, manifest, path)
+			if !artifact.Included || artifact.RedactionVersion != redactionVersion {
+				t.Fatalf("%s artifact = %#v, want redacted evidence", path, artifact)
+			}
+		}
+	})
+
+	t.Run("Should record the evidence that does not exist", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := newSupportTestHome(t)
+		_, manifest := buildSupportTestBundle(t, &Builder{
+			HomePaths: homePaths, Config: compozyconfig.DefaultWithHome(homePaths),
+		})
+		for _, path := range []string{"logs-tail.txt", "daemon-stdio-tail.txt"} {
+			artifact := supportManifestArtifact(t, manifest, path)
+			if artifact.Included || artifact.OmittedReason != "log file not found" {
+				t.Fatalf("%s artifact = %#v, want a missing file omission", path, artifact)
+			}
+		}
+	})
+}
+
+func TestCollectHomeTree(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, path := range []string{"a/one", "a/two", "a/three", "b/one", "closed/one"} {
+		writeSupportTestFile(t, filepath.Join(root, path), "content")
+	}
+	closed := filepath.Join(root, "closed")
+	if err := os.Chmod(closed, 0o000); err != nil {
+		t.Fatalf("Chmod(%q) error = %v", closed, err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(closed, 0o700); err != nil {
+			t.Errorf("Chmod(%q) cleanup error = %v", closed, err)
+		}
+	})
+	paths := func(entries []HomeTreeEntry) []string {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Path)
+		}
+		return names
+	}
+
+	entries, truncated, err := collectHomeTree(t.Context(), root, 4)
+	if err != nil {
+		t.Fatalf("collectHomeTree(limit) error = %v", err)
+	}
+	if got, want := paths(entries), []string{"", "a", "b", "closed"}; !truncated || !slices.Equal(got, want) {
+		t.Fatalf("collectHomeTree(limit) = %v, truncated %t; want the top level %v", got, truncated, want)
+	}
+	entries, truncated, err = collectHomeTree(t.Context(), root, 100)
+	if err != nil {
+		t.Fatalf("collectHomeTree() error = %v", err)
+	}
+	if got := paths(entries); truncated || !slices.Contains(got, "a/three") || !slices.Contains(got, "b/one") {
+		t.Fatalf("collectHomeTree() = %v, truncated %t; want every readable folder", got, truncated)
+	}
+}
+
+func buildSupportTestBundle(t *testing.T, builder *Builder) (map[string][]byte, Manifest) {
+	t.Helper()
+
+	operation, err := builder.Build(t.Context(), "op_evidence", CreateRequest{IncludeStatus: true})
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	files := readSupportBundleArchive(t, operation.FilePath)
+	var manifest Manifest
+	if err := json.Unmarshal(files["manifest.json"], &manifest); err != nil {
+		t.Fatalf("json.Unmarshal(manifest.json) error = %v", err)
+	}
+	return files, manifest
+}
+
+func gzipSupportText(t *testing.T, text string) string {
+	t.Helper()
+
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	if _, err := io.WriteString(writer, text); err != nil {
+		t.Fatalf("write gzip text error = %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close gzip text error = %v", err)
+	}
+	return compressed.String()
 }
 
 func shutdownSupportService(t *testing.T, svc *Service) {

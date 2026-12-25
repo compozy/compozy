@@ -438,7 +438,9 @@ describe("useMarketplaceActionController", () => {
     expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
     await user.type(field, "eu");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(io.error).toHaveBeenCalledWith("publication failed"));
+    await waitFor(() =>
+      expect(io.error).toHaveBeenCalledWith("publication failed", expect.anything())
+    );
     expect(screen.getByLabelText("Region")).toHaveValue("eu");
     await user.click(screen.getByRole("button", { name: "Update" }));
     await waitFor(() => expect(io.update).toHaveBeenCalledTimes(3));
@@ -489,7 +491,7 @@ describe("useMarketplaceActionController", () => {
         },
       ],
     });
-    setup([verified]);
+    setup([{ ...verified, name: "Scoped Kit" }]);
     await waitFor(() =>
       expect(screen.getByRole("status", { name: "Destination" })).toHaveTextContent(
         `${workspaceId}:marketing`
@@ -497,7 +499,7 @@ describe("useMarketplaceActionController", () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Run 0" }));
-    await screen.findByRole("heading", { name: "Add scoped-kit" });
+    await screen.findByRole("heading", { name: "Add Scoped Kit" });
     expect(screen.getByTestId("extension-install-destination")).toHaveTextContent(
       "This project · marketing"
     );
@@ -512,7 +514,7 @@ describe("useMarketplaceActionController", () => {
     void act(() => setProfileView({ kind: "profile", profile: "consulting" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Run 0" }));
-    await screen.findByRole("heading", { name: "Add scoped-kit" });
+    await screen.findByRole("heading", { name: "Add Scoped Kit" });
     expect(screen.getByTestId("extension-install-destination")).toHaveTextContent(
       "This project · consulting"
     );
@@ -677,9 +679,12 @@ describe("useMarketplaceActionController", () => {
     expect(io.preview).toHaveBeenLastCalledWith(
       expect.objectContaining({ expected_digest: digest, version: "2.0.0" })
     );
-    expect(io.error).toHaveBeenCalledWith("The acquired package changed", {
-      description: "extension_source_changed",
-    });
+    expect(io.error).toHaveBeenCalledWith(
+      "The acquired package changed",
+      expect.objectContaining({
+        description: "extension_source_changed",
+      })
+    );
     await fillInstallRegion();
     await waitFor(() => expect(screen.getByRole("button", { name: "Add" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Add" }));
@@ -713,9 +718,12 @@ describe("useMarketplaceActionController", () => {
       expect.objectContaining({ expected_digest: digest })
     );
     expect(io.install).not.toHaveBeenCalled();
-    expect(io.error).toHaveBeenCalledWith("The listing changed", {
-      description: "extension_source_changed",
-    });
+    expect(io.error).toHaveBeenCalledWith(
+      "The listing changed",
+      expect.objectContaining({
+        description: "extension_source_changed",
+      })
+    );
   });
 
   it.each(["blocked", "another origin"])(
@@ -743,7 +751,8 @@ describe("useMarketplaceActionController", () => {
         expect(io.error).toHaveBeenLastCalledWith(
           reason === "blocked"
             ? "Publisher blocked by policy"
-            : "The catalog entry now belongs to another origin. Review it before installing."
+            : "The catalog entry now belongs to another origin. Review it before installing.",
+          expect.anything()
         )
       );
       expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
@@ -791,9 +800,12 @@ describe("useMarketplaceActionController", () => {
     await fillInstallRegion();
     await user.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() =>
-      expect(io.error).toHaveBeenCalledWith("The source is unreachable", {
-        description: "source_unreachable",
-      })
+      expect(io.error).toHaveBeenCalledWith(
+        "The source is unreachable",
+        expect.objectContaining({
+          description: "source_unreachable",
+        })
+      )
     );
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Pending 0" })).toHaveTextContent("idle");
@@ -982,7 +994,9 @@ describe("useMarketplaceActionController", () => {
     setup([verified]);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Run 0" }));
-    await waitFor(() => expect(io.error).toHaveBeenCalledWith("registry unavailable"));
+    await waitFor(() =>
+      expect(io.error).toHaveBeenCalledWith("registry unavailable", expect.anything())
+    );
     expect(screen.getByRole("status", { name: "Pending 0" })).toHaveTextContent("idle");
   });
   it("Should isolate pending actions with the same entry id in different origins", async () => {
@@ -1040,9 +1054,7 @@ describe("useMarketplaceActionController", () => {
       expect(dialog).not.toHaveTextContent(/permission|grant/i);
       expect(io.install).not.toHaveBeenCalled();
       await user.click(screen.getByTestId("extension-trust-confirm"));
-      await screen.findByRole("heading", {
-        name: `Add ${portable.install_slug!.split("/").pop()}`,
-      });
+      await screen.findByRole("heading", { name: `Add ${portable.name}` });
       await fillInstallRegion();
       await user.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(() =>
@@ -1167,7 +1179,10 @@ describe("Add", () => {
     // One Retry, one toast: the row's own, keyed so a later Retry replaces it.
     const retryToasts = io.error.mock.calls.filter(call => call[0] === invalid);
     expect(retryToasts).toEqual([
-      [invalid, { description: "extension_invalid", id: expect.any(String) }],
+      [
+        invalid,
+        expect.objectContaining({ description: "extension_invalid", id: expect.any(String) }),
+      ],
     ]);
     expect(screen.getByRole("status", { name: "Announcement" })).toHaveTextContent(invalid);
     await userEvent.click(
@@ -1498,9 +1513,12 @@ describe("Add with dependencies", () => {
     await user.click(await screen.findByTestId("extension-trust-confirm"));
 
     await waitFor(() =>
-      expect(io.error).toHaveBeenCalledWith("acme-log failed to install", {
-        description: "Installed first: acme-core, acme-net · extension_inputs_required",
-      })
+      expect(io.error).toHaveBeenCalledWith(
+        "acme-log failed to install",
+        expect.objectContaining({
+          description: "Installed first: acme-core, acme-net · extension_inputs_required",
+        })
+      )
     );
     expect(io.success).not.toHaveBeenCalled();
   });
@@ -1547,11 +1565,11 @@ describe("Add with dependencies", () => {
     ],
     [
       "elsewhere_no_command",
-      "Another profile or workspace uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
+      "Another profile or project uses a different copy of acme-core. Reinstall it there from a source with 0.4.0 or later first",
     ],
     [
       "installed_elsewhere",
-      "Another profile or workspace uses a different copy of acme-core. Run compozy extension update acme-core --scope global --profile other first",
+      "Another profile or project uses a different copy of acme-core. Run compozy extension update acme-core --scope global --profile other first",
     ],
   ] as const)(
     "Should block Add without update or consent prompts when acme-core is %s",

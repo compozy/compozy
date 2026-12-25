@@ -16,9 +16,13 @@ import {
 import type { Locale } from "@compozy/i18n";
 import { docsFor } from "@/lib/localized-source";
 
-/** A sidebar row: a page, a folder (with its landing page as `url`), or a labeled separator. */
+/**
+ * A sidebar row: a page, a folder (with its landing page as `url`), or a labeled separator. The
+ * layout sends every row with each page, so a row carries only the fields that it has.
+ */
 export interface DocsNavNode {
-  key: string;
+  /** Only a row without a `url` has one: `navKey` gives the key of each row. */
+  key?: string;
   name: string;
   url?: string;
   icon?: ReactNode;
@@ -74,12 +78,9 @@ function toNavNodes(nodes: readonly Node[]): DocsNavNode[] {
       return;
     }
     if (node.type === "page") {
-      const url = normalizeDocsUrl(node.url);
-      // Only rows that have an icon carry one: the layout ships every section's nodes to the client.
       out.push({
-        key: url,
         name: nameOf(node.name),
-        url,
+        url: normalizeDocsUrl(node.url),
         ...(node.icon ? { icon: node.icon } : {}),
       });
       return;
@@ -91,10 +92,11 @@ function toNavNodes(nodes: readonly Node[]): DocsNavNode[] {
       child => !(child.type === "page" && normalizeDocsUrl(child.url) === indexUrl)
     );
     out.push({
-      key: indexUrl ?? `folder:${node.$id ?? nameOf(node.name)}`,
+      ...(indexUrl === undefined
+        ? { key: `folder:${node.$id ?? nameOf(node.name)}` }
+        : { url: indexUrl }),
       name: nameOf(node.name),
-      url: indexUrl,
-      icon: node.icon,
+      ...(node.icon ? { icon: node.icon } : {}),
       children: toNavNodes(children),
     });
   });
@@ -138,7 +140,7 @@ export function buildDocsShell(tree: Root, info: (url: string) => PageInfo): Doc
   const intro = toNavNodes(tree.children.slice(0, firstSeparator < 0 ? undefined : firstSeparator));
   const home = info("/docs");
   const pages: DocsPlace[] = [];
-  const homeNode: DocsNavNode = { key: "/docs", name: home?.title ?? "Docs", url: "/docs" };
+  const homeNode: DocsNavNode = { name: home?.title ?? "Docs", url: "/docs" };
   pages.push({
     url: "/docs",
     title: home?.title ?? "Docs",

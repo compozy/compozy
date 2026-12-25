@@ -47,14 +47,13 @@ export class ProfileApiError extends Error {
 }
 
 interface ProfileErrorEnvelope {
-  error?: { code?: string; message?: string; action?: string };
+  error?: { code?: string; action?: string };
 }
 
 function profileError(fallback: string, response: Response, error: unknown): ProfileApiError {
   const envelope = (error ?? {}) as ProfileErrorEnvelope;
-  const message = envelope.error?.message?.trim();
   return new ProfileApiError(
-    message && message !== "" ? message : defaultApiErrorMessage(fallback, response, error),
+    defaultApiErrorMessage(fallback, response, error),
     response.status,
     envelope.error?.code?.trim() ?? "",
     envelope.error?.action?.trim() ?? ""

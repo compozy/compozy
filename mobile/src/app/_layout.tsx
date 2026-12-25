@@ -1,6 +1,6 @@
 import "../../global.css";
 
-import { ThemeProvider } from "expo-router";
+import { ThemeProvider, type ErrorBoundaryProps } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
@@ -15,11 +15,14 @@ import { BillingProvider, usePaywallHold } from "@/features/billing/billing-cont
 import { applySavedLanguage } from "@/features/language/language-device";
 import { AppLockProvider } from "@/features/lock/app-lock-provider";
 import { NeedsYouProvider } from "@/features/needs-you/needs-you-context";
+import { DeliveredNotifications } from "@/features/notifications/delivered-notifications";
 import { NotificationCoordinator } from "@/features/notifications/notification-coordinator";
 import { applySavedAppearance } from "@/features/settings/appearance";
 import { SessionNoticeHost } from "@/features/sessions/list/session-notice-bar";
 import { useNavigationTheme } from "@/features/shell/navigation-theme";
 import { RootStack } from "@/features/shell/root-stack";
+import { AppError, ScreenError } from "@/features/shell/screen-error";
+import { useShownOnce } from "@/features/shell/use-shown-once";
 import { useAppFonts } from "@/theme/fonts";
 
 void SplashScreen.preventAutoHideAsync();
@@ -31,7 +34,17 @@ const dataSource = createAppDataSource();
 applySavedAppearance(dataSource.preferences);
 applySavedLanguage(dataSource.preferences);
 
+/** A screen that cannot draw shows this in its place. The other screens and the tabs still work. */
+export const unstable_settings = { screenErrorBoundary: ScreenError };
+
+/** An error outside the screens, in a provider or a navigator. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <AppError {...props} storage={dataSource.storage} />;
+}
+
 export default function RootLayout() {
+  // The native splash stays until the screens come.
+  if (!useShownOnce()) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -80,6 +93,7 @@ function Shell() {
         <NeedsYouProvider>
           <RootStack state={state} appOpen={appOpen} />
           <NotificationCoordinator />
+          {appOpen && <DeliveredNotifications />}
           {appOpen && <SessionNoticeHost />}
         </NeedsYouProvider>
       </AppLockProvider>

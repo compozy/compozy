@@ -38,10 +38,14 @@ func MobileRequest(ctx context.Context) bool {
 }
 
 // transcriptEntriesFor leaves out the bytes of inline tool images for a phone. The app does not
-// show them, and one screenshot can make a page too large to load. Other callers get every byte.
+// show them, and one screenshot can make a page too large to load. A caller that asked for
+// references gets the address of each image instead. Other callers get every byte.
 func transcriptEntriesFor(ctx context.Context, entries []transcript.Entry) []transcript.Entry {
 	if entries == nil {
 		return []transcript.Entry{}
+	}
+	if toolImageReferences(ctx) {
+		return transcript.ReferenceToolImages(entries)
 	}
 	if !MobileRequest(ctx) {
 		return entries
@@ -76,7 +80,7 @@ func (h *BaseHandlers) GetMobileSessionOptions(c *gin.Context) {
 		h.respondError(c, StatusForWorkspaceError(err), err)
 		return
 	}
-	resolved, err := h.mobileAgentEntries(ctx, profileScope.ProfileID, profileName, workspaceID)
+	resolved, err := h.profileAgentEntries(ctx, profileScope.ProfileID, profileName, workspaceID)
 	if err != nil {
 		h.respondError(c, StatusForWorkspaceError(err), err)
 		return
@@ -101,9 +105,9 @@ func mobileOptionsWorkspace(c *gin.Context, workspaces []contract.MobileWorkspac
 	return "", workspacepkg.ErrWorkspaceNotFound
 }
 
-// mobileAgentEntries resolves the agents of one profile as GET /api/agents does: the global ones,
+// profileAgentEntries resolves the agents of one profile as GET /api/agents does: the global ones,
 // or with a workspace its own agents over the global ones.
-func (h *BaseHandlers) mobileAgentEntries(
+func (h *BaseHandlers) profileAgentEntries(
 	ctx context.Context,
 	profileID, profileName, workspaceID string,
 ) (workspaceAgentEntries, error) {

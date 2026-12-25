@@ -142,13 +142,13 @@ func deadEntityDiagnosticItem(
 		DataFreshness: contract.FreshnessLive,
 	},
 		diagnostics.WithEvidence(map[string]any{
-			"workspace_id":   strings.TrimSpace(workspace.ID),
-			"workspace_name": strings.TrimSpace(workspace.Name),
-			"profile_id":     strings.TrimSpace(entity.ProfileID),
-			"kind":           entity.Kind,
-			"entity_id":      strings.TrimSpace(entity.EntityID),
-			"reason":         strings.TrimSpace(entity.Reason),
-			"marked_at":      markedAt,
+			evidenceWorkspaceID: strings.TrimSpace(workspace.ID),
+			"workspace_name":    strings.TrimSpace(workspace.Name),
+			"profile_id":        strings.TrimSpace(entity.ProfileID),
+			"kind":              entity.Kind,
+			"entity_id":         strings.TrimSpace(entity.EntityID),
+			"reason":            strings.TrimSpace(entity.Reason),
+			"marked_at":         markedAt,
 		}),
 	)
 }

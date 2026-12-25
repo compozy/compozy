@@ -3,11 +3,11 @@ package settings
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
-	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
 func (s *service) classifySectionApplyRequest(
@@ -154,20 +154,13 @@ func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings 
 	}
 }
 
-// storedAutomationSettings carries the stored automation.timezone ("" when unset) instead of the
-// effective zone Settings reports, so config snapshot diffs compare what the files hold.
-func storedAutomationSettings(cfg *compozyconfig.Config) AutomationSettings {
-	settings := automationSettingsFromConfig(cfg)
-	settings.Timezone = cfg.Automation.Timezone
-	return settings
-}
-
 func cloneActiveConfig(cfg *compozyconfig.Config) compozyconfig.Config {
 	cloned := *cfg
 	cloned.ProviderUsage = cfg.ProviderUsage.Clone()
 	cloned.Providers = compozyconfig.CloneProviderConfigs(cfg.Providers)
-	cloned.MCPServers = append([]compozyconfig.MCPServer(nil), cfg.MCPServers...)
-	cloned.Hooks.Declarations = append([]hookspkg.HookDecl(nil), cfg.Hooks.Declarations...)
+	// slices.Clone keeps an empty list different from an unset one, so a clone never looks like a change.
+	cloned.MCPServers = slices.Clone(cfg.MCPServers)
+	cloned.Hooks.Declarations = slices.Clone(cfg.Hooks.Declarations)
 	cloned.Roles = compozyconfig.CloneRolesConfig(&cfg.Roles)
 	cloned.RoleSources = compozyconfig.CloneRoleFieldSources(cfg.RoleSources)
 	cloned.WindowManager = cloneWindowManagerConfig(cfg.WindowManager)

@@ -11,7 +11,7 @@ and at narrow widths. Snapshots render without animation.
 
 <section id="node-examples">
 
-### card
+## card
 
 The root of most blocks. The title is the card heading. A nested card is drawn as a section with a
 hairline above it, not as a second card.
@@ -29,7 +29,7 @@ hairline above it, not as a second card.
 }
 ```
 
-### stack
+## stack
 
 Lays out children in a column, a row, or a grid. A grid has one column when the card is narrower
 than 420 px. A horizontal stack of `stat` nodes is drawn as one stat strip.
@@ -42,7 +42,7 @@ than 420 px. A horizontal stack of `stat` nodes is drawn as one stat strip.
 }
 ```
 
-### text
+## text
 
 Plain text. `variant: "callout"` draws a one-line tinted notice in `tone`.
 
@@ -57,7 +57,7 @@ Plain text. `variant: "callout"` draws a one-line tinted notice in `tone`.
 }
 ```
 
-### markdown
+## markdown
 
 Safe Markdown without HTML. `[n]` markers link to item `n` of a sibling `sources` node.
 
@@ -65,13 +65,13 @@ Safe Markdown without HTML. `[n]` markers link to item `n` of a sibling `sources
 { "type": "markdown", "props": { "content": "Retention rose **6 points** after the change [1]." } }
 ```
 
-### badge
+## badge
 
 ```json
 { "type": "badge", "props": { "label": "Canary", "tone": "warning" } }
 ```
 
-### metadata
+## metadata
 
 Label and value pairs. `image` is an `https:` URL shown as a small avatar. `icon` is an icon token.
 
@@ -87,7 +87,7 @@ Label and value pairs. `image` is an `https:` URL shown as a small avatar. `icon
 }
 ```
 
-### table
+## table
 
 Columns set the cell kind and format. CompozyOS adds a "Copy as spreadsheet" action that copies
 the table as tab-separated values.
@@ -132,7 +132,7 @@ the table as tab-separated values.
 }
 ```
 
-### stat
+## stat
 
 One number. With `previous`, CompozyOS shows the change, for example "−6". `goodWhen` sets the
 color of the change: with `"down"`, a decrease is green.
@@ -150,7 +150,7 @@ color of the change: with `"down"`, a decrease is green.
 }
 ```
 
-### progress
+## progress
 
 `value` from 0 to 1, or `null` while the amount is not known. At or above `warnAt` the bar uses the
 warning tone. At 1 it reads "Limit reached".
@@ -159,7 +159,7 @@ warning tone. At 1 it reads "Limit reached".
 { "type": "progress", "props": { "value": 0.86, "label": "API calls", "warnAt": 0.8 } }
 ```
 
-### image
+## image
 
 Only `https:` URLs draw. An image without a valid URL is dropped.
 
@@ -174,7 +174,7 @@ Only `https:` URLs draw. An image without a valid URL is dropped.
 }
 ```
 
-### actions
+## actions
 
 Buttons. `url` actions open a link and `copy` actions copy text. Other kinds show only where the
 host can run them.
@@ -202,7 +202,7 @@ host can run them.
 }
 ```
 
-### chart
+## chart
 
 `line`, `area`, `bar`, `stacked`, `sparkline`, or `heatmap`. `previous` values draw a dashed line.
 `null` is a gap. `limit` draws a dashed reference line.
@@ -227,7 +227,7 @@ host can run them.
 }
 ```
 
-### breakdown
+## breakdown
 
 Parts of a whole as a bar or a ring. Use it in place of a pie chart.
 
@@ -245,7 +245,7 @@ Parts of a whole as a bar or a ring. Use it in place of a pie chart.
 }
 ```
 
-### list
+## list
 
 Rows with an optional lead and trailing value. Rows after `max` are behind an "N more" control.
 
@@ -271,7 +271,7 @@ Rows with an optional lead and trailing value. Rows after `max` are behind an "N
 }
 ```
 
-### timeline
+## timeline
 
 `steps` for a process and `agenda` for a schedule.
 
@@ -289,7 +289,7 @@ Rows with an optional lead and trailing value. Rows after `max` are behind an "N
 }
 ```
 
-### gallery
+## gallery
 
 Image cards in 2 or 3 columns.
 
@@ -314,7 +314,7 @@ Image cards in 2 or 3 columns.
 }
 ```
 
-### draft
+## draft
 
 A message for the operator to send. A `copy` or `prompt_session` action with
 `"content": "$active_draft"` uses the variant the operator selected.
@@ -338,7 +338,7 @@ A message for the operator to send. A `copy` or `prompt_session` action with
 }
 ```
 
-### sources
+## sources
 
 Numbered sources for the `[n]` markers in sibling Markdown.
 
@@ -358,7 +358,7 @@ Numbered sources for the `[n]` markers in sibling Markdown.
 }
 ```
 
-### choice
+## choice
 
 A question with 2 to 5 options. When the operator selects an option, CompozyOS asks for
 confirmation and then sends the option title to the same session.

@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+// CaseEventsPage is a daemon API value.
+type CaseEventsPage struct {
+	Events          []CaseEvent `json:"events"`
+	Total           int         `json:"total"`
+	TotalUnfiltered int         `json:"total_unfiltered"`
+	CompleteFrom    string      `json:"complete_from,omitempty"`
+	NextCursor      string      `json:"next_cursor"`
+}
+
+// CaseGap is a daemon API value.
+type CaseGap struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Between []string `json:"between,omitempty"`
+	At      string   `json:"at,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
+}
+
+// CaseGraph is a daemon API value.
+type CaseGraph struct {
+	Nodes []CaseGraphNode `json:"nodes"`
+	Edges []CaseGraphEdge `json:"edges"`
+}
+
+// CaseGraphEdge is a daemon API value.
+type CaseGraphEdge struct {
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	From           string         `json:"from"`
+	To             string         `json:"to"`
+	Count          int            `json:"count"`
+	Evidence       string         `json:"evidence"`
+	EvidenceCounts map[string]int `json:"evidence_counts"`
+	Rules          []string       `json:"rules,omitempty"`
+	OnMainPath     bool           `json:"on_main_path"`
+	StepIDs        []string       `json:"step_ids"`
+}
+
 // CaseGraphNode is a daemon API value.
 type CaseGraphNode struct {
 	ID              string         `json:"id"`
@@ -407,42 +445,3 @@ type CheckSummary struct {
 	Body     string   `json:"body"`
 	ItemKeys []string `json:"item_keys,omitempty"`
 }
-
-// CheckTargetRequest is a daemon API value.
-type CheckTargetRequest struct {
-	Protocol         string             `json:"protocol"`
-	ControllerID     string             `json:"controller_computer_id"`
-	ChainRoot        MoveIdentity       `json:"chain_root,omitzero"`
-	MoveID           string             `json:"move_id"`
-	AccountID        string             `json:"account_id"`
-	Source           MoveIdentity       `json:"source"`
-	SourceSigningKID string             `json:"source_signing_kid"`
-	Target           MoveComputer       `json:"target"`
-	RepositoryKey    string             `json:"repository_key"`
-	OriginURL        string             `json:"origin_url,omitempty"`
-	ProfileID        string             `json:"profile_id"`
-	Branch           string             `json:"branch"`
-	Head             string             `json:"head,omitempty"`
-	KnownCandidates  []string           `json:"known_candidates"`
-	Session          MoveSessionSummary `json:"session"`
-}
-
-// CheckoutRewindRecoverRequest is a daemon API value.
-type CheckoutRewindRecoverRequest struct {
-	RecoveryToken string `json:"recovery_token"`
-	CheckoutRoot  string `json:"checkout_root"`
-	Acknowledge   bool   `json:"acknowledge"`
-}
-
-// CheckoutRewindRecoverResponse is a daemon API value.
-type CheckoutRewindRecoverResponse struct {
-	AcknowledgedRecoveryIDs []string `json:"acknowledged_recovery_ids,omitempty"`
-	AcknowledgedRecords     int      `json:"acknowledged_records"`
-	PendingCleanupRefs      int      `json:"pending_cleanup_refs"`
-	Recovered               bool     `json:"recovered"`
-	CheckoutRoot            string   `json:"checkout_root"`
-	UnpinnedRefs            int      `json:"unpinned_refs"`
-}
-
-// ChecksState is a daemon API value.
-type ChecksState string

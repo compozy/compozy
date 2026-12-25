@@ -208,6 +208,66 @@ describe("This computer → Devices approvals & Hosted route (U1)", () => {
     // The computer accepts phones, but no store has the phone app yet.
     expect(screen.queryByText("Get the CompozyOS app")).not.toBeInTheDocument();
   });
+
+  it("explains remote access that did not start and links again when its keys are missing", async () => {
+    const user = userEvent.setup();
+    const message =
+      "The remote access keys of this computer are missing. Link this computer again.";
+    let enabled = true;
+    let links = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, init) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const path = new URL(request.url, window.location.origin).pathname;
+
+        if (path === "/api/remote/link") {
+          links += 1;
+          return jsonResponse({ computer_id: "cmp-linked", name: "Studio Mac", enabled: true });
+        }
+        if (path === "/api/remote") {
+          if (request.method === "PATCH") {
+            const body = (await request.json()) as { enabled?: boolean };
+            if (body.enabled) {
+              return jsonResponse({ code: "remote_keys_missing", error: message }, 409);
+            }
+            enabled = false;
+          }
+          return jsonResponse({
+            enabled,
+            computer_id: "cmp-studio",
+            require_device_approval: false,
+            ...(enabled ? { diagnosis: { code: "remote_keys_missing", message } } : {}),
+            cloud_route: { enabled: false, state: "off", hostname: null },
+            direct: { enabled: false },
+          });
+        }
+        if (path === "/api/remote/devices" || path === "/api/account/devices") {
+          return jsonResponse({ devices: [] });
+        }
+        if (path === "/api/account/approvals") return jsonResponse({ approvals: [] });
+        return jsonResponse({}, 404);
+      })
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ThisComputerHarness />
+      </QueryClientProvider>
+    );
+
+    await expect(screen.findByText(message)).resolves.toBeVisible();
+    const access = screen.getByRole("switch", { name: "Remote access" });
+    await user.click(access);
+    await waitFor(() => expect(access).not.toBeChecked());
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    await user.click(access);
+    await waitFor(() => expect(links).toBe(1));
+  });
 });
 
 describe("Phone app store links", () => {

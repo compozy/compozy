@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@compozy/i18n/react";
+import { pricingFaq } from "@/components/pricing/pricing-data";
 import { PricingPageContent } from "@/components/pricing/pricing-page";
 
 vi.mock("next/link", () => ({
@@ -96,14 +98,31 @@ describe("PricingPageContent", () => {
       within(comparison as HTMLElement).getByText("Hosted route from any network")
     ).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: /Why does CompozyOS ask me to sign in/ }));
+    fireEvent.click(screen.getByText("Why does CompozyOS ask me to sign in?"));
     expect(
       screen.getByRole("link", { name: /Why CompozyOS asks you to sign in/ }).getAttribute("href")
     ).toBe("/docs/account/sign-in");
 
-    fireEvent.click(screen.getByRole("button", { name: /What is the refund policy/ }));
+    fireEvent.click(screen.getByText("What is the refund policy?"));
     expect(screen.getByRole("link", { name: /Read the refund policy/ }).getAttribute("href")).toBe(
       "/legal/refunds"
     );
+  });
+
+  it.each(["en", "pt-BR"] as const)("serves every %s FAQ answer and link in the HTML", locale => {
+    const page = document.createElement("div");
+    page.innerHTML = renderToString(
+      <LocaleProvider locale={locale}>
+        <PricingPageContent />
+      </LocaleProvider>
+    );
+    for (const item of pricingFaq(locale)) {
+      const entry = page.querySelector<HTMLElement>(`#faq-${item.id}`);
+      if (!entry) throw new Error(`The page has no #faq-${item.id}`);
+      for (const text of [item.question, ...item.answer]) expect(entry.textContent).toContain(text);
+      if (item.link) {
+        expect(within(entry).getByText(item.link.label).closest("a")).not.toBeNull();
+      }
+    }
   });
 });

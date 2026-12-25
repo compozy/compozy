@@ -72,12 +72,6 @@ function withIcon(Icon: typeof Repeat, label: string) {
 
 const READOUT_ID = "automation-schedule-readout";
 
-function parseScheduleAtDate(raw: string | undefined): Date | null {
-  if (!raw) return null;
-  const parsed = localInputToDate(raw) ?? new Date(raw);
-  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
-}
-
 function buildTimezoneItems(
   defaultZone: string | undefined,
   explicitZone: string | undefined,
@@ -165,7 +159,7 @@ export function ScheduleStart({ draft, form }: ScheduleStartProps) {
   const locale = useLocale();
 
   const schedule = draft.schedule;
-  const atDate = parseScheduleAtDate(schedule.time);
+  const atDate = localInputToDate(schedule.time ?? "");
 
   return (
     <div className="flex flex-col gap-3">

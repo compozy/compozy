@@ -163,6 +163,21 @@ export function extractLiveHostKeyPrompt(
   return null;
 }
 
+/** Localizes a setup error that has its own message. Any other error keeps the text of the daemon. */
+function setupErrorText(
+  error: ComputerSetupStatusPayload["error"],
+  locale: Locale
+): string | undefined {
+  switch (error?.code) {
+    case "computer_ssh_setup_unavailable":
+      return m.computers_ssh_setup_unavailable({}, { locale });
+    case "ssh_install_busy":
+      return m.computers_ssh_install_busy({}, { locale });
+    default:
+      return error?.error;
+  }
+}
+
 export interface BuildLiveSshStepsInput {
   status: ComputerSetupStatusPayload;
   hostLabel: string;
@@ -296,13 +311,11 @@ export function buildLiveSshSetupSteps(
         title: step.title({}, { locale }),
         status: "failed",
         caption:
-          status.error?.code === "computer_ssh_setup_unavailable"
-            ? m.computers_ssh_setup_unavailable({}, { locale })
-            : status.error?.error ||
-              m.computers_step_title_failed_on_host_label(
-                { title: step.title({}, { locale }), host_label: hostLabel },
-                { locale }
-              ),
+          setupErrorText(status.error, locale) ||
+          m.computers_step_title_failed_on_host_label(
+            { title: step.title({}, { locale }), host_label: hostLabel },
+            { locale }
+          ),
         outputLine,
       };
     }
@@ -373,7 +386,7 @@ export function buildLiveUpdateSteps(
         id: step.id,
         title,
         status: "failed",
-        caption: status.error?.error || m.computers_update_failed({}, { locale }),
+        caption: setupErrorText(status.error, locale) || m.computers_update_failed({}, { locale }),
         outputLine,
       };
     }

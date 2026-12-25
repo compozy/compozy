@@ -97,7 +97,10 @@ func (c *daemonClient) doSessionPromptAs(
 				payload.Type = event.Event
 			}
 			events = append(events, payload)
-			return state.observe(event)
+			if err := state.observe(event); err != nil {
+				return err
+			}
+			return observeSessionPromptEvent(ctx, &payload)
 		})
 		record := SessionPromptRecord{Events: events}
 		if decodeErr != nil || state.failure != nil {

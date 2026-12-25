@@ -6,12 +6,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -465,6 +468,55 @@ func TestToolInvokeCommandInputs(t *testing.T) {
 		}
 	})
 
+	t.Run("Should invoke with dash input from stdin", func(t *testing.T) {
+		t.Parallel()
+
+		const payload = `{"tool_id":"compozy__skill_view"}`
+		client := &stubClient{
+			invokeToolFn: func(_ context.Context, _ string, request ToolInvokeRequest) (ToolInvokeResponseRecord, error) {
+				if string(request.Input) != payload {
+					t.Fatalf("InvokeTool input = %s, want %s", request.Input, payload)
+				}
+				return sampleInvokeResponse(), nil
+			},
+		}
+		if _, _, err := executeRootCommandWithInput(
+			t, newWorkspaceTestDeps(t, client), payload,
+			"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "--input", "-", "-o", "json",
+		); err != nil {
+			t.Fatalf("tool invoke --input - error = %v", err)
+		}
+	})
+
+	t.Run("Should explain a wait for a pipe that stays open", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			invoked := false
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				invokeToolFn: func(_ context.Context, _ string, request ToolInvokeRequest) (ToolInvokeResponseRecord, error) {
+					invoked = string(request.Input) == `{}`
+					return sampleInvokeResponse(), nil
+				},
+			})
+			release := make(chan struct{})
+			stderr := &toolInputNoticeWriter{release: release}
+			cmd := newRootCommand(deps)
+			cmd.SetIn(&blockedInput{started: func() {}, release: release})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(stderr)
+			cmd.SetArgs([]string{"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "-o", "json"})
+			started := time.Now()
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("tool invoke error = %v", err)
+			}
+			if !invoked || time.Since(started) != 2*time.Second ||
+				!strings.Contains(stderr.String(), "Use --input '{}'") {
+				t.Fatalf("invoked = %t after %s, stderr = %q", invoked, time.Since(started), stderr.String())
+			}
+		})
+	})
+
 	t.Run("Should invoke with empty object when no input is provided", func(t *testing.T) {
 		t.Parallel()
 
@@ -695,6 +747,64 @@ func TestToolCallsMarkTheShellOfAnAgent(t *testing.T) {
 				t.Fatalf("invoke headers = %v, want no agent identity", headers[0])
 			}
 		})
+	}
+}
+
+// Invariant: an approval command from the shell of an agent says so, and the daemon can then refuse a session that
+// answers its own request. Owner: CLI approval commands. Suite: this file.
+func TestApprovalCommandsMarkTheShellOfAnAgent(t *testing.T) {
+	t.Parallel()
+	agent := func(key string) string {
+		if key == profileEnvName {
+			return configDefaultKey
+		}
+		return agentCommandEnv(key)
+	}
+	for _, command := range [][]string{
+		{"session", "approve", "sess-1", "--request-id", "req-1", "--decision", "allow-once"},
+		{"session", "clarify", "answer", "sess-1", "req-1", "--text", "Use staging"},
+		{"approvals", "resolve", "approval-1", "--decision", "approved"},
+	} {
+		for _, tc := range []struct {
+			caller string
+			env    func(string) string
+			want   any
+		}{
+			{caller: "an agent", env: agent, want: "sess-agent"},
+			{caller: "a person", env: func(string) string { return "" }},
+		} {
+			t.Run("Should send "+strings.Join(command[:2], " ")+" as "+tc.caller, func(t *testing.T) {
+				t.Parallel()
+				var shell any
+				stub := &stubClient{
+					approveSessionFn: func(
+						ctx context.Context, _ string, request SessionApprovalRequest,
+					) (SessionApprovalRecord, error) {
+						shell = ctx.Value(clientAgentShellContextKey{})
+						return SessionApprovalRecord{Outcome: "applied", RequestID: request.RequestID}, nil
+					},
+					answerSessionClarificationFn: func(
+						ctx context.Context, _, requestID string, _ ClarificationAnswerRequest,
+					) (ClarificationAnswerRecord, error) {
+						shell = ctx.Value(clientAgentShellContextKey{})
+						return ClarificationAnswerRecord{Outcome: "applied", RequestID: requestID}, nil
+					},
+				}
+				client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(stub)}
+				deps := newTestDeps(t, client)
+				deps.getenv = tc.env
+				args := append(slices.Clone(command), "-o", "json")
+				if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+					t.Fatalf("%v error = %v", command, err)
+				}
+				if client.approvalShell != nil {
+					shell = client.approvalShell
+				}
+				if shell != tc.want {
+					t.Fatalf("shell marker = %v, want %v", shell, tc.want)
+				}
+			})
+		}
 	}
 }
 
@@ -1443,6 +1553,19 @@ func TestToolRenderingAndValidationHelpers(t *testing.T) {
 			t.Fatalf("redactToolRawJSON(invalid) = %q, want valid fully redacted JSON", got)
 		}
 	})
+}
+
+// toolInputNoticeWriter ends the input when the command explains that it waits.
+type toolInputNoticeWriter struct {
+	bytes.Buffer
+	release chan struct{}
+}
+
+func (w *toolInputNoticeWriter) Write(data []byte) (int, error) {
+	if strings.Contains(string(data), "Waiting for JSON input") {
+		close(w.release)
+	}
+	return w.Buffer.Write(data)
 }
 
 func executeRootCommandWithInput(

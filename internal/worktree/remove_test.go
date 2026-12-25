@@ -872,7 +872,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 			t.Fatalf("stored removal = %#v, %v, want removed tombstone", stored, err)
 		}
 		commands := invocationCommands(fixture.runner.invocations())
-		if !containsCommandPrefix(commands, "--git-dir "+fixture.commonDir+" worktree remove ") {
+		if !hasCheckoutRemoval(commands, fixture.commonDir) {
 			t.Fatalf("Git calls = %#v, want non-force worktree removal", commands)
 		}
 		if containsCommandPrefix(commands, "update-ref -d ") {
@@ -951,10 +951,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		if getErr != nil || stored.State != StateReady {
 			t.Fatalf("stored refusal = %#v, %v, want ready", stored, getErr)
 		}
-		if containsCommandPrefix(
-			invocationCommands(fixture.runner.invocations()),
-			"--git-dir "+fixture.commonDir+" worktree remove ",
-		) {
+		if hasCheckoutRemoval(invocationCommands(fixture.runner.invocations()), fixture.commonDir) {
 			t.Fatal("dirty refusal invoked destructive Git removal")
 		}
 	})
@@ -974,10 +971,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		if !errors.Is(err, ErrDirtyRequiresForce) || refusalResult == nil {
 			t.Fatalf("Remove(TOCTOU) = %#v, %v, want dirty refusal", refusalResult, err)
 		}
-		if containsCommandPrefix(
-			invocationCommands(fixture.runner.invocations()),
-			"--git-dir "+fixture.commonDir+" worktree remove ",
-		) {
+		if hasCheckoutRemoval(invocationCommands(fixture.runner.invocations()), fixture.commonDir) {
 			t.Fatal("post-hook dirty state was removed")
 		}
 	})
@@ -1044,7 +1038,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		statusFailure := newRemovalTestFixture(t)
 		baseRun := statusFailure.runner.run
 		statusFailure.runner.run = func(call gitInvocation) gitResponse {
-			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch -z" {
+			if strings.Join(call.args, " ") == "status --porcelain=v2 --branch --untracked-files=normal -z" {
 				return gitResponse{stderr: []byte("cannot read index"), err: errors.New("exit 128")}
 			}
 			return baseRun(call)
@@ -1657,6 +1651,13 @@ func linkTestCheckout(t *testing.T, commonDir, name string) (string, string) {
 	return path, adminGitDir
 }
 
+// hasCheckoutRemoval finds a `git worktree remove` for commonDir, with or without configuration options.
+func hasCheckoutRemoval(commands []string, commonDir string) bool {
+	return slices.ContainsFunc(commands, func(command string) bool {
+		return strings.HasPrefix(command, "--git-dir "+commonDir+" ") && strings.Contains(command, " worktree remove ")
+	})
+}
+
 func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 	t.Helper()
 	workspaceRoot := t.TempDir()
@@ -1705,7 +1706,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("someone-else\n")}
 			}
 			return gitResponse{stdout: []byte(fixture.item.Branch + "\n")}
-		case command == "status --porcelain=v2 --branch -z":
+		case command == "status --porcelain=v2 --branch --untracked-files=normal -z":
 			status := "# branch.oid head\x00# branch.head " + fixture.item.Branch + "\x00"
 			if fixture.dirty.Load() {
 				status += "? changed.txt\x00"
@@ -1735,7 +1736,7 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{stdout: []byte("  origin/feature/remove\n")}
 			}
 			return gitResponse{}
-		case strings.HasPrefix(command, "--git-dir "+commonDir+" worktree remove "):
+		case hasCheckoutRemoval([]string{command}, commonDir):
 			fixture.removeCalls.Store(fixture.removeCalls.Load() + 1)
 			if fixture.onRemove != nil {
 				fixture.onRemove()
@@ -1800,6 +1801,10 @@ type fixedSessionGuard struct {
 
 func (g fixedSessionGuard) HasActiveSession(context.Context, string, string) (bool, error) {
 	return g.active, g.err
+}
+
+func (g fixedSessionGuard) ActiveSessionWorktrees(context.Context) (map[string]bool, error) {
+	return nil, g.err
 }
 
 func (g fixedSessionGuard) HasUnarchivedSession(context.Context, string, string) (bool, error) {

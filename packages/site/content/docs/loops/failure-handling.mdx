@@ -68,7 +68,8 @@ that set further; it cannot make another class transient.
 `timeout` bounds one attempt. `deadline` bounds all attempts and backoff for the node. Both are
 opt-in; CompozyOS has no hidden duration limit. `timeout` must not exceed `deadline`. If a scheduled
 retry would cross the deadline, the failure becomes `budget_exhausted` instead of starting work that
-cannot finish.
+cannot finish. On a `gate` node, `timeout` gives a
+[`timeout` verdict](/docs/loops/dsl-reference#the-gate-contract) instead of a node failure.
 
 Mechanical actions, such as tool calls and transforms, inherit the configured retry defaults.
 `run-agent` and `run-loop` retry only when their node declares `retry`. A `goal` node does not use

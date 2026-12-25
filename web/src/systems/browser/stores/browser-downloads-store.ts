@@ -27,11 +27,26 @@ export const browserDownloadsStore = createStore({
         },
       };
     },
+    fileRemoved: (context, { key, id }: { key: string; id: string }) => ({
+      rows: {
+        ...context.rows,
+        [key]: (context.rows[key] ?? []).filter(item => item.id !== id),
+      },
+    }),
     /** A file in progress stays in the list. */
     filesCleared: (context, { key }: { key: string }) => ({
       rows: {
         ...context.rows,
         [key]: (context.rows[key] ?? []).filter(item => item.status === "progress"),
+      },
+    }),
+    /** Without an id, the files that a new stream names again leave the list. */
+    transferEnded: (context, { key, id }: { key: string; id?: string }) => ({
+      rows: {
+        ...context.rows,
+        [key]: (context.rows[key] ?? []).filter(
+          item => !item.transfer || (id ? item.id !== id : item.status !== "progress")
+        ),
       },
     }),
     scopeEvicted: () => ({ rows: {} }),

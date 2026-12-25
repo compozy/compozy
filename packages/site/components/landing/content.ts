@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Plug,
   RefreshCw,
+  Smartphone,
   Sparkles,
   Terminal,
   Users,
@@ -61,7 +62,8 @@ export const featuresFor = (
   icon: LucideIcon;
   title: string;
   body: string;
-  shot: string;
+  /** `null` until a capture of the current product exists: the window then shows `alt` as text. */
+  shot: string | null;
   alt: string;
 }> => [
   {
@@ -97,7 +99,7 @@ export const featuresFor = (
     alt: m.site_landing_desktop_alt({}, { locale }),
   },
   {
-    tab: "Workspaces",
+    tab: m.site_landing_workspaces({}, { locale }),
     icon: Layers,
     title: m.site_landing_workspaces_title({}, { locale }),
     body: m.site_landing_workspaces_body({}, { locale }),
@@ -113,18 +115,19 @@ export const featuresFor = (
     alt: m.site_landing_profiles_alt({}, { locale }),
   },
   {
-    tab: "Gateway",
-    icon: Globe,
-    title: m.site_landing_gateway_title({}, { locale }),
-    body: m.site_landing_gateway_body({}, { locale }),
-    shot: ASSET.gateway,
-    alt: m.site_landing_gateway_alt({}, { locale }),
+    tab: m.site_landing_remote({}, { locale }),
+    icon: Smartphone,
+    title: m.site_landing_remote_title({}, { locale }),
+    body: m.site_landing_remote_body({}, { locale }),
+    shot: null,
+    alt: m.site_landing_remote_alt({}, { locale }),
   },
 ];
 
 export const detailsFor = (
   locale: Locale
 ): ReadonlyArray<readonly [LucideIcon, string, string]> => [
+  [Globe, m.site_landing_browser({}, { locale }), m.site_landing_browser_body({}, { locale })],
   [Bookmark, m.site_landing_later({}, { locale }), m.site_landing_later_body({}, { locale })],
   [Folder, m.site_landing_bulk({}, { locale }), m.site_landing_bulk_body({}, { locale })],
   [Gauge, m.site_landing_usage({}, { locale }), m.site_landing_usage_body({}, { locale })],
@@ -141,15 +144,27 @@ export const COMPARE_COLUMNS = ["Synara", "T3 Code", "Hermes", "OpenClaw", "DIY 
 
 export type CompareColumn = (typeof COMPARE_COLUMNS)[number];
 
+type DocumentedColumn = Exclude<CompareColumn, "DIY stack">;
+
+/** What a product documents, and the public page that says it. */
+interface DocumentedCell {
+  readonly value: string;
+  readonly source: string;
+}
+
 export interface CompareRow {
   readonly label: string;
   readonly compozy: "check" | string;
-  readonly competitors: Readonly<Record<CompareColumn, string>>;
+  readonly competitors: Readonly<Record<DocumentedColumn, DocumentedCell>>;
+  readonly diy: string;
 }
 
-/** When each product's public documentation was last checked for the table below. */
+export const comparedValue = (row: CompareRow, column: CompareColumn): string =>
+  column === "DIY stack" ? row.diy : row.competitors[column].value;
+
+/** When each `source` page below was last read. Read every page again before you change the date. */
 export const comparisonDate = (locale: Locale) =>
-  new Date("2026-11-23T00:00:00Z").toLocaleDateString(locale, {
+  new Date("2026-12-24T00:00:00Z").toLocaleDateString(locale, {
     month: "long",
     day: "numeric",
     year: "numeric",
@@ -157,84 +172,154 @@ export const comparisonDate = (locale: Locale) =>
   });
 
 /** The public documentation each product column was checked against. */
-export const COMPARE_SOURCES: Record<Exclude<CompareColumn, "DIY stack">, string> = {
+export const COMPARE_SOURCES: Record<DocumentedColumn, string> = {
   Synara: "https://www.trysynara.com/docs",
   "T3 Code": "https://github.com/pingdotgg/t3code",
-  Hermes: "https://hermes-agent.nousresearch.com/docs",
+  Hermes: "https://hermesagent.com/docs",
   OpenClaw: "https://docs.openclaw.ai",
 };
 
-/**
- * Updated comparison table (ADR-014 §3, `remote-computers-09-computers-section`): lists CompozyOS's
- * Free + Pro remote tier alongside Synara's paid plan and replaces "Local-first and MIT" with
- * "Runs on your computers. Open source (MIT)."
- */
+const T3_USER_DOCS = "https://github.com/pingdotgg/t3code/blob/main/docs/user";
+
+/** The comparison table. Each value says what the product documents, never how good it is. */
 export const comparisonRows = (locale: Locale): readonly CompareRow[] => [
   {
     label: m.site_landing_current_agents({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: m.site_landing_yes({}, { locale }),
-      "T3 Code": m.site_landing_yes({}, { locale }),
-      Hermes: m.site_landing_own({}, { locale }),
-      OpenClaw: m.site_landing_own({}, { locale }),
-      "DIY stack": m.site_landing_manual({}, { locale }),
+      Synara: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://www.trysynara.com/docs/providers",
+      },
+      "T3 Code": {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://github.com/pingdotgg/t3code",
+      },
+      Hermes: {
+        value: m.site_landing_own({}, { locale }),
+        source: "https://hermesagent.com/docs",
+      },
+      OpenClaw: {
+        value: "Plugin",
+        source: "https://docs.openclaw.ai/tools/acp-agents",
+      },
     },
+    diy: m.site_landing_manual({}, { locale }),
   },
   {
     label: m.site_landing_comparison_always({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: m.site_landing_no({}, { locale }),
-      "T3 Code": m.site_landing_no({}, { locale }),
-      Hermes: m.site_landing_limited({}, { locale }),
-      OpenClaw: m.site_landing_cron({}, { locale }),
-      "DIY stack": "Scripts",
+      Synara: {
+        value: m.site_landing_paid({}, { locale }),
+        source: "https://www.trysynara.com/docs/features/mates",
+      },
+      "T3 Code": {
+        value: m.site_landing_scheduled_tasks({}, { locale }),
+        source: `${T3_USER_DOCS}/project-settings.md`,
+      },
+      Hermes: {
+        value: m.site_landing_scheduled_tasks({}, { locale }),
+        source: "https://hermesagent.com/docs/user-guide/features/cron",
+      },
+      OpenClaw: {
+        value: m.site_landing_scheduled_tasks({}, { locale }),
+        source: "https://docs.openclaw.ai/gateway/heartbeat",
+      },
     },
+    diy: "Scripts",
   },
   {
     label: m.site_landing_board({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: m.site_landing_list({}, { locale }),
-      "T3 Code": m.site_landing_list({}, { locale }),
-      Hermes: m.site_landing_no({}, { locale }),
-      OpenClaw: m.site_landing_no({}, { locale }),
-      "DIY stack": m.site_landing_no({}, { locale }),
+      Synara: {
+        value: "Kanban",
+        source: "https://www.trysynara.com/docs/features/tasks-and-inbox",
+      },
+      "T3 Code": {
+        value: m.site_landing_list({}, { locale }),
+        source: `${T3_USER_DOCS}/thread-sidebar.md`,
+      },
+      Hermes: {
+        value: "Kanban",
+        source: "https://hermesagent.com/docs/user-guide/features/kanban",
+      },
+      OpenClaw: {
+        value: "Plugin",
+        source: "https://docs.openclaw.ai/plugins/workboard",
+      },
     },
+    diy: m.site_landing_no({}, { locale }),
   },
   {
     label: m.site_landing_schedules({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: m.site_landing_no({}, { locale }),
-      "T3 Code": m.site_landing_no({}, { locale }),
-      Hermes: m.site_landing_basic({}, { locale }),
-      OpenClaw: m.site_landing_basic({}, { locale }),
-      "DIY stack": m.site_landing_glued({}, { locale }),
+      Synara: {
+        value: m.site_landing_schedules_only({}, { locale }),
+        source: "https://www.trysynara.com/docs/workflows/automations",
+      },
+      "T3 Code": {
+        value: m.site_landing_yes({}, { locale }),
+        source: `${T3_USER_DOCS}/workflows.md`,
+      },
+      Hermes: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://hermesagent.com/docs/user-guide/features/loops",
+      },
+      OpenClaw: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://docs.openclaw.ai/automation/cron-jobs",
+      },
     },
+    diy: m.site_landing_glued({}, { locale }),
   },
   {
     label: m.site_landing_access({}, { locale }),
     compozy: "Free + Pro",
     competitors: {
-      Synara: m.site_landing_paid({}, { locale }),
-      "T3 Code": "SSH",
-      Hermes: m.site_landing_no({}, { locale }),
-      OpenClaw: m.site_landing_hosted({}, { locale }),
-      "DIY stack": "Tailscale + SSH",
+      Synara: {
+        value: m.site_landing_paid({}, { locale }),
+        source: "https://www.trysynara.com/docs/features/remote-connections",
+      },
+      "T3 Code": {
+        value: m.site_landing_yes({}, { locale }),
+        source: `${T3_USER_DOCS}/remote-access.md`,
+      },
+      Hermes: {
+        value: m.site_landing_yes({}, { locale }),
+        source: "https://hermesagent.com/docs/user-guide/mobile",
+      },
+      OpenClaw: {
+        value: m.site_landing_hosted({}, { locale }),
+        source: "https://docs.openclaw.ai/platforms/ios",
+      },
     },
+    diy: "Tailscale + SSH",
   },
   {
     label: m.site_landing_source({}, { locale }),
     compozy: "check",
     competitors: {
-      Synara: m.site_landing_closed({}, { locale }),
-      "T3 Code": "MIT",
-      Hermes: m.site_landing_open({}, { locale }),
-      OpenClaw: "MIT",
-      "DIY stack": m.site_landing_mixed({}, { locale }),
+      Synara: {
+        value: "MIT",
+        source: "https://github.com/Emanuele-web04/synara/blob/main/LICENSE",
+      },
+      "T3 Code": {
+        value: "MIT",
+        source: "https://github.com/pingdotgg/t3code/blob/main/LICENSE",
+      },
+      Hermes: {
+        value: "MIT",
+        source: "https://github.com/NousResearch/hermes-agent/blob/main/LICENSE",
+      },
+      OpenClaw: {
+        value: "MIT",
+        source: "https://github.com/openclaw/openclaw/blob/main/LICENSE",
+      },
     },
+    diy: m.site_landing_mixed({}, { locale }),
   },
 ];
 

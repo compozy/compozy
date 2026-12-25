@@ -727,6 +727,7 @@ type AutomationJob struct {
 	DeliveryMode        string         `json:"delivery_mode"`
 	RespectQuietWindow  int64          `json:"respect_quiet_window"`
 	RequiredReads       string         `json:"required_reads"`
+	FailureLimit        int64          `json:"failure_limit"`
 }
 
 type AutomationJobCatalogEntry struct {

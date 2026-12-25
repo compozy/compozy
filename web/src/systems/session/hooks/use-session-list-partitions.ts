@@ -68,7 +68,8 @@ export function useSessionListPartitions(
 
   useEffect(() => {
     if (!enabled || debouncing || minThreads <= 0 || source.entries.length === 0) return;
-    const states = (autoFillRef.current ??= new Map());
+    const states = autoFillRef.current ?? new Map<string, CatalogAutoFillState>();
+    autoFillRef.current = states;
     const prefix = `${computerId}|${filterKey}|`;
     for (const key of states.keys()) {
       if (!key.startsWith(prefix)) states.delete(key);
@@ -125,7 +126,8 @@ export function useSessionListPartitions(
               if (countOnly || debouncing) return;
               if (!result.isFetching && !result.isPlaceholderData && result.hasNextPage) {
                 if (minThreads > 0) {
-                  const states = (autoFillRef.current ??= new Map());
+                  const states = autoFillRef.current ?? new Map<string, CatalogAutoFillState>();
+                  autoFillRef.current = states;
                   states.set(
                     partitionKey,
                     startCatalogLoadMoreBatch({

@@ -16,6 +16,7 @@ import {
   type QueuedPromptOwner,
 } from "../lib/queued-prompt";
 import { queuedPromptPreview } from "../lib/queued-prompt-preview";
+import { sessionMoveArrivalBubbleText } from "../lib/session-move-arrival";
 import type { UnconfirmedSend } from "../lib/session-unconfirmed-send";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import type { SessionMessageOrigin } from "../lib/session-message-payload";
@@ -62,7 +63,7 @@ function SessionQueuedPreview({ text, className }: { text: string; className?: s
         "min-w-0 flex-1 truncate text-transcript-body text-muted-foreground",
         className
       )}
-      title={text}
+      title={sessionMoveArrivalBubbleText(text)}
     >
       {preview.kind === "code" ? (
         <span className="mr-1.5 rounded-xxs bg-surface-2 px-1 font-mono text-mono-id text-subtle">
@@ -97,7 +98,7 @@ function SessionQueuedState({
 function SessionQueuedDelivery({ prompt }: { prompt: QueuedPrompt }) {
   const locale = useLocale();
 
-  if (prompt.held === true) return <SessionQueuedHeld reason={prompt.heldReason} />;
+  if (prompt.held === true) return <SessionQueuedHeld prompt={prompt} />;
   const delivery = queueDeliveryLabel(prompt, locale);
   return delivery ? (
     <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
@@ -217,7 +218,7 @@ function SessionQueuedSessionMessageActions({
     <div
       role="group"
       aria-label={m.composer_actions_for_message_suffix({ suffix }, { locale })}
-      className="flex shrink-0 items-center gap-px"
+      className="flex shrink-0 items-center gap-1"
     >
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer
@@ -330,7 +331,7 @@ function SessionQueuedOperatorActions({
     { locale }
   );
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-px">
+    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1">
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
       ) : null}
@@ -405,7 +406,9 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
         <SessionQueuedPreview
           className="basis-24"
           text={
-            prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes, locale) : prompt.text
+            prompt.coalescedWakes
+              ? coalescedWakesLabel(prompt.coalescedWakes, locale, prompt.syntheticKind)
+              : prompt.text
           }
         />
         <SessionQueuedDelivery prompt={prompt} />
@@ -458,7 +461,7 @@ export function SessionUnconfirmedRow({
         )}
       </div>
       {retrying ? null : (
-        <div className="flex shrink-0 items-center gap-px">
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             variant="secondary"

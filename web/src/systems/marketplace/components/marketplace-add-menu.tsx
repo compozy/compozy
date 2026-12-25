@@ -51,7 +51,11 @@ function MarketplaceAddMenu({
         {m.marketplace_add({}, { locale })}
         <ChevronDown aria-hidden="true" className="size-3 text-subtle" data-icon="inline-end" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64" data-testid="marketplace-add-menu">
+      <DropdownMenuContent
+        align="end"
+        className="w-auto min-w-64"
+        data-testid="marketplace-add-menu"
+      >
         <DropdownMenuItem data-testid="marketplace-add-github" onClick={() => onInstall("github")}>
           <GithubLogo aria-hidden="true" className="size-4 text-muted-foreground" />
           {m.marketplace_install_extension_from_github({}, { locale })}

@@ -6,7 +6,7 @@ persona: Ana
 journey: J-build-external-app
 expected: /docs/sdk matches the docs draft sdk state (install, the create-session-and-prompt example, the four client pages, the resource grid), and /docs/sdk/client, /prompt, /events and /errors match sdk-client. The TypeScript/Go switch persists across SDK pages in the same visit, including after a reload. /docs/sdk/<resource> matches sdk-resource and sdk-go: the method filter narrows the index, "show all" restores it, and each method shows the call shape, return type, options, HTTP route, app-token access and the sample. A deep link to one method (/docs/sdk/<resource>#<method>) lands on that method below the fixed header. SDK pages appear in the sidebar, in search, in llms.txt and as per-page Markdown.
 entry_points: compozy.com /docs/sdk; /docs/sdk/client; /docs/sdk/sessions; a /docs/sdk/sessions#<method> deep link; /llms.txt; /llms.mdx/docs/sdk/sessions; draft web/src/drafts/docs (states sdk, sdk-client, sdk-resource, sdk-go)
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -23,3 +23,5 @@ Walk at 1440×900 and 390×844 on `next start` in the dark theme, comparing each
 QA impact 2026-11-10 (review fixes R3): every method is in the server HTML; the index shows a preview and "Show all N methods" opens the rest. Options list the names each language's client takes. Method counts are pluralised in pages and `llms.txt`.
 
 QA result 2026-11-10 (R4 walk, `next start`, 1440 and 390, dark): pass. The sdk, sdk-client, sdk-resource and sdk-go states match their drafts (height within 557px at 390 for the client guide, the rest closer). Go chosen on `/docs/sdk` stays selected on `/docs/sdk/sessions` and after a reload, with Go samples; the filter "list" narrows the index from 98 to 20 methods and clearing it restores 98; "Show all 98 methods" opens the rest; each method shows its call, options, HTTP route, app-token access and sample; a deep link to `#getGlobalSessionHistory` in a fresh tab lands with the title directly under the sticky language bar. SDK pages appear in the sidebar, in search (`/docs/sdk/sessions#listSessions`), in `llms.txt` (36 links) and as per-page Markdown.
+
+QA impact 2026-12-25: the app-token label of each method is in the language of the page, and a call shape that is wider than its box takes the keyboard focus. Walk `/docs/sdk/sessions` and `/pt-BR/docs/sdk/sessions` at 390.

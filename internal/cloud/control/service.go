@@ -57,6 +57,7 @@ type ServiceConfig struct {
 type Service struct {
 	db     *store.Store
 	config ServiceConfig
+	tokens connectorTokens
 }
 
 func NewService(db *store.Store, config ServiceConfig) *Service {

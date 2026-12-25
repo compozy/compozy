@@ -139,9 +139,7 @@ func (r *Registry) workspaceLoadFromRoots(
 			}
 			load.snapshots[skillDir] = dirSnapshot
 		}
-		if err := recordSidecarSnapshots(result.Paths, load.snapshots); err != nil {
-			return workspaceLoad{}, err
-		}
+		recordSidecarSnapshots(result.Paths, load.snapshots)
 		scans = append(scans, configuredRootScan{spec: root, result: result})
 	}
 	selected := selectedRootPaths(scans)

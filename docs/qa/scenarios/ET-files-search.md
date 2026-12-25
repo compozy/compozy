@@ -32,6 +32,8 @@ Walk:
    position ("7 of 39").
 5. Search a word that appears only in `.env` and `.env.example`: only `.env.example` is listed, and
    the status reads "1 sensitive file not searched".
+   Put the word also in `deploy/prod.env` and `home/.aws/credentials`: neither is listed and the
+   status reads "3 sensitive files not searched".
 6. Open the include/exclude fields and set include `src/**`: only files under `src/` are listed.
 7. Turn on **Use regular expression** and type `foo(`: the field is marked invalid and the error
    shows the daemon message inline.
@@ -56,17 +58,30 @@ Walk:
 15. In the tree, type part of a file name in **Filter files**. The file is in a folder that was never
     opened. Loaded matches show at once, "Searching other folders…" follows, then the file shows under
     its folders. A text with no match reads "No files match". With **Show changed only** on, the filter
-    keeps loaded rows only and reads "No loaded files match".
+    keeps loaded rows only and reads "No loaded files match". Each of these messages takes the place of
+    the tree: no row shows behind it, and Tab does not stop on the tree.
 16. Right-click a folder and choose **Search in folder**. Search opens with focus in the query and the
     folder in **files to include**. Results come from that folder only.
+17. In a repository, put `Ação concluída` in a file. Start the daemon with launchd or from the desktop
+    app, so it has no locale, and search `AÇÃO` without **Match case**. The file is listed.
+18. In a folder outside a repository, start the daemon with `LC_ALL=pt_BR.UTF-8` and a Git that has
+    translations. A content search lists the files on disk with the "Not a git repository" note. The
+    daemon log has no `workspacefiles.git_fallback` warning for that folder.
+19. In a repository with 25,000 files or more, run the same search twice. The second search ends in the
+    time that `git grep` needs, and "Search stopped after 10 s" does not show.
 
 Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `search-text.test.ts`
 (UT-093), `file-viewer-pane.test.tsx` (UT-094, UT-095), `@compozy/ui` files suites, and
 `web/e2e/__tests__/files-explorer.spec.ts` E2E-009–E2E-011; server `TestFileSearch*` and the
 `TestDaemonSearchSessionFilesWorktreeBoundIT005` search case.
 
+QA impact 2026-12-24 (search in every language, cost of a search): steps 17 to 19 are new and are not
+walked.
+
 QA impact 2026-12-23 (Files app UX): steps 15 and 16 are new and are not walked. The second step 13 is
 now step 14, with no other change.
+
+QA impact 2026-12-24: the last sentence of step 15 is new and is not walked.
 
 ## Walk 2026-11-07
 
@@ -87,3 +102,14 @@ the `lab-project` Files window.
 
 The invalid-regex message is the daemon's raw text (S9 residual); the API returns the same message
 (`notes/api-edges.txt`).
+
+## Step the matches from the code
+
+QA impact 2026-12-25 (find shortcuts): not walked.
+
+1. Open a file with several matches. Press Cmd+F, type the text, then click a line of the code.
+2. Press Cmd+G and Cmd+Shift+G. The counter and the active match move forward and back, and wrap at both ends.
+3. Press Ctrl+G on each system. Go to line replaces the find bar.
+4. Close the find bar and press Cmd+G in the code. CompozyOS does nothing.
+5. Type a word with an input method in **Find**. The Enter that accepts the word does not move the match, and the
+   Escape that cancels it does not close the bar.

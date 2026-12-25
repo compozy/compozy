@@ -55,16 +55,10 @@ func (s *Service) authServerMetadata(
 	cfg ServerConfig,
 	issuer string,
 ) (*oauthex.AuthServerMeta, error) {
-	metadata, err := sdkauth.GetAuthServerMetadata(
-		ctx,
-		strings.TrimSpace(issuer),
-		s.sdkHTTPClientFor(cfg),
-	)
-	if err != nil {
-		return nil, errors.New("mcp auth: authorization server metadata discovery failed")
-	}
-	if metadata == nil {
-		return nil, errors.New("mcp auth: authorization server metadata is required")
+	client, observer := s.observedDiscoveryClient(cfg)
+	metadata, err := sdkauth.GetAuthServerMetadata(ctx, strings.TrimSpace(issuer), client)
+	if err != nil || metadata == nil {
+		return nil, observer.failure(ctx, "mcp auth: authorization server metadata discovery failed")
 	}
 	if cfg.registrationStrategy() == RegistrationAuto && strings.TrimSpace(cfg.IssuerURL) != "" &&
 		!issuersEqual(cfg.IssuerURL, metadata.Issuer) {

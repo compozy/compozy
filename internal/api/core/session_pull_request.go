@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
 )
@@ -46,8 +47,10 @@ func (h *BaseHandlers) RefreshSessionPullRequest(c *gin.Context) {
 		return
 	}
 	if err != nil && view.Lookup.ObservedAt.IsZero() {
+		// The forge refused or did not answer. The daemon has no fault.
+		ginutil.ExpectFailure(c)
 		c.JSON(
-			http.StatusBadGateway,
+			FailureStatus(c, http.StatusBadGateway, err),
 			sessionPullRequestError("forge_unavailable", "pull request refresh failed", view.Lookup.Cause),
 		)
 		return

@@ -38,6 +38,7 @@ export class GuestDevTools {
   readonly #settings = new Map<string, Params>();
   #pageBinding: Params | undefined;
   #pageScript: Params | undefined;
+  #frames: Params | undefined;
   #revision = 0;
   #inspecting = false;
   #open = false;
@@ -82,6 +83,7 @@ export class GuestDevTools {
   /** Keeps a command of the main session that the next debugger session needs. */
   remember(method: string, params: Params | undefined): void {
     if (sessionSettings.has(method)) this.#settings.set(method, params ?? {});
+    if (method === "Target.setAutoAttach") this.#frames = params;
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (method === "Runtime.addBinding" && params?.executionContextName === "compozy.page")
       this.#pageBinding = params;
@@ -121,6 +123,10 @@ export class GuestDevTools {
       this.#open = false;
       emit("devtools", { open: false });
       display.report();
+      // Chromium reports each frame again. The daemon prepares a frame at once, so it needs the
+      // debugger first.
+      if (this.#frames)
+        await debug.sendCommand("Target.setAutoAttach", this.#frames).catch(() => undefined);
     } catch {
       if (!ended()) emit("devtools", { open: true });
     }

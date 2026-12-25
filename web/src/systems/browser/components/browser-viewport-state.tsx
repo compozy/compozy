@@ -11,6 +11,7 @@ import {
   SearchX,
   ServerIcon,
   ShieldAlert,
+  TriangleAlert,
   WifiOff,
   type LucideIcon,
 } from "@compozy/ui/icons";
@@ -93,6 +94,11 @@ const loadFailures: Record<LoadCode, LoadFailure> = {
     title: m.browser_a_rule_blocked_this_page,
     description: m.browser_a_browser_rule_or_hook_does_not_permit_this,
     final: true,
+  },
+  renderer_crashed: {
+    icon: TriangleAlert,
+    title: m.browser_this_page_stopped_unexpectedly,
+    description: m.browser_the_page_process_ended_reload_the_page,
   },
   load_failed: {
     ...other,

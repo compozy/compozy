@@ -8,6 +8,15 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 )
 
+// promptHandoffError marks a failed provider call. The agent can have the message, so the daemon must not
+// report it as unsent.
+type promptHandoffError struct{ cause error }
+
+var _ error = (*promptHandoffError)(nil)
+
+func (e *promptHandoffError) Error() string { return e.cause.Error() }
+func (e *promptHandoffError) Unwrap() error { return e.cause }
+
 func (m *Manager) startHostedPromptRun(
 	ctx context.Context,
 	session *Session,
@@ -54,7 +63,7 @@ func (m *Manager) startHostedPromptRun(
 	state.recovery.request = clonePromptRecoveryRequest(request)
 	source, err := m.driver.Prompt(ctx, process, request)
 	if err != nil {
-		err = errors.Join(err, m.failDispatchedReports(ctx, session, state))
+		err = errors.Join(&promptHandoffError{cause: err}, m.failDispatchedReports(ctx, session, state))
 		m.clearActivePromptRunForState(session, state)
 		m.releaseHostedPromptRun(session, state)
 		return nil, err

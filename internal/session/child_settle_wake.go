@@ -72,13 +72,13 @@ func (m *Manager) automaticChildWake(ctx context.Context, info *Info) (bool, err
 
 func (m *Manager) automaticChildBadge(ctx context.Context, info *Info) (Badge, error) {
 	badge := BadgeForInfo(info)
-	if info.State == StateStopped && info.StopReason != store.StopShutdown {
+	if stoppedForGood(info) {
 		if badge == BadgeFailed {
 			return BadgeFailed, nil
 		}
 		return BadgeStopped, nil
 	}
-	if info.State != StateStopped && badge != BadgeIdle && badge != BadgeDone {
+	if info.State != StateStopped && !settledTurnBadge(info, badge) {
 		return BadgeUnknown, nil
 	}
 	if info.LastSettledRevision == 0 && info.State != StateStopped {
@@ -88,14 +88,25 @@ func (m *Manager) automaticChildBadge(ctx context.Context, info *Info) (Badge, e
 	if err != nil || queue.PendingInputs > 0 {
 		return BadgeUnknown, err
 	}
-	rows, err := m.childCompletionReceipt(ctx, info.ID)
-	if err != nil || len(rows) > 0 {
-		return BadgeDone, err
+	receipt, found, err := m.childTurnReceipt(ctx, info.ID)
+	if err != nil {
+		return BadgeUnknown, err
+	}
+	if found && receipt.failed {
+		return BadgeFailed, nil
+	}
+	if found {
+		return BadgeDone, nil
 	}
 	if info.State == StateStopped && info.StopReason == store.StopShutdown {
 		return m.interruptedChildBadge(ctx, info.ID)
 	}
 	return BadgeUnknown, nil
+}
+
+// stoppedForGood excludes a daemon shutdown, because that stop only interrupts the work of a child.
+func stoppedForGood(info *Info) bool {
+	return info.State == StateStopped && info.StopReason != store.StopShutdown
 }
 
 func (m *Manager) interruptedChildBadge(ctx context.Context, id string) (Badge, error) {
@@ -110,37 +121,50 @@ func (m *Manager) interruptedChildBadge(ctx context.Context, id string) (Badge, 
 	return BadgeUnknown, err
 }
 
-func (m *Manager) childCompletionReceipt(ctx context.Context, id string) ([]store.SessionEvent, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{Type: acp.EventTypeDone, TopLevelOnly: true, Limit: 1,
-		Archive: store.EventArchiveUnarchived})
+// childTurnReceipt is the terminal event of the latest turn of a child.
+type childTurnReceipt struct {
+	eventID string
+	turnID  string
+	failed  bool
+}
+
+// childTurnReceipt reads the result of the latest turn. An open turn, a canceled turn and a turn that a
+// daemon restart interrupted have none.
+func (m *Manager) childTurnReceipt(ctx context.Context, id string) (childTurnReceipt, bool, error) {
+	rows, err := m.Events(ctx, id, store.EventQuery{Types: []string{acp.EventTypeDone, acp.EventTypeError},
+		TopLevelOnly: true, Limit: 1, Archive: store.EventArchiveUnarchived})
 	if err != nil || len(rows) == 0 {
-		return nil, err
+		return childTurnReceipt{}, false, err
 	}
 	event, err := transcript.UnmarshalAgentEvent(rows[0].Content)
 	if err != nil {
-		return nil, err
+		return childTurnReceipt{}, false, err
 	}
 	if event.PromptStopReason == acp.PromptStopReasonCancelled ||
-		event.StopReason == string(acp.PromptStopReasonCancelled) {
-		return nil, nil
+		event.StopReason == string(acp.PromptStopReasonCancelled) ||
+		event.StopReason == string(store.StopShutdown) ||
+		(event.Failure != nil && event.Failure.Kind == store.FailureCanceled) {
+		return childTurnReceipt{}, false, nil
 	}
 	inputs, err := m.Events(ctx, id, store.EventQuery{Types: []string{acp.EventTypeUserMessage,
 		acp.EventTypeSyntheticReentry}, TopLevelOnly: true, Limit: 1, Archive: store.EventArchiveUnarchived})
 	if err != nil || len(inputs) == 0 || inputs[0].TurnID != rows[0].TurnID {
-		return nil, err
+		return childTurnReceipt{}, false, err
 	}
-	return rows, nil
+	return childTurnReceipt{
+		eventID: rows[0].ID, turnID: rows[0].TurnID, failed: rows[0].Type == acp.EventTypeError,
+	}, true, nil
 }
 
 func (m *Manager) automaticChildWakeID(
 	ctx context.Context, info *Info, reason SpawnWakeReason,
-) (id, completedTurnID string, err error) {
-	if reason == SpawnWakeReasonCompleted {
-		rows, err := m.childCompletionReceipt(ctx, info.ID)
-		if err != nil || len(rows) == 0 {
+) (id, settledTurnID string, err error) {
+	if reason == SpawnWakeReasonCompleted || (reason == SpawnWakeReasonFailed && !stoppedForGood(info)) {
+		receipt, found, err := m.childTurnReceipt(ctx, info.ID)
+		if err != nil || !found || receipt.failed != (reason == SpawnWakeReasonFailed) {
 			return "", "", err
 		}
-		return fmt.Sprintf("session-wake:%s:completed:%s", info.ID, rows[0].ID), rows[0].TurnID, nil
+		return fmt.Sprintf("session-wake:%s:%s:%s", info.ID, reason, receipt.eventID), receipt.turnID, nil
 	}
 	// A stop receipt is stable across presence changes and distinguishes a later stop
 	// after resume. Query only after finalization releases the child's recorder.
@@ -185,7 +209,9 @@ func (m *Manager) suppressConversationStopWake(ctx context.Context, id string, c
 	})
 }
 
-func (m *Manager) prepareCreatorWake(ctx context.Context, info *Info, badge Badge) (SpawnWakeEvent, bool) {
+func (m *Manager) prepareCreatorWake(
+	ctx context.Context, info *Info, badge Badge, failedTurnID string,
+) (SpawnWakeEvent, bool) {
 	if _, deferred := m.spawnShutdownWakeState(info, badge); deferred {
 		return SpawnWakeEvent{}, false
 	}
@@ -200,42 +226,63 @@ func (m *Manager) prepareCreatorWake(ctx context.Context, info *Info, badge Badg
 		return SpawnWakeEvent{}, false
 	}
 	event, err := m.prepareSpawnWakeEvent(ctx, info, badge, reason, shutdown && !automatic)
+	if errors.Is(err, errChildStopReceiptMissing) {
+		// An unclean exit left no stop event. The resumed child reports its own result later.
+		return event, false
+	}
 	if err != nil {
 		m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, "delivery_failed", err)
 		return event, false
 	}
 	event.Automatic = automatic
 	if automatic {
-		event.WakeEventID, event.completedTurnID, err = m.automaticChildWakeID(ctx, info, reason)
-		if err != nil {
-			if errors.Is(err, errChildStopReceiptMissing) {
-				m.childWakePending.Delete(info.ID)
-				return event, false
-			}
-			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, "delivery_failed", err)
+		if !m.prepareAutomaticWakeEvent(ctx, info, &event) {
 			return event, false
 		}
-		covered, err := m.automaticChildWakeCovered(ctx, info.Lineage.ParentSessionID, info, event)
-		if err != nil || covered {
-			if err != nil {
-				m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, "delivery_failed", err)
-			} else {
-				m.childWakePending.Delete(info.ID)
-			}
-			return event, false
-		}
-	} else if reason == SpawnWakeReasonCompleted && info.Lineage.NotifyCreator &&
+		return event, m.reserveSpawnWakeEvent(event.WakeEventID)
+	}
+	if failedTurnID != "" {
+		m.reportFailedTurn(ctx, info, &event, failedTurnID)
+	}
+	if (reason == SpawnWakeReasonCompleted || failedTurnID != "") && info.Lineage.NotifyCreator &&
 		m.spawnWakeCovered(info.Lineage.ParentSessionID, info, badge) {
 		queue, err := m.InputQueueSummary(ctx, info.ID)
 		if err == nil && queue.PendingInputs == 0 {
-			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, "session_monitor_covers", nil)
+			m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, event, spawnWakeMonitorCovers, nil)
 			return event, false
 		}
 	}
-	if !m.reserveSpawnWakeEvent(event.WakeEventID) {
-		return event, false
+	return event, m.reserveSpawnWakeEvent(event.WakeEventID)
+}
+
+// prepareAutomaticWakeEvent gives the wake its durable receipt. It returns false for a wake that has no
+// receipt yet or that another delivery covers.
+func (m *Manager) prepareAutomaticWakeEvent(ctx context.Context, info *Info, event *SpawnWakeEvent) bool {
+	var err error
+	event.WakeEventID, event.settledTurnID, err = m.automaticChildWakeID(ctx, info, event.Reason)
+	if errors.Is(err, errChildStopReceiptMissing) {
+		m.childWakePending.Delete(info.ID)
+		return false
 	}
-	return event, true
+	if err != nil {
+		m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, *event, "delivery_failed", err)
+		return false
+	}
+	if event.WakeEventID == "" {
+		return false
+	}
+	if event.Reason == SpawnWakeReasonFailed && event.settledTurnID != "" {
+		m.reportFailedTurn(ctx, info, event, event.settledTurnID)
+	}
+	covered, err := m.automaticChildWakeCovered(ctx, info.Lineage.ParentSessionID, info, *event)
+	if err != nil {
+		m.logSpawnWakeSuppressed(ctx, info.Lineage.ParentSessionID, *event, "delivery_failed", err)
+		return false
+	}
+	if covered {
+		m.childWakePending.Delete(info.ID)
+	}
+	return !covered
 }
 
 func (m *Manager) prepareAutomaticChildBadge(ctx context.Context, info *Info, badge *Badge) (bool, error) {

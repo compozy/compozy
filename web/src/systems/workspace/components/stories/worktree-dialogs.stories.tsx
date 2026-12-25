@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { HttpResponse } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { WorktreeBulkRemoveDialog } from "../worktree-bulk-remove-dialog";
@@ -396,7 +396,8 @@ export const BulkForceConfirmation: Story = {
     );
     await userEvent.click(await body.findByRole("button", { name: /^Remove \d+ worktrees$/ }));
     await userEvent.click(await body.findByRole("button", { name: "Force remove…" }));
-    await body.findByTestId("worktree-bulk-force-dialog");
+    const confirmation = within(await body.findByTestId("worktree-bulk-force-dialog"));
+    await waitFor(() => expect(confirmation.getByRole("button", { name: "Cancel" })).toHaveFocus());
   },
 };
 
@@ -448,6 +449,7 @@ export const BulkRemoveDiscovered: Story = {
     await userEvent.click(await body.findByRole("button", { name: "Remove 2 worktrees" }));
     await body.findByText("Stale Git entry cleared. Branch kept.");
     await userEvent.click(await body.findByRole("button", { name: "Force remove…" }));
-    await body.findByTestId("worktree-bulk-force-dialog");
+    const confirmation = within(await body.findByTestId("worktree-bulk-force-dialog"));
+    await waitFor(() => expect(confirmation.getByRole("button", { name: "Cancel" })).toHaveFocus());
   },
 };

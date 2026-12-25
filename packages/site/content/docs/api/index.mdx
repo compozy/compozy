@@ -17,9 +17,29 @@ The CLI and the HTTP API operate the same daemon state. Use the
 you need request bodies, response schemas, status codes, or SSE event shapes.
 
 Client-canceled requests use HTTP status `499`, including cancellation reported while committing
-a read transaction. They are recorded at WARN in the access log and excluded from server-error
-logs. Request deadlines and database failures still use their server-error status. The TypeScript
-client treats `499` as a terminal client error; a stream closed by its own abort signal ends quietly.
+a read transaction. The access log records a canceled read at DEBUG and a canceled mutation at INFO.
+A cancellation that hides a server failure stays at WARN. Request deadlines and database failures still
+use their server-error status. The TypeScript client treats `499` as a terminal client error; a stream
+closed by its own abort signal ends quietly.
+
+## Error Responses
+
+Most routes answer an error with a text and a code: `{"error": "<text>", "code": "<code>"}`. Some route
+families put them in an object: `{"error": {"code": "<code>", "message": "<text>"}}`. Profiles, tools and
+terminals do this. In a script, use the status and the code. The text can change.
+
+Most routes share these answers:
+
+| Status | Code                     | Cause                                        | What to do                                                          |
+| ------ | ------------------------ | -------------------------------------------- | ------------------------------------------------------------------- |
+| `404`  | `route_not_found`        | No route has this path and method.           | Check the path. Use a client of the same version as the daemon.     |
+| `404`  | `agent_not_found`        | The agent does not exist.                    | Run `compozy agent list`.                                           |
+| `410`  | `workspace_root_missing` | The project folder does not exist.           | Put the folder back, then try again.                                |
+| `503`  | `daemon_starting`        | The daemon is not ready.                     | Wait for the number of seconds in the `Retry-After` header.         |
+| `503`  | none                     | The daemon drains and accepts no new work.   | Wait for the number of seconds in the `Retry-After` header.         |
+| `504`  | `request_timed_out`      | The request took longer than its time limit. | Try again. After a change, read the state before you send it again. |
+
+With status `409`, `route_not_found` is about the runtime route of an agent, not about the API path.
 
 ## Recommended Entry Points
 
@@ -106,6 +126,13 @@ pages. Start a new read when the source catalog changes. See the
 1. [Observe](/docs/api/observe) — Home overview, live metrics, and redacted event search.
 2. [Loops](/docs/api/loops) — Loop definitions, runs, execution attempts, result paging, and bulk
    quarantine recovery.
+3. [Logs](/docs/api/logs) — runtime events in bounded pages, and a live stream.
+
+`GET /api/logs` returns one page. Without `limit` a page has 200 rows. The maximum is 1,000 rows.
+When `truncated` is `true`, more rows match. To read older rows, send the same filters again with
+`before_seq` set to the returned `next_before_seq`. A request with `after_seq` reads forward: set
+`after_seq` to the returned `next_after_seq`. Stop when `truncated` is `false`. `compozy logs` reads
+all pages by itself.
 
 ### Integrating runtime configuration
 

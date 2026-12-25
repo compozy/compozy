@@ -175,8 +175,7 @@ func profileSelectionListOperation() OperationSpec {
 		responseBodyOf[contract.ProfileSelection](),
 	)
 	op.Parameters = []ParameterSpec{
-		enumQueryParam("scope", "Selection scope", []string{specGlobalKey, specWorkspaceKey}),
-		queryParam("workspace_id", "Workspace selection lens", false),
+		enumQueryParam("scope", "Selection scope", []string{specGlobalKey}),
 	}
 	return op
 }

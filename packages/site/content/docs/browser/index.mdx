@@ -156,6 +156,7 @@ A streamed page can trust only local addresses, such as `localhost`. For another
 Only the operator can trust a certificate. An agent receives `browser_operator_only`.
 
 Use **Device toolbar** to rotate a preset or set a custom viewport. Press Cmd+F or Ctrl+F to find text.
+In the find bar, press Cmd+G or Ctrl+G for the next match. Add Shift for the previous match.
 When Browser restores a persistent tab, it uses the last URL, viewport, zoom and color scheme.
 
 Browser adjusts the stream to the pixel density of a Retina display to keep text sharp.
@@ -169,8 +170,15 @@ On Linux, run `compozy browser setup` on the host if the daemon reports `browser
 ## Respond to a permission request
 
 On the desktop, the prompt names the site and the action it requests.
-A site can request permission to read the clipboard, get your location or use your camera and microphone.
+A site can request permission to read the clipboard or to use your microphone, your camera or both.
 Check the site and the action. Select **Allow** or **Deny**.
+
+On a Mac, macOS also asks one time whether CompozyOS can use the microphone or the camera.
+If macOS blocks the device, turn on CompozyOS in **System Settings → Privacy & Security**. Then try again on the site.
+On **This computer**, a site cannot get your location.
+
+A site can also ask for a certificate that identifies you. Browser shows each certificate with its issuer and its last valid date.
+Select the certificate to send, or select **Deny**. The desktop app can use this answer again for the same site until you quit the app.
 
 A site can copy text, enter full screen or use pointer lock immediately after your click or key press in the page.
 Browser shows no prompt for these actions. It denies them when an agent caused the request.
@@ -192,9 +200,16 @@ HTTP sign-in on **This computer** requires a current desktop app. With an older 
 ## Save or dismiss a download
 
 Open **Downloads** beside the address to see the progress of each file.
+On a streamed page, files download one at a time and up to 32 files can wait. Browser saves each file type that Chromium cannot show, such as a `.csv` or `.zip` file.
+If a download fails, the row shows the reason. Browser stops a download after one minute without data. Start it again from the page.
 On **This computer**, clicking a download link in a persistent tab can save the file directly to your Downloads folder.
 If a name already exists, Browser adds a suffix, such as `receipt (1).pdf`. The existing file stays unchanged.
 After you save the file, select **Show in folder** beside it to locate it.
+On a Mac, macOS checks an app or an installer from Browser before it opens, as for other browsers.
+
+On **This computer**, if the connection fails, Browser waits and tries again. Each wait is longer than the one before.
+After about two minutes without new data, the download fails.
+To stop a file in progress, select **Cancel** beside it. This action requires a current desktop app.
 
 On a persistent streamed page, a download from your click saves automatically on your computer without another CompozyOS prompt.
 Only the client that received the click saves the file automatically.

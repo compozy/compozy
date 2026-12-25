@@ -2,7 +2,15 @@ import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { XIcon } from "@compozy/ui/icons";
 
-import { Button, cn, StatusDot, Tabs, TabsList, TabsTrigger } from "@compozy/ui";
+import {
+  Button,
+  cn,
+  SCROLL_PANE_GUTTER_CLASS,
+  StatusDot,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@compozy/ui";
 
 import { useComputerDetailsPanel } from "../hooks/use-computer-details-panel";
 import type {
@@ -190,7 +198,12 @@ export function ComputerDetailsPanel({
           ) : null}
         </TabsList>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 wrap-anywhere [scrollbar-gutter:stable]">
+        <div
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto py-4 wrap-anywhere",
+            SCROLL_PANE_GUTTER_CLASS
+          )}
+        >
           {panel.activeTab === "status" ? (
             <ComputerDetailsStatusTab
               computer={liveComputer}

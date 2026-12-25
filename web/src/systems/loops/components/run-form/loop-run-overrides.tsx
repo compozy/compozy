@@ -103,7 +103,7 @@ export function LoopRunOverrides({
           <NativeSelect
             id="loop-run-override-policy"
             data-testid="loop-run-override-policy"
-            className="w-40 text-form-input"
+            className="max-w-full min-w-40 text-form-input"
             disabled={disabled}
             value={draft.budgetOnExceeded}
             onChange={event =>

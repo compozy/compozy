@@ -122,6 +122,15 @@ export const AutomationTrigger: Story = {
 };
 
 export const MarketplaceBrowse: Story = { args: { app: "marketplace", pathname: "/marketplace" } };
+export const MarketplaceSearch: Story = {
+  args: { app: "marketplace", pathname: "/marketplace", search: { q: "review" } },
+};
+export const MarketplaceMCPServers: Story = {
+  args: { app: "marketplace", pathname: "/marketplace", search: { kind: "mcps" } },
+};
+export const MarketplaceCategory: Story = {
+  args: { app: "marketplace", pathname: "/marketplace/categories/productivity" },
+};
 export const MarketplaceInstalled: Story = {
   args: { app: "marketplace", pathname: "/marketplace/installed" },
 };

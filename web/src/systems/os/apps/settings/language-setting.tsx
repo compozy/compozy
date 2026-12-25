@@ -38,9 +38,9 @@ export function LanguageSetting() {
       control={
         <CommandSelect open={open} onOpenChange={handleOpenChange}>
           <CommandSelectTrigger
-            aria-label={label}
             className="w-56 max-w-full"
             data-testid="os-appearance-language"
+            fieldLabel={label}
             selected
           >
             <span

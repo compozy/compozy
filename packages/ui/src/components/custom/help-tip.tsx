@@ -3,7 +3,6 @@
 import * as React from "react";
 
 import { CircleHelp } from "../../icons";
-import { DIALOG_TOUCH_TARGET_SQUARE_CLASS } from "../../lib/dialog-shell";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 
@@ -78,11 +77,13 @@ function HelpTip({
             className={cn(
               // 24px target (WCAG 2.2 SC 2.5.8) around a 14px glyph; the
               // negative block margin keeps it from inflating the label line.
-              "inline-flex size-6 -my-1 shrink-0 items-center justify-center rounded-full text-subtle",
+              "relative inline-flex size-6 -my-1 shrink-0 items-center justify-center rounded-full text-subtle",
               "transition-colors duration-fast ease-out hover:bg-rail-hover hover:text-fg motion-reduce:transition-none",
               "focus-visible:text-fg data-popup-open:bg-rail-selected data-popup-open:text-fg",
               "focus-visible:outline-none focus-visible:shadow-focus-ring",
-              DIALOG_TOUCH_TARGET_SQUARE_CLASS,
+              // The 44px touch target is an overlay, so the label line keeps its
+              // height. It grows up, away from the control below the label.
+              "max-[760px]:after:absolute max-[760px]:after:-inset-x-2.5 max-[760px]:after:-top-4 max-[760px]:after:-bottom-1",
               className
             )}
             data-slot="help-tip"

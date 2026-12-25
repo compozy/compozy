@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { FolderPlus } from "@compozy/ui/icons";
 import { useId, useState } from "react";
 
-import { Button, Input, MonoId } from "@compozy/ui";
+import { Button, Input, isImeKey, MonoId } from "@compozy/ui";
 
 import type { SkillSourceEntryError } from "../lib/skill-source-draft";
 import type { SkillSourceView } from "../lib/skill-sources-view";
@@ -76,7 +76,7 @@ export function SettingsSkillCustomSources({
           onRemove={() => onRemove(entry)}
         />
       ))}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-2.5">
         <label className="me-auto text-body text-fg" htmlFor={inputId}>
           {m.settings_forms_add_your_own_folder({}, { locale })}
         </label>
@@ -93,7 +93,7 @@ export function SettingsSkillCustomSources({
             if (error !== null) setError(null);
           }}
           onKeyDown={event => {
-            if (event.key !== "Enter") return;
+            if (event.key !== "Enter" || isImeKey(event)) return;
             event.preventDefault();
             commit();
           }}
@@ -114,7 +114,7 @@ export function SettingsSkillCustomSources({
       </div>
       {error !== null ? (
         <p
-          className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 text-form-hint text-destructive"
+          className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 text-form-hint text-destructive"
           data-testid={`${TEST_ID}-error`}
           id={errorId}
         >
@@ -143,7 +143,7 @@ function PendingCustomRow({
 
   return (
     <div
-      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 last:border-b-0"
+      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-4 py-1.5 last:border-b-0"
       data-testid={`${TEST_ID}-pending-${entry}`}
     >
       <FolderPlus aria-hidden="true" className="size-3.5 shrink-0 text-faint" />

@@ -78,6 +78,8 @@ export interface PullRequestMenuTreeInput {
   branch?: string;
   /** Last successful observation; Refresh's hint. */
   observedAt?: string | null;
+  /** Clock reading for that hint; a host that stays mounted passes `useRelativeTick`. */
+  now?: number;
   /** User-controllable sessions on their own branch get exit actions and agent prompts. */
   controllable: boolean;
   exitPlan?: PullRequestExitPlanView;
@@ -138,11 +140,11 @@ export function pullRequestMenuTree(
         return input.onRefresh;
       case "fix":
         return pr && input.onPrompt
-          ? () => input.onPrompt?.("fix", buildFixChecksPrompt(pr))
+          ? () => input.onPrompt?.("fix", buildFixChecksPrompt(pr, locale))
           : undefined;
       case "address":
         return pr && input.onPrompt
-          ? () => input.onPrompt?.("address", buildAddressReviewPrompt(pr))
+          ? () => input.onPrompt?.("address", buildAddressReviewPrompt(pr, locale))
           : undefined;
     }
   };
@@ -159,7 +161,7 @@ export function pullRequestMenuTree(
         : m.session_status_refreshing({}, { locale });
     const hint =
       item.id === "refresh" && !busy && input.observedAt
-        ? formatRelativeTime(input.observedAt, undefined, locale)
+        ? formatRelativeTime(input.observedAt, input.now ?? Date.now(), locale)
         : undefined;
     return [
       {

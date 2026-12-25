@@ -124,6 +124,18 @@ function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
   ];
 }
 
+/** Below this width the control action leaves the address too short to name the site. */
+const TIGHT_WIDTH = 480;
+
+/**
+ * A tight bar gives the space of history actions to the address. Under the lock of an agent, Back,
+ * Forward and Reload do nothing, so all three go. While the operator has control, only Forward goes
+ * to the menu. The width is zero until the bar has a layout.
+ */
+function isTight({ control }: BrowserChromeBarProps, width: number) {
+  return Boolean(control?.onAction) && width > 0 && width < TIGHT_WIDTH;
+}
+
 /** The part of the bar that the chip and a slow load take. The page actions give their space first. */
 function statusWidth({ control, load }: BrowserChromeBarProps, width: number) {
   const chip = control ? (width >= 576 ? 120 : 32) + (control.onAction ? 100 : 0) : 0;
@@ -135,24 +147,20 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const locale = useLocale();
 
   const [row, { width }] = useMeasure<HTMLDivElement>();
-  const named = props.profile && props.profile !== "default";
+  const named = Boolean(props.profile) && props.profile !== "default";
   const space =
     width -
     (named && width >= 540 ? 96 : 0) -
     (props.downloads ? 60 : 0) -
     statusWidth(props, width);
+  const tight = isTight(props, width);
   const actions = pageActions(props, locale);
-  const visible: typeof actions = [];
-  const overflow: typeof actions = [];
-  for (const item of actions) {
-    if (space < item.min) overflow.push(item);
-    else if (item.id !== "journal") visible.push(item);
-  }
-  // The conversation action goes after Screenshot, or first when Screenshot is in the bar.
-  const afterScreenshot = overflow.findIndex(item => item.id === "screenshot") + 1;
+  const overflow = actions.filter(item => space < item.min);
+  const visible = actions.filter(item => space >= item.min && item.id !== "journal");
+  const journal = actions.find(item => item.id === "journal");
   return (
     <div ref={row} className="@container/browser-bar flex h-10 min-w-0 flex-1 items-center gap-1">
-      <BrowserHistoryButtons {...props} />
+      {!(tight && props.locked) && <BrowserHistoryButtons {...props} tight={tight} />}
       {named && width >= 540 && (
         <Pill form="hollow" className="max-w-24 truncate">
           {props.profile}
@@ -162,84 +170,116 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
       <BrowserControlChip chip={props.control} />
       {props.load && <BrowserLoadStatus {...props.load} />}
       {visible.map(item => (
-        <Tooltip key={item.id}>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="quiet"
-                size={item.id === "annotate" && space >= 620 ? "sm" : "icon"}
-                data-browser-action={item.id}
-                aria-label={item.label}
-                aria-pressed={item.pressed}
-                disabled={item.disabled}
-                onClick={() => props.more(item.id)}
-              />
-            }
-          >
-            <item.icon />
-            {item.id === "annotate" && space >= 620 && item.label}
-          </TooltipTrigger>
-          <TooltipContent>{item.label}</TooltipContent>
-        </Tooltip>
+        <BrowserActionButton
+          key={item.id}
+          item={item}
+          named={item.id === "annotate" && space >= 620}
+          more={props.more}
+        />
       ))}
       {props.downloads}
-      {space >= 600 && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="quiet"
-                size="icon"
-                data-browser-action="journal"
-                aria-label={m.browser_journal_and_logs({}, { locale })}
-                aria-pressed={props.drawer}
-                onClick={() => props.more("journal")}
-              />
-            }
-          >
-            <History />
-          </TooltipTrigger>
-          <TooltipContent>{m.browser_journal_and_logs({}, { locale })}</TooltipContent>
-        </Tooltip>
-      )}
-      <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="quiet"
-                    size="icon"
-                    data-browser-action="more"
-                    aria-label={m.browser_more({}, { locale })}
-                  />
-                }
-              />
-            }
-          >
-            <Ellipsis />
-          </TooltipTrigger>
-          <TooltipContent>{m.browser_more({}, { locale })}</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent align="end" className="w-64">
-          {named && width < 540 && (
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>{props.profile}</DropdownMenuLabel>
-            </DropdownMenuGroup>
-          )}
-          <BrowserOverflowItems items={overflow.slice(0, afterScreenshot)} more={props.more} />
-          {props.onAddScreenshot && (
-            <DropdownMenuItem disabled={!props.active} onClick={props.onAddScreenshot}>
-              <MessageSquarePlus />
-              {m.browser_add_screenshot_to_conversation({}, { locale })}
-            </DropdownMenuItem>
-          )}
-          <BrowserOverflowItems items={overflow.slice(afterScreenshot)} more={props.more} />
-          <BrowserChromeMenuItems {...props} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {journal && space >= journal.min && <BrowserActionButton item={journal} more={props.more} />}
+      <BrowserMoreMenu
+        {...props}
+        overflow={overflow}
+        profileHidden={named && width < 540}
+        forwardHidden={tight && !props.locked}
+      />
     </div>
+  );
+}
+
+function BrowserMoreMenu({
+  overflow,
+  profileHidden,
+  forwardHidden,
+  ...props
+}: BrowserChromeBarProps & {
+  /** The page actions that do not fit in the bar. */
+  overflow: ReturnType<typeof pageActions>;
+  profileHidden: boolean;
+  forwardHidden: boolean;
+}) {
+  const locale = useLocale();
+  // The conversation action goes after Screenshot, or first when Screenshot is in the bar.
+  const afterScreenshot = overflow.findIndex(item => item.id === "screenshot") + 1;
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="quiet"
+                  size="icon"
+                  data-browser-action="more"
+                  aria-label={m.browser_more({}, { locale })}
+                />
+              }
+            />
+          }
+        >
+          <Ellipsis />
+        </TooltipTrigger>
+        <TooltipContent>{m.browser_more({}, { locale })}</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-64">
+        {profileHidden && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{props.profile}</DropdownMenuLabel>
+          </DropdownMenuGroup>
+        )}
+        {forwardHidden && (
+          <DropdownMenuItem disabled={!props.forward || !props.active} onClick={props.forward}>
+            <ArrowRight />
+            {m.browser_forward({}, { locale })}
+          </DropdownMenuItem>
+        )}
+        <BrowserOverflowItems items={overflow.slice(0, afterScreenshot)} more={props.more} />
+        {props.onAddScreenshot && (
+          <DropdownMenuItem disabled={!props.active} onClick={props.onAddScreenshot}>
+            <MessageSquarePlus />
+            {m.browser_add_screenshot_to_conversation({}, { locale })}
+          </DropdownMenuItem>
+        )}
+        <BrowserOverflowItems items={overflow.slice(afterScreenshot)} more={props.more} />
+        <BrowserChromeMenuItems {...props} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function BrowserActionButton({
+  item,
+  named = false,
+  more,
+}: {
+  item: ReturnType<typeof pageActions>[number];
+  /** The button shows its name beside the icon. */
+  named?: boolean;
+  more: (action: string) => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="quiet"
+            size={named ? "sm" : "icon"}
+            data-browser-action={item.id}
+            aria-label={item.label}
+            aria-pressed={item.pressed}
+            disabled={item.disabled}
+            onClick={() => more(item.id)}
+          />
+        }
+      >
+        <item.icon />
+        {named && item.label}
+      </TooltipTrigger>
+      <TooltipContent>{item.label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -258,7 +298,13 @@ function BrowserOverflowItems({
   ));
 }
 
-function BrowserHistoryButtons(props: BrowserChromeBarProps) {
+function BrowserHistoryButtons({
+  tight,
+  ...props
+}: BrowserChromeBarProps & {
+  /** Forward is in the menu. */
+  tight: boolean;
+}) {
   const locale = useLocale();
 
   const { shortcuts = fixedBrowserShortcuts } = props;
@@ -286,7 +332,8 @@ function BrowserHistoryButtons(props: BrowserChromeBarProps) {
       run: props.loading ? props.stop : props.reload,
     },
   ];
-  return actions.map(({ id, label, key, icon: Icon, run }) => (
+  const shown = tight ? actions.filter(({ id }) => id !== "forward") : actions;
+  return shown.map(({ id, label, key, icon: Icon, run }) => (
     <Tooltip key={id}>
       <TooltipTrigger
         render={

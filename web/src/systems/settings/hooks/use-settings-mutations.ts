@@ -136,7 +136,6 @@ export function useUpdateSettingsGeneral() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateGeneralRequest) => updateSettingsGeneral(body),
     onSuccess: recordSettingsMutation,
     onSettled: () => invalidateSection(queryClient, "general"),
@@ -147,7 +146,6 @@ export function useUpdateSettingsPersona() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: ({
       body,
       filter,
@@ -170,7 +168,6 @@ export function useUpdateSettingsRoles() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateRolesRequest) => updateSettingsRoles(body),
     onSuccess: (result, variables) => {
       recordSettingsMutation(result);
@@ -188,7 +185,6 @@ export function useUpdateSettingsSkills() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: ({
       body,
       filter,
@@ -205,7 +201,6 @@ export function useUpdateSettingsAutomation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateAutomationRequest) => updateSettingsAutomation(body),
     onSuccess: recordSettingsMutation,
     onSettled: () => invalidateSection(queryClient, "automation"),
@@ -220,7 +215,6 @@ export function useUpdateSettingsShell() {
   // Optimistic: an Appearance font repaints the whole client at once. Omitted
   // keys are preserved by the daemon, so the cache merges the patch the same way.
   return useMutation({
-    networkMode: "always",
     // One queue: the daemon serializes writes but not their order, so two quick
     // choices must reach it in selection order or the older one could persist.
     scope: { id: "settings-shell" },
@@ -311,7 +305,6 @@ export function useUpdateSettingsObservability() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateObservabilityRequest) => updateSettingsObservability(body),
     onSuccess: recordSettingsMutation,
     onSettled: () => invalidateSection(queryClient, "observability"),
@@ -322,7 +315,6 @@ export function useUpdateSettingsHooksExtensions() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    networkMode: "always",
     mutationFn: (body: SettingsUpdateHooksExtensionsRequest) => updateSettingsHooksExtensions(body),
     onSuccess: recordSettingsMutation,
     onSettled: () =>
@@ -370,7 +362,6 @@ export function useSetProviderEnabled() {
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
-    networkMode: "always",
     mutationFn: ({ name, enabled }: { name: string; enabled: boolean }) =>
       setSettingsProviderEnabled(name, enabled),
     // Here, not per call: a disabled card remounts in its group before a per-call callback runs.

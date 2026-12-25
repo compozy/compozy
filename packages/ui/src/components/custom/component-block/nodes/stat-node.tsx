@@ -144,7 +144,7 @@ function StatHeroView({ label, display, deltaNode, format, spark, icon, caption 
           <span className="truncate">{label}</span>
         </div>
         <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-          <span className="text-[32px] leading-9 font-medium tracking-tight text-fg-strong tabular-nums">
+          <span className="text-[calc(2rem*var(--user-text-scale))] leading-[1.125] font-medium tracking-tight text-fg-strong tabular-nums">
             {display}
           </span>
           {deltaNode}

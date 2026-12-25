@@ -35,10 +35,9 @@ const apiClient = vi.hoisted(() => ({
   POST: vi.fn<PaletteTransport<"POST">>(),
 }));
 
-vi.mock("@/lib/api-client", () => ({
+vi.mock("@/lib/api-client", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/api-client")>()),
   apiClient,
-  apiRequestFailed: (response: Response, error: unknown) => !response.ok || error !== undefined,
-  apiErrorMessage: () => undefined,
 }));
 
 import { CMD_PALETTE_AGGREGATE_LENS_KEY } from "../../lib/cmd-palette-query-keys";
@@ -158,6 +157,7 @@ describe("command palette API adapter", () => {
     ).rejects.toMatchObject({
       kind: "daemon",
       status: 409,
+      message: "Attach a shell first.",
       code: "no_attached_shell",
       reason: "requires an attached shell",
       fields: { client: "required" },

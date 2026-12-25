@@ -67,7 +67,7 @@ func TestNavGuardOriginBlock(t *testing.T) {
 		requireCode(t, g.Check(ctx, NavigationRequest{URL: raw}, nil), ErrorCodeNavigationBlocked)
 		page := &servicePage{}
 		tab := &liveTab{driver: page}
-		var p pageEvent
+		p := pageEvent{Type: resourceDocument}
 		p.Response.URL, p.Response.RemoteIPAddress = raw, "::ffff:192.0.2.3"
 		requireOK(
 			t,
@@ -76,6 +76,24 @@ func TestNavGuardOriginBlock(t *testing.T) {
 		methods := page.recordedMethods()
 		if tab.blockedCount() != 1 || !slices.Equal(methods, []string{"Page.stopLoading"}) {
 			t.Fatalf("response handling = %v", methods)
+		}
+		// A frame of another renderer stops with its page. Its response is not the navigation of the tab.
+		stops := 0
+		tab.driver = mockPage{call: func(_ context.Context, sid string, _ uint64, method string, _, _ any) error {
+			if sid != "" || method != "Page.stopLoading" {
+				return invalidAction()
+			}
+			stops++
+			return nil
+		}}
+		tab.logs = NewLogBuffers("tab", &RedactedValues{})
+		frame := CDPEvent{SessionID: "frame", Method: cdpNetworkResponseReceived}
+		requireOK(t, tab.handlePageEvent(ctx, &ServiceConfig{Guard: g}, frame, p))
+		logs, err := tab.logs.Read(LogsRequest{FailedOnly: true})
+		requireOK(t, err)
+		if tab.blockedCount() != 1 || stops != 1 || len(logs.Entries) != 1 ||
+			logs.Entries[0].URL != raw || logs.Entries[0].ErrorText != loadBlocked {
+			t.Fatalf("Frame response: blocked %d, logs %+v", tab.blockedCount(), logs.Entries)
 		}
 	})
 	t.Run("Should stop a blocked response across a commit and a new navigation attempt", func(t *testing.T) {
@@ -95,7 +113,7 @@ func TestNavGuardOriginBlock(t *testing.T) {
 				}
 				return nil
 			}}
-			var response pageEvent
+			response := pageEvent{Type: resourceDocument}
 			response.Response.URL, response.Response.RemoteIPAddress = "http://alias.test:4190", "127.0.0.1"
 			event := CDPEvent{Method: cdpNetworkResponseReceived}
 			commitDuringPageRetry(t, tab, response.Response.URL, func() error {

@@ -28,6 +28,12 @@ func ContextWithMutationCommitFence(ctx context.Context, fence MutationCommitFen
 	return context.WithValue(ctx, mutationCommitFenceContextKey{}, fence)
 }
 
+// WithoutMutationCommitFence marks work that a durable commit already authorized. Later commits
+// belong to the runtime, so the fence of the first request does not apply to them.
+func WithoutMutationCommitFence(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mutationCommitFenceContextKey{}, MutationCommitFence(nil))
+}
+
 func validateMutationCommitFence(ctx context.Context) error {
 	if ctx == nil {
 		return nil

@@ -30,3 +30,21 @@ export function sessionAttachmentBytesURL(
     `/api/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session)}/attachments/${encodeURIComponent(attachmentId)}/bytes`
   );
 }
+
+/** Resolve one image reference of a tool output to its immutable bytes route. */
+export function sessionToolImageURL(
+  workspaceId: string,
+  sessionId: string,
+  toolCallId: string,
+  digest: string,
+  computerId?: ComputerId
+): string {
+  const workspace = workspaceId.trim();
+  const query = new URLSearchParams({ tool_call_id: toolCallId });
+  if (workspace === "") query.set("all_profiles", "true");
+  const scope = workspace === "" ? "/api" : `/api/workspaces/${encodeURIComponent(workspace)}`;
+  return computerApiPath(
+    computerId,
+    `${scope}/sessions/${encodeURIComponent(sessionId)}/transcript/images/${encodeURIComponent(digest)}?${query.toString()}`
+  );
+}

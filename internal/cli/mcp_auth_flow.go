@@ -81,7 +81,7 @@ func exchangeManualMCPAuth(
 	); err != nil {
 		return SettingsMCPAuthStatusRecord{}, wrapCLIError("cli: write MCP authorization prompt", err)
 	}
-	input, err := readManualMCPAuthInputContext(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
+	input, err := readManualMCPAuthPrompt(ctx, cmd)
 	if err != nil {
 		return SettingsMCPAuthStatusRecord{}, err
 	}
@@ -100,6 +100,19 @@ func exchangeManualMCPAuth(
 		return SettingsMCPAuthStatusRecord{}, cliErrorf("cli: MCP authorization did not produce a confirmed credential")
 	}
 	return status, nil
+}
+
+// readManualMCPAuthPrompt lets Ctrl-C end a hidden terminal read. The deadline of the authorization
+// keeps the read, so the terminal stays with the prompt until the operator answers.
+func readManualMCPAuthPrompt(ctx context.Context, cmd *cobra.Command) (string, error) {
+	read := func() (string, error) {
+		return readManualMCPAuthInputContext(ctx, cmd.InOrStdin(), cmd.ErrOrStderr())
+	}
+	file, ok := cmd.InOrStdin().(*os.File)
+	if !ok || !supportBundleInputIsTerminal(file) {
+		return read()
+	}
+	return readHiddenPrompt(cmd.Context(), file, cmd.ErrOrStderr(), read)
 }
 
 func readManualMCPAuthInputContext(ctx context.Context, input io.Reader, output io.Writer) (string, error) {

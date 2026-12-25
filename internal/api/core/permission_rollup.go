@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -113,13 +114,31 @@ func (h *BaseHandlers) permissionAuditQuery(
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: permission rollups unavailable"))
 		return nil, store.PermissionRollupQuery{}, false
 	}
-	now := h.Now().UTC()
-	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
+	loc, err := permissionAuditLocation(c)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return nil, store.PermissionRollupQuery{}, false
+	}
+	now := h.Now().In(loc)
+	since := time.Date(now.Year(), now.Month(), now.Day()-(days-1), 0, 0, 0, 0, loc)
 	return observer, store.PermissionRollupQuery{
 		ReadScope:  scope,
 		AgentName:  c.Query("agent"),
 		Unattended: unattended,
-		Since:      since,
-		Until:      now,
+		Since:      since.UTC(),
+		Until:      now.UTC(),
+		Location:   loc,
 	}, true
+}
+
+// permissionAuditLocation reads the zone of the calendar days. A request without `tz` keeps UTC days.
+func permissionAuditLocation(c *gin.Context) (*time.Location, error) {
+	name, err := parseOptionalSummaryTimeZone(c)
+	if err != nil {
+		return nil, err
+	}
+	if name == "" {
+		return time.UTC, nil
+	}
+	return execution.ResolveSummaryTimeZone(name)
 }

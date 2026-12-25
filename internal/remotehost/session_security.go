@@ -71,6 +71,10 @@ func (s *Sessions) ApplyLease(ctx context.Context, lease remoteproto.Entitlement
 	}); err != nil {
 		return err
 	}
+	s.mu.RLock()
+	previous := s.admission.lease
+	s.mu.RUnlock()
+	s.logLease(ctx, previous, lease)
 	s.leaseSequence, s.security = lease.Sequence, &next
 	if result != remoteproto.LeaseApplied || s.snapshotBlocked {
 		return nil
@@ -302,7 +306,9 @@ func (s *Sessions) revokeMatching(
 			if err := tx.RevokeSession(ctx, session.ID, now); err != nil {
 				return err
 			}
-			revoked[session.ID] = revokedSession{reason: reason, expiresAt: session.ExpiresAt}
+			revoked[session.ID] = revokedSession{
+				device: session.DeviceID, reason: reason, expiresAt: session.ExpiresAt,
+			}
 		}
 		if finish != nil {
 			return finish(ctx, tx)
@@ -311,6 +317,7 @@ func (s *Sessions) revokeMatching(
 	})
 	if err == nil {
 		s.recordRevokedAndEndRequests(revoked, now)
+		s.logRevoked(ctx, revoked)
 	}
 	return err
 }
@@ -318,7 +325,7 @@ func (s *Sessions) revokeMatching(
 func (s *Sessions) expireLiveRequests() {
 	now := s.now()
 	// endRequests checks the published lease and detaches streams under mu.
-	// A session read can hold serial past the deadline for the stream close.
+	// A host write can hold serial past the deadline for the stream close.
 	s.endRequests(func(session Session) error {
 		if !now.Before(session.ExpiresAt) {
 			return ErrSessionExpired

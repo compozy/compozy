@@ -75,7 +75,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.running = true
 	m.runtimeCtx = runtimeCtx
 	m.runtimeCancel = runtimeCancel
-	m.manualRuns = &sync.WaitGroup{}
+	m.ownedRuns = &sync.WaitGroup{}
 	m.scheduler = scheduler
 	m.triggers = triggerEngine
 	m.lastSync = syncStats
@@ -103,13 +103,13 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if !m.running {
 		done := m.shutdownDone
 		m.mu.Unlock()
-		return waitForManualShutdown(ctx, done)
+		return waitForOwnedRuns(ctx, done)
 	}
 	done := make(chan struct{})
 	m.shutdownDone = done
 
 	cancel := m.runtimeCancel
-	manualRuns := m.manualRuns
+	ownedRuns := m.ownedRuns
 	scheduler := m.scheduler
 	triggerEngine := m.triggers
 	m.running = false
@@ -135,10 +135,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		}
 	}
 	go func() {
-		manualRuns.Wait()
+		ownedRuns.Wait()
 		close(done)
 	}()
-	if err := waitForManualShutdown(ctx, done); err != nil {
+	if err := waitForOwnedRuns(ctx, done); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -146,7 +146,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func waitForManualShutdown(ctx context.Context, done <-chan struct{}) error {
+func waitForOwnedRuns(ctx context.Context, done <-chan struct{}) error {
 	if done == nil {
 		return nil
 	}

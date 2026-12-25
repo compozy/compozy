@@ -1638,7 +1638,7 @@ func TestWindowManagerSnapshotMigration(t *testing.T) {
 		err = f.registry.reconcilePartitions(
 			ctx,
 			true,
-			func(m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
+			func(ctx context.Context, m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
 				_, err := m.Snapshot(ctx, partition)
 				visited = visited || partition == windowmanager.UserDesktopWorkspaceID && err == nil
 				return err
@@ -1670,6 +1670,38 @@ func TestWindowManagerSnapshotMigration(t *testing.T) {
 				[]byte(`{"original":true}`),
 			) {
 			t.Fatalf("corrupt migration was not retained and diagnosed: %s", logs.String())
+		}
+		_, err := f.engine.Get(t.Context(), clientstate.WorkspaceID(ws), windowManagerStateDomain,
+			windowManagerLegacyKey(testWindowManagerProfileID))
+		if !errors.Is(err, clientstate.ErrNotFound) {
+			t.Fatalf("healthy backup was not expired: %v", err)
+		}
+	})
+	t.Run("Should expire the backups of the other workspaces when one workspace cannot be read", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ws := windowmanager.WorkspaceID(f.workspace.ID)
+		putDaemonState(t, &f, windowManagerSnapshotKey(testWindowManagerProfileID), daemonLegacySnapshot(t, ws, false))
+		if _, err := f.repository.Load(t.Context(), ws); err != nil {
+			t.Fatal(err)
+		}
+		damaged := clientstate.WorkspaceID(windowmanager.GlobalDesktopWorkspaceID)
+		if _, err := f.engine.Apply(t.Context(), damaged, windowManagerStateDomain,
+			[]clientstate.Op{{
+				Kind: clientstate.OpPut, Key: windowManagerLegacyKey(testWindowManagerProfileID), Value: []byte(`{}`),
+			}},
+			clientstate.ApplyOptions{},
+		); err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		f.registry.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+		f.registry.engine = unreadableWorkspaceClientState{Engine: f.engine, workspace: damaged}
+		if err := f.registry.expireMigrationBackups(t.Context(), "v0.8.0"); err != nil {
+			t.Fatalf("expireMigrationBackups() error = %v, want the start to continue", err)
+		}
+		if !strings.Contains(logs.String(), "window_manager.migration_retention_skipped") {
+			t.Fatalf("the workspace that failed was not diagnosed: %s", logs.String())
 		}
 		_, err := f.engine.Get(t.Context(), clientstate.WorkspaceID(ws), windowManagerStateDomain,
 			windowManagerLegacyKey(testWindowManagerProfileID))
@@ -2291,6 +2323,23 @@ func assertFailedMigrationSurvivesRestart(t *testing.T, f *daemonWindowManagerFi
 		!bytes.Equal(getDaemonState(t, f, windowManagerLegacyKey(testWindowManagerProfileID)).Value, raw) {
 		t.Fatalf("restart=%+v error=%v", s, err)
 	}
+}
+
+// unreadableWorkspaceClientState models one workspace with a damaged entry.
+type unreadableWorkspaceClientState struct {
+	*clientstate.Engine
+	workspace clientstate.WorkspaceID
+}
+
+func (s unreadableWorkspaceClientState) List(
+	ctx context.Context,
+	ws clientstate.WorkspaceID,
+	domain string,
+) ([]clientstate.Entry, error) {
+	if ws == s.workspace {
+		return nil, errors.New("corrupt envelope")
+	}
+	return s.Engine.List(ctx, ws, domain)
 }
 
 // listCountingClientState counts whole-domain listings through the client-state boundary.

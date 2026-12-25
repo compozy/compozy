@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 
 import { baseLocale, locales } from "../src/locales.ts";
 import { byLocale, compileDomain, readDomain } from "./catalog.ts";
+import { assertWording, wordingProblems } from "./terms.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -41,7 +42,9 @@ export async function generate(messages = join(root, "messages"), out = join(roo
     read(join(root, "package.json")),
     read(join(root, "src/locales.ts")),
     read(join(root, "src/locale-registry.json")),
+    read(join(root, "terms.json")),
     read(join(root, "scripts/catalog.ts")),
+    read(join(root, "scripts/terms.ts")),
     read(join(root, "scripts/generate.ts"))
   );
   const domains = readdirSync(messages, { withFileTypes: true })
@@ -62,6 +65,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
     stamp: string;
   }[] = [];
   const owners = new Map<string, string>();
+  const problems: string[] = [];
   for (const domain of domains) {
     const sources = byLocale(locale => read(join(messages, domain, locale + ".json")));
     for (const locale of locales) catalogBytes += Buffer.byteLength(sources[locale]);
@@ -80,6 +84,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
           existsSync(types) &&
           read(stamp) === digest(input, read(js), read(types)));
     const entries = cached ? undefined : readDomain(domain, sources);
+    if (entries) problems.push(...wordingProblems(entries));
     // The output digest covers all locales. A hit needs only the keys for cross-domain collisions.
     const keys = entries?.map(entry => entry.key) ?? Object.keys(JSON.parse(sources[baseLocale]));
     for (const key of keys) {
@@ -96,6 +101,7 @@ export async function generate(messages = join(root, "messages"), out = join(roo
   }
 
   // Validate the complete input before publishing. Compile one domain at a time to bound memory.
+  assertWording(problems);
   const validated = performance.now();
   let importMs = 0;
   let compileMs = 0;

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
@@ -38,6 +39,8 @@ type listenerHandler struct {
 	hostedApp         http.Handler
 	redeemBrowserCode func(context.Context, remoteproto.BrowserTokenRequest) (remoteproto.GrantResponse, error)
 	browserTickets    *StreamTicketStore
+	guard             *tunnelGuard
+	logger            *slog.Logger
 }
 
 func (h listenerHandler) outer() http.Handler {
@@ -61,6 +64,12 @@ func (h listenerHandler) outer() http.Handler {
 }
 
 func (h listenerHandler) serveTunnel(w http.ResponseWriter, req *http.Request) {
+	tunnel := h.guard.admit(tunnelSource(h.kind, req))
+	if tunnel == nil {
+		writeFailure(w, ErrTunnelLimit)
+		return
+	}
+	defer tunnel.leave()
 	socket, err := websocket.Accept(w, req, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
@@ -68,13 +77,14 @@ func (h listenerHandler) serveTunnel(w http.ResponseWriter, req *http.Request) {
 	stream := websocket.NetConn(req.Context(), socket, websocket.MessageBinary)
 	defer func() {
 		if err := socket.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
-			slog.DebugContext(req.Context(), "Remote tunnel close interrupted")
+			h.logger.DebugContext(req.Context(), "Remote tunnel close interrupted", "error", err)
 		}
 	}()
 	connection := tls.Server(stream, h.tls)
 	handshake, cancel := context.WithTimeout(req.Context(), headerTimeout)
 	defer cancel()
 	if err := connection.HandshakeContext(handshake); err != nil {
+		h.logger.DebugContext(req.Context(), "Remote tunnel handshake failed", "route", h.kind.Route(), "error", err)
 		return
 	}
 	options := yamux.DefaultConfig()
@@ -88,18 +98,30 @@ func (h listenerHandler) serveTunnel(w http.ResponseWriter, req *http.Request) {
 	if h.wrapTunnelHandler != nil {
 		handler = h.wrapTunnelHandler(handler)
 	}
-	lifetime := context.WithValue(req.Context(), tunnelLifetimeKey{}, new(tunnelLifetime))
+	lifetime := context.WithValue(req.Context(), tunnelLifetimeKey{}, tunnel)
 	server := &http.Server{
 		Handler: handler, ReadHeaderTimeout: headerTimeout,
 		BaseContext: func(net.Listener) context.Context { return lifetime },
+		ErrorLog:    slog.NewLogLogger(h.logger.Handler(), slog.LevelWarn),
 	}
 	server.SetKeepAlivesEnabled(false)
 	defer func() { _ = server.Close() }()
 	stop := context.AfterFunc(req.Context(), func() { _ = mux.Close() })
 	defer stop()
-	if err := server.Serve(mux); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		slog.DebugContext(req.Context(), "Remote tunnel stopped")
+	signIn := time.AfterFunc(tunnelSignInLimit, func() {
+		if !tunnel.signedIn.Load() {
+			_ = mux.Close()
+		}
+	})
+	defer signIn.Stop()
+	opened := time.Now()
+	err = server.Serve(mux)
+	level := slog.LevelDebug
+	if tunnel.signedIn.Load() {
+		level = slog.LevelInfo
 	}
+	h.logger.Log(req.Context(), level, "Remote tunnel closed",
+		"route", h.kind.Route(), "duration", time.Since(opened).Round(time.Millisecond), "cause", err)
 }
 
 func (h listenerHandler) inner() http.Handler {
@@ -124,13 +146,21 @@ func (h listenerHandler) inner() http.Handler {
 }
 
 func (h listenerHandler) mint(w http.ResponseWriter, req *http.Request) {
-	var input remoteproto.MintRequest
-	if err := json.UnmarshalRead(http.MaxBytesReader(w, req.Body, 128<<10), &input); err != nil {
-		writeFailure(w, &Failure{http.StatusBadRequest, invalidRemoteRequestCode, "The mint request is invalid.", nil})
+	tunnel := tunnelFromContext(req.Context())
+	if err := tunnel.refusal(); err != nil {
+		writeFailure(w, err)
 		return
 	}
-	proof := requestProof(req, h.kind, input.DPoP)
-	result, err := h.sessions.Mint(req.Context(), MintInput{Grant: input.Grant, Proof: proof})
+	var input remoteproto.MintRequest
+	var result MintResult
+	err := json.UnmarshalRead(http.MaxBytesReader(w, req.Body, 128<<10), &input)
+	if err != nil {
+		err = errInvalidMint
+	} else {
+		proof := requestProof(req, h.kind, input.DPoP)
+		result, err = h.sessions.Mint(req.Context(), MintInput{Grant: input.Grant, Proof: proof})
+	}
+	tunnel.record(err)
 	if err != nil {
 		writeFailure(w, err)
 		return
@@ -140,13 +170,18 @@ func (h listenerHandler) mint(w http.ResponseWriter, req *http.Request) {
 
 func (h listenerHandler) authenticate(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		tunnel := tunnelFromContext(req.Context())
+		if err := tunnel.refusal(); err != nil {
+			writeFailure(w, err)
+			return
+		}
 		credential, ok := strings.CutPrefix(req.Header.Get("Authorization"), authorizationScheme)
 		if !ok {
-			writeFailure(w, ErrSessionInvalid)
-			return
+			credential = ""
 		}
 		proof := requestProof(req, h.kind, req.Header.Get("DPoP"))
 		p, err := h.sessions.Authenticate(req.Context(), credential, proof, h.sessions.now())
+		tunnel.record(err)
 		if err != nil {
 			writeFailure(w, err)
 			return

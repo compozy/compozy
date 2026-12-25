@@ -71,7 +71,8 @@ func (g *WatchEventsRepo) readAutomationWatchEvents(
 	args := append([]any{query.workspaceID}, scopeArgs...)
 	args = append(args, query.streams[looppkg.WatchEventsAutomationStream])
 	args = append(args, statusArgs...)
-	args = append(args, query.limit)
+	// A row without a stored time is never too old, because its age is not known.
+	args = append(args, store.FormatTimestamp(query.since), query.limit)
 	// #nosec G202 -- IN placeholders are generated from normalized status count; values are parameterized.
 	rows, err := g.readDB.QueryContext(
 		ctx,
@@ -94,6 +95,7 @@ func (g *WatchEventsRepo) readAutomationWatchEvents(
 		    AND `+scopeSQL+`
 		    AND awe.seq > ?
 		    AND awe.status IN (`+placeholders+`)
+		    AND COALESCE(NULLIF(awe.ended_at, ''), NULLIF(awe.started_at, ''), '9999') >= ?
 		  ORDER BY awe.seq ASC
 		  LIMIT ?`,
 		args...,

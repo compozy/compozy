@@ -9,6 +9,10 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
+// RecoverCreations settles the rows and exit operations that a daemon stop interrupted. A row that it
+// cannot settle is logged and keeps its state for the next daemon start, so one damaged worktree stops
+// neither the others nor startup. It returns an error when it cannot read the inventory, or when a
+// caller ends the work.
 func (s *Service) RecoverCreations(ctx context.Context) error {
 	rows, err := s.store.ListRecoverable(ctx)
 	if err != nil {
@@ -38,8 +42,11 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 			continue
 		}
 		item, itemErr := s.store.Get(ctx, operation.WorkspaceID, operation.WorktreeID)
-		if itemErr != nil || item == nil {
-			recoverErr = errors.Join(recoverErr, itemErr, ErrNotFound)
+		if itemErr == nil && item == nil {
+			itemErr = ErrNotFound
+		}
+		if itemErr != nil {
+			recoverErr = errors.Join(recoverErr, s.deferRecovery(ctx, operation.WorktreeID, itemErr))
 			continue
 		}
 		operation.ProfileID = item.ProfileID
@@ -55,10 +62,24 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 				Message:     "Exit action interrupted by daemon restart.",
 			},
 		)
-		recoverErr = errors.Join(recoverErr, finishErr)
+		recoverErr = errors.Join(recoverErr, s.deferRecovery(ctx, operation.WorktreeID, finishErr))
 	}
 
 	return recoverErr
+}
+
+// deferRecovery logs why recovery could not settle one worktree. Only the end of ctx stops the recovery
+// of the others.
+func (s *Service) deferRecovery(ctx context.Context, worktreeID string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return errors.Join(err, ctxErr)
+	}
+	s.logger.WarnContext(ctx, "worktree recovery waits for the next daemon start",
+		logWorktreeIDKey, worktreeID, logErrorKey, diagnostics.RedactAndBound(err.Error(), 2048))
+	return nil
 }
 
 // recoverRemoval finishes a removal interrupted by a daemon stop in the mode it
@@ -107,11 +128,11 @@ func (s *Service) recoverRow(ctx context.Context, workspace Workspace, item Work
 	}
 	switch item.State {
 	case StatePending:
-		return s.recoverPending(ctx, workspace, item)
+		return s.deferRecovery(ctx, item.ID, s.recoverPending(ctx, workspace, item))
 	case StateRemoving:
 		return s.recoverRemoval(ctx, item)
 	case StateMissing:
-		return s.restoreMissing(ctx, workspace, item)
+		return s.deferRecovery(ctx, item.ID, s.restoreMissing(ctx, workspace, item))
 	case StateFailed:
 		if err := s.retryFailedCreateRollback(ctx, workspace, item); err != nil {
 			s.logger.WarnContext(ctx, "worktree creation rollback is still incomplete",
@@ -160,8 +181,9 @@ func (s *Service) completeInterruptedCheckout(ctx context.Context, item Worktree
 }
 
 // recoverInterruptedCreate rolls back an interrupted creation and records it
-// failed. When the checkout was found gone, that is rechecked under the lock so
-// a checkout that appeared meanwhile is left for the next boot to classify.
+// failed. The record keeps an incomplete rollback, and the next boot retries it.
+// When the checkout was found gone, that is rechecked under the lock so a
+// checkout that appeared meanwhile is left for the next boot to classify.
 func (s *Service) recoverInterruptedCreate(
 	ctx context.Context,
 	workspace Workspace,
@@ -185,8 +207,7 @@ func (s *Service) recoverInterruptedCreate(
 		}
 	}
 	rollbackErr := s.rollbackCreate(ctx, workspace, commonDir, item)
-	recordErr := s.recordCreateFailure(ctx, item, errCreationInterrupted, rollbackErr)
-	return errors.Join(rollbackErr, recordErr)
+	return s.recordCreateFailure(ctx, item, errCreationInterrupted, rollbackErr)
 }
 
 func (s *Service) restoreMissing(ctx context.Context, workspace Workspace, item Worktree) error {

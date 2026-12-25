@@ -36,9 +36,11 @@ change is workspace-scoped — and that the durable append happened before the l
 broadcast derived from the same change, not after.
 
 Then confirm the deliberate absence. Per-suppression decisions are high-cadence and session-scoped:
-`skills.injection.suppressed` is one log record per turn carrying `session_id`, `provider`, `count`, and
+`skills.injection.suppressed` is one INFO log record carrying `session_id`, `provider`, `count`, and
 a `skills` list with the `skill`, `source`, and `reason` of each suppressed skill, readable in harness
-diagnostics. A turn that suppresses nothing writes no record. It must not appear in the durable ledger. A suppression
+diagnostics. The first turn of a session writes it, and a later turn writes it again only when the set
+changes. A turn with the same set writes `session_id`, `provider`, and `count` at DEBUG. A turn that
+suppresses nothing writes no record. It must not appear in the durable ledger. A suppression
 record found through the event query is a contract violation, not a bonus — the ledger would grow
 without bound and the operator meter would stop being readable.
 
@@ -48,3 +50,7 @@ different read model. Read them through `compozy logs --type … --component ski
 
 QA impact 2026-12-21 (#2408): the suppression record changed from one record per skill to one record per turn.
 The earlier pass covers the old record. Walk the suppression step again.
+
+QA impact 2026-12-24: the record with the skill list now appears only when the suppressed set of the session
+changes. Send two prompts with the same skills, then change one exposure and send a third prompt.
+Expect the list for the first and third prompt.

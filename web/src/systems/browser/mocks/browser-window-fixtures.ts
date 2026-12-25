@@ -71,6 +71,7 @@ export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
       received: 15602811,
       status: "progress",
     },
+    { id: "catalog", name: "catalog.csv", size: 3250586, status: "progress", transfer: true },
     { id: "receipt", name: "receipt-4102.pdf", size: 43008, status: "done" },
   ],
   done: [{ id: "receipt", name: "receipt-4102.pdf", size: 43008, status: "done" }],

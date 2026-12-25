@@ -76,6 +76,8 @@ type Scheduler struct {
 	claimTimeout   time.Duration
 	policyForJob   SchedulerCatchUpPolicyResolver
 	localExecution func() error
+	// afterFailedRun receives each scheduled run that ended as failed. It runs in the loop of the job.
+	afterFailedRun func(ctx context.Context, runID string)
 
 	mu            sync.RWMutex
 	runtime       *schedulerRuntime

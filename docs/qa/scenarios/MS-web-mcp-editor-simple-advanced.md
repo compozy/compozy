@@ -45,3 +45,11 @@ Open sign-in and choose manual paste. Review a project server, inspect a failed 
 ### Compact editor
 
 In a 320px window, select a project with a long name. Check both transports and the JSON server picker, then add a local environment variable. Enter an invalid key and verify that both inputs reference its visible error. Edit an extension override. Keep the key, value and remove action reachable in that order when the pair stacks. Widen the editor and verify that the same values stay in place.
+
+### Folder, home and time limit
+
+QA impact 2026-12-24 (MCP calls): new section, not walked. Open a local server and select More options. Check the
+fields Start folder, Home folder and Time limit for each tool call in English and in Brazilian Portuguese. Enter
+`20m` and a folder, save, and open the editor again: both values are there. Enter `soon` as the limit: the save is
+refused with a message that names the time limit. Paste a JSON definition with `cwd` and check that Start folder has
+its value. A remote server shows the time limit only.

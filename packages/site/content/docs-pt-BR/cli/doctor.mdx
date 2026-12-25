@@ -7,6 +7,13 @@ description: "Executar o diagnóstico do runtime"
 
 Executar o diagnóstico do runtime
 
+### Sinopse
+
+Executar o diagnóstico do runtime.
+
+As verificações locais também funcionam quando nenhum daemon responde: configuração, processo do daemon, serviço de usuário e espaço em disco.
+O daemon executa todas as outras verificações.
+
 ```
 compozy doctor [flags]
 ```
@@ -22,12 +29,16 @@ compozy doctor [flags]
 
   # Executar somente o diagnóstico de providers e MCP
   compozy doctor --only provider --only mcp
+
+  # Fazer um script falhar quando uma verificação encontra um problema
+  compozy doctor --quiet --exit-code
 ```
 
 ### Opções
 
 ```
       --exclude strings   Excluir as categorias ou IDs de sondas indicados
+      --exit-code         Encerrar com 70 para avisos e com 71 para erros
   -h, --help              ajuda para doctor
       --only strings      Executar somente as categorias ou IDs de sondas indicados
       --quiet             Omitir diagnósticos com status OK

@@ -5,7 +5,7 @@ title: Re-grade the extension developer experience against the binding scorecard
 persona: Lea
 journey: J-extension-newcomer-first-success
 expected: A release-stamped newcomer path introduces at most ten concepts and reaches first success within four actions; own-source acquisition takes one command plus at most one consent; list, search, and Web reveal updates without a check command; the unchanged brief rubric re-grades SDK simplicity, completeness, and currency at A−/B/B or better.
-entry_points: https://compozy.com/runtime/guides/build-your-first-extension; https://compozy.com/runtime/core/extensions/develop; https://compozy.com/runtime/core/extensions/install; https://compozy.com/runtime/core/extensions/manifest; https://compozy.com/runtime/core/extensions/permissions; `compozy extension init|dev|install|list|search`; /marketplace/extensions; sdk/go; sdk/typescript; sdk/examples
+entry_points: https://compozy.com/docs/guides/build-your-first-extension; https://compozy.com/docs/extensions/develop; https://compozy.com/docs/extensions/install; https://compozy.com/docs/extensions/manifest; https://compozy.com/docs/extensions/permissions; `compozy extension init|dev|install|list|search`; /marketplace/extensions; sdk/go; sdk/typescript; sdk/examples
 qa_status: blocked-verify
 bug_ids: BUG-20260729-public-extension-sdks-unpublished
 fix_status: pending

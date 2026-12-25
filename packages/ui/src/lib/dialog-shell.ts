@@ -26,10 +26,10 @@ export interface DialogShellOptions {
 }
 
 const WIDTH_CLASS: Record<DialogShellSize, string> = {
-  sm: "w-(--width-modal-sm) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-sm),calc(100vw-2rem))]",
-  md: "w-(--width-modal-md) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-md),calc(100vw-2rem))]",
-  lg: "w-(--width-modal-lg) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-lg),calc(100vw-2rem))]",
-  xl: "w-(--width-modal-xl) max-w-[calc(100vw-2rem)] sm:max-w-[min(var(--width-modal-xl),calc(100vw-2rem))]",
+  sm: "w-(--width-modal-sm) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-sm),calc(100%-2rem))]",
+  md: "w-(--width-modal-md) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-md),calc(100%-2rem))]",
+  lg: "w-(--width-modal-lg) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-lg),calc(100%-2rem))]",
+  xl: "w-(--width-modal-xl) max-w-[calc(100%-2rem)] sm:max-w-[min(var(--width-modal-xl),calc(100%-2rem))]",
 };
 
 const MAX_HEIGHT_CLASS: Record<DialogShellSize, string> = {
@@ -72,8 +72,7 @@ export const DIALOG_TOUCH_TARGET_SQUARE_CLASS = "max-[760px]:size-(--height-butt
  * plate. Pair with `variant="quiet"` and `size="icon-sm"` (26px, above the 24px
  * target floor).
  */
-export const DIALOG_CLOSE_BUTTON_CLASS =
-  "rounded-xs text-subtle hover:text-fg max-[760px]:size-(--height-button-cta-lg)";
+export const DIALOG_CLOSE_BUTTON_CLASS = `rounded-xs text-subtle hover:text-fg ${DIALOG_TOUCH_TARGET_SQUARE_CLASS}`;
 
 /**
  * {@link DIALOG_TOUCH_TARGET_CLASS} projected onto segmented-control children.

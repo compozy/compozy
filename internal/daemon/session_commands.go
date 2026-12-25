@@ -83,11 +83,10 @@ func (s *sessionCommandService) Expand(
 	if len(invocations) == 0 {
 		return message, nil
 	}
-	catalog, candidates, err := s.projectCatalog(ctx, info, agent)
+	skillsByCommandID, err := s.invokedCommandSkills(ctx, info, agent, invocations)
 	if err != nil {
 		return "", err
 	}
-	skillsByCommandID := resolveInvokedCommandSkills(catalog, candidates, invocations)
 	invoked := make([]commandpkg.InvokedSkill, 0, len(invocations))
 	for _, invocation := range invocations {
 		candidate, ok := skillsByCommandID[invocation.Ref.CommandID]
@@ -98,7 +97,8 @@ func (s *sessionCommandService) Expand(
 		if loadErr != nil {
 			return "", fmt.Errorf("daemon: load invoked skill %q: %w", invocation.Ref.CommandID, loadErr)
 		}
-		if warning := firstCriticalSkillWarning(skillspkg.VerifyContent(content)); warning != nil {
+		warnings := skillspkg.VerifySkillContent(candidate.Skill, content)
+		if warning := firstCriticalSkillWarning(warnings); warning != nil {
 			return "", fmt.Errorf("daemon: verify invoked skill %q: %s", invocation.Ref.CommandID, warning.Message)
 		}
 		invoked = append(invoked, commandpkg.InvokedSkill{Ref: invocation.Ref, Content: content})
@@ -236,33 +236,43 @@ func commandSkillSpecs(candidates []skillspkg.CommandCandidate) []commandpkg.Ski
 	return skillSpecs
 }
 
+// invokedCommandSkills returns the live candidate of each admitted invocation, keyed by command ID.
+// It reads the skill candidates and not the merged catalog. An agent can advertise a command with the
+// same name after admission. That command then owns the bare name in the catalog, but the admitted
+// skill stays valid.
+func (s *sessionCommandService) invokedCommandSkills(
+	ctx context.Context,
+	info *session.Info,
+	agent compozyconfig.AgentDef,
+	invocations []commandpkg.Invocation,
+) (map[string]skillspkg.CommandCandidate, error) {
+	if info == nil {
+		return nil, errors.New("daemon: session info is required")
+	}
+	if s == nil || s.registry == nil {
+		return map[string]skillspkg.CommandCandidate{}, nil
+	}
+	candidates, err := s.commandSkillCandidates(ctx, info, agent)
+	if err != nil {
+		return nil, err
+	}
+	return resolveInvokedCommandSkills(candidates, invocations), nil
+}
+
 func resolveInvokedCommandSkills(
-	catalog commandpkg.Catalog,
 	candidates []skillspkg.CommandCandidate,
 	invocations []commandpkg.Invocation,
 ) map[string]skillspkg.CommandCandidate {
-	wantedIDs := make(map[string]struct{}, len(invocations))
+	wantedKeys := make(map[skillCandidateKey]string, len(invocations))
 	for _, invocation := range invocations {
-		wantedIDs[invocation.Ref.CommandID] = struct{}{}
-	}
-	wantedKeys := make(map[skillCandidateKey]string, len(wantedIDs))
-	for _, descriptor := range catalog.Commands {
-		if descriptor.Skill == nil {
-			continue
-		}
-		if _, wanted := wantedIDs[descriptor.ID]; !wanted {
-			continue
-		}
+		ref := invocation.Ref
 		wantedKeys[skillCandidateKey{
-			name:       commandpkg.Slug(descriptor.Skill.Name),
-			sourceKind: descriptor.Source.Kind,
-			sourceID:   descriptor.Source.ID,
-			sourceKey:  descriptor.Source.Key,
-			qualified:  strings.HasSuffix(descriptor.ID, ":qualified"),
-		}] = descriptor.ID
-	}
-	if len(wantedKeys) == 0 {
-		return nil
+			name:       commandpkg.Slug(ref.Name),
+			sourceKind: commandpkg.Slug(ref.Source.Kind),
+			sourceID:   commandpkg.Slug(ref.Source.ID),
+			sourceKey:  strings.TrimSpace(ref.Source.Key),
+			qualified:  strings.HasSuffix(ref.CommandID, ":qualified"),
+		}] = ref.CommandID
 	}
 	resolved := make(map[string]skillspkg.CommandCandidate, len(wantedKeys))
 	for _, candidate := range candidates {

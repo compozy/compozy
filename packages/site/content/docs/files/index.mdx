@@ -42,10 +42,10 @@ terminal, or its default app, or reveals it in Finder.
 These views read only inside a registered project or one of its worktrees. Responses use paths
 relative to that root, never absolute host paths, and the `.git` folder is never served.
 
-- **Sensitive files** such as `.env`, `.env.*`, private keys, and other credential files show a
-  **Sensitive file** notice instead of their contents. **Show contents** reveals one file for that
-  view only. `.env.example`, `.env.sample`, and `.env.template` are ordinary files. A symlink that
-  points to a sensitive file is treated the same way.
+- **Sensitive files**, such as private keys and other credential files, show a **Sensitive file**
+  notice instead of their contents. **Show contents** reveals one file for that view only. The
+  [list below](#sensitive-file-names) has each name. A symlink that points to a sensitive file is
+  treated the same way.
 - **Search** never returns matches from sensitive files. It reports how many it skipped.
 - **User-scope sessions** have no project, so they have no Review panel. Paths in their messages
   stay plain text.
@@ -56,6 +56,21 @@ relative to that root, never absolute host paths, and the `.git` folder is never
   contents. They fail with `403 reveal_forbidden`. Only you, from the app, the CLI, or a local
   client, can choose **Show contents**.
 </OperatorNote>
+
+### Sensitive file names
+
+CompozyOS knows a sensitive file by its name, in uppercase or lowercase. It does not examine the
+contents, so a secret in a file with another name shows as usual.
+
+| Kind                | Names                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Environment files   | `*.env`, `.env.*`, `.envrc`, `.dev.vars`                                                                                                                                              |
+| Keys and key stores | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`                                                        |
+| Tool logins         | `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.htpasswd`, `.vault-token`, `.cargo/credentials`, `.cargo/credentials.toml`, `.gem/credentials`             |
+| Cloud logins        | `.aws/credentials`, `credentials.json`, `application_default_credentials.json`, `client_secret_*.json`, `service-account*.json`, `serviceAccountKey.json`, `*firebase-adminsdk*.json` |
+| Infrastructure      | `*.tfvars`, `*.tfvars.json`, `*.tfstate`, `*.tfstate.*backup`, `.terraformrc`, `kubeconfig`, `.kube/config`, `.docker/config.json`                                                    |
+
+`.env.example`, `.env.sample`, and `.env.template` are ordinary files.
 
 ## For agents and scripts
 

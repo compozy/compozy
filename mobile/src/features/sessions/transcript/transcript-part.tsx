@@ -2,7 +2,9 @@ import Clock from "lucide-react-native/icons/clock";
 import { memo } from "react";
 
 import { Markdown } from "@/components/ui";
+import { useOptionalDataSource } from "@/data/data-source-context";
 import type { SessionRef } from "@/data/sessions";
+import { recordError } from "@/features/diagnostics/last-error";
 
 import { isEqual } from "../share-equal";
 import { ActivityLine } from "./activity-line";
@@ -12,6 +14,7 @@ import { DividerLine } from "./divider-line";
 import { MessageActions } from "./message-actions";
 import { AnswersCard, ReportCard, SessionMessageCard } from "./message-cards";
 import { NoticeLine, ReceiptLine, TurnEndLine } from "./notice-row";
+import { PartBoundary } from "./part-boundary";
 import { PlanCard } from "./plan-card";
 import { SubagentsRow } from "./subagents-row";
 import { Thought } from "./thought-row";
@@ -43,9 +46,24 @@ export interface TranscriptPartProps {
 const drawsTheSame = (previous: TranscriptPartProps, next: TranscriptPartProps) =>
   previous.view === next.view && isEqual(previous.row, next.row);
 
-/** One row of the transcript, by its kind. */
-// react-doctor-disable-next-line react-doctor/no-high-complexity-react-function -- One flat case for each kind of row. A split would hide a kind that has no case from the compiler.
+/** One row of the transcript. A row that cannot draw shows a line in its place. */
 export const TranscriptPart = memo(function TranscriptPart({ row, view }: TranscriptPartProps) {
+  const storage = useOptionalDataSource()?.storage;
+  return (
+    <PartBoundary
+      row={row}
+      onError={error => {
+        if (storage) recordError(storage, `transcript ${row.kind}`, error);
+      }}
+    >
+      <PartContent row={row} view={view} />
+    </PartBoundary>
+  );
+}, drawsTheSame);
+
+/** The content of a row, by its kind. */
+// react-doctor-disable-next-line react-doctor/no-high-complexity-react-function -- One flat case for each kind of row. A split would hide a kind that has no case from the compiler.
+function PartContent({ row, view }: TranscriptPartProps) {
   const open = view.isOpen(row.key);
   const onToggle = () => view.toggle(row.key);
   switch (row.kind) {
@@ -112,4 +130,4 @@ export const TranscriptPart = memo(function TranscriptPart({ row, view }: Transc
     case "actions":
       return <MessageActions text={row.text} sentAt={row.sentAt} onQuote={view.onQuote} />;
   }
-}, drawsTheSame);
+}

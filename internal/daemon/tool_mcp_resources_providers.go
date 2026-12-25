@@ -132,49 +132,66 @@ func collectExtensionManifestToolMCPDeclarations(
 	})
 
 	desired := toolMCPDesiredResources{}
-	snapshots, err := extensionProfileResourceSnapshots(ctx, registry, manager, infos, profiles)
-	if err != nil {
-		return toolMCPDesiredResources{}, err
+	snapshots, projectionErr := extensionProfileResourceSnapshots(ctx, registry, manager, infos, profiles)
+	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
+		return toolMCPDesiredResources{}, projectionErr
 	}
+	var failures []error
 	for _, snapshot := range snapshots {
 		ext := snapshot.extension
 		if ext == nil || ext.Manifest == nil || !ext.Status.Registered {
 			continue
 		}
-
-		tools, err := extensionpkg.ResolveManifestToolResources(ext.Manifest)
+		declared, err := extensionToolMCPDeclarations(ctx, snapshot, getenv, inputs)
 		if err != nil {
-			return toolMCPDesiredResources{}, fmt.Errorf(
-				"daemon: resolve extension %q tools: %w",
-				ext.Info.Name,
-				err,
-			)
-		}
-		for _, tool := range tools {
-			desired.tools = append(desired.tools, toolPublicationInput{
-				sourceKey: "extension/" + ext.Info.Name + "/tool/" + strings.TrimSpace(tool.ID.String()),
-				scope:     snapshot.scope,
-				owner:     extensionOwner(ext.Info.Name),
-				spec:      cloneToolSpec(tool),
-			})
-		}
-
-		inputState, err := inputs.load(ctx, extensioninput.Instance{
-			Extension: ext.Info.Name, ProfileID: snapshot.profileID, WorkspaceID: ext.Status.WorkspaceID,
-		}, ext.Manifest)
-		if err != nil {
-			return toolMCPDesiredResources{}, err
-		}
-		readiness := extensionpkg.InputReadiness(ext.Manifest, inputState, getenv)
-		if len(ext.Manifest.Inputs) > 0 && (len(readiness.MissingInputs) > 0 || len(readiness.MissingEnv) > 0) {
+			if ctx.Err() != nil {
+				return toolMCPDesiredResources{}, err
+			}
+			failures = append(failures, &extensionResourceError{extension: ext.Info.Name, err: err})
 			continue
 		}
-		if err := appendExtensionMCPServerDeclarations(&desired, ext, inputState, getenv, snapshot.scope); err != nil {
-			return toolMCPDesiredResources{}, err
-		}
+		desired.tools = append(desired.tools, declared.tools...)
+		desired.mcpServers = append(desired.mcpServers, declared.mcpServers...)
 	}
 
-	return desired, nil
+	return desired, joinExtensionProjectionErrors(projectionErr, newExtensionProjectionError(failures))
+}
+
+func extensionToolMCPDeclarations(
+	ctx context.Context,
+	snapshot scopedExtensionResourceSnapshot,
+	getenv func(string) string,
+	inputs extensionInputReader,
+) (toolMCPDesiredResources, error) {
+	ext := snapshot.extension
+	tools, err := extensionpkg.ResolveManifestToolResources(ext.Manifest)
+	if err != nil {
+		return toolMCPDesiredResources{}, fmt.Errorf("daemon: resolve extension %q tools: %w", ext.Info.Name, err)
+	}
+	declared := toolMCPDesiredResources{}
+	for _, tool := range tools {
+		declared.tools = append(declared.tools, toolPublicationInput{
+			sourceKey: "extension/" + ext.Info.Name + "/tool/" + strings.TrimSpace(tool.ID.String()),
+			scope:     snapshot.scope,
+			owner:     extensionOwner(ext.Info.Name),
+			spec:      cloneToolSpec(tool),
+		})
+	}
+
+	inputState, err := inputs.load(ctx, extensioninput.Instance{
+		Extension: ext.Info.Name, ProfileID: snapshot.profileID, WorkspaceID: ext.Status.WorkspaceID,
+	}, ext.Manifest)
+	if err != nil {
+		return toolMCPDesiredResources{}, fmt.Errorf("daemon: load extension %q inputs: %w", ext.Info.Name, err)
+	}
+	readiness := extensionpkg.InputReadiness(ext.Manifest, inputState, getenv)
+	if len(ext.Manifest.Inputs) > 0 && (len(readiness.MissingInputs) > 0 || len(readiness.MissingEnv) > 0) {
+		return declared, nil
+	}
+	if err := appendExtensionMCPServerDeclarations(&declared, ext, inputState, getenv, snapshot.scope); err != nil {
+		return toolMCPDesiredResources{}, err
+	}
+	return declared, nil
 }
 
 func appendExtensionMCPServerDeclarations(

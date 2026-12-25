@@ -228,6 +228,28 @@ func TestManagerForgeProvider(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep the reason of a refused pull request", func(t *testing.T) {
+		t.Parallel()
+		process := newFakeProcess(5107)
+		process.callFn = func(_ context.Context, method string, _ any, result any) error {
+			if method == string(extensionprotocol.ExtensionServiceMethodForgeCapabilities) {
+				*result.(*extensioncontract.ForgeCapabilitiesResponse) = availableForgeCapabilities()
+				return nil
+			}
+			return &subprocess.RPCError{
+				Code: -32603, Message: "Internal error", Data: []byte(`{"error":"base invalid"}`),
+			}
+		}
+		manager := NewManager(nil)
+		installForgeTestProvider(manager, "refusing-pr", process, time.Unix(1, 0))
+		_, err := manager.ForgeCreatePR(t.Context(), extensioncontract.ForgePRCreateRequest{
+			RemoteURLs: []string{"https://github.com/acme/repo"}, Head: "feature", Base: "main", Title: "Feature",
+		})
+		if _, ok := errors.AsType[*subprocess.RPCError](err); !ok || !strings.Contains(err.Error(), "base invalid") {
+			t.Fatalf("ForgeCreatePR(refused) error = %v, want the provider reason", err)
+		}
+	})
+
 	t.Run("Should reject incomplete forge status evidence", func(t *testing.T) {
 		t.Parallel()
 		state := "open"

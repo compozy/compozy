@@ -105,6 +105,10 @@ contextBridge.exposeInMainWorld("compozyShell", {
       const params: AttentionBadgeParams = { count };
       await invoke("attention.set_badge", params);
     },
+    /** Brings the product window forward, also from the Dock or the taskbar. */
+    async reveal(): Promise<void> {
+      await invoke("attention.reveal", {});
+    },
   },
   dialogs: {
     /** Opens the native folder dialog; resolves the chosen absolute path or `null` on cancel. */

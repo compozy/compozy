@@ -1,8 +1,15 @@
 import * as m from "@compozy/i18n/messages/profiles";
+import { shell_commands_back } from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
-import { Layers, Plus } from "@compozy/ui/icons";
+import { Layers, Plus, type LucideIcon } from "@compozy/ui/icons";
 
-import { Button, ItemSkeleton, SkeletonRegion } from "@compozy/ui";
+import {
+  Button,
+  foldSearchText,
+  searchTextIncludes,
+  ItemSkeleton,
+  SkeletonRegion,
+} from "@compozy/ui";
 
 import { ProfilePaletteRow } from "../components/profile-palette-row";
 import {
@@ -34,6 +41,7 @@ export interface ProfilesPaletteViewContent {
   readonly rows: readonly ProfilesPaletteViewRow[];
   readonly header: React.ReactNode | null;
   readonly empty: React.ReactNode;
+  readonly awaitingRows: boolean;
   readonly note: React.ReactNode | null;
   readonly backHint: string;
   readonly resetKey: string;
@@ -46,12 +54,24 @@ export interface UseProfilesPaletteViewInput {
 }
 
 function matches(row: ProfileRow, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  return needle === "" || row.name.toLowerCase().includes(needle);
+  const needle = foldSearchText(query.trim());
+  return searchTextIncludes(row.name, needle);
 }
 
 function rowNode(row: ProfileRow, meta?: string) {
   return <ProfilePaletteRow row={row} {...(meta ? { meta } : {})} />;
+}
+
+/** An action of the view, with its glyph in the mark column of the profile rows. */
+function actionNode(Icon: LucideIcon, label: string) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground group-aria-selected/command-item:text-fg">
+        <Icon aria-hidden="true" className="size-3.5" />
+      </span>
+      <span className="truncate">{label}</span>
+    </span>
+  );
 }
 
 /**
@@ -98,7 +118,7 @@ export function useProfilesPaletteView({
     ...archived.map(row => ({
       value: `archived:${row.name}`,
       testId: `os-palette-profile-${row.name}`,
-      node: rowNode(row, m.profiles_unarchive_3({}, { locale })),
+      node: rowNode(row),
       onSelect: () => {
         onDismiss();
         openProfileDialog({ flow: "unarchive", profile: row.name });
@@ -109,12 +129,7 @@ export function useProfilesPaletteView({
           {
             value: "action:create",
             testId: "os-palette-profile-create",
-            node: (
-              <span className="flex items-center gap-2">
-                <Plus aria-hidden="true" className="size-3.5 shrink-0" />
-                <span>{m.profiles_create_profile_2({}, { locale })}</span>
-              </span>
-            ),
+            node: actionNode(Plus, m.profiles_create_profile_2({}, { locale })),
             onSelect: () => {
               onDismiss();
               openProfileDialog({ flow: "create" });
@@ -127,12 +142,7 @@ export function useProfilesPaletteView({
           {
             value: "action:aggregate",
             testId: "os-palette-profile-aggregate",
-            node: (
-              <span className="flex items-center gap-2">
-                <Layers aria-hidden="true" className="size-3.5 shrink-0" />
-                <span>{m.profiles_show_all_profiles({}, { locale })}</span>
-              </span>
-            ),
+            node: actionNode(Layers, m.profiles_show_all_profiles({}, { locale })),
             onSelect: () => {
               onDismiss();
               switchProfile.mutate({ kind: "aggregate" });
@@ -159,8 +169,9 @@ export function useProfilesPaletteView({
     ) : (
       <span>{m.profiles_no_profiles_match({ query: query.trim() }, { locale })}</span>
     ),
+    awaitingRows: profiles.isLoading,
     note: null,
-    backHint: m.profiles_profiles({}, { locale }),
+    backHint: shell_commands_back({}, { locale }),
     resetKey: `${currentName}|${all.length}|${archived.length}|${profiles.status}`,
     onEmptyQueryBackspace: () => false,
   };

@@ -31,8 +31,9 @@ Every user-facing command inherits these root options:
 | `-h, --help`          | n/a     | Print help for the current command. Cobra adds this option to each user-facing command. |
 
 Use `json` for one machine-readable result, `jsonl` for commands that stream one JSON record per
-line, and `toon` for compact agent-readable output. The generated page for each command states
-which modes are meaningful for that command.
+line, and `toon` for compact agent-readable output. A command without a special `jsonl` or `toon`
+form writes its JSON value in that mode. An unknown mode ends the command with exit code 2 before the
+command does its work.
 
 ```bash
 compozy status --output json
@@ -42,6 +43,85 @@ compozy loop executions --output toon
 
 The CLI uses English by default. Use `COMPOZY_LANG=pt-BR compozy session new --help` for Brazilian Portuguese help.
 This setting affects terminal text. Command names, flags, and structured output stay the same.
+
+## Tables in a Terminal
+
+A list command fits its table to the width of the terminal. It hides each column without a value and
+shortens long text and paths with `…`. Identifiers stay complete. Add `--wide` to show each column at
+full width. A pipe or a file always receives the complete table.
+
+```bash
+compozy session list
+compozy session list --wide
+```
+
+Use `--output json` in scripts. The human layout can change between releases.
+
+## Errors and Exit Codes
+
+A failed command writes its error to stderr and exits with a code that is not zero. The shape of the
+error follows the output mode:
+
+| Mode            | Error on stderr                                                    |
+| --------------- | ------------------------------------------------------------------ |
+| `human`, `toon` | One line that starts with `error:`. More lines can explain it.     |
+| `json`          | One JSON object. `error` has the text and `code` has the reason.   |
+| `jsonl`         | One JSON line with `type: "error"` and the same object in `error`. |
+
+```json
+{
+  "error": "cli: daemon is not running; start it with `compozy daemon start`",
+  "code": "command_failed"
+}
+```
+
+Some commands add fields to the object, for example `diagnostic` with a suggested command. Read `code`
+in a script, because the text can change. These codes are common to all commands:
+
+| Code                     | Meaning                                                             |
+| ------------------------ | ------------------------------------------------------------------- |
+| `usage_error`            | A subcommand, a flag, or an output mode is not valid.               |
+| `daemon_unavailable`     | The daemon does not answer.                                         |
+| `daemon_request_timeout` | The daemon did not answer in time.                                  |
+| `unavailable`            | The stream of a follow command did not come back.                   |
+| `timeout`                | The operation did not end in time.                                  |
+| `canceled`               | The user or another process stopped the command.                    |
+| `command_failed`         | The command failed for another reason. Read `error` for the reason. |
+
+These exit codes are common to all commands:
+
+| Exit code | Meaning                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------ |
+| `0`       | The command completed.                                                                     |
+| `1`       | The command failed, or the number of arguments is wrong.                                   |
+| `2`       | A subcommand, a flag, or an output mode is not valid.                                      |
+| `69`      | The daemon does not answer, does not answer in time, or did not come back during a follow. |
+
+Some commands have more exit codes, for example `compozy session wait` and `compozy doctor --exit-code`.
+
+Progress lines and configuration warnings also go to stderr. Only the `human` mode shows them, so stdout
+has only the result. To read the configuration warnings in a script, run
+`compozy config validate --output json`.
+
+Two other notes go to stderr in each mode: a warning that a command will change in a later release, and
+the note of `compozy tool invoke` when it waits more than two seconds for JSON input on stdin.
+
+## Questions and Permanent Deletion
+
+These commands name what they delete and ask `[y/N]` before they continue:
+
+- `compozy workspace remove`, `compozy session remove`, and `compozy loop delete`
+- `compozy vault delete`, `compozy automation jobs delete`, and `compozy automation triggers delete`
+- `compozy extension remove --permanent` and `compozy computer remove`
+- `compozy remote unlink` and `compozy remote devices revoke`
+
+Any answer other than yes changes nothing. To keep the data of a project, use `compozy workspace archive`.
+
+Add `--yes` in a script. Without a terminal, or with `json`, `jsonl`, or `toon`, these commands still delete
+without a question and then write a warning. From v0.10.0 on they need `--yes` there.
+
+Press Ctrl-C at a question or a password prompt to stop the command. A second Ctrl-C ends a command that
+does not stop.
 
 ## Workspace Inference and Overrides
 

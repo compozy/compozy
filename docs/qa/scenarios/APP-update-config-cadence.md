@@ -4,9 +4,9 @@ area: APP
 title: Control daemon update checks through the app config contract
 persona: Dora
 journey: J-desktop-agent-headless
-expected: The daemon, not the shell, owns `[app].update_check` and `[app].update_check_interval`; disabling checks produces zero channel requests, changing the bounded interval affects the next daemon cadence without restart, and every config surface reads the same persisted global values.
+expected: The daemon, not the shell, owns `[app].update_check` and `[app].update_check_interval`; disabling checks produces zero channel requests, a change to either key reports restart-required and controls the cadence after the daemon restart, and every config surface reads the same persisted global values.
 entry_points: global config.toml [app]; compozy config get|set app.update_check and app.update_check_interval; config HTTP and UDS routes; compozy__config_get|set; configuration docs
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status: 
 retest_status: 
@@ -56,3 +56,8 @@ GitHub authentication regression (2026-11-15, issue #1750):
 
 Validation for this change runs in CI only. HTTP/TLS owning suites and the marketplace HTTP/SQLite
 integration suite cover these boundaries; a live signed-in desktop walk remains unrun.
+
+QA impact 2026-12-24: the daemon reads both keys when it starts, and the config surfaces now say so. Set
+`app.update_check_interval` with the CLI and with `compozy__config_set`. Verify
+`lifecycle: "restart-required"`, `applied: false` and `next_action: "restart-daemon"`. Restart the
+daemon and verify that the new interval controls the next background check.

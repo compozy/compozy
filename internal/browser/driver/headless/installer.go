@@ -17,9 +17,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/compozy/compozy/internal/download"
 )
 
-const stateInstalled = "installed"
+const (
+	stateInstalled = "installed"
+	// installTimeout leaves time to extract the archive after the longest download.
+	installTimeout = 35 * time.Minute
+)
 
 type InstallStatus struct {
 	State, Version, ExecutablePath string
@@ -51,7 +57,7 @@ func NewInstaller(cacheDir, executablePath string) *Installer {
 	a := archives[runtime.GOOS+"/"+runtime.GOARCH]
 	i := &Installer{
 		dir: cacheDir, override: executablePath, url: a.url(), archive: a,
-		client: &http.Client{Timeout: 5 * time.Minute}, state: "idle",
+		client: download.NewClient(nil, download.Limits{}), state: "idle",
 	}
 	if path, err := i.path(); err == nil && executable(path) {
 		i.state = stateInstalled
@@ -127,7 +133,7 @@ func (i *Installer) Install(ctx context.Context) (string, error) {
 	}
 	f := i.running
 	if f == nil {
-		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Minute)
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTimeout)
 		f = &flight{done: make(chan struct{}), cancel: cancel}
 		i.running = f
 		i.state = "installing"
@@ -189,7 +195,7 @@ func (i *Installer) install(ctx context.Context) (_ string, err error) {
 	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
 	}
-	staging, err := os.MkdirTemp(base, ".install-")
+	staging, err := os.MkdirTemp(base, stagingDirPrefix)
 	if err != nil {
 		return "", err
 	}
@@ -198,7 +204,7 @@ func (i *Installer) install(ctx context.Context) (_ string, err error) {
 	if err != nil {
 		return "", err
 	}
-	err = download(ctx, i.client, i.archive, i.url, io.MultiWriter(file, progressWriter{&i.progress}))
+	err = fetchArchive(ctx, i.client, i.archive, i.url, io.MultiWriter(file, progressWriter{&i.progress}))
 	if err := errors.Join(err, file.Close()); err != nil {
 		return "", err
 	}
@@ -219,7 +225,7 @@ type progressWriter struct{ count *atomic.Int64 }
 
 func (w progressWriter) Write(p []byte) (int, error) { w.count.Add(int64(len(p))); return len(p), nil }
 
-func download(ctx context.Context, client *http.Client, a archive, url string, dst io.Writer) (err error) {
+func fetchArchive(ctx context.Context, client *http.Client, a archive, url string, dst io.Writer) (err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return err

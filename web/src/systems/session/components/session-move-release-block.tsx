@@ -4,6 +4,8 @@ import { FolderGit2 } from "@compozy/ui/icons";
 
 import { Alert, AlertDescription, AlertTitle, HelpTip } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import type { SessionReleaseCheckoutFile } from "../lib/session-move-view";
 import { SessionReleaseFileList } from "./session-release-checkout-dialog-view";
 
@@ -75,12 +77,9 @@ export function SessionMoveReleaseBlock({
         )}
         {ignoredCount > 0 ? (
           <span className="text-meta text-muted-foreground">
-            {m.session_moves_plus({}, { locale })} {ignoredCount}{" "}
-            {m.session_moves_ignored({}, { locale })}{" "}
-            {ignoredCount === 1
-              ? m.session_moves_item({}, { locale })
-              : m.session_moves_items({}, { locale })}{" "}
-            {m.session_moves_deleted_with_it({}, { locale })}
+            {isSingular(ignoredCount, locale)
+              ? m.session_moves_ignored_items_deleted_one({ count: ignoredCount }, { locale })
+              : m.session_moves_ignored_items_deleted_other({ count: ignoredCount }, { locale })}
           </span>
         ) : null}
       </AlertDescription>

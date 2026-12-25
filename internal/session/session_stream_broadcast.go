@@ -213,7 +213,7 @@ func (m *Manager) emitStreamDiagnostic(
 	payload := map[string]any{
 		sessionIDFieldKey: target,
 		"sequence":        sequence,
-		"turn_id":         turnID,
+		turnIDFieldKey:    turnID,
 		"actor_kind":      sessionSystemActorKind,
 		"actor_id":        sessionDaemonActorID,
 	}

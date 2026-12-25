@@ -58,6 +58,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			session.WithSessionMessagingConfig(deps.SessionMessaging),
 			session.WithSessionDeriveConfig(deps.SessionDerive),
 			session.WithSpawnMaxChildren(deps.SpawnMaxChildren),
+			session.WithAgentLimit(deps.MaxConcurrentAgents),
 			session.WithSessionInputQueueStore(deps.SessionInputQueue),
 			session.WithSessionPromptAdmissionStore(deps.SessionPromptAdmission),
 			session.WithAttachmentOpener(deps.SessionAttachments),
