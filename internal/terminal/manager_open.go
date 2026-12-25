@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
@@ -184,63 +182,6 @@ func (m *Service) eventProfileName(ctx context.Context, profileID string) string
 	return name
 }
 
-func (m *Service) reserveAdmission(ctx context.Context, request OpenRequest, settings Settings) (func(), error) {
-	if err := requestContextError(ctx, "reserve admission"); err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	if m.closing {
-		m.mu.Unlock()
-		return nil, fmt.Errorf("%s: %w", errorMessageShuttingDown, ErrShuttingDown)
-	}
-	if _, sealed := m.sealedWorkspaces[request.WS]; sealed {
-		m.mu.Unlock()
-		return nil, fmt.Errorf("terminal workspace is sealed: %w", ErrServiceUnavailable)
-	}
-	workspaceCount := 0
-	daemonCount := 0
-	workspaceIDs := make([]string, 0)
-	daemonIDs := make([]string, 0)
-	for key, item := range m.terminals {
-		if item.exited() {
-			continue
-		}
-		daemonCount++
-		daemonIDs = append(daemonIDs, string(key.id))
-		if key.workspaceID == request.WS && key.profileID == request.Actor.ProfileID {
-			workspaceCount++
-			workspaceIDs = append(workspaceIDs, string(key.id))
-		}
-	}
-	slices.Sort(workspaceIDs)
-	slices.Sort(daemonIDs)
-	scope := terminalScope{workspaceID: request.WS, profileID: request.Actor.ProfileID}
-	workspaceCount += m.pendingByScope[scope]
-	daemonCount += m.pendingDaemon
-	if workspaceCount >= settings.MaxPerWorkspace {
-		m.mu.Unlock()
-		m.emitLimitRejected(ctx, request, "workspace", workspaceCount, settings.MaxPerWorkspace)
-		return nil, limitError(workspaceCount, settings.MaxPerWorkspace, workspaceIDs)
-	}
-	if daemonCount >= settings.MaxPerDaemon {
-		m.mu.Unlock()
-		m.emitLimitRejected(ctx, request, "daemon", daemonCount, settings.MaxPerDaemon)
-		return nil, limitError(daemonCount, settings.MaxPerDaemon, daemonIDs)
-	}
-	m.pendingByScope[scope]++
-	m.pendingDaemon++
-	m.mu.Unlock()
-	return sync.OnceFunc(func() {
-		m.mu.Lock()
-		m.pendingByScope[scope]--
-		if m.pendingByScope[scope] == 0 {
-			delete(m.pendingByScope, scope)
-		}
-		m.pendingDaemon--
-		m.mu.Unlock()
-	}), nil
-}
-
 func (m *Service) insert(key terminalKey, item *session) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -266,33 +207,6 @@ func (m *Service) removeInserted(key terminalKey, expected *session) {
 	}
 }
 
-func (m *Service) emitLimitRejected(
-	ctx context.Context,
-	request OpenRequest,
-	limit string,
-	current, maximum int,
-) {
-	m.events.Notify(ctx, Event{
-		Kind: EventKindLimitRejected, WorkspaceID: request.WS, ProfileID: request.Actor.ProfileID,
-		Actor: request.Actor, Detail: &EventDetail{Limit: limit, Current: current, Max: maximum}, At: m.now(),
-	})
-}
-
-func limitError(current, maximum int, ids []string) error {
-	return &Error{
-		Code: ErrorCodeLimitReached,
-		Message: fmt.Sprintf(
-			"terminal limit reached (%d/%d); existing terminals: %s",
-			current,
-			maximum,
-			strings.Join(ids, ", "),
-		),
-		Current: current,
-		Max:     maximum,
-		Err:     ErrLimitReached,
-	}
-}
-
 func normalizedDimensions(cols, rows uint16) (uint16, uint16) {
 	if cols == 0 {
 		cols = 80
@@ -310,11 +224,11 @@ func cleanupUnregisteredProcess(ctx context.Context, proc Proc) error {
 	}
 	cleanupCtx, cancel := boundedCleanupContext(ctx, processCleanupTimeout)
 	defer cancel()
-	return cleanupProcess(cleanupCtx, proc)
+	return cleanupProcess(cleanupCtx, proc, terminalpty.SignalKILL)
 }
 
-func cleanupProcess(ctx context.Context, proc Proc) error {
-	killErr := proc.Kill(terminalpty.SignalKILL)
+func cleanupProcess(ctx context.Context, proc Proc, signal terminalpty.Signal) error {
+	killErr := proc.Kill(signal)
 	closeErr := proc.Close()
 	_, waitErr := proc.Wait(ctx)
 	return errors.Join(killErr, closeErr, waitErr)
@@ -327,7 +241,7 @@ func cleanupRegisteredProcess(
 	cause error,
 ) error {
 	cleanupCtx, cancelCleanup := boundedCleanupContext(ctx, processCleanupTimeout)
-	cleanupErr := cleanupProcess(cleanupCtx, proc)
+	cleanupErr := cleanupProcess(cleanupCtx, proc, terminalpty.SignalKILL)
 	cancelCleanup()
 	var completeErr error
 	if record != nil {

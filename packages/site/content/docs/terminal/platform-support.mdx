@@ -32,6 +32,10 @@ recording retention come from the daemon configuration. Hitting a limit returns 
 `terminal_limit_reached` or `subscriber_limit_reached`; CompozyOS does not silently queue an
 interactive terminal.
 
+A limit never stops a command that runs. When a background command continues after its yield time, it
+keeps its process and gets a terminal, also above the terminal limit. When the daemon refuses a command
+at a limit, the error says that the command did not start. You can try again after you close a terminal.
+
 ## Cursor, contrast, and scrollback
 
 Open **Settings → Terminal** to change these preferences. Save to apply them to open terminal windows.

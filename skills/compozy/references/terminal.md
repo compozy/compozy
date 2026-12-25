@@ -196,6 +196,10 @@ that do not depend on it. For a plain delay, use `kind="timer"` instead. End you
 remaining step waits on a registered monitor or subagent; the daemon wakes this session when the
 monitor fires. If the exit code matters, read it from the wake's status line.
 
+A terminal limit never stops a command that runs: a command that passes `yield_ms` keeps its process and
+gets a terminal, also above the limit. `terminal_limit_reached` from `exec` says that the command did not
+start, so it is safe to run it again after you close a terminal that you own and do not need.
+
 Claude provider-native subagents cannot receive daemon monitor wakes: they share the parent's
 MCP session identity. Their `monitor_create` calls are refused by a PreToolUse hook when `agent_id`
 is present. Return pending work and any `terminal_id` to the parent, which can register the monitor

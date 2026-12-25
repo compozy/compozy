@@ -752,8 +752,8 @@ Every `[terminal]` path applies live. The eleven keys are:
 | `agent_idle_ttl`           | `"10m"`   | Zero or a positive duration. `"0s"` turns the rule off.                                                                  |
 | `recording`                | `false`   | Boolean; records new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
 | `recording_retention_days` | `30`      | Positive integer.                                                                                                        |
-| `max_per_workspace`        | `8`       | Positive integer, counted per profile and workspace.                                                                     |
-| `max_per_daemon`           | `32`      | Positive integer; daemon-global.                                                                                         |
+| `max_per_workspace`        | `32`      | Positive integer, counted per profile and workspace.                                                                     |
+| `max_per_daemon`           | `128`     | Positive integer; daemon-global.                                                                                         |
 | `max_subscribers`          | `16`      | Positive integer per terminal.                                                                                           |
 
 Use `compozy config get|set|unset terminal.<key> -o json`, then read the same path back. The native

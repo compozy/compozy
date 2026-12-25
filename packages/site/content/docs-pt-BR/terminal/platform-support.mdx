@@ -21,6 +21,8 @@ Quando você abre um terminal sem especificar um shell, ele executa `[terminal].
 
 Os limites também são explícitos. A configuração do daemon define o número de terminais e visualizadores, as dimensões, o tamanho dos quadros, o histórico de rolagem e a retenção de gravações. Ao atingir um limite, o CompozyOS retorna um erro tipado como `terminal_limit_reached` ou `subscriber_limit_reached`. Ele não coloca terminais interativos em fila sem aviso.
 
+Um limite nunca interrompe um comando em execução. Quando um comando em segundo plano continua depois do tempo de espera, ele mantém o processo e recebe um terminal, mesmo acima do limite. Quando o daemon recusa um comando por causa de um limite, o erro informa que o comando não começou. Você pode tentar de novo depois de fechar um terminal.
+
 ## Cursor, contraste e histórico de rolagem
 
 Abra **Configurações → Terminal** para alterar as preferências. Salve para aplicá-las às janelas abertas.

@@ -3769,10 +3769,9 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 			var releases atomic.Int32
 			released := make(chan struct{}, 1)
 			failure := errors.New("registration refused")
+			var manager *Service
 			var starter *fakePTY
-			settings := DefaultSettings()
-			settings.MaxPerWorkspace = 1
-			manager, started, _ := newTestManager(t, settings,
+			manager, starter, _ = newTestManager(t, DefaultSettings(),
 				WithWorktreeRootResolver(func(context.Context, string, string, string) (string, func(), error) {
 					return checkout, func() {
 						releases.Add(1)
@@ -3780,23 +3779,17 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 					}, nil
 				}),
 				withProcessRegister(
-					func(_ context.Context, config toolruntime.RegisterConfig) (processCheckpoint, error) {
-						if config.Command != "exec-test" {
-							return nil, nil
-						}
+					func(ctx context.Context, _ toolruntime.RegisterConfig) (processCheckpoint, error) {
 						starter.latest().failKill(errors.New("kill refused"))
 						if stage == "registration" {
 							return nil, failure
 						}
-						return nil, nil
+						return nil, manager.sealWorkspace(ctx, "workspace-a")
 					},
 				),
 			)
-			starter = started
 			if stage == "visible publication" {
-				openTestTerminal(t, manager, "workspace-a", "profile-a")
-				receiveStartedProc(t, starter)
-				failure = ErrLimitReached
+				failure = ErrServiceUnavailable
 			}
 			_, err := manager.Exec(t.Context(), ExecRequest{
 				WS: "workspace-a", Worktree: "wt-ready", Command: "exec-test", Actor: actor,
@@ -4250,37 +4243,129 @@ func TestManagerExecShapesAndOutputContract(t *testing.T) {
 		}
 	})
 
-	t.Run(
-		"Should clean up a promoted exec when terminal capacity changed before publication [IT-027]",
-		func(t *testing.T) {
-			t.Parallel()
-			settings := DefaultSettings()
-			settings.MaxPerWorkspace = 1
-			manager, starter, _ := newTestManager(t, settings)
-			openTestTerminal(t, manager, "workspace-a", "profile-a")
-			receiveStartedProc(t, starter)
-			errCh := make(chan error, 1)
+	t.Run("Should keep a running command when the terminal limit is full at yield [IT-027]", func(t *testing.T) {
+		t.Parallel()
+		settings := DefaultSettings()
+		settings.MaxPerWorkspace = 1
+		manager, starter, _ := newTestManager(t, settings)
+		openTestTerminal(t, manager, "workspace-a", "profile-a")
+		receiveStartedProc(t, starter)
+		result, err := manager.Exec(t.Context(), ExecRequest{
+			WS: "workspace-a", Command: "server", YieldMs: 250, Actor: actor,
+		})
+		if err != nil || !result.StillRunning || result.TerminalID == nil {
+			t.Fatalf("Exec(limit full) = %#v error=%v, want a running terminal", result, err)
+		}
+		proc := receiveStartedProc(t, starter)
+		select {
+		case <-proc.done:
+			t.Fatal("the terminal limit stopped a running command")
+		default:
+		}
+		items, err := manager.List(t.Context(), "workspace-a", store.ReadScope{ProfileID: "profile-a"})
+		if err != nil || len(items) != 2 {
+			t.Fatalf("List(above the limit) = %#v error=%v, want two terminals", items, err)
+		}
+		_, err = manager.Open(t.Context(), OpenRequest{
+			WS: "workspace-a", Shell: "sh", Actor: actor, Capabilities: Capabilities{Interactive: true},
+		})
+		if !errors.Is(err, ErrLimitReached) {
+			t.Fatalf("Open(above the limit) error = %v, want ErrLimitReached", err)
+		}
+	})
+
+	t.Run("Should clean up a running command when its workspace closes before publication", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := manager.Exec(t.Context(), ExecRequest{
+				WS: "workspace-a", Command: "server", YieldMs: 250, Actor: actor,
+			})
+			errCh <- err
+		}()
+		proc := receiveStartedProc(t, starter)
+		if err := manager.sealWorkspace(t.Context(), "workspace-a"); err != nil {
+			t.Fatalf("sealWorkspace() error = %v", err)
+		}
+		if err := <-errCh; !errors.Is(err, ErrServiceUnavailable) {
+			t.Fatalf("Exec(closed workspace) error = %v, want ErrServiceUnavailable", err)
+		}
+		select {
+		case <-proc.done:
+		default:
+			t.Fatal("unpublished command survived its closed workspace")
+		}
+	})
+
+	t.Run("Should refuse a visible command at the terminal limit before it starts", func(t *testing.T) {
+		t.Parallel()
+		settings := DefaultSettings()
+		settings.MaxPerWorkspace = 1
+		manager, starter, _ := newTestManager(t, settings)
+		openTestTerminal(t, manager, "workspace-a", "profile-a")
+		_, err := manager.Exec(t.Context(), ExecRequest{
+			WS: "workspace-a", Command: "server", YieldMs: 250, Visible: true, Actor: actor,
+		})
+		if !errors.Is(err, ErrLimitReached) || !strings.Contains(err.Error(), "did not start") {
+			t.Fatalf("Exec(visible at the limit) error = %v, want a refusal before the start", err)
+		}
+		if starts := starter.starts.Load(); starts != 1 {
+			t.Fatalf("process starts = %d, want only the open terminal", starts)
+		}
+	})
+
+	t.Run("Should refuse a hidden command above the ceiling for running commands", func(t *testing.T) {
+		t.Parallel()
+		settings := DefaultSettings()
+		settings.MaxPerWorkspace, settings.MaxPerDaemon = 1, 1
+		manager, starter, _ := newTestManager(t, settings)
+		request := ExecRequest{WS: "workspace-a", Command: "server", YieldMs: 250, Actor: actor}
+		results := make(chan error, execCeilingFactor)
+		for range execCeilingFactor {
 			go func() {
-				_, err := manager.Exec(t.Context(), ExecRequest{
-					WS: "workspace-a", Command: "server", YieldMs: 250, Actor: actor,
-				})
-				errCh <- err
+				_, err := manager.Exec(t.Context(), request)
+				results <- err
 			}()
-			proc := receiveStartedProc(t, starter)
-			if err := <-errCh; !errors.Is(err, ErrLimitReached) {
-				t.Fatalf("Exec(cap hit) error = %v, want ErrLimitReached", err)
+		}
+		for range execCeilingFactor {
+			if err := <-results; err != nil {
+				t.Fatalf("Exec(below the ceiling) error = %v", err)
 			}
-			select {
-			case <-proc.done:
-			default:
-				t.Fatal("unpublished exec process survived capacity rejection")
-			}
-			items, err := manager.List(t.Context(), "workspace-a", store.ReadScope{ProfileID: "profile-a"})
-			if err != nil || len(items) != 1 {
-				t.Fatalf("List(after cap hit) = %#v error=%v", items, err)
-			}
-		},
-	)
+		}
+		_, err := manager.Exec(t.Context(), request)
+		limit, ok := errors.AsType[*Error](err)
+		if !ok || limit.Code != ErrorCodeLimitReached || limit.Current != execCeilingFactor ||
+			limit.Max != execCeilingFactor {
+			t.Fatalf("Exec(at the ceiling) error = %#v, want the running command limit", err)
+		}
+		if starts := starter.starts.Load(); starts != execCeilingFactor {
+			t.Fatalf("process starts = %d, want %d", starts, execCeilingFactor)
+		}
+	})
+
+	t.Run("Should stop a canceled command with TERM before a kill", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		ctx, cancel := context.WithCancelCause(t.Context())
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := manager.Exec(ctx, ExecRequest{
+				WS: "workspace-a", Command: "server", YieldMs: 30_000, Actor: actor,
+			})
+			errCh <- err
+		}()
+		proc := receiveStartedProc(t, starter)
+		cause := errors.New("operator canceled the turn")
+		cancel(cause)
+		if err := <-errCh; !errors.Is(err, cause) {
+			t.Fatalf("Exec(canceled) error = %v, want the cause", err)
+		}
+		exit, err := proc.Wait(t.Context())
+		if err != nil || exit.Signal == nil || *exit.Signal != string(SignalTERM) {
+			t.Fatalf("exit = %#v error=%v, want TERM", exit, err)
+		}
+	})
 
 	t.Run(
 		"Should promote a running non-visible command to a pipe terminal at yield [UT-053][UT-097][IT-009][IT-025]",

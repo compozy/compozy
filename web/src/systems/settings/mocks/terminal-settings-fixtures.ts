@@ -8,8 +8,8 @@ export const terminalSettingsFixture: TerminalSettingsConfig = {
   exit_retention: "15m",
   recording: false,
   recording_retention_days: 30,
-  max_per_workspace: 8,
-  max_per_daemon: 32,
+  max_per_workspace: 32,
+  max_per_daemon: 128,
   max_subscribers: 16,
 };
 

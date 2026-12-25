@@ -200,8 +200,8 @@ exit_retention = "15m"
 agent_idle_ttl = "10m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
 
 [shell.sessions]
@@ -935,11 +935,13 @@ As opções do terminal têm efeito imediato, e o sistema valida todas em conjun
 | `agent_idle_ttl`           | duração  | `10m`     | Zero ou positivo.                                      | Fecha um shell ocioso que um agente abriu. `0s` desliga a regra.                                                            |
 | `recording`                | booleano | `false`   | `true` ou `false`                                      | Inicia a gravação dos novos terminais abertos pelas interfaces compatíveis da CLI, da API e das ferramentas nativas.        |
 | `recording_retention_days` | inteiro  | `30`      | Positivo.                                              | Número de dias que o sistema mantém as gravações salvas.                                                                    |
-| `max_per_workspace`        | inteiro  | `8`       | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
-| `max_per_daemon`           | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
+| `max_per_workspace`        | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
+| `max_per_daemon`           | inteiro  | `128`     | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
 | `max_subscribers`          | inteiro  | `16`      | Positivo.                                              | Limite de visualizadores simultâneos por terminal.                                                                          |
 
 As camadas de workspace aceitam as onze chaves. As camadas de perfil aceitam dez. Elas rejeitam `terminal.max_per_daemon` com `profile_config_key_denied`, porque esse limite pertence ao daemon. Alterar `recording` só afeta os terminais abertos depois da mudança e não inicia a gravação de um terminal existente.
+
+Um limite de terminais só recusa novos terminais. Ele nunca interrompe um comando em execução. Um comando que continua em execução depois do tempo de espera mantém o processo e vira um terminal, mesmo acima do limite. O daemon recusa um novo comando antes do início quando a soma de comandos e terminais em execução chega a quatro vezes `max_per_daemon`.
 
 `agent_idle_ttl` vale para um shell que um agente abriu. O CompozyOS fecha o shell quando todas estas condições são verdadeiras:
 
