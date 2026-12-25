@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -391,6 +393,29 @@ func TestEvaluatorCommandExpectations(t *testing.T) {
 			t.Fatalf("Evaluate() error = %v", err)
 		}
 		requireOutcome(t, verdict, VerdictOutcomeApproved)
+	})
+
+	t.Run("Should record a cut and accept a match in the discarded output", func(t *testing.T) {
+		t.Parallel()
+
+		evaluator := NewEvaluator(WithCommandRunner(commandRunnerFunc(
+			func(context.Context, CommandRequest) (CommandResult, error) {
+				return CommandResult{Stdout: "tail", StdoutTruncated: true, StdoutContained: true}, nil
+			},
+		)))
+		verdict, err := evaluator.Evaluate(t.Context(), Gate{
+			ID: "ready_gate",
+			Criteria: []dsl.GateCriterion{{
+				ID: "ready", Type: dsl.CriterionCommand, Check: "start", Expect: "stdout_contains", Contains: "ready",
+			}},
+		}, GateInput{Placement: PlacementInBody})
+		if err != nil {
+			t.Fatalf("Evaluate() error = %v", err)
+		}
+		requireOutcome(t, verdict, VerdictOutcomeApproved)
+		if len(verdict.Warnings) != 1 || verdict.Warnings[0].Code != "command_output_truncated" {
+			t.Fatalf("Warnings = %#v, want command_output_truncated", verdict.Warnings)
+		}
 	})
 
 	t.Run("Should reject stdout_contains command expectation without contains", func(t *testing.T) {
@@ -1814,6 +1839,168 @@ func TestEvaluatorAgentJudgeRubricAndEvidence(t *testing.T) {
 		if !slices.Equal(reports, []int64{0}) {
 			t.Fatalf("judge usage reports = %#v, want reported zero", reports)
 		}
+	})
+}
+
+func TestEvaluatorGateTimeout(t *testing.T) {
+	t.Parallel()
+
+	const partialReply = `{"verdict":"approved","evid`
+	commandCriterion := dsl.GateCriterion{ID: "slow", Type: dsl.CriterionCommand, Check: "make verify"}
+	judgeCriterion := dsl.GateCriterion{ID: "slow", Type: dsl.CriterionAgentJudge, Rubric: "Check the output"}
+	waitForEnd := func(ctx context.Context) error {
+		<-ctx.Done()
+		return context.Cause(ctx)
+	}
+	options := []Option{
+		WithCommandRunner(commandRunnerFunc(func(ctx context.Context, _ CommandRequest) (CommandResult, error) {
+			return CommandResult{Stdout: "last line"}, waitForEnd(ctx)
+		})),
+		WithToolCaller(toolCallerFunc(
+			func(ctx context.Context, _ tools.Scope, _ tools.CallRequest) (tools.ToolResult, error) {
+				return tools.ToolResult{}, waitForEnd(ctx)
+			},
+		)),
+	}
+	stoppedJudge := func(raw string, failure error) Option {
+		return WithJudgeRunner(judgeRunnerFunc(func(ctx context.Context, _ JudgeRequest) (JudgeResponse, error) {
+			<-ctx.Done()
+			return JudgeResponse{Raw: raw, TokensUsed: 40, TokensReported: true}, failure
+		}))
+	}
+
+	t.Run("Should return a timeout verdict when the authored time elapses", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name       string
+			criterion  dsl.GateCriterion
+			judge      Option
+			onResult   map[string]any
+			wantAction RouteAction
+			wantStdout string
+			wantTokens []int64
+		}{
+			{
+				name: "Should stop a command", criterion: commandCriterion,
+				wantAction: RouteHalt, wantStdout: "last line",
+			},
+			{
+				name: "Should use the authored timeout route", criterion: commandCriterion,
+				onResult: map[string]any{"timeout": "revise"}, wantAction: RouteRevise, wantStdout: "last line",
+			},
+			{
+				name:       "Should stop an extension check",
+				criterion:  dsl.GateCriterion{ID: "slow", Type: dsl.CriterionExtension, Tool: "ext__quality__gate"},
+				wantAction: RouteHalt,
+			},
+			{
+				name: "Should not pass a gate whose judge was stopped", criterion: judgeCriterion,
+				judge:      stoppedJudge("", errors.New("judge session stopped")),
+				wantAction: RouteHalt, wantTokens: []int64{40},
+			},
+			{
+				name: "Should not read a partial judge reply as a verdict", criterion: judgeCriterion,
+				judge:      stoppedJudge(partialReply, nil),
+				wantAction: RouteHalt, wantTokens: []int64{40},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					evaluatorOptions := slices.Clone(options)
+					if tc.judge != nil {
+						evaluatorOptions = append(evaluatorOptions, tc.judge)
+					}
+					var tokens []int64
+					started := time.Now()
+					verdict, err := NewEvaluator(evaluatorOptions...).Evaluate(t.Context(), Gate{
+						ID: "slow_gate", Criteria: []dsl.GateCriterion{tc.criterion},
+						OnResult: tc.onResult, Timeout: 2 * time.Minute,
+					}, GateInput{
+						Placement: PlacementInBody,
+						Contract:  new(validContract()),
+						JudgeUsageReporter: JudgeUsageReporterFunc(func(used int64) {
+							tokens = append(tokens, used)
+						}),
+					})
+					if err != nil {
+						t.Fatalf("Evaluate() error = %v", err)
+					}
+					if elapsed := time.Since(started); elapsed != 2*time.Minute {
+						t.Fatalf("Evaluate() took %s, want the authored two minutes", elapsed)
+					}
+					requireOutcome(t, verdict, VerdictOutcomeTimeout)
+					requireIssueID(t, verdict.BlockingIssues, "gate_timeout")
+					if verdict.Broken || verdict.Route.Action != tc.wantAction {
+						t.Fatalf("verdict broken = %t, route = %#v; want action %q",
+							verdict.Broken, verdict.Route, tc.wantAction)
+					}
+					if got := verdict.Criteria[0].Stdout; got != tc.wantStdout {
+						t.Fatalf("Criterion.Stdout = %q, want %q", got, tc.wantStdout)
+					}
+					if !slices.Equal(tokens, tc.wantTokens) {
+						t.Fatalf("reported judge tokens = %v, want %v", tokens, tc.wantTokens)
+					}
+				})
+			})
+		}
+	})
+
+	t.Run("Should share one time limit between all criteria", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			calls := 0
+			evaluator := NewEvaluator(WithCommandRunner(commandRunnerFunc(
+				func(ctx context.Context, _ CommandRequest) (CommandResult, error) {
+					calls++
+					return CommandResult{}, waitForEnd(ctx)
+				},
+			)))
+			second := commandCriterion
+			second.ID = "never_started"
+			verdict, err := evaluator.Evaluate(t.Context(), Gate{
+				ID: "slow_gate", Criteria: []dsl.GateCriterion{commandCriterion, second}, Timeout: time.Minute,
+			}, GateInput{Placement: PlacementInBody})
+			if err != nil {
+				t.Fatalf("Evaluate() error = %v", err)
+			}
+			requireOutcome(t, verdict, VerdictOutcomeTimeout)
+			if calls != 1 || verdict.Criteria[1].Outcome != VerdictOutcomeTimeout {
+				t.Fatalf("command calls = %d, criteria = %#v; want the second criterion not started",
+					calls, verdict.Criteria)
+			}
+		})
+	})
+
+	t.Run("Should keep a verdict that is complete when the time elapses", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			verdict, err := NewEvaluator(
+				stoppedJudge(`{"verdict":"approved","evidence":{"criterion":"done"}}`, nil),
+			).Evaluate(t.Context(), Gate{
+				ID: "judge_gate", Criteria: []dsl.GateCriterion{judgeCriterion}, Timeout: time.Minute,
+			}, GateInput{Placement: PlacementInBody, Contract: new(validContract())})
+			if err != nil {
+				t.Fatalf("Evaluate() error = %v", err)
+			}
+			requireOutcome(t, verdict, VerdictOutcomeApproved)
+		})
+	})
+
+	t.Run("Should not report a caller cancellation as a timeout", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		verdict, err := NewEvaluator(options...).Evaluate(ctx, Gate{
+			ID: "canceled_gate", Criteria: []dsl.GateCriterion{commandCriterion}, Timeout: time.Hour,
+		}, GateInput{Placement: PlacementInBody})
+		if err != nil {
+			t.Fatalf("Evaluate() error = %v", err)
+		}
+		requireOutcome(t, verdict, VerdictOutcomeError)
 	})
 }
 

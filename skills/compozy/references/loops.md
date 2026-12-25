@@ -691,6 +691,12 @@ in-body direct target written as `{route: node_id}`, or a terminal override writ
 `{action: halt, terminal_status: <state>}`. The old `branch` action is invalid. An
 `approval` outcome may only `escalate` or `halt`; an object route cannot bypass approval.
 
+The node field `timeout` limits one evaluation of all gate criteria together. At the limit, CompozyOS
+stops the running command, judge, or extension tool, and the criterion gets the `timeout` verdict.
+Without an `on_result.timeout` route, the run halts as `failed` with reason `gate_timeout`. A `human`
+criterion does not use this limit. A command result keeps the last 1 MiB of each output stream and
+adds the warning `command_output_truncated`; `stdout_contains` still reads the complete output.
+
 Use the object form to choose the status a `halt` settles with instead of the default `failed`:
 
 ```yaml

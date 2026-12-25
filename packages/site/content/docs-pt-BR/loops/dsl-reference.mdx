@@ -380,6 +380,10 @@ O campo `verdict_policy` define como a etapa toma a decisão.
 
 Um veredito de `agent-judge` emite **impedimentos** como objetos `{ id, note }`. O conjunto de `id` é essencial. A [assinatura de estagnação](/docs/loops/guardrails#no-progress-checks) compara as repetições desse conjunto ao longo da janela sem progresso. Uma resposta malformada do avaliador exige revisão e nunca gera aprovação silenciosa. O campo `on_result` associa um veredito (`pass`, `fail`, `blocked`, `approval`, `error`, `timeout`, `invalid_output`) a `continue`, `revise`, `next_generation`, `escalate`, `halt`, a um destino direto adiante no corpo indicado por `{ route: node_id }` ou a uma substituição de estado final indicada por `{ action: halt, terminal_status: <state> }`. O sistema rejeita a ação removida `branch`. O veredito `approval` aceita apenas `escalate` ou `halt`. Não é possível usar uma rota em formato de objeto para ignorar uma aprovação pendente. O campo `max_revisions` limita as revisões antes de a etapa falhar. Um valor em `agent-judge.runtime` substitui `runtime_defaults.judge` campo a campo apenas para esse critério. As regras de runtime das tarefas nunca se aplicam aos avaliadores.
 
+O campo `timeout` do nó limita uma avaliação de todos os critérios em conjunto, por exemplo `timeout: 10m`. No limite, o CompozyOS interrompe o comando, o avaliador ou a ferramenta de extensão em execução. Esse critério recebe o veredito `timeout`, e `on_result.timeout` define a rota. Sem essa rota, a execução termina em `failed` com o motivo `gate_timeout`. Um critério `human` não usa esse limite. Uma etapa sem `timeout` não tem limite de tempo.
+
+O resultado de um `command` guarda o último 1 MiB de stdout e de stderr. Uma saída maior acrescenta o aviso `command_output_truncated` ao veredito. A verificação `stdout_contains` continua a ler a saída completa.
+
 ### Substituições de status final
 
 Uma ação `halt` simples encerra a execução em `failed`. Use o formato de objeto para escolher o status final. Por exemplo, encerre uma execução em `blocked` quando uma etapa de decisão encontrar trabalho que ela não consegue realizar.

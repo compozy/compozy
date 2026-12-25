@@ -553,6 +553,15 @@ approval. `max_revisions` caps the loop before the gate fails.
 An `agent-judge.runtime` value overrides `runtime_defaults.judge` field by field for that criterion
 only. Task runtime rules never apply to judges.
 
+The node field `timeout` limits one evaluation of all the criteria together, for example
+`timeout: 10m`. At the limit, CompozyOS stops the command, the judge, or the extension tool that
+runs. That criterion gets the verdict `timeout`, and `on_result.timeout` selects the route. Without
+that route, the run halts as `failed` with the reason `gate_timeout`. A `human` criterion does not
+use this limit. A gate without `timeout` has no time limit.
+
+A `command` result keeps the last 1 MiB of stdout and of stderr. A longer output adds the warning
+`command_output_truncated` to the verdict. A `stdout_contains` check still reads the complete output.
+
 ### Terminal status overrides
 
 A plain `halt` settles the run `failed`. Use the object form to choose the status it settles with,

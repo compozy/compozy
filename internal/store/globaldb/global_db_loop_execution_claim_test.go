@@ -196,6 +196,138 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a gate verdict when a worker settles during the gate", func(t *testing.T) {
+		t.Parallel()
+
+		const workerID = "exec-settled-during-gate"
+		cases := []struct {
+			name           string
+			controlPending bool
+			// requeued moves the cell to a newer epoch, so the plan holds a real conflict.
+			requeued   bool
+			wantWorker string
+			wantErr    error
+		}{
+			{name: "Should keep a succeeded worker", wantWorker: "succeeded"},
+			{
+				name:           "Should keep a Goal that waits for its control decision",
+				controlPending: true,
+				wantWorker:     looppkg.GenerationOutputStatusControlPending,
+			},
+			{
+				name:       "Should refuse the plan after an operator moved the cell",
+				requeued:   true,
+				wantWorker: "pending",
+				wantErr:    looppkg.ErrStaleGenerationOutput,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				globalDB := openLoopTestGlobalDB(t)
+				ctx := testutil.Context(t)
+				now := time.Date(2026, time.August, 3, 10, 0, 0, 0, time.UTC)
+				loopRun, err := globalDB.CreateLoopRunForStart(
+					ctx, testLoopRun("looprun-settle-during-gate", now, looppkg.StatusRunning), dsl.ConcurrencyAllow,
+				)
+				if err != nil {
+					t.Fatalf("CreateLoopRunForStart() error = %v", err)
+				}
+				if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generations (
+					loop_run_id, generation, parent_generation, origin, created_at
+				) VALUES (?, 1, 0, 'initial', ?) ON CONFLICT DO NOTHING`,
+					loopRun.ID, store.FormatTimestamp(now)); err != nil {
+					t.Fatalf("insert generation error = %v", err)
+				}
+				if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+					loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+				) VALUES (?, 1, 'work', 0, 'running', ?, 1, 1), (?, 1, 'check', 0, 'pending', NULL, 1, 0)`,
+					loopRun.ID, workerID, loopRun.ID); err != nil {
+					t.Fatalf("insert generation outputs error = %v", err)
+				}
+				generation, itemIndex, nodeID := int64(1), int64(0), "work"
+				seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+					ID: workerID, ProfileID: loopRun.ProfileID, WorkspaceID: string(loopRun.WorkspaceID),
+					LoopRunID: string(loopRun.ID), Kind: execution.KindWorker,
+					Generation: &generation, NodeID: &nodeID, ItemIndex: &itemIndex, Attempt: 1, CellEpoch: 1,
+					Status: execution.StatusQueued, QueuedAt: now,
+				})
+				coordinator, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now)
+
+				// The gate runs now. The worker settles its cell before the coordinator commits.
+				settledAt := now.Add(time.Second)
+				if tc.requeued {
+					if _, err := globalDB.DB().ExecContext(ctx, `UPDATE loop_generation_outputs
+						SET status = 'pending', execution_id = NULL, epoch = 2
+						WHERE loop_run_id = ? AND node_id = 'work'`, loopRun.ID); err != nil {
+						t.Fatalf("requeue worker cell error = %v", err)
+					}
+				} else {
+					worker, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, workerID, now)
+					svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return settledAt })
+					if _, err := svc.Complete(ctx, claimFenceForTest(worker), execution.Completion{
+						Result: json.RawMessage(`{"ok":true}`), ControlPending: tc.controlPending, At: settledAt,
+					}, coordinatorActorContextForTest()); err != nil {
+						t.Fatalf("Complete(worker) error = %v", err)
+					}
+					if err := globalDB.AdvanceLoopRunProgress(ctx, string(loopRun.ID), settledAt); err != nil {
+						t.Fatalf("AdvanceLoopRunProgress() error = %v", err)
+					}
+				}
+
+				result, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
+					Fence: claimFenceForTest(coordinator),
+					Actor: coordinatorActorContextForTest(),
+					At:    now.Add(2 * time.Second),
+					Plan: looppkg.CoordinatorCompletionPlan{
+						GenerationInFlight: true,
+						Yield:              true,
+						Snapshot: looppkg.GenerationSnapshot{
+							LoopRunID:  string(loopRun.ID),
+							Generation: 1,
+							Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{
+								{
+									Generation: 1,
+									NodeID:     "check",
+									Status:     "succeeded",
+									OutputRef:  `{"outcome":"approved"}`,
+								},
+								{Generation: 1, NodeID: "work", Status: "running", ExecutionID: workerID, Epoch: 1},
+							}},
+						},
+					},
+				}, looppkg.NewStoreFinalizer())
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("ApplyLoopCoordinatorPlan() error = %v, want %v", err, tc.wantErr)
+				}
+
+				outputs, err := globalDB.ListGenerationOutputs(ctx, loopRun.WorkspaceID, loopRun.ID, 1)
+				if err != nil {
+					t.Fatalf("ListGenerationOutputs() error = %v", err)
+				}
+				statuses := make(map[string]string, len(outputs))
+				for i := range outputs {
+					statuses[outputs[i].NodeID] = outputs[i].Status
+				}
+				wantGate := "succeeded"
+				if tc.wantErr != nil {
+					wantGate = "pending"
+				}
+				if statuses["work"] != tc.wantWorker || statuses["check"] != wantGate {
+					t.Fatalf("cell statuses = %v, want work %s and check %s", statuses, tc.wantWorker, wantGate)
+				}
+				if tc.wantErr != nil {
+					return
+				}
+				if len(result.EnqueuedExecutions) != 1 ||
+					result.EnqueuedExecutions[0].Kind != execution.KindCoordinator {
+					t.Fatalf("enqueued = %#v, want one coordinator for the settled worker", result.EnqueuedExecutions)
+				}
+			})
+		}
+	})
+
 	t.Run("Should commit retry attempt and schedule event atomically", func(t *testing.T) {
 		t.Parallel()
 
