@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -1773,6 +1774,44 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		}
 	})
 
+	t.Run("Should stop up to four siblings at once and keep children behind parents", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rows := []store.SessionInfo{
+				{ID: "a"},
+				{ID: "b"},
+				{ID: "c"},
+				{ID: "d"},
+				{ID: "e"},
+				{ID: "grandchild", TreeParentID: "a"},
+			}
+			levels := deleteStopLevels(rows, nil)
+			if len(levels) != 2 || len(levels[0]) != 5 || !slices.Equal(levels[1], []string{"grandchild"}) {
+				t.Fatalf("levels=%v", levels)
+			}
+			entered := make(chan string, len(rows))
+			release := make(chan struct{})
+			done := make(chan []error, 1)
+			failure := errors.New("stop failed")
+			go func() {
+				done <- stopTreeBatch(levels[0], func(id string) error {
+					entered <- id
+					<-release
+					if id == "c" {
+						return failure
+					}
+					return nil
+				})
+			}()
+			synctest.Wait()
+			if len(entered) != 4 {
+				t.Errorf("concurrent stops=%d", len(entered))
+			}
+			close(release)
+			if results := <-done; len(results) != 5 || !errors.Is(results[2], failure) || len(entered) != 5 {
+				t.Fatalf("results=%v", results)
+			}
+		})
+	})
 	t.Run("Should archive live children with the parent only on the explicit opt-in", func(t *testing.T) {
 		t.Parallel()
 
@@ -1784,7 +1823,8 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		ctx := testutil.Context(t)
 		parent := createSession(t, h)
 		child := createSession(t, h)
-		catalog.setMembers(parent.ID, child.ID)
+		sibling := createSession(t, h)
+		catalog.setMembers(parent.ID, child.ID, sibling.ID)
 		other := createSession(t, h)
 		lonely, err := h.manager.ArchiveWithStop(ctx, h.workspaceID, other.ID)
 		if err != nil || lonely.ArchivedAt == nil {
@@ -1799,8 +1839,12 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		if err != nil {
 			t.Fatalf("ArchiveWithChildren(stop) error = %v", err)
 		}
-		if tree.Root.ArchivedAt == nil || len(tree.Descendants) != 1 || tree.Descendants[0].ArchivedAt == nil {
-			t.Fatalf("ArchiveWithChildren(stop) = %#v, want parent and child archived", tree)
+		if tree.Root.ArchivedAt == nil || len(tree.Descendants) != 2 || tree.Descendants[0].ArchivedAt == nil ||
+			tree.Descendants[1].ArchivedAt == nil {
+			t.Fatalf("ArchiveWithChildren(stop) = %#v, want parent and children archived", tree)
+		}
+		if status, err := h.manager.Status(ctx, sibling.ID); err != nil || status.State != StateStopped {
+			t.Fatalf("sibling=%+v err=%v", status, err)
 		}
 		status, err := h.manager.Status(ctx, child.ID)
 		if err != nil || status.State != StateStopped {

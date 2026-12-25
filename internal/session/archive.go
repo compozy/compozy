@@ -53,9 +53,10 @@ func (m *Manager) archive(ctx context.Context, workspaceID, sessionID string, st
 // archiveRequiresStoppedError keeps the public refusal text while naming the
 // archive-family member whose live state blocked the archive.
 type archiveRequiresStoppedError struct {
-	sessionID string
-	member    string
-	tree      store.SessionTreeStore
+	sessionID   string
+	member      string
+	tree        store.SessionTreeStore
+	workspaceID string
 }
 
 func (e *archiveRequiresStoppedError) Error() string {
@@ -107,57 +108,72 @@ func (m *Manager) archiveStoppingLiveMembers(
 			roots = roots[:1]
 			continue
 		}
-		if unowned == "" {
+		if len(unowned) == 0 {
 			return err
 		}
 		if len(stopped) > before {
 			retries = 0
 			roots = roots[:1]
 		}
-		roots = append(roots, unowned)
+		roots = append(roots, unowned...)
 	}
 	return ErrSideFamilyChanged
 }
 
-// archiveStoppingOwnedMembers stops only members whose families ctx holds. It
-// returns the first refused member outside those families without stopping it.
+// The archive transaction still decides membership and detects late joins.
+// Only an explicit tree stop can admit the refused member's siblings.
 func (m *Manager) archiveStoppingOwnedMembers(
-	ctx context.Context,
-	sessionID string,
-	archive func(context.Context) error,
-	mayStop func(context.Context, string) bool,
-	stopped map[string]bool,
-) (string, error) {
+	ctx context.Context, sessionID string, archive func(context.Context) error,
+	mayStop func(context.Context, string) bool, stopped map[string]bool,
+) ([]string, error) {
 	for {
 		err := archive(ctx)
 		refusal, ok := errors.AsType[*archiveRequiresStoppedError](err)
-		if !ok {
-			return "", err
+		if !ok || (mayStop != nil && !mayStop(ctx, refusal.member)) {
+			return nil, err
 		}
-		if refusal.member != sessionID && !ownsConversationOperation(ctx, refusal.member) {
-			return refusal.member, nil
-		}
-		if mayStop != nil && !mayStop(ctx, refusal.member) {
-			return "", err
-		}
-		// Each member is stopped at most once, so a member that stays live after
-		// its stop fails the request instead of looping.
 		if stopped[refusal.member] {
-			return "", fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, err)
+			return nil, fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, err)
 		}
-		// A member that finalized after the archive attempt is no longer live, so
-		// its missing runtime is not a stop failure; the next attempt decides.
-		guard := m.archiveMemberStopGuard(refusal)
-		_, stopErr := m.guardedStopWithCauseReceipt(ctx, refusal.member, CauseUserRequested, "", guard, nil)
-		if errors.Is(stopErr, errArchiveMemberDetached) {
-			return "", errArchiveMemberDetached
+		members, err := m.archiveStopBatch(ctx, refusal, stopped)
+		if err != nil {
+			return nil, err
 		}
-		stopped[refusal.member] = true
-		if _, replaced := errors.AsType[*store.SessionReplacedError](stopErr); replaced && refusal.member != sessionID {
-			continue
+		var unowned []string
+		for _, member := range members {
+			if member != sessionID && !ownsConversationOperation(ctx, member) {
+				unowned = append(unowned, member)
+			}
 		}
-		if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) && !errors.Is(stopErr, errStopDeclinedEnded) {
-			return "", fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
+		if len(unowned) > 0 {
+			return unowned, nil
+		}
+		results := stopTreeBatch(members, func(id string) error {
+			target := *refusal
+			target.member = id
+			guard := m.archiveMemberStopGuard(&target)
+			_, stopErr := m.guardedStopWithCauseReceipt(ctx, id, CauseUserRequested, "", guard, nil)
+			return stopErr
+		})
+		var failed error
+		for i, stopErr := range results {
+			id := members[i]
+			if errors.Is(stopErr, errArchiveMemberDetached) {
+				if failed == nil {
+					failed = errArchiveMemberDetached
+				}
+				continue
+			}
+			stopped[id] = true
+			if _, replaced := errors.AsType[*store.SessionReplacedError](stopErr); replaced && id != sessionID {
+				continue
+			}
+			if stopErr != nil && !errors.Is(stopErr, ErrSessionNotFound) && !errors.Is(stopErr, errStopDeclinedEnded) {
+				return nil, fmt.Errorf("%w: %s: %w", ErrSessionArchiveStopFailed, sessionID, stopErr)
+			}
+		}
+		if failed != nil {
+			return nil, failed
 		}
 	}
 }
