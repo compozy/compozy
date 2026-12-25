@@ -28,7 +28,7 @@ const skipped = [
  * Codes that no person reads as the text of a failed request. The list can only become shorter:
  * the check rejects a code that has a sentence now or that is no longer in the Go source.
  */
-export const codesWithoutSentence: readonly string[] = [
+const codesWithoutSentence: readonly string[] = [
   // The skill page has its own text for each availability reason.
   "capability_context_unavailable",
   "environment_context_unavailable",
