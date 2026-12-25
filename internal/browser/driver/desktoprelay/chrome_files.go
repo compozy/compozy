@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -40,6 +41,9 @@ const ChromeFilesDia = "dia"
 // ErrChromeFilesUnavailable means that no connected desktop app can read the folder of the browser.
 var ErrChromeFilesUnavailable = errors.New("no connected desktop app can read the browser folder")
 
+// ErrChromeFilesOutdated means that a desktop app is connected, but its version cannot read this folder.
+var ErrChromeFilesOutdated = fmt.Errorf("%w: the app needs an update", ErrChromeFilesUnavailable)
+
 // ChromeFiles is a request to read the folder of Chrome or Dia, or its answer. A request has only the source, the
 // operation and the profile. It never has a path, because the app reads only the standard folders. The cookies in
 // the files stay encrypted.
@@ -67,8 +71,12 @@ func (h *Hub) ChromeFiles(ctx context.Context, source, operation, profile string
 			break
 		}
 	}
+	connected := len(h.profiles) > 0
 	h.mu.Unlock()
 	if relay == nil {
+		if connected {
+			return nil, ErrChromeFilesOutdated
+		}
 		return nil, ErrChromeFilesUnavailable
 	}
 	return relay.chromeFiles(ctx, &ChromeFiles{Source: source, Operation: operation, Profile: profile})

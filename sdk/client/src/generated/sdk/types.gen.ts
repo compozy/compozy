@@ -6105,6 +6105,7 @@ export type LoginImportUpdate = {
   keep_in_sync?: boolean | null;
   offer_dismissed?: boolean | null;
   prompt_announced?: boolean;
+  source?: string;
 };
 
 export type LoginPage = {

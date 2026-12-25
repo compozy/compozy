@@ -5,6 +5,7 @@ import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import { OsShellContext } from "@/systems/os/contexts/os-shell-context";
 import { browserLoginsApi, type BrowserWindowProof } from "../adapters/browser-logins-api";
 import {
+  currentLoginBrowser,
   defaultLoginBrowser,
   defaultLoginSource,
   emptyLoginSource,
@@ -320,8 +321,8 @@ function needsNotice(
 function useLoginBrowser(status: BrowserLoginImportStatus | undefined, fixed: boolean) {
   const [chosen, setChosen] = useState<string>();
   const installed = status?.sources ?? [];
-  const selected = fixed ? undefined : installed.find(item => item.id === chosen)?.id;
-  const id = selected ?? defaultLoginBrowser(status);
+  const selected = installed.find(item => item.id === chosen)?.id;
+  const id = fixed ? currentLoginBrowser(status) : (selected ?? defaultLoginBrowser(status));
   return {
     id,
     choice: !fixed && installed.length > 1 ? installed.map(item => item.id) : undefined,
@@ -471,7 +472,7 @@ export function useBrowserLoginImport(
     /** It opens no prompt. Without access to the key of the browser the sync pauses with `key_access`. */
     setSync: (keep_in_sync: boolean) => run.change({ keep_in_sync }),
     /** Call it only from a control beside the macOS notice. */
-    allowSync: () => run.change({ keep_in_sync: true, prompt_announced: true }),
+    allowSync: () => run.change({ keep_in_sync: true, prompt_announced: true, source: browser.id }),
     removal: {
       ...removal,
       run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>

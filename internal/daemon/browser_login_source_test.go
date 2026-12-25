@@ -256,6 +256,16 @@ func TestBrowserLoginAppFolder(t *testing.T) {
 		})
 	}
 
+	t.Run("Should ask for an update of an app that knows only Chrome", func(t *testing.T) {
+		t.Parallel()
+		folder := folderWith(t, &desktoprelay.ChromeFiles{})
+		folder.source = desktoprelay.ChromeFilesDia
+		_, _, err := folder.LocalState(t.Context())
+		if !errors.Is(browserLoginSourceError(err), importer.ErrAppOutdated) {
+			t.Errorf("LocalState() error = %v, want %v", err, importer.ErrAppOutdated)
+		}
+	})
+
 	t.Run("Should ask for the app if none is connected", func(t *testing.T) {
 		t.Parallel()
 		_, _, err := browserLoginAppFolder{hub: &desktoprelay.Hub{}}.LocalState(t.Context())

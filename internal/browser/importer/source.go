@@ -101,7 +101,9 @@ var (
 	ErrSourceMissing  = errors.New("the source profile does not exist")
 	ErrFileAccess     = errors.New("macOS does not allow access to the source folder")
 	// ErrAppRequired means that only the desktop app can read the source folder. It ends when the app connects.
-	ErrAppRequired   = errors.New("the source folder needs the desktop app")
+	ErrAppRequired = errors.New("the source folder needs the desktop app")
+	// ErrAppOutdated means that the connected desktop app is too old for this source. It ends after an update.
+	ErrAppOutdated   = errors.New("the source folder needs a newer desktop app")
 	ErrFormatUnknown = errors.New("the source uses an unknown format")
 	ErrSourceEmpty   = errors.New("the source has no live cookies")
 	// ErrSourceUnsupported means that this computer cannot read the source.
@@ -141,6 +143,9 @@ func sourceFailure(err error) error {
 	case errors.Is(err, ErrAppRequired):
 		code, message = browser.ErrorCodeImportFileAccess,
 			"macOS lets only the CompozyOS app read "+name+". Open the app, then try again."
+	case errors.Is(err, ErrAppOutdated):
+		code, message = browser.ErrorCodeLoginImportUnprotected,
+			"This version of the CompozyOS app cannot read "+name+". Update the app, then try again."
 	case errors.Is(err, ErrFormatUnknown):
 		code, message = browser.ErrorCodeImportFormatUnknown,
 			"This version of CompozyOS cannot read the logins of this "+name+". Update CompozyOS."

@@ -22231,6 +22231,9 @@
           },
           "prompt_announced": {
             "type": "boolean"
+          },
+          "source": {
+            "type": "string"
           }
         },
         "type": "object"

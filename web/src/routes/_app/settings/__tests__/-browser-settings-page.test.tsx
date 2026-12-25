@@ -556,7 +556,7 @@ describe("BrowserSettingsPage", () => {
         "Allow sync": {
           method: "PATCH",
           path: loginsPath,
-          body: { keep_in_sync: true, prompt_announced: true },
+          body: { keep_in_sync: true, prompt_announced: true, source: "chrome" },
         },
         "Try again": { method: "PATCH", path: loginsPath, body: { keep_in_sync: true } },
         "Import from Chrome": {
@@ -631,6 +631,21 @@ describe("BrowserSettingsPage", () => {
     expect(within(second).queryByRole("button", { name: /^Import/ })).toBeNull();
     answer();
     expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
+  });
+
+  it("Should ask for the access to Dia for an import from Dia, also if only Chrome is installed", async () => {
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture({
+        source: "dia",
+        sources: LOGIN_BROWSERS.filter(({ id }) => id === "chrome"),
+        state: "paused",
+        paused_reason: "key_access",
+        needs_macos_prompt: true,
+      }),
+    });
+    expect(await screen.findByText(/^macOS will ask once for access to Dia/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Allow sync" }));
+    await waitFor(() => expect(writes[0]?.body).toMatchObject({ source: "dia" }));
   });
 
   it("Should open with the current import again after a different browser was not imported", async () => {

@@ -164,13 +164,15 @@
 - **User state / SQLite (L-040).** No migration. `browser_login_imports.source` exists and has no list of values. Records from Dia use the
   source `dia/<profile>`. Records from Chrome keep the plain profile ID. An earlier version ignores `source` and reads an import from Dia as
   the Chrome profile with the same ID. After a downgrade, turn off the sync or import again.
-- **HTTP, UDS and CLI.** `source` is a new optional field of the import, source and site requests. A request without it means Chrome. An
+- **HTTP, UDS and CLI.** `source` is a new optional field of the import, source, site and sync requests. A request without it means Chrome. An
   unknown value is a validation error. The status gains `sources`, and its `source` can be `dia`. `compozy browser logins status` shows the browser. No route
   or code is new.
 - **Desktop relay.** The optional capability `dia_files` is separate from `chrome_files`. An older app or daemon keeps its behavior.
+  If the open app is too old for Dia, the import returns `browser_login_import_unprotected`, which asks for an update.
 - **Native tools, hooks, extensions and config.** No change. `browser.cookie_import_enabled` applies to both browsers. The environment
   variable `COMPOZY_BROWSER_DIA_USER_DATA_DIR` is for tests only.
-- **Permissions and isolation.** The rules of the Chrome import apply. macOS asks for `Dia Safe Storage` separately, and the answer is stored
+- **Permissions and isolation.** The rules of the Chrome import apply. **Allow sync** names the browser of its notice. If the
+  import has a different browser by then, no prompt opens. macOS asks for `Dia Safe Storage` separately, and the answer is stored
   for each source. Logs, events, notices and Journal entries do not name the source profile.
 - **Web.** The start card, the site list, the request card, Settings, notices and Journal labels use the name of the browser in English and
   Brazilian Portuguese. The group is now **Browser logins**.

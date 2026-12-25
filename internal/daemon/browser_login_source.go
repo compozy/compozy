@@ -26,9 +26,10 @@ const (
 	// browserChromeFolderEnv replaces the Chrome folder of the user, so a proof never opens the real one.
 	browserChromeFolderEnv = "COMPOZY_BROWSER_CHROME_USER_DATA_DIR"
 	// browserDiaFolderEnv does the same for Dia.
-	browserDiaFolderEnv          = "COMPOZY_BROWSER_DIA_USER_DATA_DIR"
-	browserLoginCopyFolder       = "browser-login-import"
-	browserLoginDiaCopyFolder    = "browser-login-import-dia"
+	browserDiaFolderEnv    = "COMPOZY_BROWSER_DIA_USER_DATA_DIR"
+	browserLoginCopyFolder = "browser-login-import"
+	// browserLoginDiaCopyFolder is inside the folder for Chrome, which a daemon from before Dia deletes at its start.
+	browserLoginDiaCopyFolder    = browserLoginCopyFolder + "/dia"
 	browserLoginFingerprintLabel = "compozy/browser/login-import/fingerprint/v1"
 )
 
@@ -267,6 +268,7 @@ func browserLoginSourceError(err error) error {
 		{chrome.ErrInvalidProfile, importer.ErrSourceMissing},
 		{chrome.ErrFileAccess, importer.ErrFileAccess},
 		{chrome.ErrAppRequired, importer.ErrAppRequired},
+		{chrome.ErrAppOutdated, importer.ErrAppOutdated},
 		{chrome.ErrFormatUnknown, importer.ErrFormatUnknown},
 		{chrome.ErrEmpty, importer.ErrSourceEmpty},
 		{chrome.ErrUnsupported, importer.ErrSourceUnsupported},

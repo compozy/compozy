@@ -29,6 +29,8 @@ const (
 	ErrFileAccess ErrorCode = "browser_import_file_access"
 	// ErrAppRequired means that macOS denies the Chrome folder to this process and no desktop app can read it.
 	ErrAppRequired ErrorCode = "app_required"
+	// ErrAppOutdated means the same, but the connected desktop app is too old to read the folder.
+	ErrAppOutdated ErrorCode = "app_outdated"
 	// ErrFormatUnknown means that this version cannot read the store of this Chrome.
 	ErrFormatUnknown ErrorCode = "browser_import_format_unknown"
 	// ErrEmpty means that the profile has no live cookies.

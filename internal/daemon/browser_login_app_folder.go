@@ -23,6 +23,9 @@ var _ chrome.Folder = browserLoginAppFolder{}
 
 func (f browserLoginAppFolder) read(ctx context.Context, operation, profile string) (*desktoprelay.ChromeFiles, error) {
 	answer, err := f.hub.ChromeFiles(ctx, f.source, operation, profile)
+	if errors.Is(err, desktoprelay.ErrChromeFilesOutdated) {
+		return nil, fmt.Errorf("%w: %w", chrome.ErrAppOutdated, err)
+	}
 	if errors.Is(err, desktoprelay.ErrChromeFilesUnavailable) {
 		return nil, fmt.Errorf("%w: %w", chrome.ErrAppRequired, err)
 	}

@@ -164,6 +164,11 @@ export function hasLoginImport(status: BrowserLoginImportStatus | undefined) {
   return Boolean(status?.source_profile?.id) && status?.state !== "none";
 }
 
+/** The browser of the current import, also after its application is gone. */
+export function currentLoginBrowser(status: BrowserLoginImportStatus | undefined) {
+  return status?.source || DEFAULT_BROWSER;
+}
+
 /** The browser of the current import, or the first one on this Mac. An older daemon knows only Chrome. */
 export function defaultLoginBrowser(status: BrowserLoginImportStatus | undefined) {
   const installed = status?.sources ?? [];

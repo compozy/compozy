@@ -166,8 +166,8 @@ func TestReaderCookies(t *testing.T) {
 		f := newFixture(t)
 		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
 		f.keychainItem = Dia().item
-		if _, err := f.Cookies(t.Context(), testProfile, nil, true); err == nil {
-			t.Fatal("the key of Chrome opened the store of Dia")
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); !errors.Is(err, ErrFormatUnknown) || got != nil {
+			t.Fatalf("Cookies() without the key of Dia = %d sites, %v, want %v", len(got), err, ErrFormatUnknown)
 		}
 		f.keychain.AddForeign(macsec.Item{Service: "Dia Safe Storage", Account: "Dia"}, []byte(chrometest.Phrase))
 		f.keychain.Remove(chrometest.Item)

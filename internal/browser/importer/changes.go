@@ -28,6 +28,9 @@ func (s *Service) Update(ctx context.Context, caller Caller, update LoginImportU
 			return LoginImportStatus{}, err
 		}
 	}
+	if allow && update.Source != "" && update.Source != s.currentSource(row) {
+		return LoginImportStatus{}, errOtherSource()
+	}
 	saved, err := s.edit(ctx, caller.ProfileID, func(row *browserdata.LoginImport) (bool, error) {
 		dismissed := s.dismiss(row, update.OfferDismissed)
 		switched, err := switchSync(row, update.KeepInSync)
@@ -67,6 +70,9 @@ func (s *Service) changeable(
 	}
 	return s.busy()
 }
+
+// errOtherSource asks for a new click, because the operator agreed to the key of a different browser.
+func errOtherSource() error { return sourceFailure(ErrPromptRequired) }
 
 func errMissing() error {
 	return failure(browser.ErrorCodeLoginImportMissing, "Import your browser logins in the Browser app first.")
@@ -118,7 +124,7 @@ func (s *Service) allowSync(
 			return LoginImportStatus{}, err
 		}
 		s.launch(op, func(ctx context.Context) error {
-			err := s.runAllowSync(ctx, row.ProfileID, announced)
+			err := s.runAllowSync(ctx, row.ProfileID, s.currentSource(row), announced)
 			if err != nil {
 				s.warn(ctx, "The browser login sync stays paused.", err)
 			}

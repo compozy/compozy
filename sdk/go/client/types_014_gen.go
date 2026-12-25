@@ -435,9 +435,10 @@ type LoginImportSummary struct {
 
 // LoginImportUpdate is a daemon API value.
 type LoginImportUpdate struct {
-	KeepInSync      *bool `json:"keep_in_sync,omitempty"`
-	OfferDismissed  *bool `json:"offer_dismissed,omitempty"`
-	PromptAnnounced bool  `json:"prompt_announced,omitempty"`
+	Source          string `json:"source,omitempty"`
+	KeepInSync      *bool  `json:"keep_in_sync,omitempty"`
+	OfferDismissed  *bool  `json:"offer_dismissed,omitempty"`
+	PromptAnnounced bool   `json:"prompt_announced,omitempty"`
 }
 
 // LoginPage is a daemon API value.

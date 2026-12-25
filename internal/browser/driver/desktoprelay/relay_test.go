@@ -694,17 +694,17 @@ func TestRelay(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			h := &Hub{}
 			_, err := h.ChromeFiles(t.Context(), "", ChromeFilesProfiles, "")
-			if !errors.Is(err, ErrChromeFilesUnavailable) {
+			if !errors.Is(err, ErrChromeFilesUnavailable) || errors.Is(err, ErrChromeFilesOutdated) {
 				t.Fatalf("error without an app = %v", err)
 			}
 			r, s := connect(t, h)
 			_, err = h.ChromeFiles(t.Context(), "", ChromeFilesProfiles, "")
-			if !errors.Is(err, ErrChromeFilesUnavailable) {
+			if !errors.Is(err, ErrChromeFilesOutdated) {
 				t.Fatalf("error with an old app = %v", err)
 			}
 			r.callbacks.Capabilities = []string{CapabilityChromeFiles}
 			_, err = h.ChromeFiles(t.Context(), ChromeFilesDia, ChromeFilesProfiles, "")
-			if !errors.Is(err, ErrChromeFilesUnavailable) {
+			if !errors.Is(err, ErrChromeFilesOutdated) {
 				t.Fatalf("error of Dia with an app that knows only Chrome = %v", err)
 			}
 			type result struct {

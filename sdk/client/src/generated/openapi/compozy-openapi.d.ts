@@ -16977,6 +16977,7 @@ export interface components {
       keep_in_sync?: boolean | null;
       offer_dismissed?: boolean | null;
       prompt_announced?: boolean;
+      source?: string;
     };
     LoginPage: {
       requests: components["schemas"]["PendingLogin"][];

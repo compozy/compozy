@@ -528,6 +528,7 @@ func TestServiceImportFailures(t *testing.T) {
 		}, browser.ErrorCodeImportKeychainDenied},
 		{"a folder that macOS blocks", fail(ErrFileAccess), browser.ErrorCodeImportFileAccess},
 		{"a folder that only the desktop app can read", fail(ErrAppRequired), browser.ErrorCodeImportFileAccess},
+		{"an app that is too old for the source", fail(ErrAppOutdated), browser.ErrorCodeLoginImportUnprotected},
 		{"an unknown format", fail(ErrFormatUnknown), browser.ErrorCodeImportFormatUnknown},
 		{"a profile without logins", func(h *testHome) {
 			h.source.mu.Lock()
@@ -657,6 +658,14 @@ func TestServicePrompts(t *testing.T) {
 
 		h.keychain.SetAnswer(func(macsec.Item) macsectest.Answer { return macsectest.AlwaysAllow })
 		allow.PromptAnnounced = true
+		// The window announced the prompt of a browser that is no longer the source of the import.
+		allow.Source = SourceDia
+		_, err = h.service.Update(t.Context(), testWindow, allow)
+		requireCode(t, err, browser.ErrorCodeLoginImportPromptRequired)
+		if h.keychain.Prompts() != 1 {
+			t.Fatal("Allow sync opened the prompt of a browser that the window did not name")
+		}
+		allow.Source = SourceChrome
 		started, err := h.service.Update(t.Context(), testWindow, allow)
 		if err != nil || started.State != StateImporting || started.OperationID == "" {
 			t.Fatalf("Allow sync = %+v, error = %v, want an operation", started, err)

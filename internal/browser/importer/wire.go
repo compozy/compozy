@@ -155,9 +155,11 @@ type LoginImportOperation struct {
 
 // LoginImportUpdate changes only the fields that are present.
 type LoginImportUpdate struct {
-	KeepInSync      *bool `json:"keep_in_sync,omitempty"`
-	OfferDismissed  *bool `json:"offer_dismissed,omitempty"`
-	PromptAnnounced bool  `json:"prompt_announced,omitempty"`
+	// Source is the browser that the macOS notice named. If the import now has another one, no prompt opens.
+	Source          string `json:"source,omitempty"`
+	KeepInSync      *bool  `json:"keep_in_sync,omitempty"`
+	OfferDismissed  *bool  `json:"offer_dismissed,omitempty"`
+	PromptAnnounced bool   `json:"prompt_announced,omitempty"`
 }
 
 type LoginImportRemoval struct {

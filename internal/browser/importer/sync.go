@@ -287,10 +287,13 @@ func (s *Service) warn(ctx context.Context, message string, err error) {
 
 // runAllowSync asks macOS one time for the access, copies the changed sites with it, and starts the sync again
 // if the operator selected Always Allow.
-func (s *Service) runAllowSync(ctx context.Context, profileID string, announced bool) error {
+func (s *Service) runAllowSync(ctx context.Context, profileID, source string, announced bool) error {
 	row, err := s.Records.LoginImport(ctx, profileID)
 	if err != nil || row.PausedReason != browserdata.LoginPausedKeyAccess {
 		return err
+	}
+	if s.currentSource(row) != source {
+		return errOtherSource()
 	}
 	if err := s.RecordKey.Prepare(ctx); err != nil {
 		return err
