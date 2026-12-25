@@ -60,6 +60,30 @@ func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, param
 }
 
 func TestSpecCyclePanelRefresh(t *testing.T) {
+	t.Run("Should retain last successful facts and increase delays only after failed reads", func(t *testing.T) {
+		t.Parallel()
+		var entry forgeEntry
+		now := time.Now()
+		entry.update(forgePR{State: forgeOpen, HeadRefOid: "head"}, now)
+		start := now
+		for _, minutes := range []int{1, 2, 5, 15, 15} {
+			now = entry.until
+			entry.update(forgePR{}, now)
+			if entry.pr.HeadRefOid != "head" || !entry.readAt.Equal(start) || entry.until.Sub(now) != time.Duration(minutes)*time.Minute {
+				t.Fatalf("failed refresh = %+v, delay %d minutes", entry, minutes)
+			}
+		}
+		for _, state := range []string{"MERGED", "CLOSED"} {
+			entry.update(forgePR{State: state}, now)
+			if entry.failures != 0 || entry.until.Sub(now) != time.Hour {
+				t.Fatalf("terminal refresh = %+v", entry)
+			}
+			entry.update(forgePR{}, now)
+			if entry.until.Sub(now) != time.Minute {
+				t.Fatalf("fresh backoff = %+v", entry)
+			}
+		}
+	})
 	t.Run("Should route a child notification solely to its bound run and read that child", func(t *testing.T) {
 		t.Parallel()
 		p := &provider{dataRoot: t.TempDir(), profile: "default", runs: make(map[runKey]*panelRun)}
@@ -288,6 +312,9 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		p.forge.entries[key] = entry
 		p.badgeMu.Unlock()
 		p.sessionChanged(t.Context(), host, &change)
+		if stale := p.forge.last(key); stale.pr.State != forgeOpen || stale.readAt.IsZero() || stale.failures != 1 {
+			t.Fatalf("lost stale pull request: %+v", stale)
+		}
 		if !slices.Equal(host.badges, []int{0, 1, 0, 1, 0}) {
 			t.Fatalf("badge after forge became unavailable = %v", host.badges)
 		}

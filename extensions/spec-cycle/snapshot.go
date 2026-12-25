@@ -57,6 +57,7 @@ type snapshot struct {
 	Git                integrationFacts
 	PR                 forgePR
 	ForgeUntil         time.Time
+	ForgeStaleSince    time.Time
 	ReadAt             time.Time
 	Sessions           map[string]sessionFacts
 	Findings           []locatedFinding
@@ -108,11 +109,19 @@ func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attac
 	}
 	if view.Run.PR > 0 {
 		entry := p.forge.read(ctx, view.forgeKey(), cmp.Or(view.Git.Path, binding.Root))
-		view.PR, view.ForgeUntil = entry.pr, entry.until
+		view.setForge(entry)
 	}
 	p.readSessions(ctx, host, &view, cache)
 	view.ReadAt = time.Now()
 	return view
+}
+
+func (s *snapshot) setForge(entry forgeEntry) {
+	s.PR, s.ForgeUntil = entry.pr, entry.until
+	s.ForgeStaleSince = time.Time{}
+	if entry.failures > 0 {
+		s.ForgeStaleSince = entry.readAt
+	}
 }
 
 func (s *snapshot) forgeKey() forgeKey {

@@ -202,12 +202,31 @@ func (p *provider) snapshotViews(run *panelRun, data *snapshot) []*panelView {
 }
 
 func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
+	// Serialize the read and publication for one run. A slow gh command must not
+	// delay badges for unrelated sessions.
 	p.badgeMu.Lock()
-	defer p.badgeMu.Unlock()
-	p.refreshBadgeLocked(ctx, host, key)
-}
-
-func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key runKey) {
+	for p.badgeFlights[key] != nil {
+		done := p.badgeFlights[key]
+		p.badgeMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+		}
+		p.badgeMu.Lock()
+	}
+	if p.badgeFlights == nil {
+		p.badgeFlights = make(map[runKey]chan struct{})
+	}
+	done := make(chan struct{})
+	p.badgeFlights[key] = done
+	p.badgeMu.Unlock()
+	defer func() {
+		p.badgeMu.Lock()
+		delete(p.badgeFlights, key)
+		close(done)
+		p.badgeMu.Unlock()
+	}()
 	if ctx.Err() != nil {
 		return
 	}
@@ -220,6 +239,8 @@ func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key run
 	if ctx.Err() != nil {
 		return
 	}
+	p.badgeMu.Lock()
+	defer p.badgeMu.Unlock()
 	p.scheduleBadgeRefresh(host, key, nextBadgeRefresh(&data))
 	if previous, exists := p.badges[key]; exists && previous == count {
 		return
@@ -250,7 +271,7 @@ func (p *provider) refreshBadgeLocked(ctx context.Context, host hostAPI, key run
 // failed forge read both retry when the cached entry expires. Only a terminal state stops polling.
 func nextBadgeRefresh(data *snapshot) time.Time {
 	switch {
-	case data.PR.State == forgeOpen:
+	case data.PR.State == forgeOpen || !data.ForgeStaleSince.IsZero():
 		return data.ForgeUntil
 	case data.PR.State == "" && data.Run.Delivery == forgeDeliveryReady && data.Run.PR > 0:
 		if data.ForgeUntil.IsZero() {
@@ -286,11 +307,13 @@ func (p *provider) scheduleBadgeRefresh(host hostAPI, key runKey, at time.Time) 
 	p.badgeTimers[key] = pending
 	pending.timer = time.AfterFunc(time.Until(at), func() {
 		p.badgeMu.Lock()
-		defer p.badgeMu.Unlock()
-		if p.badgeTimers[key] == pending {
-			delete(p.badgeTimers, key)
-			p.refreshBadgeLocked(p.badgeCtx, host, key)
+		if p.badgeTimers[key] != pending {
+			p.badgeMu.Unlock()
+			return
 		}
+		delete(p.badgeTimers, key)
+		p.badgeMu.Unlock()
+		p.refreshBadge(p.badgeCtx, host, key)
 	})
 }
 
@@ -330,7 +353,10 @@ func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {
 	}
 	if data.Run.Delivery == forgeDeliveryReady && data.Run.PR > 0 {
 		entry := p.forge.read(ctx, data.forgeKey(), cmp.Or(data.Git.Path, data.Attachment.Root))
-		data.PR, data.ForgeUntil = entry.pr, entry.until
+		data.setForge(entry)
+		if entry.failures > 0 {
+			return 0
+		}
 	}
 	// The conductor's ready checkpoint is the local observation when no view has resolved Git yet.
 	if !observed {

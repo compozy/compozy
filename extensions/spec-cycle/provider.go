@@ -26,17 +26,18 @@ type hostAPI interface {
 }
 
 type provider struct {
-	dataRoot    string
-	profile     string
-	mu          sync.Mutex
-	views       map[string]*panelView
-	runs        map[runKey]*panelRun
-	badgeMu     sync.Mutex
-	badges      map[runKey]int
-	badgeCtx    context.Context
-	badgeTimers map[runKey]*badgeRefresh
-	attachMu    sync.Mutex
-	forge       forgeCache
+	dataRoot     string
+	profile      string
+	mu           sync.Mutex
+	views        map[string]*panelView
+	runs         map[runKey]*panelRun
+	badgeMu      sync.Mutex
+	badgeFlights map[runKey]chan struct{}
+	badges       map[runKey]int
+	badgeCtx     context.Context
+	badgeTimers  map[runKey]*badgeRefresh
+	attachMu     sync.Mutex
+	forge        forgeCache
 }
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {

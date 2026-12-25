@@ -17,6 +17,19 @@ import (
 
 func TestSpecCyclePanelStates(t *testing.T) {
 	t.Parallel()
+	t.Run("Should label cached pull request facts with their last successful read", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		source.ForgeStaleSince = time.Date(2026, 5, 4, 2, 30, 0, 0, time.UTC)
+		for locale, message := range map[panelLanguage]string{"en": "Last read at", "pt-BR": "Última leitura em"} {
+			model := locale.derive(&source)
+			for _, label := range []string{model.header().Subtitle, model.deliveryTransit().Subtitle} {
+				if !strings.Contains(label, message+" 2026-05-04 02:30 UTC") {
+					t.Fatalf("stale %s label = %q", locale, label)
+				}
+			}
+		}
+	})
 	t.Run("Should translate panel labels without changing stage IDs or user titles", func(t *testing.T) {
 		t.Parallel()
 		source := samplePanelSnapshot()

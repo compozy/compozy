@@ -163,10 +163,9 @@ panel shows these as **Handled by conductor** cards, with a link to the tab that
 
 ### Without a forge
 
-The Delivery tab reads the pull request in `_run.md` with the `gh` CLI. It caches the result for
-one minute. When `gh` is not installed or cannot read the pull request, the tab shows no checks or
-bot reviews. The progress bar can show **Forge unavailable**. The rest of the panel works as
-usual.
+The Delivery tab reads the pull request in `_run.md` with `gh`. It caches open requests for one minute and closed or merged requests for one hour.
+After a failed read, it shows the last known state and read time. Without cached data, it reports **Forge unavailable**.
+The retry delay increases from one minute to two, five, and then fifteen minutes.
 
 A run without a forge can still reach the merge stop. The conductor records a verified local branch
 as `- Delivery: local-ready | head <SHA>`. When that head is the integration head and every part

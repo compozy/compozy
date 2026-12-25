@@ -14,6 +14,9 @@ import (
 func (m *panelModel) header() contracts.PanelBlock {
 	word, tone := m.headerState()
 	fact := m.progressFact()
+	if !m.source.ForgeStaleSince.IsZero() {
+		fact = joinFacts(fact, m.forgeAge())
+	}
 	if count := len(m.needs); count > 0 {
 		needs := m.locale.text("spec_cycle_needs_one")
 		if count > 1 {
@@ -26,6 +29,10 @@ func (m *panelModel) header() contracts.PanelBlock {
 		Subtitle: fact,
 		State:    &contracts.PanelState{Word: word, Tone: tone},
 	}
+}
+
+func (m *panelModel) forgeAge() string {
+	return m.locale.format("spec_cycle_forge_stale", map[string]any{"time": m.source.ForgeStaleSince.UTC().Format("2006-01-02 15:04 UTC")})
 }
 
 func joinFacts(first, second string) string {

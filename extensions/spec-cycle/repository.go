@@ -293,12 +293,13 @@ type forgeKey struct {
 }
 
 type forgeEntry struct {
-	pr    forgePR
-	until time.Time
+	pr            forgePR
+	readAt, until time.Time
+	failures      int
 }
 
 type forgeCache struct {
-	flight  sync.Mutex
+	flights map[forgeKey]chan struct{}
 	mu      sync.Mutex
 	entries map[forgeKey]forgeEntry
 }
@@ -313,26 +314,63 @@ func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeE
 	if path == "" || key.number < 1 {
 		return forgeEntry{}
 	}
-	c.flight.Lock()
-	defer c.flight.Unlock()
-	entry := c.last(key)
+	c.mu.Lock()
+	entry := c.entries[key]
 	if time.Now().Before(entry.until) || ctx.Err() != nil {
+		c.mu.Unlock()
 		return entry
 	}
+	if done := c.flights[key]; done != nil {
+		c.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return entry
+		case <-done:
+			return c.last(key)
+		}
+	}
+	if c.flights == nil {
+		c.flights = make(map[forgeKey]chan struct{})
+	}
+	done := make(chan struct{})
+	c.flights[key] = done
+	c.mu.Unlock()
+
 	var pr forgePR
 	out, err := repositoryCommand(ctx, path, "gh", "pr", "view", strconv.Itoa(key.number),
 		"--json", "url,state,headRefOid,isDraft,reviewDecision,statusCheckRollup,latestReviews,mergedAt")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	defer close(done)
+	delete(c.flights, key)
+	if ctx.Err() != nil {
+		return entry
+	}
 	if err != nil || json.Unmarshal([]byte(out), &pr) != nil {
 		pr = forgePR{}
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	entry.update(pr, time.Now())
 	if c.entries == nil {
 		c.entries = make(map[forgeKey]forgeEntry)
 	}
-	entry.pr, entry.until = pr, time.Now().Add(time.Minute)
 	c.entries[key] = entry
 	return entry
+}
+
+func (entry *forgeEntry) update(pr forgePR, now time.Time) {
+	switch pr.State {
+	case forgeOpen, "MERGED", "CLOSED":
+		entry.pr, entry.readAt, entry.failures = pr, now, 0
+		delay := time.Minute
+		if pr.State != forgeOpen {
+			delay = time.Hour
+		}
+		entry.until = now.Add(delay)
+	default:
+		delays := [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute}
+		entry.failures = min(entry.failures+1, len(delays))
+		entry.until = now.Add(delays[entry.failures-1])
+	}
 }
 
 func httpsLink(label, raw string) *contracts.PanelLink {

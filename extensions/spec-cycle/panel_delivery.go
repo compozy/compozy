@@ -227,9 +227,13 @@ func (m *panelModel) deliveryTransit() contracts.PanelBlock {
 	if d.ready {
 		badge, status = m.locale.text("spec_cycle_ready_merge"), waiting
 	}
+	subtitle := m.locale.text("spec_cycle_merge_help")
+	if !m.source.ForgeStaleSince.IsZero() {
+		subtitle = m.forgeAge()
+	}
 	return panel.RunTransit(contracts.PanelBlock{
 		Title:    m.locale.text("spec_cycle_merge_readiness"),
-		Subtitle: m.locale.text("spec_cycle_merge_help"),
+		Subtitle: subtitle,
 		To:       &to,
 		From: &contracts.PanelStop{
 			Code: m.locale.text("spec_cycle_combined_work"),
