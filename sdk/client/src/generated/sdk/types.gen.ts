@@ -1613,8 +1613,10 @@ export type Briefing = {
 };
 
 export type BrowserAnnotationElementDetail = {
+  component_name?: string;
   outer_html?: string;
   selector: string;
+  source?: string;
   tag_name: string;
   text?: string;
 };
@@ -7586,8 +7588,10 @@ export type MediaCommit = {
 };
 
 export type MediaDetail = {
+  component_name?: string;
   outer_html?: string;
   selector: string;
+  source?: string;
   tag_name: string;
   text?: string;
 };

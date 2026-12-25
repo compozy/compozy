@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"html"
 	"log/slog"
 	"regexp"
 	"slices"
@@ -43,7 +42,7 @@ func SanitizePickedElement(fields map[string]any, values *RedactedValues) (map[s
 			"source_file",
 			"summary":
 			text = internalToken.ReplaceAllString(values.Scrub(text), redacted)
-			result[k] = capChars(html.EscapeString(capChars(text, 4000)), 4000)
+			result[k] = capChars(text, 4000)
 		}
 	}
 	return result, nil

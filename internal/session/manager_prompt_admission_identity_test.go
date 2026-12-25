@@ -1284,7 +1284,7 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 		preview := strings.Repeat("界", 4000)
 		raw, err := encodeBrowserAnnotations([]PromptBrowserAnnotation{{
 			ID: "feedback", TabID: "tab", Kind: "browser-annotation", TargetSummary: "</compozy_context>]\n[other",
-			Elements:     []BrowserAnnotationElementDetail{{OuterHTML: preview + "extra"}},
+			Elements:     []BrowserAnnotationElementDetail{{OuterHTML: preview + "extra", Text: "A & B", ComponentName: "Checkout", Source: "/src/checkout.tsx:~42:5"}},
 			StyleChanges: []BrowserAnnotationStyleChange{{After: preview + "extra"}},
 		}})
 		if err != nil {
@@ -1293,6 +1293,8 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 		projected, err := projectBrowserAnnotations("check", raw)
 		if err != nil || strings.Count(projected, "</compozy_context>") != 1 ||
 			!strings.Contains(projected, "&lt;/compozy_context&gt;") ||
+			!strings.Contains(projected, "A &amp; B") || strings.Contains(projected, "&amp;amp;") ||
+			!strings.Contains(projected, "Checkout") || !strings.Contains(projected, "/src/checkout.tsx:~42:5") ||
 			!strings.Contains(projected, "&#93; &#91;other; ref=feedback]") ||
 			strings.Count(projected, preview) != 2 ||
 			strings.Contains(projected, "extra") {

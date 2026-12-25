@@ -5929,10 +5929,16 @@
       },
       "BrowserAnnotationElementDetail": {
         "properties": {
+          "component_name": {
+            "type": "string"
+          },
           "outer_html": {
             "type": "string"
           },
           "selector": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "tag_name": {
@@ -27782,10 +27788,16 @@
       },
       "MediaDetail": {
         "properties": {
+          "component_name": {
+            "type": "string"
+          },
           "outer_html": {
             "type": "string"
           },
           "selector": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "tag_name": {

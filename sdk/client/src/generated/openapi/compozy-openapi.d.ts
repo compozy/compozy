@@ -12566,8 +12566,10 @@ export interface components {
       usage: components["schemas"]["RunUsage"];
     };
     BrowserAnnotationElementDetail: {
+      component_name?: string;
       outer_html?: string;
       selector: string;
+      source?: string;
       tag_name: string;
       text?: string;
     };
@@ -18618,8 +18620,10 @@ export interface components {
       target_ids?: string[];
     };
     MediaDetail: {
+      component_name?: string;
       outer_html?: string;
       selector: string;
+      source?: string;
       tag_name: string;
       text?: string;
     };

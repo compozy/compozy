@@ -39,10 +39,12 @@ type MediaRecord struct {
 }
 
 type MediaDetail struct {
-	Selector  string `json:"selector"`
-	TagName   string `json:"tag_name"`
-	Text      string `json:"text,omitempty"`
-	OuterHTML string `json:"outer_html,omitempty"`
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
 }
 
 func (s *mediaAnnotation) selected(r MediaCommit) ([]MediaElement, error) {
@@ -228,7 +230,10 @@ func (t *liveTab) commitElements(
 		req.Elements = append(req.Elements, elem.target)
 		out.Elements = append(
 			out.Elements,
-			MediaDetail{Selector: elem.Selector, TagName: elem.TagName, Text: elem.Name, OuterHTML: elem.HTML},
+			MediaDetail{
+				Selector: elem.Selector, TagName: elem.TagName, Text: elem.Name, OuterHTML: elem.HTML,
+				ComponentName: elem.Component, Source: elem.Source,
+			},
 		)
 	}
 	changes, err := s.engine.Commit(a, r.Session, s.doc, req)

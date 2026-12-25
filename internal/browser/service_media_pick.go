@@ -131,8 +131,24 @@ const pickReact = `function(){
    const name=t.displayName||t.name||t.render?.displayName||t.render?.name;
    if(typeof name!=="string")continue;
    const s=f._debugSource||f._debugOwner?._debugSource;
-   return {component_name:name.slice(0,300),
-     source:s?.fileName ? (s.fileName+":"+s.lineNumber+":"+(s.columnNumber||0)).slice(0,1000):""};
+   const pathOf=value=>{
+     if(typeof value!=="string")return "";
+     try{return new URL(value, location.href).pathname;}catch{return "";}
+   };
+   let source=pathOf(s?.fileName);
+   if(source)source+=":"+(s.lineNumber||0)+":"+(s.columnNumber||0);
+   else {
+     const stack=f._debugStack?.stack||f._debugOwner?._debugStack?.stack;
+     for(const frame of typeof stack==="string"?stack.split("\n"):[]){
+       const match=frame.match(/(?:\(|@|\s)((?:https?:\/\/|file:\/\/|\/)[^\n]*?):(\d+):(\d+)\)?$/);
+       if(!match)continue;
+       const path=pathOf(match[1]);
+       if(!path||/(?:\/node_modules\/|\/react(?:-dom)?(?:[.-]|\/)|\/react-refresh)/.test(path))continue;
+       source=path+":~"+match[2]+":"+match[3];
+       break;
+     }
+   }
+   return {component_name:name.slice(0,300),source:source.slice(0,1000)};
  }
  return {};
 }`

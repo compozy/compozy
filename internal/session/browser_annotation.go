@@ -19,10 +19,12 @@ type BrowserAnnotationStyleChange struct {
 }
 
 type BrowserAnnotationElementDetail struct {
-	Selector  string `json:"selector"`
-	TagName   string `json:"tag_name"`
-	Text      string `json:"text,omitempty"`
-	OuterHTML string `json:"outer_html,omitempty"`
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
 }
 
 type PromptBrowserAnnotation struct {
@@ -68,9 +70,10 @@ func ValidateBrowserAnnotations(items []PromptBrowserAnnotation) error {
 			return fmt.Errorf("%w: browser annotation URL exceeds %d bytes", ErrValidation, maxAnnotationURLBytes)
 		}
 		for _, element := range item.Elements {
-			if len(element.OuterHTML) > maxAnnotationElementBytes || len(element.Text) > maxAnnotationElementBytes {
+			if len(element.OuterHTML) > maxAnnotationElementBytes || len(element.Text) > maxAnnotationElementBytes ||
+				utf8.RuneCountInString(element.ComponentName) > 300 || utf8.RuneCountInString(element.Source) > 1000 {
 				return fmt.Errorf(
-					"%w: browser annotation HTML or text exceeds %d bytes",
+					"%w: browser annotation exceeds the element limits, including %d bytes for HTML or text",
 					ErrValidation,
 					maxAnnotationElementBytes,
 				)
