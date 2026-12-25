@@ -378,6 +378,31 @@ describe("daemon-fed registry", () => {
 });
 
 describe("shortcutMatches", () => {
+  it.each([
+    ["KeyW", "z", "KeyZ"],
+    ["KeyZ", "W", "KeyW"],
+    ["BracketRight", "[", "BracketLeft"],
+    ["Backslash", "]", "BracketRight"],
+    ["BracketRight", "{", "BracketLeft"],
+    ["Backslash", "}", "BracketRight"],
+    ["KeyW", "ц", "KeyW"],
+  ])("Should record and dispatch %s with character %s as %s", (code, key, logical) => {
+    const event = press({ code, key, metaKey: true });
+    const binding = parseShortcutChord(`meta+${logical}`);
+    if (!binding) throw new Error("The layout binding must parse.");
+    expect(chordFromKeyboardEvent(event)).toBe(binding.canonical);
+    expect(shortcutMatches(event, binding)).toBe(true);
+    if (code !== logical) {
+      const physical = parseShortcutChord(`meta+${code}`);
+      if (!physical) throw new Error("The physical binding must parse.");
+      expect(shortcutMatches(event, physical)).toBe(false);
+    }
+  });
+
+  it.each(["@", "Dead"])("Should leave the non-bracket character %s alone", key => {
+    const event = press({ code: "BracketLeft", key, metaKey: true });
+    expect(chordFromKeyboardEvent(event)).toBeNull();
+  });
   it("Should map portable primary chords while preserving explicit control", () => {
     const primary = parseShortcutChord("meta+KeyT");
     const physicalControl = parseShortcutChord("control+KeyT");

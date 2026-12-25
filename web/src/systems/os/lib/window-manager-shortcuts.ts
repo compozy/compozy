@@ -1,4 +1,5 @@
 import { type Locale, getLocale } from "@compozy/i18n";
+import { shortcutKeyCode } from "@compozy/i18n/keyboard-layout";
 import * as m from "@compozy/i18n/messages/shell_commands";
 /**
  * Chord grammar: parsing, labelling, matching and conflict detection.
@@ -423,7 +424,8 @@ function compactIndexedBindings(
 
 export function chordFromKeyboardEvent(event: KeyboardEvent): string | null {
   if (MODIFIER_KEYS.has(event.key)) return null;
-  if (!KEY_CODE_PATTERN.test(event.code)) return null;
+  const code = shortcutKeyCode(event.code, event.key, event.altKey);
+  if (!KEY_CODE_PATTERN.test(code)) return null;
   const held: ShortcutModifier[] = [];
   if (event.metaKey) held.push("meta");
   if (event.ctrlKey) held.push("control");
@@ -431,7 +433,7 @@ export function chordFromKeyboardEvent(event: KeyboardEvent): string | null {
   if (event.shiftKey) held.push("shift");
   if (held.length === 0) return null;
   const ordered = MODIFIER_ORDER.filter(modifier => held.includes(modifier));
-  return [...ordered, event.code].join("+");
+  return [...ordered, code].join("+");
 }
 
 /** `meta` is Command on Apple and the portable primary modifier elsewhere. */
@@ -451,7 +453,7 @@ export function shortcutMatches(
     ? primaryModifier === "control"
     : chord.modifiers.has("control");
   return (
-    event.code === chord.code &&
+    shortcutKeyCode(event.code, event.key, event.altKey) === chord.code &&
     event.metaKey === expectsMeta &&
     event.ctrlKey === expectsControl &&
     event.altKey === chord.modifiers.has("alt") &&

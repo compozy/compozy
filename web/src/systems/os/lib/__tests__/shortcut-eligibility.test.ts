@@ -162,7 +162,16 @@ describe("shortcut eligibility", () => {
     }
   });
 
-  it("Should reserve the logical Ctrl+W on AZERTY and keep physical KeyK for the palette", () => {
+  it("Should reserve native editing keys according to the active layout", () => {
+    for (const surface of ["text", "page"] as const) {
+      expect(eligible(surface, true, { code: "KeyW", key: "z", meta: true })).toBe(false);
+      expect(eligible(surface, false, { code: "KeyW", key: "z", ctrl: true })).toBe(false);
+      expect(eligible(surface, true, { code: "KeyZ", key: "w", meta: true })).toBe(true);
+      expect(eligible(surface, false, { code: "KeyQ", key: "a", ctrl: true })).toBe(false);
+    }
+  });
+
+  it("Should reserve the logical Ctrl+W on AZERTY and release Ctrl+K for the palette", () => {
     expect(eligible("terminal", true, { key: "w", code: "KeyZ", ctrl: true })).toBe(false);
     expect(eligible("terminal", true, { key: "z", code: "KeyW", ctrl: true })).toBe(true);
     expect(eligible("terminal", false, { key: "k", code: "KeyK", ctrl: true })).toBe(true);

@@ -33,6 +33,9 @@ compozy config get window_manager -o json
 Each action accepts one chord string or an array of chord strings. An empty string or array disables
 the action. A chord uses modifier names followed by one browser `KeyboardEvent.code`.
 
+Letters and punctuation follow your keyboard layout. On French AZERTY, `meta+KeyZ` uses the key marked Z.
+On Brazilian and Japanese keyboards, `BracketLeft` means `[`. Number shortcuts use the physical number row.
+
 ```toml
 [window_manager.shortcuts]
 "window.focus.left" = ["control+ArrowLeft", "alt+KeyH"]
