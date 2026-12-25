@@ -846,6 +846,24 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		})
 	}
 
+	t.Run("Should tell the user to start a new session for the permission mode", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		out, _, err := executeRootCommand(t, deps, "config", "set", "permissions.mode", "approve-reads", "-o", "json")
+		if err != nil {
+			t.Fatalf("config set permissions.mode error = %v", err)
+		}
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatalf("json.Unmarshal(config set permissions.mode) error = %v", err)
+		}
+		if record.Lifecycle != "session-rebind" || record.NextAction != "new-session" ||
+			!record.Applied || record.RestartRequired {
+			t.Fatalf("config set permissions.mode record = %#v, want applied to new sessions", record)
+		}
+	})
+
 	t.Run("Should report a daemon restart for the OTel export switch [UT-008]", func(t *testing.T) {
 		t.Parallel()
 
@@ -2721,6 +2739,10 @@ secret_env = { MCP_TOKEN = "env:MCP_TOKEN" }
 command = "private-acp"
 auth_mode = "native_cli"
 auth_login_command = "private login --token raw-login-secret"
+
+[loops.inputs.publish]
+api_token = "raw-loop-secret"
+channel = "stable"
 `)
 
 	listOut, _, err := executeRootCommand(t, deps, "config", "list", "-o", "json")
@@ -2728,7 +2750,8 @@ auth_login_command = "private login --token raw-login-secret"
 		t.Fatalf("config list error = %v", err)
 	}
 	if strings.Contains(listOut, "env:MCP_TOKEN") ||
-		strings.Contains(listOut, "raw-login-secret") {
+		strings.Contains(listOut, "raw-login-secret") ||
+		strings.Contains(listOut, "raw-loop-secret") {
 		t.Fatalf("config list leaked secret values:\n%s", listOut)
 	}
 	if !strings.Contains(listOut, compozyconfig.RedactedValue()) {
@@ -2767,10 +2790,32 @@ auth_login_command = "private login --token raw-login-secret"
 		t.Fatalf("provider login config value = %#v, want placeholder/redacted", loginRecord)
 	}
 
+	for path, want := range map[string]configValueRecord{
+		"loops.inputs.publish.api_token": {
+			Path: "loops.inputs.publish.api_token", Value: compozyconfig.RedactedValue(), Redacted: true,
+		},
+		"loops.inputs.publish.channel": {Path: "loops.inputs.publish.channel", Value: "stable"},
+	} {
+		loopInputOut, _, getErr := executeRootCommand(t, deps, "config", "get", path, "-o", "json")
+		if getErr != nil {
+			t.Fatalf("config get %s error = %v", path, getErr)
+		}
+		var loopInput configValueRecord
+		if err := json.Unmarshal([]byte(loopInputOut), &loopInput); err != nil {
+			t.Fatalf("json.Unmarshal(config get %s) error = %v", path, err)
+		}
+		if loopInput != want {
+			t.Fatalf("config get %s = %#v, want %#v", path, loopInput, want)
+		}
+	}
+
 	for _, command := range [][]string{{"config", "show", "-o", "json"}, {"config", "diff", "-o", "json"}} {
 		output, _, commandErr := executeRootCommand(t, deps, command...)
 		if commandErr != nil {
 			t.Fatalf("%s error = %v", strings.Join(command, " "), commandErr)
+		}
+		if strings.Contains(output, "raw-loop-secret") {
+			t.Fatalf("%s leaked a secret Loop input:\n%s", strings.Join(command, " "), output)
 		}
 		if strings.Contains(output, "raw-login-secret") || strings.Contains(output, "private login --token") {
 			t.Fatalf("%s leaked provider login command:\n%s", strings.Join(command, " "), output)
@@ -3363,7 +3408,7 @@ func TestConfigSetCarriesDaemonReloadWarnings(t *testing.T) {
 	t.Run("Should render daemon reload warnings in JSON and human output", func(t *testing.T) {
 		t.Parallel()
 
-		const warning = "providers gemini enabled change was not applied live: pending restart"
+		const warning = "configuration changes were not applied live: pending restart"
 		client := &stubClient{
 			daemonStatusFn: func(context.Context) (DaemonStatus, error) {
 				return DaemonStatus{Status: "running", PID: 42}, nil
@@ -3411,6 +3456,44 @@ func TestConfigSetCarriesDaemonReloadWarnings(t *testing.T) {
 		}
 		if !strings.Contains(human, warning) {
 			t.Fatalf("config set human output = %q, want the warning", human)
+		}
+	})
+	t.Run("Should not report a restart-only key as active when the reload applied other edits", func(t *testing.T) {
+		t.Parallel()
+
+		client := &stubClient{
+			daemonStatusFn: func(context.Context) (DaemonStatus, error) {
+				return DaemonStatus{Status: "running", PID: 42}, nil
+			},
+			reloadSettingsFn: func(context.Context) (SettingsMutationRecord, error) {
+				return SettingsMutationRecord{
+					Lifecycle:       contract.SettingsApplyLifecycleLive,
+					ApplyRecordID:   "cfgapp-other-edit",
+					Applied:         true,
+					NextAction:      contract.SettingsApplyNextActionRestartDaemon,
+					RestartRequired: true,
+					RestartScope:    "daemon",
+				}, nil
+			},
+		}
+		deps := newDefaultProfileWorkspaceTestDeps(t, client)
+		deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+			return compozydaemon.Info{PID: 42, Port: 2123, StartedAt: fixedTestNow}, nil
+		}
+		deps.processAlive = func(pid int) bool { return pid == 42 }
+		deps.processMatchesStartTime = func(int, time.Time) bool { return true }
+
+		out, _, err := executeRootCommand(t, deps, "config", "set", "log.level", "debug", "-o", "json")
+		if err != nil {
+			t.Fatalf("config set log.level error = %v", err)
+		}
+		var record configSetRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatalf("json.Unmarshal(config set log.level) error = %v", err)
+		}
+		if record.ApplyRecordID != "cfgapp-other-edit" || record.Applied || !record.RestartRequired ||
+			record.Lifecycle != "restart-required" || record.NextAction != "restart-daemon" {
+			t.Fatalf("config set log.level record = %#v, want a pending restart", record)
 		}
 	})
 }
@@ -3514,12 +3597,13 @@ func TestConfigOutputLanguage(t *testing.T) {
 		record := configSetRecord{
 			Path: "defaults.provider", Value: "active", Target: "/profile/config.toml", Scope: "user",
 			NextAction: "saved but not applied — profile wins", Status: configStatusOverridden, WinningLayer: "profile",
-			Warnings: []string{"providers running enabled change was not applied live: failed", "active"},
+			Warnings: []string{"configuration changes were not applied live: failed", "active"},
 		}
 		bundle := configSetBundle(record)
 		got, err := bundle.human()
 		if err != nil || !strings.Contains(got, "A camada perfil tem prioridade") ||
-			!strings.Contains(got, "nos providers running: failed; active") || !strings.Contains(got, record.Target) {
+			!strings.Contains(got, "as alterações de configuração: failed; active") ||
+			!strings.Contains(got, record.Target) {
 			t.Fatalf("config set = %q, %v", got, err)
 		}
 		toon, err := bundle.toon()

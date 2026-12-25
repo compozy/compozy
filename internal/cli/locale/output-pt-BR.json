@@ -3606,7 +3606,7 @@
     "usage_error.Antigravity usage service is unavailable": "O serviço de uso do Antigravity não está disponível",
     "usage_error.agy usage service is unavailable": "O serviço de uso do agy não está disponível",
     "line %d": "linha %d",
-    "providers %s enabled change was not applied live: %s": "não foi possível aplicar de imediato a alteração de enabled nos providers %s: %s",
+    "configuration changes were not applied live: %s": "não foi possível aplicar de imediato as alterações de configuração: %s",
     "shell.sessions.scope is deprecated; use shell.sessions.group_by for grouping and the topbar globe for All projects (removed in v0.5.0)": "shell.sessions.scope está obsoleto. Use shell.sessions.group_by para agrupar e o globo da barra superior para Todos os projetos (removido na v0.5.0)",
     "saved but not applied — %s wins": "configuração salva, mas não aplicada. A camada %s tem prioridade",
     "settings_apply.pending_apply": "aguardando aplicação",

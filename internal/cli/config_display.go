@@ -348,12 +348,7 @@ func redactedConfigMap(cfg *compozyconfig.Config) map[string]any {
 }
 
 func flattenConfigEntries(configMap map[string]any) []configEntry {
-	entries := make([]configEntry, 0)
-	flattenConfigValue(&entries, "", configMap, false)
-	slices.SortFunc(entries, func(left, right configEntry) int {
-		return cmp.Compare(left.Path, right.Path)
-	})
-	return entries
+	return compozyconfig.FlattenConfigEntries(configMap)
 }
 
 func configValueAtPath(configMap map[string]any, path string) (any, bool) {

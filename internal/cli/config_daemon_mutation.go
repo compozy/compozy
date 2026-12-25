@@ -303,12 +303,16 @@ func maybeReloadConfigAfterLocalWrite(
 	if err != nil {
 		return nil, wrapCLIError("cli: reload config via daemon settings surface", err)
 	}
-	record.Lifecycle = string(result.Lifecycle)
+	// The reload also applies other live edits. They do not make a key active that waits for a restart.
+	keyWaitsForRestart := record.RestartRequired && result.RestartRequired
+	if !keyWaitsForRestart {
+		record.Lifecycle = string(result.Lifecycle)
+	}
 	record.ApplyRecordID = result.ApplyRecordID
 	record.ActiveGeneration = result.ActiveGeneration
 	record.ActiveConfigHash = result.ActiveConfigHash
 	if record.Status != configStatusOverridden {
-		record.Applied = result.Applied
+		record.Applied = result.Applied && !keyWaitsForRestart
 		record.NextAction = string(result.NextAction)
 	}
 	record.RestartRequired = result.RestartRequired

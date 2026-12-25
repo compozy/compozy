@@ -41,8 +41,6 @@ const (
 )
 
 const (
-	configEnvKey        = "env"
-	configSecretEnvKey  = "secret_env"
 	configProvidersKey  = "providers"
 	configModelsKey     = "models"
 	configDiscoveryKey  = "discovery"
@@ -50,11 +48,7 @@ const (
 	configSessionMCPKey = "session_mcp"
 )
 
-type configEntry struct {
-	Path     string `json:"path"`
-	Value    any    `json:"value"`
-	Redacted bool   `json:"redacted"`
-}
+type configEntry = compozyconfig.Entry
 
 type configShowRecord struct {
 	Scope         string         `json:"scope"`

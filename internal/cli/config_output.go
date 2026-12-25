@@ -144,11 +144,9 @@ func configWarningsText(warnings []string) string {
 	}
 	localized := make([]string, 0, len(warnings))
 	for _, warning := range warnings {
-		if suffix, ok := strings.CutPrefix(warning, "providers "); ok {
-			if names, cause, found := strings.Cut(suffix, " enabled change was not applied live: "); found {
-				const message = "providers %s enabled change was not applied live: %s"
-				warning = fmt.Sprintf(humanLabel(message), names, cause)
-			}
+		if cause, ok := strings.CutPrefix(warning, "configuration changes were not applied live: "); ok {
+			const message = "configuration changes were not applied live: %s"
+			warning = fmt.Sprintf(humanLabel(message), cause)
 		} else if warning == compozyconfig.ShellScopeDeprecationWarning {
 			warning = humanLabel(warning)
 		}
