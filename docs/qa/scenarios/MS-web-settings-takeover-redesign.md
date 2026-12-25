@@ -138,7 +138,7 @@ historical verdicts above are unchanged.
 2. Tab to Automations under Manage in Automation, then to Settings file changes in General. Verify the focus outline is visible within the panel, including at its edges. Activate each row and confirm that its destination or action is unchanged.
 3. Search Settings for **shell** and open Terminal. With help closed, confirm **Mark command boundaries** announces that agents can tell commands apart in terminal history. Focus **About command boundaries** and read how shell markers identify the start and end of each command. Press Escape, then open it by touch and tap outside. The switch and any pending edits stay unchanged. Confirm a validation error remains attached to its field when help is closed.
 4. In General, confirm **Pause idle agents after** announces that the next message resumes the agent. Open help for the memory benefit and the exception for agents that cannot resume. Dismiss and confirm the duration is unchanged.
-5. In Diagnostics, **Record activity** explains that every session step is saved for replay. Confirm the switch announces this effect with help closed. Open help to see `observability.enabled` and check that the switch stays unchanged. Retention and transcript consequences remain visible.
+5. In Diagnostics, **Record activity** explains that it logs agent messages, tool calls and token use. Confirm the switch announces this effect with help closed. Open help to read that conversations are always saved and that off stops the OpenTelemetry export and the automatic deletion. See `observability.enabled` and check that the switch stays unchanged. The retention row says that it deletes older activity while recording is on. The page has no transcript control.
 
 ### Right-to-left summaries
 
@@ -153,7 +153,7 @@ At 890px in a right-to-left window, open Hooks with two enabled hooks and three 
 
 ### Diagnostics and support consent
 
-In Diagnostics, read what saving a transcript retains without opening help. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
+In Diagnostics, open Advanced and read without help that the storage limit is a warning level and that nothing is deleted at the limit. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
 
 ### Appearance loading
 

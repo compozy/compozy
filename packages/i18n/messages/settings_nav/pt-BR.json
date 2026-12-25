@@ -36,7 +36,7 @@
     "settings_nav_attention": "Notificações",
     "settings_nav_attention_keywords": "atenção avisos som sistema alertas silenciar projeto sino",
     "settings_nav_observability": "Diagnóstico",
-    "settings_nav_observability_keywords": "observabilidade captura transcrições armazenamento pacote suporte logs retenção",
+    "settings_nav_observability_keywords": "observabilidade captura atividade armazenamento pacote suporte logs retenção",
     "settings_nav_hooks": "Hooks",
     "settings_nav_hooks_keywords": "ciclo de vida eventos",
     "settings_nav_extensions": "Extensões",

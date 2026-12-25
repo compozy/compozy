@@ -45,10 +45,10 @@ export const CaptureGuidance: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const toggle = await body.findByRole("switch", { name: "Record activity" });
-    await expect(toggle).toHaveAccessibleDescription(/every session step/i);
+    await expect(toggle).toHaveAccessibleDescription(/agent messages, tool calls/i);
     await userEvent.click(body.getByRole("button", { name: "About record activity" }));
     await expect(await body.findByText("observability.enabled")).toBeInTheDocument();
-    await expect(body.getByText(/every session step/i)).toBeVisible();
+    await expect(body.getByText(/conversations are always saved/i)).toBeVisible();
   },
 };
 
