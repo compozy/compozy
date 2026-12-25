@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { Eye, FileText, GitBranch, TerminalSquare } from "@compozy/ui/icons";
 
-import { Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
+import { cn, Pill, StateGlyph, useTopbarSlot } from "@compozy/ui";
 
 import {
   terminalHeadTitle,
@@ -87,12 +87,15 @@ function TerminalHeaderStatus({
   worktree,
   isPipe,
   recording,
+  recordingLast,
   showViewers,
   viewers,
 }: {
   worktree: string | undefined;
   isPipe: boolean;
   recording: TerminalRecordingState | null | undefined;
+  /** A narrow head cuts the first chips, so the recording goes behind the others. */
+  recordingLast: boolean;
   showViewers: boolean;
   viewers: number;
 }) {
@@ -113,7 +116,13 @@ function TerminalHeaderStatus({
         </Pill>
       ) : null}
       {recording ? (
-        <Pill data-testid="terminal-recording-chip" form="plain" size="sm" tone="neutral">
+        <Pill
+          className={cn(recordingLast && "@max-lg/topbar:order-last")}
+          data-testid="terminal-recording-chip"
+          form="plain"
+          size="sm"
+          tone="neutral"
+        >
           <Pill.Dot pulse tone="destructive" />
           <span>
             {/* The dot and the time say it alone where the word would push them out of the head. */}
@@ -195,6 +204,7 @@ function terminalHeadStatus({
           isPipe={isPipe}
           worktree={worktree}
           recording={recording}
+          recordingLast={live?.kind !== "input"}
           showViewers={showViewers}
           viewers={terminal.viewers}
         />
