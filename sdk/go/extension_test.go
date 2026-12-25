@@ -1363,6 +1363,13 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 	t.Run("Should reject kinds that the daemon cannot declare", func(t *testing.T) {
 		t.Parallel()
 		extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{Name: "kind-test", Version: "0.1.0"})
+		var absent *compozysdk.Extension
+		if err := absent.HeartbeatSource("valid", compozysdk.HeartbeatSourceKind{}, nil); err == nil {
+			t.Fatal("nil extension accepted")
+		}
+		if err := extension.HeartbeatSource("valid", compozysdk.HeartbeatSourceKind{}, nil); err == nil || !strings.Contains(err.Error(), "handler") {
+			t.Fatalf("nil handler = %v", err)
+		}
 		for _, kind := range []string{"my.kind", "a/b", "space kind", " issues "} {
 			if err := extension.HeartbeatSource(
 				kind,
@@ -1427,6 +1434,9 @@ func TestStdioRuntimeHeartbeatSource(t *testing.T) {
 		}
 		var initialized compozysdk.InitializeResponse
 		decodeResult(t, init.Result, &initialized)
+		if err := extension.HeartbeatSource("late", compozysdk.HeartbeatSourceKind{}, nil); err == nil || !strings.Contains(err.Error(), "initialization") {
+			t.Fatalf("late registration = %v", err)
+		}
 		if len(initialized.HeartbeatSourceKinds) != 1 {
 			t.Fatalf("initialize=%+v", initialized)
 		}

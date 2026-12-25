@@ -43,11 +43,13 @@ type PatchOp struct {
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
+// PayloadBase carries the common identifiers attached to every hook payload.
 type PayloadBase struct {
 	Event     HookEvent `json:"event"`
 	Timestamp time.Time `json:"timestamp"`
 }
 
+// PendingInteractionPayload is the sanitized public interaction projection.
 type PendingInteractionPayload struct {
 	Mode               string        `json:"mode,omitempty"`
 	ChoicesOnly        bool          `json:"choices_only,omitempty"`
@@ -73,8 +75,10 @@ type PendingInteractionPayload struct {
 	ResolvedBy         string        `json:"resolved_by,omitempty"`
 }
 
+// PermissionDeniedPatch is the denied patch surface.
 type PermissionDeniedPatch struct{}
 
+// PermissionDeniedPayload is delivered after a permission denial resolves.
 type PermissionDeniedPayload struct {
 	Event           HookEvent          `json:"event"`
 	Timestamp       time.Time          `json:"timestamp"`
@@ -103,6 +107,7 @@ type PermissionDeniedPayload struct {
 	ToolCall        PermissionToolCall `json:"tool_call"`
 }
 
+// PermissionOption carries one interactive permission option.
 type PermissionOption struct {
 	Decision string `json:"decision,omitempty"`
 	OptionID string `json:"option_id,omitempty"`
@@ -110,6 +115,7 @@ type PermissionOption struct {
 	Label    string `json:"label,omitempty"`
 }
 
+// PermissionRequestPatch mutates or denies the permission-request surface.
 type PermissionRequestPatch struct {
 	Deny          bool    `json:"deny,omitempty"`
 	DenyReason    string  `json:"deny_reason,omitempty"`
@@ -118,6 +124,7 @@ type PermissionRequestPatch struct {
 	Reason        *string `json:"reason,omitempty"`
 }
 
+// PermissionRequestPayload is delivered before a permission decision resolves.
 type PermissionRequestPayload struct {
 	Event           HookEvent          `json:"event"`
 	Timestamp       time.Time          `json:"timestamp"`
@@ -148,6 +155,7 @@ type PermissionRequestPayload struct {
 	Options         []PermissionOption `json:"options,omitempty"`
 }
 
+// PermissionResolutionPayload is shared by resolved and denied events.
 type PermissionResolutionPayload struct {
 	Event           HookEvent          `json:"event"`
 	Timestamp       time.Time          `json:"timestamp"`
@@ -177,8 +185,10 @@ type PermissionResolutionPayload struct {
 	ToolCall        PermissionToolCall `json:"tool_call"`
 }
 
+// PermissionResolvedPatch is the resolved patch surface.
 type PermissionResolvedPatch struct{}
 
+// PermissionResolvedPayload is shared by resolved and denied events.
 type PermissionResolvedPayload struct {
 	Event           HookEvent          `json:"event"`
 	Timestamp       time.Time          `json:"timestamp"`
@@ -208,6 +218,7 @@ type PermissionResolvedPayload struct {
 	ToolCall        PermissionToolCall `json:"tool_call"`
 }
 
+// PermissionSet captures concrete permission atoms that spawned children may only narrow.
 type PermissionSet struct {
 	Tools          []string `json:"tools,omitempty"`
 	Skills         []string `json:"skills,omitempty"`
@@ -215,6 +226,7 @@ type PermissionSet struct {
 	WorkspacePaths []string `json:"workspace_paths,omitempty"`
 }
 
+// PermissionToolCall carries the tool details attached to a permission request.
 type PermissionToolCall struct {
 	ID        string         `json:"id,omitempty"`
 	Kind      string         `json:"kind,omitempty"`
@@ -223,6 +235,10 @@ type PermissionToolCall struct {
 	Locations []ToolLocation `json:"locations,omitempty"`
 }
 
+/*
+PersistenceHealth captures store health that later hardening tracks can extend
+without overloading unrelated API payloads.
+*/
 type PersistenceHealth struct {
 	Status             string `json:"status"`
 	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
@@ -233,6 +249,7 @@ type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
 
+// ProbeResult is the structured health output for one downstream agent command.
 type ProbeResult struct {
 	AgentName  string    `json:"agent_name,omitempty"`
 	Provider   string    `json:"provider,omitempty"`
@@ -244,13 +261,19 @@ type ProbeResult struct {
 	DurationMS int64     `json:"duration_ms"`
 }
 
+/*
+ProfileLens is the required profile axis for every command-palette projection.
+ID is either one stable profile ULID or the reserved aggregate identity @all.
+*/
 type ProfileLens struct {
 	ID   ProfileLensID `json:"profile_lens_id"`
 	Name string        `json:"profile_name"`
 }
 
+// ProfileLensID partitions personalization by one real profile or the explicit aggregate lens.
 type ProfileLensID string
 
 type PromptAdmissionState string
 
+// PromptDelivery describes when the daemon will submit accepted input.
 type PromptDelivery string

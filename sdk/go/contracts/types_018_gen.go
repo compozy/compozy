@@ -90,6 +90,7 @@ type PanelNode struct {
 	Link       *PanelLink `json:"link,omitempty"`
 }
 
+// PanelPart is the content that a host reads on demand with a part value of a block, row or item.
 type PanelPart struct {
 	Ref    string          `json:"ref"`
 	Cursor string          `json:"cursor,omitempty"`
@@ -102,11 +103,13 @@ type PanelPart struct {
 	Error  *PanelPartError `json:"error,omitempty"`
 }
 
+// PanelPartError tells why a program could not answer a part in the live view.
 type PanelPartError struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
+// PanelPresentation selects a host layout for a whole panel tree.
 type PanelPresentation string
 
 const (
@@ -118,6 +121,7 @@ type PanelRange struct {
 	To   int64 `json:"to"`
 }
 
+// PanelReceipt tells what one reader did with a message.
 type PanelReceipt struct {
 	Name  string      `json:"name"`
 	State string      `json:"state"`
@@ -158,6 +162,7 @@ type PanelRowGroup struct {
 	Kind      string     `json:"kind,omitempty"`
 }
 
+// PanelRowSession is filled by the daemon on headless reads.
 type PanelRowSession struct {
 	Available    bool   `json:"available"`
 	State        string `json:"state,omitempty"`
@@ -187,6 +192,7 @@ type PanelSource struct {
 	Tool string `json:"tool"`
 }
 
+// PanelSourceResult is the structured result of a session panel source tool.
 type PanelSourceResult struct {
 	Tree *Panel `json:"tree"`
 	More bool   `json:"more"`

@@ -23,6 +23,7 @@ type IngressPayload struct {
 	EnablePath                  string     `json:"enable_path,omitempty"`
 }
 
+// InitializeCapabilities carries runtime-granted capabilities.
 type InitializeCapabilities struct {
 	Provides              []string        `json:"provides"`
 	GrantedPermissions    []HostAPIMethod `json:"granted_permissions"`
@@ -30,12 +31,14 @@ type InitializeCapabilities struct {
 	GrantedResourceScopes []string        `json:"granted_resource_scopes"`
 }
 
+// InitializeExtension identifies the launched extension.
 type InitializeExtension struct {
 	Name       string `json:"name"`
 	Version    string `json:"version"`
 	SourceTier string `json:"source_tier"`
 }
 
+// InitializeExtensionInfo identifies the running extension implementation.
 type InitializeExtensionInfo struct {
 	Name       string `json:"name"`
 	Version    string `json:"version"`
@@ -43,11 +46,13 @@ type InitializeExtensionInfo struct {
 	SDKVersion string `json:"sdk_version,omitempty"`
 }
 
+// InitializeMethods lists callable method families for the session.
 type InitializeMethods struct {
 	DaemonRequests    []string `json:"daemon_requests"`
 	ExtensionServices []string `json:"extension_services"`
 }
 
+// InitializeRequest is the Compozy -> extension session contract request.
 type InitializeRequest struct {
 	ProtocolVersion          string                 `json:"protocol_version"`
 	SupportedProtocolVersion []string               `json:"supported_protocol_versions"`
@@ -59,6 +64,7 @@ type InitializeRequest struct {
 	Runtime                  InitializeRuntime      `json:"runtime"`
 }
 
+// InitializeResponse is the extension -> Compozy initialize acknowledgment.
 type InitializeResponse struct {
 	ProtocolVersion      string                  `json:"protocol_version"`
 	ExtensionInfo        InitializeExtensionInfo `json:"extension_info"`
@@ -71,6 +77,7 @@ type InitializeResponse struct {
 	Supports             InitializeSupports      `json:"supports"`
 }
 
+// InitializeRuntime carries runtime intervals and deadlines negotiated during initialize.
 type InitializeRuntime struct {
 	HealthCheckIntervalMS int64 `json:"health_check_interval_ms"`
 	HealthCheckTimeoutMS  int64 `json:"health_check_timeout_ms"`
@@ -79,10 +86,12 @@ type InitializeRuntime struct {
 	DefaultViewTimeoutMS  int64 `json:"default_view_timeout_ms,omitempty"`
 }
 
+// InitializeSupports advertises optional protocol features.
 type InitializeSupports struct {
 	HealthCheck bool `json:"health_check"`
 }
 
+// InputAttachmentMetadata is the byte-free attachment view exposed to hooks.
 type InputAttachmentMetadata struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -91,6 +100,7 @@ type InputAttachmentMetadata struct {
 	Kind  string `json:"kind"`
 }
 
+// InputMentionKind is the closed mention kind vocabulary exposed to hooks.
 type InputMentionKind string
 
 const (
@@ -99,6 +109,11 @@ const (
 	InputMentionKindSession InputMentionKind = "session"
 )
 
+/*
+InputMentionMetadata is the verified @-mention view exposed to hooks. Target is
+relative to the session working directory (folders end in "/") or a session id;
+offsets are UTF-16 code units in Message, end exclusive.
+*/
 type InputMentionMetadata struct {
 	Kind   InputMentionKind `json:"kind"`
 	Token  string           `json:"token"`
@@ -108,6 +123,7 @@ type InputMentionMetadata struct {
 	End    int              `json:"end"`
 }
 
+// InputPreSubmitPatch mutates or denies the submitted input.
 type InputPreSubmitPatch struct {
 	Deny          bool           `json:"deny,omitempty"`
 	DenyReason    string         `json:"deny_reason,omitempty"`
@@ -115,6 +131,7 @@ type InputPreSubmitPatch struct {
 	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
 }
 
+// InputPreSubmitPayload is delivered before prompt submission.
 type InputPreSubmitPayload struct {
 	Event           HookEvent                 `json:"event"`
 	Timestamp       time.Time                 `json:"timestamp"`
@@ -142,6 +159,7 @@ type InputPreSubmitPayload struct {
 	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
 }
 
+// IssueSeverity classifies one extension-package validation issue.
 type IssueSeverity string
 
 const (
@@ -151,6 +169,7 @@ const (
 	IssueSeverityInfo    IssueSeverity = "info"
 )
 
+// Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
@@ -179,14 +198,17 @@ type Job struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 }
 
+// JobSource identifies where a job or trigger definition originated.
 type JobSource string
 
+// JobTaskConfig preserves historical direct automation-to-task config for load-time retirement decoding.
 type JobTaskConfig struct {
 	Title       string            `json:"title,omitempty"`
 	Description string            `json:"description,omitempty"`
 	Owner       *JobTaskOwnership `json:"owner,omitempty"`
 }
 
+// JobTaskOwnership preserves historical job.task owner metadata on decode without importing internal/task.
 type JobTaskOwnership struct {
 	Kind string `json:"kind,omitempty"`
 	Ref  string `json:"ref,omitempty"`
@@ -217,8 +239,14 @@ type JournalEntry struct {
 	CreatedAt   time.Time      `json:"created_at"`
 }
 
+// LineageKind is the typed relation between a session and its parent.
 type LineageKind string
 
+/*
+ListLogsParams filters one page of the workspace runtime logs. The default limit is 200 rows. A limit
+above 1,000 reads 1,000 rows. A full page can have more matching rows: send its lowest sequence as
+before_seq to read older rows, or its highest sequence as after_seq to read newer rows.
+*/
 type ListLogsParams struct {
 	WorkspaceID    string    `json:"workspace_id"`
 	SessionID      string    `json:"session_id,omitempty"`

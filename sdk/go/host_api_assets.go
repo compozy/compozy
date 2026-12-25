@@ -6,6 +6,7 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
+// HostAPIMethodAssetsRegister registers a scoped image asset.
 const HostAPIMethodAssetsRegister = HostAPIMethod(contracts.HostAPIMethodAssetsRegister)
 
 // RegisterAsset moves an image and optional thumbnail into the extension's scoped asset store.

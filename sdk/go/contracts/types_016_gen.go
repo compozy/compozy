@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// MessageEndPayload is shared by message start, delta, and end events.
 type MessageEndPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -34,6 +35,7 @@ type MessageEndPayload struct {
 	Raw             json.RawMessage `json:"raw,omitempty"`
 }
 
+// MessagePatch mutates or denies message-scoped operations.
 type MessagePatch struct {
 	Deny       bool    `json:"deny,omitempty"`
 	DenyReason string  `json:"deny_reason,omitempty"`
@@ -42,6 +44,7 @@ type MessagePatch struct {
 	Text       *string `json:"text,omitempty"`
 }
 
+// MessagePayload is shared by message start, delta, and end events.
 type MessagePayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -69,6 +72,7 @@ type MessagePayload struct {
 	Raw             json.RawMessage `json:"raw,omitempty"`
 }
 
+// MessageStartPatch mutates or denies message-scoped operations.
 type MessageStartPatch struct {
 	Deny       bool    `json:"deny,omitempty"`
 	DenyReason string  `json:"deny_reason,omitempty"`
@@ -77,6 +81,7 @@ type MessageStartPatch struct {
 	Text       *string `json:"text,omitempty"`
 }
 
+// MessageStartPayload is shared by message start, delta, and end events.
 type MessageStartPayload struct {
 	Event           HookEvent       `json:"event"`
 	Timestamp       time.Time       `json:"timestamp"`
@@ -111,6 +116,7 @@ type MetaField struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
+// ModelCatalogCostPayload reports normalized model price hints.
 type ModelCatalogCostPayload struct {
 	InputPerMillion      *float64 `json:"input_per_million,omitempty"`
 	OutputPerMillion     *float64 `json:"output_per_million,omitempty"`
@@ -119,6 +125,7 @@ type ModelCatalogCostPayload struct {
 	ReasoningPerMillion  *float64 `json:"reasoning_per_million,omitempty"`
 }
 
+// ModelCatalogSourceRefPayload identifies one source used by a merged model.
 type ModelCatalogSourceRefPayload struct {
 	SourceID    string `json:"source_id"`
 	SourceKind  string `json:"source_kind"`
@@ -128,6 +135,7 @@ type ModelCatalogSourceRefPayload struct {
 	LastError   string `json:"last_error,omitempty"`
 }
 
+// ModelCatalogSourceStatusPayload reports provider-scoped catalog source health.
 type ModelCatalogSourceStatusPayload struct {
 	FailureReason string `json:"failure_reason,omitempty"`
 	SourceID      string `json:"source_id"`
@@ -143,16 +151,19 @@ type ModelCatalogSourceStatusPayload struct {
 	Stale         bool   `json:"stale"`
 }
 
+// ModelSourceListParams is sent by Compozy to extension model sources.
 type ModelSourceListParams struct {
 	ProviderID   string `json:"provider_id,omitempty"`
 	Refresh      bool   `json:"refresh,omitempty"`
 	IncludeStale bool   `json:"include_stale,omitempty"`
 }
 
+// ModelSourceListResponse is returned by extension model sources.
 type ModelSourceListResponse struct {
 	Rows []ModelSourceRow `json:"rows"`
 }
 
+// ModelSourceOptionDescriptor describes one option supported by a logical model.
 type ModelSourceOptionDescriptor struct {
 	ID             string                   `json:"id"`
 	Label          string                   `json:"label,omitempty"`
@@ -164,6 +175,7 @@ type ModelSourceOptionDescriptor struct {
 	Values         []ModelSourceOptionValue `json:"values,omitempty"`
 }
 
+// ModelSourceOptionKind identifies the value shape of an extension-provided model option.
 type ModelSourceOptionKind string
 
 const (
@@ -171,12 +183,14 @@ const (
 	ModelSourceOptionKindBoolean ModelSourceOptionKind = "boolean"
 )
 
+// ModelSourceOptionSelection selects one typed option value for a transport binding.
 type ModelSourceOptionSelection struct {
 	ID        string `json:"id"`
 	ValueID   string `json:"value_id,omitempty"`
 	BoolValue *bool  `json:"bool_value,omitempty"`
 }
 
+// ModelSourceOptionValue is one grouped value of a select option.
 type ModelSourceOptionValue struct {
 	ValueID     string `json:"value_id"`
 	Label       string `json:"label,omitempty"`
@@ -186,6 +200,7 @@ type ModelSourceOptionValue struct {
 	Order       int    `json:"order,omitempty"`
 }
 
+// ModelSourceRow is one extension-provided model catalog source row.
 type ModelSourceRow struct {
 	SourceID               string                        `json:"source_id"`
 	ProviderID             string                        `json:"provider_id"`
@@ -213,6 +228,7 @@ type ModelSourceRow struct {
 	LastError              string                        `json:"last_error,omitempty"`
 }
 
+// ModelSourceTransportBinding maps a logical model configuration to a provider transport identifier.
 type ModelSourceTransportBinding struct {
 	TransportModelID string                       `json:"transport_model_id"`
 	Label            string                       `json:"label,omitempty"`
@@ -222,6 +238,7 @@ type ModelSourceTransportBinding struct {
 	OptionSelections []ModelSourceOptionSelection `json:"option_selections,omitempty"`
 }
 
+// ModelsListParams filters daemon-owned model catalog projections.
 type ModelsListParams struct {
 	ProviderID   string `json:"provider_id,omitempty"`
 	SourceID     string `json:"source_id,omitempty"`
@@ -229,6 +246,7 @@ type ModelsListParams struct {
 	IncludeStale bool   `json:"include_stale,omitempty"`
 }
 
+// ModelsRefreshParams requests a daemon-owned model catalog refresh.
 type ModelsRefreshParams struct {
 	ProviderID string `json:"provider_id,omitempty"`
 	SourceID   string `json:"source_id,omitempty"`
@@ -236,10 +254,12 @@ type ModelsRefreshParams struct {
 	RequestID  string `json:"request_id,omitempty"`
 }
 
+// ModelsStatusParams filters daemon-owned model catalog source status rows.
 type ModelsStatusParams struct {
 	ProviderID string `json:"provider_id,omitempty"`
 }
 
+// ObserveHealth is the daemon-local observability health snapshot.
 type ObserveHealth struct {
 	Status             string                  `json:"status"`
 	Reasons            []HealthReason          `json:"reasons,omitempty"`
@@ -266,4 +286,5 @@ type OpenURLEffect struct {
 	URL string `json:"url"`
 }
 
+// OriginKind identifies the technical ingress surface that produced a domain write.
 type OriginKind string
