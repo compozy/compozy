@@ -17,7 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/skillscan"
 )
 
-func recordSidecarSnapshots(paths []string, snapshots map[string]filesnap.Snapshot) error {
+func recordSidecarSnapshots(paths []string, snapshots map[string]filesnap.Snapshot) {
 	for _, skillPath := range paths {
 		skillDir := filepath.Dir(skillPath)
 		for _, sidecarPath := range []string{
@@ -25,22 +25,19 @@ func recordSidecarSnapshots(paths []string, snapshots map[string]filesnap.Snapsh
 			filepath.Join(skillDir, compozyconfig.MCPJSONName),
 		} {
 			snapshot, err := filesnap.FromPath(sidecarPath)
-			if err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					continue
-				}
-
-				return fmt.Errorf("skills: snapshot sidecar %q: %w", sidecarPath, err)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
 			}
-
+			if err != nil {
+				// The load of this skill reports the problem. The other skills stay available.
+				snapshot = filesnap.Uncacheable()
+			}
 			snapshots[sidecarPath] = snapshot
 		}
 		if _, hasProvenance := snapshots[filepath.Join(skillDir, sidecarFileName)]; hasProvenance {
 			recordSkillPayloadSnapshots(skillDir, snapshots)
 		}
 	}
-
-	return nil
 }
 
 // Marketplace verification hashes the whole payload, so auxiliary edits must invalidate discovery too.

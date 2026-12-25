@@ -86,9 +86,7 @@ func (r *Registry) scanConfiguredGlobalRoots(
 			return nil, nil, err
 		}
 		maps.Copy(snapshots, result.Snapshots)
-		if err := recordSidecarSnapshots(result.Paths, snapshots); err != nil {
-			return nil, nil, err
-		}
+		recordSidecarSnapshots(result.Paths, snapshots)
 		scans = append(scans, configuredRootScan{spec: root, result: result})
 	}
 	return scans, snapshots, nil
@@ -157,7 +155,8 @@ func (r *Registry) loadRootSkillPaths(
 			continue
 		}
 		if err := r.assignRootAndProvenance(skill, root); err != nil {
-			return err
+			appendSkillDiagnostic(diagnostics, skillDefinitionFailedDiagnostic(skillPath, root.SourceSlug, err))
+			continue
 		}
 		if !r.processSkillWithDiagnostics(dst, skill, warnings, disabledSkills, diagnostics) {
 			continue
@@ -190,7 +189,11 @@ func (r *Registry) loadWorkspaceSkills(
 			continue
 		}
 		if err := r.assignRootAndProvenance(skill, path.root); err != nil {
-			return nil, nil, nil, err
+			diagnostics = append(
+				diagnostics,
+				skillDefinitionFailedDiagnostic(path.filePath, path.root.SourceSlug, err),
+			)
+			continue
 		}
 		if !r.processSkillWithDiagnostics(skills, skill, warnings, disabledSkills, &diagnostics) {
 			continue
