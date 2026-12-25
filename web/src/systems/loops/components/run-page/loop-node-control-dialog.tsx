@@ -97,7 +97,7 @@ function LoopNodeControlDialogForm({
   const [pauseMode, setPauseMode] = useState<LoopNodePauseMode>("drain");
   const [payload, setPayload] = useState("");
   const [reason, setReason] = useState("");
-  const copy = loopNodeVerbConfirmCopy(request.verb, request.node, { pauseMode }, locale);
+  const copy = loopNodeVerbConfirmCopy(request.verb, request.node, locale);
   if (!copy) return null;
   const isWaitResume = request.verb === "resume-wait";
   const offersReason = request.verb === "pause" || request.verb === "requeue";
@@ -120,10 +120,12 @@ function LoopNodeControlDialogForm({
       error={error}
       eyebrow={copy.eyebrow}
       footNote={
-        <>
-          <Info aria-hidden="true" />
-          <span>{copy.micro}</span>
-        </>
+        copy.micro ? (
+          <>
+            <Info aria-hidden="true" />
+            <span>{copy.micro}</span>
+          </>
+        ) : undefined
       }
       icon={LOOP_NODE_VERB_ICONS[request.verb]}
       iconTone={LOOP_NODE_VERB_ICON_TONE[request.verb]}

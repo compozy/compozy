@@ -589,7 +589,8 @@ describe("LoopRunControlDialog", () => {
     expect(dialog).not.toHaveTextContent("in flight");
     expect(dialog).not.toHaveTextContent("waiting on you");
     expect(dialog).toHaveTextContent("Active sessions are stopped automatically");
-    expect(dialog).toHaveTextContent("cause operator_cancel");
+    expect(dialog).toHaveTextContent("Stops immediately");
+    expect(dialog).not.toHaveTextContent("operator_cancel");
     fireEvent.click(screen.getByRole("button", { name: "Cancel run" }));
     expect(onConfirm).toHaveBeenCalledWith("cancel");
   });
@@ -609,7 +610,8 @@ describe("LoopRunControlDialog", () => {
     expect(dialog).toHaveTextContent("Cancel run r-7c4e19?");
     expect(dialog).toHaveTextContent("r-7c4e19 is watching · round 4");
     expect(dialog).toHaveTextContent("Active sessions are stopped automatically");
-    expect(dialog).toHaveTextContent("cause operator_cancel");
+    expect(dialog).toHaveTextContent("Stops immediately");
+    expect(dialog).not.toHaveTextContent("operator_cancel");
   });
 
   it("Should keep the daemon rejection visible in the open dialog", () => {
@@ -888,14 +890,10 @@ describe("loopNodeVerbConfirmCopy", () => {
     expect(copy?.body).not.toContain("episode");
   });
 
-  it("Should reflect the selected pause mode in the micro trail", () => {
+  it("Should add no effect line to pause, because its mode cards state the effect", () => {
     const node = loopNodeLifecycleFixture();
-    expect(loopNodeVerbConfirmCopy("pause", node, { pauseMode: "drain" })?.micro).toBe(
-      "mode: drain"
-    );
-    expect(loopNodeVerbConfirmCopy("pause", node, { pauseMode: "cancel" })?.micro).toBe(
-      "mode: cancel"
-    );
+    expect(loopNodeVerbConfirmCopy("pause", node)?.micro).toBeUndefined();
+    expect(loopNodeVerbConfirmCopy("cancel", node)?.micro).toBe("Stops immediately");
   });
 });
 

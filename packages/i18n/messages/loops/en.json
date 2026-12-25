@@ -726,7 +726,6 @@
     "loops_missing_lanes_are_acceptable": "Missing lanes are acceptable",
     "loops_missing_missing": "missing {missing}",
     "loops_mode": "Mode",
-    "loops_mode_pausemode": "mode: {pauseMode}",
     "loops_more": "More",
     "loops_more_actions": "More actions",
     "loops_more_actions_for_reason": "More actions for {reason}",
