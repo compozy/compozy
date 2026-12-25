@@ -13,12 +13,9 @@
     "Maximum cases per page (1 to 100)": "Máximo de casos por página (1 a 100)",
     "Signal key, URL or title": "Chave, URL ou título do sinal",
     "Session that handled the case": "Sessão que tratou o caso",
-    "Inclusive update time in RFC3339": "Início inclusivo das atualizações em RFC3339",
     "Source ID; repeat to include several": "ID da fonte; repita para incluir várias",
     "worked, no_work or all; searches default to all": "worked, no_work ou all; buscas usam all por padrão",
     "Case state; repeat to include several": "Estado do caso; repita para incluir vários",
-    "Exclusive update time in RFC3339": "Fim exclusivo das atualizações em RFC3339",
-    "Workspace ID; repeat to include several": "ID do workspace; repita para incluir vários",
     "Show what happened to an alert": "Mostrar o que aconteceu com um alerta",
     "Include an accessible attempt": "Incluir uma tentativa acessível",
     "State how a case ended, or withdraw your statement": "Declarar como um caso terminou, ou retirar sua declaração",
@@ -1963,5 +1960,11 @@
     "With --all, archived sessions (include|only|exclude)": "Com --all, sessões arquivadas (include|only|exclude)",
     "With --all, sessions parked in Later (include|only|exclude)": "Com --all, sessões em Mais tarde (include|only|exclude)",
     "How to match the query in one session (literal|words)": "Como comparar o texto da busca em uma sessão (literal|words)",
-    "Maximum matches (1 to 1000); omitted matches set truncated. With --all, results in each group (1 to 50, default 20)": "Máximo de correspondências (1 a 1000). Resultados omitidos ativam truncated. Com --all, resultados por grupo (1 a 50, padrão 20)"
+    "Maximum matches (1 to 1000); omitted matches set truncated. With --all, results in each group (1 to 50, default 20)": "Máximo de correspondências (1 a 1000). Resultados omitidos ativam truncated. Com --all, resultados por grupo (1 a 50, padrão 20)",
+    "Updated at or after a date, a time or a duration such as 24h": "Atualizado a partir de uma data, um horário ou uma duração como 24h",
+    "Updated before a date, a time or a duration such as 24h": "Atualizado antes de uma data, um horário ou uma duração como 24h",
+    "Workspace ID, name or path; repeat to include several": "ID, nome ou caminho do workspace; repita para incluir vários",
+    "From a date, a time or a duration such as 24h": "A partir de uma data, um horário ou uma duração como 24h",
+    "Before a date, a time or a duration such as 24h": "Antes de uma data, um horário ou uma duração como 24h",
+    "Filter by workspace ID, name or path": "Filtrar por ID, nome ou caminho do workspace"
 }

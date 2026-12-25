@@ -28,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/cobra"
 )
 
 func TestAgentSoulLanguage(t *testing.T) {
@@ -1243,6 +1244,30 @@ func TestHeartbeatSourceLanguage(t *testing.T) {
 			false,
 		); got != "Script active aprovado (sha256:abc)\n" {
 			t.Fatalf("approval = %q", got)
+		}
+	})
+
+	t.Run("Should show the source warnings of the agent instances next to each source", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		client := struct {
+			*stubClient
+			agentInstanceNameClient
+		}{
+			stubClient: &stubClient{},
+			agentInstanceNameClient: agentInstanceNameClient{instances: []contract.AgentInstancePayload{{
+				ID: "ainst-demo", AgentName: "coder",
+				Sources: []heartbeat.HeartbeatSourceStatus{{
+					ID: "errors", Script: "errors.py", Status: "ok", LastItemCount: 2,
+					Warnings: []string{"case_key_invalid", "case_key_conflict", "item_status_invalid"},
+				}},
+			}}},
+		}
+		cmd := &cobra.Command{}
+		cmd.SetContext(t.Context())
+		want := "\nInstance ainst-demo\nSources\n" +
+			"  errors  script errors.py  ok  2 items  case_key_invalid  case_key_conflict  item_status_invalid\n"
+		if got := heartbeatSourceStateText(cmd, client, "coder", ""); got != want {
+			t.Fatalf("state = %q, want %q", got, want)
 		}
 	})
 

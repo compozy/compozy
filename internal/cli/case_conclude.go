@@ -78,12 +78,7 @@ func newCaseConcludeCommand(deps commandDeps) *cobra.Command {
 						&out, "%s: %s. %s.\n", OutputHuman.label("Recorded"),
 						caseResultLabel(result.Outcome), OutputHuman.label("Stated by you"),
 					)
-					if result.Case.WorkingSessions > 0 {
-						fmt.Fprintf(
-							&out, "%s: %d. %s.\n", OutputHuman.label("Sessions still working"),
-							result.Case.WorkingSessions, OutputHuman.label("This does not stop them"),
-						)
-					}
+					writeCaseWorkingSessions(&out, result.Case.WorkingSessions)
 					return out.String(), nil
 				},
 			})
@@ -109,16 +104,25 @@ func runCaseWithdraw(cmd *cobra.Command, client caseOutcomeClient, id string) er
 				return OutputHuman.label("You have no statement on this case") + ".\n", nil
 			}
 			return fmt.Sprintf(
-				"%s: %s. %s: %s.\n",
-				OutputHuman.label("Withdrawn"),
+				humanLabel("Withdrawn: %s. The case reads %s.\n"),
 				caseResultLabel(result.Outcome),
-				OutputHuman.label(
-					"The case reads",
-				),
 				caseStateLabel(&cases.Summary{State: result.Case.State, Worked: true}),
 			), nil
 		},
 	})
+}
+
+func writeCaseWorkingSessions(out io.Writer, sessions int) {
+	switch {
+	case sessions == 1:
+		fmt.Fprintln(out, humanLabel("1 session is still working. This does not stop it."))
+	case sessions > 1:
+		fmt.Fprintf(
+			out,
+			humanLabel("%s sessions are still working. This does not stop them.\n"),
+			humanNumber(int64(sessions)),
+		)
+	}
 }
 
 // caseResultLabel names a result. A stated one has no label of its own.
@@ -137,12 +141,4 @@ func caseResultLabel(outcome *cases.Outcome) string {
 	default:
 		return outcome.Kind
 	}
-}
-
-func writeCaseResult(out io.Writer, outcome *cases.Outcome) {
-	fmt.Fprintf(out, "%s: %s %s", OutputHuman.label("Result"), caseResultLabel(outcome), outcome.URL)
-	if outcome.StatedBy != "" {
-		fmt.Fprintf(out, " (%s: %s)", OutputHuman.label("Stated by"), outcome.StatedBy)
-	}
-	fmt.Fprintln(out)
 }

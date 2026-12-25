@@ -1966,6 +1966,7 @@ func TestAgentCheckInLanguage(t *testing.T) {
 
 func TestAgentReadCommands(t *testing.T) {
 	testQuietTimeFilters(t)
+	testQuietWorkspace(t)
 	t.Run("Should render proposal state and tool summaries in CLI text", func(t *testing.T) {
 		t.Parallel()
 		reports := instanceReportsText(

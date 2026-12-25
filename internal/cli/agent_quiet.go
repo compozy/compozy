@@ -36,6 +36,9 @@ func newAgentInstanceQuietCommand(deps commandDeps) *cobra.Command {
 	for _, name := range []string{cliInstanceKey, workspaceSkillSource, cliSinceKey, cliUntilKey, cliReasonKey} {
 		cmd.Flags().String(name, "", "Filter by "+name)
 	}
+	cmd.Flags().Lookup(cliSinceKey).Usage = "From a date, a time or a duration such as 24h"
+	cmd.Flags().Lookup(cliUntilKey).Usage = "Before a date, a time or a duration such as 24h"
+	cmd.Flags().Lookup(workspaceSkillSource).Usage = "Filter by workspace ID, name or path"
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		base, err := clientFromDeps(deps)
 		if err != nil {
@@ -54,6 +57,13 @@ func newAgentInstanceQuietCommand(deps commandDeps) *cobra.Command {
 			value, err = checkInTimeFilter(name, value, deps.now)
 			if err != nil {
 				return err
+			}
+			if value != "" && name == workspaceSkillSource {
+				resolved, err := resolveWorkspaceCandidate(cmd.Context(), cmd, base, value, workspaceResolutionFlag)
+				if err != nil {
+					return err
+				}
+				value = resolved.ID
 			}
 			if value != "" {
 				query.Set(name, value)
@@ -138,7 +148,7 @@ func checkInTimeFilter(name, value string, now func() time.Time) (string, error)
 	if name != cliSinceKey && name != cliUntilKey || value == "" {
 		return value, nil
 	}
-	at, err := parseSinceFlag(value, now)
+	at, err := parseCheckInTime(value, now)
 	if err != nil {
 		return "", fmt.Errorf("--%s: %w", name, err)
 	}
@@ -146,6 +156,14 @@ func checkInTimeFilter(name, value string, now func() time.Time) (string, error)
 		return "", nil
 	}
 	return at.UTC().Format(time.RFC3339Nano), nil
+}
+
+// parseCheckInTime also reads a plain date, as the start of that day where the operator is.
+func parseCheckInTime(value string, now func() time.Time) (time.Time, error) {
+	if day, err := time.ParseInLocation(time.DateOnly, strings.TrimSpace(value), time.Local); err == nil {
+		return day.UTC(), nil
+	}
+	return parseSinceFlag(value, now)
 }
 
 func quietClock(raw string) string {

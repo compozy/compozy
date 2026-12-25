@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"net/url"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -165,7 +164,7 @@ func TestCaseConcludeCommand(t *testing.T) {
 			t.Fatal(err)
 		}
 		if client.request.Kind != "resolved" || client.request.Note != "Confirmed" ||
-			!strings.Contains(out, "Resolved. Stated by you.") || !strings.Contains(out, "Sessions still working: 2") {
+			out != "Recorded: Resolved. Stated by you.\n2 sessions are still working. This does not stop them.\n" {
 			t.Fatalf("request=%+v out=%q", client.request, out)
 		}
 	})
@@ -185,7 +184,7 @@ func TestCaseConcludeCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if client.withdrawn != "case-example" || !strings.Contains(out, "Withdrawn: Resolved.") {
+		if client.withdrawn != "case-example" || out != "Withdrawn: Resolved. The case reads In progress.\n" {
 			t.Fatalf("withdrawn=%q out=%q", client.withdrawn, out)
 		}
 	})
