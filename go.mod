@@ -257,4 +257,4 @@ tool github.com/sqlc-dev/sqlc/cmd/sqlc
 
 replace github.com/compozy/compozy/sdk/go => ./sdk/go
 
-replace github.com/coder/acp-go-sdk => github.com/compozy/acp-go-sdk v0.13.6-0.20261108202101-365be815fac8
+replace github.com/coder/acp-go-sdk => github.com/compozy/acp-go-sdk v0.13.6-0.20261225235216-03865e5a8713
