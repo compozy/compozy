@@ -1,13 +1,12 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { toast } from "@compozy/ui";
-
 import {
   TERMINAL_INPUT_TOAST_PREFIX,
   type AttentionDelivery,
   type AttentionDeliveryContext,
 } from "../lib/attention-delivery";
 import type { OsAttentionSections } from "../lib/attention-model";
+import { dismissAttentionNotice, shownAttentionNotices } from "../lib/attention-notices";
 import {
   createTerminalInputTold,
   takeTerminalInputDeliveries,
@@ -24,7 +23,7 @@ export interface TerminalInputNoticesOptions {
   deliver: (batch: AttentionDelivery[]) => void;
 }
 
-/** Tells each new terminal request once, and takes its toast away when the request ends. */
+/** Tells each new terminal request once, and takes its notice away when the request ends. */
 export function useTerminalInputNotices({
   sections,
   current,
@@ -46,10 +45,9 @@ export function useTerminalInputNotices({
   useEffect(() => {
     if (!current || !complete) return;
     const open = new Set(terminalInputRows(sections.needsYou).map(row => row.id));
-    for (const id of toast.activeIds()) {
-      const key = String(id);
+    for (const key of shownAttentionNotices()) {
       if (!key.startsWith(TERMINAL_INPUT_TOAST_PREFIX)) continue;
-      if (!open.has(key.slice(TERMINAL_INPUT_TOAST_PREFIX.length))) toast.dismiss(id);
+      if (!open.has(key.slice(TERMINAL_INPUT_TOAST_PREFIX.length))) dismissAttentionNotice(key);
     }
   }, [complete, current, sections.needsYou]);
 }

@@ -25,6 +25,7 @@ import {
   subscribeMCPAuthGrantRejections,
   subscribeOperatorNotifications,
 } from "../lib/attention-edge-bus";
+import { dismissAttentionNotice, shownAttentionNotices } from "../lib/attention-notices";
 import type { PresentAttentionToast } from "../lib/attention-toast-request";
 import { systemNotificationContent } from "../lib/attention-notification-content";
 import { createAttentionSoundPlayer } from "../lib/attention-sound";
@@ -211,7 +212,7 @@ export function useAttentionNotifier({
     }
   }, [bellOpen]);
 
-  // Dismiss stale needs-you toasts as soon as their session resolves.
+  // Withdraw stale needs-you notices as soon as their session resolves.
   // The bell ledger caps responses at 100 combined items across all kinds, so
   // absence from `sections.needsYou` only proves resolution when `sectionsComplete`
   // is true; otherwise only confirmed finished rows and SSE resolution edges dismiss.
@@ -224,15 +225,14 @@ export function useAttentionNotifier({
     for (const row of sections.finished) {
       if (row.kind === "session") finishedSessionIds.add(row.id);
     }
-    for (const id of toast.activeIds()) {
-      const key = String(id);
+    for (const key of shownAttentionNotices()) {
       if (!key.startsWith(NEEDS_YOU_TOAST_PREFIX)) continue;
       const sessionId = key.slice(NEEDS_YOU_TOAST_PREFIX.length);
       if (
         finishedSessionIds.has(sessionId) ||
         (streamLive && sectionsComplete && !activeNeedsYouIds.has(sessionId))
       ) {
-        toast.dismiss(id);
+        dismissAttentionNotice(key);
       }
     }
   }, [sections.needsYou, sections.finished, sectionsComplete, streamLive]);
@@ -318,7 +318,7 @@ export function useAttentionNotifier({
       now: () => Date.now(),
       getContext: () => contextRef.current,
       deliver: batch => renderRef.current(batch),
-      onResolveNeedsYou: sessionId => toast.dismiss(needsYouToastKey(sessionId)),
+      onResolveNeedsYou: sessionId => dismissAttentionNotice(needsYouToastKey(sessionId)),
       seenNotificationIds: toldOperatorNotifications,
     });
     engineRef.current = engine;
