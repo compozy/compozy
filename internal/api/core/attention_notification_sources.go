@@ -161,10 +161,18 @@ func sessionNotificationQueryItems(
 					"session", info.ProfileID, info.WorkspaceID, info.ID, string(badge),
 					strconv.FormatInt(sessionNotificationRevision(info), 10),
 				),
-				Kind: "session", SourceID: info.ID, WorkspaceID: info.WorkspaceID, Title: title,
-				Detail: reason, DetailSource: detailSource, Badge: string(badge), AgentName: info.AgentName, OccurredAt: at,
-				SessionType: string(info.Type), InstanceID: info.InstanceID,
-				Finished: class == session.AttentionFinished,
+				Kind:         "session",
+				SourceID:     info.ID,
+				WorkspaceID:  info.WorkspaceID,
+				Title:        title,
+				Detail:       reason,
+				DetailSource: detailSource,
+				Badge:        string(badge),
+				AgentName:    info.AgentName,
+				OccurredAt:   at,
+				SessionType:  string(info.Type),
+				InstanceID:   info.InstanceID,
+				Finished:     class == session.AttentionFinished,
 			})
 		}
 		if !page.HasMore {
