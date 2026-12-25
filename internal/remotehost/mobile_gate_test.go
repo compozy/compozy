@@ -72,7 +72,13 @@ func TestAdmitMobile(t *testing.T) {
 			`{"answers":[{"text":"ok"},{"cancel":true}]}`, `{"answers":[{"answers":[]}]}`,
 			`{"answers":[{"text":"one","text":"two"}]}`, `{"answers":[null]}`, `{"answers":null}`, `{"answers":{}}`,
 		} {
-			if err := AdmitMobile(phone, http.MethodPost, session+"/clarifications/:request_id/answer", nil, []byte(body)); err == nil {
+			if err := AdmitMobile(
+				phone,
+				http.MethodPost,
+				session+"/clarifications/:request_id/answer",
+				nil,
+				[]byte(body),
+			); err == nil {
 				t.Fatalf("AdmitMobile(%s) accepted an invalid grouped answer", body)
 			}
 		}

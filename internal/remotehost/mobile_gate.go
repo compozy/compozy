@@ -231,7 +231,11 @@ func admitMobileFields(op MobileOperation, body []byte) error {
 			return errMobileBodyInvalid
 		}
 		for _, answer := range answers {
-			if _, err := admitMobileObject(answer, []string{"choice_index", "choice_indices", fieldText}, "answers."); err != nil {
+			if _, err := admitMobileObject(
+				answer,
+				[]string{"choice_index", "choice_indices", fieldText},
+				"answers.",
+			); err != nil {
 				return err
 			}
 		}

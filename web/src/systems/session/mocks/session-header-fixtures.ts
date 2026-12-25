@@ -4,7 +4,7 @@ import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { sessionOriginView } from "@/systems/session/lib/session-origin";
 import { SESSION_LINK_SETS } from "@/systems/session/mocks/session-links-fixtures";
 import { linkFacts } from "@/systems/session/lib/session-linked-work";
-import type { WorktreeChipState } from "@/systems/workspace/components/worktree-state-chip";
+import type { WorktreeChipState } from "@/systems/workspace";
 import type { SessionStatusMove } from "@/systems/session/components/session-status-line";
 import { COMPUTERS_PRO, LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 import type { RemoteSessionRowEntry } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
