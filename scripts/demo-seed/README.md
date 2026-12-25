@@ -181,7 +181,7 @@ The workflow stores JPEG candidates for seven days. It cannot publish them.
 
 1. Download the `northstar-product-captures` artifact from the workflow run.
 2. Inspect every image for current navigation, accurate content, complete text and settled data.
-3. Use the `review` folder only to diagnose a failed scene. Never ship its files.
+3. Inspect the `qa` folder at 320 and 2560 pixels in both themes. Never publish the `qa` or `review` folders.
 4. Copy the selected images into `imgs/readme/`, `packages/site/public/images/landing/` and `packages/site/components/marketplace/assets/`.
 5. Keep the original dimensions. Update the alt text in both site languages and the README.
 6. Keep the release images in `packages/site/public/images/changelog/` unchanged.

@@ -75,7 +75,7 @@ async function frame(folder, name, height = 1000, target = page, customViewport 
     animations: "disabled",
     caret: "hide",
     // The mock provider repeats notifications during recording. Keep the underlying app intact.
-    style: "[data-sonner-toaster] { visibility: hidden !important }",
+    style: folder === "qa" ? "" : "[data-sonner-toaster] { visibility: hidden !important }",
   });
 }
 
@@ -254,12 +254,78 @@ async function terminalSplit() {
   await capture("s-desktops");
 }
 
+// The shell review uses the same viewport limits as the language journey.
+// These frames include live notifications and are never copied to public pages.
+async function shellReview() {
+  const slot = name => page.locator(`[data-slot="${name}"]:visible`);
+  const test = id => page.getByTestId(id);
+  await visit("/settings/appearance", "settings");
+  for (const theme of ["dark", "light"]) {
+    await test(`os-appearance-theme-${theme}`).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    for (const viewport of [
+      { width: 2560, height: 1440 },
+      { width: 320, height: 800 },
+    ]) {
+      const suffix = `${theme}-${viewport.width}`;
+      const shot = name => frame("qa", `${name}-${suffix}`, viewport.height, page, true);
+      const overlay = async (name, open, panel) => {
+        await open();
+        await panel.waitFor();
+        await shot(name);
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden" });
+      };
+      await page.setViewportSize(viewport);
+      await shot("settings");
+      await overlay(
+        "about",
+        async () => {
+          await slot("os-menubar-logo").click();
+          await test("os-menu-about").click();
+        },
+        test("os-about-dialog")
+      );
+      await overlay(
+        "shortcuts",
+        () => page.keyboard.press("Shift+Slash"),
+        test("os-shortcuts-dialog")
+      );
+      await overlay(
+        "desktops",
+        () => slot("os-menubar-desktops").click(),
+        slot("desktops-overview")
+      );
+      await overlay(
+        "projects",
+        async () => {
+          await projectPicker.click();
+          await page.getByRole("menuitem", { name: /^(Project|Workspace) picker/ }).click();
+        },
+        test("os-workspaces-overview")
+      );
+      await overlay("attention", () => slot("os-menubar-bell").click(), test("os-attention-bell"));
+      await overlay(
+        "palette",
+        () => slot("os-menubar-command").click(),
+        test("os-command-palette")
+      );
+      await overlay(
+        "terminal",
+        () => page.locator('[data-slot="os-dock-item"][data-app="terminal"]:visible').click(),
+        test("terminal-launcher")
+      );
+    }
+  }
+}
+
 try {
   await page.goto(origin);
   await page.getByTestId("os-desktop").waitFor();
   await sessionsAndBoard();
   await appWindows();
   await scene("terminal", terminalSplit);
+  await scene("shell", shellReview);
 } finally {
   await browser.close();
 }
