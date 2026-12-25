@@ -298,6 +298,7 @@ async function start(): Promise<void> {
   });
   await publishLegacyControl(paths, error => logger.error("publish legacy control", error));
   const bootControl = createBootControl({
+    bootPage: () => boot?.page() ?? null,
     openLogs: async () => await shell.openPath(paths.logs),
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
@@ -307,9 +308,7 @@ async function start(): Promise<void> {
     },
     forward: async (method, params) => await controlHandler(method, params),
   });
-  ipcMain.handle("boot:control", async (_event, method: unknown, params: unknown) =>
-    bootControl(method, params)
-  );
+  ipcMain.handle("boot:control", bootControl);
 
   const runner = new BootstrapRunner({
     bundlePath: resources.bundle,

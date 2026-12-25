@@ -17,6 +17,7 @@ import type { AttentionBadge } from "./attention-badge";
 import type { DirectoryDialog } from "./directory-dialog";
 import type { FileOpener } from "./file-opener";
 import { GlobalShortcutPolicy } from "../shortcuts/global-shortcut-policy";
+import { isMainFrameOf } from "../window/main-frame";
 import type { WindowTheme } from "../window/window-theme";
 
 /** The product window and the loopback origin it serves, while one is attached. */
@@ -34,16 +35,14 @@ export function isProductMainFrame(
   target: ProductTarget | null
 ): boolean {
   if (!target || target.window.isDestroyed()) return false;
-  const frame = event.senderFrame;
-  if (!frame || frame !== event.sender.mainFrame) return false;
-  if (event.sender !== target.window.webContents) return false;
+  if (!isMainFrameOf(event, target.window.webContents)) return false;
   let origin: string;
   try {
     origin = new URL(target.origin).origin;
   } catch {
     return false;
   }
-  return frame.origin === origin;
+  return event.senderFrame?.origin === origin;
 }
 
 export class ProductBridgeController {
@@ -84,11 +83,13 @@ export class ProductBridgeController {
       if (!validProductParams(method, params)) {
         throw new TypeError("Product action parameters are invalid.");
       }
-      if (method === "locale.get" || method === "locale.set") {
-        if (!isProductMainFrame(event, this.#productTarget())) {
-          throw new Error("The product action is not allowed from this frame.");
-        }
-        if (method === "locale.get") return this.#locale.preference;
+      // Every action passes this check, so a new method cannot miss it.
+      const target = this.#productTarget();
+      if (!target || !isProductMainFrame(event, target)) {
+        throw new Error("The product action is not allowed from this frame.");
+      }
+      if (method === "locale.get") return this.#locale.preference;
+      if (method === "locale.set") {
         const report = params as LocaleParams;
         await this.#locale.set(report);
         return report.preference;
@@ -103,28 +104,18 @@ export class ProductBridgeController {
         return { path: await this.#directories.pick(event.sender, default_path) };
       }
       if (method === "attention.set_badge") {
-        if (!isProductMainFrame(event, this.#productTarget())) {
-          throw new Error("The product action is not allowed from this frame.");
-        }
         const { count } = params as AttentionBadgeParams;
         this.#badge.report(count, event.sender);
         return { count };
       }
-      if (
-        method === "files.open_in_editor" ||
-        method === "files.open_with" ||
-        method === "files.list_open_targets"
-      ) {
-        const target = this.#productTarget();
-        if (!isProductMainFrame(event, target)) {
-          throw new Error("The product action is not allowed from this frame.");
-        }
-        if (method === "files.list_open_targets")
-          return (await this.#files.listOpenTargets?.()) ?? [];
-        if (method === "files.open_with") {
-          return await this.#files.openWith(params as OpenWithParams, target?.window ?? null);
-        }
-        return await this.#files.open(params as OpenInEditorParams, target?.window ?? null);
+      if (method === "files.list_open_targets") {
+        return (await this.#files.listOpenTargets?.()) ?? [];
+      }
+      if (method === "files.open_with") {
+        return await this.#files.openWith(params as OpenWithParams, target.window);
+      }
+      if (method === "files.open_in_editor") {
+        return await this.#files.open(params as OpenInEditorParams, target.window);
       }
       if (method === "global_shortcuts.sync") {
         return this.#shortcuts.sync((params as { bindings: GlobalShortcutBinding[] }).bindings);

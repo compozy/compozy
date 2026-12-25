@@ -1753,7 +1753,14 @@ test("E2E-015 E2E-025: cold-start deep links and CLI paths preserve the validati
   await expect(product).toHaveURL(/\/loops(?:\?|$)/u);
   await hostile.cli(["app", "open", "/tasks"]);
   await expect(product).toHaveURL(/\/sessions(?:\?|$)/u);
-  for (const invalid of ["../etc", "/../etc", "//host", "/http://evil.com", "/bad\\path"]) {
+  for (const invalid of [
+    "../etc",
+    "/../etc",
+    "//host",
+    "/http://evil.com",
+    "/bad\\path",
+    "/api/status",
+  ]) {
     expect(await invalidAppOpenCode(hostile, invalid)).toBe("invalid_target_path");
   }
 });

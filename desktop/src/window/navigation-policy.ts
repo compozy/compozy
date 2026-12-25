@@ -41,6 +41,20 @@ function isAPIDocument(target: URL): boolean {
   }
 }
 
+/** A base for product paths. A valid path never leaves it. */
+const PATH_ORIGIN = "http://127.0.0.1";
+
+/**
+ * Applies the document rule to a path from a link or from the CLI. The shell loads that path
+ * itself, and Electron reports no navigation for such a load.
+ */
+export function isProductPath(path: string): boolean {
+  return (
+    URL.canParse(path, PATH_ORIGIN) &&
+    classifyNavigation(new URL(path, PATH_ORIGIN).toString(), PATH_ORIGIN) === "allow"
+  );
+}
+
 /** Allows SPA navigation while blocking same-origin API documents from replacing the app. */
 export function classifyNavigation(raw: string, daemonOrigin: string): NavigationDecision {
   const target = parsed(raw);
