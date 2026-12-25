@@ -7,6 +7,19 @@ import (
 	"os"
 )
 
+// ErrNotPrivate reports a file or directory that a different user can reach.
+var ErrNotPrivate = errors.New("fileutil: access is not private")
+
+// SetPrivatePermissions gives the current user sole access to path: perm on Unix, and a protected
+// ACL on Windows, where a new entry otherwise keeps the access of its folder. Use it only on a file
+// or directory that CompozyOS owns completely. On the home it would reach each worktree.
+func SetPrivatePermissions(path string, perm os.FileMode) error {
+	if err := os.Chmod(path, perm); err != nil {
+		return err
+	}
+	return protectPrivatePath(path)
+}
+
 // CheckPrivateFile validates permissions on the same regular-file handle used for I/O.
 func CheckPrivateFile(file *os.File) error {
 	info, err := ensureRegularFile(file)

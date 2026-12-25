@@ -73,6 +73,9 @@ func OpenSQLiteUpgradeSource(
 	if err := source.lock(ctx); err != nil {
 		return nil, errors.Join(err, source.Close())
 	}
+	if err := restrictSQLiteUpgradeLiveFile(path); err != nil {
+		return nil, errors.Join(fmt.Errorf("store: restrict upgrade source: %w", err), source.Close())
+	}
 	return source, nil
 }
 
