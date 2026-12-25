@@ -21,8 +21,12 @@ compozy daemon start
 ```
 
 The CLI starts a detached child process, redirects the child stdout and stderr to
-`$COMPOZY_HOME/logs/compozy.log`, and waits for daemon readiness. Readiness is checked by polling the daemon
-status API every 100 ms for up to 15 seconds.
+`$COMPOZY_HOME/logs/daemon-stdio.log`, and waits until the daemon is ready. The wait has no time limit while
+the child runs, because an upgrade of the data can take some minutes. The command prints a line on stderr
+when the start takes longer than 15 seconds.
+
+If the child exits before it is ready, the command prints the last lines of that log. See
+[Troubleshooting](/docs/operations/troubleshooting#detached-start-exits-before-readiness).
 
 Use foreground mode when you are debugging startup or when a service manager should own the process:
 
@@ -45,6 +49,8 @@ Use `compozy status` for the process-level status:
 compozy status
 compozy status --output json
 ```
+
+`compozy daemon status` is the same command.
 
 The command first calls `/api/status` over the Unix domain socket. If the socket is not
 available, it falls back to `$COMPOZY_HOME/daemon.json` and verifies whether the recorded PID is alive.
@@ -222,7 +228,8 @@ compozy daemon stop
 ```
 
 The CLI reads `$COMPOZY_HOME/daemon.json`, verifies that the PID is alive, asks the daemon to stop, and
-waits until the daemon releases its home. This command also works when `config.toml` does not load.
+waits until the daemon releases its home. It prints how long the daemon has to end its active work. This
+command also works when `config.toml` does not load.
 
 When the user service owns the daemon, the command stops the service. The daemon stays stopped until the
 next login or the next `compozy daemon start`. The command tells you when the service starts the daemon
@@ -290,14 +297,15 @@ session work alone.
 
 ## Know the runtime files
 
-| File                             | Purpose                                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `$COMPOZY_HOME/daemon.lock`      | Advisory flock used to prevent two daemons from managing the same home directory.                              |
-| `$COMPOZY_HOME/daemon.json`      | Discovery file with PID, HTTP port, and start time.                                                            |
-| `$COMPOZY_HOME/daemon.sock`      | Unix domain socket for local CLI and API traffic.                                                              |
-| `$COMPOZY_HOME/logs/compozy.log` | Structured daemon log file and detached child stdout/stderr target.                                            |
-| `$COMPOZY_HOME/compozy.db`       | Global SQLite catalog for sessions, workspaces, Loops, executions, automation, extensions, and archived Tasks. |
-| `$COMPOZY_HOME/sessions/`        | Per-session directories with event databases and metadata.                                                     |
+| File                                  | Purpose                                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/daemon.lock`           | Advisory flock used to prevent two daemons from managing the same home directory.                              |
+| `$COMPOZY_HOME/daemon.json`           | Discovery file with PID, HTTP port, and start time.                                                            |
+| `$COMPOZY_HOME/daemon.sock`           | Unix domain socket for local CLI and API traffic.                                                              |
+| `$COMPOZY_HOME/logs/compozy.log`      | Structured daemon log file.                                                                                    |
+| `$COMPOZY_HOME/logs/daemon-stdio.log` | Stdout and stderr of the detached child, with the cause of a failed start.                                     |
+| `$COMPOZY_HOME/compozy.db`            | Global SQLite catalog for sessions, workspaces, Loops, executions, automation, extensions, and archived Tasks. |
+| `$COMPOZY_HOME/sessions/`             | Per-session directories with event databases and metadata.                                                     |
 
 See [File Locations](/docs/configuration/file-locations) for the full home directory map.
 

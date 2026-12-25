@@ -13,11 +13,11 @@ Use este guia se um comando de operação falhar ou se o daemon apresentar um co
 
 ## O daemon informa que já está em execução
 
-| Campo       | O que verificar                                                                                                                          |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Sintomas    | `cli: daemon already running (pid=12345)` ou `daemon: already running with pid 12345`.                                                   |
-| Diagnóstico | Um processo ativo mantém o arquivo de bloqueio ou `daemon.json` aponta para um processo ainda em execução.                               |
-| Solução     | Use o daemon existente ou interrompa-o com `compozy daemon stop`. Mantenha `daemon.lock` enquanto o processo com esse PID estiver ativo. |
+| Campo       | O que verificar                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sintomas    | ``error: daemon already running (pid=12345); start it again with `compozy daemon restart` `` ou `error: daemon: already running with pid 12345`. |
+| Diagnóstico | Um processo ativo mantém o arquivo de bloqueio ou `daemon.json` aponta para um processo ainda em execução.                                       |
+| Solução     | Use o daemon existente ou interrompa-o com `compozy daemon stop`. Mantenha `daemon.lock` enquanto o processo com esse PID estiver ativo.         |
 
 Inspecione os arquivos atuais de descoberta.
 
@@ -30,27 +30,46 @@ cat "$COMPOZY_HOME/daemon.lock"
 
 Se o PID registrado estiver inativo, uma nova inicialização do daemon deve obter o bloqueio e remover o caminho obsoleto do socket. Ela também deve encerrar os processos filhos órfãos do daemon anterior.
 
-## A inicialização em segundo plano excede o tempo limite ou termina antes de o daemon ficar pronto
+## A inicialização em segundo plano termina antes de o daemon ficar pronto
 
 | Campo       | O que verificar                                                                                                                                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sintomas    | `cli: daemon did not become ready before timeout` ou `cli: detached daemon exited before readiness`.                                                                                                                 |
+| Sintomas    | `error: detached daemon exited before readiness`, seguido das últimas linhas do log de inicialização do daemon.                                                                                                      |
 | Diagnóstico | O processo filho em segundo plano falhou antes de disponibilizar `/api/status` via UDS. As causas comuns incluem configuração inválida, conflito de porta ou de caminho do socket e falha ao abrir o banco de dados. |
-| Solução     | Leia as linhas mais recentes do log. Depois, inicie o daemon em primeiro plano para ver diretamente o erro de inicialização.                                                                                         |
+| Solução     | Leia as linhas do log que o comando mostra. Depois, execute `compozy doctor`, que também funciona sem um daemon.                                                                                                     |
 
-Comandos
+O comando aguarda enquanto o novo processo está em execução. Uma atualização dos dados pode levar alguns minutos, e o comando mostra uma linha de progresso durante esse tempo. Não interrompa o processo.
+
+Se as linhas mostradas não indicarem a causa, leia os logs ou inicie o daemon em primeiro plano.
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
+compozy doctor
+tail -n 120 "$COMPOZY_HOME/logs/daemon-stdio.log" "$COMPOZY_HOME/logs/compozy.log"
 compozy daemon start --foreground
 ```
 
-Corrija o erro informado em primeiro plano e inicie o daemon normalmente.
+Corrija o erro informado e inicie o daemon normalmente.
 
 ```bash
 compozy daemon start
 ```
+
+## O daemon não responde a tempo
+
+| Campo       | O que verificar                                                                                                                                                |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | Um comando termina com o código 69 e informa que uma requisição ficou sem resposta (`got no answer in 30s`). Com `-o json`, `code` é `daemon_request_timeout`. |
+| Diagnóstico | O daemon aceitou a conexão, mas a operação demorou mais que `client.request_timeout`. O limite encerra apenas a espera do comando.                             |
+| Solução     | Execute `compozy status`. Após um comando que altera algo, confira o resultado antes de enviá-lo novamente, porque o daemon ainda pode concluir a alteração.   |
+
+Aguarde mais tempo em um único comando.
+
+```bash
+COMPOZY_CLIENT_TIMEOUT=5m compozy worktree list
+```
+
+Para manter uma espera maior, defina [`client.request_timeout`](/docs/configuration/config-toml) em `config.toml`.
 
 ## Uma configuração inválida impede a inicialização do aplicativo para desktop
 

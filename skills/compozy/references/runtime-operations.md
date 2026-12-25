@@ -4,6 +4,7 @@
 
 - Operating model and updating
 - Daemon drain
+- CLI errors and exit codes
 - Session lifecycle and CLI
 - HTML pages for the operator
 - User scope and All projects
@@ -75,6 +76,23 @@ Confirm drain through `.daemon.status == "draining"` in `compozy status -o json`
 While the daemon is starting, new prompts return `503` with code `daemon_starting`,
 `retryable: true`, and `daemon starting, retry when ready`. Wait for readiness before retrying
 the same message identity. This is distinct from an operator drain, whose existing refusal stays unchanged.
+
+## CLI Errors And Exit Codes
+
+A failed command with `-o json` writes one JSON object to stderr: `error` has the text and `code` has the
+reason. With `-o jsonl` the line is `{"type":"error","error":{...}}`. Branch on `code`, not on the text.
+Errors without a more exact code use `usage_error`, `unavailable`, `timeout`, `canceled`, or
+`command_failed`.
+
+- Exit code 2: a subcommand, a flag, or an output format is not valid. The command did nothing.
+- Exit code 69: the daemon does not answer (`daemon_unavailable`), or a request got no answer in time
+  (`daemon_request_timeout`). After a timeout, a change can still complete. Read the result before you send
+  the command again. `COMPOZY_CLIENT_TIMEOUT` or `client.request_timeout` sets a longer wait.
+
+With `-o json`, `jsonl`, or `toon`, stderr has no progress line and no configuration warning. Run
+`compozy config validate -o json` to read the warnings. `compozy daemon status` is the same command as
+`compozy status`. A human table in a terminal hides empty columns and shortens long text: use `-o json`,
+or `--wide` for a person.
 
 ## Session Lifecycle
 
@@ -315,7 +333,7 @@ the daemon runs.
 
 Treat `transcript_marker.file_mutation_unverified` as a required verification signal: one or more persisted `edit` mutations failed without a later successful mutation for the same path in that turn. Inspect the bounded paths and verify them before trusting completion claims; the marker is advisory and does not replace filesystem inspection.
 
-The HTTP/UDS stream defaults to `transcript_snapshot`, batched `transcript_delta`, and terminal `session_stopped` frames. Reconnect with the last SSE cursor plus the snapshot's `epoch` and `generation`; a fence mismatch returns an explicit reset snapshot. A reconnect at the current watermark receives an empty `transcript_delta` with `has_more: false`; it confirms catch-up without advancing the cursor. The removed `replay` query is invalid. Use `frames=raw` for persisted `SessionEventPayload` rows; `compozy session events --follow` already requests raw frames.
+The HTTP/UDS stream defaults to `transcript_snapshot`, batched `transcript_delta`, and terminal `session_stopped` frames. Reconnect with the last SSE cursor plus the snapshot's `epoch` and `generation`; a fence mismatch returns an explicit reset snapshot. A reconnect at the current watermark receives an empty `transcript_delta` with `has_more: false`; it confirms catch-up without advancing the cursor. The removed `replay` query is invalid. Use `frames=raw` for persisted `SessionEventPayload` rows; `compozy session events --follow` already requests raw frames, and it connects again after the last event when the daemon restarts.
 
 ### Context window and bounded rebuilds
 
@@ -602,6 +620,7 @@ cannot be validated fail closed.
     compozy session fork <session-id> --message-id <message-id> -o json
     compozy session compact <session-id> -o json
     compozy session prompt <session-id> "Summarize the last three tool results."
+    compozy session prompt <session-id> --message-file ./request.md -o json
     compozy session runtime set <session-id> --provider cursor --model claude-opus-5 --reasoning-effort high --speed fast --acp-toggle thinking=true
     compozy session runtime clear <session-id>
     compozy session resume <session-id>
@@ -1041,6 +1060,14 @@ both original values together:
 
 The same rule applies to `--queue`, `--interrupt`, and `--steer`. Do not supply either identity flag
 by itself. `--cancel` does not accept prompt identity flags.
+
+Use `--message-file <path>` in place of the message argument for a long text or a text with quotes. The
+value `-` reads standard input. `compozy session continue` and `compozy spawn` accept the same flag.
+
+In human mode, `compozy session prompt` writes the answer to stdout when it arrives and the state of the
+turn to stderr. `-o jsonl` streams each event, and `-o json` prints the record after the turn ends. The
+turn continues when the command stops: read it with `compozy session history <session-id>`, or stop it
+with `compozy session prompt-cancel <session-id>`.
 
 `compozy session prompt` sends operator input by default, even inside a managed session (stderr prints
 a hint). Origin stamping is opt-in: `--from-session auto` uses the managed session's
@@ -1909,6 +1936,9 @@ database backups in `backups/` are excluded from support bundles. Historical Tas
 archived read-only and can be exported offline with `compozy tasks-archive export --out <file>`.
 
 For `legacy_database`, stop CompozyOS and preserve a cold copy of the complete containing `COMPOZY_HOME` or workspace `.compozy` family. Identify the originating release and a supported lossless upgrade path; if none exists, report the migration gap instead of resetting released user state. Preserve every sibling database and SQLite sidecar together; never edit migration history or move one live file. For `schema_ahead`, first use a newer compatible CompozyOS binary against the stopped, intact family—the state-preserving recovery. A separate fresh home is not recovery of the existing data; data loss requires the operator's explicit recorded decision. If CompozyOS reports SQLite corruption, stop it and cold-copy the complete containing family before inspection. CompozyOS leaves the named database and its `-wal` and `-shm` sidecars unchanged instead of quarantining or recreating them; diagnose a copy, then restore a complete known-good family and preserve retained state while an explicit recovery/migration decision is made. Stopped-daemon provider-auth, extension, and MCP-auth direct opens emit one JSON error document with `diagnostic.code` set to `legacy_database` or `schema_ahead`; use its surface and canonical-path evidence instead of parsing prose. `compozy doctor -o json` runs diagnostic probes; `--only`, `--exclude`, and `--quiet` bound the probe set for agents. Its `runtime.memory` item reports the latest daemon-owned heap, goroutine, uptime, and resident-memory snapshot. Treat `resident_memory_kind=peak` as a high-water mark, not current use. When `enabled=false`, set `daemon.memory_report_interval` above zero and restart the daemon; there is no native doctor tool.
+
+Commands with `--follow` (`compozy logs`, `compozy session events`, `compozy extension logs`) connect again
+after the last event for about two minutes when the daemon restarts. Then they exit with code 69.
 
 `compozy logs --follow -o jsonl` streams redacted runtime logs over SSE. Use filters such as `--session`, `--workspace`, `--run`, `--actor kind:id`, `--provider`, `--component`, `--outcome`, and `--error-only` before broad log reads.
 

@@ -202,6 +202,22 @@ curl -N -X POST http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234
   }'
 ```
 
+The command writes the answer of the agent to stdout when it arrives. It writes the state of the turn,
+such as a tool call or a pending permission, to stderr. A pipe therefore receives only the answer. With
+`-o json`, the command writes the complete event record after the turn ends.
+
+If you press `Ctrl+C`, only the command stops. The turn continues in the session. Read it with
+`compozy session history <id>`, or stop it with `compozy session prompt-cancel <id>`.
+
+Read a long message from a file, or from standard input with `-`:
+
+```bash
+compozy session prompt sess-1234 --message-file ./review-request.md
+git diff | compozy session prompt sess-1234 --message-file -
+```
+
+`compozy session continue` and `compozy spawn` accept the same flag for their first message.
+
 Pass other advertised select and boolean options with repeatable typed flags. For example, Cursor's
 Opus 5 variants can expose a Thinking toggle:
 

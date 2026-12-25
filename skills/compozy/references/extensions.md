@@ -622,7 +622,8 @@ oldest entry is gone, and unlink/relink starts a new epoch.
 
 For `compozy extension logs --follow -o jsonl`, delta lines are log entries. A reset line has
 `event: "extension_log_reset"`, `stream_epoch`, and the complete replacement `logs` array; process an
-empty array too.
+empty array too. The command connects again when the daemon restarts, and exits with code 69 after about two
+minutes without the daemon.
 
 `compozy extension dev --watch` closes the loop client-side. It polls the source tree every
 `extensions.dev.watch_interval` (default `2s`), skips `.git`, `dist`, and `node_modules`, and rebuilds

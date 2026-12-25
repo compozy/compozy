@@ -19,7 +19,9 @@ Inicie o CompozyOS em segundo plano.
 compozy daemon start
 ```
 
-A CLI inicia um processo filho independente, redireciona stdout e stderr do processo para `$COMPOZY_HOME/logs/compozy.log` e aguarda o daemon ficar pronto. A CLI consulta a API de status do daemon a cada 100 ms por até 15 segundos.
+A CLI inicia um processo filho independente, redireciona stdout e stderr do processo para `$COMPOZY_HOME/logs/daemon-stdio.log` e aguarda o daemon ficar pronto. A espera não tem limite enquanto o processo filho está em execução, porque uma atualização dos dados pode levar alguns minutos. O comando mostra uma linha em stderr quando a inicialização leva mais de 15 segundos.
+
+Se o processo filho terminar antes de ficar pronto, o comando mostra as últimas linhas desse log. Consulte [Solução de problemas](/docs/operations/troubleshooting#detached-start-exits-before-readiness).
 
 Use o primeiro plano para depurar a inicialização ou deixar o processo sob controle de um gerenciador de serviços.
 
@@ -39,6 +41,8 @@ Use `compozy status` para consultar o status do processo.
 compozy status
 compozy status --output json
 ```
+
+`compozy daemon status` é o mesmo comando.
 
 Primeiro, o comando chama `/api/status` pelo socket de domínio Unix. Se o socket estiver indisponível, lê `$COMPOZY_HOME/daemon.json` e verifica se o PID registrado ainda corresponde a um processo ativo.
 
@@ -174,7 +178,7 @@ Para encerrar o daemon de forma controlada, execute o comando a seguir.
 compozy daemon stop
 ```
 
-A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, pede ao daemon que pare e aguarda até que ele libere o diretório inicial. Este comando também funciona quando `config.toml` não carrega.
+A CLI lê `$COMPOZY_HOME/daemon.json`, confirma que o processo com o PID registrado está ativo, pede ao daemon que pare e aguarda até que ele libere o diretório inicial. O comando mostra quanto tempo o daemon tem para encerrar o trabalho ativo. Este comando também funciona quando `config.toml` não carrega.
 
 Quando o daemon pertence ao serviço de usuário, o comando para o serviço. O daemon continua parado até o próximo login ou o próximo `compozy daemon start`. O comando avisa quando o serviço vai iniciar o daemon novamente no login. Para remover o serviço, execute `compozy service uninstall`.
 
@@ -217,14 +221,15 @@ O cancelamento de prompts também respeita o escopo. Primeiro, o CompozyOS envia
 
 ## Arquivos do runtime
 
-| Arquivo                          | Finalidade                                                                                                 |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `$COMPOZY_HOME/daemon.lock`      | Bloqueio consultivo via flock que impede dois daemons de gerenciar o mesmo diretório inicial.              |
-| `$COMPOZY_HOME/daemon.json`      | Arquivo de descoberta com PID, porta HTTP e hora de início.                                                |
-| `$COMPOZY_HOME/daemon.sock`      | Socket de domínio Unix para tráfego local da CLI e da API.                                                 |
-| `$COMPOZY_HOME/logs/compozy.log` | Arquivo de log estruturado do daemon e destino de stdout e stderr do processo filho independente.          |
-| `$COMPOZY_HOME/compozy.db`       | Catálogo SQLite global de sessões, workspaces, Loops, execuções, automações, extensões e Tasks arquivadas. |
-| `$COMPOZY_HOME/sessions/`        | Diretórios por sessão com bancos de eventos e metadados.                                                   |
+| Arquivo                               | Finalidade                                                                                                 |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/daemon.lock`           | Bloqueio consultivo via flock que impede dois daemons de gerenciar o mesmo diretório inicial.              |
+| `$COMPOZY_HOME/daemon.json`           | Arquivo de descoberta com PID, porta HTTP e hora de início.                                                |
+| `$COMPOZY_HOME/daemon.sock`           | Socket de domínio Unix para tráfego local da CLI e da API.                                                 |
+| `$COMPOZY_HOME/logs/compozy.log`      | Arquivo de log estruturado do daemon.                                                                      |
+| `$COMPOZY_HOME/logs/daemon-stdio.log` | Stdout e stderr do processo filho independente, com a causa de uma falha na inicialização.                 |
+| `$COMPOZY_HOME/compozy.db`            | Catálogo SQLite global de sessões, workspaces, Loops, execuções, automações, extensões e Tasks arquivadas. |
+| `$COMPOZY_HOME/sessions/`             | Diretórios por sessão com bancos de eventos e metadados.                                                   |
 
 Consulte [Locais dos arquivos](/docs/configuration/file-locations) para ver o mapa completo do diretório inicial.
 
