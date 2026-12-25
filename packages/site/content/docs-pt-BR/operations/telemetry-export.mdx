@@ -89,7 +89,7 @@ Restart Scope:      daemon
 Status:             --
 Winning Layer:      --
 
-$ compozy daemon stop && compozy daemon start
+$ compozy daemon restart
 $ compozy session prompt sess-9c1e "list my open sessions"
 $ compozy status
 Runtime
@@ -351,7 +351,7 @@ O daemon não encaminha dados se a exportação estiver desativada, inativa (`ob
 
 ```bash
 $ compozy config set observability.otel.forward_to_providers true
-$ compozy daemon stop && compozy daemon start
+$ compozy daemon restart
 ```
 
 ## Custo da exportação

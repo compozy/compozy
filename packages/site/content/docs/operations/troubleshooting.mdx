@@ -38,21 +38,43 @@ path, and clean up orphan child processes from the old daemon.
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Symptoms   | `cli: daemon did not become ready before timeout` or `cli: detached daemon exited before readiness`.                                                                           |
 | Diagnosis  | The detached child failed before `/api/status` became available over UDS. Common causes are invalid config, a port conflict, a socket path conflict, or database open failure. |
-| Resolution | Read the recent log lines, then run foreground mode to see the startup error directly.                                                                                         |
+| Resolution | Read the last lines of both log files, then run foreground mode to see the startup error directly.                                                                             |
 
 Commands:
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
+tail -n 120 "$COMPOZY_HOME/logs/daemon-stdio.log"
 compozy daemon start --foreground
 ```
+
+`compozy.log` records the reason as `daemon: exited with an error`. `daemon-stdio.log` contains errors
+from before the log opened and the trace of a crash.
 
 Fix the error reported by foreground mode, then start normally:
 
 ```bash
 compozy daemon start
 ```
+
+## User service does not start the daemon
+
+| Field      | What to check                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | `cli: the user service daemon did not become ready` or `cli: the user service did not start a daemon for this home`.                              |
+| Diagnosis  | launchd or systemd starts the process again after each failure. The daemon writes the reason of each failure to `$COMPOZY_HOME/logs/compozy.log`. |
+| Resolution | Read the reason, correct it, then start the daemon again. If the binary moved, run `compozy service install`.                                     |
+
+Commands:
+
+```bash
+compozy service status
+grep "daemon: exited with an error" "$COMPOZY_HOME/logs/compozy.log" | tail -n 5
+```
+
+For the raw output of the service, read `$COMPOZY_HOME/logs/daemon-stdio.log` on macOS. On Linux, run
+`journalctl --user -u compozy.service -n 120`.
 
 ## Desktop app could not start because of a config error
 

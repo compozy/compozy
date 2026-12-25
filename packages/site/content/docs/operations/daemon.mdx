@@ -21,8 +21,11 @@ compozy daemon start
 ```
 
 The CLI starts a detached child process, redirects the child stdout and stderr to
-`$COMPOZY_HOME/logs/compozy.log`, and waits for daemon readiness. Readiness is checked by polling the daemon
+`$COMPOZY_HOME/logs/daemon-stdio.log`, and waits for daemon readiness. Readiness is checked by polling the daemon
 status API every 100 ms for up to 15 seconds.
+
+If [`compozy service install`](/docs/cli/service/install) registered a user service for this home, the command starts that
+service or joins its daemon. It does not start a second daemon beside the service.
 
 Use foreground mode when you are debugging startup or when a service manager should own the process:
 
@@ -244,14 +247,16 @@ session work alone.
 
 ## Know the runtime files
 
-| File                             | Purpose                                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `$COMPOZY_HOME/daemon.lock`      | Advisory flock used to prevent two daemons from managing the same home directory.                              |
-| `$COMPOZY_HOME/daemon.json`      | Discovery file with PID, HTTP port, and start time.                                                            |
-| `$COMPOZY_HOME/daemon.sock`      | Unix domain socket for local CLI and API traffic.                                                              |
-| `$COMPOZY_HOME/logs/compozy.log` | Structured daemon log file and detached child stdout/stderr target.                                            |
-| `$COMPOZY_HOME/compozy.db`       | Global SQLite catalog for sessions, workspaces, Loops, executions, automation, extensions, and archived Tasks. |
-| `$COMPOZY_HOME/sessions/`        | Per-session directories with event databases and metadata.                                                     |
+| File                                  | Purpose                                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/daemon.lock`           | Advisory flock used to prevent two daemons from managing the same home directory.                              |
+| `$COMPOZY_HOME/daemon.json`           | Discovery file with PID, HTTP port, and start time.                                                            |
+| `$COMPOZY_HOME/daemon.sock`           | Unix domain socket for local CLI and API traffic.                                                              |
+| `$COMPOZY_HOME/logs/compozy.log`      | Structured daemon log file. The daemon rotates it.                                                             |
+| `$COMPOZY_HOME/logs/daemon-stdio.log` | Raw stdout and stderr of a background daemon: startup errors and crash traces.                                 |
+| `$COMPOZY_HOME/logs/app-launch.log`   | Raw stdout and stderr of the desktop app when the CLI starts it.                                               |
+| `$COMPOZY_HOME/compozy.db`            | Global SQLite catalog for sessions, workspaces, Loops, executions, automation, extensions, and archived Tasks. |
+| `$COMPOZY_HOME/sessions/`             | Per-session directories with event databases and metadata.                                                     |
 
 See [File Locations](/docs/configuration/file-locations) for the full home directory map.
 
@@ -290,8 +295,38 @@ The default log level is `info`. Supported levels are `debug`, `info`, `warn`, a
 them in [config.toml](/docs/configuration/config-toml). The same `[log]` section also
 controls daemon-owned rotation for `compozy.log`.
 
-Detached startup appends child stdout and stderr to the same file. If the detached child exits before
-readiness, the CLI returns the recent log text and prefers a recent line beginning with `error:`.
+The daemon writes at most 300 lines per minute with the same level and message. When it drops lines, it
+writes one `logger: repeated message limited` warning with the message and the number of dropped lines.
+This limit does not apply to `debug` lines.
+
+The structured log is the only file that `[log]` controls. Raw process output goes to other files:
+
+| Daemon process                                      | Raw stdout and stderr                  |
+| --------------------------------------------------- | -------------------------------------- |
+| `compozy daemon start` and `compozy daemon restart` | `$COMPOZY_HOME/logs/daemon-stdio.log`  |
+| User service on macOS                               | `$COMPOZY_HOME/logs/daemon-stdio.log`  |
+| User service on Linux                               | `journalctl --user -u compozy.service` |
+| `compozy daemon start --foreground`                 | The terminal or the service manager    |
+
+If `daemon-stdio.log` is larger than 5 MiB when a daemon starts, CompozyOS moves it to
+`daemon-stdio.log.1`. This replaces the previous copy.
+
+### Find why a daemon did not start
+
+1. Read the last lines of `compozy.log`. A daemon that stops with an error writes
+   `daemon: exited with an error` with the reason, the version, and the process ID. A daemon that
+   finds another daemon for the same home does not write this line.
+2. Read the raw output from the table above. It contains errors from before the log opened and crash
+   traces.
+3. Run `compozy daemon start --foreground` to see the error in the terminal. Stop the user service
+   first if it is enabled.
+
+If a detached daemon exits before readiness, the CLI also returns the recent text of
+`daemon-stdio.log`. It prefers a recent line beginning with `error:`.
+
+Each start writes `daemon: starting` with the version, the commit, the process ID, and the log limits. If
+the previous daemon ended without a shutdown, the next one writes
+`daemon: the previous daemon did not stop cleanly` with the previous process ID.
 
 ## Manage the Unix socket
 
@@ -350,7 +385,10 @@ subprocesses receive the provider environment selected by `env_policy`.
 
 ## Run under launchd
 
-On macOS, run the foreground command from a user LaunchAgent:
+`compozy service install` creates and starts a LaunchAgent for you. Use it unless you need your own
+property list. See [`compozy service`](/docs/cli/service).
+
+To manage the property list yourself, run the foreground command from a user LaunchAgent:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -394,6 +432,10 @@ mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.compozy/logs"
 launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.compozy.daemon.plist"
 launchctl print "gui/$(id -u)/dev.compozy.daemon"
 ```
+
+In foreground mode, the daemon also writes its log to stderr. launchd appends that copy to
+`launchd.err.log` and does not rotate the file. Empty this file when it becomes large. The structured
+log stays in `compozy.log`.
 
 ## Related pages
 

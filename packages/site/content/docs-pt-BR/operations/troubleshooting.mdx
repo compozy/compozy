@@ -36,21 +36,41 @@ Se o PID registrado estiver inativo, uma nova inicialização do daemon deve obt
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sintomas    | `cli: daemon did not become ready before timeout` ou `cli: detached daemon exited before readiness`.                                                                                                                 |
 | Diagnóstico | O processo filho em segundo plano falhou antes de disponibilizar `/api/status` via UDS. As causas comuns incluem configuração inválida, conflito de porta ou de caminho do socket e falha ao abrir o banco de dados. |
-| Solução     | Leia as linhas mais recentes do log. Depois, inicie o daemon em primeiro plano para ver diretamente o erro de inicialização.                                                                                         |
+| Solução     | Leia as linhas mais recentes dos dois arquivos de log. Depois, inicie o daemon em primeiro plano para ver diretamente o erro de inicialização.                                                                       |
 
 Comandos
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 tail -n 120 "$COMPOZY_HOME/logs/compozy.log"
+tail -n 120 "$COMPOZY_HOME/logs/daemon-stdio.log"
 compozy daemon start --foreground
 ```
+
+O arquivo `compozy.log` registra o motivo como `daemon: exited with an error`. O arquivo `daemon-stdio.log` contém os erros anteriores à abertura do log e o rastro de uma falha.
 
 Corrija o erro informado em primeiro plano e inicie o daemon normalmente.
 
 ```bash
 compozy daemon start
 ```
+
+## O serviço do usuário não inicia o daemon
+
+| Campo       | O que verificar                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sintomas    | `cli: the user service daemon did not become ready` ou `cli: the user service did not start a daemon for this home`.                           |
+| Diagnóstico | O launchd ou o systemd inicia o processo novamente após cada falha. O daemon grava o motivo de cada falha em `$COMPOZY_HOME/logs/compozy.log`. |
+| Solução     | Leia o motivo, corrija o problema e inicie o daemon novamente. Se o binário mudou de lugar, execute `compozy service install`.                 |
+
+Comandos
+
+```bash
+compozy service status
+grep "daemon: exited with an error" "$COMPOZY_HOME/logs/compozy.log" | tail -n 5
+```
+
+Para ver a saída bruta do serviço no macOS, leia `$COMPOZY_HOME/logs/daemon-stdio.log`. No Linux, execute `journalctl --user -u compozy.service -n 120`.
 
 ## Uma configuração inválida impede a inicialização do aplicativo para desktop
 

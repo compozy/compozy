@@ -94,7 +94,7 @@ Restart Scope:      daemon
 Status:             --
 Winning Layer:      --
 
-$ compozy daemon stop && compozy daemon start
+$ compozy daemon restart
 $ compozy session prompt sess-9c1e "list my open sessions"
 $ compozy status
 Runtime
@@ -403,7 +403,7 @@ the environment they started with.
 
 ```bash
 $ compozy config set observability.otel.forward_to_providers true
-$ compozy daemon stop && compozy daemon start
+$ compozy daemon restart
 ```
 
 ## Overhead

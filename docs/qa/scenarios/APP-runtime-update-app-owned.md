@@ -80,3 +80,13 @@ an unregistered workspace, using a pre-reconciliation layout fixture.
 
 Owning suite `TestWindowManagerBootTerminals` covers daemon readiness, warning attribution, durable
 layout preservation, healthy-project reconciliation and partition-store failure in CI.
+
+## Recovery copies of the runtime
+
+1. Let one runtime replacement fail after the binary install. Check that the home keeps the recovery copy
+   `bin/.compozy-bootstrap-backup-*`.
+2. Repeat with a successful replacement. Check that no recovery copy remains, including the copy from step 1.
+3. Run a runtime update from Settings on a home that has a `.backup-` copy of an older update beside the
+   binary. Check that a successful update removes that copy and its own copy.
+
+`TestDesktopRuntimeBootstrapReplacement` and `TestManagerFinalize` own these rules.

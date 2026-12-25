@@ -148,8 +148,11 @@ of a staged operation is not a prerequisite for this retry. For a desktop startu
 with `compozy app status -o json` and the observed daemon version.
 
 A post-swap runtime failure keeps the replacement binary because databases may already have
-migrated. Preserve both binary copies and all databases; inspect the runtime log, resolve the
-reported cause, and retry `compozy daemon start`. A live boot continues across readiness polling
+migrated. Preserve both binary copies and all databases. Read the `daemon: exited with an error` line in
+`$COMPOZY_HOME/logs/compozy.log`, then the raw output and crash traces in
+`$COMPOZY_HOME/logs/daemon-stdio.log`. Resolve the reported cause and retry `compozy daemon start`. If this
+home has an enabled user service, that command starts or joins the service. The next successful update
+removes the older recovery copies. A live boot continues across readiness polling
 windows; interrupting the CLI only stops observation. Confirm readiness with structured status.
 An older app preserves a newer compatible runtime, and staged app updates can run before runtime
 bootstrap succeeds. Historical rollback failures clear from live update status after recovery to

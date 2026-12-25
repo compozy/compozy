@@ -84,7 +84,9 @@ Consulte [Operações do daemon](/docs/operations/daemon) para ver exemplos de a
 
 ## 4. Configure a retenção de logs
 
-O CompozyOS grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. Na inicialização em segundo plano, também acrescenta stdout e stderr do processo filho a esse arquivo. O daemon faz a rotação pelo LogSink configurado em `[log]`. O arquivo padrão dispensa uma regra externa de `logrotate`.
+O CompozyOS grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. O daemon faz a rotação pelo LogSink configurado em `[log]`. O arquivo padrão dispensa uma regra externa de `logrotate`.
+
+A saída bruta de stdout e stderr de um daemon independente vai para `$COMPOZY_HOME/logs/daemon-stdio.log`. O CompozyOS mantém uma cópia anterior quando esse arquivo tem mais de 5 MiB na inicialização do daemon. Em primeiro plano, o daemon também copia o log estruturado para stderr. Por isso, o gerenciador de serviços deve fazer a rotação dessa saída. Consulte [Gerenciamento de logs](/docs/operations/daemon#manage-logs).
 
 ```toml
 [log]

@@ -46,7 +46,7 @@ hosted MCP tools are enabled (claude or codex).
    `Next Action: restart-daemon`, `Restart Required: true`.
 3. `compozy config set observability.otel.endpoint http://localhost:4318` and
    `compozy config set observability.otel.metric_interval 5s` (lab speed; the default 60 s works the same, slower).
-4. `compozy daemon stop && compozy daemon start`, then `compozy status` →
+4. `compozy daemon restart`, then `compozy status` →
    `OTel:               ok · http/protobuf → localhost:4318 · traces pending, metrics pending · sample 1.0` until
    the first export, then `traces ok, metrics ok`.
 5. `compozy session new --agent <agent>` (cold session), then

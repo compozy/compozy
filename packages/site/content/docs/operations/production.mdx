@@ -90,9 +90,13 @@ For concrete service files, see [Daemon Operations](/docs/operations/daemon).
 
 ## 4. Configure log retention
 
-CompozyOS writes structured logs to `$COMPOZY_HOME/logs/compozy.log`. Detached daemon startup also appends child
-stdout and stderr there. The daemon rotates this file directly from the LogSink configured under
-`[log]`; no external `logrotate` rule is required for the default file.
+CompozyOS writes structured logs to `$COMPOZY_HOME/logs/compozy.log`. The daemon rotates this file directly
+from the LogSink configured under `[log]`; no external `logrotate` rule is required for the default file.
+
+The raw stdout and stderr of a detached daemon go to `$COMPOZY_HOME/logs/daemon-stdio.log`. CompozyOS keeps
+one older copy when this file is larger than 5 MiB at a daemon start. A daemon in foreground mode
+also copies the structured log to stderr, so the service manager must rotate that output.
+See [Manage logs](/docs/operations/daemon#manage-logs).
 
 ```toml
 [log]

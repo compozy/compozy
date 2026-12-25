@@ -2597,6 +2597,10 @@ the available session, workspace, turn, Task, run, and Loop run identifiers for 
 Rotation retains whichever limit is reached first: a busy daemon can exhaust five backups long
 before the 30-day age limit. These file limits do not remove persisted session events.
 
+The daemon writes at most 300 lines per minute with the same level and message, and then one warning
+with the number of dropped lines. `debug` lines have no such limit. `[log]` does not control
+`daemon-stdio.log`. See [Manage logs](/docs/operations/daemon#manage-logs).
+
 | Field              | Type    | Default | Valid values                     | Description                                                           |
 | ------------------ | ------- | ------- | -------------------------------- | --------------------------------------------------------------------- |
 | `level`            | string  | `info`  | `debug`, `info`, `warn`, `error` | Structured daemon log level.                                          |

@@ -74,7 +74,10 @@ Use a disposable Linux user with systemd and a disposable macOS login with launc
 3. Record the service PID. Run `compozy daemon restart`. Check that the service manager reports a new PID.
 4. Repeat from Settings. Check that the restart operation reports the same new PID as the service manager.
 5. Apply a runtime update from Settings. Check that the update completes and the service manager owns the new PID.
-6. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
+6. Run `compozy daemon stop`, then `compozy daemon start`. Check that the service manager owns the new PID.
+7. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
+
+RT-daemon-log-evidence owns the log files and the reason of a failed start.
 
 ### Runtime update recovery from an older journal
 

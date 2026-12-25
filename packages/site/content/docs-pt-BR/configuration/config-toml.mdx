@@ -1987,6 +1987,8 @@ Na v1, alterações nas chaves de `[log]` têm o ciclo de vida `restart-required
 
 No nível `info`, o log mostra alterações via HTTP, requisições rejeitadas, falhas do servidor e reparos em segundo plano. Leituras HTTP e execuções de hooks bem-sucedidas e varreduras em segundo plano sem alterações usam `debug`. Ative `debug` para investigar essas operações. Os registros de execução de hooks incluem os identificadores disponíveis de sessão, workspace, turno, tarefa, execução e execução de Loop para correlacionar eventos. A rotação respeita o primeiro limite atingido. Um daemon com muita atividade pode atingir cinco backups muito antes dos 30 dias. Esses limites de arquivo preservam os eventos de sessão salvos.
 
+O daemon grava no máximo 300 linhas por minuto com o mesmo nível e a mesma mensagem. Depois, grava um aviso com o número de linhas descartadas. As linhas `debug` não têm esse limite. A seção `[log]` não controla `daemon-stdio.log`. Consulte [Gerenciamento de logs](/docs/operations/daemon#manage-logs).
+
 | Campo              | Tipo     | Padrão  | Valores válidos                   | Descrição                                                                                 |
 | ------------------ | -------- | ------- | --------------------------------- | ----------------------------------------------------------------------------------------- |
 | `level`            | string   | `info`  | `debug`, `info`, `warn`, `error`  | Nível do log estruturado do daemon.                                                       |
