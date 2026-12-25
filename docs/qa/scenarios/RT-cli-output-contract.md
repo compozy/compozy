@@ -5,7 +5,7 @@ title: Read the result, the error, and the progress of any CLI command
 persona: Ada
 journey: J-15
 expected: Stdout has only the result. A failed command writes one error in the requested format to stderr and exits with a code that a script can use. A person gets one line for each configuration warning, progress lines during a long wait, and a table that fits the terminal.
-entry_points: compozy <any command> -o human|json|jsonl|toon; compozy <list command> --wide; compozy daemon start|stop|restart|status; compozy logs --follow; compozy session events --follow; compozy open
+entry_points: compozy <any command> -o human|json|jsonl|toon; compozy <list command> --wide; compozy daemon start|stop|restart|status; compozy workspace|session remove; compozy vault delete; compozy tool invoke; compozy logs --follow; compozy session events --follow; compozy open
 qa_status: untested
 bug_ids:
 fix_status:
@@ -52,6 +52,23 @@ QA impact 2026-12-24: new owner of the CLI output contract. Use a disposable hom
    Verify that the command returns then.
 3. With the same limit, run `compozy provider usage refresh --wait 20s` and an extension install that downloads for more
    than 5 seconds. Verify that both complete. Repeat the install and press Ctrl-C. Verify that no extension is installed.
+
+## Questions before a permanent deletion
+
+1. In a terminal, run `compozy workspace remove <name>` for a project with a stopped session. Verify that the question
+   names the project, its folder, and `compozy workspace archive`. Answer `n`. Verify that the project and the session
+   still exist. Repeat and answer `y`. Verify that the project is absent.
+2. Repeat step 1 with `session remove`, `loop delete`, `vault delete`, `automation jobs delete`,
+   `automation triggers delete`, `extension remove <built-in> --permanent`, and `computer remove`. Repeat one of them
+   with `--yes`. Verify no question.
+3. Run `compozy vault delete <ref> -o json` without `--yes`. Verify the JSON result on stdout and one warning on stderr
+   that names `--yes` and v0.10.0. Run it again with `--yes`. Verify an empty stderr.
+4. Press Ctrl-C at the question of step 1 and at the hidden prompt of `compozy secret set <path>`. Verify that each
+   command ends, that nothing changed, and that the terminal shows the text that you type next.
+5. Repeat step 1 with `COMPOZY_LANG=pt-BR`. Verify the translated question, and that `s` confirms it.
+6. Run `sleep 10 | compozy tool invoke compozy__tool_info -o json`. Verify a note on stderr after 2 seconds. Run
+   `echo '{"tool_id":"compozy__skill_view"}' | compozy tool invoke compozy__tool_info --input - -o json`. Verify the
+   result.
 
 ## Follow commands
 

@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"bufio"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -90,9 +87,11 @@ func promptProfileRepoSelection(
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), humanLabel("Rename these repository folders? [Y/n] ")); err != nil {
 		return "", wrapCLIError("cli: write profile rename confirmation", err)
 	}
-	line, readErr := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if readErr != nil && !errors.Is(readErr, io.EOF) {
-		return "", wrapCLIError("cli: read profile rename repository selection", readErr)
+	line, err := readPromptLine(
+		cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "cli: read profile rename repository selection",
+	)
+	if err != nil {
+		return "", err
 	}
 	return strings.TrimSpace(strings.ToLower(line)), nil
 }
@@ -217,9 +216,11 @@ func confirmProfileDelete(
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), preview+humanLabel("\nDelete? [y/N] ")); err != nil {
 		return wrapCLIError("cli: write profile delete confirmation", err)
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return wrapCLIError("cli: read profile delete confirmation", err)
+	line, err := readPromptLine(
+		cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "cli: read profile delete confirmation",
+	)
+	if err != nil {
+		return err
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {

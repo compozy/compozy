@@ -1600,6 +1600,7 @@ func TestLoopRunInputsShouldNormalizeRuntimeAndRespectPromptMode(t *testing.T) {
 		}
 		var output bytes.Buffer
 		selected, err := promptLoopInputValue(
+			t.Context(),
 			&output,
 			bufio.NewReader(strings.NewReader("1\n")),
 			"target\x1b",
@@ -2402,7 +2403,7 @@ func TestLoopInputLanguage(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		var output bytes.Buffer
 		answer, err := promptLoopInputValue(
-			&output, bufio.NewReader(strings.NewReader("1\n")), "active",
+			t.Context(), &output, bufio.NewReader(strings.NewReader("1\n")), "active",
 			dsl.Input{Type: dsl.InputTypeString}, []string{"running"},
 		)
 		if err != nil || answer != "running" || output.String() != "active (texto)\n  1) running\nValor: " {

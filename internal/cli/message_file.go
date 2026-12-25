@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"io"
 	"os"
 	"strings"
 
@@ -30,12 +29,12 @@ func messageFromFile(cmd *cobra.Command, text string) (string, error) {
 	}
 	var body []byte
 	if path == "-" {
-		body, err = io.ReadAll(cmd.InOrStdin())
-	} else {
-		body, err = os.ReadFile(path)
+		body, err = readCommandInput(cmd.Context(), cmd.InOrStdin(), "cli: read stdin")
+	} else if body, err = os.ReadFile(path); err != nil {
+		err = wrapCLIError("cli: read message file %q", err, path)
 	}
 	if err != nil {
-		return "", wrapCLIError("cli: read message file %q", err, path)
+		return "", err
 	}
 	message := strings.TrimRight(string(body), "\r\n")
 	if strings.TrimSpace(message) == "" {

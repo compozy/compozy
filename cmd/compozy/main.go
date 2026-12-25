@@ -17,6 +17,8 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// The first signal cancels the command. The second signal ends a command that does not return.
+	context.AfterFunc(ctx, stop)
 	args := os.Args[1:]
 	exitCode := run(cli.WithConfigWarnings(ctx, args, os.Stderr), args, os.Stdout, os.Stderr)
 	stop()

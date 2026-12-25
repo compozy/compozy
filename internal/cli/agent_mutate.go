@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -110,7 +109,7 @@ func newAgentDeleteCommand(deps commandDeps) *cobra.Command {
 		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := confirmAgentDelete(cmd, args[0], yes, deps.inputIsTerminal); err != nil {
-				return wrapCLIError("cli: confirm agent deletion", err)
+				return promptReadError("cli: confirm agent deletion", err)
 			}
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -194,9 +193,9 @@ func confirmAgentDelete(
 	); err != nil {
 		return wrapCLIError("cli: write agent deletion prompt", err)
 	}
-	line, err := bufio.NewReader(input).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return wrapCLIError("cli: read agent deletion consent", err)
+	line, err := readPromptLine(cmd.Context(), input, cmd.ErrOrStderr(), "cli: read agent deletion consent")
+	if err != nil {
+		return err
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {

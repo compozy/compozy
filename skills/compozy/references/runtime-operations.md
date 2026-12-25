@@ -96,6 +96,15 @@ With `-o json`, `jsonl`, or `toon`, stderr has no progress line and no configura
 `compozy status`. A human table in a terminal hides empty columns and shortens long text: use `-o json`,
 or `--wide` for a person.
 
+Add `--yes` to `workspace remove`, `session remove`, `loop delete`, `vault delete`, `automation jobs delete`,
+`automation triggers delete`, `extension remove --permanent`, `computer remove`, `remote unlink`, and
+`remote devices revoke`. In a terminal these commands wait for the answer of a person. In all other calls they
+delete and then write a warning to stderr. From v0.10.0 on, those calls need `--yes`. Delete only what the user
+named: `workspace archive` and `session archive` keep the data.
+
+`compozy tool invoke` without `--input` reads stdin to its end. Pass `--input '{}'` for a tool that needs no
+input, or `--input -` to read stdin.
+
 ## Session Lifecycle
 
 CompozyOS sessions are daemon-owned runtimes. Common states:
@@ -632,8 +641,8 @@ cannot be validated fail closed.
     compozy session archive <session-id> --stop
     compozy session archive <session-id> --stop --with-children
     compozy session unarchive <session-id>
-    compozy session remove <session-id>
-    compozy session remove <session-id> --with-children
+    compozy session remove <session-id> --yes
+    compozy session remove <session-id> --with-children --yes
     compozy session repair <session-id> --dry-run -o json
     compozy session soul refresh <session-id> --expected-digest sha256:old -o json
     compozy session approve <session-id> --request-id req_123 --turn-id turn_123 --decision allow-once

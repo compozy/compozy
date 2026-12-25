@@ -15,10 +15,12 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozydaemon "github.com/compozy/compozy/internal/daemon"
@@ -851,6 +853,216 @@ func TestOpenCommandPrintsTheURL(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: a person confirms each permanent deletion, and a script keeps it with a warning until --yes is required.
+// Owner: the question of the root command tree; the commands own their own requests.
+func TestPermanentDeletion(t *testing.T) {
+	t.Parallel()
+
+	for _, item := range []struct {
+		name     string
+		args     []string
+		question string
+		routes   map[string]string
+	}{
+		{
+			name: "workspace", args: []string{"workspace", "remove", "alpha"},
+			question: "To keep the data, answer no and run: compozy workspace archive ws_alpha\n",
+		},
+		{name: "session", args: []string{"session", "remove", "sess_1"}, question: "sess_1 (Release notes)"},
+		{
+			name: "session tree", args: []string{"session", "remove", "sess_1", "--with-children"},
+			question: "its child sessions",
+		},
+		{
+			name: "vault secret", args: []string{"vault", "delete", "vault:sessions/sess_1/token"},
+			question: "vault:sessions/sess_1/token",
+		},
+		{
+			name: "Loop", args: []string{"loop", "delete", "--workspace", "alpha", "--name", "release"},
+			question: "the Loop release",
+		},
+		{
+			name: "automation job", args: []string{"automation", "jobs", "delete", "job_1"},
+			question: "Nightly report (job_1)",
+		},
+		{
+			name: "automation trigger", args: []string{"automation", "triggers", "delete", "trg_1"},
+			question: "On push (trg_1)",
+		},
+		{
+			name: "built-in extension", args: []string{"extension", "remove", "spec-cycle", "--permanent"},
+			question: "spec-cycle stays removed",
+		},
+		{
+			name: "computer", args: []string{"computer", "remove", "Build box", "--unlink"},
+			question: "This also unlinks Build box from your account.\n",
+			routes: map[string]string{
+				"GET /api/computers":            `{"computers":[{"id":"cmp_one","name":"Build box"}]}`,
+				"DELETE /api/computers/cmp_one": `{"removed":true}`,
+			},
+		},
+		{
+			name: "remote link", args: []string{"remote", "unlink"},
+			question: "lose access to this computer",
+			routes:   map[string]string{"DELETE " + contract.RemoteLinkPath: `{}`},
+		},
+		{
+			name: "remote device", args: []string{"remote", "devices", "revoke", "dev_phone"},
+			question: "The device dev_phone loses access",
+			routes:   map[string]string{"DELETE " + contract.RemoteDevicesPath + "/dev_phone": `{}`},
+		},
+	} {
+		t.Run("Should ask a person before it deletes a "+item.name, func(t *testing.T) {
+			t.Parallel()
+			deps, deletions := newDeletionTestDeps(t, item.routes)
+			deps.inputIsTerminal = func(io.Reader) bool { return true }
+			_, stderr, err := executeRootCommandWithInput(t, deps, "n\n", item.args...)
+			assertErrorContains(t, err, "not confirmed; nothing was changed")
+			if !strings.Contains(stderr, item.question) || !strings.HasSuffix(stderr, " [y/N] ") || deletions() != 0 {
+				t.Fatalf("question = %q, deletions = %d, want %q and none", stderr, deletions(), item.question)
+			}
+		})
+
+		t.Run("Should warn a script that deletes a "+item.name, func(t *testing.T) {
+			t.Parallel()
+			deps, deletions := newDeletionTestDeps(t, item.routes)
+			_, stderr, err := executeRootCommand(t, deps, append(slices.Clone(item.args), "--json")...)
+			if err != nil || deletions() != 1 || !strings.Contains(stderr, "Add --yes") {
+				t.Fatalf("deletions = %d, warning = %q, error = %v", deletions(), stderr, err)
+			}
+		})
+
+		t.Run("Should delete a confirmed "+item.name+" without a message", func(t *testing.T) {
+			t.Parallel()
+			deps, deletions := newDeletionTestDeps(t, item.routes)
+			_, stderr, err := executeRootCommand(t, deps, append(slices.Clone(item.args), "--yes", "--json")...)
+			if err != nil || deletions() != 1 || stderr != "" {
+				t.Fatalf("deletions = %d, stderr = %q, error = %v", deletions(), stderr, err)
+			}
+		})
+	}
+
+	t.Run("Should delete after the answer yes", func(t *testing.T) {
+		t.Parallel()
+		deps, deletions := newDeletionTestDeps(t, nil)
+		deps.inputIsTerminal = func(io.Reader) bool { return true }
+		_, stderr, err := executeRootCommandWithInput(
+			t, deps, "Y\n", "vault", "delete", "vault:sessions/sess_1/token",
+		)
+		if err != nil || deletions() != 1 || strings.Contains(stderr, "--yes") {
+			t.Fatalf("deletions = %d, stderr = %q, error = %v", deletions(), stderr, err)
+		}
+	})
+
+	t.Run("Should write only the error of a failed deletion", func(t *testing.T) {
+		t.Parallel()
+		cause := errors.New("vault is locked")
+		deps := newTestDeps(t, &stubClient{
+			deleteVaultSecretFn: func(context.Context, string) error { return cause },
+		})
+		_, stderr, err := executeRootCommand(t, deps, "vault", "delete", "vault:sessions/sess_1/token", "--json")
+		if !errors.Is(err, cause) || stderr != "" {
+			t.Fatalf("stderr = %q, error = %v, want only the failure", stderr, err)
+		}
+	})
+}
+
+// newDeletionTestDeps counts the deletions that reach the daemon. Routes select the HTTP client.
+func newDeletionTestDeps(t *testing.T, routes map[string]string) (commandDeps, func() int) {
+	t.Helper()
+	if routes != nil {
+		client, calls := newRenameDaemonClient(t, routes)
+		return newTestDeps(t, client), func() int {
+			count := 0
+			for _, call := range calls() {
+				if call.method == http.MethodDelete {
+					count++
+				}
+			}
+			return count
+		}
+	}
+	var count atomic.Int32
+	deleted := func() error { count.Add(1); return nil }
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		getWorkspaceFn: func(context.Context, string) (WorkspaceDetailRecord, error) {
+			return WorkspaceDetailRecord{
+				Workspace: WorkspaceRecord{ID: "ws_alpha", Name: "alpha", RootDir: "/workspace/alpha"},
+			}, nil
+		},
+		getSessionFn: func(context.Context, string) (SessionRecord, error) {
+			return SessionRecord{ID: "sess_1", Name: "Release notes"}, nil
+		},
+		getAutomationJobFn: func(context.Context, string) (JobRecord, error) {
+			return JobRecord{ID: "job_1", Name: "Nightly report"}, nil
+		},
+		getAutomationTriggerFn: func(context.Context, string) (TriggerRecord, error) {
+			return TriggerRecord{ID: "trg_1", Name: "On push"}, nil
+		},
+		deleteWorkspaceFn: func(context.Context, string) error { return deleted() },
+		deleteSessionFn: func(context.Context, string, bool, contract.SessionProcessPolicy) error {
+			return deleted()
+		},
+		deleteVaultSecretFn: func(context.Context, string) error { return deleted() },
+		deleteLoopFn: func(context.Context, string, string, agentidentity.Credentials) error {
+			return deleted()
+		},
+		deleteAutomationJobFn:     func(context.Context, string) error { return deleted() },
+		deleteAutomationTriggerFn: func(context.Context, string) error { return deleted() },
+		removePermanentExtensionFn: func(_ context.Context, name string) (ManagedExtensionRemoveRecord, error) {
+			return ManagedExtensionRemoveRecord{Name: name, Permanent: true}, deleted()
+		},
+	})
+	markExtensionDaemonRunning(&deps)
+	return deps, func() int { return int(count.Load()) }
+}
+
+// Invariant: Ctrl-C ends a command that waits for an answer, and the command changes nothing.
+// Owner: the prompt reads of the root command tree.
+func TestCancelAtAQuestion(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"session", "remove", "sess_1"},
+		{"agent", "delete", "coder"},
+	} {
+		t.Run("Should end "+strings.Join(args[:2], " "), func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			input := &blockedInput{started: cancel, release: make(chan struct{})}
+			t.Cleanup(func() { close(input.release) })
+			deps, deletions := newDeletionTestDeps(t, nil)
+			deps.inputIsTerminal = func(io.Reader) bool { return true }
+			cmd := newRootCommand(deps)
+			var stderr bytes.Buffer
+			cmd.SetIn(input)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(&stderr)
+			cmd.SetArgs(args)
+			err := cmd.ExecuteContext(ctx)
+			if !errors.Is(err, context.Canceled) || err.Error() != "cli: stopped by the user" {
+				t.Fatalf("%q error = %v, want the end by the user", args, err)
+			}
+			if deletions() != 0 || !strings.HasSuffix(stderr.String(), "[y/N] \n") {
+				t.Fatalf("%q deletions = %d, stderr = %q", args, deletions(), stderr.String())
+			}
+		})
+	}
+}
+
+// blockedInput is a terminal where the user types nothing.
+type blockedInput struct {
+	started func()
+	release chan struct{}
+}
+
+func (r *blockedInput) Read([]byte) (int, error) {
+	r.started()
+	<-r.release
+	return 0, io.EOF
 }
 
 func TestAccountGateLanguage(t *testing.T) {

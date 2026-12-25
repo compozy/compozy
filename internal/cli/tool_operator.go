@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"strings"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -175,6 +177,9 @@ func newToolApproveCommand(deps commandDeps) *cobra.Command {
 				return writeToolCommandError(cmd, err)
 			}
 			input, err := resolveToolApprovalInput(cmd, flags)
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
 			if err != nil {
 				return writeToolCommandError(cmd, toolValidationCommandError(id, "tool approval input is invalid", err))
 			}
@@ -210,7 +215,7 @@ func newToolApproveCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	flags.scope.bind(cmd)
-	cmd.Flags().StringVar(&flags.input, "input", "", "Inline JSON input")
+	cmd.Flags().StringVar(&flags.input, "input", "", "Inline JSON input, or '-' for stdin")
 	cmd.Flags().StringVar(&flags.inputFile, "input-file", "", "Path to JSON input file, or '-' for stdin")
 	cmd.Flags().StringVar(&flags.inputDigest, "input-digest", "", "Precomputed input digest")
 	mustMarkFlagRequired(cmd, "session")
@@ -229,7 +234,7 @@ func newToolInvokeCommand(deps commandDeps) *cobra.Command {
   compozy tool invoke compozy__tool_info --input-file ./input.json -o json
 
   # Invoke a tool with JSON read from stdin
-  echo '{"tool_id":"compozy__skill_view"}' | compozy tool invoke compozy__tool_info -o json`,
+  echo '{"tool_id":"compozy__skill_view"}' | compozy tool invoke compozy__tool_info --input - -o json`,
 		Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseToolIDArg(args[0])
@@ -237,6 +242,9 @@ func newToolInvokeCommand(deps commandDeps) *cobra.Command {
 				return writeToolCommandError(cmd, err)
 			}
 			input, err := resolveToolInvokeInput(cmd, flags)
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
 			if err != nil {
 				return writeToolCommandError(cmd, toolValidationCommandError(id, "tool input is invalid", err))
 			}
@@ -265,7 +273,7 @@ func newToolInvokeCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	flags.scope.bind(cmd)
-	cmd.Flags().StringVar(&flags.input, "input", "", "Inline JSON input")
+	cmd.Flags().StringVar(&flags.input, "input", "", "Inline JSON input, or '-' for stdin")
 	cmd.Flags().StringVar(&flags.inputFile, "input-file", "", "Path to JSON input file, or '-' for stdin")
 	cmd.Flags().StringVar(&flags.toolCallID, "tool-call-id", "", "Optional caller tool-call id")
 	cmd.Flags().StringVar(&flags.turnID, "turn-id", "", "Optional caller turn id")

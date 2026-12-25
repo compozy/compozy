@@ -126,7 +126,7 @@ func TestVaultCommands(t *testing.T) {
 	})
 	t.Run("Should treat missing stdin as optional input", func(t *testing.T) {
 		t.Parallel()
-		if content, err := readOptionalCommandInput(nil); err != nil || content != "" {
+		if content, err := readOptionalCommandInput(t.Context(), nil, nil); err != nil || content != "" {
 			t.Fatalf("optional stdin = %q, %v, want empty input", content, err)
 		}
 	})

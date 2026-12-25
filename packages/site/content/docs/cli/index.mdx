@@ -103,6 +103,26 @@ Progress lines and configuration warnings also go to stderr. Only the `human` mo
 has only the result. To read the configuration warnings in a script, run
 `compozy config validate --output json`.
 
+Two other notes go to stderr in each mode: a warning that a command will change in a later release, and
+the note of `compozy tool invoke` when it waits more than two seconds for JSON input on stdin.
+
+## Questions and Permanent Deletion
+
+These commands name what they delete and ask `[y/N]` before they continue:
+
+- `compozy workspace remove`, `compozy session remove`, and `compozy loop delete`
+- `compozy vault delete`, `compozy automation jobs delete`, and `compozy automation triggers delete`
+- `compozy extension remove --permanent` and `compozy computer remove`
+- `compozy remote unlink` and `compozy remote devices revoke`
+
+Any answer other than yes changes nothing. To keep the data of a project, use `compozy workspace archive`.
+
+Add `--yes` in a script. Without a terminal, or with `json`, `jsonl`, or `toon`, these commands still delete
+without a question and then write a warning. From v0.10.0 on they need `--yes` there.
+
+Press Ctrl-C at a question or a password prompt to stop the command. A second Ctrl-C ends a command that
+does not stop.
+
 ## Workspace Inference and Overrides
 
 Workspace-aware commands accept a workspace ID, registered name, or path. When a command requires

@@ -493,7 +493,7 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 		reader := newExtensionSecretReader(input, &output, func(io.Reader) bool { return true })
 		reader.readPassword = func(int) ([]byte, error) { return []byte(" secret-value\r\n"), nil }
 
-		value, err := reader.Read("API_KEY")
+		value, err := reader.Read(t.Context(), "API_KEY")
 		if err != nil {
 			t.Fatalf("Read() error = %v", err)
 		}
@@ -510,9 +510,33 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 		reader := newExtensionSecretReader(input, io.Discard, func(io.Reader) bool { return true })
 		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
 
-		_, err := reader.Read("API_KEY")
+		_, err := reader.Read(t.Context(), "API_KEY")
 		if !errors.Is(err, readErr) {
 			t.Fatalf("Read() error = %v, want password read failure", err)
+		}
+	})
+
+	t.Run("Should stop a hidden read that the user cancels", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		var output bytes.Buffer
+		reader := newExtensionSecretReader(
+			openExtensionSecretTestInput(t), &output, func(io.Reader) bool { return true },
+		)
+		reader.readPassword = func(int) ([]byte, error) {
+			cancel()
+			<-release
+			return nil, io.EOF
+		}
+
+		_, err := reader.Read(ctx, "API_KEY")
+		if !errors.Is(err, context.Canceled) || err.Error() != "cli: stopped by the user" ||
+			output.String() != "API_KEY: \n" {
+			t.Fatalf("Read() error = %v, output = %q, want the end by the user", err, output.String())
 		}
 	})
 
@@ -526,7 +550,7 @@ func TestExtensionSecretReaderReadsHiddenInput(t *testing.T) {
 		reader := newExtensionSecretReader(input, output, func(io.Reader) bool { return true })
 		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
 
-		_, err := reader.Read("API_KEY")
+		_, err := reader.Read(t.Context(), "API_KEY")
 		if !errors.Is(err, readErr) || !errors.Is(err, newlineErr) {
 			t.Fatalf("Read() error = %v, want joined read and newline failures", err)
 		}
@@ -541,7 +565,7 @@ func TestExtensionSecretLanguage(t *testing.T) {
 		reader := newExtensionSecretReader(input, &output, func(io.Reader) bool { return true })
 		readErr := errors.New("active")
 		reader.readPassword = func(int) ([]byte, error) { return nil, readErr }
-		value, err := reader.Read("API_KEY")
+		value, err := reader.Read(t.Context(), "API_KEY")
 		if !errors.Is(err, readErr) || value != "" || output.String() != "API_KEY: \n" {
 			t.Fatalf("hidden prompt = %q, %v", output.String(), err)
 		}

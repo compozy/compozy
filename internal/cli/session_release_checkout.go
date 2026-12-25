@@ -116,7 +116,7 @@ func runSessionReleaseCheckout(
 		printReleaseCheckoutPreview(out, preview, localizedCommand(cmd))
 		if !yes {
 			fmt.Fprint(out, commandLabel(cmd, "Remove it? [y/N] "))
-			if err := readMoveConfirmation(input, commandLabel(cmd, "release canceled")); err != nil {
+			if err := readMoveConfirmation(cmd, input, commandLabel(cmd, "release canceled")); err != nil {
 				return err
 			}
 		}

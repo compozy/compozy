@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 
 	"strings"
 	"time"
@@ -360,6 +361,7 @@ func applyAutomationLoopInputCommandUpdate(
 }
 
 func newAutomationJobsDeleteCommand(deps commandDeps) *cobra.Command {
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   automationDeleteIDValue,
 		Short: "Delete an automation job",
@@ -374,12 +376,17 @@ func newAutomationJobsDeleteCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			question := fmt.Sprintf(humanLabel("Delete the automation job %s (%s) for good?"), current.Name, current.ID)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+				return err
+			}
 			if err := client.DeleteAutomationJob(cmd.Context(), args[0]); err != nil {
 				return err
 			}
 			return writeCommandOutput(cmd, automationJobBundle(current))
 		},
 	}
+	bindConfirmFlag(cmd, &yes)
 	configureProfileMutationCommand(cmd, deps)
 	return cmd
 }
