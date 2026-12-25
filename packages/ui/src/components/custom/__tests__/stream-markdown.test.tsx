@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { INLINE_CODE_CLASS } from "../markdown-prose-constants";
 import { composeMarkdownSlots, type StreamMarkdownSlots } from "../markdown-slots";
@@ -11,9 +11,16 @@ const renderMermaid = vi.hoisted(() => vi.fn());
 vi.mock("../../../lib/mermaid-renderer", () => ({ renderMermaidImage: renderMermaid }));
 
 describe("MarkdownMermaid", () => {
-  const code = "flowchart LR\n A --> B";
+  let code = "";
+  let diagrams = 0;
   beforeEach(() => {
     renderMermaid.mockReset();
+    // A settled diagram stays in the cache of the page, so each test draws its own source.
+    diagrams += 1;
+    code = `flowchart LR\n A --> B${diagrams}`;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("Should retain readable source while streaming without loading the renderer", () => {
@@ -36,9 +43,65 @@ describe("MarkdownMermaid", () => {
   it("Should retain readable source when rendering fails", async () => {
     renderMermaid.mockRejectedValue(new Error("invalid diagram"));
     const { container } = render(<MarkdownMermaid code={code} streaming={false} />);
-    await waitFor(() => expect(renderMermaid).toHaveBeenCalledOnce());
-    expect(container.querySelector("code")).toHaveTextContent("A --> B");
+    await waitFor(() => expect(container.querySelector("code")).toHaveTextContent("A --> B"));
+    expect(renderMermaid).toHaveBeenCalledOnce();
     expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  // Invariant: the source is never on screen before the picture, and a source that the renderer
+  // refuses (invalid, too large, external resource) is.
+  it("Should hold the place of a diagram until the renderer settles", async () => {
+    let settle: (image: string | null) => void = () => {};
+    renderMermaid.mockReturnValue(
+      new Promise<string | null>(resolve => {
+        settle = resolve;
+      })
+    );
+    const { container } = render(<MarkdownMermaid code={code} streaming={false} />);
+    await waitFor(() => expect(renderMermaid).toHaveBeenCalledOnce());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(container.querySelector("code")).toBeNull();
+    settle(null);
+    await waitFor(() => expect(container.querySelector("code")).toHaveTextContent("A --> B"));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Should show a settled diagram in the first frame when its row returns", async () => {
+    renderMermaid.mockResolvedValue("data:image/svg+xml,test");
+    const first = render(<MarkdownMermaid code={code} streaming={false} />);
+    await screen.findByRole("img", { name: "Mermaid diagram" });
+    first.unmount();
+    render(<MarkdownMermaid code={code} streaming={false} />);
+    expect(screen.getByRole("img", { name: "Mermaid diagram" })).toHaveAttribute(
+      "src",
+      "data:image/svg+xml,test"
+    );
+    expect(renderMermaid).toHaveBeenCalledOnce();
+  });
+
+  it("Should draw only the diagrams that come near the screen", async () => {
+    const approach: (() => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(report: (entries: { isIntersecting: boolean }[]) => void) {
+          approach.push(() => report([{ isIntersecting: true }]));
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    renderMermaid.mockResolvedValue("data:image/svg+xml,test");
+    render(
+      <>
+        <MarkdownMermaid code={`${code} --> Far`} streaming={false} />
+        <MarkdownMermaid code={`${code} --> Near`} streaming={false} />
+      </>
+    );
+    expect(approach).toHaveLength(2);
+    approach[1]!();
+    await screen.findByRole("img", { name: "Mermaid diagram" });
+    expect(renderMermaid.mock.calls.map(([source]) => source)).toEqual([`${code} --> Near`]);
   });
 
   // Invariant: the fullscreen viewer supports zoom/reset and dismissal without

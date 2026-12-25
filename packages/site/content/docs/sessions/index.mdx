@@ -50,6 +50,9 @@ Diagrams render with strict security and HTML labels disabled. They are isolated
 than interactive SVG: diagram links and callbacks are not active. The renderer loads only when a
 completed Mermaid fence needs it; ordinary messages and streaming fences do not load Mermaid.
 
+A diagram never contacts another website. A diagram that names an external image, or a style that
+loads one, stays as source.
+
 ## Attach files to prompts
 
 Upload a file with [`compozy session attachments upload <session-id> <file>`](/docs/cli/session/attachments/upload)

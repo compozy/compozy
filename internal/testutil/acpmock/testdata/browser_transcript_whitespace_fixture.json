@@ -31,6 +31,25 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "name": "remote-diagrams",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "draw the remote diagrams"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": [
+                                "```mermaid\nflowchart LR\nA@{ img: \"https://remote.invalid/node.png\", w: 40, h: 40 }\n```\n\n",
+                                "```mermaid\nstateDiagram-v2\ns1 --> s2\nclassDef x fill:url(https://remote.invalid/style.png)\nclass s1 x\n```\n\n",
+                                "```mermaid\nsequenceDiagram\nA->>B: $$x$$ <img src=\"https://remote.invalid/label.png\">\n```\n\n",
+                                "```mermaid\nflowchart LR\nLocal --> Safe\n```\n\n",
+                                "The diagrams end here."
+                            ]
+                        }
+                    ]
                 }
             ]
         }

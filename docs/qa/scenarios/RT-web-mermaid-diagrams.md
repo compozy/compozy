@@ -30,6 +30,16 @@ diagrams together and resize the session pane. Raw HTML, SVG, script, and iframe
 blocked. Diagram directives must not enable HTML labels or relax strict security; generated SVG
 is displayed as an isolated image, without clickable script callbacks or external resources.
 
+A diagram never contacts another host. With the network panel open, send a flowchart node with
+`img: "https://remote.invalid/a.png"`, a state diagram with
+`classDef x fill:url(https://remote.invalid/a.png)`, and a sequence label with an `<img>` tag. The
+panel shows no request to that host. The first two stay as source, the label loses its image, and a
+safe diagram after them is drawn.
+
+Before its picture is ready, a completed diagram shows a placeholder and never its source. Scroll a
+drawn diagram out of the transcript and back: its picture is there at once, with no placeholder. In a
+long session with many diagrams, only the diagrams near the screen are drawn.
+
 Repeat in the desktop shell. Record browser-rendering evidence separately from the complete
 session journey and desktop verification; a passing story alone does not establish those journeys.
 
