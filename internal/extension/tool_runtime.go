@@ -87,6 +87,11 @@ func (m *Manager) CallToolForInstance(
 		return toolspkg.ToolResult{}, err
 	}
 
+	finish, err := m.admitToolCall(instance, process)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	defer finish()
 	name := instance.Name
 	req.Handler = strings.TrimSpace(req.Handler)
 	if req.Caller.Kind == "" {

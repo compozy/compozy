@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
@@ -1284,6 +1285,62 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			if err != nil || !kept.Status.Active || kept.Status.PID != unrelatedPID {
 				t.Fatalf("reload replaced an unrelated process: %#v, %v", kept, err)
 			}
+		})
+	}
+	for _, stop := range []string{"stop", "replace"} {
+		t.Run("Should keep admitted calls alive during "+stop, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				manager := NewManager(nil)
+				process := newFakeProcess(601)
+				release := make(chan struct{})
+				process.callFn = func(_ context.Context, _ string, _, _ any) error {
+					<-release
+					return nil
+				}
+				key := GlobalInstanceKey("busy")
+				ext := &managedExtension{
+					info:    ExtensionInfo{Name: key.Name, Capabilities: CapabilitiesConfig{Provides: []string{"tool.provider"}}},
+					process: process, active: true,
+					initialize: &subprocess.InitializeResponse{
+						ImplementedMethods: []string{string(extensionprotocol.ExtensionServiceMethodToolsCall)},
+					},
+				}
+				manager.extensions[key.Name] = ext
+				request := toolspkg.ExtensionToolCallRequest{ToolID: "ext__busy__slow", Handler: "slow"}
+				result := make(chan error, 1)
+				go func() {
+					_, err := manager.CallTool(t.Context(), key.Name, request)
+					result <- err
+				}()
+				synctest.Wait()
+				stopped := make(chan error, 1)
+				go func() {
+					if stop == "replace" {
+						manager.stopReplacedDevProcess(t.Context(), ext)
+						stopped <- nil
+						return
+					}
+					stopped <- manager.stopManagedExtension(t.Context(), ext)
+				}()
+				synctest.Wait()
+				if got := process.shutdownCount(); got != 0 {
+					t.Fatalf("shutdown count during the call = %d, want 0", got)
+				}
+				if _, err := manager.CallTool(t.Context(), key.Name, request); !errors.Is(err, toolspkg.ErrToolUnavailable) {
+					t.Fatalf("CallTool() during drain = %v, want unavailable", err)
+				}
+				close(release)
+				if err := <-result; err != nil {
+					t.Fatal(err)
+				}
+				if err := <-stopped; err != nil {
+					t.Fatal(err)
+				}
+				if got := process.shutdownCount(); got != 1 {
+					t.Fatalf("shutdown count after the call = %d, want 1", got)
+				}
+			})
 		})
 	}
 	t.Run("Should end the calls in progress and restart after the request is gone", func(t *testing.T) {

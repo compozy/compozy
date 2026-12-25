@@ -12,11 +12,43 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestStdioTransportLifecycle(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should write the active reply before the shutdown acknowledgement", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var output bytes.Buffer
+			transport := NewStdioTransport(StdioTransportOptions{Output: &output})
+			extension := &Extension{transport: transport, initialized: true, session: &ExtensionSession{}}
+			release := make(chan struct{})
+			transport.Handle("example", func(_ context.Context, _ json.RawMessage, _ JSONRPCRequestEnvelope) (any, error) {
+				<-release
+				return "finished", nil
+			})
+			transport.Handle(shutdownMethod, extension.dispatch)
+			transport.processLine(t.Context(), []byte(`{"jsonrpc":"2.0","id":1,"method":"example"}`))
+			synctest.Wait()
+			transport.processLine(t.Context(), []byte(`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{"deadline_ms":1000}}`))
+			synctest.Wait()
+			if output.Len() != 0 {
+				t.Fatalf("unexpected early reply = %s", output.String())
+			}
+			close(release)
+			synctest.Wait()
+			reader := bufio.NewReader(&output)
+			for _, want := range []int{1, 2} {
+				msg := readTestMessage(t, reader)
+				if numericMessageID(t, msg) != want || msg["result"] == nil {
+					t.Fatalf("reply = %v, want result %d", msg, want)
+				}
+			}
+		})
+	})
 
 	t.Run("Should reject a canceled context before starting the transport", func(t *testing.T) {
 		t.Parallel()
