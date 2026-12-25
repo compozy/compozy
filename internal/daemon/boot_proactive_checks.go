@@ -69,6 +69,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		Timeout:             cfg.TriageTimeout,
 		MaxConcurrent:       hb.MaxConcurrentTriage,
 		BatchSize:           hb.MaxWakesPerCycle,
+		AgentSlotAvailable:  manager.AgentSlotAvailable,
 	}, d.now)
 	if err != nil {
 		return fmt.Errorf("daemon: create proactive checks: %w", err)

@@ -86,9 +86,6 @@ description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para
 | `window_manager.nav_stack_limit`                   | `live`             | `live`              | `none`                                                        |
 | `worktrees.*`                                      | `live`             | `live`              | `none`                                                        |
 
-## Novos limites para recarga em tempo de execução
+## Chaves obsoletas de aplicação imediata
 
-| Chave                              | Padrão | Validação                         |
-| ---------------------------------- | ------ | --------------------------------- |
-| `daemon.reload_timeouts.providers` | `5s`   | No mínimo `1s` e no máximo `60s`. |
-| `daemon.reload_timeouts.mcp`       | `10s`  | No mínimo `1s` e no máximo `60s`. |
+As chaves de `daemon.reload_timeouts` não têm efeito. O CompozyOS v0.10.0 remove essas chaves.

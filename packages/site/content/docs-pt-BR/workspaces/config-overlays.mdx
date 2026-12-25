@@ -46,9 +46,6 @@ provider = "claude"
 [permissions]
 mode = "approve-reads"
 
-[limits]
-max_concurrent_agents = 12
-
 [skills]
 disabled_skills = ["public-cloud-deploy"]
 
@@ -167,9 +164,6 @@ provider = "codex"
 [permissions]
 mode = "approve-all"
 
-[limits]
-max_concurrent_agents = 20
-
 [skills]
 disabled_skills = ["legacy-notes"]
 ```
@@ -190,13 +184,12 @@ disabled_skills = ["deploy-production", "legacy-notes"]
 
 Resultado efetivo do workspace
 
-| Configuração                   | Valor final                             | Motivo                                                |
-| ------------------------------ | --------------------------------------- | ----------------------------------------------------- |
-| `defaults.agent`               | `reviewer`                              | O valor escalar do workspace substitui o global.      |
-| `defaults.provider`            | `codex`                                 | O workspace omitiu o campo e manteve o valor global.  |
-| `permissions.mode`             | `approve-reads`                         | O valor escalar do workspace substitui o global.      |
-| `limits.max_concurrent_agents` | `20`                                    | O workspace omitiu a tabela e manteve o valor global. |
-| `skills.disabled_skills`       | `["deploy-production", "legacy-notes"]` | O slice do workspace substitui o global.              |
+| Configuração             | Valor final                             | Motivo                                               |
+| ------------------------ | --------------------------------------- | ---------------------------------------------------- |
+| `defaults.agent`         | `reviewer`                              | O valor escalar do workspace substitui o global.     |
+| `defaults.provider`      | `codex`                                 | O workspace omitiu o campo e manteve o valor global. |
+| `permissions.mode`       | `approve-reads`                         | O valor escalar do workspace substitui o global.     |
+| `skills.disabled_skills` | `["deploy-production", "legacy-notes"]` | O slice do workspace substitui o global.             |
 
 `defaults.model` e `defaults.reasoning_effort` acompanham `defaults.provider`. Quando uma camada define outro `defaults.provider`, o sistema descarta o modelo e o nível de raciocínio herdados das camadas anteriores. Assim, o modelo escolhido para um provider nunca chega a outro. Uma camada que repete o mesmo provider ou define apenas `defaults.model` continua a refinar a escolha herdada.
 

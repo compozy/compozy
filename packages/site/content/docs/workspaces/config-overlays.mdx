@@ -50,9 +50,6 @@ provider = "claude"
 [permissions]
 mode = "approve-reads"
 
-[limits]
-max_concurrent_agents = 12
-
 [skills]
 disabled_skills = ["public-cloud-deploy"]
 
@@ -179,9 +176,6 @@ provider = "codex"
 [permissions]
 mode = "approve-all"
 
-[limits]
-max_concurrent_agents = 20
-
 [skills]
 disabled_skills = ["legacy-notes"]
 ```
@@ -202,13 +196,12 @@ disabled_skills = ["deploy-production", "legacy-notes"]
 
 Effective result for the workspace:
 
-| Setting                        | Final value                             | Why                                             |
-| ------------------------------ | --------------------------------------- | ----------------------------------------------- |
-| `defaults.agent`               | `reviewer`                              | Workspace scalar replaces global scalar.        |
-| `defaults.provider`            | `codex`                                 | Workspace omitted it, so global remains.        |
-| `permissions.mode`             | `approve-reads`                         | Workspace scalar replaces global scalar.        |
-| `limits.max_concurrent_agents` | `20`                                    | Workspace omitted the table, so global remains. |
-| `skills.disabled_skills`       | `["deploy-production", "legacy-notes"]` | Workspace slice replaces the global slice.      |
+| Setting                  | Final value                             | Why                                        |
+| ------------------------ | --------------------------------------- | ------------------------------------------ |
+| `defaults.agent`         | `reviewer`                              | Workspace scalar replaces global scalar.   |
+| `defaults.provider`      | `codex`                                 | Workspace omitted it, so global remains.   |
+| `permissions.mode`       | `approve-reads`                         | Workspace scalar replaces global scalar.   |
+| `skills.disabled_skills` | `["deploy-production", "legacy-notes"]` | Workspace slice replaces the global slice. |
 
 `defaults.model` and `defaults.reasoning_effort` follow `defaults.provider`: a layer that sets a
 different `defaults.provider` drops the model and reasoning inherited from lower layers, so a model

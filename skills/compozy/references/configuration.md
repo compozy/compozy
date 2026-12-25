@@ -17,6 +17,7 @@
 - Session rebuild bounds
 - Session moves
 - Host load management
+- Agent limit
 - Stdio MCP server processes
 - Runtime MCP switch and external tool policy
 - Session messaging
@@ -28,6 +29,7 @@
 - Terminal
 - Shell session preferences
 - Provider usage
+- Activity record and storage
 - OpenTelemetry export
 - User-scope execution directory
 
@@ -331,6 +333,22 @@ The Goal event and cleanup relays drain complete batches without waiting for ano
 sweep. A failed batch waits for the next wake before retrying, preserving durable
 events and cleanup obligations without a tight retry loop.
 
+## Agent Limit
+
+`limits.max_concurrent_agents` sets how many agents can work at the same time before background starts
+wait. An absent key or `0` sets no limit. An agent counts from its start until the end of its turn, and
+an idle session does not count. At the limit:
+
+- New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
+- `compozy__session_spawn` and `compozy__subagent_delegate` wait up to 20 seconds. Then they fail with
+  `agent_limit_reached`. The caller also counts. Wait until an agent ends its turn, then retry.
+- The scheduled check of an always-on agent stays due.
+- A session that the user starts goes through, and the daemon log gets `session.start.over_agent_limit`.
+
+The daemon reads the user configuration at start: a workspace value has no effect, and a change needs a
+restart. The `daemon.reload_timeouts.*` and `agents.heartbeat.active_session_only` keys are deprecated,
+have no effect, and are removed in v0.10.0. Do not set them.
+
 ## Goals
 
 `[goals]` sets `max_turns = 20` and `context_nudge_ratio = 0.8` for new Goals, plus the daemon-wide durable session-event relay controls `outbox_batch_size = 50` and `outbox_poll_interval = "2s"`. The Goal defaults are global/workspace-overridable; relay controls use global config because one relay serves every workspace. All four are agent-mutable, restart-required paths. `max_turns` must be positive; the ratio accepts `0.0` through `1.0`, with zero preserved; the relay batch accepts `1` through `200`; and its poll interval must be positive. The poll interval is only a fallback sweep: committed enqueues wake the relay immediately. Each Run pins its resolved ratio and every Goal checkpoint copies that value, so config reload or daemon restart cannot change an active Goal. Relay settings take effect when the daemon starts.
@@ -553,9 +571,9 @@ idle, resumable session; the session is never ended (see `references/runtime-ope
 Settings → General → "Pause idle agents after" edits it, and the general settings HTTP/UDS DTO
 carries it as `config.idle_release_after` (omit it on update to keep the current value). It is
 restart-required. `session.limits.timeout` and the DTO field `config.session_timeout` are deprecated
-and enforce nothing: no session ends when they elapse. They stay readable and writable through v0.4
+and enforce nothing: no session ends when they elapse. They stay readable and writable through v0.9
 (a non-zero value logs a load warning, and a PATCH that sends a non-zero `session_timeout` gets a
-`Warning` header) and are removed in v0.5.0. Never set them to bound session lifetime.
+`Warning` header) and are removed in v0.10.0. Never set them to bound session lifetime.
 
 ## Busy Session Input
 
@@ -841,6 +859,17 @@ refreshes may request OS authorization; agents cannot request interactive refres
 
 On Linux, Antigravity reads the unlocked Secret Service keyring over the daemon user's D-Bus session.
 On Windows, it reads the daemon user's Credential Manager. An unavailable store reports `provider_unavailable`.
+
+## Activity Record And Storage
+
+`observability.enabled = false` stops the record of prompts, agent messages, thoughts, plans, tool
+calls, and token use in the event log that `compozy logs` reads. Turn outcomes, permission and
+clarification requests, and lifecycle events stay. The value also stops the OpenTelemetry export and
+the retention sweep, so earlier activity stays. Conversations, token totals, and budgets do not change.
+
+`observability.max_global_bytes` is a warning level. CompozyOS deletes nothing when the databases
+reach it. The `observability.transcripts.*` keys are deprecated, have no effect, and are removed in
+v0.10.0. Do not set them.
 
 ## OpenTelemetry Export
 

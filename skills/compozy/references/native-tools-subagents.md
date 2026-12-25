@@ -90,6 +90,7 @@ or unavailable.
    `tools`/`skills`/`mcp_servers`/`workspace_paths`. Unlike `session_spawn`, omitted permission lists
    inherit the caller's full budget, `[]` means none, and every value can only narrow
    (`permission_escalation_denied` otherwise). There is no TTL, depth, or count cap.
+   A set `limits.max_concurrent_agents` still applies: read "Agent Limit" in `references/configuration.md`.
    Omit `target` to inherit the caller's active runtime, including speed and ACP options. A named
    agent uses its configured provider, model, and reasoning effort. Explicit target values take
    precedence. If the requested provider differs from the agent's provider, omitted model and

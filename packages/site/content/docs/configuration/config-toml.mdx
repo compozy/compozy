@@ -32,7 +32,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | Section                                                      | Purpose                                                                                   | Default                                                                                               |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `[daemon]`                                                   | UDS socket, process-memory reports, and Loop execution escalation from subprocess health. | `socket = "$COMPOZY_HOME/daemon.sock"`, memory reports every `5m`, escalation after `3` failed checks |
-| `[daemon.reload_timeouts]`                                   | Live reload timeout budgets for provider and MCP subsystem applies.                       | providers `5s`, MCP `10s`                                                                             |
+| `[daemon.reload_timeouts]`                                   | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
 | `[daemon.load]`                                              | Agent CPU priority and load-aware admission for background work.                          | niceness `10`, threshold `1.5`, max wait `2m`                                                         |
 | `[http]`                                                     | HTTP and SSE bind address.                                                                | `host = "localhost"`, `port = 2123`                                                                   |
 | `[app]`                                                      | Desktop app update-check policy.                                                          | checks enabled every 15 minutes                                                                       |
@@ -47,8 +47,8 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[window_manager]`                                           | Live virtual-desktop, tab, focus, layout, transition, and shortcut defaults.              | new windows open as tabs, flush gaps, one-at-a-time splits on small viewports, 50-entry history       |
 | `[defaults]`                                                 | Default agent and session runtime (provider, model, reasoning effort) resolution.         | `agent = "general"`, `provider = ""`                                                                  |
 | `[roles.auto_title]`                                         | Automatic-title session routing.                                                          | enabled, inherits the invoking agent                                                                  |
-| `[limits]`                                                   | Daemon-level concurrently running agent cap.                                              | `max_concurrent_agents = 20`                                                                          |
-| `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.5.0.                             | `timeout = "0s"`                                                                                      |
+| `[limits]`                                                   | Number of agents that can work at the same time before background starts wait.            | no limit                                                                                              |
+| `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.10.0.                            | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`                                      | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.      | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
 | `[session.auth_recovery]`                                    | How long a turn waits for a lost provider sign-in before it fails.                        | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                                                  | OpenUI authoring catalog in the startup prompt.                                           | `component_catalog = true`                                                                            |
@@ -77,8 +77,8 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[provider_usage]`                                           | Experimental provider usage cadence, per-provider opt-out, and Keychain consent.          | enabled, `5m` refresh, all supported providers, no Keychain access                                    |
 | `[marketplace.catalog]`                                      | Curated marketplace feed location and fetch timing.                                       | CompozyOS `main` catalog, 1 h TTL, 10 s timeout                                                       |
 | `[[marketplace.plugin_sources]]`                             | Plugin marketplace registrations and preset choices.                                      | Preset defaults; custom registrations enabled by default                                              |
-| `[observability]`                                            | Event summary retention and global byte cap.                                              | enabled, 7 days, 1 GiB                                                                                |
-| `[observability.transcripts]`                                | Transcript segment sizing and per-session cap.                                            | enabled, 1 MiB segments, 256 MiB per session                                                          |
+| `[observability]`                                            | Record of agent activity, its retention, and the storage warning level.                   | enabled, 7 days, 1 GiB                                                                                |
+| `[observability.transcripts]`                                | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
 | `[observability.otel]`                                       | OTLP trace and metric export to an OpenTelemetry collector. Global-only.                  | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
 | `[observability.otel.headers]`                               | Export request headers resolved from `env:` or `vault:observability/` refs.               | none                                                                                                  |
 | `[log]`                                                      | Structured log level and daemon-owned rotation.                                           | `level = "info"`, 10 MiB, 5 backups, 30 days, compression off                                         |
@@ -189,12 +189,6 @@ memory_report_interval = "5m"
 # Escalate a session's active Loop execution after three consecutive failed subprocess health checks.
 # Set to 0 to keep status and doctor evidence without changing the execution.
 subprocess_health_escalation_threshold = 3
-
-[daemon.reload_timeouts]
-# Provider runtime reload budget. Valid range: 1s to 60s.
-providers = "5s"
-# MCP runtime reload budget. Valid range: 1s to 60s.
-mcp = "10s"
 
 [daemon.load]
 # Run agent process trees (and the tests, linters, and builds they launch) at niceness 10.
@@ -316,13 +310,8 @@ speed = "fast"
 acp_options = [{ id = "thinking", bool_value = true }]
 
 [limits]
-# Positive daemon-wide agent concurrency bound.
-max_concurrent_agents = 20
-
-[session.limits]
-# Deprecated: no session enforces this key; it is removed in v0.5.0.
-# Use session.supervision.idle_release_after for idle sessions.
-timeout = "0s"
+# Background agent starts wait while this number of agents work. Set to 0 for no limit.
+max_concurrent_agents = 0
 
 [session.busy_input]
 # Busy follow-ups steer by default; queue defers them until the current turn ends.
@@ -426,8 +415,6 @@ default_interval = "30m"
 wake_cooldown = "1m"
 # Maximum scheduler-cycle wakes across the daemon.
 max_wakes_per_cycle = 25
-# When true, wake only sessions in active runtime state.
-active_session_only = true
 # When true, authored active_hours/quiet_windows preferences are honored within bounds.
 allow_active_hours_preferences = true
 # Retention for agent_heartbeat_wake_events audit rows. Minimum 1h.
@@ -596,11 +583,6 @@ enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
 
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
-
 [observability.otel]
 enabled = false
 protocol = "http/protobuf"
@@ -621,7 +603,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 
 [redact]
 # Detect likely credentials in content before logs, streams, or event storage receive them.
@@ -896,14 +878,17 @@ the recovery rules of its Loop. Set the field to `0` when you want `compozy stat
 
 ## `[daemon.reload_timeouts]`
 
-These fields limit how long a live configuration change may take to reload each subsystem.
+<Callout type="warn">
+  The `daemon.reload_timeouts` keys are deprecated and have no effect: CompozyOS sets no time budget
+  for a configuration reload. They stay readable and writable through v0.9 so existing files and
+  scripts keep loading, and a value that differs from the default logs a deprecation warning at
+  load. They are removed in v0.10.0.
+</Callout>
 
-| Field       | Type     | Default | Valid values        | Description                                      |
-| ----------- | -------- | ------- | ------------------- | ------------------------------------------------ |
-| `providers` | duration | `5s`    | `1s` through `60s`. | Time limit for one reload of the provider table. |
-| `mcp`       | duration | `10s`   | `1s` through `60s`. | Time limit for one reload of the MCP servers.    |
-
-Changes to both fields apply live.
+| Field       | Type     | Default | Valid values        | Description            |
+| ----------- | -------- | ------- | ------------------- | ---------------------- |
+| `providers` | duration | `5s`    | `1s` through `60s`. | Deprecated, no effect. |
+| `mcp`       | duration | `10s`   | `1s` through `60s`. | Deprecated, no effect. |
 
 ## `[daemon.load]`
 
@@ -1361,9 +1346,29 @@ authored agent remains visible as `role_agent_not_found`; an unknown role return
 
 ## `[limits]`
 
-| Field                   | Type    | Default | Valid values      | Description                                                  |
-| ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------ |
-| `max_concurrent_agents` | integer | `20`    | Positive integer. | Daemon-wide cap for concurrently running agent subprocesses. |
+| Field                   | Type    | Default | Valid values      | Description                                                                                       |
+| ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------- |
+| `max_concurrent_agents` | integer | `0`     | Zero or positive. | Number of agents that can work at the same time before background starts wait. `0` sets no limit. |
+
+By default, CompozyOS sets no limit. An agent counts from its start until the end of its turn. An idle
+session does not count.
+
+When the number of working agents reaches the limit:
+
+- New sessions of scheduled or triggered automations and of Loops wait until an agent ends its turn.
+- An agent that spawns a child or delegates to a subagent waits up to 20 seconds. Then the start fails
+  with the reason `agent_limit_reached`. The agent that asks for the start also counts.
+- The scheduled check of an always-on agent does not run. It stays due and runs when an agent ends its
+  turn.
+- A session that you start goes through. The daemon writes the `session.start.over_agent_limit` warning
+  to its log.
+
+The limit applies to the complete daemon. The daemon reads it from the user configuration at start, so a
+value in a workspace has no effect and a change needs a restart.
+
+Earlier releases showed a default of `20` and did not apply it. A save in **Settings → General** also
+wrote this value to `config.toml`. At the first load, CompozyOS changes that written value into a
+comment. To limit the agents, set the key again.
 
 ## `[subagents]`
 
@@ -1377,7 +1382,8 @@ characters (default 60,000). The complete answer stays in the child session tran
 A truncated result includes a hint to use `compozy__session_history` on `child_session_id`.
 Workspace overlays override the global value only for that workspace. The service reads the
 current value when the subagent settles; changes apply to subsequent results without a restart.
-Subagents have no depth, count, or TTL caps.
+Subagents have no depth, count, or TTL caps of their own. A limit in [`[limits]`](#limits) also applies
+to them.
 
 ## `[session.restart]`
 
@@ -1412,14 +1418,14 @@ writes are rejected. They follow the restart-required settings lifecycle. See
 
 <Callout type="warn">
   `session.limits.timeout` is deprecated and has no effect: no session is ended or stopped when it
-  elapses. It stays readable and writable through v0.4 so existing files and scripts keep loading,
-  and a non-zero value logs a deprecation warning at load. It is removed in v0.5.0. To free the
+  elapses. It stays readable and writable through v0.9 so existing files and scripts keep loading,
+  and a non-zero value logs a deprecation warning at load. It is removed in v0.10.0. To free the
   agent of an idle session, use [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Field     | Type     | Default | Valid values                  | Description                                                            |
-| --------- | -------- | ------- | ----------------------------- | ---------------------------------------------------------------------- |
-| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated; not enforced. Removed in v0.5.0. Use `idle_release_after`. |
+| Field     | Type     | Default | Valid values                  | Description                                                             |
+| --------- | -------- | ------- | ----------------------------- | ----------------------------------------------------------------------- |
+| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated; not enforced. Removed in v0.10.0. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1837,7 +1843,7 @@ authored files express bounded preferences only. See
 | `default_interval`                 | duration | `30m`   | Positive Go duration.                                | Default cadence baseline used when authored files omit `min_interval`.                                                       |
 | `wake_cooldown`                    | duration | `1m`    | Positive Go duration.                                | Cooldown between wakes targeting the same session.                                                                           |
 | `max_wakes_per_cycle`              | integer  | `25`    | Positive integer.                                    | Daemon-wide cap on wakes per scheduler cycle. Excess wakes return `heartbeat_rate_limited`.                                  |
-| `active_session_only`              | boolean  | `true`  | `true` or `false`                                    | When true, only sessions reported as active and attachable are wake-eligible.                                                |
+| `active_session_only`              | boolean  | `true`  | `true` or `false`                                    | Deprecated, no effect. A wake always needs an active session that accepts it. Removed in v0.10.0.                            |
 | `allow_active_hours_preferences`   | boolean  | `true`  | `true` or `false`                                    | When false, authored `active_hours`/`quiet_windows` are ignored with `heartbeat_preference_ignored`.                         |
 | `wake_event_retention`             | duration | `168h`  | Positive Go duration; minimum `1h`.                  | Retention for `agent_heartbeat_wake_events` audit rows. Cleanup runs at boot and during scheduler maintenance cycles.        |
 | `session_health_stale_after`       | duration | `2m`    | Positive Go duration.                                | Idle age before metadata-only presence becomes `stale` for wake eligibility.                                                 |
@@ -2514,19 +2520,37 @@ projections while refreshes run; disabling a source excludes its entries and can
 
 ## `[observability]`
 
-| Field              | Type    | Default      | Valid values      | Description                                                                                       |
-| ------------------ | ------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------- |
-| `enabled`          | boolean | `true`       | `true` or `false` | Enables global event summary and health observation paths.                                        |
-| `retention_days`   | integer | `7`          | Zero or positive. | Retention window for global event summaries, token stats, and permission logs. `0` keeps history. |
-| `max_global_bytes` | integer | `1073741824` | Positive integer. | Size cap for global observability storage.                                                        |
+| Field              | Type    | Default      | Valid values      | Description                                                                                                                          |
+| ------------------ | ------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`          | boolean | `true`       | `true` or `false` | Records the activity of agents in the event log.                                                                                     |
+| `retention_days`   | integer | `7`          | Zero or positive. | Retention window for global event summaries, token stats, and permission logs. `0` keeps history. Applies while `enabled` is `true`. |
+| `max_global_bytes` | integer | `1073741824` | Positive integer. | Warning level for the size of the saved data. CompozyOS does not enforce it.                                                         |
+
+`enabled = false` stops the record of prompts, agent messages, thoughts, plans, tool calls, and token
+use in the event log. The outcome of each turn, permission and clarification requests, and lifecycle
+events stay in the log. Token totals and budgets do not change. The setting also stops the
+[OpenTelemetry export](/docs/operations/telemetry-export) and the retention sweep, so CompozyOS keeps
+the activity that it recorded before. Conversations do not depend on this setting: CompozyOS always
+saves the complete conversation of a session.
+
+`max_global_bytes` is a warning level, not a limit. **Settings > Diagnostics** compares it with the
+size of the global, telemetry, search, and session databases and shows a warning from 80%. CompozyOS
+deletes nothing when the databases reach this size. To keep less history, use a lower `retention_days`.
 
 ## `[observability.transcripts]`
 
-| Field                   | Type    | Default     | Valid values      | Description                                               |
-| ----------------------- | ------- | ----------- | ----------------- | --------------------------------------------------------- |
-| `enabled`               | boolean | `true`      | `true` or `false` | Enables transcript capture from persisted session events. |
-| `segment_bytes`         | integer | `1048576`   | Positive integer. | Segment size for transcript retention.                    |
-| `max_bytes_per_session` | integer | `268435456` | Positive integer. | Per-session transcript byte cap.                          |
+<Callout type="warn">
+  The `observability.transcripts` keys are deprecated and have no effect: CompozyOS always saves the
+  complete conversation of a session. They stay readable and writable through v0.9 so existing files
+  and scripts keep loading, and a value that differs from the default logs a deprecation warning at
+  load. They are removed in v0.10.0.
+</Callout>
+
+| Field                   | Type    | Default     | Valid values      | Description            |
+| ----------------------- | ------- | ----------- | ----------------- | ---------------------- |
+| `enabled`               | boolean | `true`      | `true` or `false` | Deprecated, no effect. |
+| `segment_bytes`         | integer | `1048576`   | Positive integer. | Deprecated, no effect. |
+| `max_bytes_per_session` | integer | `268435456` | Positive integer. | Deprecated, no effect. |
 
 ## `[observability.otel]`
 
@@ -2590,10 +2614,17 @@ LogSink, so operators do not need an external `logrotate` rule for the default f
 Changing any `[log]` key is `restart-required` in v1. The daemon applies the new rotation
 writer on the next start.
 
-At `info`, HTTP mutations, rejected requests, server failures, and background repairs remain
-visible. Successful HTTP reads, successful hook dispatches, and background sweeps that change
-nothing use `debug`. Enable `debug` when investigating those paths. Hook dispatch records carry
-the available session, workspace, turn, Task, run, and Loop run identifiers for correlation.
+At `info`, mutations through HTTP, the local socket, and a remote connection remain visible, with
+rejected requests, server failures, and background repairs. The `surface` field names the entry
+point, and a server failure carries its cause in `error`. Successful reads, reads that the client
+canceled, the presence signal of an open app, successful hook dispatches, and background sweeps
+that change nothing use `debug`. A state that repeats without a change also uses `debug`. Enable
+`debug` when investigating those paths. Hook dispatch records carry the available session,
+workspace, turn, Task, run, and Loop run identifiers for correlation.
+
+Request records contain the route template. They never contain the raw path, the query, a header,
+or a body.
+
 Rotation retains whichever limit is reached first: a busy daemon can exhaust five backups long
 before the 30-day age limit. These file limits do not remove persisted session events.
 
@@ -2603,7 +2634,7 @@ before the 30-day age limit. These file limits do not remove persisted session e
 | `max_size_mb`      | integer | `10`    | Positive integer.                | Rotate `compozy.log` when the active file would exceed this size.     |
 | `max_backups`      | integer | `5`     | Zero or positive integer.        | Maximum rotated backups to keep. `0` disables backup count retention. |
 | `max_age_days`     | integer | `30`    | Zero or positive integer.        | Delete backups older than this many days. `0` disables age retention. |
-| `compress_backups` | boolean | `false` | `true` or `false`                | Compress rotated backups with gzip after rotation.                    |
+| `compress_backups` | boolean | `true`  | `true` or `false`                | Compress rotated backups with gzip after rotation.                    |
 
 ## `[redact]`
 
