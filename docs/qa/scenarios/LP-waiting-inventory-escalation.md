@@ -17,3 +17,6 @@ overlaps: LP-approval-link-journey; LP-durable-wait-restart
 ---
 
 acceptance-walk: Create timer, event, and approval waits, advance the isolated clock through authored escalation steps, and force three failed resume admissions before accepting a decision. Confirm inventory reason and step, one delivery per due effect, intervention after the third rejection, cancellation of later steps, and native, CLI, and HTTP parity.
+
+QA impact 2026-12-24: a screen reader names the two selects of the web inventory, Filter by loop and
+Filter by run. Not walked.

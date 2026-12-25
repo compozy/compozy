@@ -368,7 +368,7 @@ describe("AutomationEditorDialog", () => {
       "Link automations always live in User. They aren't tied to one project."
     );
     fireEvent.change(screen.getByLabelText("Link name"), { target: { value: "deploy" } });
-    fireEvent.change(screen.getByLabelText("Webhook id"), { target: { value: "wbh_abc123" } });
+    fireEvent.change(screen.getByLabelText("Webhook ID"), { target: { value: "wbh_abc123" } });
     const secret = screen.getByLabelText(/Signing secret/);
     expect(secret).toHaveAttribute("type", "password");
     expect(screen.getByText(/CompozyOS never shows it again\./)).toBeInTheDocument();

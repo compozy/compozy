@@ -1891,7 +1891,7 @@ describe("Heartbeat", () => {
         />
       );
       const view = render(<LocaleProvider locale="en">{list}</LocaleProvider>);
-      const select = screen.getByRole("combobox");
+      const select = screen.getByRole("combobox", { name: "Read tool" });
       expect(select).toHaveTextContent("Lint design artifact");
       view.rerender(<LocaleProvider locale="pt-BR">{list}</LocaleProvider>);
       expect(select).toHaveTextContent("Verificar o artefato de design");

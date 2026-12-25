@@ -205,11 +205,11 @@ describe("AutomationRow", () => {
   });
 
   it.each([
-    ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation id", "Delete automation…"]],
-    ["dependency-review", ["Inspect", "Copy automation id", "Delete automation…"]],
-    ["summarize-failures", ["Edit", "Inspect", "Copy automation id", "Delete automation…"]],
+    ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation ID", "Delete automation…"]],
+    ["dependency-review", ["Inspect", "Copy automation ID", "Delete automation…"]],
+    ["summarize-failures", ["Edit", "Inspect", "Copy automation ID", "Delete automation…"]],
     ["deploy-webhook", ["Edit", "Inspect", "Copy", "Delete automation…"]],
-    ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation id"]],
+    ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation ID"]],
   ])("Should offer only supported actions for %s", async (id, labels) => {
     const user = userEvent.setup();
     renderRow(view(id));
@@ -227,13 +227,13 @@ describe("AutomationRow", () => {
     const copy = await screen.findByRole("menuitem", { name: "Copy" });
     copy.focus();
     await user.keyboard("{ArrowRight}");
-    const copyId = await screen.findByRole("menuitem", { name: "Copy automation id" });
+    const copyId = await screen.findByRole("menuitem", { name: "Copy automation ID" });
     const submenu = copyId.closest<HTMLElement>('[role="menu"]')!;
     expect(
       within(submenu)
         .getAllByRole("menuitem")
         .map(item => item.textContent?.trim())
-    ).toEqual(["Copy link", "Copy automation id"]);
+    ).toEqual(["Copy link", "Copy automation ID"]);
     await waitFor(() => expect(submenu).toContainElement(document.activeElement as HTMLElement));
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     within(submenu).getByRole("menuitem", { name: "Copy link" }).focus();
@@ -248,7 +248,7 @@ describe("AutomationRow", () => {
     const trigger = automationStoryTriggers.find(entity => entity.id === "deploy-webhook")!;
     renderRow(withEntity({ ...trigger, ingress: { ...trigger.ingress!, reachability: "off" } }));
     await user.click(screen.getByRole("button", { name: "More actions for deploy-webhook" }));
-    expect(await screen.findByRole("menuitem", { name: "Copy automation id" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Copy automation ID" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Copy link|^Copy$/ })).not.toBeInTheDocument();
   });
 

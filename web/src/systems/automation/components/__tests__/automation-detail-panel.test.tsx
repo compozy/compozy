@@ -604,7 +604,7 @@ describe("AutomationDetailPanel", () => {
         const menu = await screen.findByTestId("automation-detail-overflow-menu");
         expect(within(menu).queryByRole("menuitem", { name: "Copy" })).not.toBeInTheDocument();
         await user.click(within(menu).getByTestId("automation-copy-id-btn"));
-        expect(toast.error).toHaveBeenCalledWith("Could not copy the automation id.");
+        expect(toast.error).toHaveBeenCalledWith("Could not copy the automation ID.");
       } finally {
         if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
         else Reflect.deleteProperty(navigator, "clipboard");

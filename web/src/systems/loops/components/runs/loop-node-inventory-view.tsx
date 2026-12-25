@@ -170,7 +170,12 @@ function InventoryLoopFilter({
       onValueChange={value => onLoopFilterChange(value === ALL_LOOPS ? "" : (value ?? ""))}
       value={loopFilter === "" ? ALL_LOOPS : loopFilter}
     >
-      <SelectTrigger className="w-48" data-testid="loop-node-inventory-loop-filter" size="sm">
+      <SelectTrigger
+        aria-label={m.loops_filter_by_loop({}, { locale })}
+        className="w-48"
+        data-testid="loop-node-inventory-loop-filter"
+        size="sm"
+      >
         <SelectValue>
           {loopFilter === "" ? m.loops_all_loops({}, { locale }) : loopFilter}
         </SelectValue>
@@ -199,7 +204,12 @@ function InventoryRunFilter({
       onValueChange={value => onRunFilterChange(value === ALL_RUNS ? "" : (value ?? ""))}
       value={runFilter === "" ? ALL_RUNS : runFilter}
     >
-      <SelectTrigger className="w-48" data-testid="loop-node-inventory-run-filter" size="sm">
+      <SelectTrigger
+        aria-label={m.loops_filter_by_run({}, { locale })}
+        className="w-48"
+        data-testid="loop-node-inventory-run-filter"
+        size="sm"
+      >
         <SelectValue>{runFilter === "" ? m.loops_all_runs({}, { locale }) : runFilter}</SelectValue>
       </SelectTrigger>
       <SelectContent>
