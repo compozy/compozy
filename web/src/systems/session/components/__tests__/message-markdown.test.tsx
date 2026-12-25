@@ -1,5 +1,5 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import type { ReactNode } from "react";
+import { Profiler, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -29,6 +29,7 @@ import { sessionKeys } from "../../lib/query-keys";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import type { SessionPayload } from "../../types";
 import { MessageMarkdown } from "../message-markdown";
+import { SessionFilePathLinksProvider } from "../session-file-path-links-provider";
 
 describe("MessageMarkdown", () => {
   it("Should keep an unfinished streaming image pending until its authored path arrives", () => {
@@ -282,6 +283,19 @@ function viewerTarget() {
   return filesAppRequestTarget(WS);
 }
 
+/** The runtime of one session, which renders again for each flush of its stream. */
+function FlushingSession({ children }: { children: ReactNode }) {
+  const [flushes, setFlushes] = useState(0);
+  return (
+    <>
+      <button type="button" onClick={() => setFlushes(count => count + 1)}>
+        Flush {flushes}
+      </button>
+      <SessionFilePathLinksProvider>{children}</SessionFilePathLinksProvider>
+    </>
+  );
+}
+
 function blockedSpans(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll("span[title^='Blocked URL']"),
@@ -361,6 +375,30 @@ describe("MessageMarkdown file paths", () => {
       line: 42,
       roots: ["/repo"],
     });
+  });
+
+  // Invariant: the desktop open action holds while its session renders again, so a stream flush
+  // wakes no message that names a path.
+  it("Should leave a message with a path asleep when its session renders again", async () => {
+    const openInEditor = stubShell("darwin");
+    const messageRendered = vi.fn();
+    renderTranscript(
+      <FlushingSession>
+        <Profiler id="message" onRender={messageRendered}>
+          <MessageMarkdown openPaths content="Changed `internal/a.go:42` here." />
+        </Profiler>
+      </FlushingSession>
+    );
+    expect(screen.getByRole("button", { name: "Open a.go in Files" })).toBeInTheDocument();
+    expect(messageRendered).toHaveBeenCalled();
+    messageRendered.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Flush 0" }));
+    expect(screen.getByRole("button", { name: "Flush 1" })).toBeInTheDocument();
+    expect(messageRendered).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("internal/a.go:42"), { metaKey: true });
+    await waitFor(() => expect(openInEditor).toHaveBeenCalledTimes(1));
   });
 
   it("Should open on Ctrl+click off macOS", async () => {
