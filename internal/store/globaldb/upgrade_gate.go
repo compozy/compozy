@@ -22,7 +22,7 @@ const (
 	// unaffected until Phase 3 adds migration 00239.
 	loopSubstrateMigrationVersion int64 = 239
 
-	// MigrationStageDatabaseUpgrade names the indeterminate copy-then-swap upgrade stage.
+	// MigrationStageDatabaseUpgrade covers database upgrades without a row counter.
 	MigrationStageDatabaseUpgrade = "database_upgrade"
 
 	upgradeBackupRetentionCount     = 2

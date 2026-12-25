@@ -60,6 +60,17 @@ type telemetryRelocationOptions struct {
 	privateTarget bool
 }
 
+// A SQLite index build has no row counter. Use the existing indeterminate stage
+// so the restart observer keeps the desktop informed for the full operation.
+func openTelemetryWithProgress(ctx context.Context, path string, progress MigrationProgressFunc) (*telemetrydb.Store, error) {
+	if progress == nil {
+		return telemetrydb.Open(ctx, path)
+	}
+	return telemetrydb.Open(ctx, path, telemetrydb.WithUpgradeProgress(func(done bool) {
+		progress.Report(MigrationProgress{Stage: MigrationStageDatabaseUpgrade, Done: done})
+	}))
+}
+
 // applyTelemetryRelocation is the migration owner for the two SQLite files.
 // Source rows are removed only after a FULL-synchronous target commit and exact
 // value verification. An interruption at either commit resumes idempotently.
@@ -157,7 +168,7 @@ func applyTelemetryRelocationExport(
 			return err
 		}
 	}
-	target, err := telemetrydb.Open(ctx, targetPath)
+	target, err := openTelemetryWithProgress(ctx, targetPath, progress)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,11 @@ Back up your global and workspace `.compozy/` directories before changing instal
 
 <a id="loop-substrate-0-8-5"></a>
 
+## Telemetry database upgrades
+
+During an update, the desktop shows the data upgrade stage while SQLite rebuilds telemetry indexes.
+This step has no row count. The daemon continues startup after SQLite finishes.
+
 ## Loop execution substrate and Tasks removal (v0.8.5)
 
 v0.8.5 removes the standalone Tasks product, the `coordinator` background role, and the Task

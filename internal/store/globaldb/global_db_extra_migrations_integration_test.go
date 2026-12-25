@@ -100,6 +100,42 @@ func TestGlobalDBEventSummarySequenceMigration(t *testing.T) {
 // Invariant: relocation preserves every persisted value and the cursor high-water
 // mark across a failed acknowledgement. Owner: global migration/open suite.
 func TestGlobalDBTelemetryRelocation(t *testing.T) {
+	t.Run("Should report a telemetry index upgrade once and stay quiet at head", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), "telemetry.db")
+		db, err := store.OpenSQLiteDatabase(ctx, path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+			t.Fatal(err)
+		}
+		stepper, err := store.NewMigrationStepper(ctx, db, telemetrydb.MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stepper.UpTo(ctx, 5); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var stages []MigrationProgress
+		for range 2 {
+			ledger, err := openTelemetryWithProgress(ctx, path, func(p MigrationProgress) { stages = append(stages, p) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ledger.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(stages) != 2 || stages[0] != (MigrationProgress{Stage: MigrationStageDatabaseUpgrade}) ||
+			stages[1] != (MigrationProgress{Stage: MigrationStageDatabaseUpgrade, Done: true}) {
+			t.Fatalf("telemetry upgrade progress = %+v", stages)
+		}
+	})
 	t.Parallel()
 	// Fresh bootstrap and cross-file recovery share this migration/open owner.
 	for _, stage := range []string{"before sibling creation", "after sibling binding", "with a foreign sibling"} {

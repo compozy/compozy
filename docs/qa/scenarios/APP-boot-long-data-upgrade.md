@@ -26,6 +26,10 @@ previous release, so each session database is at the older schema and projection
 real long-running home also works. The lab needs the desktop app built from the previous release
 and the app built from this change, both pointing at the lab home.
 
+For a separate run, use a telemetry database at schema 00005 with enough history to rebuild its indexes.
+Confirm the desktop shows the data upgrade stage without a row count while SQLite rebuilds the indexes.
+After a successful upgrade, restart again and confirm that the same stage does not repeat for telemetry.
+
 Walk:
 
 1. Launch the new app over the seeded home. The boot window opens at 880 × 540. It reads

@@ -23,6 +23,11 @@ Antes de mudar a instalação, faça backup do diretório `.compozy/` global e d
 
 <a id="loop-substrate-0-8-5"></a>
 
+## Atualizações do banco de telemetria
+
+Durante uma atualização, o desktop mostra a etapa de atualização de dados enquanto o SQLite reconstrói os índices de telemetria.
+Essa etapa não tem contagem de linhas. O daemon continua a inicialização quando o SQLite termina.
+
 ## Execução de Loops e remoção de Tasks (v0.8.5)
 
 A v0.8.5 remove o produto independente Tasks, a função de segundo plano `coordinator` e as interfaces de autonomia de Tasks.
