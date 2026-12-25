@@ -71,7 +71,7 @@ Use public surfaces for session lifecycle, Loop runs/executions, extension lifec
 
 ## Incomplete references and errors
 
-For a truncated result with an artifact, resolve `compozy__tool_artifact_read`. Pass its URI unchanged as `artifact_uri`, start at `offset: 0`, then follow `next_offset` to `eof`. Decode and concatenate `data_base64` pages, reading the retained envelope's full structured `content` in the current workspace scope. Preserve redactions. A preview is not a complete read; absent artifacts or denied continuation make the reference unavailable, not permission to bypass the reader.
+For a truncated result with an artifact, resolve `compozy__tool_artifact_read`. Pass its URI unchanged as `artifact_uri`, with `encoding: "text"` and `offset: 0`. Follow `next_offset` to `eof` and join the `text` of the pages. Use base64 and `data_base64` only for binary data. Read the retained envelope's full structured `content` in the current workspace scope. Preserve redactions. A preview is not a complete read; absent artifacts or denied continuation make the reference unavailable, not permission to bypass the reader.
 
 Retry a failed required read once at the exact path. Correct `tool_not_found`/`tool_invalid_input` first; retry `tool_backend_failed` unchanged. After the second failure, only proceed if one native call's live descriptor fully defines the operation, risk and result handling. A visible `terminal_exec` qualifies for a one-command demonstration; multi-step terminal work still requires `references/terminal.md`. Otherwise stop the affected operation and report the path. Preserve structured errors and follow `references/runtime-operations.md`'s diagnostic order.
 

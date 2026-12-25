@@ -13,6 +13,7 @@ type nativeToolArtifactReadInput struct {
 	ArtifactURI string `json:"artifact_uri"`
 	Offset      int64  `json:"offset,omitzero"`
 	Limit       int64  `json:"limit,omitzero"`
+	Encoding    string `json:"encoding,omitempty"`
 }
 
 func (n *daemonNativeTools) toolArtifactBindings(
@@ -51,20 +52,32 @@ func (n *daemonNativeTools) toolArtifactRead(
 		}
 		return toolspkg.ToolResult{}, nativeToolArtifactValidationError(req.ToolID, err)
 	}
+	asText, err := nativeTextPageRequested(req.ToolID, input.Encoding)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	limit := input.Limit
+	if asText {
+		limit = nativeTextPageLimit(limit, toolspkg.DefaultToolArtifactPageBytes)
+	}
 	page, err := n.deps.ToolArtifacts.ReadPage(
 		ctx,
 		workspaceaccess.ScopeTarget(scope.WorkspaceID, scope.ProfileID),
 		input.ArtifactURI,
 		input.Offset,
-		input.Limit,
+		limit,
 	)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeToolArtifactReadError(req.ToolID, err)
 	}
-	return structuredResult(
-		page,
-		fmt.Sprintf("read %d of %d artifact bytes", page.Bytes, page.TotalBytes),
-	)
+	if asText {
+		return nativeToolArtifactTextResult(req.ToolID, page, limit)
+	}
+	return structuredResult(page, nativeToolArtifactPreview(page.Bytes, page.TotalBytes))
+}
+
+func nativeToolArtifactPreview(pageBytes int64, totalBytes int64) string {
+	return fmt.Sprintf("read %d of %d artifact bytes", pageBytes, totalBytes)
 }
 
 func nativeToolArtifactReadError(id toolspkg.ToolID, err error) error {

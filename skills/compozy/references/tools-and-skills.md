@@ -63,6 +63,12 @@ A truncated tool result can carry a bounded `preview` and an opaque
 resolve canonical `compozy__tool_artifact_read` and page the exact retained result with the returned
 tool reference. Pass the artifact URI unchanged; continue from `next_offset` until `eof`.
 
+Set `encoding: "text"` in each read. The page then has `text`, which you can read directly, and it is
+smaller than base64. A text page ends at a complete character, so it can have fewer bytes than
+`limit`. Always continue at the returned `next_offset`. Join the `text` of all pages before you parse
+the JSON. Without `encoding`, the page has the exact bytes in `data_base64`. If a page is not text, the
+tool returns `tool_invalid_input`. Read that page with `encoding: "base64"`.
+
 Over hosted MCP, a truncated result still returns `structuredContent`: instead of the declared payload
 it carries the continuation envelope `{"truncated":true,"truncated_from_bytes":N,"preview":"...",
 "artifacts":[{"uri":"compozy://tool-artifacts/..."}],"read_tool":"compozy__tool_artifact_read"}`.
@@ -70,8 +76,8 @@ Hosted native tools advertise no `outputSchema`. Structured continuations and ty
 `{"error":{...}}` payloads remain unchanged. Read result contracts through `compozy__tool_info`.
 Check `truncated` first and page retained results through `read_tool`. Artifact reads default to
 32 KiB of decoded bytes: base64 plus the JSON text and `structuredContent` copies stay below a
-128 KiB inline transport budget. Explicit reads up to 64 KiB remain supported; request smaller
-pages when the harness has a lower cap.
+128 KiB inline transport budget. A text page is not larger than a base64 page of the same `limit`.
+Explicit reads up to 64 KiB remain supported; request smaller pages when the harness has a lower cap.
 
 Workspace artifacts retain workspace-only ownership. User artifacts belong to User scope of the
 producing profile. Missing, expired, and foreign-scope references share the same not-found result,

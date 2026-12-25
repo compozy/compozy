@@ -45,8 +45,9 @@ Use a page whose viewport PNG exceeds the tool result budget.
 4. Confirm `structured` contains the tab ID, title, generation and tree with the button.
 5. Call the tool in `read_tool` with `artifacts[0].uri` as `artifact_uri` and `offset: 0`. Follow `next_offset` until `eof`.
 6. Decode each `data_base64` page. Join the bytes in order and parse the JSON.
-7. Compare the artifact's `structured` value with the second snapshot's `structuredContent.structured`. They must match.
-8. Decode the `image/png` block's `data` in `content`. Confirm the image shows the page and its button.
+7. Repeat steps 5 and 6 with `encoding: "text"`. Join each `text` in order. The joined text must be equal to the decoded bytes, and no page may have `data_base64`.
+8. Compare the artifact's `structured` value with the second snapshot's `structuredContent.structured`. They must match.
+9. Decode the `image/png` block's `data` in `content`. Confirm the image shows the page and its button.
 
 QA impact 2026-10-19 (issue #816): hosted MCP results now always carry schema-valid
 `structuredContent`, and native session reads page by default. Walked in an isolated lab with
@@ -122,3 +123,9 @@ Repeat with a reduced 32 KiB result budget to exercise retained-result recovery 
 isolation checks above. Default artifact reads must return 32 KiB decoded pages and stay below
 128 KiB after base64 and the hosted MCP JSON-text/structured transport duplication. Explicit
 64 KiB pages remain accepted. CI owns regression verification; no local runtime walk was run.
+
+QA impact 2026-12-24: `compozy__tool_artifact_read` and `compozy__loop_execution_result` accept
+`encoding: "text"`. Repeat the native walk with it, with and without a multi-byte character at the page
+boundary. Read a binary Loop execution result as text and require `tool_invalid_input` that names
+base64. A read without `encoding`, the CLI, HTTP and UDS keep `data_base64`. CI owns regression
+verification. No local runtime walk was run.

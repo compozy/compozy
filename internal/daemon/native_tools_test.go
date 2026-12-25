@@ -3778,6 +3778,103 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should page retained tool results as complete UTF-8 text", func(t *testing.T) {
+		t.Parallel()
+
+		store := openDaemonTestToolArtifactStore(t)
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			ToolArtifacts: store,
+		}, nativeApproveAllPolicyInputs())
+		retain := func(content []byte) string {
+			ref, err := store.Put(t.Context(), workspaceaccess.ScopeTarget("workspace-a", ""), content)
+			if err != nil {
+				t.Fatalf("Put() error = %v", err)
+			}
+			return ref.URI
+		}
+		read := func(ctx context.Context, uri string, offset, limit int64, encoding string) (toolspkg.ToolResult, error) {
+			return registry.Call(ctx, toolspkg.Scope{WorkspaceID: "workspace-a"}, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDToolArtifactRead,
+				Input: json.RawMessage(fmt.Sprintf(
+					`{"artifact_uri":%q,"offset":%d,"limit":%d,"encoding":%q}`, uri, offset, limit, encoding,
+				)),
+			})
+		}
+
+		content := strings.Repeat("plain é 漢 🙂 <b>&\"\\\n\x01", 12)
+		contentURI := retain([]byte(content))
+		for _, limit := range []int64{1, 7, 64, toolspkg.MaxToolArtifactPageBytes} {
+			var joined strings.Builder
+			for eof := false; !eof; {
+				offset := int64(joined.Len())
+				result, err := read(t.Context(), contentURI, offset, limit, "text")
+				if err != nil {
+					t.Fatalf("Call(limit %d, offset %d) error = %v", limit, offset, err)
+				}
+				requireNativeStructuredExcludes(t, result, []byte("data_base64"))
+				var page struct {
+					Offset     int64           `json:"offset"`
+					Bytes      int64           `json:"bytes"`
+					TotalBytes int64           `json:"total_bytes"`
+					Text       json.RawMessage `json:"text"`
+					NextOffset int64           `json:"next_offset"`
+					EOF        bool            `json:"eof"`
+				}
+				if err := json.Unmarshal(result.Structured, &page); err != nil {
+					t.Fatalf("json.Unmarshal(page) error = %v", err)
+				}
+				var text string
+				if err := json.Unmarshal(page.Text, &text); err != nil {
+					t.Fatalf("json.Unmarshal(text) error = %v", err)
+				}
+				next := offset + int64(len(text))
+				if text == "" || page.Offset != offset || page.Bytes != int64(len(text)) || page.NextOffset != next ||
+					page.TotalBytes != int64(len(content)) || page.EOF != (next == page.TotalBytes) {
+					t.Fatalf("page at offset %d with limit %d = %s", offset, limit, result.Structured)
+				}
+				// A text page must not need a larger result budget than the base64 page of the same limit.
+				encoded, budget := len(page.Text)-len(`""`), base64.StdEncoding.EncodedLen(int(max(limit, 4)))
+				if encoded > budget {
+					t.Fatalf("text page = %d JSON bytes, want at most %d", encoded, budget)
+				}
+				joined.WriteString(text)
+				eof = page.EOF
+			}
+			if joined.String() != content {
+				t.Fatalf("joined text pages with limit %d = %q, want %q", limit, joined.String(), content)
+			}
+		}
+
+		end, err := read(t.Context(), contentURI, int64(len(content)), 16, "text")
+		if err != nil {
+			t.Fatalf("Call(end offset) error = %v", err)
+		}
+		requireNativeStructuredContains(t, end, []byte(`"text":""`))
+		requireNativeStructuredContains(t, end, []byte(`"eof":true`))
+
+		for _, testCase := range []struct {
+			name     string
+			uri      string
+			offset   int64
+			encoding string
+		}{
+			{name: "Should reject binary data", uri: retain([]byte{0xff, 0xd8, 0xff, 0xe0}), encoding: "text"},
+			{name: "Should reject an offset inside a character", uri: retain([]byte("é")), offset: 1, encoding: "text"},
+			{name: "Should reject an unknown encoding", uri: contentURI, encoding: "hex"},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := read(t.Context(), testCase.uri, testCase.offset, 16, testCase.encoding)
+				toolErr, matched := errors.AsType[*toolspkg.ToolError](err)
+				if !matched || toolErr.Code != toolspkg.ErrorCodeInvalidInput ||
+					!strings.Contains(toolErr.Message, "base64") {
+					t.Fatalf("Call() error = %v, want invalid input that names base64", err)
+				}
+			})
+		}
+	})
+
 	t.Run("Should project clarification after its boot-scoped broker becomes available", func(t *testing.T) {
 		t.Parallel()
 

@@ -62,7 +62,7 @@ All execution inspection routes exist on both HTTP and UDS and enforce profile a
 Agents inspect attempts through the `compozy__loops` toolset:
 
 - `compozy__loop_executions` — list attempts filtered by `run_id`, `node_id`, `kind`, `status`, `cursor`, `limit`
-- `compozy__loop_execution_result` — read one base64 byte page (`run_id`, `execution_id`, `offset`, `limit`)
+- `compozy__loop_execution_result` — read one page of a result (`run_id`, `execution_id`, `offset`, `limit`, `encoding`). Set `encoding` to `text` to get complete UTF-8 characters in `text`. Without it, the page has base64 in `data_base64`
 
 Extensions with `loop.read` call the Host API methods `loops/executions/list`,
 `loops/executions/get`, and `loops/executions/result`. Every Host API call is bound to the

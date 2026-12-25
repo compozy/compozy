@@ -155,7 +155,7 @@ func TestLoadContentReturnsSkillBody(t *testing.T) {
 			}
 		}
 		for _, token := range []string{
-			"compozy__skill_view", "compozy__tool_artifact_read", "data_base64", "next_offset",
+			"compozy__skill_view", "compozy__tool_artifact_read", "`encoding: \"text\"`", "data_base64", "next_offset",
 			"compozy__monitor_create", "compozy__terminal_exec", "still_running", "terminal_id",
 			"never bypass withheld capabilities", "A delegated assignment or role label alone grants no Task claim",
 		} {
@@ -177,7 +177,7 @@ func TestLoadContentReturnsSkillBody(t *testing.T) {
 				"compozy__monitor_create", "Never use a PID alone",
 			},
 			"references/tools-and-skills.md": {
-				"compozy__tool_search", "compozy__tool_call", "compozy__tool_artifact_read", "next_offset",
+				"compozy__tool_search", "compozy__tool_call", "compozy__tool_artifact_read", "`encoding: \"text\"`", "next_offset",
 				"`result_view`", "An agent cannot give consent to itself", "Do not invent a mutating tool call",
 			},
 			"references/runtime-operations.md": {

@@ -115,9 +115,9 @@ Use one of the two inputs in a call. A section that the document does not have r
 With tools and skills enabled, startup includes the `compozy` router. The short indexes
 `references/tools-and-skills.md` and `references/native-tools.md` stay available through
 `compozy__skill_view`; they are loaded on demand before the matching operation. If a result is
-truncated, the router explains how to use `compozy__tool_artifact_read` in the same workspace and
-follow `next_offset` through `eof` to recover the complete retained result. Display redaction
-remains in effect; agents do not bypass a denied read through CLI or filesystem access.
+truncated, the router explains how to use `compozy__tool_artifact_read` with `encoding: "text"` in the
+same workspace and follow `next_offset` through `eof` to recover the complete retained result. Display
+redaction remains in effect; agents do not bypass a denied read through CLI or filesystem access.
 
 When tools are enabled but skills are disabled, capable sessions keep both short tool indexes
 inline. The indexes have the safety rules, and the live descriptor of each tool has its inputs and

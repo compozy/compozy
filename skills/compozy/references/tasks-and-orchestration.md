@@ -47,9 +47,11 @@ Host API:
 Execution attempts carry either an inline `result` (up to 16 KiB) or an external `result_ref` plus
 exact `result_bytes`. Read either form through `compozy__loop_execution_result`, CLI
 `compozy loop execution result`, HTTP/UDS `.../result`, or Host API `loops/executions/result`. Page
-by byte offset from `next_offset` until `eof`; the default and maximum page is 64 KiB. Structured
-pages carry base64. Join decoded bytes before decoding UTF-8 text because a multi-byte character may
-cross a page boundary. CLI `--output <path>` streams all pages directly to disk without base64
+by byte offset from `next_offset` until `eof`; the default and maximum page is 64 KiB. In
+`compozy__loop_execution_result`, set `encoding: "text"` to get each page in `text`. Such a page ends at
+a complete character. Without `encoding`, and on the other surfaces, structured pages carry base64.
+Join decoded bytes before decoding UTF-8 text because a multi-byte character may cross a page
+boundary. CLI `--output <path>` streams all pages directly to disk without base64
 round-tripping. Missing, no-result, and foreign-workspace reads share not-found behavior. Never pass
 a `result_ref` to `compozy__tool_artifact_read`.
 
