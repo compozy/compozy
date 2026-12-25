@@ -2702,6 +2702,16 @@ it("summarizes directory listing tools as listings and keeps declined subagent c
     summary: { label: "Tried to check subagent capabilities", declinedCount: 2 },
   });
 });
+// Invariant: a mounted row shows the current text of its failure. The client words a failure that
+// came without a text, so a language change replaces that text and nothing else.
+it("refreshes a failed call when only the text of its failure changes", () => {
+  const row = (error: string) =>
+    deriveSessionRows([tool(1, { isError: true, result: { error } })])[0]!;
+  expect(sessionRowEqual(row("Tool execution failed"), row("Tool execution failed"))).toBe(true);
+  expect(sessionRowEqual(row("Tool execution failed"), row("Falha ao executar a ferramenta"))).toBe(
+    false
+  );
+});
 it("compares the presentation by value and refreshes a metadata-only live change", () => {
   const row = (label: string) =>
     deriveSessionRows(
