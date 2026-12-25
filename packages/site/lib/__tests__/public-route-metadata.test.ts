@@ -175,10 +175,10 @@ describe("public route metadata", () => {
     expect(urls.filter(url => url.includes("/changelog"))).toEqual([
       absoluteUrl("/changelog/"),
       absoluteUrl("/changelog/feed.xml"),
-      absoluteUrl("/changelog/v0.3.0-beta.1/"),
+      absoluteUrl("/changelog/v0.3.0-beta.1"),
       absoluteUrl("/pt-BR/changelog/"),
       absoluteUrl("/pt-BR/changelog/feed.xml"),
-      absoluteUrl("/pt-BR/changelog/v0.3.0-beta.1/"),
+      absoluteUrl("/pt-BR/changelog/v0.3.0-beta.1"),
     ]);
     for (const category of BLOG_CATEGORIES) {
       expect(urls.includes(absoluteUrl(`/blog/categories/${category}/`)), category).toBe(

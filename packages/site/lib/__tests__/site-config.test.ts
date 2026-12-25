@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { siteRoot } from "../content-test-utils";
 import { absoluteUrl, canonicalPath, createPageMetadata, siteConfig } from "../site-config";
 
@@ -114,6 +115,42 @@ describe("site config metadata helpers", () => {
       },
     ]);
     expect(metadata.twitter.images).toEqual(["/static/blog/launch.png"]);
+  });
+});
+
+describe("public routes", () => {
+  it("serves canonical English URLs from the localized routes without a redirect", async () => {
+    // Next.js reads this global when the routing helper loads.
+    vi.stubGlobal("AsyncLocalStorage", AsyncLocalStorage);
+    const { getRedirectUrl, getRewrittenUrl, unstable_getResponseFromNextConfig } =
+      await import("next/experimental/testing/server");
+    const { default: nextConfig } = await import("../../next.config.mjs");
+
+    for (const path of [
+      "/",
+      "/changelog",
+      "/changelog/v0.3.0-beta.1",
+      "/changelog/feed.xml",
+      "/blog/feed.xml",
+      "/docs",
+      "/docs/sessions/lifecycle",
+      "/llms.mdx/docs/sessions/lifecycle",
+    ]) {
+      const canonical = canonicalPath(path);
+      const response = await unstable_getResponseFromNextConfig({
+        url: absoluteUrl(canonical),
+        nextConfig,
+      });
+      expect(getRedirectUrl(response), canonical).toBeNull();
+      expect(getRewrittenUrl(response), canonical).toBe(absoluteUrl(`/en${canonical}`));
+    }
+
+    // The helper cannot show this one: Vercel writes an empty `:path*` as nothing, so a slash on
+    // each side of it becomes `//`, and the page returns 404 in production only.
+    const rewrites = await nextConfig.rewrites?.();
+    const rules = Array.isArray(rewrites) ? rewrites : (rewrites?.beforeFiles ?? []);
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules.filter(rule => /:\w+\*\//.test(rule.destination))).toEqual([]);
   });
 });
 

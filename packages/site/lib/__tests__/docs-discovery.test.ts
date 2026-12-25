@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { remark } from "remark";
+import remarkMdx from "remark-mdx";
 import { remarkHeading } from "fumadocs-core/mdx-plugins/remark-heading";
 import { preserveHeadings, remarkTranslatedHeadings } from "../translated-headings";
 import { sitePath } from "../site-locale";
@@ -40,6 +41,31 @@ function targets(raw: string) {
   ).sort();
 }
 
+/** The anchors of one page and its links, after the compiler rewrites the Markdown links. */
+function compiledPage(page: string) {
+  const processor = remark().use(remarkMdx).use(remarkHeading, { generateToc: false });
+  const source = readFileSync(resolve(docsRoot, page), "utf8");
+  const parsed = processor.parse(source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""));
+  remarkTranslatedHeadings()(parsed, { path: `/content/docs/${page}` });
+  const tree = processor.runSync(parsed);
+  const ids = new Set<unknown>();
+  const links: string[] = [];
+  const nodes: (typeof tree | (typeof tree.children)[number])[] = [tree];
+  for (const node of nodes) {
+    if (node.type === "heading") ids.add(node.data?.hProperties?.id);
+    if (node.type === "link") links.push(node.url);
+    if (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") {
+      for (const attribute of node.attributes) {
+        if (attribute.type !== "mdxJsxAttribute" || typeof attribute.value !== "string") continue;
+        if (attribute.name === "id") ids.add(attribute.value);
+        if (attribute.name === "href") links.push(attribute.value);
+      }
+    }
+    if ("children" in node) nodes.push(...node.children);
+  }
+  return { ids, links };
+}
+
 describe("docs discovery", () => {
   it("publishes every page in both languages with the same navigation and link destinations", () => {
     const localizedRoot = resolve(siteRoot, "content/docs-pt-BR");
@@ -55,6 +81,31 @@ describe("docs discovery", () => {
       expect(translated.trim(), relative).not.toEqual(original.trim());
       expect(targets(translated), relative).toEqual(targets(original));
     }
+  });
+
+  it("links every fragment to an anchor of its target page", () => {
+    // The generated API pages get their anchors from the OpenAPI component, not from MDX.
+    const pages = new Map(
+      inventory(docsRoot)
+        .filter(page => page.endsWith(".mdx") && !/^api\/(?!index\.mdx$)/.test(page))
+        .map(page => [`/docs/${page}`.replace(/(?:\/index)?\.mdx$/, ""), compiledPage(page)])
+    );
+    const broken: string[] = [];
+    let checked = 0;
+    for (const [url, { links }] of pages) {
+      for (const link of links) {
+        const { hash, origin, pathname } = new URL(link, `https://compozy.com${url}/`);
+        const target = pathname.replace(/\/$/, "");
+        if (!hash || origin !== "https://compozy.com") continue;
+        if (!/^\/docs(?:\/(?!api\/)|$)/.test(target)) continue;
+        checked += 1;
+        if (!pages.get(target)?.ids.has(decodeURIComponent(hash.slice(1)))) {
+          broken.push(`${url} -> ${link}`);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect(broken).toEqual([]);
   });
 
   it("keeps duplicate heading fragments and relative links in the translated document", () => {

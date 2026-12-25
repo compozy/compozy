@@ -542,7 +542,7 @@ is a typed object, never a bare string — push vague checks toward a `command` 
 - `fixed_passes` — a fixed number of passing runs, for command-only gates.
 
 An `agent-judge` verdict emits **blocking issues** — `{ id, note }` objects. The `id` set is
-load-bearing: the [stall signature](/docs/loops/guardrails#the-two-no-progress-axes)
+load-bearing: the [stall signature](/docs/loops/guardrails#no-progress-checks)
 compares the repeated set across the no-progress window. A malformed judge response degrades to a
 revision, never a silent pass. `on_result` maps a verdict (`pass`, `fail`, `blocked`, `approval`,
 `error`, `timeout`, `invalid_output`) to `continue`, `revise`, `next_generation`, `escalate`,

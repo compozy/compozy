@@ -21,12 +21,13 @@ export function absoluteUrl(path = "/") {
   return new URL(path, siteConfig.url).toString();
 }
 
-const FILE_EXTENSION_PATTERN = /\.[a-z][a-z0-9]*$/i;
+/** Next.js serves a path without the trailing slash when its last segment has a dot, as in v1.2.3. */
+const DOTTED_SEGMENT_PATTERN = /\.[^/]+$/;
 
 export function canonicalPath(path = "/") {
   if (!path || path === "/") return "/";
   if (path.endsWith("/")) return path;
-  if (FILE_EXTENSION_PATTERN.test(path)) return path;
+  if (DOTTED_SEGMENT_PATTERN.test(path)) return path;
   return `${path}/`;
 }
 
