@@ -16,7 +16,7 @@ type SettingsGeneralConfigPayload struct {
 	Limits      SettingsLimitsPayload      `json:"limits"`
 	Permissions SettingsPermissionsPayload `json:"permissions"`
 	// SessionTimeout is the deprecated mirror of session.limits.timeout, which no
-	// session enforces; IdleReleaseAfter replaces it. Removed in v0.5.0.
+	// session enforces; IdleReleaseAfter replaces it. Removed in v0.10.0.
 	SessionTimeout string `json:"session_timeout"`
 	// IdleReleaseAfter mirrors session.supervision.idle_release_after. Omitted on
 	// update to keep the current value.
@@ -98,9 +98,11 @@ type SettingsHTTPPayload struct {
 }
 
 type SettingsDaemonPayload struct {
-	Socket               string                              `json:"socket"`
-	MemoryReportInterval string                              `json:"memory_report_interval"`
-	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
+	Socket               string `json:"socket"`
+	MemoryReportInterval string `json:"memory_report_interval"`
+	// ReloadTimeouts mirrors the deprecated daemon.reload_timeouts keys, which no code
+	// reads. Removed in v0.10.0.
+	ReloadTimeouts SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
 }
 
 type SettingsDaemonReloadTimeoutsPayload struct {

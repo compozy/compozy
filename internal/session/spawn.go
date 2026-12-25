@@ -100,6 +100,14 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		return nil, errors.New("session: spawn context is required")
 	}
 
+	// The wait comes before the locks below: a stop also takes the spawn admission lock.
+	ctx, releaseSlot, err := m.holdSpawnAgentSlot(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	var started *Session
+	defer func() { releaseSlot(started) }()
+
 	if opts != nil {
 		moveCtx, releaseMove, err := m.guardMove(ctx, opts.ParentSessionID, moveWrite)
 		if err != nil {
@@ -125,6 +133,7 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		return nil, err
 	}
 	child := admitted.start.session
+	started = child
 	if hookErr := m.dispatchSpawnCreatedWithPolicies(
 		ctx, admitted.parent, child.Info(), admitted.parentPolicy, admitted.childPolicy,
 	); hookErr != nil {

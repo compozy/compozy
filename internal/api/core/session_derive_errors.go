@@ -115,6 +115,7 @@ const deriveCommittedFailureMessage = "The new session couldn't start."
 // respondDeriveError writes a continue/fork/preview failure with its derive code and,
 // after the child was committed, its id. The full error chain goes to the log only.
 func (h *BaseHandlers) respondDeriveError(c *gin.Context, status int, err error) {
+	recordServerError(c, normalizeErrorStatus(status, err, false).status, err)
 	status, responseErr := requestErrorStatus(c, status, err)
 	err = deriveFailure(err, "")
 	if status != statusClientClosedRequest {

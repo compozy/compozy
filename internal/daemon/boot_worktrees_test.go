@@ -1368,7 +1368,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				changed[workspaceID] = true
 			}, worktree.WithDisplayWait(time.Second))
 			t.Cleanup(prs.Close)
-			stub := &daemonWorktreeResolverStub{}
+			stub := &daemonWorktreeRegistrationStub{registered: workspacepkg.Workspace{ID: "ws-a", RootDir: "/ws-a"}}
 			for _, id := range []string{"ws-a", "ws-b", "ws-c"} {
 				stub.listed = append(stub.listed, workspacepkg.Workspace{ID: id, RootDir: "/" + id})
 			}
@@ -1380,6 +1380,15 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			if waited := time.Since(started); waited != time.Second || len(keys) != 0 ||
 				!slices.Equal(defaults["ws-c"], []string{"main", "master"}) {
 				t.Errorf("waited %s, keys = %v, defaults = %v", waited, keys, defaults)
+			}
+			topic := session.BranchKey{WorkspaceID: "ws-a", Branch: "topic"}
+			for _, views := range []map[session.BranchKey]session.PullRequestView{
+				adapter.PullRequests(t.Context(), []session.BranchKey{topic}),
+				adapter.PullRequestsWithRefresh(t.Context(), []session.BranchKey{topic}, nil),
+			} {
+				if lookup := views[topic].Lookup; lookup.State != session.LookupPending || lookup.Cause != "" {
+					t.Errorf("lookup before the origin is known = %#v, want pending", lookup)
+				}
 			}
 			close(git)
 			synctest.Wait()

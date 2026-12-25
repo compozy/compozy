@@ -7,8 +7,8 @@ const (
 	transcriptFlushMinDelay = 25 * time.Millisecond
 	// transcriptFlushMaxDelay keeps the text of a very long turn in motion.
 	transcriptFlushMaxDelay = 250 * time.Millisecond
-	// transcriptFlushRestFactor is the rest after a frame, in durations of that frame. A slow
-	// read or a slow connection uses at most one fifth of the time of its stream.
+	// transcriptFlushRestFactor is the rest after a frame, in durations of that frame. Below the
+	// maximum delay, a slow read or a slow connection uses at most one fifth of the time.
 	transcriptFlushRestFactor = 4
 	// transcriptFlushBytesPerSecond is the traffic of one open view below the maximum delay.
 	transcriptFlushBytesPerSecond = 2 << 20

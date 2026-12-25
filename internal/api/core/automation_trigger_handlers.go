@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/gin-gonic/gin"
@@ -396,7 +397,7 @@ func (h *BaseHandlers) deliverWebhook(
 		case errors.Is(err, account.ErrSignInRequired):
 			refuseSignedOutWebhook(c)
 		case errors.Is(err, ingress.ErrUnavailable):
-			c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{
+			c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), contract.ErrorPayload{
 				Error: "Webhook ingress is unavailable.", Code: ingress.ErrUnavailable.Error(), Retryable: true,
 			})
 		case errors.Is(err, ingress.ErrNotConfirmed):
@@ -413,8 +414,9 @@ func (h *BaseHandlers) deliverWebhook(
 }
 
 func refuseSignedOutWebhook(c *gin.Context) {
+	ginutil.ExpectFailure(c)
 	c.Header("Retry-After", "60")
-	c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{
+	c.JSON(FailureStatus(c, http.StatusServiceUnavailable, account.ErrSignInRequired), contract.ErrorPayload{
 		Error: account.ErrSignInRequired.Message, Code: account.ErrSignInRequired.Code, Retryable: true,
 	})
 }

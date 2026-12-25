@@ -46,6 +46,7 @@ type observabilityRetentionStore interface {
 	SweepObservability(ctx context.Context, cutoff time.Time) (store.ObservabilityRetentionSweepResult, error)
 }
 
+// retentionRun is one owned background goroutine: the sweep loop, or the first count for the overview.
 type retentionRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}

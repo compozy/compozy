@@ -225,8 +225,10 @@ enforces for you. Only spawned-type ancestors count toward depth, so a user sess
 display `lineage.spawn_depth` is above 0; a spawned child cannot (`can_spawn_children: false`), so it
 delegates subagents instead. An exhausted budget fails with reason `spawn_budget_exhausted`, whose
 cause names the cap (`max_children`, `max_active_per_workspace`, or `max_depth`), its value, and the
-live count; stop a finished child to free a slot. A subagent is bounded by the caller's active turn
-instead: no TTL, depth, or count cap. Pick spawn for a fleet of governed workers, and subagents for
+live count; stop a finished child to free a slot. When the user sets `limits.max_concurrent_agents`, a
+spawn or a delegation that finds no free agent slot in 20 seconds fails with `agent_limit_reached`:
+wait until an agent ends its turn, then retry. A subagent is bounded by the caller's active turn
+instead: no TTL, depth, or count cap of its own. Pick spawn for a fleet of governed workers, and subagents for
 answers your current turn waits on.
 
 A subagent's result is evidence for your turn; it does not approve a Loop gate or bypass daemon

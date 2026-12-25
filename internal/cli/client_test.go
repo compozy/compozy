@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -2391,6 +2393,152 @@ func TestUnixSocketClientStreamsSessionEvents(t *testing.T) {
 		}
 		if len(events) != 1 || events[0].ID != "evt-1" || events[0].Event != "tool_call" {
 			t.Fatalf("events = %#v, want one tool_call event", events)
+		}
+	})
+}
+
+// Invariant: the log list hides the bounded pages of the daemon. It returns the rows and the order of one
+// complete read.
+func TestUnixSocketClientListLogsReadsAllPages(t *testing.T) {
+	t.Parallel()
+
+	const retained = 2350
+	start := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
+	ledger := make([]store.EventSummary, 0, retained)
+	for index := range retained {
+		ledger = append(ledger, store.EventSummary{
+			ID:        fmt.Sprintf("sum-%d", index+1),
+			Sequence:  int64(index + 1),
+			Timestamp: start.Add(time.Duration(index) * time.Second),
+		})
+	}
+	// These rows arrived early with a late event time, so the arrival order is not the event-time order.
+	ledger[900].Timestamp = start.Add(24 * time.Hour)
+	ledger[10].Timestamp = start.Add(24 * time.Hour)
+
+	byEventTime := func(rows []store.EventSummary) []store.EventSummary {
+		return slices.SortedStableFunc(slices.Values(rows), func(a, b store.EventSummary) int {
+			return a.Timestamp.Compare(b.Timestamp)
+		})
+	}
+	read := func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
+		if query.ReadsForward() {
+			first := int(query.AfterSequence)
+			return ledger[first:min(first+query.Limit, retained)], nil
+		}
+		last := retained
+		if query.BeforeSequence > 0 {
+			last = int(query.BeforeSequence) - 1
+		}
+		return byEventTime(ledger[max(0, last-query.Limit):last]), nil
+	}
+	parameter := func(t *testing.T, values url.Values, name string) int64 {
+		t.Helper()
+		if !values.Has(name) {
+			return 0
+		}
+		value, err := strconv.ParseInt(values.Get(name), 10, 64)
+		if err != nil {
+			t.Fatalf("query %s = %q: %v", name, values.Get(name), err)
+		}
+		return value
+	}
+	newClient := func(t *testing.T, requests *[]url.Values) *daemonClient {
+		t.Helper()
+		return &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				values := req.URL.Query()
+				*requests = append(*requests, values)
+				page, err := store.ReadEventSummaryPage(req.Context(), store.EventSummaryQuery{
+					AfterSequence:  parameter(t, values, "after_seq"),
+					BeforeSequence: parameter(t, values, "before_seq"),
+					Limit:          int(parameter(t, values, "limit")),
+				}, read)
+				if err != nil {
+					return nil, err
+				}
+				response := contract.LogsListResponse{
+					Truncated:     page.Truncated,
+					NextBeforeSeq: page.NextBeforeSequence,
+					NextAfterSeq:  page.NextAfterSequence,
+				}
+				for _, event := range page.Events {
+					response.Events = append(
+						response.Events, contract.LogEventPayload{ID: event.ID, Timestamp: event.Timestamp},
+					)
+				}
+				body, err := json.Marshal(response)
+				if err != nil {
+					return nil, err
+				}
+				return newHTTPResponse(http.StatusOK, string(body)), nil
+			})},
+		}
+	}
+
+	for _, tc := range []struct {
+		name  string
+		query LogsListQuery
+		want  []store.EventSummary
+	}{
+		{name: "Should return all rows without a limit", want: byEventTime(ledger)},
+		{
+			name: "Should return the newest rows across pages", query: LogsListQuery{Last: 1500},
+			want: byEventTime(ledger[retained-1500:]),
+		},
+		{
+			name: "Should return all rows after a sequence", query: LogsListQuery{AfterSequence: 100},
+			want: ledger[100:],
+		},
+		{
+			name: "Should return the first rows after a sequence", query: LogsListQuery{AfterSequence: 100, Last: 1200},
+			want: ledger[100:1300],
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var requests []url.Values
+			events, err := newClient(t, &requests).ListLogs(t.Context(), tc.query)
+			if err != nil {
+				t.Fatalf("ListLogs() error = %v", err)
+			}
+			got := make([]string, 0, len(events))
+			for index := range events {
+				got = append(got, events[index].ID)
+			}
+			want := make([]string, 0, len(tc.want))
+			for index := range tc.want {
+				want = append(want, tc.want[index].ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("ListLogs() returned %d rows in another order or set, want %d rows", len(got), len(want))
+			}
+			// A daemon of an earlier release returns the complete result only when the request has no limit.
+			if requests[0].Has("limit") != (tc.query.Last > 0) {
+				t.Fatalf("first request = %v, want the limit of the caller", requests[0])
+			}
+		})
+	}
+
+	t.Run("Should refuse a page cursor that does not move", func(t *testing.T) {
+		t.Parallel()
+
+		var requests int
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				requests++
+				if requests > 2 {
+					return nil, errors.New("the client read the same page again")
+				}
+				return newHTTPResponse(http.StatusOK, `{"events":[],"truncated":true,"next_before_seq":7}`), nil
+			})},
+		}
+		_, err := client.ListLogs(t.Context(), LogsListQuery{})
+		if err == nil || !strings.Contains(err.Error(), "without a new cursor") {
+			t.Fatalf("ListLogs() error = %v, want a refused cursor", err)
 		}
 	})
 }

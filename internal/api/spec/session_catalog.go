@@ -93,6 +93,15 @@ func sessionCatalogListOperation() OperationSpec {
 	}
 }
 
+func sessionIncludeCapabilitiesQueryParam() ParameterSpec {
+	return boolQueryParam(
+		"include_capabilities",
+		"Include the slash commands, the provider capabilities and the permission policy of each session. "+
+			"The default is true. With false, these fields are empty and a page is small; "+
+			"the read of one session always has them.",
+	)
+}
+
 // sessionCatalogListParameters lists the catalog read's filters: scope and
 // population first, then the shelf visibilities, ordering and paging.
 func sessionCatalogListParameters() []ParameterSpec {
@@ -102,6 +111,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 		sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 		boolQueryParam("include_health", "Include metadata-only health for returned sessions"),
+		sessionIncludeCapabilitiesQueryParam(),
 		boolQueryParam(
 			"include_ancestors",
 			"Include ancestors outside the ranked page without changing the total or cursor. "+

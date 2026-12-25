@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -15,12 +16,16 @@ import (
 )
 
 func NewRemoteWebhookRoutes(
+	logger *slog.Logger,
 	manager core.AutomationManager,
 	admit func(context.Context, string, ingress.SubjectRef) error,
 	now func() time.Time,
 ) http.Handler {
 	router := ginutil.NewEngine()
-	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{Automation: manager, MaskInternalErrors: true})
+	router.Use(webhookRequestLoggingMiddleware(logger), ginutil.Recovery(logger))
+	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+		Automation: manager, Logger: logger, MaskInternalErrors: true,
+	})
 	limiter := ingress.NewRateLimiter(defaultIngressRequestLimit, defaultIngressRequestWindow, now)
 	check := func(ctx context.Context, trigger automation.Trigger) error {
 		return admit(ctx, remotehost.WebhookIngressBase(ctx),

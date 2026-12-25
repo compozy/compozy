@@ -135,7 +135,7 @@ func (h *BaseHandlers) respondToolError(c *gin.Context, err error) {
 func RespondToolError(c *gin.Context, err error, maskInternal bool) {
 	status := StatusForToolError(err)
 	response := ToolErrorResponseForError(err, status, maskInternal)
-	c.JSON(status, response)
+	c.JSON(FailureStatus(c, status, err), response)
 }
 
 // ToolErrorResponseForError builds the stable tool error response payload.

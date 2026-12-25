@@ -54,6 +54,8 @@ type CheckConfig struct {
 	Enabled                                                bool
 	Interval, MinInterval, MaxInterval, Retention, Timeout time.Duration
 	MaxConcurrent, BatchSize                               int
+	// AgentSlotAvailable reports whether the agent limit permits a timer check; nil means yes.
+	AgentSlotAvailable func() bool
 }
 type CheckResult struct {
 	Preview      bool            `json:"preview,omitempty"`
@@ -206,7 +208,8 @@ func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manua
 	if err != nil {
 		return CheckResult{}, err
 	}
-	if state.OccurrenceID != "" || len(inflight)+previews >= s.config.MaxConcurrent {
+	if state.OccurrenceID != "" || len(inflight)+previews >= s.config.MaxConcurrent ||
+		(!manual && !dryRun && s.config.AgentSlotAvailable != nil && !s.config.AgentSlotAvailable()) {
 		return CheckResult{Gate: checkNoSlot}, nil
 	}
 	return s.checkTarget(ctx, state, &target, manual, dryRun)

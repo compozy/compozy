@@ -300,11 +300,16 @@ func TestManagerTranscriptProjectionReads(t *testing.T) {
 			`{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"call-1","tool_name":"Read"}`,
 			`{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"call-1","tool_name":"Read",` +
 				`"tool_result":{"raw_output":{"type":"image","mimeType":"image/avif","data":"c2NyZWVuc2hvdC1ieXRlcw=="}}}`,
+			// The provider uses the ID again in the next turn.
+			`{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"call-1","tool_name":"Read"}`,
+			`{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"call-1","tool_name":"Read",` +
+				`"tool_result":{"raw_output":{"type":"image","mimeType":"image/avif","data":"bGF0ZXItYnl0ZXM="}}}`,
 		} {
 			if err := recorder.Record(testutil.Context(t), store.SessionEvent{
-				Sequence: int64(sequence + 1), TurnID: "turn-1", AgentName: session.Info().AgentName,
-				Type:    []string{acp.EventTypeToolCall, acp.EventTypeToolResult}[sequence],
-				Content: content, Timestamp: time.Date(2026, 4, 3, 12, 0, sequence, 0, time.UTC),
+				Sequence: int64(sequence + 1), TurnID: fmt.Sprintf("turn-%d", sequence/2+1),
+				AgentName: session.Info().AgentName,
+				Type:      []string{acp.EventTypeToolCall, acp.EventTypeToolResult}[sequence%2],
+				Content:   content, Timestamp: time.Date(2026, 4, 3, 12, 0, sequence, 0, time.UTC),
 			}); err != nil {
 				t.Fatalf("Record(%d) error = %v", sequence, err)
 			}

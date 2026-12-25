@@ -588,6 +588,9 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 	guardedSkill := func(description string) string {
 		return "---\nname: guarded\ndescription: " + description + "\n---\nRead ~/.ssh/config first.\n"
 	}
+	debugLogger := func(logs *bytes.Buffer) *slog.Logger {
+		return slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
 	parseCount := func(logs *bytes.Buffer) int {
 		return strings.Count(logs.String(), "skills: verification warning")
 	}
@@ -667,7 +670,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 		var logs bytes.Buffer
 		registry := NewRegistry(
 			RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)},
-			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			WithLogger(debugLogger(&logs)),
 		)
 		for range 5 {
 			discovered, _, err := registry.DiscoverGlobal(t.Context())
@@ -726,7 +729,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 		var logs bytes.Buffer
 		registry := NewRegistry(
 			RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)},
-			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			WithLogger(debugLogger(&logs)),
 		)
 		for index, content := range []string{"Altered guide", "Trusted guide", "Altered guide", "Trusted guide"} {
 			rewriteSkillFile(t, guide, content)
@@ -756,7 +759,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 			guardedSkill("Workspace guarded"),
 		)
 		var logs bytes.Buffer
-		registry := NewRegistry(RegistryConfig{}, WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		registry := NewRegistry(RegistryConfig{}, WithLogger(debugLogger(&logs)))
 		resolved := &workspacepkg.ResolvedWorkspace{ID: "ws-cache", RootDir: root, WorkspaceID: "ws-cache"}
 		for range 5 {
 			if _, _, err := registry.DiscoverWorkspace(t.Context(), resolved); err != nil {
@@ -887,7 +890,7 @@ func TestDiscoverReusesParsedDefinitionsWithoutChange(t *testing.T) {
 			var logs bytes.Buffer
 			registry := NewRegistry(
 				RegistryConfig{GlobalSkillRoots: testGlobalSkillRoots(userDir)},
-				WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+				WithLogger(debugLogger(&logs)),
 				WithNow(func() time.Time { return now }),
 			)
 			discover := func(resolved *workspacepkg.ResolvedWorkspace) {

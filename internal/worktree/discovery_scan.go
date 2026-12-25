@@ -2,7 +2,6 @@ package worktree
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -101,8 +100,10 @@ func (s *Service) runDiscoveryScan(workspaceID string, workspace Workspace, scan
 	commonDir, err := s.commonDir(s.scans.ctx, workspace.Root)
 	if err == nil {
 		scan.entries, err = s.readWorktreeList(s.scans.ctx, workspace.Root, commonDir)
-		// A failed list is an answer for the cache window. A stopped Git process is not.
-		answered = !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+		// A failed list is an answer for the cache window, also after the time limit of Git. Otherwise
+		// each reader of a slow repository starts one more long scan. A scan that the service stopped
+		// is not an answer.
+		answered = s.scans.ctx.Err() == nil
 	}
 	if err != nil {
 		scan.diagnostic = diagnostics.RedactAndBound(err.Error(), 2048)

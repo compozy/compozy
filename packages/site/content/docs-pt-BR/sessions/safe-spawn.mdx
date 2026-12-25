@@ -53,12 +53,13 @@ Quando um limite impede a criação, o daemon retorna `spawn_budget_exhausted`. 
 - `max_children N reached` — Pare uma sessão filha ativa ou espere que ela pare.
 - `max_active_per_workspace N reached` — Pare uma sessão ativa criada com `spawn` nesse workspace.
 - `max_depth 1 reached` — A sessão solicitante já é uma sessão filha criada com `spawn`. Delegue a um subagente, que não tem limite de profundidade, ou peça à sessão raiz que crie a sessão filha.
+- `agent_limit_reached` — Nenhum agente terminou o turno em 20 segundos. Aguarde e tente novamente ou altere [`limits.max_concurrent_agents`](/docs/configuration/config-toml#limits).
 
 As sessões filhas de uma mesma sessão mãe podem iniciar ao mesmo tempo. O CompozyOS verifica os limites antes de cada início, e a sessão filha conta para eles a partir desse momento. Um provider que demora a iniciar não atrasa a próxima sessão filha.
 
 Se você definir `model` ou `reasoning_effort`, informe também `provider`. A mensagem de recusa identifica o campo com `provider is required when model is set` ou `provider is required when reasoning_effort is set`.
 
-Os [subagentes](/docs/sessions/subagents) seguem as mesmas regras de restrição de permissões. Um subagente delegado não tem TTL nem limites de profundidade ou quantidade. Se você omitir as listas de restrições, ele herda as permissões da sessão solicitante.
+Os [subagentes](/docs/sessions/subagents) seguem as mesmas regras de restrição de permissões. Um subagente delegado não tem TTL nem limites de profundidade ou quantidade. Se você omitir as listas de restrições, ele herda as permissões da sessão solicitante. O [limite de agentes](/docs/configuration/config-toml#limits) vale para as sessões filhas e para os subagentes.
 
 ## Crie uma sessão para um worker
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -18,6 +21,9 @@ import (
 )
 
 var errHostedMCPBackend = errors.New("hosted-mcp backend error")
+
+// hostedMCPCanceledClass is the class that mcppkg.HostedProjectionFailureClass gives to a canceled read.
+const hostedMCPCanceledClass = "canceled"
 
 func registerHostedMCPRoutes(api gin.IRouter, handlers *Handlers) {
 	hosted := api.Group("/internal/hosted-mcp")
@@ -160,12 +166,12 @@ func (h *Handlers) logHostedMCPProjectionFailure(ctx context.Context, err error)
 	if h.Logger == nil {
 		return
 	}
-	cause := mcppkg.HostedProjectionFailureClass(err)
-	if errors.Is(ctx.Err(), context.Canceled) {
-		h.Logger.Debug("udsapi: hosted MCP projection request ended", "cause_class", cause)
-		return
+	class, level := mcppkg.HostedProjectionFailureClass(err), slog.LevelWarn
+	if class == hostedMCPCanceledClass || errors.Is(ctx.Err(), context.Canceled) {
+		level = slog.LevelDebug
 	}
-	h.Logger.Warn("udsapi: hosted MCP projection failed", "status", hostedMCPStatus(err), "cause_class", cause)
+	h.Logger.Log(ctx, level, "udsapi: hosted MCP projection failed",
+		"status", hostedMCPStatus(err), "cause_class", class)
 }
 
 // awaitHostedMCPProjectionChange blocks until a change signal or the fallback refresh fires. A
@@ -306,15 +312,36 @@ func (h *Handlers) respondHostedMCPPeerError(c *gin.Context, err error) {
 func respondHostedMCPError(c *gin.Context, err error) {
 	if isHostedMCPTerminalError(err) {
 		status, _, _ := core.TerminalErrorStatus(err)
-		c.JSON(status, core.TerminalErrorResponseForError(err, status, false))
+		c.JSON(hostedMCPReplyStatus(c, status, err), core.TerminalErrorResponseForError(err, status, false))
 		return
 	}
 	if isHostedMCPToolError(err) {
 		status := hostedMCPStatus(err)
-		c.JSON(status, core.ToolErrorResponseForError(err, status, false))
+		c.JSON(hostedMCPReplyStatus(c, status, err), core.ToolErrorResponseForError(err, status, false))
 		return
 	}
-	core.RespondError(c, hostedMCPStatus(err), hostedMCPJSONError(err), false)
+	status := hostedMCPStatus(err)
+	if hostedMCPReplyStatus(c, status, err) != status {
+		// The client left, so nobody reads the reply.
+		core.RespondError(c, status, context.Canceled, false)
+		return
+	}
+	core.RespondError(c, status, hostedMCPJSONError(err), false)
+}
+
+// hostedMCPReplyStatus keeps the class of a failure for the line of the request, because upstream text can contain
+// credentials.
+func hostedMCPReplyStatus(c *gin.Context, status int, err error) int {
+	class := mcppkg.HostedProjectionFailureClass(err)
+	cause := fmt.Errorf("%w: %s", errHostedMCPBackend, class)
+	if class == hostedMCPCanceledClass {
+		cause = fmt.Errorf("%w: %w", errHostedMCPBackend, context.Canceled)
+	}
+	if isHostedMCPToolError(err) {
+		// The tool of an agent failed, not the daemon.
+		ginutil.ExpectFailure(c)
+	}
+	return core.FailureStatus(c, status, cause)
 }
 
 func hostedMCPSafeError() error {

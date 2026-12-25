@@ -151,6 +151,7 @@ func (m *Manager) startAgentProcess(
 		)
 	}
 	logger.Info("session.provider_route.selected", "phase", spec.startAction, "attempt", spec.fallbackAttempt)
+	m.warnStartOverAgentLimit(ctx, logger, spec.sessionID)
 	proc, err := m.driver.Start(ctx, startOpts)
 	if _, accepted := acp.AcceptedSessionID(err); err == nil || accepted {
 		m.clearAgySignInFailure(startOpts, m.now().UTC())

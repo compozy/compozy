@@ -55,6 +55,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
 
@@ -230,29 +231,33 @@ func TestBaseHandlersSessionCommandsUseWorkspaceFenceAndUnifiedCatalog(t *testin
 	})
 }
 
-// treeProcessService records which sessions a process policy reached.
+// treeProcessService records the sessions that each process policy operation reached.
 type treeProcessService struct {
 	core.SessionProcessService
-	fail       map[string]bool
-	terminated []string
+	operations [][]string
+	misscoped  []string
 }
 
 func (s *treeProcessService) Refresh(context.Context) (sessionprocess.Snapshot, error) {
 	return sessionprocess.Snapshot{Supported: true}, nil
 }
 
-func (s *treeProcessService) Terminate(
+func (s *treeProcessService) TerminateSessions(
 	_ context.Context,
-	id string,
-	_ []sessionprocess.Identity,
-	_ sessionprocess.Scope,
-	_ func(sessionprocess.Owner) bool,
+	ids []string,
+	allowed func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
-	s.terminated = append(s.terminated, id)
-	if s.fail[id] {
-		return nil, errors.New("terminate failed")
+	s.operations = append(s.operations, slices.Clone(ids))
+	for _, id := range ids {
+		if !allowed(
+			sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-workspace"},
+		) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: "foreign", WorkspaceID: "ws-workspace"}) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "foreign"}) {
+			s.misscoped = append(s.misscoped, id)
+		}
 	}
-	return nil, nil
+	return nil, errors.New("terminate failed")
 }
 
 // treeSessionManager adds the tree operations to the session stub.
@@ -419,7 +424,7 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		}
 	})
 
-	t.Run("Should attempt process cleanup for every member after one fails", func(t *testing.T) {
+	t.Run("Should clean up the processes of every member in one operation and report its failure", func(t *testing.T) {
 		t.Parallel()
 		root := &session.Info{ID: "sess-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-workspace"}
 		fixture := treeFixture(t, &treeSessionManager{
@@ -433,9 +438,7 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 				return []*session.Info{child}, nil
 			},
 		})
-		processes := &treeProcessService{
-			fail: map[string]bool{"sess-a": true, "sess-child": true, "sess-grandchild": true},
-		}
+		processes := &treeProcessService{}
 		fixture.Handlers.SessionProcesses = processes
 		archive := performRequest(
 			t, fixture.Engine, http.MethodPost,
@@ -444,10 +447,9 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		if archive.Code != http.StatusInternalServerError {
 			t.Fatalf("archive status = %d body = %s", archive.Code, archive.Body.String())
 		}
-		if !slices.Equal(processes.terminated, []string{"sess-a", "sess-child"}) {
-			t.Fatalf("archive terminated = %v, want every member", processes.terminated)
+		if len(processes.operations) != 1 || !slices.Equal(processes.operations[0], []string{"sess-a", "sess-child"}) {
+			t.Fatalf("archive operations = %v, want one for every member", processes.operations)
 		}
-		processes.terminated = nil
 		remove := performRequest(
 			t, fixture.Engine, http.MethodDelete,
 			"/workspaces/ws-workspace/sessions/sess-a?with_children=true&processes=terminate", nil,
@@ -455,8 +457,12 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 		if remove.Code != http.StatusInternalServerError {
 			t.Fatalf("delete status = %d body = %s", remove.Code, remove.Body.String())
 		}
-		if !slices.Equal(processes.terminated, []string{"sess-grandchild", "sess-child"}) {
-			t.Fatalf("delete terminated = %v, want every deleted member", processes.terminated)
+		if len(processes.operations) != 2 ||
+			!slices.Equal(processes.operations[1], []string{"sess-grandchild", "sess-child"}) {
+			t.Fatalf("delete operations = %v, want one more for every deleted member", processes.operations)
+		}
+		if len(processes.misscoped) != 0 {
+			t.Fatalf("members outside their profile and workspace scope = %v", processes.misscoped)
 		}
 	})
 
@@ -2880,8 +2886,9 @@ func TestSessionDetailWorkingDirIT002(t *testing.T) {
 }
 
 // Invariant: a phone gets no permission atoms or provider capabilities on a session read, and it gets
-// the command catalog only from the detail read. Every other caller keeps every field.
-func TestSessionReadsLeaveOutCatalogsForPhones(t *testing.T) {
+// the command catalog only from the detail read. A list gives the same small rows to a reader that
+// declines the capabilities. Every other caller keeps every field.
+func TestSessionReadsLeaveOutCatalogs(t *testing.T) {
 	t.Parallel()
 
 	info := testutil.NewSessionInfo("sess-phone")
@@ -2964,6 +2971,46 @@ func TestSessionReadsLeaveOutCatalogsForPhones(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should slim the rows and the ancestors only when a reader declines the capabilities", func(t *testing.T) {
+		t.Parallel()
+		catalog := newHandlerFixture(t, &testutil.StubSessionManager{
+			ListPageFn: func(context.Context, session.ListQuery) (session.ListPage, error) {
+				return session.ListPage{
+					Sessions: []*session.Info{info}, Ancestors: []*session.Info{info}, Total: 1, Limit: 1,
+				}, nil
+			},
+		}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		for query, slim := range map[string]bool{
+			"": false, "&include_capabilities=true": false, "&include_capabilities=false": true,
+		} {
+			reply := performRequest(
+				t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true"+query, nil,
+			)
+			var page contract.SessionCatalogResponse
+			if err := json.Unmarshal(reply.Body.Bytes(), &page); err != nil {
+				t.Fatalf("json.Unmarshal(list%s) error = %v", query, err)
+			}
+			if reply.Code != http.StatusOK || len(page.Sessions) != 1 || len(page.Ancestors) != 1 {
+				t.Fatalf("list%s = %d %s, want one row and one ancestor", query, reply.Code, reply.Body)
+			}
+			for _, row := range []contract.SessionPayload{page.Sessions[0], page.Ancestors[0]} {
+				if row.Lineage == nil || row.Lineage.ParentSessionID != "sess-root" {
+					t.Fatalf("list%s row = %#v, want its parent", query, row)
+				}
+				if left := len(row.AvailableCommands) == 0 && row.Runtime.ACPCaps == nil &&
+					len(row.Lineage.PermissionPolicy.Tools) == 0; left != slim {
+					t.Fatalf("list%s row = %#v, want a small row = %t", query, row, slim)
+				}
+			}
+		}
+		refused := performRequest(
+			t, catalog.Engine, http.MethodGet, "/sessions?all_workspaces=true&include_capabilities=maybe", nil,
+		)
+		if refused.Code != http.StatusBadRequest {
+			t.Fatalf("invalid include_capabilities = %d %s, want 400", refused.Code, refused.Body)
+		}
+	})
 }
 
 func TestSessionParentHandlers(t *testing.T) {
@@ -8098,52 +8145,6 @@ func TestLogsEndpointsRejectConflictingAliases(t *testing.T) {
 	})
 }
 
-func TestDoctorSessionMetadataProbe(t *testing.T) {
-	t.Parallel()
-	t.Run("Should expose unreadable session metadata through the operator doctor endpoint", func(t *testing.T) {
-		t.Parallel()
-		fixture := newHandlerFixture(
-			t,
-			&testutil.StubSessionManager{},
-			testutil.StubObserver{},
-			testutil.StubWorkspaceService{},
-		)
-		fixture.Handlers.Sessions = &metadataDoctorSessions{}
-		response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.session_metadata", nil)
-		if response.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
-		}
-		var payload contract.DoctorPayload
-		decodeJSON(t, response.Body.Bytes(), &payload)
-		if len(payload.Items) != 1 || payload.Items[0].ID != "runtime.session_metadata" ||
-			payload.Items[0].Severity != contract.SeverityWarn ||
-			payload.Items[0].Evidence["unreadable_count"] != float64(1) {
-			t.Fatalf("doctor payload = %#v", payload)
-		}
-	})
-}
-
-type metadataDoctorSessions struct{ testutil.StubSessionManager }
-
-func (*metadataDoctorSessions) SessionMetadataHealth(context.Context) (int, loggerpkg.FailureSummary, error) {
-	var failures loggerpkg.FailureSummary
-	failures.Add("session-unreadable", errors.New("unsupported session creation profile version 6"))
-	return 1, failures, nil
-}
-
-type sessionContextWindowFunc func(context.Context, string, string) (*int64, error)
-
-func (f sessionContextWindowFunc) ContextWindow(ctx context.Context, provider, model string) (*int64, error) {
-	return f(ctx, provider, model)
-}
-
-func assertSessionContextGolden(t *testing.T, name string, actual []byte) {
-	t.Helper()
-	expected, err := os.ReadFile(filepath.Join("testdata", "session-context", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got, want any
 // Invariant: the log list is one bounded page, and its cursor and its filters reach the ledger.
 func TestListLogsReadsBoundedPages(t *testing.T) {
 	t.Parallel()
@@ -8237,6 +8238,52 @@ func TestListLogsReadsBoundedPages(t *testing.T) {
 	})
 }
 
+func TestDoctorSessionMetadataProbe(t *testing.T) {
+	t.Parallel()
+	t.Run("Should expose unreadable session metadata through the operator doctor endpoint", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		fixture.Handlers.Sessions = &metadataDoctorSessions{}
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.session_metadata", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, response.Body.Bytes(), &payload)
+		if len(payload.Items) != 1 || payload.Items[0].ID != "runtime.session_metadata" ||
+			payload.Items[0].Severity != contract.SeverityWarn ||
+			payload.Items[0].Evidence["unreadable_count"] != float64(1) {
+			t.Fatalf("doctor payload = %#v", payload)
+		}
+	})
+}
+
+type metadataDoctorSessions struct{ testutil.StubSessionManager }
+
+func (*metadataDoctorSessions) SessionMetadataHealth(context.Context) (int, loggerpkg.FailureSummary, error) {
+	var failures loggerpkg.FailureSummary
+	failures.Add("session-unreadable", errors.New("unsupported session creation profile version 6"))
+	return 1, failures, nil
+}
+
+type sessionContextWindowFunc func(context.Context, string, string) (*int64, error)
+
+func (f sessionContextWindowFunc) ContextWindow(ctx context.Context, provider, model string) (*int64, error) {
+	return f(ctx, provider, model)
+}
+
+func assertSessionContextGolden(t *testing.T, name string, actual []byte) {
+	t.Helper()
+	expected, err := os.ReadFile(filepath.Join("testdata", "session-context", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
 	if err := json.Unmarshal(actual, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -8957,6 +9004,36 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 		}
 	})
 	t.Parallel()
+	t.Run("Should warn about a failed summary and not about a removed worktree", func(t *testing.T) {
+		t.Parallel()
+		for name, tc := range map[string]struct {
+			err  error
+			warn bool
+		}{
+			"removed worktree": {err: fmt.Errorf("resolve worktree: %w", worktree.ErrMissing)},
+			"failed read":      {err: errors.New("inventory failed"), warn: true},
+		} {
+			info := testutil.NewSessionInfo("sess-mcp")
+			info.WorkspaceID, info.ProfileID = "ws-mcp", store.DefaultProfileID
+			base := &testutil.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+			}
+			fixture := newHandlerFixture(t, base, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			var logs bytes.Buffer
+			fixture.Handlers.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			fixture.Handlers.Sessions = &sessionMCPSummaryHandlerStub{
+				sessionMCPHandlerStub: &sessionMCPHandlerStub{SessionManager: fixture.Handlers.Sessions},
+				summaryErr:            tc.err,
+			}
+			response := performRequest(
+				t, fixture.Engine, http.MethodGet, "/workspaces/ws-mcp/sessions/sess-mcp", nil,
+			)
+			warned := strings.Contains(logs.String(), "session MCP summary unavailable")
+			if response.Code != http.StatusOK || warned != tc.warn {
+				t.Fatalf("%s: detail=%d, log=%q, want a warning %v", name, response.Code, logs.String(), tc.warn)
+			}
+		}
+	})
 	t.Run("Should omit waiting previews from app-token reads without mutating operator rows", func(t *testing.T) {
 		t.Parallel()
 		info := testutil.NewSessionInfo("sess-mcp")
@@ -9189,6 +9266,7 @@ func (s *sessionMCPHandlerStub) CheckSessionMCP(_ context.Context, _ string, nam
 type sessionMCPSummaryHandlerStub struct {
 	*sessionMCPHandlerStub
 	summary      session.MCPSummary
+	summaryErr   error
 	summaryReads int
 }
 
@@ -9198,5 +9276,8 @@ var _ interface {
 
 func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string) (*session.MCPSummary, error) {
 	s.summaryReads++
+	if s.summaryErr != nil {
+		return nil, s.summaryErr
+	}
 	return &s.summary, nil
 }

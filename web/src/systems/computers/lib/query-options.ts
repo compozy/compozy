@@ -142,6 +142,7 @@ async function fetchActiveLocalSessionCount(signal?: AbortSignal): Promise<numbe
         all_profiles: true,
         state: "active",
         limit: 1,
+        include_capabilities: false,
       },
     },
     signal,

@@ -64,6 +64,8 @@ it:
 - `max_active_per_workspace N reached` — stop a live spawned session in the workspace.
 - `max_depth 1 reached` — the caller is a spawned child. Delegate with a subagent, which has no
   depth cap, or ask the root session to spawn the child.
+- `agent_limit_reached` — no agent ended its turn in 20 seconds. Wait, then retry, or change
+  [`limits.max_concurrent_agents`](/docs/configuration/config-toml#limits).
 
 Children of one parent can start at the same time. CompozyOS checks the caps before each start, and a
 child counts against them from that moment. A slow provider start does not delay the next child.
@@ -74,7 +76,8 @@ pass `provider` with either override.
 
 [Subagents](/docs/sessions/subagents) reuse the permission-subset rules but not the TTL, depth, or
 child caps: a delegated subagent has no TTL and no depth or count limit, and it inherits the caller's
-permission budget when the narrowing lists are omitted.
+permission budget when the narrowing lists are omitted. The
+[agent limit](/docs/configuration/config-toml#limits) applies to spawned children and to subagents.
 
 ## Spawning a worker
 

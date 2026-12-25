@@ -25,7 +25,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | Seção                                                      | Finalidade                                                                                                                         | Padrão                                                                                                                                                                |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `[daemon]`                                                 | Socket UDS, relatórios de memória dos processos e escalonamento de falhas de subprocessos durante execuções de Loop.               | `socket = "$COMPOZY_HOME/daemon.sock"`, relatórios de memória a cada `5m` e escalonamento após `3` verificações com falha                                             |
-| `[daemon.reload_timeouts]`                                 | Limites de tempo para aplicar alterações nos subsistemas de provedores e MCP sem reiniciar o daemon.                               | provedores `5s`, MCP `10s`                                                                                                                                            |
+| `[daemon.reload_timeouts]`                                 | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[daemon.load]`                                            | Prioridade de CPU dos agentes e admissão de trabalho em segundo plano conforme a carga.                                            | prioridade nice `10`, limite `1.5` e espera máxima `2m`                                                                                                               |
 | `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `host = "localhost"`, `port = 2123`                                                                                                                                   |
 | `[app]`                                                    | Política de verificação de atualizações do aplicativo para desktop.                                                                | verificação ativa a cada 15 minutos                                                                                                                                   |
@@ -40,8 +40,8 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[window_manager]`                                         | Padrões aplicados em tempo de execução às áreas de trabalho virtuais, abas, foco, layout, transições e atalhos.                    | novas janelas em abas, sem espaços entre janelas, uma divisão visível por vez em telas pequenas e histórico de 50 entradas                                            |
 | `[defaults]`                                               | Resolução do agente padrão e do runtime da sessão, incluindo provedor, modelo e nível de raciocínio.                               | `agent = "general"`, `provider = ""`                                                                                                                                  |
 | `[roles.auto_title]`                                       | Roteamento das sessões que geram títulos automáticos.                                                                              | ativado, herda o agente que fez a chamada                                                                                                                             |
-| `[limits]`                                                 | Limite de agentes em execução simultânea no daemon.                                                                                | `max_concurrent_agents = 20`                                                                                                                                          |
-| `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.5.0.                                                                      | `timeout = "0s"`                                                                                                                                                      |
+| `[limits]`                                                 | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem.                       | sem limite                                                                                                                                                            |
+| `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.10.0.                                                                     | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
@@ -70,8 +70,8 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[provider_usage]`                                         | Frequência experimental da consulta de uso de provedores, desativação por provedor e consentimento para acesso ao Chaves.          | ativada, atualização a cada `5m`, todos os provedores compatíveis e sem acesso ao Chaves                                                                              |
 | `[marketplace.catalog]`                                    | Local do catálogo selecionado do marketplace e intervalos de consulta.                                                             | catálogo `main` do CompozyOS, validade de 1 h e tempo limite de 10 s                                                                                                  |
 | `[[marketplace.plugin_sources]]`                           | Registros de marketplaces de plugins e seleção de predefinições.                                                                   | valores das predefinições e registros personalizados ativados por padrão                                                                                              |
-| `[observability]`                                          | Retenção de resumos de eventos e limite global em bytes.                                                                           | ativada, 7 dias e 1 GiB                                                                                                                                               |
-| `[observability.transcripts]`                              | Tamanho dos segmentos de transcrição e limite por sessão.                                                                          | ativada, segmentos de 1 MiB e 256 MiB por sessão                                                                                                                      |
+| `[observability]`                                          | Registro da atividade dos agentes, período de retenção e nível de aviso do armazenamento.                                          | ativada, 7 dias e 1 GiB                                                                                                                                               |
+| `[observability.transcripts]`                              | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[observability.otel]`                                     | Exportação de traces e métricas via OTLP para um coletor OpenTelemetry. Apenas no escopo global.                                   | desativada, `http/protobuf`, coletor local, amostragem `1.0` e métricas a cada `60s`                                                                                  |
 | `[observability.otel.headers]`                             | Cabeçalhos das requisições de exportação obtidos de referências `env:` ou `vault:observability/`.                                  | nenhum                                                                                                                                                                |
 | `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação desativada                                                                                                 |
@@ -151,12 +151,6 @@ memory_report_interval = "5m"
 # Escalate a session's active Loop execution after three consecutive failed subprocess health checks.
 # Set to 0 to keep status and doctor evidence without changing the execution.
 subprocess_health_escalation_threshold = 3
-
-[daemon.reload_timeouts]
-# Provider runtime reload budget. Valid range: 1s to 60s.
-providers = "5s"
-# MCP runtime reload budget. Valid range: 1s to 60s.
-mcp = "10s"
 
 [daemon.load]
 # Run agent process trees (and the tests, linters, and builds they launch) at niceness 10.
@@ -278,13 +272,8 @@ speed = "fast"
 acp_options = [{ id = "thinking", bool_value = true }]
 
 [limits]
-# Positive daemon-wide agent concurrency bound.
-max_concurrent_agents = 20
-
-[session.limits]
-# Deprecated: no session enforces this key; it is removed in v0.5.0.
-# Use session.supervision.idle_release_after for idle sessions.
-timeout = "0s"
+# Background agent starts wait while this number of agents work. Set to 0 for no limit.
+max_concurrent_agents = 0
 
 [session.busy_input]
 # Busy follow-ups steer by default; queue defers them until the current turn ends.
@@ -388,8 +377,6 @@ default_interval = "30m"
 wake_cooldown = "1m"
 # Maximum scheduler-cycle wakes across the daemon.
 max_wakes_per_cycle = 25
-# When true, wake only sessions in active runtime state.
-active_session_only = true
 # When true, authored active_hours/quiet_windows preferences are honored within bounds.
 allow_active_hours_preferences = true
 # Retention for agent_heartbeat_wake_events audit rows. Minimum 1h.
@@ -558,11 +545,6 @@ enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
 
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
-
 [observability.otel]
 enabled = false
 protocol = "http/protobuf"
@@ -583,7 +565,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 
 [redact]
 # Detect likely credentials in content before logs, streams, or event storage receive them.
@@ -838,14 +820,17 @@ O campo `subprocess_health_escalation_threshold` usa o resultado de integridade 
 
 ## `[daemon.reload_timeouts]`
 
-Esses campos limitam o tempo que uma alteração de configuração sem reinicialização pode usar para recarregar cada subsistema.
+<Callout type="warn">
+  As chaves de `daemon.reload_timeouts` estão obsoletas e não têm efeito. O CompozyOS não limita o
+  tempo de recarga de uma configuração. Até o fim da v0.9, o sistema aceita leituras e gravações
+  para manter a compatibilidade com arquivos e scripts. Um valor diferente do padrão gera um aviso
+  de descontinuação no carregamento. A v0.10.0 remove essas chaves.
+</Callout>
 
-| Campo       | Tipo    | Padrão | Valores válidos  | Descrição                                                       |
-| ----------- | ------- | ------ | ---------------- | --------------------------------------------------------------- |
-| `providers` | duração | `5s`   | De `1s` a `60s`. | Limite de tempo para recarregar uma vez a tabela de provedores. |
-| `mcp`       | duração | `10s`  | De `1s` a `60s`. | Limite de tempo para recarregar uma vez os servidores MCP.      |
-
-As alterações nos dois campos valem sem reinicialização.
+| Campo       | Tipo    | Padrão | Valores válidos  | Descrição             |
+| ----------- | ------- | ------ | ---------------- | --------------------- |
+| `providers` | duração | `5s`   | De `1s` a `60s`. | Obsoleta, sem efeito. |
+| `mcp`       | duração | `10s`  | De `1s` a `60s`. | Obsoleta, sem efeito. |
 
 ## `[daemon.load]`
 
@@ -1144,9 +1129,22 @@ O HTTP e o UDS oferecem as mesmas representações `GET /api/roles` e `GET /api/
 
 ## `[limits]`
 
-| Campo                   | Tipo    | Padrão | Valores válidos   | Descrição                                                                  |
-| ----------------------- | ------- | ------ | ----------------- | -------------------------------------------------------------------------- |
-| `max_concurrent_agents` | inteiro | `20`   | Inteiro positivo. | Limite de subprocessos de agentes em execução simultânea em todo o daemon. |
+| Campo                   | Tipo    | Padrão | Valores válidos   | Descrição                                                                                                                           |
+| ----------------------- | ------- | ------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `max_concurrent_agents` | inteiro | `0`    | Zero ou positivo. | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem. `0` não define limite. |
+
+Por padrão, o CompozyOS não define limite. Um agente conta desde a inicialização até o fim do turno. Uma sessão ociosa não conta.
+
+Quando o número de agentes em trabalho atinge o limite, o CompozyOS aplica as regras a seguir.
+
+- As novas sessões de automações agendadas ou acionadas e de Loops aguardam até um agente terminar o turno.
+- Um agente que cria uma sessão filha ou delega a um subagente aguarda até 20 segundos. Depois disso, a inicialização falha com o motivo `agent_limit_reached`. O agente que faz o pedido também conta.
+- A verificação agendada de um agente always-on não é executada. Ela continua pendente e ocorre quando um agente termina o turno.
+- Uma sessão que você inicia sempre prossegue. O daemon registra o aviso `session.start.over_agent_limit` no log.
+
+O limite vale para todo o daemon, que lê o valor da configuração do usuário na inicialização. Por isso, um valor em um workspace não tem efeito e uma alteração exige reinicialização.
+
+As versões anteriores mostravam o padrão `20`, mas não o aplicavam. Ao salvar **Configurações → Geral**, o sistema também gravava esse valor em `config.toml`. No primeiro carregamento, o CompozyOS transforma esse valor em um comentário. Para limitar os agentes, defina a chave novamente.
 
 ## `[subagents]`
 
@@ -1155,7 +1153,7 @@ O HTTP e o UDS oferecem as mesmas representações `GET /api/roles` e `GET /api/
 result_max_chars = 60000
 ```
 
-`result_max_chars` limita o resultado das ferramentas de subagente a um valor entre 1.000 e 1.000.000 de caracteres. O padrão é 60.000. A resposta completa permanece na transcrição da sessão filha. Quando o sistema corta o resultado, ele indica como usar `compozy__session_history` em `child_session_id`. As camadas de workspace substituem o valor global apenas no respectivo workspace. O serviço lê o valor atual quando o subagente termina. As mudanças valem para os próximos resultados sem exigir reinicialização. Subagentes não têm limites de profundidade, quantidade ou tempo de vida.
+`result_max_chars` limita o resultado das ferramentas de subagente a um valor entre 1.000 e 1.000.000 de caracteres. O padrão é 60.000. A resposta completa permanece na transcrição da sessão filha. Quando o sistema corta o resultado, ele indica como usar `compozy__session_history` em `child_session_id`. As camadas de workspace substituem o valor global apenas no respectivo workspace. O serviço lê o valor atual quando o subagente termina. As mudanças valem para os próximos resultados sem exigir reinicialização. Subagentes não têm limites próprios de profundidade, quantidade ou tempo de vida. Um limite em [`[limits]`](#limits) também vale para eles.
 
 ## `[session.restart]`
 
@@ -1182,15 +1180,15 @@ Por padrão, o sistema tenta novamente após 15 s, depois de mais 30 s e a cada 
 
 <Callout type="warn">
   `session.limits.timeout` está obsoleto e não tem efeito. O fim desse prazo não encerra nem
-  interrompe sessões. Até o fim da v0.4, o sistema aceita leituras e gravações para manter a
+  interrompe sessões. Até o fim da v0.9, o sistema aceita leituras e gravações para manter a
   compatibilidade com arquivos e scripts. Um valor diferente de zero gera um aviso de descontinuação
-  no carregamento. A v0.5.0 remove essa chave. Para liberar o agente de uma sessão ociosa, use
+  no carregamento. A v0.10.0 remove essa chave. Para liberar o agente de uma sessão ociosa, use
   [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                                                 |
-| --------- | ------- | ------ | --------------------------------------------------- | ------------------------------------------------------------------------- |
-| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. A v0.5.0 remove a opção. Use `idle_release_after`. |
+| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                                                  |
+| --------- | ------- | ------ | --------------------------------------------------- | -------------------------------------------------------------------------- |
+| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. A v0.10.0 remove a opção. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1458,7 +1456,7 @@ Somente o operador pode gravar nesta tabela. Edite o arquivo ou execute `compozy
 | `default_interval`                 | duração  | `30m`   | Duração positiva no formato do Go.                                 | Intervalo padrão quando os arquivos do agente omitem `min_interval`.                                                                                                 |
 | `wake_cooldown`                    | duração  | `1m`    | Duração positiva no formato do Go.                                 | Intervalo mínimo entre ativações da mesma sessão.                                                                                                                    |
 | `max_wakes_per_cycle`              | inteiro  | `25`    | Inteiro positivo.                                                  | Limite de ativações por ciclo do agendador para todo o daemon. Ativações excedentes retornam `heartbeat_rate_limited`.                                               |
-| `active_session_only`              | booleano | `true`  | `true` ou `false`                                                  | Quando o valor é verdadeiro, apenas sessões ativas que aceitam conexão podem receber ativações.                                                                      |
+| `active_session_only`              | booleano | `true`  | `true` ou `false`                                                  | Obsoleta, sem efeito. Uma ativação sempre exige uma sessão ativa que a aceite. A v0.10.0 remove essa chave.                                                          |
 | `allow_active_hours_preferences`   | booleano | `true`  | `true` ou `false`                                                  | Quando o valor é falso, o sistema ignora `active_hours` e `quiet_windows` dos arquivos do agente e informa `heartbeat_preference_ignored`.                           |
 | `wake_event_retention`             | duração  | `168h`  | Duração positiva no formato do Go. Mínimo de `1h`.                 | Retenção dos registros de auditoria de `agent_heartbeat_wake_events`. A limpeza ocorre na inicialização e nos ciclos de manutenção do agendador.                     |
 | `session_health_stale_after`       | duração  | `2m`    | Duração positiva no formato do Go.                                 | Tempo de inatividade até que a presença indicada apenas pelos metadados passe a `stale` para fins de ativação.                                                       |
@@ -1926,19 +1924,30 @@ Ao iniciar, o daemon restaura do cache local o último documento válido de pred
 
 ## `[observability]`
 
-| Campo              | Tipo     | Padrão       | Valores válidos   | Descrição                                                                                                                 |
-| ------------------ | -------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`          | booleano | `true`       | `true` ou `false` | Ativa os resumos globais de eventos e a observação de integridade.                                                        |
-| `retention_days`   | inteiro  | `7`          | Zero ou positivo. | Período de retenção de resumos globais de eventos, estatísticas de tokens e logs de permissões. `0` preserva o histórico. |
-| `max_global_bytes` | inteiro  | `1073741824` | Inteiro positivo. | Limite de tamanho do armazenamento global de observabilidade.                                                             |
+| Campo              | Tipo     | Padrão       | Valores válidos   | Descrição                                                                                                                                                     |
+| ------------------ | -------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`          | booleano | `true`       | `true` ou `false` | Registra a atividade dos agentes no log de eventos.                                                                                                           |
+| `retention_days`   | inteiro  | `7`          | Zero ou positivo. | Período de retenção de resumos globais de eventos, estatísticas de tokens e logs de permissões. `0` preserva o histórico. Vale enquanto `enabled` for `true`. |
+| `max_global_bytes` | inteiro  | `1073741824` | Inteiro positivo. | Nível de aviso para o tamanho dos dados salvos. O CompozyOS não impõe esse limite.                                                                            |
+
+`enabled = false` interrompe o registro de prompts, mensagens dos agentes, raciocínios, planos, chamadas de ferramenta e uso de tokens no log de eventos. O resultado de cada turno, os pedidos de permissão e de esclarecimento e os eventos de ciclo de vida continuam no log. Os totais de tokens e os orçamentos não mudam. A opção também interrompe a [exportação OpenTelemetry](/docs/operations/telemetry-export) e a limpeza por retenção. Assim, o CompozyOS preserva a atividade que já registrou. As conversas não dependem dessa opção: o CompozyOS sempre salva a conversa completa de uma sessão.
+
+`max_global_bytes` é um nível de aviso, não um limite. **Configurações > Diagnóstico** compara esse valor com o tamanho dos bancos de dados global, de telemetria, de busca e das sessões e mostra um aviso a partir de 80%. O CompozyOS não exclui nada quando os bancos de dados atingem esse tamanho. Para manter menos histórico, reduza `retention_days`.
 
 ## `[observability.transcripts]`
 
-| Campo                   | Tipo     | Padrão      | Valores válidos   | Descrição                                                              |
-| ----------------------- | -------- | ----------- | ----------------- | ---------------------------------------------------------------------- |
-| `enabled`               | booleano | `true`      | `true` ou `false` | Ativa a captura de transcrições a partir dos eventos de sessão salvos. |
-| `segment_bytes`         | inteiro  | `1048576`   | Inteiro positivo. | Tamanho dos segmentos de retenção da transcrição.                      |
-| `max_bytes_per_session` | inteiro  | `268435456` | Inteiro positivo. | Limite de bytes de transcrição por sessão.                             |
+<Callout type="warn">
+  As chaves de `observability.transcripts` estão obsoletas e não têm efeito. O CompozyOS sempre
+  salva a conversa completa de uma sessão. Até o fim da v0.9, o sistema aceita leituras e gravações
+  para manter a compatibilidade com arquivos e scripts. Um valor diferente do padrão gera um aviso
+  de descontinuação no carregamento. A v0.10.0 remove essas chaves.
+</Callout>
+
+| Campo                   | Tipo     | Padrão      | Valores válidos   | Descrição             |
+| ----------------------- | -------- | ----------- | ----------------- | --------------------- |
+| `enabled`               | booleano | `true`      | `true` ou `false` | Obsoleta, sem efeito. |
+| `segment_bytes`         | inteiro  | `1048576`   | Inteiro positivo. | Obsoleta, sem efeito. |
+| `max_bytes_per_session` | inteiro  | `268435456` | Inteiro positivo. | Obsoleta, sem efeito. |
 
 ## `[observability.otel]`
 
@@ -1991,17 +2000,21 @@ O daemon grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. O LogSink 
 
 Na v1, alterações nas chaves de `[log]` têm o ciclo de vida `restart-required`. O daemon aplica o novo mecanismo de rotação na próxima inicialização.
 
-No nível `info`, o log mostra alterações via HTTP, requisições rejeitadas, falhas do servidor e reparos em segundo plano. Leituras HTTP e execuções de hooks bem-sucedidas e varreduras em segundo plano sem alterações usam `debug`. Ative `debug` para investigar essas operações. Os registros de execução de hooks incluem os identificadores disponíveis de sessão, workspace, turno, tarefa, execução e execução de Loop para correlacionar eventos. A rotação respeita o primeiro limite atingido. Um daemon com muita atividade pode atingir cinco backups muito antes dos 30 dias. Esses limites de arquivo preservam os eventos de sessão salvos.
+No nível `info`, o log mostra alterações via HTTP, socket local e conexão remota, requisições rejeitadas, falhas do servidor e reparos em segundo plano. O campo `surface` indica o ponto de entrada, e uma falha do servidor traz a causa em `error`. Leituras bem-sucedidas, leituras canceladas pelo cliente, o sinal de presença de um app aberto, execuções de hooks bem-sucedidas e varreduras em segundo plano sem alterações usam `debug`. Um estado que se repete sem mudança também usa `debug`. Ative `debug` para investigar essas operações. Os registros de execução de hooks incluem os identificadores disponíveis de sessão, workspace, turno, tarefa, execução e execução de Loop para correlacionar eventos.
+
+Os registros de requisição contêm o modelo da rota. Eles nunca contêm o caminho bruto, a query, um cabeçalho ou um corpo.
+
+A rotação respeita o primeiro limite atingido. Um daemon com muita atividade pode atingir cinco backups muito antes dos 30 dias. Esses limites de arquivo preservam os eventos de sessão salvos.
 
 O daemon grava no máximo 300 linhas por minuto com o mesmo nível e a mesma mensagem. Depois, grava um aviso com o número de linhas descartadas. As linhas `debug` não têm esse limite. A seção `[log]` não controla `daemon-stdio.log`. Consulte [Gerenciamento de logs](/docs/operations/daemon#manage-logs).
 
-| Campo              | Tipo     | Padrão  | Valores válidos                   | Descrição                                                                                 |
-| ------------------ | -------- | ------- | --------------------------------- | ----------------------------------------------------------------------------------------- |
-| `level`            | string   | `info`  | `debug`, `info`, `warn`, `error`  | Nível do log estruturado do daemon.                                                       |
-| `max_size_mb`      | inteiro  | `10`    | Inteiro positivo.                 | Faz a rotação de `compozy.log` antes que o arquivo ativo ultrapasse esse tamanho.         |
-| `max_backups`      | inteiro  | `5`     | Inteiro igual ou superior a zero. | Número máximo de backups da rotação a manter. `0` desativa o limite por quantidade.       |
-| `max_age_days`     | inteiro  | `30`    | Inteiro igual ou superior a zero. | Exclui backups com idade superior a esse número de dias. `0` desativa o limite por idade. |
-| `compress_backups` | booleano | `false` | `true` ou `false`                 | Compacta os backups com gzip após a rotação.                                              |
+| Campo              | Tipo     | Padrão | Valores válidos                   | Descrição                                                                                 |
+| ------------------ | -------- | ------ | --------------------------------- | ----------------------------------------------------------------------------------------- |
+| `level`            | string   | `info` | `debug`, `info`, `warn`, `error`  | Nível do log estruturado do daemon.                                                       |
+| `max_size_mb`      | inteiro  | `10`   | Inteiro positivo.                 | Faz a rotação de `compozy.log` antes que o arquivo ativo ultrapasse esse tamanho.         |
+| `max_backups`      | inteiro  | `5`    | Inteiro igual ou superior a zero. | Número máximo de backups da rotação a manter. `0` desativa o limite por quantidade.       |
+| `max_age_days`     | inteiro  | `30`   | Inteiro igual ou superior a zero. | Exclui backups com idade superior a esse número de dias. `0` desativa o limite por idade. |
+| `compress_backups` | booleano | `true` | `true` ou `false`                 | Compacta os backups com gzip após a rotação.                                              |
 
 ## `[redact]`
 

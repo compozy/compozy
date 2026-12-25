@@ -148,7 +148,7 @@ func (m *Manager) logSpawnWakeSuppressed(
 	}
 	level := slog.LevelWarn
 	switch reason {
-	case "wake_creator_disabled", "session_monitor_covers", "reply_watch_covers", "self_wake":
+	case spawnWakeCreatorDisabled, spawnWakeMonitorCovers, spawnWakeReplyWatchCovers, "self_wake":
 		// The creator opted out, or another delivery already carries the same result.
 		level = slog.LevelDebug
 	}

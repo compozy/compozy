@@ -40,6 +40,7 @@ var sessionSearchParams = []string{
 	profileKey, allProfilesKey,
 	"agent", "agents", "agents_match", "model", "model_match", "kind", "kind_match",
 	"label", "exclude_label", "unlabeled", "without_label_group", "label_catalog_revision",
+	includeCapabilitiesKey,
 }
 
 var sessionSearchPreviewParams = []string{
@@ -185,7 +186,7 @@ func (h *BaseHandlers) SearchSessions(c *gin.Context) {
 		h.respondSessionSearchError(c, err)
 		return
 	}
-	query, _, err := h.parseSessionListQuery(c)
+	query, parts, err := h.parseSessionListQuery(c)
 	if err != nil {
 		h.respondSessionSearchError(c, err)
 		return
@@ -207,7 +208,7 @@ func (h *BaseHandlers) SearchSessions(c *gin.Context) {
 		h.respondSessionSearchError(c, err)
 		return
 	}
-	rows, err := h.sessionCatalogRows(c.Request.Context(), answer.Page.Sessions, answer.Page.Placements, false)
+	rows, err := h.sessionCatalogRows(c.Request.Context(), answer.Page.Sessions, answer.Page.Placements, parts)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
@@ -252,7 +253,7 @@ func parseSessionSearchRequest(c *gin.Context) (sessionsearch.Request, error) {
 			return sessionsearch.Request{}, &sessionSearchParameterError{field: name, values: sessionSearchShelfValues}
 		}
 	}
-	for _, name := range []string{"all_workspaces", allProfilesKey, "unlabeled"} {
+	for _, name := range []string{"all_workspaces", allProfilesKey, "unlabeled", includeCapabilitiesKey} {
 		if _, err := parseBoolQuery(c, name); err != nil {
 			return sessionsearch.Request{}, &sessionSearchParameterError{
 				field:  name,

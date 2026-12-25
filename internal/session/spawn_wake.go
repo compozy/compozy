@@ -33,6 +33,10 @@ const (
 	// spawnWakeAnswerMaxRunes bounds the child's final answer carried by an early-stop wake.
 	spawnWakeAnswerMaxRunes = 4000
 	spawnWakeCacheMaxItems  = 4096
+
+	spawnWakeCreatorDisabled  = "wake_creator_disabled"
+	spawnWakeMonitorCovers    = "session_monitor_covers"
+	spawnWakeReplyWatchCovers = "reply_watch_covers"
 )
 
 var (
@@ -205,7 +209,7 @@ func (m *Manager) dispatchSettledTurnWake(ctx context.Context, info *Info, badge
 		return
 	}
 	if !lineage.NotifyCreator && !endedEarly && !event.Automatic {
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "wake_creator_disabled", nil)
+		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, spawnWakeCreatorDisabled, nil)
 		return
 	}
 	if creatorSessionID == event.ChildSessionID {

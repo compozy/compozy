@@ -128,6 +128,8 @@ type Observer struct {
 	retentionHealth       RetentionHealth
 	retentionRun          *retentionRun
 	retentionMu           sync.RWMutex
+	overviewCounts        *retentionRun
+	overviewCountsMu      sync.Mutex
 	agentProbeSource      AgentProbeTargetSource
 	agentProbeTimeout     time.Duration
 	usageWindowPageSize   int

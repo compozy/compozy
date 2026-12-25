@@ -2,7 +2,8 @@
 // Invariant: a Home zone whose read has not answered shows its loading shape under one named busy
 // region and never claims a zero or an empty list; a read that already has data keeps the loaded
 // zone through a refetch.
-// Boundary IN: the overview's loading branch, first-run CTAs, and the zones that read on their own.
+// Boundary IN: the overview's loading and error branches, first-run CTAs, and the zones that read
+// on their own.
 // Boundary OUT: query composition and scope isolation (use-home-dashboard.test.tsx).
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,7 +133,41 @@ function loadingDashboardModel(): HomeDashboardModel {
       loopsKnown: false,
       loading: true,
     },
+    hasNoWork: false,
+    hasSeenWork: false,
+    activity: undefined,
+    activityStatus: "loading",
+    activityErrorMessage: null,
+    agents: { rows: [], workspaceId: "", loading: true },
+    system: SYSTEM,
+    systemLoading: true,
+    systemOpen: false,
+    setSystemOpen: vi.fn(),
+    setUsageWindow: vi.fn(),
   } as unknown as HomeDashboardModel;
+}
+
+/** The reads beside the overview have answered, and they report work. */
+function workingDashboardModel(): HomeDashboardModel {
+  const model = loadingDashboardModel();
+  return {
+    ...model,
+    hasSeenWork: true,
+    workingNow: {
+      ...model.workingNow,
+      sessions: [RUN_CARD],
+      cards: [RUN_CARD],
+      total: 1,
+      sessionCount: 1,
+      status: "ready",
+    },
+    needsYou: { ...model.needsYou, status: "ready" },
+    outcomesStatus: "ready",
+    activity: [ACTIVITY_EVENT],
+    activityStatus: "ready",
+    agents: { ...model.agents, rows: [AGENT_ROW], loading: false },
+    systemLoading: false,
+  };
 }
 
 describe("Home dashboard loading shapes", () => {
@@ -158,6 +193,35 @@ describe("Home dashboard loading shapes", () => {
     // Nothing that waits for a loaded zone can mistake a placeholder for it.
     expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
     expect(container.querySelector('[data-slot="home-pulse"]')).toBeNull();
+  });
+
+  it("Should show each zone that has its data while the overview is still counting", () => {
+    dashboardModel.current = workingDashboardModel();
+    const { container, rerender } = render(<HomeDashboard />);
+
+    expect(screen.getByText("Draft the launch post")).toBeInTheDocument();
+    expect(screen.getByText("started a session", { exact: false })).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-agent-row"]')).not.toBeNull();
+    // The zones that read the overview wait under one named region and claim no figure.
+    expect(screen.getByText("Loading home dashboard")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
+    expect(container.querySelector('[data-slot="home-pulse"]')).toBeNull();
+    expect(container.querySelector('[data-slot="home-usage"]')).toBeNull();
+    // The verdict includes today's hook failures, which only the overview knows.
+    expect(container.querySelector('[data-slot="home-system"]')).toBeNull();
+
+    dashboardModel.current = {
+      ...workingDashboardModel(),
+      overview: makeHomeOverview(),
+      overviewStatus: "ready",
+    };
+    rerender(<HomeDashboard />);
+
+    expect(screen.queryByText("Loading home dashboard")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-kpi-strip"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="home-pulse"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="home-usage"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="home-system"]')).not.toBeNull();
   });
 
   it("Should show the Home window as one busy region with its date line before any code or data", () => {
@@ -275,9 +339,9 @@ describe("Home dashboard loading shapes", () => {
     expect(screen.getByText("no live work")).toBeInTheDocument();
   });
 
-  it("Should show the overview error state without rendering the KPI strip when overview loading fails", () => {
+  it("Should show one error in place of the overview zones and keep the other zones when the overview fails", () => {
     dashboardModel.current = {
-      ...loadingDashboardModel(),
+      ...workingDashboardModel(),
       overviewStatus: "error",
       overviewErrorMessage: "overview unavailable",
     };
@@ -288,7 +352,13 @@ describe("Home dashboard loading shapes", () => {
       screen.getByRole("heading", { name: "Unable to load the home overview" })
     ).toBeInTheDocument();
     expect(screen.getByText("overview unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Draft the launch post")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
+    expect(container.querySelector('[data-slot="home-system"]')).toBeNull();
+    // A failed read leaves no placeholder that would wait forever.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText("When agents were busy")).not.toBeInTheDocument();
+    expect(screen.queryByText("Usage & cost")).not.toBeInTheDocument();
   });
 
   it("Should offer session, Loop, and Always-on starts in First run without Task creation", () => {

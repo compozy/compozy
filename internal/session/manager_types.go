@@ -297,6 +297,7 @@ type Manager struct {
 	attachmentScopeLease    attachmentScopeLease
 	managedInputLifecycle   ManagedInputLifecycle
 	workAdmission           admission.Checker
+	agentLimit              *agentLimit
 	localExecution          func() error
 	transportsListening     chan struct{}
 	transportsListeningOnce sync.Once

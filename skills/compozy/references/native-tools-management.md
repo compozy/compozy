@@ -160,6 +160,13 @@ Runtime log inspection is available through `compozy__logs`. Logs and `compozy__
 accept `workspace: "@user"` to read only User events in the selected profile. The CLI equivalent is
 `compozy logs --workspace @user --type workspace.access_granted`. Metrics and redacted event search are available through `compozy__observe_metrics` and `compozy__observe_search`.
 
+`compozy__logs` returns the newest rows as one page: 200 rows without `limit`, and at most 1,000 rows.
+`compozy__observe_search` returns the newest matches with the same limits and reads at most 50,000 rows
+in one call. When `truncated` is `true`, repeat the call with the same filters and `before_seq` set to
+`next_before_seq`. A call with `after_seq` reads forward: set `after_seq` to `next_after_seq`. A
+truncated search can have no matches, so continue until `truncated` is `false`. Prefer a filter
+(`session_id`, `type`, `error_only`, `since`) to a search through all rows.
+
 ## Recovering orphaned automation runs
 
 Daemon startup reconciles unfinished `scheduled`/`running` automation runs before scheduling:

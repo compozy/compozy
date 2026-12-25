@@ -2270,6 +2270,38 @@ func TestHostAPIHandlerListLogsReturnsFilteredEventsWithSince(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("logs/list len = 0, want at least one event")
 	}
+
+	// The sequence of an event is the cursor, so an extension reads the same rows in smaller pages.
+	want := make([]int64, 0, len(events))
+	for index := range events {
+		want = append(want, events[index].Sequence)
+	}
+	slices.Sort(want)
+	limit, cursor := max(1, len(want)/3), want[len(want)-1]+1
+	var paged []int64
+	for full := true; full && len(paged) <= len(want); {
+		result, err := env.call(t, "ext-observe", "logs/list", map[string]any{
+			"workspace_id": env.workspaceID,
+			"session_id":   sess.ID,
+			"since":        since,
+			"limit":        limit,
+			"before_seq":   cursor,
+		})
+		if err != nil {
+			t.Fatalf("Handle(logs/list before %d) error = %v", cursor, err)
+		}
+		var page []hostAPISessionEvent
+		decodeResult(t, result, &page)
+		for index := range page {
+			cursor = min(cursor, page[index].Sequence)
+			paged = append(paged, page[index].Sequence)
+		}
+		full = len(page) == limit
+	}
+	slices.Sort(paged)
+	if want[0] <= 0 || !slices.Equal(paged, want) {
+		t.Fatalf("logs/list pages = %v, want the sequences %v", paged, want)
+	}
 }
 
 func TestHostAPIHandlerListLogsRequiresPermission(t *testing.T) {

@@ -2662,3 +2662,57 @@ func TestCheckServicePreviewCancellation(t *testing.T) {
 		},
 	)
 }
+
+// dueCheckStore holds one due check and counts the times that a tick settles it.
+type dueCheckStore struct {
+	InstanceWakeStore
+	settled int
+}
+
+func (s *dueCheckStore) Due(context.Context, time.Time, int) ([]InstanceWakeState, error) {
+	return []InstanceWakeState{{InstanceID: "instance"}}, nil
+}
+
+func (s *dueCheckStore) Inflight(context.Context) ([]InstanceWakeState, error) {
+	return nil, nil
+}
+
+func (s *dueCheckStore) Skip(context.Context, SkipRequest) (bool, error) {
+	s.settled++
+	return true, nil
+}
+
+func TestCheckServiceAgentLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a timer check due while no agent slot is free", func(t *testing.T) {
+		t.Parallel()
+		storage := &dueCheckStore{}
+		probe := &previewCheckProbe{}
+		asked := 0
+		service, err := NewCheckService(t.Context(), storage, probe, probe, CheckConfig{
+			Enabled:            true,
+			Interval:           time.Hour,
+			MaxInterval:        time.Hour,
+			Timeout:            time.Minute,
+			Retention:          time.Hour,
+			MaxConcurrent:      1,
+			BatchSize:          1,
+			AgentSlotAvailable: func() bool { asked++; return false },
+		}, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := service.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		service.ready = true
+		if err := service.Tick(t.Context()); err != nil {
+			t.Fatalf("Tick() error = %v", err)
+		}
+		if asked != 1 || storage.settled != 0 {
+			t.Fatalf("slot requests = %d, settled checks = %d, want 1 and 0", asked, storage.settled)
+		}
+	})
+}

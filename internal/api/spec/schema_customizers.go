@@ -213,6 +213,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 	reflect.TypeFor[contract.ForkSessionWorktreeRequest]():     customizeClosedObjectSchema,
 	reflect.TypeFor[contract.NewSessionWorktreeRequest]():      customizeClosedObjectSchema,
 	reflect.TypeFor[contract.SchedulerDrainRequest]():          customizeSchedulerDrainRequestSchema,
+
+	reflect.TypeFor[contract.SettingsObservabilityConfigPayload]():     customizeSettingsObservabilityConfigSchema,
+	reflect.TypeFor[contract.SettingsObservabilityTranscriptPayload](): customizeSettingsObservabilityTranscriptSchema,
 	rawMessageType: func(schema *openapi3.Schema) {
 		*schema = *openapi3.NewSchema()
 	},

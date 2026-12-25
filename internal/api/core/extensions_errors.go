@@ -206,22 +206,23 @@ func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err err
 	if h != nil {
 		mask = h.MaskInternalErrors
 	}
+	written := FailureStatus(c, status, err)
 	if payload, ok := extensionOperationErrorPayload(c, status, err, mask); ok {
-		c.JSON(status, payload)
+		c.JSON(written, payload)
 		return
 	}
 	if errors.Is(err, extensionpkg.ErrAgentPluginManifestInvalid) {
-		c.JSON(status, agentPluginManifestErrorPayload(status, err, mask))
+		c.JSON(written, agentPluginManifestErrorPayload(status, err, mask))
 		return
 	}
 	if errors.Is(err, extensionpkg.ErrManifestInvalid) {
-		c.JSON(status, ExtensionValidationErrorPayload(status, err, mask))
+		c.JSON(written, ExtensionValidationErrorPayload(status, err, mask))
 		return
 	}
 	if item, ok := ExtensionGitDependencyDiagnostic(err); ok {
 		payload := ErrorPayloadForStatus(status, err, mask)
 		payload.Diagnostic = &item
-		c.JSON(status, payload)
+		c.JSON(written, payload)
 		return
 	}
 	RespondError(c, status, err, mask)

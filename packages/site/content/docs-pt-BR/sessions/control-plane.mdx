@@ -125,6 +125,8 @@ HTTP e UDS oferecem a mesma busca:
 
 A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. Uma linha de `sessions` tem `match` quando `match_count` é maior que 0. `truncated` informa quais grupos têm mais resultados.
 
+Cada linha repete os comandos de barra, os recursos do provider e a política de permissões da sessão. Envie `include_capabilities=false` para receber linhas pequenas nesta busca ou em `GET /api/sessions`. Nesse caso, `available_commands` e as listas de `lineage.permission_policy` ficam vazias, e `runtime.acp_caps` não aparece. A leitura de uma sessão sempre os retorna.
+
 Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`, todos os grupos ficam vazios.
 
 | Erro                                   | Causa                                                                      |

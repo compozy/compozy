@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -263,8 +264,11 @@ func TestRemoteSessionAdmission(t *testing.T) {
 		ctx, release, err := f.sessions.BeginRequest(t.Context(), principal, false)
 		remoteOK(t, err)
 		defer release()
-		router := httpapi.NewRemoteOperatorHandler(true)
-		for _, extra := range []string{"", "&remote_ticket=ticket"} {
+		var logs strings.Builder
+		router := httpapi.NewRemoteOperatorHandler(
+			true, httpapi.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+		)
+		for _, extra := range []string{"", "&remote_ticket=private-ticket"} {
 			reply := httptest.NewRecorder()
 			const path = "/api/browsers/catalog-stream?workspace_id=ws"
 			router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, path+extra, nil))
@@ -272,6 +276,13 @@ func TestRemoteSessionAdmission(t *testing.T) {
 			remoteContains(t, reply.Body.String(), `"code":"remote_scope_denied"`)
 			remoteContains(t, reply.Body.String(), `"scope":"browsers:read"`)
 		}
+		for _, fragment := range []string{
+			"level=WARN", "surface=remote", "path=/api/browsers/catalog-stream", "status=403",
+			"device_id=dev_member", "device_kind=desktop",
+		} {
+			remoteContains(t, logs.String(), fragment)
+		}
+		remoteEqual(t, false, strings.Contains(logs.String(), "private-ticket"))
 	})
 	t.Run("Should consume a signed grant exactly once", func(t *testing.T) {
 		t.Parallel()

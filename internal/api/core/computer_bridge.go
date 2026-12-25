@@ -1,6 +1,7 @@
 package core
 
 import (
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remotehost"
@@ -54,6 +56,7 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 		return
 	}
 	id := c.Param("computer_id")
+	ginutil.AddRequestAttrs(c, slog.String("computer_id", ginutil.RequestLabel(id)))
 	prefix := "/c/" + url.PathEscape(id)
 	escaped, ok := strings.CutPrefix(request.URL.EscapedPath(), prefix)
 	if !ok || !strings.HasPrefix(escaped, "/") || id == "local" {
@@ -65,15 +68,25 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 		invalidComputerBody(c)
 		return
 	}
+	ginutil.SetBridgedPath(c, out.URL.Path)
 	proxy := httputil.ReverseProxy{
 		Rewrite: func(*httputil.ProxyRequest) {},
 		Transport: computerBridgeTransport{
 			service: h.Computers, id: remoteproto.ComputerID(id),
 		},
+		ModifyResponse: func(response *http.Response) error {
+			if strings.HasPrefix(response.Header.Get("Content-Type"), contentTypeEventStream) {
+				ginutil.MarkStreamed(c)
+			}
+			return nil
+		},
 		ErrorHandler: func(_ http.ResponseWriter, _ *http.Request, err error) {
 			h.computerResult(c, 0, nil, err)
 		},
 		FlushInterval: -1,
+	}
+	if h.Logger != nil {
+		proxy.ErrorLog = slog.NewLogLogger(h.Logger.Handler(), slog.LevelWarn)
 	}
 	proxy.ServeHTTP(c.Writer, out)
 }

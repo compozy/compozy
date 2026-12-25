@@ -119,7 +119,7 @@ func (s *service) updateGeneralSection(
 	}
 	changed := diffGeneralSettings(&cfg, desired)
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
-		return applyGeneralSettings(editor, desired)
+		return applyGeneralSettings(editor, desired, changed)
 	})
 }
 
@@ -230,9 +230,21 @@ func (s *service) updateObservabilitySection(
 		)
 	}
 	changed := diffObservabilitySettings(cfg.Observability, *req.Observability)
-	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
-		return applyObservabilitySettings(editor, *req.Observability)
-	})
+	result, err := s.updateConfigSection(
+		ctx,
+		req.Section,
+		changed,
+		target,
+		func(editor *compozyconfig.OverlayEditor) error {
+			return applyObservabilitySettings(editor, *req.Observability, changed)
+		},
+	)
+	if err == nil && slices.ContainsFunc(changed, func(path string) bool {
+		return strings.HasPrefix(path, observabilityTranscriptsPrefix)
+	}) {
+		result.Warnings = append(result.Warnings, observabilityTranscriptsWarning)
+	}
+	return result, err
 }
 
 func (s *service) updateHooksExtensionsSection(

@@ -14,8 +14,12 @@ const (
 	causePersistUnavailable = "persist_unavailable"
 )
 
-// eventWakeFailed is the lifecycle event of a wake that was not admitted.
-const eventWakeFailed = "monitor.wake_failed"
+const (
+	// eventFired is the lifecycle event of a met condition. The result of its wake always follows.
+	eventFired = "monitor.fired"
+	// eventWakeFailed is the lifecycle event of a wake that was not admitted.
+	eventWakeFailed = "monitor.wake_failed"
+)
 
 type lifecycleEntry struct {
 	level                                                    slog.Level
@@ -96,7 +100,7 @@ func (q *logQueue) takeDropped() int {
 func (s *Service) emitDropped() {
 	if dropped := s.logs.takeDropped(); dropped > 0 {
 		s.logger.Log(context.WithoutCancel(s.ctx), slog.LevelWarn, "monitor.log_dropped",
-			"event", "monitor.log_dropped", "dropped", dropped)
+			"dropped", dropped)
 	}
 }
 
@@ -127,7 +131,7 @@ func (s *Service) dispatchLogs() {
 
 func (s *Service) emit(entry lifecycleEntry) {
 	attrs := []any{
-		"event", entry.event, "monitor_id", entry.monitorID, "session_id", entry.sessionID,
+		"monitor_id", entry.monitorID, "session_id", entry.sessionID,
 		"kind", entry.kind, "status", entry.status, "reason", entry.reason,
 	}
 	if entry.cause != "" {
@@ -154,8 +158,14 @@ func (s *Service) logLifecycleCause(event string, mon Monitor, reason, cause str
 		}
 	}
 	level := slog.LevelInfo
-	if event == eventWakeFailed {
+	switch event {
+	case eventFired:
+		level = slog.LevelDebug
+	case eventWakeFailed:
 		level = slog.LevelWarn
+	}
+	if !s.logger.Enabled(s.ctx, level) {
+		return
 	}
 	entry := lifecycleEntry{
 		level: level, event: event, monitorID: mon.ID, sessionID: mon.SessionID, kind: string(mon.Kind),

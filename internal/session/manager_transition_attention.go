@@ -85,6 +85,18 @@ func (m *Manager) publishLifecycleAttentionTransitionWake(
 	}
 }
 
+// workSignalCounts keeps a log line short: a supervisor can hold one signal for each of its children.
+func workSignalCounts(state *SupervisionState) map[WorkSignalKind]int {
+	counts := make(map[WorkSignalKind]int)
+	if state == nil {
+		return counts
+	}
+	for index := range state.WorkSignals {
+		counts[state.WorkSignals[index].Kind]++
+	}
+	return counts
+}
+
 // publishLifecycleAttentionTransitionWakeLocked leaves creator delivery outside the session lock.
 func (m *Manager) publishLifecycleAttentionTransitionWakeLocked(
 	ctx context.Context, before, after *Info, turn settledTurn,
@@ -106,7 +118,7 @@ func (m *Manager) publishLifecycleAttentionTransitionWakeLocked(
 	}
 	if from == BadgeWaiting || to == BadgeWaiting {
 		m.logger.InfoContext(ctx, "waiting_transition", "component", "session", "session_id", after.ID,
-			"from", from, "to", to, "signals", CloneSupervisionState(after.Supervision).WorkSignals)
+			"from", from, "to", to, "signals", workSignalCounts(after.Supervision))
 	}
 	at := m.now().UTC()
 	if after.AttentionChangedAt != nil {

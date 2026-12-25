@@ -24,9 +24,11 @@ type linkedWorkReads struct {
 	snapshots map[string]string
 	pending   map[string]bool
 	repos     map[repositoryScope]string
-	defaults  map[BranchKey]bool
-	views     map[BranchKey]PullRequestView
-	keys      []BranchKey
+	// unresolved holds the scopes whose origin Git did not tell yet.
+	unresolved map[repositoryScope]bool
+	defaults   map[BranchKey]bool
+	views      map[BranchKey]PullRequestView
+	keys       []BranchKey
 }
 
 // SessionLinkedWork projects a bounded catalog page and its scoped descendants
@@ -164,7 +166,7 @@ func resolveLinkedWorkPullRequests(
 	reads linkedWorkReads,
 	refresh bool,
 ) (linkedWorkReads, bool, error) {
-	reads.repos = linkedWorkRepositories(ctx, reader, infos)
+	reads.repos, reads.unresolved = linkedWorkRepositories(ctx, reader, infos)
 	keys, explicit := reads.branchKeys()
 	if r, ok := reader.(interface {
 		DefaultBranches(context.Context, []BranchKey) map[BranchKey]bool
@@ -199,11 +201,11 @@ func linkedWorkRepositories(
 	ctx context.Context,
 	reader PullRequestReader,
 	infos []*Info,
-) map[repositoryScope]string {
-	repos := map[repositoryScope]string{}
+) (repos map[repositoryScope]string, unresolved map[repositoryScope]bool) {
+	repos, unresolved = map[repositoryScope]string{}, map[repositoryScope]bool{}
 	r, ok := reader.(pullRequestCatalogReader)
 	if !ok {
-		return repos
+		return repos, unresolved
 	}
 	resolved := map[repositoryScope]bool{}
 	for _, info := range infos {
@@ -212,20 +214,27 @@ func linkedWorkRepositories(
 		}
 		scope := repositoryScope{info.ProfileID, info.WorkspaceID}
 		if !resolved[scope] {
-			keys, _ := r.CatalogRepositories(
+			keys, defaults := r.CatalogRepositories(
 				ctx,
 				store.ReadScope{ProfileID: info.ProfileID},
 				[]string{info.WorkspaceID},
 			)
 			repos[scope] = keys[info.WorkspaceID]
+			// The default branches are known for each workspace that still has a root.
+			_, rooted := defaults[info.WorkspaceID]
+			unresolved[scope] = rooted && repos[scope] == ""
 			resolved[scope] = true
 		}
 	}
-	return repos
+	return repos, unresolved
 }
 
 func (r linkedWorkReads) repository(member store.SessionWorkMember) string {
 	return r.repos[repositoryScope{member.ProfileID, member.WorkspaceID}]
+}
+
+func (r linkedWorkReads) repositoryUnresolved(member store.SessionWorkMember) bool {
+	return r.unresolved[repositoryScope{member.ProfileID, member.WorkspaceID}]
 }
 
 // branchKeys lists every branch to read, and which of them a link names explicitly.
@@ -259,7 +268,8 @@ func (r linkedWorkReads) memberLinks(member store.SessionWorkMember) ([]store.Se
 	items := r.stored[member.ID]
 	branch := r.snapshots[member.ID]
 	found := slices.ContainsFunc(items, func(item store.SessionWorkLink) bool {
-		return item.Branch == branch && item.Repository == r.repository(member)
+		return item.Branch == branch &&
+			(item.Repository == r.repository(member) || r.repositoryUnresolved(member))
 	})
 	if branch == "" || found || r.defaults[BranchKey{member.WorkspaceID, branch}] && member.WorktreeID == "" {
 		return items, found
@@ -289,9 +299,11 @@ func (r linkedWorkReads) linkView(
 		}
 	}
 	if link.Repository != r.repository(member) {
-		view = PullRequestView{
-			Lookup: PullRequestLookup{State: LookupError, Cause: "repository_changed", Stale: true},
+		lookup := PullRequestLookup{State: LookupError, Cause: "repository_changed", Stale: true}
+		if r.repositoryUnresolved(member) {
+			lookup = PullRequestLookup{State: LookupPending, Stale: true}
 		}
+		view = PullRequestView{Lookup: lookup}
 	}
 	return view
 }

@@ -149,7 +149,7 @@ func optionalProjectionIdentity(
 func loadProjectionState(ctx context.Context, db projectionDB) (transcript.ProjectionState, error) {
 	row, err := sqlcgen.New(db).GetTranscriptProjectionState(ctx)
 	if err != nil {
-		return transcript.ProjectionState{}, fmt.Errorf("%w: load state: %v", transcript.ErrProjectionCorrupt, err)
+		return transcript.ProjectionState{}, projectionReadError("load state", err)
 	}
 	return checkedProjectionState(row.ProjectionVersion, row.Generation, row.ActiveEntryKey)
 }
@@ -158,17 +158,22 @@ func loadProjectionState(ctx context.Context, db projectionDB) (transcript.Proje
 func loadTranscriptWriteHead(ctx context.Context, db projectionDB) (transcript.ProjectionState, int64, error) {
 	row, err := sqlcgen.New(db).GetTranscriptWriteHead(ctx)
 	if err != nil {
-		return transcript.ProjectionState{}, 0, fmt.Errorf(
-			"%w: load transcript write head: %w",
-			transcript.ErrProjectionCorrupt,
-			err,
-		)
+		return transcript.ProjectionState{}, 0, projectionReadError("load transcript write head", err)
 	}
 	state, err := checkedProjectionState(row.ProjectionVersion, row.Generation, row.ActiveEntryKey)
 	if err != nil {
 		return transcript.ProjectionState{}, 0, err
 	}
 	return state, row.LastSequence + 1, nil
+}
+
+// projectionReadError reports a damaged projection only for a missing state row. A canceled or busy read says nothing
+// about the stored transcript.
+func projectionReadError(operation string, err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: %s: %w", transcript.ErrProjectionCorrupt, operation, err)
+	}
+	return fmt.Errorf("transcript projection: %s: %w", operation, err)
 }
 
 func checkedProjectionState(version, generation int64, active string) (transcript.ProjectionState, error) {

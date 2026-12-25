@@ -1,15 +1,19 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/api/ginutil"
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -17,6 +21,8 @@ import (
 const (
 	defaultSSEBufferCap = 512
 	maxPooledSSEBufCap  = 64 * 1024
+
+	contentTypeEventStream = "text/event-stream"
 )
 
 var sseBufferPool = sync.Pool{
@@ -54,13 +60,14 @@ func PrepareSSE(c *gin.Context) (FlushWriter, error) {
 		return nil, errors.New("response writer does not support flushing")
 	}
 
-	c.Header("Content-Type", "text/event-stream")
+	c.Header("Content-Type", contentTypeEventStream)
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)
 	c.Writer.WriteHeaderNow()
 	writer.Flush()
+	ginutil.MarkStreamed(c)
 
 	return writer, nil
 }
@@ -109,14 +116,15 @@ func WriteSSEComment(writer FlushWriter, comment string) error {
 }
 
 func (h *BaseHandlers) writeSSEBestEffort(writer FlushWriter, msg SSEMessage) {
-	if err := WriteSSE(writer, msg); err != nil && h != nil && h.Logger != nil {
-		h.Logger.Warn("api: failed to emit sse message", "event", msg.Name, "error", err)
-	}
+	h.logSSEWriteFailure(msg.Name, WriteSSE(writer, msg))
 }
 
 func (h *BaseHandlers) logSSEWriteFailure(eventName string, err error) {
 	if err != nil && h != nil && h.Logger != nil {
-		h.Logger.Warn("api: failed to emit sse message", "event", eventName, "error", err)
+		h.Logger.Log(
+			context.Background(), loggerpkg.ErrorLevel(err, slog.LevelWarn),
+			"api: failed to emit sse message", "event", eventName, "error", err,
+		)
 	}
 }
 

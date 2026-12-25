@@ -78,6 +78,7 @@ func RespondError(c *gin.Context, status int, err error, maskInternalErrors bool
 }
 
 func respondErrorWithGuidance(c *gin.Context, status int, err error, maskInternalErrors bool, guidance string) {
+	recordServerError(c, normalizeErrorStatus(status, err, false).status, err)
 	if c.Request != nil {
 		ctx := c.Request.Context()
 		if _, ok := remotehost.PrincipalFromContext(ctx); ok {
@@ -378,6 +379,7 @@ func StatusForAutomationError(err error) int {
 
 // RespondOpenAIError writes an OpenAI-compatible error response envelope.
 func RespondOpenAIError(c *gin.Context, status int, err error, maskInternalErrors bool) {
+	recordServerError(c, normalizeErrorStatus(status, err, false).status, err)
 	status, err = requestErrorStatus(c, status, err)
 	message := http.StatusText(status)
 	switch {

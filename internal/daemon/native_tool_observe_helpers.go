@@ -76,11 +76,14 @@ func parseNativeOptionalRFC3339(id toolspkg.ToolID, field string, raw string) (t
 func logEventPayloads(events []store.EventSummary) []contract.LogEventPayload {
 	payload := make([]contract.LogEventPayload, 0, len(events))
 	for index := range events {
-		event := &events[index]
-		item := core.LogEventPayloadFromSummary(*event)
-		item.Summary = actorpkg.RedactClaimTokens(strings.TrimSpace(item.Summary))
-		payload = append(payload, item)
+		payload = append(payload, logEventPayload(&events[index]))
 	}
+	return payload
+}
+
+func logEventPayload(event *store.EventSummary) contract.LogEventPayload {
+	payload := core.LogEventPayloadFromSummary(*event)
+	payload.Summary = actorpkg.RedactClaimTokens(strings.TrimSpace(payload.Summary))
 	return payload
 }
 
@@ -116,37 +119,6 @@ func redactObserveHealthPayload(payload contract.ObserveHealthPayload) contract.
 		)
 	}
 	return payload
-}
-
-func filterListLogs(
-	events []contract.LogEventPayload,
-	query string,
-) []contract.LogEventPayload {
-	needle := strings.ToLower(strings.TrimSpace(query))
-	if needle == "" {
-		return events
-	}
-	filtered := make([]contract.LogEventPayload, 0, len(events))
-	for index := range events {
-		event := &events[index]
-		values := []string{event.ID, event.SessionID, event.Type, event.AgentName, event.Summary}
-		if slices.ContainsFunc(values, func(value string) bool {
-			return strings.Contains(strings.ToLower(value), needle)
-		}) {
-			filtered = append(filtered, *event)
-		}
-	}
-	return filtered
-}
-
-func limitLogPayloads(
-	events []contract.LogEventPayload,
-	limit int,
-) []contract.LogEventPayload {
-	if limit <= 0 || limit >= len(events) {
-		return events
-	}
-	return events[:limit]
 }
 
 func (n *daemonNativeTools) sessionHistoryPayload(
@@ -237,20 +209,21 @@ func limitSkills(skillList []*skills.Skill, limit int) []*skills.Skill {
 }
 
 type logQueryInput struct {
-	WorkspaceID   string `json:"workspace"`
-	SessionID     string `json:"session_id,omitempty"`
-	AgentName     string `json:"agent_name,omitempty"`
-	Type          string `json:"type,omitempty"`
-	RunID         string `json:"run,omitempty"`
-	ActorKind     string `json:"actor_kind,omitempty"`
-	ActorID       string `json:"actor_id,omitempty"`
-	Provider      string `json:"provider,omitempty"`
-	Outcome       string `json:"outcome,omitempty"`
-	Component     string `json:"component,omitempty"`
-	ErrorOnly     bool   `json:"error_only,omitzero"`
-	AfterSequence int64  `json:"after_seq,omitzero"`
-	Since         string `json:"since,omitempty"`
-	Limit         int    `json:"limit,omitzero"`
+	WorkspaceID    string `json:"workspace"`
+	SessionID      string `json:"session_id,omitempty"`
+	AgentName      string `json:"agent_name,omitempty"`
+	Type           string `json:"type,omitempty"`
+	RunID          string `json:"run,omitempty"`
+	ActorKind      string `json:"actor_kind,omitempty"`
+	ActorID        string `json:"actor_id,omitempty"`
+	Provider       string `json:"provider,omitempty"`
+	Outcome        string `json:"outcome,omitempty"`
+	Component      string `json:"component,omitempty"`
+	ErrorOnly      bool   `json:"error_only,omitzero"`
+	AfterSequence  int64  `json:"after_seq,omitzero"`
+	BeforeSequence int64  `json:"before_seq,omitzero"`
+	Since          string `json:"since,omitempty"`
+	Limit          int    `json:"limit,omitzero"`
 }
 
 func (i logQueryInput) eventSummaryQuery(
@@ -262,21 +235,22 @@ func (i logQueryInput) eventSummaryQuery(
 		return store.EventSummaryQuery{}, err
 	}
 	query := store.EventSummaryQuery{
-		ReadScope:     readScope,
-		WorkspaceID:   strings.TrimSpace(i.WorkspaceID),
-		SessionID:     strings.TrimSpace(i.SessionID),
-		AgentName:     strings.TrimSpace(i.AgentName),
-		Type:          strings.TrimSpace(i.Type),
-		RunID:         strings.TrimSpace(i.RunID),
-		ActorKind:     strings.TrimSpace(i.ActorKind),
-		ActorID:       strings.TrimSpace(i.ActorID),
-		Provider:      strings.TrimSpace(i.Provider),
-		Outcome:       strings.TrimSpace(i.Outcome),
-		Component:     strings.TrimSpace(i.Component),
-		ErrorOnly:     i.ErrorOnly,
-		AfterSequence: i.AfterSequence,
-		Since:         since,
-		Limit:         i.Limit,
+		ReadScope:      readScope,
+		WorkspaceID:    strings.TrimSpace(i.WorkspaceID),
+		SessionID:      strings.TrimSpace(i.SessionID),
+		AgentName:      strings.TrimSpace(i.AgentName),
+		Type:           strings.TrimSpace(i.Type),
+		RunID:          strings.TrimSpace(i.RunID),
+		ActorKind:      strings.TrimSpace(i.ActorKind),
+		ActorID:        strings.TrimSpace(i.ActorID),
+		Provider:       strings.TrimSpace(i.Provider),
+		Outcome:        strings.TrimSpace(i.Outcome),
+		Component:      strings.TrimSpace(i.Component),
+		ErrorOnly:      i.ErrorOnly,
+		AfterSequence:  i.AfterSequence,
+		BeforeSequence: i.BeforeSequence,
+		Since:          since,
+		Limit:          i.Limit,
 	}
 	if err := query.Validate(); err != nil {
 		return store.EventSummaryQuery{}, toolspkg.NewToolError(

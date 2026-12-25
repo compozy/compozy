@@ -95,6 +95,9 @@ func (m *Manager) labelListPage(
 		if _, ok := errors.AsType[*store.LabelError](err); ok {
 			return ListPage{}, err
 		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ListPage{}, errors.Join(ctxErr, err)
+		}
 		return ListPage{}, errors.Join(store.LabelFailure("unavailable", nil), err)
 	}
 	applyCatalogInstances(durable.Sessions, q.InstanceSignals)

@@ -58,7 +58,7 @@ a different profile or All projects is a cross-scope request. The daemon decides
 
 - `workspace_access: unrestricted`: the grant allows the request.
 - `approve-all`: a different workspace is open for reads and writes. A different profile and All projects are open for reads only.
-- `approve-reads`: the native tool asks the operator. Spawn and the other agent routes deny, unless an `allow_session` answer exists.
+- `approve-reads`, `approve-edits` and `auto`: the native tool asks the operator. Spawn and the other agent routes deny, unless an `allow_session` answer exists.
 - `deny-all`: each request is denied, without a prompt.
 
 A denied call returns `workspace_access_denied`. On denial, report the hint to the operator and stop that line of work. Do

@@ -910,6 +910,53 @@ func TestRetentionLifecycle(t *testing.T) {
 	})
 }
 
+func TestOverviewCountsLifecycle(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count the Home window once and join the count on shutdown", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
+		source := &blockingOverviewStore{started: make(chan store.OverviewSinceQuery, 2)}
+		observer := &Observer{
+			registry: source, logger: slog.New(slog.DiscardHandler), now: func() time.Time { return now },
+		}
+		observer.StartOverviewCounts(t.Context())
+		observer.StartOverviewCounts(t.Context())
+		select {
+		case query := <-source.started:
+			if !query.ReadScope.AllProfiles || query.WorkspaceID != "" ||
+				!query.Since.Equal(store.LocalDayStart(now, overviewPulseWindowDays-1)) {
+				t.Fatalf("background count query = %+v, want the complete Home window", query)
+			}
+		case <-t.Context().Done():
+			t.Fatalf("wait for the background count: %v", t.Context().Err())
+		}
+		if err := observer.ShutdownOverviewCounts(t.Context()); err != nil {
+			t.Fatalf("ShutdownOverviewCounts() error = %v", err)
+		}
+		if extra := len(source.started); extra != 0 {
+			t.Fatalf("background counts after the second start = %d, want one owned run", extra+1)
+		}
+	})
+}
+
+// blockingOverviewStore holds the background count until its context ends.
+type blockingOverviewStore struct {
+	Registry
+	OverviewStore
+	started chan store.OverviewSinceQuery
+}
+
+func (s *blockingOverviewStore) CountEventsByHourWeekday(
+	ctx context.Context,
+	query store.OverviewSinceQuery,
+) ([]store.EventHourWeekdayBucket, error) {
+	s.started <- query
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
 type blockingRetentionStore struct {
 	Registry
 	started chan struct{}

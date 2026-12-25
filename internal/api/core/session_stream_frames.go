@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -57,8 +59,9 @@ func (h *BaseHandlers) writeSessionCommandsChanged(
 	}
 	catalog, err := manager.CommandCatalog(ctx, sessionID)
 	if err != nil {
-		h.sessionStreamLogger().WarnContext(
+		h.sessionStreamLogger().Log(
 			ctx,
+			loggerpkg.ErrorLevel(err, slog.LevelWarn),
 			"api: session command catalog unavailable; continuing transcript stream",
 			"session_id", sessionID,
 			"error", err,

@@ -224,11 +224,11 @@ func failureCode(err error) string {
 	switch {
 	case errors.Is(err, transcript.ErrProjectionIncompatible), errors.Is(err, store.ErrSchemaAhead):
 		return failureIncompatible
+	case isTransient(err):
+		return failureTimeout
 	case errors.Is(err, transcript.ErrProjectionCorrupt),
 		errors.Is(store.ClassifySQLiteOpenError("", err), store.ErrSQLiteCorrupt):
 		return failureDamaged
-	case isTransient(err):
-		return failureTimeout
 	default:
 		return failureUnreadable
 	}

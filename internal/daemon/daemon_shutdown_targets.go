@@ -12,6 +12,7 @@ type shutdownTargets struct {
 	closeLogger    func() error
 	infoPath       string
 	retention      observerRetentionStopper
+	overviewCounts observerOverviewCounter
 	eventSummaries observerEventSummaryStopper
 	stdioMCP       stdioMCPCloser
 	// A failed manager shutdown still owns the shared database and singleton.
@@ -28,6 +29,9 @@ func (d *Daemon) snapshotShutdownTargetsLocked() shutdownTargets {
 	}
 	if stopper, ok := d.observer.(observerRetentionStopper); ok {
 		targets.retention = stopper
+	}
+	if counter, ok := d.observer.(observerOverviewCounter); ok {
+		targets.overviewCounts = counter
 	}
 	if stopper, ok := d.observer.(observerEventSummaryStopper); ok {
 		targets.eventSummaries = stopper

@@ -32,7 +32,7 @@ func TestServiceLifecycleLogging(t *testing.T) {
 			terminals := &channelTerminals{results: make(chan Outcome, 1)}
 			waker := &recordingWaker{errs: []error{errors.New("private-error")}}
 			service, err := NewService(t.Context(), terminals, waker,
-				WithLogger(slog.New(slog.NewJSONHandler(&output, nil))))
+				WithLogger(slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,9 +73,13 @@ func TestServiceLifecycleLogging(t *testing.T) {
 				if err := json.Unmarshal(line, &row); err != nil {
 					t.Fatal(err)
 				}
-				event, ok := row["event"].(string)
+				event, ok := row[slog.MessageKey].(string)
 				if !ok || row["session_id"] != "sess-log" || row["monitor_id"] == "" {
 					t.Fatalf("missing lifecycle correlation: %+v", row)
+				}
+				// The wake result repeats the fired outcome, so only that result is a line for the operator.
+				if fired := event == "monitor.fired"; fired != (row[slog.LevelKey] == slog.LevelDebug.String()) {
+					t.Fatalf("level of %s = %v", event, row[slog.LevelKey])
 				}
 				if len(events) < 4 && row["monitor_id"] != created.ID {
 					t.Fatalf("wake correlation changed: %+v", row)

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -71,6 +72,10 @@ type sessionSkillInjectionProfile struct {
 	provider    string
 	nativeRoots map[string]struct{}
 	logger      *slog.Logger
+
+	// Turns of one session share the profile.
+	reportMu sync.Mutex
+	reported []suppressedSkill
 }
 
 const (
@@ -150,7 +155,10 @@ func (p *sessionSkillInjectionProfile) filter(ctx context.Context) (func(*skills
 	return keep, func() { p.logSuppressed(ctx, suppressed) }
 }
 
+// logSuppressed writes the skill list when it differs from the previous turn of the session. A turn with the same
+// list writes only the count, at DEBUG.
 func (p *sessionSkillInjectionProfile) logSuppressed(ctx context.Context, suppressed []suppressedSkill) {
+	changed := p.replaceReported(suppressed)
 	if len(suppressed) == 0 {
 		return
 	}
@@ -158,13 +166,27 @@ func (p *sessionSkillInjectionProfile) logSuppressed(ctx context.Context, suppre
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.LogAttrs(
-		ctx, slog.LevelInfo, "skills.injection.suppressed",
+	level := slog.LevelDebug
+	attrs := []slog.Attr{
 		slog.String("session_id", p.sessionID),
 		slog.String("provider", p.provider),
 		slog.Int("count", len(suppressed)),
-		slog.Any("skills", suppressed),
-	)
+	}
+	if changed {
+		level = slog.LevelInfo
+		attrs = append(attrs, slog.Any("skills", suppressed))
+	}
+	logger.LogAttrs(ctx, level, "skills.injection.suppressed", attrs...)
+}
+
+func (p *sessionSkillInjectionProfile) replaceReported(suppressed []suppressedSkill) bool {
+	p.reportMu.Lock()
+	defer p.reportMu.Unlock()
+	if slices.Equal(p.reported, suppressed) {
+		return false
+	}
+	p.reported = suppressed
+	return true
 }
 
 // Check the winning file, not just its name: a native homonym can contain a

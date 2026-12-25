@@ -1067,6 +1067,28 @@ func TestUsageService(t *testing.T) {
 		requireEqual(t, false, env.Enabled)
 		requireEqual(t, 0, len(env.Targets))
 	})
+	t.Run("Should log a collection at INFO only when its result changes", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		var failing atomic.Bool
+		f := usageFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+			if failing.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			writeFixture(w, t, codexHTTPFixture)
+		})
+		f.service.options.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+		for _, step := range []struct {
+			failing bool
+			lines   int
+		}{{false, 1}, {false, 1}, {true, 2}, {true, 2}, {false, 3}} {
+			failing.Store(step.failing)
+			refreshFixture(t, f, IntentBackground)
+			requireEqual(t, step.lines, strings.Count(logs.String(), `"msg":"provider_usage.collect"`))
+			f.clock.Advance(6 * time.Minute)
+		}
+	})
 	t.Run("Should omit secrets identities and response bodies from envelopes and logs", func(t *testing.T) {
 		t.Parallel()
 		var logs bytes.Buffer

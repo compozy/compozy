@@ -180,24 +180,45 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 		if err := os.WriteFile(second.FilePath, []byte("Second native body"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		for _, turn := range []string{"first", "second"} {
+		turns := []struct {
+			name       string
+			suppressed []*skillspkg.Skill
+			want       []string
+		}{
+			{
+				name: "first", suppressed: []*skillspkg.Skill{workspaceClaude, &second},
+				want: []string{
+					"turn=first", "session_id=sess-native", "provider=claude", "count=2",
+					"workspace-native", "second-native", "claude", "provider_native",
+				},
+			},
+			{name: "repeated", suppressed: []*skillspkg.Skill{workspaceClaude, &second}},
+			{
+				name: "changed", suppressed: []*skillspkg.Skill{&second},
+				want: []string{"turn=changed", "session_id=sess-native", "count=1", "second-native"},
+			},
+			{name: "empty"},
+			{
+				name: "restored", suppressed: []*skillspkg.Skill{&second},
+				want: []string{"turn=restored", "count=1", "second-native"},
+			},
+		}
+		for _, turn := range turns {
 			logs.Reset()
-			keep, report := filter(context.WithValue(t.Context(), skillInjectionTurnKey{}, turn))
-			for _, skill := range []*skillspkg.Skill{workspaceClaude, &second} {
+			keep, report := filter(context.WithValue(t.Context(), skillInjectionTurnKey{}, turn.name))
+			for _, skill := range turn.suppressed {
 				if keep(skill) {
 					t.Fatalf("%s retained, want the workspace claude winner suppressed for Claude", skill.Meta.Name)
 				}
 			}
 			report()
-			if got := strings.Count(logs.String(), "skills.injection.suppressed"); got != 1 {
-				t.Fatalf("%s turn logged %d suppression lines, want 1: %s", turn, got, logs.String())
+			got, want := strings.Count(logs.String(), "skills.injection.suppressed"), min(len(turn.want), 1)
+			if got != want {
+				t.Fatalf("%s turn logged %d suppression lines, want %d: %s", turn.name, got, want, logs.String())
 			}
-			for _, fragment := range []string{
-				"turn=" + turn, "session_id=sess-native", "provider=claude", "count=2",
-				"workspace-native", "second-native", "claude", "provider_native",
-			} {
+			for _, fragment := range turn.want {
 				if !strings.Contains(logs.String(), fragment) {
-					t.Fatalf("%s turn suppression log = %q, want %q", turn, logs.String(), fragment)
+					t.Fatalf("%s turn suppression log = %q, want %q", turn.name, logs.String(), fragment)
 				}
 			}
 		}

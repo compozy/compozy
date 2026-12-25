@@ -119,7 +119,7 @@ func (d *Driver) configureAgentConnection(process *AgentProcess, handle Handle, 
 		process.managed = localHandle.process
 	}
 	ready := make(chan struct{})
-	logger := newConnectionLogger(d.logger.With("session_id", process.compozySessionID))
+	logger := newConnectionLogger(newSDKLogger(process, d.logger))
 	input := &agentInputWriter{out: handle.Stdin()}
 	process.conn = acpsdk.NewConnectionWithOptions(
 		process.handleInbound,

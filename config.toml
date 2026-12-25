@@ -67,9 +67,6 @@ minimum_contrast_ratio = 0.0
 agent = "general"
 provider = "claude"
 
-[limits]
-max_concurrent_agents = 20
-
 [session.attachments]
 max_file_bytes = 10485760
 max_files_per_prompt = 10
@@ -184,11 +181,6 @@ default = "gemini-3.1-pro-preview"
 enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
-
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
 
 [log]
 level = "info"

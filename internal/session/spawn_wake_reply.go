@@ -21,7 +21,7 @@ func (m *Manager) replyWatchCoversWake(
 		return true
 	}
 	m.childWakePending.Delete(info.ID)
-	m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "reply_watch_covers", nil)
+	m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, spawnWakeReplyWatchCovers, nil)
 	return true
 }
 

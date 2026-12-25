@@ -219,6 +219,9 @@ func nativeSpawnLimitRecovery(err error) string {
 	if limitErr, ok := errors.AsType[*session.SpawnLimitError](err); ok {
 		return limitErr.Recovery()
 	}
+	if agentErr, ok := errors.AsType[*session.AgentLimitError](err); ok {
+		return agentErr.Recovery()
+	}
 	return "Stop a live child (compozy__session_stop) or wait for one to stop, then retry; " +
 		"use compozy__subagent_delegate for answers your current turn waits on."
 }

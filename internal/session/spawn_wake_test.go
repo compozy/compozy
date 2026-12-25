@@ -707,19 +707,24 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		parentID    string
 		notifierErr error
 		wantReason  string
+		wantLevel   slog.Level
 	}{
 		{
 			name: "Should audit creator opt out", notify: false,
-			parentID: "parent-1", wantReason: "wake_creator_disabled",
+			parentID: "parent-1", wantReason: "wake_creator_disabled", wantLevel: slog.LevelDebug,
 		},
-		{name: "Should audit self wake", notify: true, parentID: "child-1", wantReason: "self_wake"},
+		{
+			name: "Should audit self wake", notify: true, parentID: "child-1",
+			wantReason: "self_wake", wantLevel: slog.LevelWarn,
+		},
 		{
 			name: "Should audit a creator that is not live", notify: true, parentID: "parent-1",
-			notifierErr: ErrSpawnWakeSessionNotLive, wantReason: "session_not_live",
+			notifierErr: ErrSpawnWakeSessionNotLive, wantReason: "session_not_live", wantLevel: slog.LevelWarn,
 		},
 		{
 			name: "Should audit delivery failure", notify: true, parentID: "parent-1",
-			notifierErr: errors.New("provider rejected compozy_claim_private-token"), wantReason: "delivery_failed",
+			notifierErr: errors.New("provider rejected compozy_claim_private-token"),
+			wantReason:  "delivery_failed", wantLevel: slog.LevelWarn,
 		},
 	}
 	for _, test := range tests {
@@ -737,6 +742,8 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			if got := logs.String(); !strings.Contains(got, "session.spawn_wake.suppressed") ||
 				!strings.Contains(got, "suppression_reason="+test.wantReason) {
 				t.Fatalf("wake audit log = %q, want suppression %q", got, test.wantReason)
+			} else if !strings.Contains(got, "level="+test.wantLevel.String()+" ") {
+				t.Fatalf("wake audit log = %q, want level %s", got, test.wantLevel)
 			} else if strings.Contains(got, "compozy_claim_private-token") {
 				t.Fatalf("wake audit log leaked claim token: %q", got)
 			}

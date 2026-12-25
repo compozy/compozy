@@ -80,6 +80,7 @@ type Registry struct {
 	pendingGlobalDiagnostics    []SkillDiagnostic
 	pendingWorkspaceDiagnostics map[string][]SkillDiagnostic
 	logger                      *slog.Logger
+	staticWarnings              staticWarnings
 	now                         func() time.Time
 	events                      store.EventSummaryStore
 	activationContext           ActivationContextProvider

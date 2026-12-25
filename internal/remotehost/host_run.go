@@ -73,7 +73,7 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 		}
 		return nil
 	}
-	if err := run.listeners.apply(run.ctx, cfg, run.handler, publish); err != nil {
+	if err := run.listeners.apply(run.ctx, h.opts.Logger, cfg, run.handler, publish); err != nil {
 		cancel()
 		return err
 	}
@@ -142,7 +142,7 @@ func (h *Host) newListenerHandler(identity Identity, keys hostKeys, run *hostRun
 				}
 				return nil
 			},
-			wrapTunnelHandler: h.opts.WrapTunnelHandler,
+			wrapTunnelHandler: h.opts.WrapTunnelHandler, logger: h.opts.Logger,
 		}
 		return handler.outer()
 	}

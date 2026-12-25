@@ -2795,6 +2795,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSettingsMCPHeaderPresence(t, baseline)
 		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
+		correctSessionTimeoutRemovalRelease(t, baseline)
+		deprecateObservabilityTranscriptSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
 		addWindowManagerTabHookSchemas(t, baseline)
@@ -2973,6 +2975,8 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
+		// A session list and a search accept a choice to leave out the repeated capabilities of each row.
+		addSessionCatalogCapabilitiesParameter(t, baseline, current)
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
@@ -6004,6 +6008,43 @@ func addSessionCatalogAncestorsSchema(t *testing.T, baseline map[string]any) {
 			t.Fatalf("session ancestors: %s has no sessions schema", path)
 		}
 		properties["ancestors"] = properties["sessions"]
+	}
+}
+
+// addSessionCatalogCapabilitiesParameter inserts include_capabilities after include_health on each session
+// list. The document comparison reads only the schema of a parameter, and it has no history of the search.
+// So the helper also pins the parameter in the current document.
+func addSessionCatalogCapabilitiesParameter(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	want := map[string]any{
+		"in": "query", "name": "include_capabilities", "schema": map[string]any{"type": "boolean"},
+	}
+	named := func(name string) func(any) bool {
+		return func(parameter any) bool { return parameter.(map[string]any)["name"] == name }
+	}
+	for _, path := range []string{
+		"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/search",
+	} {
+		parameters, _ := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
+		index := slices.IndexFunc(parameters, named("include_capabilities"))
+		if index < 0 {
+			t.Fatalf("%s: include_capabilities parameter is missing", path)
+		}
+		actual := maps.Clone(parameters[index].(map[string]any))
+		delete(actual, "description")
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("%s: include_capabilities parameter = %#v, want %#v", path, actual, want)
+		}
+		if path == "/api/sessions/search" {
+			continue
+		}
+		operation := nodeAt(t, baseline, "paths", path, "get")
+		historical, _ := operation["parameters"].([]any)
+		health := slices.IndexFunc(historical, named("include_health"))
+		if health < 0 {
+			t.Fatalf("%s: historical list parameters are missing include_health", path)
+		}
+		operation["parameters"] = slices.Insert(historical, health+1, any(want))
 	}
 }
 

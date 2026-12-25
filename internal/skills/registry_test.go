@@ -1847,7 +1847,7 @@ func TestRegistryRefreshGlobalSkipsParseWithoutChange(t *testing.T) {
 		var logs bytes.Buffer
 		registry := newTestRegistry(t, RegistryConfig{
 			GlobalSkillRoots: testGlobalSkillRoots(userDir),
-		}, WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		}, WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 
 		if err := registry.LoadAll(t.Context()); err != nil {
 			t.Fatalf("LoadAll() error = %v", err)
@@ -1871,6 +1871,9 @@ func TestRegistryRefreshGlobalSkipsParseWithoutChange(t *testing.T) {
 		}
 		if got := strings.Count(logs.String(), "skills: verification warning"); got != 2 {
 			t.Fatalf("verification warnings after real edit = %d, want 2; logs=%s", got, logs.String())
+		}
+		if got := strings.Count(logs.String(), "level=WARN"); got != 1 {
+			t.Fatalf("WARN lines for the same warning = %d, want 1; logs=%s", got, logs.String())
 		}
 		skill, ok := registry.Get("guarded")
 		if !ok || skill.Meta.Description != "Guarded skill edited" {

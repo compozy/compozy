@@ -260,22 +260,25 @@ type SessionHealthGetParams = SessionTargetParams
 // SessionStatusGetParams identifies one authored-context session status row.
 type SessionStatusGetParams = SessionTargetParams
 
-// ListLogsParams filters workspace runtime logs.
+// ListLogsParams filters one page of the workspace runtime logs. The default limit is 200 rows. A limit
+// above 1,000 reads 1,000 rows. A full page can have more matching rows: send its lowest sequence as
+// before_seq to read older rows, or its highest sequence as after_seq to read newer rows.
 type ListLogsParams struct {
-	WorkspaceID   string    `json:"workspace_id"`
-	SessionID     string    `json:"session_id,omitempty"`
-	AgentName     string    `json:"agent_name,omitempty"`
-	Type          string    `json:"type,omitempty"`
-	RunID         string    `json:"run,omitempty"`
-	ActorKind     string    `json:"actor_kind,omitempty"`
-	ActorID       string    `json:"actor_id,omitempty"`
-	Provider      string    `json:"provider,omitempty"`
-	Outcome       string    `json:"outcome,omitempty"`
-	Component     string    `json:"component,omitempty"`
-	ErrorOnly     bool      `json:"error_only,omitempty"`
-	AfterSequence int64     `json:"after_seq,omitempty"`
-	Since         time.Time `json:"since,omitzero"`
-	Limit         int       `json:"limit,omitempty"`
+	WorkspaceID    string    `json:"workspace_id"`
+	SessionID      string    `json:"session_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	Type           string    `json:"type,omitempty"`
+	RunID          string    `json:"run,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	Provider       string    `json:"provider,omitempty"`
+	Outcome        string    `json:"outcome,omitempty"`
+	Component      string    `json:"component,omitempty"`
+	ErrorOnly      bool      `json:"error_only,omitempty"`
+	AfterSequence  int64     `json:"after_seq,omitempty"`
+	BeforeSequence int64     `json:"before_seq,omitempty"`
+	Since          time.Time `json:"since,omitzero"`
+	Limit          int       `json:"limit,omitempty"`
 }
 
 // SkillsListParams filters skills by workspace scope.

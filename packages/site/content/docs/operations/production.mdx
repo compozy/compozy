@@ -61,9 +61,10 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 
 [limits]
+# Optional. Background agent starts wait while this number of agents work.
 max_concurrent_agents = 20
 ```
 
@@ -104,7 +105,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 ```
 
 | Check        | Pass condition                                                                                      |

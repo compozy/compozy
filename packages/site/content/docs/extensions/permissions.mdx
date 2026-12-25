@@ -126,6 +126,11 @@ mutation grant. Paged collection methods (`loops/executions/list`, `automation/j
 `automation/triggers`) return bounded envelopes with page metadata —
 read the collection field and its page metadata together, never as a bare array.
 
+`logs/list` returns an array with one page of events. Without `limit` a page has 200 events. The
+maximum is 1,000 events. A full page can have more matching events. To read older events, send the same
+filters again with `before_seq` set to the lowest `sequence` of the page. A call with `after_seq` reads
+forward from the highest `sequence`.
+
 ## Source ceilings
 
 The install source decides how much of the declared list can be granted.

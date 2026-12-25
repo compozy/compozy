@@ -7312,6 +7312,35 @@ func TestSessionLinkedWorkProjection(t *testing.T) {
 			t.Fatalf("items=%+v", items)
 		}
 	})
+	// Invariant: an origin that is not known yet says nothing about a link, so the link stays one pending item.
+	t.Run("Should keep a link pending until its origin is known", func(t *testing.T) {
+		t.Parallel()
+		const repo = "example.com/a/b"
+		reader := &pullRequestQueryReader{
+			repositories: map[string]string{"ws": ""}, views: map[BranchKey]PullRequestView{},
+		}
+		branches := &linkedWorkQueryStore{
+			links: map[string][]store.SessionWorkLink{"root": {{Repository: repo, Branch: "topic", PRNumber: 17}}},
+		}
+		branches.values = map[string]string{"root": "topic"}
+		manager := &Manager{}
+		manager.ConfigurePullRequests(reader, branches)
+		for origin, want := range map[string]PullRequestLookup{
+			"":                    {State: LookupPending, Stale: true},
+			"example.com/a/other": {State: LookupError, Cause: "repository_changed", Stale: true},
+		} {
+			reader.repositories["ws"] = origin
+			got, err := manager.SessionLinkedWork(t.Context(), []*Info{{ID: "root", WorkspaceID: "ws"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			items := got["root"].Items
+			index := slices.IndexFunc(items, func(item LinkedWorkItem) bool { return item.Repository == repo })
+			if index < 0 || items[index].Lookup != want || origin == "" && len(items) != 1 {
+				t.Fatalf("items with origin %q = %+v, want lookup %+v", origin, items, want)
+			}
+		}
+	})
 	t.Run("Should omit branch only child work", func(t *testing.T) {
 		t.Parallel()
 		reader := &pullRequestQueryReader{
@@ -8447,6 +8476,82 @@ func TestCatalogSortProjection(t *testing.T) {
 			if got := sessionCatalogBadge(&rows[i]); got != want {
 				t.Fatalf("row %d: badge=%s, want %s", i, got, want)
 			}
+		}
+	})
+}
+
+// failingCatalogReads fails the page read, after an optional cancellation, and the read of the session moves.
+type failingCatalogReads struct {
+	*globaldb.GlobalDB
+	interrupt context.CancelFunc
+}
+
+func (c *failingCatalogReads) PageSessions(
+	context.Context,
+	store.SessionCatalogPageQuery,
+) (store.SessionCatalogPage, error) {
+	if c.interrupt != nil {
+		c.interrupt()
+	}
+	return store.SessionCatalogPage{}, errors.New("page read failed")
+}
+
+func (c *failingCatalogReads) SessionMoveProjections(
+	context.Context,
+	[]string,
+) (map[string]store.SessionMove, map[string]store.SessionMoveRequest, error) {
+	return nil, nil, errors.New("move read failed")
+}
+
+// Invariant: a failed catalog read names its own cause and does not replace newer live rows.
+// Owner: session catalog; canonical suite: query_test.go.
+func TestSessionCatalogReadFailures(t *testing.T) {
+	t.Parallel()
+	const workspace = "ws-read-00"
+	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+	newFixture := func(t *testing.T) (*Manager, *failingCatalogReads) {
+		t.Helper()
+		manager := newWorkspaceSessionReadFixture(t, 1, 1)
+		db, ok := manager.sessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatal("expected SQLite catalog fixture")
+		}
+		catalog := &failingCatalogReads{GlobalDB: db}
+		manager.sessionCatalog = catalog
+		return manager, catalog
+	}
+
+	t.Run("Should separate a canceled label page from a label failure", func(t *testing.T) {
+		t.Parallel()
+		manager, catalog := newFixture(t)
+		query := ListQuery{WorkspaceID: workspace, ReadScope: scope, Labels: &store.LabelQuery{Include: true}}
+		_, err := manager.ListPage(t.Context(), query)
+		if failure, ok := errors.AsType[*store.LabelError](err); !ok || failure.Code != "session_labels_unavailable" {
+			t.Fatalf("failed page read error = %v, want unavailable labels", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		catalog.interrupt = cancel
+		_, err = manager.ListPage(ctx, query)
+		if _, ok := errors.AsType[*store.LabelError](err); ok || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled page read error = %v, want only the cancellation", err)
+		}
+	})
+
+	t.Run("Should keep the live rows when the move read fails", func(t *testing.T) {
+		t.Parallel()
+		manager, _ := newFixture(t)
+		live := &Session{
+			ID: "sess-read-000", ProfileID: scope.ProfileID, WorkspaceID: workspace, AgentName: "coder",
+			Provider: "claude", State: StateActive, CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+		}
+		manager.sessions[live.ID] = live
+		rows, excluded := manager.activeCatalogSnapshots(
+			t.Context(),
+			ListQuery{WorkspaceID: workspace, ReadScope: scope},
+		)
+		if len(rows) != 1 || rows[0].ID != live.ID || rows[0].State != StateActive || len(excluded) != 0 {
+			t.Fatalf("live rows = %+v, excluded = %v, want the active session", rows, excluded)
 		}
 	})
 }

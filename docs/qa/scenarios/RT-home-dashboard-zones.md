@@ -109,6 +109,21 @@ scenario retains its existing verdict until a separate walk is recorded.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Home no longer queries `/api/observe/tasks/dashboard` or renders Task runs/approvals. Outcomes reads `GET /api/loop-executions/summary`, Finished today reads `GET /api/sessions/finished-summary`, Working now surfaces live sessions and Loop executions, and Needs you includes quarantined Loop nodes (`GET /api/loop-nodes?attention=true`) plus retired `task.run.pre_claim` safety notices (preserved across Clear all until individually dismissed). Status stays `untested`.
 
+QA impact 2026-12-24 (telemetry reads): each zone waits for its own read. Use a lab with a large event
+ledger, or hold the response of `GET /api/observe/overview`, then open Home on a workspace with work:
+
+1. Needs you, Working now, Agents and Activity show their data while the overview is still out. The KPI
+   strip, the pulse, the usage chart and the System row keep their loading shapes and claim no figure.
+2. Release the response. The four waiting zones fill in place, and the other zones do not move.
+3. Fail the response. One error stands in place of the KPI strip. The pulse, the usage chart and the
+   System row are absent, and the other zones stay.
+4. Keep the daemon running across a local midnight and across a retention cleanup. "Today" restarts
+   from zero, the pulse drops its oldest day, and Home still answers at once.
+5. Restart the daemon and wait for the count that it runs in the background. The first Home after that
+   count answers at once.
+
+CI owns regression verification. No local runtime walk was run.
+
 ### Narrow Home windows
 
 With a populated Home window on a wide desktop, resize only the window through 1024, 640 and 360 px of content width. Compare loading and loaded layouts. Paired sections should stack before data collides. Usage keeps the time range above the value and sparkline. With four tiles in a 768 px grid and 1,234,567,890 tokens, confirm the full 1234.6M remains visible and the daily series can move below it. Check that Active and Runtime stay labeled when the Agents panel drops secondary columns. In Needs you, find an expiring request and confirm its deadline and action remain visible. Tab through the linked metrics and row actions, checking that the focus indicator stays visible.

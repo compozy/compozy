@@ -175,13 +175,11 @@ func (n *daemonNativeTools) listLogs(
 	if input.WorkspaceID == workspaceaccess.UserSelector {
 		query.WorkspaceID = workspaceaccess.UserSelector
 	}
-	events, err := n.deps.Observer.QueryEvents(ctx, query)
+	page, err := n.readLogsPage(ctx, query)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := logEventPayloads(events)
-	payload = limitLogPayloads(payload, input.Limit)
-	return structuredResult(map[string]any{nativeToolsLogsKey: payload}, fmt.Sprintf("%d logs", len(payload)))
+	return page.result(nativeToolsLogsKey)
 }
 
 func (n *daemonNativeTools) observeMetrics(
@@ -251,14 +249,11 @@ func (n *daemonNativeTools) observeSearch(
 	if input.WorkspaceID == workspaceaccess.UserSelector {
 		query.WorkspaceID = workspaceaccess.UserSelector
 	}
-	query.Limit = 0
-	events, err := n.deps.Observer.QueryEvents(ctx, query)
+	page, err := n.searchLogs(ctx, query, input.Query)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := filterListLogs(logEventPayloads(events), input.Query)
-	payload = limitLogPayloads(payload, input.Limit)
-	return structuredResult(map[string]any{nativeToolsEventsKey: payload}, fmt.Sprintf("%d logs", len(payload)))
+	return page.result(nativeToolsEventsKey)
 }
 
 func (n *daemonNativeTools) workspaceArchive(

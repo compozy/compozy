@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -665,6 +666,246 @@ func TestManagerWorkAdmission(t *testing.T) {
 		if stopErr := h.manager.Stop(testutil.Context(t), sess.ID); stopErr != nil {
 			t.Fatalf("Stop() error = %v", stopErr)
 		}
+	})
+}
+
+// emptyCreationStore holds no session creation identity.
+type emptyCreationStore struct{ store.SessionCreationStore }
+
+func (emptyCreationStore) GetSessionCreationIdentity(
+	context.Context,
+	string,
+) (store.SessionCreationIdentity, error) {
+	return store.SessionCreationIdentity{}, store.ErrSessionNotFound
+}
+
+// Invariant: with an agent limit, a background start waits for a free slot, a spawn waits for a bounded
+// time, and a start by the operator goes through with a warning. Owner: session manager.
+func TestAgentLimit(t *testing.T) {
+	t.Parallel()
+
+	// startTurn makes a session work until the returned function ends its turn.
+	startTurn := func(t *testing.T, h *harness, sessionID string) func() {
+		t.Helper()
+		source := make(chan acp.AgentEvent, 1)
+		var turnID string
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			turnID = req.TurnID
+			return source, nil
+		}
+		events, err := h.manager.Prompt(t.Context(), sessionID, "work")
+		if err != nil {
+			t.Fatalf("Prompt() error = %v", err)
+		}
+		return func() {
+			t.Helper()
+			synctest.Wait()
+			source <- acp.AgentEvent{
+				Type:             acp.EventTypeDone,
+				TurnID:           turnID,
+				Timestamp:        time.Now().UTC(),
+				StopReason:       string(acp.PromptStopReasonEndTurn),
+				PromptStopReason: acp.PromptStopReasonEndTurn,
+			}
+			close(source)
+			collectEvents(t, events)
+		}
+	}
+	createBackground := func(ctx context.Context, h *harness) (*Session, error) {
+		return h.manager.Create(
+			admission.WithBackgroundWork(ctx),
+			new(CreateOpts{AgentName: "coder", Workspace: h.workspaceID}),
+		)
+	}
+	assertStarts := func(t *testing.T, h *harness, want int) {
+		t.Helper()
+		synctest.Wait()
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		if got := len(h.driver.startCalls); got != want {
+			t.Fatalf("agent starts = %d, want %d", got, want)
+		}
+	}
+
+	t.Run("Should make a background session wait until the turn of a working agent ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			logs := newCaptureLogHandler()
+			h := newHarness(t, WithAgentLimit(1), WithLogger(slog.New(logs)))
+			worker := createSession(t, h)
+			cleanupSessionStop(t, h, worker.ID)
+			endTurn := startTurn(t, h, worker.ID)
+			type creation struct {
+				session *Session
+				err     error
+			}
+			created := make(chan creation, 1)
+			go func() {
+				session, err := createBackground(t.Context(), h)
+				created <- creation{session: session, err: err}
+			}()
+			assertStarts(t, h, 1)
+			if wait, found := logs.FindByMessage("session.start.agent_slot_wait"); !found ||
+				wait.Attrs["reason"] != agentLimitReason {
+				t.Fatalf("wait log = %#v, want the typed reason", wait)
+			}
+			endTurn()
+			result := <-created
+			if result.err != nil {
+				t.Fatalf("Create(background) error = %v, want a start beside the idle session", result.err)
+			}
+			cleanupSessionStop(t, h, result.session.ID)
+			assertStarts(t, h, 2)
+		})
+	})
+
+	t.Run("Should end a background wait when the daemon drains", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			gate := &admission.Gate{}
+			h := newHarness(t, WithAgentLimit(1), WithWorkAdmissionChecker(gate))
+			worker := createSession(t, h)
+			cleanupSessionStop(t, h, worker.ID)
+			endTurn := startTurn(t, h, worker.ID)
+			created := make(chan error, 1)
+			go func() {
+				_, err := createBackground(t.Context(), h)
+				created <- err
+			}()
+			assertStarts(t, h, 1)
+			gate.Drain()
+			if err := <-created; !errors.Is(err, admission.ErrDraining) {
+				t.Fatalf("Create(background) error = %v, want ErrDraining", err)
+			}
+			assertStarts(t, h, 1)
+			endTurn()
+		})
+	})
+
+	t.Run("Should keep the slot of a new background session until its first turn", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, WithAgentLimit(1))
+			first, err := createBackground(t.Context(), h)
+			if err != nil {
+				t.Fatalf("Create(first) error = %v", err)
+			}
+			cleanupSessionStop(t, h, first.ID)
+			started := time.Now()
+			second, err := createBackground(t.Context(), h)
+			if err != nil {
+				t.Fatalf("Create(second) error = %v", err)
+			}
+			cleanupSessionStop(t, h, second.ID)
+			if waited := time.Since(started); waited < newAgentSlotGrace {
+				t.Fatalf(
+					"second start waited %s, want the slot of the new session kept for %s",
+					waited,
+					newAgentSlotGrace,
+				)
+			}
+		})
+	})
+
+	t.Run("Should refuse a spawn that finds no slot and start it after the turn", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, WithAgentLimit(1))
+			parent := createSpawnParent(t, h, store.SessionPermissionPolicy{}, store.SessionSpawnBudget{
+				MaxChildren: 1,
+				MaxDepth:    1,
+			})
+			cleanupSessionStop(t, h, parent.ID)
+			endTurn := startTurn(t, h, parent.ID)
+			spawn := func() (*Session, error) {
+				return h.manager.Spawn(t.Context(), &SpawnOpts{
+					ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour,
+				})
+			}
+			started := time.Now()
+			_, err := spawn()
+			limit, ok := errors.AsType[*AgentLimitError](err)
+			if !ok || !errors.Is(err, ErrSpawnLimitExceeded) || *limit != (AgentLimitError{Max: 1, Working: 1}) {
+				t.Fatalf("Spawn(over limit) error = %T %v, want *AgentLimitError for one working agent", err, err)
+			}
+			if waited := time.Since(started); waited != spawnAgentLimitWait {
+				t.Fatalf("Spawn(over limit) waited %s, want %s", waited, spawnAgentLimitWait)
+			}
+			assertStarts(t, h, 1)
+			endTurn()
+			child, err := spawn()
+			if err != nil {
+				t.Fatalf("Spawn(after the turn) error = %v", err)
+			}
+			cleanupSessionStop(t, h, child.ID)
+		})
+	})
+
+	t.Run("Should make an exact creation wait and report a canceled wait without an effect", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, WithAgentLimit(1))
+			worker := createSession(t, h)
+			cleanupSessionStop(t, h, worker.ID)
+			opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID, DesiredSessionID: "sess-exact"}
+			profile, err := h.manager.ResolveCreationProfile(t.Context(), &opts)
+			if err != nil {
+				t.Fatalf("ResolveCreationProfile() error = %v", err)
+			}
+			opts.CreationProfile = &profile
+			identity, err := identityForCreationProfile(
+				*cloneCreationProfile(&profile),
+				&sessionStartSpec{sessionID: opts.DesiredSessionID, sessionType: normalizeSessionType(opts.Type)},
+			)
+			if err != nil {
+				t.Fatalf("identityForCreationProfile() error = %v", err)
+			}
+			opts.CreationIdentity = &identity
+			endTurn := startTurn(t, h, worker.ID)
+			synctest.Wait()
+			h.manager.creationStore = emptyCreationStore{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				_, err := h.manager.EnsureCreated(ctx, &opts)
+				result <- err
+			}()
+			assertStarts(t, h, 1)
+			select {
+			case err := <-result:
+				t.Fatalf("EnsureCreated() returned %v, want a wait for the working agent", err)
+			default:
+			}
+			cancel()
+			err = <-result
+			creation, ok := errors.AsType[*CreationError](err)
+			if !ok || creation.Effect != EffectKnownFalse || !errors.Is(err, context.Canceled) {
+				t.Fatalf("EnsureCreated(canceled) error = %v, want a canceled creation without an effect", err)
+			}
+			h.manager.creationStore = nil
+			endTurn()
+		})
+	})
+
+	t.Run("Should start an operator session over the limit with a warning", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			logs := newCaptureLogHandler()
+			h := newHarness(t, WithAgentLimit(1), WithLogger(slog.New(logs)))
+			worker := createSession(t, h)
+			cleanupSessionStop(t, h, worker.ID)
+			endTurn := startTurn(t, h, worker.ID)
+			operator := createSession(t, h)
+			cleanupSessionStop(t, h, operator.ID)
+			assertStarts(t, h, 2)
+			warning, found := logs.FindByMessage("session.start.over_agent_limit")
+			if !found || warning.Level != slog.LevelWarn || warning.Attrs["reason"] != agentLimitReason ||
+				warning.Attrs["config_key"] != agentLimitConfigKey {
+				t.Fatalf("over limit log = %#v, want one warning with the reason and the key", warning)
+			}
+			endTurn()
+		})
 	})
 }
 
