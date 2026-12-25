@@ -79,8 +79,12 @@ describe("queued prompts", () => {
   });
 
   it("Should count only the user's own messages against the cap", () => {
-    const queued = [input({}), input({ synthetic_kind: "monitor", coalesced_wakes: 2 })];
-    expect(queued.map(({ source }) => source)).toEqual([null, { monitors: 2 }]);
+    const queued = [
+      input({}),
+      input({ synthetic_kind: "monitor", coalesced_wakes: 2 }),
+      input({ synthetic_kind: "session_child", coalesced_wakes: 3 }),
+    ];
+    expect(queued.map(({ source }) => source)).toEqual([null, { monitors: 2 }, { children: 3 }]);
     expect(isQueueFull(queued, 2)).toBe(false);
     expect(isQueueFull(queued, 1)).toBe(true);
     expect(isQueueFull(queued, undefined)).toBe(false);

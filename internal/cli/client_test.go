@@ -2146,6 +2146,39 @@ func TestUnixSocketClientHostedMCPMethods(t *testing.T) {
 		})
 	})
 
+	t.Run("Should wait for a bind that is slower than a unary request", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			daemon, err := NewClient(LocalClientTarget("/tmp/compozy.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, ok := daemon.(*daemonClient)
+			if !ok {
+				t.Fatalf("daemon client = %T, want *daemonClient", daemon)
+			}
+			transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-time.After(2 * defaultUnixSocketClientTimeout):
+					return newHTTPResponse(http.StatusOK, `{"bind_id":"bind-slow"}`), nil
+				}
+			})
+			client.httpClient.Transport = transport
+			client.streamClient.Transport = transport
+
+			bind, err := client.BindHostedMCP(
+				t.Context(),
+				mcppkg.HostedBindRequest{SessionID: "sess-1", Nonce: "nonce"},
+			)
+			if err != nil || bind.BindID != "bind-slow" {
+				t.Fatalf("BindHostedMCP() = %#v, %v, want the slow bind", bind, err)
+			}
+		})
+	})
+
 	for _, tc := range []struct {
 		name    string
 		timeout time.Duration

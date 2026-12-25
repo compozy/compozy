@@ -12,7 +12,8 @@ import (
 
 // Target states reported for a session monitor. Conditions read the state a target is in now: a target
 // that passed through a state and moved on has not reached it. Failed, stopped and gone are final: a
-// target in one of them can never change on its own, so it always counts toward the condition.
+// target in one of them can never change on its own, so it always counts toward the condition. Failed
+// also covers a live session whose last turn failed.
 const (
 	TargetStateIdle            = "idle"
 	TargetStateNextIdle        = "next-idle"
@@ -67,11 +68,13 @@ type TargetScope struct {
 
 // TargetStatus is the state of one watched session.
 type TargetStatus struct {
-	SettledRevision int64  `json:"-"`
-	OccurrenceID    string `json:"occurrence_id,omitempty"`
-	SessionID       string `json:"session_id"`
-	Name            string `json:"name,omitempty"`
-	State           string `json:"state"`
+	SettledRevision int64 `json:"-"`
+	// TurnFailed marks a failed state that a new prompt can leave, because only the last turn failed.
+	TurnFailed   bool   `json:"-"`
+	OccurrenceID string `json:"occurrence_id,omitempty"`
+	SessionID    string `json:"session_id"`
+	Name         string `json:"name,omitempty"`
+	State        string `json:"state"`
 	// Matched reports that this target counts toward the monitor's condition.
 	Matched bool `json:"matched"`
 }
@@ -211,7 +214,12 @@ func (spec Spec) settlementBaseline(id string) (int64, bool) {
 // its own reports "waiting", which deliberately does not count as idle: it is not finished.
 func targetMatched(status TargetStatus, spec Spec) bool {
 	switch status.State {
-	case TargetStateStopped, TargetStateFailed, TargetStateGone:
+	case TargetStateFailed:
+		if !status.TurnFailed || !slices.Contains(spec.States, TargetStateNextIdle) {
+			return true
+		}
+		return settledAfterBaseline(status, spec)
+	case TargetStateStopped, TargetStateGone:
 		return true
 	case TargetStateInterrupted:
 		return spec.Until == UntilAll || slices.Contains(spec.States, TargetStateStopped)
@@ -219,11 +227,15 @@ func targetMatched(status TargetStatus, spec Spec) bool {
 		if !slices.Contains(spec.States, TargetStateNextIdle) {
 			return slices.Contains(spec.States, TargetStateIdle)
 		}
-		baseline, found := spec.settlementBaseline(status.SessionID)
-		return found && status.SettledRevision > baseline
+		return settledAfterBaseline(status, spec)
 	default:
 		return slices.Contains(spec.States, status.State)
 	}
+}
+
+func settledAfterBaseline(status TargetStatus, spec Spec) bool {
+	baseline, found := spec.settlementBaseline(status.SessionID)
+	return found && status.SettledRevision > baseline
 }
 
 // EvaluateTargets marks each status and reports whether the condition holds. It is

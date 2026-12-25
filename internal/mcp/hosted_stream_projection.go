@@ -391,11 +391,11 @@ func (s *HostedService) projectionFence() hostedProjectionFence {
 	return fence
 }
 
-// ownsBindRecord reports whether record is still the active bind; callers hold s.mu.
+// ownsBindRecord reports whether record is still the active bind; callers hold s.mu. The bind id is random,
+// and a replacement proxy can take the bind over during a build.
 func (s *HostedService) ownsBindRecord(record *hostedBindRecord) bool {
 	active := s.binds[record.bindID]
-	return active != nil && active.sessionID == record.sessionID &&
-		active.peer.PID == record.peer.PID && active.peer.UID == record.peer.UID
+	return active != nil && active.sessionID == record.sessionID
 }
 
 // releaseProjectionCaches drops released binds' snapshots and wakes their streams so they observe

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 const (
@@ -176,7 +178,7 @@ func normalizeRecord(record ProcessRecord, now time.Time, daemonPID int) Process
 	record.ID = strings.TrimSpace(record.ID)
 	record.Source = ProcessSource(strings.TrimSpace(string(record.Source)))
 	record.Owner = normalizeOwner(record.Owner)
-	record.Command = trimBounded(record.Command)
+	record.Command = trimBounded(redact.String(record.Command))
 	record.Args = sanitizeArgs(record.Args)
 	record.Cwd = trimBounded(record.Cwd)
 	record.Error = trimBounded(record.Error)
@@ -285,6 +287,7 @@ func trimBounded(value string) string {
 	return trimmed[:maxCommandLength]
 }
 
+// sanitizeArgs redacts before it applies the size bounds, because a cut secret has no known shape.
 func sanitizeArgs(args []string) []string {
 	if len(args) == 0 {
 		return nil
@@ -292,10 +295,10 @@ func sanitizeArgs(args []string) []string {
 	limit := min(len(args), maxArgs)
 	sanitized := make([]string, 0, limit)
 	redactNext := false
-	for idx := range limit {
-		arg := strings.TrimSpace(args[idx])
+	for _, arg := range redact.Args(args[:limit]) {
+		arg = strings.TrimSpace(arg)
 		if redactNext {
-			sanitized = append(sanitized, "[redacted]")
+			sanitized = append(sanitized, redact.Marker)
 			redactNext = false
 			continue
 		}
@@ -303,7 +306,7 @@ func sanitizeArgs(args []string) []string {
 		if sensitiveFlag(lower) {
 			if strings.Contains(arg, "=") {
 				key, _, _ := strings.Cut(arg, "=")
-				sanitized = append(sanitized, trimBounded(key+"=[redacted]"))
+				sanitized = append(sanitized, trimBounded(key+"="+redact.Marker))
 			} else {
 				sanitized = append(sanitized, trimBounded(arg))
 				redactNext = true
@@ -311,7 +314,7 @@ func sanitizeArgs(args []string) []string {
 			continue
 		}
 		if sensitiveInline(lower) {
-			sanitized = append(sanitized, "[redacted]")
+			sanitized = append(sanitized, redact.Marker)
 			continue
 		}
 		sanitized = append(sanitized, trimBounded(arg))

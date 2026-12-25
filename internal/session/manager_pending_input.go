@@ -31,7 +31,8 @@ func (m *Manager) ListPendingInputs(ctx context.Context, id string) ([]PendingIn
 	if err != nil {
 		return nil, err
 	}
-	if session, active := m.Get(info.ID); active {
+	session, active := m.Get(info.ID)
+	if active {
 		if err := m.projectInputClearTraces(ctx, session); err != nil {
 			return nil, err
 		}
@@ -39,6 +40,9 @@ func (m *Manager) ListPendingInputs(ctx context.Context, id string) ([]PendingIn
 	inputs := make([]PendingInput, 0, len(entries))
 	for index := range entries {
 		inputs = append(inputs, pendingInputFromStore(&entries[index]))
+	}
+	if active {
+		m.showProviderHolds(session, entries, inputs)
 	}
 	return inputs, nil
 }
@@ -247,6 +251,6 @@ func pendingInputFromStore(entry *store.SessionInputQueueEntry) PendingInput {
 		Mentions:           storedMentions(entry.MentionsJSON),
 		BrowserAnnotations: annotations,
 		Attachments:        attachmentMetaFromStore(entry.Attachments),
-		CoalescedWakes:     entry.SyntheticPrompt.CoalescedWakes(),
+		CoalescedWakes:     pendingCoalescedWakes(entry.SyntheticPrompt),
 	}
 }

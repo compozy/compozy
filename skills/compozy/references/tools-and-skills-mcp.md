@@ -64,6 +64,8 @@ interrupted. Health-only failures never trigger a reload. Each attempt emits
 The same refusal applies if hosted MCP misses its bind deadline or cannot project tools while
 starting a session's first or idle-released runtime. The message was never accepted, and sending it
 again retries the bind. A bind without a pending MCP change does not emit `session.mcp_reloaded`.
+Other agents, and Claude or Codex behind a custom command, continue without the tools. The transcript
+then has `transcript_marker.tools_unavailable`, and the next message loads the tools again.
 If the provider itself does not start, the refusal is `409 provider_start_failed` (`retryable: true`,
 `provider_error`). Retry the same message, or select another provider.
 

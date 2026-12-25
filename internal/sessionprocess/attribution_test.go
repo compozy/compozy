@@ -2,6 +2,7 @@ package sessionprocess
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -453,6 +454,65 @@ func TestAfterStopBudget(t *testing.T) {
 			t.Fatalf("wait context not released: %v", waitCtx.Err())
 		}
 	})
+}
+
+// Invariant: the cleanup of a stopped session reports a captured process only while that exact process runs.
+// Owner/canonical suite: sessionprocess orchestration with real OS identity checks.
+func TestAfterStopReportsOnlyLiveProcesses(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("process inspection unsupported")
+	}
+	live, err := procutil.InspectProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused := live
+	reused.StartedAt = live.StartedAt.Add(-time.Hour)
+	child := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone, inspectErr := procutil.InspectProcess(child.Process.Pid)
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(); err == nil {
+		t.Fatal("killed child reported success")
+	}
+	if inspectErr != nil {
+		t.Fatal(inspectErr)
+	}
+	for _, tc := range []struct {
+		name    string
+		process procutil.ScannedProcess
+		warns   bool
+	}{
+		{"Should accept a process that already exited", gone, false},
+		{"Should accept a PID that a new process owns", reused, false},
+		{"Should report a live process that lost its ownership evidence", live, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			service := &Service{
+				runCtx: t.Context(), source: attributionSource{}, store: discardObservations{},
+				observations: make(map[Identity]Observation), logger: slog.New(slog.NewTextHandler(&logs, nil)),
+				snapshot: Snapshot{Supported: true, Processes: []Process{
+					{ScannedProcess: tc.process, Owner: Owner{SessionID: "sess-stopped"}},
+				}},
+			}
+			service.AfterStop("sess-stopped", func(context.Context) error { return nil })
+			service.work.Wait()
+			output := logs.String()
+			if warned := strings.Contains(output, "Session process termination unverified"); warned != tc.warns {
+				t.Fatalf("termination warning = %t, want %t:\n%s", warned, tc.warns, output)
+			}
+			if tc.warns && !strings.Contains(output, "process ownership could not be verified") {
+				t.Fatalf("termination warning has no cause:\n%s", output)
+			}
+		})
+	}
 }
 
 type cleanupDeadlineSource struct {

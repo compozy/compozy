@@ -221,6 +221,38 @@ func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 		}
 	})
 
+	t.Run("Should release a wait for idle or failed after a failed turn", func(t *testing.T) {
+		t.Parallel()
+
+		h, session, _ := newWaitTestHarness(t)
+		session.mu.Lock()
+		session.EndedEarlyTurnID = store.FailedTurnMark("turn-1")
+		session.mu.Unlock()
+		failed := session.Info()
+		outcome, err := h.manager.WaitForBadge(testutil.Context(t), WaitRequest{
+			SessionID: session.ID, Until: []Badge{BadgeIdle}, Timeout: time.Minute,
+		})
+		if err != nil || outcome.Outcome != WaitResultStateReached || outcome.State != BadgeNeedsAttention {
+			t.Fatalf("WaitForBadge(idle) = %#v, error = %v, want the failed turn", outcome, err)
+		}
+
+		session.mu.Lock()
+		session.Liveness = &store.SessionLivenessMeta{
+			Activity: &store.SessionActivityMeta{TurnID: "turn-running"},
+		}
+		session.mu.Unlock()
+		result := startBadgeWait(t, h.manager, WaitRequest{
+			SessionID: session.ID, Until: []Badge{BadgeFailed}, Timeout: time.Minute,
+		})
+		awaitWaitRegistrationCount(t, h.manager, session.ID, 1)
+		h.manager.publishWaitBadgeEdge(failed, BadgeForInfo(failed))
+		got := awaitWaitCall(t, result)
+		if got.err != nil || got.outcome.Outcome != WaitResultStateReached ||
+			got.outcome.State != BadgeNeedsAttention {
+			t.Fatalf("WaitForBadge(failed) = %#v, error = %v, want the failed turn", got.outcome, got.err)
+		}
+	})
+
 	t.Run("Should use the settled set when until is omitted", func(t *testing.T) {
 		t.Parallel()
 

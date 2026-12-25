@@ -93,6 +93,7 @@
     "session_list_approval": "Approval",
     "session_list_input": "Input",
     "session_list_stopped_early": "Stopped early",
+    "session_list_turn_failed": "Turn failed",
     "session_list_waiting": "Waiting",
     "session_list_in_review": "In review",
     "session_list_child_of": "Child of",

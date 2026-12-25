@@ -37,6 +37,15 @@ Confirm a workspace `config.toml` with `[session.spawn]` fails to load as global
 Call `compozy__session_spawn` with `model` but no `provider`. Confirm the refusal reads
 `provider is required when model is set` instead of the generic `invalid tool request`.
 
+## Start children at the same time (planned, not walked)
+
+1. Use a provider fixture that needs 20 seconds to start. Set `max_children = 3`.
+2. Send four spawn requests of one parent together. Verify that three children start at the same time.
+3. Verify that the fourth request fails at once with `max_children 3 reached`.
+4. Stop the parent during the starts. Verify that no child stays active.
+
+`TestManagerSpawnAdmissionReleasesBeforeProviderStart` covers the limits and the parallel starts.
+
 ## Prompt reuse
 
 Capture the first ordinary ACP prompt and a later turn for a session with a 330-tool

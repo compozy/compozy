@@ -17,12 +17,13 @@ func (d *Daemon) bootSessionRuntime(
 	state *bootState,
 	cleanup *bootCleanup,
 ) error {
-	sessionWakeBridge, err := newSessionWakeBridge(ctx, func() sessionWakeSessionManager {
-		if state == nil || state.sessions == nil {
+	sessionWakeBridge, err := newSessionWakeBridge(func() sessionWakeSessionManager {
+		manager, ok := state.sessions.(sessionWakeSessionManager)
+		if !ok {
 			return nil
 		}
-		return state.sessions
-	}, state.logger)
+		return manager
+	})
 	if err != nil {
 		return fmt.Errorf("daemon: create session wake bridge: %w", err)
 	}

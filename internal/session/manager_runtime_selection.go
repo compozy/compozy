@@ -134,8 +134,12 @@ func (m *Manager) applyActiveRuntimeSelection(
 	expectedRevision int64,
 ) (*Info, error) {
 	info, err := m.updateActiveRuntimeSelection(ctx, active, selection, expectedRevision)
-	if err != nil || selection == nil {
+	if err != nil {
 		return info, err
+	}
+	defer m.recheckProviderWakes(active)
+	if selection == nil {
+		return info, nil
 	}
 	m.applyRuntimeSelectionLive(active)
 	return active.Info(), nil

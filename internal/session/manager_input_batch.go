@@ -30,8 +30,10 @@ func (m *Manager) claimQueuedInputBatch(
 	}
 	effective := effectiveQueuedInputRuntime(session)
 	headRuntime := effective(head.Runtime)
+	_, limited := m.sessionProviderLimit(session)
 	accept := func(candidate *store.SessionInputQueueEntry) bool {
 		return batchableQueuedInput(candidate) &&
+			!(limited && waitsForProviderReset(candidate)) &&
 			len(candidate.Attachments) == 0 &&
 			candidate.SessionGeneration == head.SessionGeneration &&
 			sameSessionInputRuntime(effective(candidate.Runtime), headRuntime)
@@ -119,11 +121,7 @@ func sameSessionInputRuntime(left, right store.SessionInputRuntime) bool {
 // releaseQueuedInputBatch returns batched entries that never started to the queue.
 func (m *Manager) releaseQueuedInputBatch(session *Session, target string, batch []queuedInput) {
 	for index := range batch {
-		if err := m.inputQueue.Release(m.fallbackLifecycleContext(), target, batch[index].id); err != nil {
-			m.sessionLogger(session).Warn(
-				"session: release batched queued input failed", "entry_id", batch[index].id, "error", err,
-			)
-		}
+		m.releaseQueuedInput(session, target, batch[index].id, batch[index].attemptCount)
 	}
 }
 
@@ -203,11 +201,10 @@ func (m *Manager) prepareBatchedPromptInput(
 // dropBatchedPromptInput returns a follower that cannot join the head's turn to the queue and tells the
 // dispatcher, so the head neither marks it sent nor releases it a second time.
 func (m *Manager) dropBatchedPromptInput(session *Session, req *promptRequest, entry queuedInput, cause error) {
-	logger := m.sessionLogger(session)
-	logger.Warn("session: batched queued input left the batch", "entry_id", entry.id, "error", cause)
-	if err := m.inputQueue.Release(m.fallbackLifecycleContext(), req.target, entry.id); err != nil {
-		logger.Warn("session: release dropped batched input failed", "entry_id", entry.id, "error", err)
-	}
+	m.sessionLogger(session).Warn(
+		"session: batched queued input left the batch", "entry_id", entry.id, "error", cause,
+	)
+	m.releaseQueuedInput(session, req.target, entry.id, entry.attemptCount)
 	req.batch.dropped[entry.id] = struct{}{}
 }
 

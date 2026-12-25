@@ -126,6 +126,7 @@
     "session_status_stop_not_confirmed": "Stop not confirmed",
     "session_status_stopped_before_delivering": "Stopped before delivering",
     "session_status_stopped_before_delivering_no_pull_request_and_nothing": "Stopped before delivering: no pull request, and nothing left running to resume it",
+    "session_status_turn_failed": "Turn failed",
     "session_status_value_is_blocked": "{value} is blocked",
     "session_status_value_went_stale": "{value} went stale",
     "session_status_cant_check_noun": "Can't check {noun}",

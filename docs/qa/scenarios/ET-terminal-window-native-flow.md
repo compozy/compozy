@@ -48,8 +48,8 @@ Walk:
 4. Use the dock's right-click Open in split; confirm another terminal opens in a split beside the focused terminal, each window with its own head, without touching the existing terminals.
 5. Use Stop and confirm the window stays on the exit bar. Close it with the window's Close control without a running warning. Close a verified idle shell without a warning. Run `cat` in another terminal and check the confirmation. The header has no duplicate Close action.
 
-2026-09-30 queued adoption acceptance: seed eight running terminals, open Terminal from the dock,
-and immediately use New terminal while the adopted terminal's route is settling. The deliberate
+2026-09-30 queued adoption acceptance: set `terminal.max_per_workspace` to 8 (the default is 32 since
+2026-12-24), seed eight running terminals, open Terminal from the dock, and immediately use New terminal while the adopted terminal's route is settling. The deliberate
 new window must use the accepted revision of the preceding adoption; it must show the unchanged
 workspace-cap dialog naming all eight terminals rather than losing the action to a layout revision
 conflict. Ordinary identity-based opens must still preserve their semantic lookup revision fence

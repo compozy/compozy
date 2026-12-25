@@ -142,16 +142,21 @@ func (m *Manager) publishSubagentWakeCanceled(ctx context.Context, entry *store.
 		}
 	}
 }
-func (m *Manager) drainSubagentInputEvents(events <-chan acp.AgentEvent) (canceled, failed bool) {
+
+// drainSubagentInputEvents also reports a turn that the provider refused for a limit before any work.
+func (m *Manager) drainSubagentInputEvents(events <-chan acp.AgentEvent) (canceled, failed, limited bool) {
+	var progress promptRecoveryState
 	for event := range events {
+		progress.observeDelivered(event.Type)
 		if event.Type == acp.EventTypeError {
 			failed = true
+			_, limited = providerLimitReset(event)
 		}
 		if event.PromptStopReason == acp.PromptStopReasonCancelled {
 			canceled = true
 		}
 	}
-	return canceled, failed && !canceled
+	return canceled, failed && !canceled, limited && !canceled && !progress.workObserved
 }
 
 type subagentDispatchLockKey struct{}

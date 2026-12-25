@@ -87,3 +87,7 @@ Use estes códigos estáveis do protocolo para tomar decisões.
 Trate primeiro o código e depois o texto livre. Conflitos na remoção de alterações locais ou sem push também incluem um objeto `risk` de tamanho limitado. Diagnósticos da plataforma Git preservam apenas as causas consideradas seguras e ocultam segredos e credenciais remotas.
 
 Por padrão, as listas omitem worktrees removidas. Nas ferramentas nativas, passe `include_removed: true`. Em HTTP/UDS, use `include_removed=true`. Na CLI, use `worktree list --include-removed`. A mesma regra vale para Todos os projetos. Os registros permanecem salvos e disponíveis para consulta.
+
+`compozy__worktree_list` retorna primeiro a worktree mais recente. Passe `state` para selecionar um estado, como `ready`, e `limit` para limitar as linhas. `total` conta todos os resultados, inclusive os que `limit` corta.
+
+Uma lista com `refresh` lê até oito checkouts ao mesmo tempo. Se um checkout não responde em 10 segundos, `dirty`, `ahead` e `behind` ficam `null` na linha dele, e a lista ainda retorna. O status dessa worktree informa a causa em `read_error`. Depois de 30 segundos, as linhas restantes mantêm o status em cache. O campo de status `refreshed_at` mostra a idade dele. A atualização emite `worktree.status_refreshed` apenas para uma worktree cujo status mudou.

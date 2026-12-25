@@ -3987,7 +3987,15 @@ func TestServiceSessionMonitorConditions(t *testing.T) {
 		if _, ok := EvaluateTargets(spec, rows); !ok {
 			t.Fatal("missed fast turn between reads")
 		}
-		rows[0].State = TargetStateStopped
+		rows[0].State, rows[0].TurnFailed, rows[0].SettledRevision = TargetStateFailed, true, 2
+		if marked, ok := EvaluateTargets(spec, rows); ok || marked[0].Matched {
+			t.Fatalf("old failed turn matched: %+v", marked)
+		}
+		rows[0].SettledRevision = 3
+		if _, ok := EvaluateTargets(spec, rows); !ok {
+			t.Fatal("missed the failed turn of a new settlement")
+		}
+		rows[0].State, rows[0].TurnFailed = TargetStateStopped, false
 		rows[0].SettledRevision = 0
 		if _, ok := EvaluateTargets(spec, rows); !ok {
 			t.Fatal("stopped target did not count")

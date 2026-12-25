@@ -47,6 +47,10 @@ is the real-lab walk.
    `compozy__subagent_status` return the same records and results as before the restart; the Web card
    for each subagent shows its final status after reload.
 
+7. **Refused store write.** Hold a write lock on the isolated global database while a subagent finishes.
+   Release the lock. Verify that the subagent settles and the parent receives its result once, without a
+   restart (planned, not walked). `TestSubagentSettlementOutlivesRefusedWrites` owns the automated check.
+
 QA impact 2026-10-08 (subagents): new in this change; no prior verdict.
 
 Automated restart evidence (2026-10-09): `internal/daemon/subagent_integration_test.go`

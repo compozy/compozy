@@ -63,6 +63,7 @@
     "transcript_a_queued_follow_up_was_removed": "— a queued follow-up was removed",
     "transcript_the_agent_sent_more_output_after_you_stopped": "The agent sent more output after you stopped it",
     "transcript_discarded_the_reply_was_not_changed": "— discarded; the reply was not changed.",
+    "transcript_compozy_os_tools_did_not_load": "CompozyOS tools did not load. The agent works without them until your next message.",
     "transcript_session_failed": "Session failed",
     "transcript_this_turn_failed": "This turn failed",
     "transcript_the_provider_does_not_offer_this_model": "The provider does not offer this model to your account. Choose another model, then send your message again.",

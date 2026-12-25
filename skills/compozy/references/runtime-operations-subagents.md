@@ -16,7 +16,9 @@ markers lets you compare selected commands without revealing credentials; it is 
 `compozy spawn` and `compozy__session_spawn` create governed children with a required TTL and
 permission subsets. Both accept optional provider, model, reasoning-effort, and speed overrides for
 the child runtime. The parent receives one sanitized synthetic turn when an eligible child completes
-a turn, stops, fails, or enters a needs-you state; a canceled child turn sends no completed wake. This
+a turn, stops, fails, or enters a needs-you state; a canceled child turn sends no completed wake. A
+child turn that ends with an error sends a `failed` wake with the error. Children of one parent can
+start at the same time. This
 `notify_creator` behavior defaults to on and has no `config.toml` key. Use `--no-notify-creator` in
 the CLI or explicit `notify_creator: false` in the HTTP/UDS or native-tool request to opt out for that
 child.

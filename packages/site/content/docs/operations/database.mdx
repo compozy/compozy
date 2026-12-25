@@ -201,6 +201,8 @@ where state in ('running', 'interrupting')
 order by updated_at desc;
 ```
 
+CompozyOS deletes the checkpoint of a finished process after seven days, or when you delete its session.
+
 The global catalog records summaries and indexes. Use the session event database when you need the
 ordered event stream for one session.
 

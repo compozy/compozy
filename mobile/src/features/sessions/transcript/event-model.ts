@@ -226,6 +226,10 @@ function markerRow(marker: Marker, key: string, locale: Locale): TranscriptRow |
     const removed = m.mobile_transcript_queued_removed({}, { locale });
     return notice(key, "info", removed, marker.kind);
   }
+  if (marker.kind === `${MARKER}tools_unavailable`) {
+    const unavailable = m.mobile_transcript_tools_unavailable({}, { locale });
+    return notice(key, "warning", unavailable, marker.kind);
+  }
   if (SILENT_MARKER.test(marker.kind) || !text) return null;
   return notice(key, markerTone(marker.kind), text, marker.kind);
 }

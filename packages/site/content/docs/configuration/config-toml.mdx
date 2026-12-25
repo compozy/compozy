@@ -238,8 +238,8 @@ exit_retention = "15m"
 agent_idle_ttl = "10m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
 
 [shell.sessions]
@@ -340,7 +340,7 @@ rate_limit_window = "10m"
 # An outstanding first reply or follow-up expires after this long and wakes the sender with `expired`.
 # "24h" is the default; "0s" never expires a watch, so a sender waiting on a long-running target stays awake.
 reply_watch_ttl = "24h"
-# A queued message from another session, or a coalesced monitor wake, waiting on a turn that has run this long is injected into the live
+# A queued message from another session, a coalesced monitor wake, or a child result, waiting on a turn that has run this long is injected into the live
 # turn when the provider supports steering. "0s" disables promotion.
 queue_promote_after = "2m"
 
@@ -1041,14 +1041,18 @@ mutation surface does not expose these paths.
 | `agent_idle_ttl`           | duration | `10m`     | Zero or positive.                                   | Closes an idle shell that an agent opened. `0s` turns the rule off.                                                          |
 | `recording`                | boolean  | `false`   | `true` or `false`                                   | Starts recording for new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
 | `recording_retention_days` | integer  | `30`      | Positive.                                           | Retains saved recordings for this many days.                                                                                 |
-| `max_per_workspace`        | integer  | `8`       | Positive.                                           | Per-profile, per-workspace live-terminal cap.                                                                                |
-| `max_per_daemon`           | integer  | `32`      | Positive.                                           | Daemon-global live-terminal cap.                                                                                             |
+| `max_per_workspace`        | integer  | `32`      | Positive.                                           | Per-profile, per-workspace live-terminal cap.                                                                                |
+| `max_per_daemon`           | integer  | `128`     | Positive.                                           | Daemon-global live-terminal cap.                                                                                             |
 | `max_subscribers`          | integer  | `16`      | Positive.                                           | Concurrent viewer cap per terminal.                                                                                          |
 
 Workspace overlays may set all eleven keys. Profile overlays may set ten; they reject
 `terminal.max_per_daemon` with `profile_config_key_denied` because one daemon owns that global cap.
 Changing `recording` affects new terminals created by later terminal open operations and does not
 start recording an existing terminal.
+
+A terminal limit refuses new terminals only. It never stops a command that runs. A command that still
+runs after its yield time keeps its process and becomes a terminal, also above the limit. The daemon
+refuses a new command before it starts when four times `max_per_daemon` commands and terminals run.
 
 `agent_idle_ttl` applies to a shell that an agent opened. CompozyOS closes the shell when all these
 conditions are true:
@@ -1448,6 +1452,9 @@ max_age = "720h"
 | `retention.max_count`  | integer         | `5000`       | Global retained attachment count ceiling.        |
 | `retention.max_bytes`  | integer         | `1073741824` | Global retained byte ceiling.                    |
 | `retention.max_age`    | duration        | `720h`       | Maximum retained age before sweep.               |
+
+The files of one prompt also have a fixed limit of 22 MiB in total. A higher `max_file_bytes` does not
+change it, because a larger message does not fit in the input of the coding agent.
 
 All `session.attachments.*` changes are `restart-required`. A sweep runs at startup and each hour. An
 upload also removes the oldest files until the new file fits. The first ceiling that is reached
@@ -3201,7 +3208,7 @@ watch stops counting as work. `session.messaging.queue_promote_after` (default `
 10s–24h) delivers a `queue` message from another session into a long-running target: once the target has
 been in the same turn this long and its provider supports injected steering, the oldest waiting agent
 message is injected into the live turn with its original message id, so its reply watch still follows it.
-Coalesced monitor wakes promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
+Coalesced monitor wakes and child results promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
 turn to end, and it never runs while operator input is waiting. `0s` disables it. These values apply when the
 daemon starts.
 

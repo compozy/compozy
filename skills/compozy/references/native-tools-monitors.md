@@ -26,7 +26,8 @@ Use `states: ["next-idle"]` to wait for a new settlement after registration. Do 
 Each target must finish a new turn and have no queued input or open work to count as idle.
 Targets are read as they are now, not as a history: one
 that passed through a state and moved on has not reached it. A target that is stopped, failed, archived, or
-deleted (`gone`) always counts, so it cannot leave you waiting. A target a daemon restart stopped without
+deleted (`gone`) always counts, so it cannot leave you waiting. A live target whose last turn ended with
+an error reads `failed` and counts too. A target a daemon restart stopped without
 resuming reads `interrupted`: it ends an `all` condition, and satisfies `any` only if `stopped` is selected.
 A target with its own open work reads `waiting`, and one with queued input reads `running`; neither counts
 as idle. `timeout_seconds` defaults to 7,200, caps at 21,600, and the

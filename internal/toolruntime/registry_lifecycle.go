@@ -104,7 +104,9 @@ func (r *Registry) complete(ctx context.Context, id string, completion ProcessCo
 		r.mu.Unlock()
 		return nil
 	}
-	if err := r.updateStateLocked(ctx, id, state, completion.ExitCode, errText, new(r.now().UTC())); err != nil {
+	err := r.updateStateLocked(ctx, id, state, completion.ExitCode, errText, new(r.now().UTC()))
+	// A deleted session takes its finished records with it, so a late completion can find no record.
+	if err != nil && !errors.Is(err, ErrProcessNotFound) {
 		return err
 	}
 	r.mu.Lock()

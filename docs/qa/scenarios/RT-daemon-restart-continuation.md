@@ -65,6 +65,13 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     and `ensure-main` reports a recovery error. Explicitly stopped, archived and paused controls
     stay stopped. `ensure-main` on a paused instance retains its existing main.
 
+12. Bind three interrupted sessions to one checkout, then move one of them to another worktree. Restart.
+    Verify that the two sessions that stayed continue. Restart again and verify that the log has no
+    `restart recovery withheld` line for the moved session (planned, not walked).
+13. Restart with many idle sessions. Verify one `session: restart continuation skipped` line with the
+    count of sessions and the reason `no_pending_interruption`. Restart again without new turns. Verify
+    that recovery does not read the complete history of these sessions again (planned, not walked).
+
 ## User service installation and restart
 
 Use a disposable Linux user with systemd and a disposable macOS login with launchd.

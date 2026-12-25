@@ -68,16 +68,8 @@ func (s *Service) ListDetails(
 		return nil, err
 	}
 	if refresh {
-		for index := range inspections {
-			item := &inspections[index].Worktree
-			if item.State != StateReady {
-				continue
-			}
-			status, statusErr := s.Status(ctx, item.WorkspaceID, item.ID, true)
-			if statusErr != nil {
-				return nil, statusErr
-			}
-			inspections[index].Status = status
+		if err := s.refreshStatuses(ctx, inspections); err != nil {
+			return nil, err
 		}
 	}
 	s.hydrateDisplayPullRequests(ctx, inspections)

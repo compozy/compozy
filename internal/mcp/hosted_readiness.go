@@ -109,19 +109,34 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 	first := launch.readyBindID != record.bindID
 	launch.projectionFailed = false
 	launch.readyBindID = record.bindID
+	s.binds[record.bindID].flight = nil
 	launch.readiness.notify(nil)
 	return first
 }
 
-// Preserve only a safe failure marker: upstream errors may contain credentials.
-func (s *HostedService) failHostedProjection(record *hostedBindRecord) {
+// failHostedProjection keeps only a safe failure marker, because upstream errors may contain credentials. It
+// reports whether the launch waited for record.
+func (s *HostedService) failHostedProjection(record *hostedBindRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if launch := s.launches[record.sessionID]; launch != nil && launch.bindID == record.bindID &&
 		s.ownsBindRecord(record) && launch.readyBindID != record.bindID {
 		launch.projectionFailed = true
 		launch.readiness.notify(nil)
+		return true
 	}
+	return false
+}
+
+// BindStarted reports whether a proxy of the current launch already asked for its tools.
+func (s *HostedService) BindStarted(sessionID string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	launch := s.launches[sessionID]
+	return launch != nil && launch.everBound
 }
 
 // InitialToolDigest reads an established bind without waiting for hosts that connect on first prompt.

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
@@ -125,7 +124,6 @@ func (m *Manager) prepareHostedMCPStartup(
 	runtime *sessionStartRuntime,
 	startOpts acp.StartOpts,
 ) acp.StartOpts {
-	const failedOutcome = string(BadgeFailed)
 	claude := providerexec.IsClaudeAgentBridge(startOpts.Command)
 	if claude && m.hostedMCP != nil && len(runtime.mcpServers) > 0 {
 		startOpts.ProviderConfig = claudeHostedProvider(startOpts.ProviderConfig, goruntime.GOOS)
@@ -133,7 +131,13 @@ func (m *Manager) prepareHostedMCPStartup(
 	// Only Claude over stdio is verified to consume list_changed. Other
 	// transports reload at the turn boundary when the tool digest changes.
 	reloadTools := !claude || (startOpts.ProviderConfig != nil && startOpts.ProviderConfig.SessionMCPOverHTTP())
+	pi := runtime.agent.Harness == compozyconfig.ProviderHarnessPiACP
+	required := claude || providerexec.IsCodexAgentBridge(startOpts.Command)
+	gated := !pi && m.hostedMCP != nil && len(startOpts.MCPServers) > 0 &&
+		(required || connectsToolsAtStart(startOpts.ProviderName))
 	session.mu.Lock()
+	// The bridge of Pi reports its own tools.
+	session.startReportsHostedTools = pi || gated
 	session.hostedMCPRequiresReload = m.hostedMCP != nil && len(runtime.mcpServers) > 0 && reloadTools
 	session.hostedMCPDigest = ""
 	session.directMCPDigest = ""
@@ -141,9 +145,11 @@ func (m *Manager) prepareHostedMCPStartup(
 		session.directMCPDigest = directMCPDigest(runtime.mcpServers)
 	}
 	session.mu.Unlock()
-	if runtime.agent.Harness != compozyconfig.ProviderHarnessPiACP && m.hostedMCP != nil &&
-		len(startOpts.MCPServers) > 0 &&
-		(claude || providerexec.IsCodexAgentBridge(startOpts.Command)) {
+	if gated {
+		gate := hostedMCPGate{
+			required: required, reloadTools: reloadTools,
+			agentName: startOpts.AgentName, provider: startOpts.ProviderName, command: startOpts.Command,
+		}
 		prompt, manifest := startOpts.SystemPrompt, startOpts.StartupManifest
 		finalize := startOpts.FinalizeStartup
 		startOpts.FinalizeStartup = func(ctx context.Context) (string, acp.StartupManifest, error) {
@@ -154,21 +160,7 @@ func (m *Manager) prepareHostedMCPStartup(
 					return prompt, manifest, err
 				}
 			}
-			started := time.Now()
-			var err error
-			if reloadTools {
-				err = m.captureHostedMCPDigest(ctx, session)
-			} else {
-				err = m.hostedMCP.WaitForBind(ctx, session.ID)
-			}
-			outcome := "succeeded"
-			if err != nil {
-				outcome = failedOutcome
-				m.hostedMCP.CancelLaunch(session.ID)
-			}
-			m.sessionLogger(session).
-				Info("acp.start.stage", "stage", "mcp_bind", "outcome", outcome, "duration_ms", time.Since(started).Milliseconds())
-			return prompt, manifest, err
+			return prompt, manifest, m.awaitHostedMCPBind(ctx, session, gate)
 		}
 	}
 

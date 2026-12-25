@@ -63,6 +63,8 @@ export interface QueuedPrompt {
   /** A hold restricts delivery and mutations without changing the source or cap tier. */
   held?: boolean;
   heldReason?: string;
+  /** When a hold ends by itself. Only a provider limit has this time. */
+  heldUntil?: string;
   componentTitle?: string;
   steerDelivery?: SessionInputPayload["steer_delivery"];
   syntheticKind?: string;
@@ -228,7 +230,9 @@ export function queuedPromptsFromInputs(
       ...(attachments ? { attachments } : {}),
       ...(sender ? { sender } : {}),
       ...(component ? { componentTitle: component.titleAtSend } : {}),
-      ...(input.held ? { held: true, heldReason: input.held_reason } : {}),
+      ...(input.held
+        ? { held: true, heldReason: input.held_reason, heldUntil: input.held_until }
+        : {}),
       ...(input.steer_delivery ? { steerDelivery: input.steer_delivery } : {}),
       ...(input.synthetic_kind ? { syntheticKind: input.synthetic_kind } : {}),
     };
@@ -244,7 +248,14 @@ export function operatorQueuedCount(prompts: readonly QueuedPrompt[]): number {
 }
 
 /** The row label for merged wakes, whose text is agent-facing. */
-export function coalescedWakesLabel(wakes: number, locale: Locale = getLocale()): string {
+export function coalescedWakesLabel(
+  wakes: number,
+  locale: Locale = getLocale(),
+  kind?: string
+): string {
+  if (kind === "session_child") {
+    return m.transcript_status_child_session_updates({ wakes }, { locale });
+  }
   return wakes === 1
     ? m.transcript_status_1_monitor_fired({}, { locale })
     : m.transcript_status_monitors_fired({ wakes }, { locale });

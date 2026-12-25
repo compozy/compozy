@@ -34,6 +34,7 @@ const (
 	MarkerSessionMoveRequest     = "transcript_marker.session_move_request"
 	MarkerSessionMoveFailed      = "transcript_marker.session_move_failed"
 	MarkerRuntimeChanged         = "transcript_marker.runtime_changed"
+	MarkerToolsUnavailable       = "transcript_marker.tools_unavailable"
 
 	maxMarkerSummaryBytes = 2048
 )
@@ -189,6 +190,7 @@ func validMarkerKind(kind string) bool {
 		MarkerProviderFailure,
 		MarkerMCPAuthRequired,
 		MarkerFileMutationUnverified,
+		MarkerToolsUnavailable,
 		MarkerRuntimeChanged, MarkerSessionMoved, MarkerSessionMoveFailed, MarkerSessionMoveRequest:
 		return true
 	default:

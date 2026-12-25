@@ -239,8 +239,40 @@ func (s *subagentService) failWake(ctx context.Context, parent, id string) error
 const subagentWakeRetryDelay = 200 * time.Millisecond
 const defaultSubagentRecoveryRetryDelay = time.Second
 
+// subagentWakeMaxRetryDelay bounds how late a result arrives after the store accepts writes again.
+const subagentWakeMaxRetryDelay = time.Minute
+
 func (s *subagentService) retryWake(parent string, attempts int) {
 	s.retryWakeAfter(parent, subagentWakeRetryDelay*time.Duration(attempts))
+}
+
+// retryFailedWake retries the pending rows of parent. Each consecutive failure doubles the delay, so a
+// failure that persists does not write and warn each second.
+func (s *subagentService) retryFailedWake(parent string) {
+	s.mu.Lock()
+	if s.wakeRetries[parent] {
+		s.mu.Unlock()
+		return
+	}
+	if s.wakeFailures == nil {
+		s.wakeFailures = make(map[string]int)
+	}
+	delay := s.recoveryRetryDelay
+	for range s.wakeFailures[parent] {
+		if delay >= subagentWakeMaxRetryDelay {
+			break
+		}
+		delay = min(2*delay, subagentWakeMaxRetryDelay)
+	}
+	s.wakeFailures[parent]++
+	s.mu.Unlock()
+	s.retryWakeAfter(parent, delay)
+}
+
+func (s *subagentService) clearWakeFailures(parent string) {
+	s.mu.Lock()
+	delete(s.wakeFailures, parent)
+	s.mu.Unlock()
 }
 
 func (s *subagentService) retryWakeAfter(parent string, delay time.Duration) {
@@ -272,12 +304,12 @@ func (s *subagentService) retryWakeAfter(parent string, delay time.Duration) {
 		s.mu.Unlock()
 		if factsErr != nil {
 			s.logError(s.ctx, "wake_retry_facts", factsErr)
-			s.retryWakeAfter(parent, s.recoveryRetryDelay)
+			s.retryFailedWake(parent)
 			return
 		}
 		if err := s.successor(s.ctx, parent); err != nil && s.ctx.Err() == nil {
 			s.logError(s.ctx, "wake_retry", err)
-			s.retryWakeAfter(parent, s.recoveryRetryDelay)
+			s.retryFailedWake(parent)
 		}
 	})
 }
@@ -319,6 +351,7 @@ func (s *subagentService) successor(ctx context.Context, parent string) error {
 		}
 	}
 	if len(ids) == 0 {
+		s.clearWakeFailures(parent)
 		return nil
 	}
 	snap, err := s.runtime.Snapshot(ctx, parent)

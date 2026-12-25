@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"strconv"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -19,7 +20,13 @@ func isPromptStartRefusal(err error) bool {
 	return ok
 }
 
-// enrichPromptStartRefusal names the retryable refusals that precede the dispatch commit and their provider cause.
+func isPromptAttachmentsTooLarge(err error) bool {
+	_, ok := errors.AsType[*session.PromptAttachmentsTooLargeError](err)
+	return ok
+}
+
+// enrichPromptStartRefusal names the refusals that precede the dispatch commit, with the provider cause of a
+// refusal that the caller can retry.
 func enrichPromptStartRefusal(payload *contract.ErrorPayload, err error) bool {
 	if refusal, ok := errors.AsType[*session.RebindTimeoutError](err); ok && refusal != nil {
 		payload.Error = diagnosticspkg.RedactAndBound(refusal.Error(), 2048)
@@ -40,6 +47,15 @@ func enrichPromptStartRefusal(payload *contract.ErrorPayload, err error) bool {
 		payload.ProviderError = refusal.ProviderError()
 		payload.Details = map[string]string{
 			"provider": refusal.Provider, "provider_name": refusal.ProviderName(),
+		}
+		payload.Diagnostic = errorDiagnosticItem(payload.Error, err)
+		return true
+	}
+	if refusal, ok := errors.AsType[*session.PromptAttachmentsTooLargeError](err); ok {
+		payload.Code = session.PromptAttachmentsTooLargeCode
+		payload.Details = map[string]string{
+			"bytes":     strconv.FormatInt(refusal.Bytes, 10),
+			"max_bytes": strconv.FormatInt(refusal.Limit, 10),
 		}
 		payload.Diagnostic = errorDiagnosticItem(payload.Error, err)
 		return true

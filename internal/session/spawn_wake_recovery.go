@@ -40,6 +40,9 @@ func (m *Manager) prepareSpawnWakeEvent(
 		if err != nil {
 			return event, err
 		}
+		if id == "" {
+			return event, errChildStopReceiptMissing
+		}
 		event.WakeEventID = id
 		event.Detail = "Daemon shutdown stopped this child. Inspect its current status before intervening."
 	}

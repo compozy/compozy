@@ -63,6 +63,7 @@
     "transcript_a_queued_follow_up_was_removed": "— uma mensagem foi removida da fila",
     "transcript_the_agent_sent_more_output_after_you_stopped": "O agente enviou mais dados depois que você o interrompeu",
     "transcript_discarded_the_reply_was_not_changed": "— dados descartados. A resposta não mudou.",
+    "transcript_compozy_os_tools_did_not_load": "As ferramentas do CompozyOS não carregaram. O agente trabalha sem elas até a sua próxima mensagem.",
     "transcript_session_failed": "Falha na sessão",
     "transcript_this_turn_failed": "Este turno falhou",
     "transcript_the_provider_does_not_offer_this_model": "O provedor não oferece este modelo para a sua conta. Escolha outro modelo e reenvie sua mensagem.",

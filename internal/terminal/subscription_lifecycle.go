@@ -92,8 +92,7 @@ func (s *subscription) demoted(reason string) {
 }
 
 func (s *subscription) emitFlowTransition(reason string) {
-	// Identity fields are immutable. Replay can demote a queue while Attach holds
-	// the session lock, so this callback must not acquire it through Info.
+	// Identity fields are immutable, so this callback never needs the session lock.
 	s.session.manager.events.Notify(s.session.ctx, Event{
 		Kind: EventKindSubscriberEvicted, WorkspaceID: s.session.info.WS, ProfileID: s.session.info.ProfileID,
 		ProfileName: s.session.profileName,

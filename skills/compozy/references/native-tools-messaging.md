@@ -59,7 +59,9 @@ root or configured `additional_dirs`, or existing workspace/session-scoped `att_
 `message` or one attachment is required. Paths are uploaded through the attachment store before
 submission; use `compozy session attachments upload <session-id> <file> -o json` for a durable ID.
 The store enforces `session.attachments.max_file_bytes`, `session.attachments.max_files_per_prompt`,
-and `session.attachments.allowed_mime` (see `references/configuration.md`).
+and `session.attachments.allowed_mime` (see `references/configuration.md`). The files of one prompt can
+have at most 22 MiB in total. A larger prompt fails before the agent receives it, and the error names both
+sizes: remove a file, or send the files in more than one prompt.
 `message` may carry `@` mention tokens (`@path`, `@dir/`, `@"path with spaces"`, `@session:<id>`);
 they resolve against the receiving session, not the caller, and are not gated like slash commands.
 Syntax, caps, and delivery: the "Mentions In Prompt Text" section of
@@ -117,7 +119,8 @@ To end your turn and be woken when one or more sessions settle, use `compozy__mo
 `kind="session"`. `until` accepts
 the canonical attention/lifecycle badges; omission uses the settled set, and `done` satisfies `idle`.
 `timeout_ms` defaults to 300,000 and cannot exceed 1,800,000. Outcomes are `state-reached`, `timeout`,
-`session-gone`, `canceled`, and `overflow`. A native wait emits activity heartbeats while blocked so
+`session-gone`, `canceled`, and `overflow`. A failed turn ends a wait for `idle` or `failed` and reports
+`needs-attention`; a wait for `done` alone continues. A native wait emits activity heartbeats while blocked so
 session supervision does not mistake orchestration for inactivity.
 
 ## Resolve Requests Of Another Session

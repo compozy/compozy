@@ -69,7 +69,9 @@ its completed turn or requiring queued input. If the main has never run a turn, 
 continuation reopens it as an unbound session so the first wake can bind the provider.
 Recovery refusals include their cause in the daemon log and a `session.restart_skipped` event.
 An active instance whose main remains stopped after shutdown shows attention. An ordinary idle session
-with no interrupted turn logs `no_pending_interruption`. Worker recovery reopens its saved binding
+with no interrupted turn is skipped. One log line for each daemon start counts these sessions with
+the reason `no_pending_interruption`. A session that moved to another checkout does not block the
+recovery of the sessions that stayed. Worker recovery reopens its saved binding
 only for an interrupted auto-stop worker, a recovered worker monitor or an undelivered child
 shutdown notice; an idle worker alone does not reopen its parent. Monitor recovery checks both
 saved bindings and restart eligibility before reopening a shutdown-stopped parent. Reply watches

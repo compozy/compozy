@@ -289,7 +289,9 @@ func (m *Manager) finishPromptPump(
 	if fatalPromptFailure == nil {
 		m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
 	}
-	m.settlePromptAttention(lifecycleCtx, session, before, turnState, activity)
+	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
+	m.recordTurnFailed(lifecycleCtx, session, turn)
+	m.settlePromptAttention(lifecycleCtx, session, before, turn, activity)
 	if session != nil {
 		session.supervisionInspectMu.Unlock()
 	}
@@ -368,7 +370,7 @@ func (m *Manager) settlePromptAttention(
 	ctx context.Context,
 	target *Session,
 	before *Info,
-	turnState *promptTurnDispatchState,
+	turn settledTurn,
 	activity *promptActivitySupervisor,
 ) {
 	if target == nil {
@@ -381,7 +383,6 @@ func (m *Manager) settlePromptAttention(
 	if activity != nil {
 		activity.finish(m.now())
 	}
-	m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(),
-		!promptTurnWasCanceled(target, turnState), promptTurnID(turnState))
+	m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), turn)
 	m.flushEarlyStopRetry(ctx, target)
 }

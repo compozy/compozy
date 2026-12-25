@@ -140,6 +140,8 @@
     "composer_the_queue_changed_review_it_before_clearing_again": "A fila mudou. Revise-a antes de limpar de novo.",
     "composer_couldnt_clear_the_queue": "Não foi possível limpar a fila.",
     "composer_held_agent_archived": "Em espera · agente arquivado",
+    "composer_waits_for_the_provider": "Aguarda o fim do limite do provedor",
+    "composer_waits_for_the_provider_until": "Aguarda o provedor até {time}",
     "composer_value_mb": "{value} MB",
     "composer_downloaded_value": "Baixado, {value}",
     "composer_downloading_value_of_detail1": "Baixando, {value} de {detail1}",

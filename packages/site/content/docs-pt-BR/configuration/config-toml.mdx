@@ -200,8 +200,8 @@ exit_retention = "15m"
 agent_idle_ttl = "10m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
 
 [shell.sessions]
@@ -302,7 +302,7 @@ rate_limit_window = "10m"
 # An outstanding first reply or follow-up expires after this long and wakes the sender with `expired`.
 # "24h" is the default; "0s" never expires a watch, so a sender waiting on a long-running target stays awake.
 reply_watch_ttl = "24h"
-# A queued message from another session, or a coalesced monitor wake, waiting on a turn that has run this long is injected into the live
+# A queued message from another session, a coalesced monitor wake, or a child result, waiting on a turn that has run this long is injected into the live
 # turn when the provider supports steering. "0s" disables promotion.
 queue_promote_after = "2m"
 
@@ -935,11 +935,13 @@ As opções do terminal têm efeito imediato, e o sistema valida todas em conjun
 | `agent_idle_ttl`           | duração  | `10m`     | Zero ou positivo.                                      | Fecha um shell ocioso que um agente abriu. `0s` desliga a regra.                                                            |
 | `recording`                | booleano | `false`   | `true` ou `false`                                      | Inicia a gravação dos novos terminais abertos pelas interfaces compatíveis da CLI, da API e das ferramentas nativas.        |
 | `recording_retention_days` | inteiro  | `30`      | Positivo.                                              | Número de dias que o sistema mantém as gravações salvas.                                                                    |
-| `max_per_workspace`        | inteiro  | `8`       | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
-| `max_per_daemon`           | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
+| `max_per_workspace`        | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
+| `max_per_daemon`           | inteiro  | `128`     | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
 | `max_subscribers`          | inteiro  | `16`      | Positivo.                                              | Limite de visualizadores simultâneos por terminal.                                                                          |
 
 As camadas de workspace aceitam as onze chaves. As camadas de perfil aceitam dez. Elas rejeitam `terminal.max_per_daemon` com `profile_config_key_denied`, porque esse limite pertence ao daemon. Alterar `recording` só afeta os terminais abertos depois da mudança e não inicia a gravação de um terminal existente.
+
+Um limite de terminais só recusa novos terminais. Ele nunca interrompe um comando em execução. Um comando que continua em execução depois do tempo de espera mantém o processo e vira um terminal, mesmo acima do limite. O daemon recusa um novo comando antes do início quando a soma de comandos e terminais em execução chega a quatro vezes `max_per_daemon`.
 
 `agent_idle_ttl` vale para um shell que um agente abriu. O CompozyOS fecha o shell quando todas estas condições são verdadeiras:
 
@@ -1214,6 +1216,8 @@ max_age = "720h"
 | `retention.max_count`  | inteiro          | `5000`           | Limite global de anexos mantidos.                             |
 | `retention.max_bytes`  | inteiro          | `1073741824`     | Limite global de bytes mantidos.                              |
 | `retention.max_age`    | duração          | `720h`           | Tempo máximo de retenção antes da limpeza.                    |
+
+Os arquivos de um prompt também têm um limite fixo de 22 MiB no total. Um valor maior em `max_file_bytes` não muda esse limite, porque uma mensagem maior não cabe na entrada do agente de código.
 
 Todas as alterações de `session.attachments.*` têm o ciclo de vida `restart-required`. A limpeza ocorre na inicialização e a cada hora. Um envio também remove os arquivos mais antigos até que o novo arquivo caiba. O primeiro limite atingido remove arquivos, e um anexo que aguarda em um prompt na fila permanece. A leitura de um anexo que não está mais armazenado retorna HTTP 404 com o código `attachment_not_found`. Um arquivo danificado não interrompe os outros: o daemon registra um aviso, mantém o arquivo no disco e recusa somente esse anexo.
 
@@ -2429,7 +2433,7 @@ Para provedores sem suporte nativo a orientações durante o turno, `steer_bound
 
 ### Limites de mensagens de agentes e monitoramento de respostas
 
-`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
+`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores e para resultados de sessões filhas. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
 
 `providers.<name>.steer_capability` aceita `steer_ext`, `concurrent_prompt` ou `none`. Uma extensão de orientação anunciada pelo provedor tem prioridade sobre essa opção. Nos demais casos, o daemon usa o valor configurado, depois uma entrada da tabela de provedores verificada pelo binário e, por último, `none`. O daemon não presume suporte à inserção de mensagens em provedores sem verificação. A opção entra em vigor ao iniciar o processo do provedor.
 

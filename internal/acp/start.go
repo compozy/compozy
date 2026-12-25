@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -16,12 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/telemetry"
 )
 
-const (
-	startOutcomeSucceeded = "succeeded"
-	startOutcomeSkipped   = "skipped"
-	startOutcomeFailed    = "failed"
-)
-
 // ProviderPreStarter classifies provider readiness before ACP process launch.
 // The daemon owns the concrete cache instance and injects it at composition.
 type ProviderPreStarter interface {
@@ -30,18 +23,11 @@ type ProviderPreStarter interface {
 
 // Start launches a subprocess, completes ACP initialization, and creates or resumes a session.
 func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProcess, startErr error) {
-	startedAt := time.Now()
-	defer func() {
-		outcome := startOutcomeSucceeded
-		if startErr != nil {
-			outcome = startOutcomeFailed
-		}
-		d.logStartStage(opts, process, "total", outcome, startedAt)
-	}()
-
 	if ctx == nil {
 		return nil, errors.New("acp: context is required")
 	}
+	opts.trace = d.newStartTrace(opts)
+	defer func() { opts.trace.finish(ctx, process, startErr) }()
 
 	normalized, err := normalizeStartOpts(opts)
 	if err != nil {
@@ -54,13 +40,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 
 	stageStartedAt := time.Now()
 	err = d.runProviderPreStart(ctx, normalized)
-	d.logStartStage(
-		normalized,
-		nil,
-		"provider_pre_start",
-		stageOutcome(err, normalized.ProviderName == ""),
-		stageStartedAt,
-	)
+	normalized.trace.stage("provider_pre_start", stageOutcome(err, normalized.ProviderName == ""), stageStartedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -74,13 +54,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 
 	stageStartedAt = time.Now()
 	err = validateReasoningApplication(normalized)
-	d.logStartStage(
-		normalized,
-		nil,
-		"reasoning_validation",
-		stageOutcome(err, normalized.ReasoningEffort == ""),
-		stageStartedAt,
-	)
+	normalized.trace.stage("reasoning_validation", stageOutcome(err, normalized.ReasoningEffort == ""), stageStartedAt)
 	if err != nil {
 		return nil, WrapFailure(store.FailureProtocol, "ACP reasoning strategy validation failed", err)
 	}
@@ -98,15 +72,7 @@ func (d *Driver) Start(ctx context.Context, opts StartOpts) (process *AgentProce
 			!d.failedStartProcessExited(process) {
 			return nil, startErr
 		}
-		d.logger.Warn(
-			"acp: retry session/new on a fresh process",
-			"provider",
-			normalized.ProviderName,
-			"agent",
-			normalized.AgentName,
-			"attempt",
-			attempt+2,
-		)
+		normalized.trace.logger.Warn("acp: retry session/new on a fresh process", "attempt", attempt+2)
 	}
 	return nil, startErr
 }
@@ -126,13 +92,13 @@ func (d *Driver) failedStartProcessExited(process *AgentProcess) bool {
 func (d *Driver) startInitializedProcess(ctx context.Context, normalized StartOpts) (*AgentProcess, error) {
 	stageStartedAt := time.Now()
 	process, err := d.launchAgentProcess(ctx, normalized)
-	d.logStartStage(normalized, process, "process_launch", stageOutcome(err, false), stageStartedAt)
+	normalized.trace.stage("process_launch", stageOutcome(err, false), stageStartedAt)
 	if err != nil {
 		return process, WrapFailure(store.FailureStartup, "agent subprocess startup failed", err)
 	}
 	stageStartedAt = time.Now()
 	err = d.initializeConnection(ctx, process, normalized.AgentName, normalized.ProviderConfig)
-	d.logStartStage(normalized, process, "initialize", stageOutcome(err, false), stageStartedAt)
+	normalized.trace.stage("initialize", stageOutcome(err, false), stageStartedAt)
 	return process, err
 }
 
@@ -146,25 +112,13 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 	}
 	stageStartedAt := time.Now()
 	err = activateMCPServers(ctx, normalized)
-	d.logStartStage(
-		normalized,
-		process,
-		"mcp_activation",
-		stageOutcome(err, normalized.ActivateMCPServers == nil),
-		stageStartedAt,
-	)
+	normalized.trace.stage("mcp_activation", stageOutcome(err, normalized.ActivateMCPServers == nil), stageStartedAt)
 	if err != nil {
 		return process, err
 	}
 	stageStartedAt = time.Now()
 	err = d.prepareSessionMCPServers(ctx, process, normalized)
-	d.logStartStage(
-		normalized,
-		process,
-		"mcp_bridge",
-		stageOutcome(err, len(normalized.MCPServers) == 0),
-		stageStartedAt,
-	)
+	normalized.trace.stage("mcp_bridge", stageOutcome(err, len(normalized.MCPServers) == 0), stageStartedAt)
 	if err != nil {
 		return process, err
 	}
@@ -172,7 +126,9 @@ func (d *Driver) startSessionAttempt(ctx context.Context, normalized StartOpts) 
 		return process, err
 	}
 	if normalized.FinalizeStartup != nil {
+		stageStartedAt = time.Now()
 		prompt, manifest, err := normalized.FinalizeStartup(ctx)
+		normalized.trace.stage("runtime_tools", stageOutcome(err, false), stageStartedAt)
 		if err != nil {
 			return process, WrapAcceptedStart(process.SessionID,
 				WrapFailure(store.FailureStartup, "runtime tool readiness failed", err))
@@ -255,30 +211,4 @@ func stageOutcome(err error, skipped bool) string {
 		return startOutcomeSkipped
 	}
 	return startOutcomeSucceeded
-}
-
-func (d *Driver) logStartStage(
-	opts StartOpts,
-	process *AgentProcess,
-	stage string,
-	outcome string,
-	startedAt time.Time,
-) {
-	logger := slog.Default()
-	if d != nil && d.logger != nil {
-		logger = d.logger
-	}
-	sessionID := strings.TrimSpace(opts.ResumeSessionID)
-	if process != nil && strings.TrimSpace(process.SessionID) != "" {
-		sessionID = strings.TrimSpace(process.SessionID)
-	}
-	logger.Info(
-		"acp.start.stage",
-		"stage", stage,
-		"outcome", outcome,
-		"duration_ms", time.Since(startedAt).Milliseconds(),
-		"agent", strings.TrimSpace(opts.AgentName),
-		"provider", strings.TrimSpace(opts.ProviderName),
-		"session_id", sessionID,
-	)
 }

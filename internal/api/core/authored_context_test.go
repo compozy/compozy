@@ -830,19 +830,24 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 }
 
 // Invariant: the status attention names the cause of the badge it is returned with, so
-// a degraded runtime that outranks an early stop does not report the early-stop cause.
+// a degraded runtime that outranks an early stop or a failed turn does not report that cause.
 func TestSessionStatusEarlyStopAttentionFollowsBadge(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name          string
+		mark          string
 		health        heartbeat.SessionHealthStatus
 		wantAttention string
 	}{
-		{name: "Should report the early stop on a healthy runtime", health: heartbeat.SessionHealthHealthy,
-			wantAttention: session.EndedEarlyAttentionCode},
-		{name: "Should drop the early stop when a degraded runtime sets the badge",
+		{name: "Should report the early stop on a healthy runtime", mark: "turn-1",
+			health: heartbeat.SessionHealthHealthy, wantAttention: session.EndedEarlyAttentionCode},
+		{name: "Should drop the early stop when a degraded runtime sets the badge", mark: "turn-1",
 			health: heartbeat.SessionHealthDegraded},
+		{name: "Should report the failed turn on a healthy runtime", mark: store.FailedTurnMark("turn-1"),
+			health: heartbeat.SessionHealthHealthy, wantAttention: session.TurnFailedAttentionCode},
+		{name: "Should drop the failed turn when a degraded runtime sets the badge",
+			mark: store.FailedTurnMark("turn-1"), health: heartbeat.SessionHealthDegraded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -851,7 +856,7 @@ func TestSessionStatusEarlyStopAttentionFollowsBadge(t *testing.T) {
 				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 					return &session.Info{
 						ID: id, WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID,
-						AgentName: "coder", State: session.StateActive, EndedEarlyTurnID: "turn-1",
+						AgentName: "coder", State: session.StateActive, EndedEarlyTurnID: tc.mark,
 					}, nil
 				},
 			}

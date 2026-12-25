@@ -17,6 +17,7 @@
     "web_chat_show_more": "Show more",
     "web_chat_scroll_to_latest": "Scroll to latest",
     "web_chat_child_session": "Child session",
+    "web_chat_child_session_updates": "Child session updates",
     "web_chat_subagent_update": "Subagent update",
     "web_chat_process_exited": "Process exited",
     "web_chat_output_matched": "Output matched",

@@ -486,6 +486,10 @@ O CompozyOS consolida os eventos persistentes de ferramentas `edit` dentro de um
 
 O marcador pede uma verificação. Ele não comprova um problema no sistema de arquivos. Uma alteração posterior bem-sucedida no mesmo caminho impede sua emissão. Falhas de leitura, comandos e ferramentas que não operam em arquivos não geram esse marcador.
 
+### Marcador de ferramentas indisponíveis
+
+O marcador `transcript_marker.tools_unavailable` informa que um agente em execução não recebeu as ferramentas do CompozyOS. O agente continua sem elas. A sua próxima mensagem carrega as ferramentas de novo e mantém o histórico. O Claude e o Codex com o comando padrão não iniciam sem as ferramentas. Nesse caso, o CompozyOS recusa a mensagem com `409 session_mcp_reload_failed`, e você pode enviá-la de novo.
+
 Exemplo de dados de uma falha terminal
 
 ```json

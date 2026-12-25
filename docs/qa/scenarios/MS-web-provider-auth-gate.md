@@ -148,6 +148,22 @@ Automated owners: `internal/providers` `TestAuthVerdicts` (a newer verified sign
 `needs_login`) and `internal/daemon` `TestProviderAuthStartup` (a dropped verdict is re-checked once and
 converges to `authenticated`). Real-lab walk pending.
 
+## A check that nobody waits for still finishes
+
+Isolated lab only: a synthetic `native_cli` provider whose `auth_status_command` is a script. The script
+writes `started`, waits for the file `release`, and then writes `stored`.
+
+1. Select **Check sign-in** in Settings → Providers. Reload the page after `started` exists, then create
+   `release`. The script writes `stored`, and no status process remains.
+2. Repeat with `compozy provider auth status <provider> --remote` and Ctrl-C. The script writes `stored`.
+3. Repeat, and stop the lab daemon after `started` exists. Create `release` immediately. The script writes
+   `stored` before the daemon exits.
+4. Repeat without `release`. After 30 seconds the script receives the stop signal, and 5 seconds later no
+   status process remains.
+
+Automated owners: `internal/providers` `TestAuthStatusCommandStoresItsLogin` and `internal/daemon`
+`TestProviderAuthStartup`. Lab walk pending.
+
 ## A stored verdict never hides a current failure (#1267)
 
 1. With a `native_cli` provider whose status command succeeds, run **Check sign-in** (or

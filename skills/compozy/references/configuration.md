@@ -204,7 +204,8 @@ reply, unlike other bridged routes.
 
 `session.attachments.max_file_bytes` (10 MiB), `session.attachments.max_files_per_prompt` (10), and
 `session.attachments.allowed_mime` (the v1 PNG/JPEG/WebP/PDF/Markdown/plain-text allowlist) control
-admission. `session.attachments.retention.max_count` (5000),
+admission. The files of one prompt also have a fixed limit of 22 MiB in total, which no key changes.
+`session.attachments.retention.max_count` (5000),
 `session.attachments.retention.max_bytes` (1 GiB), and `session.attachments.retention.max_age` (720h)
 control retention. A workspace config overlay supplies the effective values. All six paths are
 agent-mutable and restart-required; inspect or change them with `compozy config get|set|unset -o json`
@@ -761,8 +762,8 @@ Every `[terminal]` path applies live. The eleven keys are:
 | `agent_idle_ttl`           | `"10m"`   | Zero or a positive duration. `"0s"` turns the rule off.                                                                  |
 | `recording`                | `false`   | Boolean; records new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
 | `recording_retention_days` | `30`      | Positive integer.                                                                                                        |
-| `max_per_workspace`        | `8`       | Positive integer, counted per profile and workspace.                                                                     |
-| `max_per_daemon`           | `32`      | Positive integer; daemon-global.                                                                                         |
+| `max_per_workspace`        | `32`      | Positive integer, counted per profile and workspace.                                                                     |
+| `max_per_daemon`           | `128`     | Positive integer; daemon-global.                                                                                         |
 | `max_subscribers`          | `16`      | Positive integer per terminal.                                                                                           |
 
 Use `compozy config get|set|unset terminal.<key> -o json`, then read the same path back. The native

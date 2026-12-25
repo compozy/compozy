@@ -71,7 +71,7 @@ export function SessionQueueEditingRow({
         </span>
         <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
         {prompt.held ? (
-          <SessionQueuedHeld reason={prompt.heldReason} />
+          <SessionQueuedHeld prompt={prompt} />
         ) : (
           <span data-testid="composer-queued-state" className="text-micro text-subtle">
             {saving ? m.composer_saving({}, { locale }) : m.composer_editing({}, { locale })}

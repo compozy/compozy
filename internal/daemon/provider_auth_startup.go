@@ -16,6 +16,9 @@ import (
 const (
 	providerAuthStartupConcurrency = 2
 	providerAuthStartupLabel       = "provider sign-in check"
+	// providerAuthJoinBudget bounds the shutdown wait for a status command that still runs. It is a
+	// share of shutdownWorkersBudget, so a command that hangs cannot starve the other workers.
+	providerAuthJoinBudget = 2 * time.Second
 )
 
 // providerAuthStartup verifies native-CLI sign-in after the daemon starts, and again for a provider
@@ -30,6 +33,8 @@ type providerAuthStartup struct {
 	config func(context.Context) (config.Config, error)
 	// limit bounds concurrent status commands across the startup pass and later re-checks.
 	limit chan struct{}
+	// join waits for the status commands that outlive the check or the page that started them.
+	join func(context.Context) error
 }
 
 // bootProviderAuthStartup runs the startup sign-in check as an owned worker that shutdown joins.
@@ -54,6 +59,7 @@ func (d *Daemon) bootProviderAuthStartup(ctx context.Context, state *bootState, 
 		now:    func() time.Time { return d.now().UTC() },
 		config: activeConfigSource(state),
 		limit:  make(chan struct{}, providerAuthStartupConcurrency),
+		join:   providers.WaitProviderAuthCommands,
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	worker := newOwnedWorkerGroup(cancel)
@@ -69,12 +75,24 @@ func (d *Daemon) bootProviderAuthStartup(ctx context.Context, state *bootState, 
 	// The worker context lives until shutdown so later sign-in re-checks can join the same group.
 	go func() {
 		defer complete()
-		check.run(workerCtx)
+		check.serve(workerCtx)
 	}()
 	if state.providerUsage != nil {
 		state.providerUsage.setSignInRecheck(func(name string) { check.recheck(workerCtx, worker, name) })
 	}
 	return nil
+}
+
+// serve runs the startup check. At shutdown it joins the status commands that still run, because a
+// command that dies with the daemon can lose the login that it renews.
+func (p providerAuthStartup) serve(ctx context.Context) {
+	p.run(ctx)
+	<-ctx.Done()
+	joinCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), providerAuthJoinBudget)
+	defer cancel()
+	if err := p.join(joinCtx); err != nil {
+		p.logger.Warn("provider_auth.status_command_running", "error", err)
+	}
 }
 
 // recheck re-probes a provider once after a sign-in verified elsewhere dropped its needs_login

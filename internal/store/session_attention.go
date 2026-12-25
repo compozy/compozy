@@ -68,7 +68,7 @@ type SessionAttention struct {
 	LastSeenAt             *time.Time
 	AttentionChangedAt     *time.Time
 	// EndedEarlyTurnID names the settled turn that ended without a delivery or open
-	// work signal; empty when the session's last turn did not stop early.
+	// work signal, or holds the FailedTurnMark of a failed turn. It is empty in all other cases.
 	EndedEarlyTurnID string
 	// Later is the operator's deferral of a stopped session; nil when it is not parked.
 	Later *SessionLater

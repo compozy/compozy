@@ -14,7 +14,8 @@ import (
 
 const hostedSlowBindThreshold = time.Second
 
-// Bind consumes an armed launch window after validating the nonce, Unix peer and expected binary.
+// Bind consumes an armed launch window after validating the nonce, Unix peer and expected binary. A proxy that
+// replaces a lost one gets the bind of that proxy.
 func (s *HostedService) Bind(
 	ctx context.Context,
 	req HostedBindRequest,
@@ -51,42 +52,39 @@ func (s *HostedService) Bind(
 	if err != nil {
 		return HostedBindResponse{}, fmt.Errorf("mcp: mint hosted MCP bind id: %w", err)
 	}
-	record, err := s.bindLaunch(sessionID, nonce, bindID, peer)
+	buildCtx, cancelBuild := context.WithCancel(context.WithoutCancel(ctx))
+	flight := newHostedBindFlight(ctx.Err, cancelBuild)
+	record, err := s.bindLaunch(sessionID, nonce, bindID, peer, flight)
 	if err != nil {
+		cancelBuild()
 		return HostedBindResponse{}, err
 	}
 	phase = "projection"
 	projectionStarted := time.Now()
 	validationDuration = projectionStarted.Sub(startedAt)
-	projection, err := s.bootstrapProjection(ctx, record)
+	if record.flight == flight {
+		go s.runBindFlight(buildCtx, record)
+	} else {
+		cancelBuild()
+	}
+	projection, err := record.flight.wait(ctx)
 	projectionDuration = time.Since(projectionStarted)
 	if err != nil {
 		projectionFailureClass = HostedProjectionFailureClass(err)
-		if record.eagerTools {
-			s.failHostedProjection(record)
+		if ctx.Err() != nil {
+			s.abandonBind(record.bindID, peer)
 		}
-		s.ReleaseBind(bindID)
 		return HostedBindResponse{}, err
 	}
 	phase = "publish"
-	runtime, cached := s.currentRegistry().(*tools.RuntimeRegistry)
-	s.mu.Lock()
-	active := s.binds[bindID]
-	if active != nil {
-		if cached && runtime != nil {
-			active.releaseCatalog = runtime.BindHostedCatalog(record.scope())
-		}
-		active.initialToolDigest = projection.Catalog.Digest
-		active.initialCatalog = cloneHostedCatalog(projection.Catalog)
-	}
-	s.mu.Unlock()
-	if active == nil {
+	scope, delivered := s.deliverBind(record.bindID, peer)
+	if !delivered {
 		return HostedBindResponse{}, ErrHostedBindNotFound
 	}
 	return HostedBindResponse{
 		Catalog: projection.Catalog,
-		BindID:  bindID,
-		Scope:   record.scope(),
+		BindID:  record.bindID,
+		Scope:   scope,
 		Tools:   projection.Tools,
 		Digest:  projection.Digest,
 	}, nil

@@ -3,6 +3,7 @@
 package pty
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"syscall"
@@ -28,13 +29,20 @@ func forcePipeCommand(command *exec.Cmd) error {
 	if command == nil || command.Process == nil {
 		return nil
 	}
-	if err := procutil.SignalCommandProcessGroup(command, syscall.SIGTERM); err != nil {
-		return fmt.Errorf("signal TERM: %w", err)
-	}
+	// macOS refuses a signal to a group that holds only an exited leader. The wait proves the exit,
+	// so a refused TERM is an error only when the group also survives the kill.
+	termErr := procutil.SignalCommandProcessGroup(command, syscall.SIGTERM)
 	if err := procutil.WaitForCommandProcessGroupExit(command, processGroupGrace); err == nil {
 		return nil
 	}
-	return procutil.KillCommandProcessGroupAndWait(command, processGroupGrace)
+	killErr := procutil.KillCommandProcessGroupAndWait(command, processGroupGrace)
+	if killErr == nil {
+		return nil
+	}
+	if termErr != nil {
+		termErr = fmt.Errorf("signal TERM: %w", termErr)
+	}
+	return errors.Join(termErr, killErr)
 }
 
 func escalatePipeCommand(command *exec.Cmd, beforeForce func()) error {

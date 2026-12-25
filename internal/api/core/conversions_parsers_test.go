@@ -156,6 +156,13 @@ func TestSessionPayloadFromInfo(t *testing.T) {
 			want: session.EndedEarlyAttentionCode,
 		},
 		{
+			name: "Should name a failed turn as the needs-attention cause on the session payload",
+			info: session.Info{
+				ID: "sess-1", State: session.StateActive, EndedEarlyTurnID: store.FailedTurnMark("turn-1"),
+			},
+			want: session.TurnFailedAttentionCode,
+		},
+		{
 			name: "Should omit the early stop behind a running turn",
 			info: session.Info{ID: "sess-1", State: session.StateStarting, EndedEarlyTurnID: "turn-1"},
 		},

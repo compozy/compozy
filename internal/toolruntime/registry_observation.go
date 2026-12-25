@@ -9,6 +9,9 @@ import (
 // SweepInterval bounds the lifetime of a verified subprocess identity.
 const SweepInterval = 15 * time.Second
 
+// FinishedRecordRetention bounds the history of finished processes. Only diagnostics read it.
+const FinishedRecordRetention = 7 * 24 * time.Hour
+
 // ProcessObservation is ephemeral PID evidence owned by registry reconciliation.
 type ProcessObservation struct {
 	Record     ProcessRecord

@@ -104,7 +104,7 @@ also brings back parked children). CLI fallbacks: `compozy session later <id>` a
 ## Mark As Seen
 
 `compozy__session_mark_seen` clears the operator's current
-Needs you for a turn that ended early, a return from Later, or a stopped session's failure until
+Needs you for a failed turn, a turn that ended early, a return from Later, or a stopped session's failure until
 it happens again; it never wakes the creator. A session waiting on a permission, a question, a
 sign-in, a stop, or a work signal is refused with `attention_requires_action`; session payloads
 report `attention_dismissible`. A newer occurrence that lands while marking is kept and the call

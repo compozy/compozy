@@ -291,6 +291,44 @@ func TestNativeWorktreeTools(t *testing.T) {
 		}
 	})
 
+	// Invariant: a limited list names the newest matches and tells how many matches exist.
+	t.Run("Should select the newest worktrees of a state", func(t *testing.T) {
+		t.Parallel()
+		rows := func() contract.WorktreesResponse {
+			return contract.WorktreesResponse{Worktrees: []contract.WorktreePayload{
+				{ID: "ready-old", State: "ready"},
+				{ID: "failed", State: "failed"},
+				{ID: "ready-middle", State: "ready"},
+				{ID: "ready-new", State: "ready"},
+			}}
+		}
+		cases := []struct {
+			name  string
+			state string
+			limit int
+			want  []string
+			total int
+		}{
+			{"Should list all newest first", "", 0, []string{"ready-new", "ready-middle", "failed", "ready-old"}, 4},
+			{"Should count the matches that the limit cuts", "ready", 2, []string{"ready-new", "ready-middle"}, 3},
+			{"Should accept a limit above the matches", "failed", 5, []string{"failed"}, 1},
+			{"Should return an empty list without a match", "missing", 1, []string{}, 0},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				got := selectNativeWorktrees(rows(), tc.state, tc.limit)
+				ids := make([]string, 0, len(got.Worktrees))
+				for _, row := range got.Worktrees {
+					ids = append(ids, row.ID)
+				}
+				if !slices.Equal(ids, tc.want) || got.Total != tc.total {
+					t.Fatalf("selectNativeWorktrees() = %v of %d, want %v of %d", ids, got.Total, tc.want, tc.total)
+				}
+			})
+		}
+	})
+
 	// Invariant: acceptance survives cancellation and failure of the automatic link I/O boundary.
 	t.Run("Should return accepted worktree when automatic linking fails", func(t *testing.T) {
 		t.Parallel()

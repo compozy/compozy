@@ -97,7 +97,7 @@ function SessionQueuedState({
 function SessionQueuedDelivery({ prompt }: { prompt: QueuedPrompt }) {
   const locale = useLocale();
 
-  if (prompt.held === true) return <SessionQueuedHeld reason={prompt.heldReason} />;
+  if (prompt.held === true) return <SessionQueuedHeld prompt={prompt} />;
   const delivery = queueDeliveryLabel(prompt, locale);
   return delivery ? (
     <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
@@ -405,7 +405,9 @@ export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
         <SessionQueuedPreview
           className="basis-24"
           text={
-            prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes, locale) : prompt.text
+            prompt.coalescedWakes
+              ? coalescedWakesLabel(prompt.coalescedWakes, locale, prompt.syntheticKind)
+              : prompt.text
           }
         />
         <SessionQueuedDelivery prompt={prompt} />

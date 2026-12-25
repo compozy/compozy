@@ -6,11 +6,15 @@ import (
 	"sync"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 const (
 	requestErrorMethodNotFoundCode = -32601
 	inboundNotificationIgnoredLog  = "acp.inbound_notification_ignored"
+	// unreadableLineLogBytes bounds the text of a line that is not a message. The SDK logs the complete
+	// line, and an agent can print a file or a secret to its output.
+	unreadableLineLogBytes = 512
 )
 
 // newConnectionLogger returns the logger of one ACP connection. The SDK gives an inbound handler no
@@ -32,7 +36,7 @@ type notificationLogHandler struct {
 func (h *notificationLogHandler) Handle(ctx context.Context, record slog.Record) error {
 	method, unknown := unknownNotificationMethod(record)
 	if !unknown {
-		return h.Handler.Handle(ctx, record)
+		return h.Handler.Handle(ctx, boundUnreadableLine(record))
 	}
 	if _, repeated := h.seen.LoadOrStore(method, struct{}{}); repeated || !h.Enabled(ctx, slog.LevelDebug) {
 		return nil
@@ -66,4 +70,28 @@ func unknownNotificationMethod(record slog.Record) (string, bool) {
 		return true
 	})
 	return method, refused && method != ""
+}
+
+// boundUnreadableLine replaces the "raw" text of an SDK record with its size and a redacted first part.
+func boundUnreadableLine(record slog.Record) slog.Record {
+	bounded := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)
+	found := false
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key != "raw" {
+			bounded.AddAttrs(attr)
+			return true
+		}
+		found = true
+		line := attr.Value.String()
+		start := line[:min(len(line), 4*unreadableLineLogBytes)]
+		bounded.AddAttrs(
+			slog.Int("raw_bytes", len(line)),
+			slog.String("raw_start", diagnostics.RedactAndBound(start, unreadableLineLogBytes)),
+		)
+		return true
+	})
+	if !found {
+		return record
+	}
+	return bounded
 }

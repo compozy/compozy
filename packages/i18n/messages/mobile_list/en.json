@@ -154,6 +154,7 @@
     "mobile_list_back_from_later": "Back from Later",
     "mobile_list_stop_not_confirmed": "Stop not confirmed",
     "mobile_list_stopped_before_delivering": "Stopped before delivering",
+    "mobile_list_turn_failed": "Turn failed",
     "mobile_list_source_blocked": "{source} is blocked",
     "mobile_list_source_stale": "{source} went stale",
     "mobile_list_source_unknown": "Can't check {source}",

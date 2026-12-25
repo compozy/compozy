@@ -172,6 +172,8 @@ where state in ('running', 'interrupting')
 order by updated_at desc;
 ```
 
+O CompozyOS exclui o checkpoint de um processo encerrado após sete dias, ou quando você exclui a sessão dele.
+
 O catálogo global registra resumos e índices. Para consultar o fluxo ordenado de eventos de uma sessão, use o banco de eventos dessa sessão.
 
 ## Regras de migração de schema

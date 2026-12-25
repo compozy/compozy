@@ -500,7 +500,7 @@ new sessions and runtime switches still require an available definition.
 
 Held prompt results and queued inputs include `held_reason` and `held_instance_id`. A wake that
 [waits for a provider limit](/docs/agents/providers#wait-for-a-provider-limit-to-reset) has the reason
-`provider_limit` and `held_until` instead of an instance. It continues by itself and needs no attention.
+`provider_limit` and `held_until` instead of an instance. It continues by itself.
 A session with input that a paused instance holds shows Needs attention; its status includes a `held_input`
 work signal with the reason and instance. Holds belonging to an archived instance
 report `instance_archived`. Restore the instance before you resume work. Archiving a

@@ -202,6 +202,7 @@ describe("queued prompt read model", () => {
     expect(prompts[0].coalescedWakes).toBe(12);
     expect(coalescedWakesLabel(12)).toBe("12 monitors fired");
     expect(coalescedWakesLabel(1)).toBe("1 monitor fired");
+    expect(coalescedWakesLabel(3, "en", "session_child")).toBe("3 child session updates");
   });
 
   it("Should read the cap only from the daemon's queue summary and never invent one", () => {
@@ -257,6 +258,22 @@ describe("queued prompt read model", () => {
     expect(operatorQueuedCount(rows)).toBe(1);
     expect(rows.some(canEditQueuedPrompt)).toBe(false);
     expect(rows.some(canSteerQueuedPrompt)).toBe(false);
+    const [wake] = queuedPromptsFromInputs(
+      [
+        {
+          ...entry,
+          synthetic_kind: "monitor",
+          held_reason: "provider_limit",
+          held_until: "2026-11-03T09:00:00Z",
+        },
+      ],
+      "ws",
+      entry.session_id
+    );
+    expect(wake).toMatchObject({
+      heldReason: "provider_limit",
+      heldUntil: "2026-11-03T09:00:00Z",
+    });
     const released = { ...rows[0]!, held: false };
     expect(canEditQueuedPrompt(released)).toBe(true);
     expect(canSteerQueuedPrompt(released)).toBe(true);

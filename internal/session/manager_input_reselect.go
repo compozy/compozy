@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -26,26 +27,29 @@ func (m *Manager) startNextQueuedInputPromptWithContext(ctx context.Context, ses
 	}
 }
 
-// Exclude only blocked alarms for this selection. A later kick starts at the
-// queue head again, so cancellation can release the original alarm unchanged.
+// Exclude only blocked alarms and the wakes that wait for a provider reset from this selection. A
+// later kick starts at the queue head again, so cancellation can release the original alarm unchanged.
+// Without a ready input, retry asks for another selection. Wakes that wait for a reset need none,
+// because the reset starts them.
 func (m *Manager) selectUnblockedInput(
 	ctx context.Context, session *Session, selected *store.SessionInputQueueEntry,
-) ([]string, bool) {
-	var deferred []string
-	for selected.OwnerKind == store.SessionInputOwnerSynthetic &&
-		m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt) {
+) (deferred []string, ready, retry bool) {
+	_, limited := m.sessionProviderLimit(session)
+	for limited && waitsForProviderReset(selected) ||
+		selected.OwnerKind == store.SessionInputOwnerSynthetic &&
+			m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt) {
 		deferred = append(deferred, selected.ID)
 		next, found, err := m.inputQueue.PeekNext(ctx, session.ID, deferred...)
 		if err != nil {
 			m.sessionLogger(session).Warn("session: peek past deferred wake failed", "error", err)
-			return deferred, false
+			return deferred, false, true
 		}
 		if !found {
-			return deferred, false
+			return deferred, false, !limited || !m.awaitProviderReset(session)
 		}
 		*selected = next
 	}
-	return deferred, true
+	return deferred, true, false
 }
 
 // scheduleQueuedInputReselect re-kicks a queue whose selection stopped at its bound. It keeps retrying with
@@ -55,18 +59,84 @@ func (m *Manager) scheduleQueuedInputReselect(sessionID string) {
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
 		for delay := queuedInputReselectDelay; ; delay = min(2*delay, queuedInputReselectMaxDelay) {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
-			if !m.selectNextQueuedInputPrompt(ctx, sessionID) {
+			if !waitForQueuedInputRetry(ctx, delay) || !m.selectNextQueuedInputPrompt(ctx, sessionID) {
 				return
 			}
 		}
 	})
+}
+
+// waitForQueuedInputRetry reports false when the manager shuts down before the delay ends.
+func waitForQueuedInputRetry(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// queueStoreRetryable reports a queue failure that a later attempt can pass. The input is durable and its
+// session is idle, so without another attempt nothing starts the input.
+func queueStoreRetryable(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() == nil && !errors.Is(err, store.ErrClosed) &&
+		!errors.Is(err, store.ErrSessionNotFound) && !errors.Is(err, store.ErrSessionInputQueueEntryNotFound)
+}
+
+// releaseQueuedInput returns a claimed entry to the queue and reports whether the write landed. A failed
+// write keeps the entry in dispatching, where no selection sees it, so the write repeats in the background.
+func (m *Manager) releaseQueuedInput(session *Session, target, entryID string, attemptCount int) bool {
+	ctx := m.fallbackLifecycleContext()
+	err := m.inputQueue.Release(ctx, target, entryID)
+	if err == nil {
+		return true
+	}
+	retry := queueStoreRetryable(ctx, err)
+	m.sessionLogger(session).Warn(
+		"session: release queued input failed", "entry_id", entryID, "retry", retry, "error", err,
+	)
+	if retry {
+		m.retryQueuedInputRelease(session, target, entryID, attemptCount)
+	}
+	return false
+}
+
+func (m *Manager) retryQueuedInputRelease(session *Session, target, entryID string, attemptCount int) {
+	m.startTrackedPromptTask(func() {
+		ctx := m.fallbackLifecycleContext()
+		for delay := queuedInputSentRetryDelay; ; delay = min(2*delay, queuedInputSentRetryMaxDelay) {
+			if !waitForQueuedInputRetry(ctx, delay) {
+				return
+			}
+			err := m.releaseClaimedInput(ctx, target, entryID, attemptCount)
+			if err == nil {
+				m.startNextQueuedInputPrompt(target)
+				return
+			}
+			if !queueStoreRetryable(ctx, err) {
+				m.sessionLogger(session).Warn(
+					"session: queued input release stopped; boot recovery settles it",
+					"entry_id", entryID, "error", err,
+				)
+				return
+			}
+		}
+	})
+}
+
+// releaseClaimedInput releases only the claim that attemptCount identifies. The first write can land
+// without its answer, and then a later claim owns the entry.
+func (m *Manager) releaseClaimedInput(ctx context.Context, target, entryID string, attemptCount int) error {
+	entry, err := m.inputQueue.Get(ctx, target, entryID)
+	if err != nil {
+		return err
+	}
+	if entry.Status != store.SessionInputQueueStatusDispatching || entry.AttemptCount != attemptCount {
+		return nil
+	}
+	return m.inputQueue.Release(ctx, target, entryID)
 }
 
 // Coalesce overlapping kicks through prompt setup, including synchronous turn-end callbacks.

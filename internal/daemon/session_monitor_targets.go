@@ -87,12 +87,12 @@ func readMonitorTarget(
 			// A native monitor authorized this target explicitly; only its name is cross-scope.
 			status.Name = redact.CrossScopeString(status.Name)
 		}
-		status.State = monitorTargetState(info)
+		status.State, status.TurnFailed = monitorTargetState(info)
 		if slices.Contains(spec.States, monitorpkg.TargetStateNextIdle) {
 			status.SettledRevision = info.LastSettledRevision
 		}
 		status.OccurrenceID = monitorAttentionOccurrence(info, session.Badge(status.State))
-		if !settledBadgeState(status.State) {
+		if !settledBadgeState(status.State) && !status.TurnFailed {
 			return status
 		}
 		queue, err := manager.InputQueueSummary(ctx, target)
@@ -101,7 +101,7 @@ func readMonitorTarget(
 			status.State = monitorpkg.TargetStateUnknown
 			return status
 		case queue.PendingInputs > 0:
-			status.State = string(session.BadgeRunning)
+			status.State, status.TurnFailed = string(session.BadgeRunning), false
 			return status
 		case check == settledTargetChecks:
 			return status
@@ -116,15 +116,19 @@ func settledBadgeState(state string) bool {
 // monitorTargetState folds a stopped session to a final state: its badge can still describe why it
 // stopped, such as pending authentication, but a stopped session cannot make progress on its own.
 // A session the daemon stopped and did not resume is reported apart, because its work did not end.
-func monitorTargetState(info *session.Info) string {
+// A live session whose last turn failed reports failed, and turnFailed is true.
+func monitorTargetState(info *session.Info) (state string, turnFailed bool) {
 	badge := session.BadgeForInfo(info)
+	if session.TurnFailedAttention(info, badge) {
+		return monitorpkg.TargetStateFailed, true
+	}
 	if info.State != session.StateStopped || badge == session.BadgeFailed {
-		return string(badge)
+		return string(badge), false
 	}
 	if info.StopReason == store.StopShutdown {
-		return monitorpkg.TargetStateInterrupted
+		return monitorpkg.TargetStateInterrupted, false
 	}
-	return monitorpkg.TargetStateStopped
+	return monitorpkg.TargetStateStopped, false
 }
 
 // TargetChanges reduces the workspace catalog to a signal for spec's targets. The catalog closes a
@@ -185,7 +189,9 @@ func forwardMonitorTargetChanges(
 }
 
 func monitorAttentionOccurrence(info *session.Info, badge session.Badge) string {
-	if info != nil && (badge == session.BadgeIdle || badge == session.BadgeDone) && info.LastSettledRevision > 0 {
+	settled := badge == session.BadgeIdle || badge == session.BadgeDone ||
+		(badge == session.BadgeFailed && session.TurnFailedAttention(info, session.BadgeForInfo(info)))
+	if info != nil && settled && info.LastSettledRevision > 0 {
 		return fmt.Sprintf("%d:settled:%d", info.TranscriptEpoch, info.LastSettledRevision)
 	}
 	if session.EndedEarlyAttention(info, badge) {

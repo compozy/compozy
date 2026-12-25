@@ -16,6 +16,9 @@ import (
 const (
 	DefaultMailboxBytes = 256 * 1024
 	WriteQueueCapacity  = 256
+
+	// The library keeps 10,000 styled lines by default and ignores a size of zero.
+	screenScrollbackLines = 1
 )
 
 var ErrClosed = errors.New("terminal vt actor closed")
@@ -195,7 +198,7 @@ func (a *Actor) markDirty() {
 }
 
 func (a *Actor) loop(cols, rows int, ring RingSnapshot) {
-	emulator, drainDone := startEmulator(cols, rows)
+	emulator, drainDone := startScreenEmulator(cols, rows)
 	applied := uint64(0)
 	ended := false
 	if ring != nil {
@@ -320,6 +323,14 @@ func RenderLines(ctx context.Context, data []byte, cols, rows int) (content stri
 	return strings.Join(append(lines, screenText(emulator)), "\n"), nil
 }
 
+// startScreenEmulator starts the emulator of a live terminal. It serves only the visible screen.
+// RenderLines reads the history from the retained bytes with its own emulator.
+func startScreenEmulator(cols, rows int) (*charmvt.Emulator, <-chan error) {
+	emulator, drainDone := startEmulator(cols, rows)
+	emulator.SetScrollbackSize(screenScrollbackLines)
+	return emulator, drainDone
+}
+
 func startEmulator(cols, rows int) (*charmvt.Emulator, <-chan error) {
 	cols, rows = normalizeSize(cols, rows)
 	emulator := charmvt.NewEmulator(cols, rows)
@@ -344,7 +355,7 @@ func rebuildEmulator(
 	if err := shutdownEmulator(current, drainDone); err != nil {
 		return current, drainDone, 0, err
 	}
-	next, nextDrain := startEmulator(cols, rows)
+	next, nextDrain := startScreenEmulator(cols, rows)
 	if ring == nil {
 		return next, nextDrain, 0, nil
 	}

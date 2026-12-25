@@ -59,6 +59,7 @@ export interface QueueStoryEntry {
   owner_id?: string;
   held?: boolean;
   held_reason?: string;
+  held_until?: string;
   synthetic_kind?: string;
   coalesced_wakes?: number;
   origin?: PromptOriginPayload;
@@ -223,6 +224,7 @@ function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
     delivery: "after_turn",
     held: entry.held ?? false,
     held_reason: entry.held_reason,
+    held_until: entry.held_until,
     enqueued_at: new Date(loadedAt - 30_000).toISOString(),
     id: entry.id,
     idempotency_key: `idk_${entry.id}`,

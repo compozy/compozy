@@ -317,6 +317,8 @@ func classifyProbeOutput(combined string) (Classification, bool) {
 		"missing api key",
 		"no api key",
 		"expired token",
+		"sign in again",
+		"sign-in token",
 	):
 		return Classification{
 			State:   ProviderAuthStateNeedsLogin,

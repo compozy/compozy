@@ -154,6 +154,7 @@
     "mobile_list_back_from_later": "De volta de Mais tarde",
     "mobile_list_stop_not_confirmed": "Interrupção não confirmada",
     "mobile_list_stopped_before_delivering": "Parou antes da entrega",
+    "mobile_list_turn_failed": "Turno com falha",
     "mobile_list_source_blocked": "Bloqueio em {source}",
     "mobile_list_source_stale": "Sem atualização de {source}",
     "mobile_list_source_unknown": "Não foi possível verificar {source}",

@@ -263,6 +263,24 @@ export const HeldApp: Story = {
   }),
 };
 
+/** The provider refuses work until its reset time. Only the wake of the daemon waits for it. */
+export const ProviderLimit: Story = {
+  parameters: scene({
+    entries: [
+      { id: "inp_human", text: "Which tests still fail?" },
+      {
+        id: "inp_wake",
+        text: "The build monitor reported a failure.",
+        owner_kind: "synthetic",
+        synthetic_kind: "monitor",
+        held: true,
+        held_reason: "provider_limit",
+        held_until: "2026-11-03T09:00:00",
+      },
+    ],
+  }),
+};
+
 /**
  * VC-03 — the head entry starts sending while it is being edited: the daemon
  * refuses the Save with `entry_dispatching`, the row reads “Sending…” with its

@@ -640,6 +640,13 @@ The marker is a verification prompt, not proof that the filesystem is wrong. A l
 mutation for the same path suppresses it; failed reads, commands, and non-file tools do not create
 it.
 
+### Unavailable tools marker
+
+`transcript_marker.tools_unavailable` tells you that a running agent did not get the CompozyOS tools.
+The agent continues without them. Your next message loads the tools again and keeps the history.
+Claude and Codex with their default command do not start without the tools. For them, CompozyOS
+refuses the message with `409 session_mcp_reload_failed`, and you can send it again.
+
 Example terminal failure payload:
 
 ```json

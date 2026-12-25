@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -3364,13 +3365,79 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 			snap.Active, snap.TurnID = false, ""
 			r.snapshots["parent"] = snap
 			settleTestChild(t, s, r, &row)
-			time.Sleep(2 * subagentWakeRetryDelay * subagentWakeDeferRetrySteps)
+			// The second consecutive failure doubles the delay.
+			time.Sleep(s.recoveryRetryDelay + 2*s.recoveryRetryDelay)
 			synctest.Wait()
 			unlock := s.lock("parent")
 			current, queued := db.rows[row.ID], len(r.queues)
 			unlock()
 			if current.Delivery != store.SubagentDeliveryClaimed || queued != 1 {
 				t.Fatalf("delivery = %q with %d queued wakes, want the retried wake", current.Delivery, queued)
+			}
+		})
+	})
+	t.Run("Should deliver a claimed result again after its wake could not be read", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			db.readWakeErrs = []error{errors.New("disk I/O error")}
+			settleTestChild(t, s, r, &row)
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			queued := len(r.queues)
+			unlock()
+			if queued != 1 {
+				t.Fatalf("queued wakes = %d, want the result of the claimed row", queued)
+			}
+		})
+	})
+	t.Run("Should name a joined result again after its queued wake refused the text", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			first := requireSubagent(t, s, subagentTestRequest())
+			req := subagentTestRequest()
+			req.IdempotencyKey = "two"
+			second := requireSubagent(t, s, req)
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			settleTestChild(t, s, r, &first)
+			db.rewriteErrs = []error{errors.New("disk I/O error")}
+			settleTestChild(t, s, r, &second)
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			texts := slices.Collect(maps.Values(r.queues))
+			unlock()
+			if len(texts) != 1 || !strings.Contains(texts[0], first.ID) || !strings.Contains(texts[0], second.ID) {
+				t.Fatalf("queued wakes = %q, want one that names both results", texts)
+			}
+		})
+	})
+	t.Run("Should space the retries of a failure that persists", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, _, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			const refusals = 1000
+			r.queueErrs = slices.Repeat([]error{errors.New("disk I/O error")}, refusals)
+			settleTestChild(t, s, r, &row)
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			attempts := refusals - len(r.queueErrs)
+			unlock()
+			if attempts < 10 || attempts > 20 {
+				t.Fatalf("deliveries in ten minutes = %d, want about one each minute", attempts)
 			}
 		})
 	})

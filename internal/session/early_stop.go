@@ -97,7 +97,7 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 			"turn_id", turnID, "attempts", endedEarlyRetryAttempts, "error", err)
 		return false
 	}
-	if turnID != "" {
+	if _, failed := store.FailedTurnID(turnID); turnID != "" && !failed {
 		m.sessionLogger(target).InfoContext(ctx, "session.turn.ended_early", "turn_id", turnID)
 	}
 	return true
@@ -182,9 +182,11 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 	target.mu.RLock()
 	pending := target.earlyStopRetry
 	marked := target.EndedEarlyTurnID != ""
+	_, failed := store.FailedTurnID(target.EndedEarlyTurnID)
 	busy := target.currentTurnID != ""
 	target.mu.RUnlock()
-	if busy || (pending.TurnID == "" && !marked) {
+	// A failed turn is no early stop, so the exemptions below do not clear its mark.
+	if busy || failed || (pending.TurnID == "" && !marked) {
 		return false
 	}
 	info, held := earlyStopSnapshot(target.Info())
@@ -427,11 +429,9 @@ func supervisionProvesNoOpenWork(state *SupervisionState) bool {
 	return true
 }
 
-// EndedEarlyAttention reports whether a needs-attention badge is the early-stop case:
-// an unverified stop or a supervision source that needs attention names the cause first.
+// EndedEarlyAttention reports whether a needs-attention badge is the early-stop case.
 func EndedEarlyAttention(info *Info, badge Badge) bool {
-	return info != nil && badge == BadgeNeedsAttention && strings.TrimSpace(info.EndedEarlyTurnID) != "" &&
-		!info.StopVerificationFailed && !supervisionNeedsAttention(info.Supervision)
+	return turnMarkAttention(info, badge) && !hasFailedTurnMark(info)
 }
 
 // endedEarlyAnswer reads the final answer of the early-stopped turn for the parent wake,
