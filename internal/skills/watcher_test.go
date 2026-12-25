@@ -341,8 +341,12 @@ func TestWatcherDetectChangesUsesDynamicRootsProvider(t *testing.T) {
 			watcher.commitSnapshots(snapshots)
 		}
 
+		_, _, _, firstErr := watcher.detectChanges(t.Context())
+		if firstErr == nil || !strings.Contains(firstErr.Error(), brokenRoot) {
+			t.Fatalf("detectChanges() first error = %v, want the cause for %q", firstErr, brokenRoot)
+		}
 		if changed, _, _, err := watcher.detectChanges(t.Context()); err != nil || changed {
-			t.Fatalf("detectChanges() initial = %v, %v; want an unchanged baseline", changed, err)
+			t.Fatalf("detectChanges() repeated failure = %v, %v; want a baseline of the healthy roots", changed, err)
 		}
 		observe(writeSkillFile(
 			t, healthyRoot, filepath.Join("healthy", skillFileName), skillWithDescription("healthy", "Healthy"),

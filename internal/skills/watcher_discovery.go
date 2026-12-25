@@ -25,7 +25,6 @@ type watcherRootState struct {
 	sidecarTargets []watcherSidecarTarget
 	hasProvenance  bool
 	agentRoot      bool
-	failure        string
 }
 
 func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
@@ -94,6 +93,9 @@ func (w *Watcher) isRootUnchanged(ctx context.Context, root string, agentRoot bo
 	return state.sidecarsUnchanged()
 }
 
+// snapshotRootsFor scans all roots. The first failure of a root can be temporary, so it fails the poll
+// and keeps the known state. A root that fails again in the next poll is left out, and the other roots
+// stay observed.
 func (w *Watcher) snapshotRootsFor(
 	ctx context.Context,
 	roots []string,
@@ -109,48 +111,45 @@ func (w *Watcher) snapshotRootsFor(
 	nextDiscoveries := make(map[string]skillscan.DirectoryResult, len(roots))
 	nextAgentDiscoveries := make(map[string]watcherAgentDiscovery, len(agentRoots))
 	nextRootStates := make(map[string]*watcherRootState, len(roots))
+	failedRoots := make(map[string]struct{})
+	var firstFailures error
 	for _, root := range roots {
 		if err := checkRegistryContext(ctx); err != nil {
 			return nil, err
 		}
-		if _, isAgentRoot := agentRoots[root]; isAgentRoot {
-			discovery, state, err := w.snapshotAgentRoot(root)
-			if err != nil {
-				nextRootStates[root] = w.unreadableRootState(root, true, err)
-				continue
-			}
-			nextAgentDiscoveries[root] = discovery
-			nextRootStates[root] = state
-			maps.Copy(snapshots, state.snapshots)
-			continue
+		_, isAgentRoot := agentRoots[root]
+		var state *watcherRootState
+		var err error
+		if isAgentRoot {
+			nextAgentDiscoveries[root], state, err = w.snapshotAgentRoot(root)
+		} else {
+			nextDiscoveries[root], state, err = w.snapshotSkillRoot(ctx, root)
 		}
-		discovery, state, err := w.snapshotSkillRoot(ctx, root)
 		if err != nil {
-			// An ended context is not a problem of the root.
 			if ctxErr := checkRegistryContext(ctx); ctxErr != nil {
 				return nil, ctxErr
 			}
-			nextRootStates[root] = w.unreadableRootState(root, false, err)
+			delete(nextAgentDiscoveries, root)
+			delete(nextDiscoveries, root)
+			failedRoots[root] = struct{}{}
+			if _, repeated := w.failedRoots[root]; !repeated {
+				firstFailures = errors.Join(
+					firstFailures, fmt.Errorf("skills: scan watcher root %q: %w", root, err),
+				)
+			}
 			continue
 		}
-		nextDiscoveries[root] = discovery
 		nextRootStates[root] = state
 		maps.Copy(snapshots, state.snapshots)
+	}
+	w.failedRoots = failedRoots
+	if firstFailures != nil {
+		return nil, firstFailures
 	}
 	w.discoveries = nextDiscoveries
 	w.agentDiscoveries = nextAgentDiscoveries
 	w.rootStates = nextRootStates
 	return snapshots, nil
-}
-
-// unreadableRootState keeps the other roots in the poll. The root has no definitions until a later poll
-// reads it. The log has one line for each cause.
-func (w *Watcher) unreadableRootState(root string, agentRoot bool, err error) *watcherRootState {
-	cause := err.Error()
-	if previous := w.rootStates[root]; previous == nil || previous.failure != cause {
-		w.logger.Warn("skills: watcher skipped an unreadable root", "root", root, "error", err)
-	}
-	return &watcherRootState{agentRoot: agentRoot, failure: cause}
 }
 
 func (w *Watcher) snapshotRoot(ctx context.Context, root string, agentRoot bool) (map[string]filesnap.Snapshot, error) {
