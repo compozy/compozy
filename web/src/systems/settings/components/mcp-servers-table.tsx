@@ -22,7 +22,8 @@ import {
 } from "./mcp-server-labels";
 
 // Share the column tracks between the header and rows. In a narrow pane each server is a card: its
-// status and its actions share the second line, and a long status takes a line of its own.
+// status and its actions share the second line. The reason under a status counts as 144px there, so
+// it wraps beside the actions, and the status takes a line of its own only when that does not fit.
 const ROW_GRID = "@2xl/mcp:grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_13rem]";
 const TABLE_CLASS =
   "overflow-hidden rounded-lg bg-card shadow-card @max-2xl/mcp:bg-transparent @max-2xl/mcp:shadow-none";
@@ -357,7 +358,7 @@ function MCPServerRowStatus({
     <div className="min-w-0">
       {pill}
       <div
-        className="mt-0.5 text-form-hint wrap-anywhere text-subtle"
+        className="mt-0.5 w-36 min-w-full text-form-hint wrap-anywhere text-subtle"
         data-testid={`${mcpServerRowTestId(server)}-status-reason`}
         title={status.summary.code}
       >

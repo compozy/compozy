@@ -8,7 +8,7 @@
 // area; the nav keeps working and another section still opens. A window still stored at the old
 // `/settings/layouts?command=<id>` shows Shortcuts focused on that command and replaces its route.
 // The nav, which scrolls, shows the open section when the window opens, when another section opens
-// and when a new width turns the rail into a strip.
+// and when a new width turns the strip into a rail.
 // Owner: Settings window navigation.
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -266,7 +266,7 @@ describe("Settings nav scroll position", () => {
     await screen.findByTestId("labels-owner");
   });
 
-  it("Should show the open section again only when the rail turns into a strip", async () => {
+  it("Should show the open section again only when the strip turns into a rail", async () => {
     const callbacks = new Map<Element, ResizeObserverCallback>();
     vi.stubGlobal(
       "ResizeObserver",
@@ -289,8 +289,9 @@ describe("Settings nav scroll position", () => {
     resize();
     expect(scroll).not.toHaveBeenCalled();
 
-    // The container query of the takeover width is what changes this in a browser.
-    nav.style.flexDirection = "row";
+    // jsdom applies no container query, so the nav starts as a row, which is the strip. In a browser
+    // the query of the takeover width changes the direction.
+    nav.style.flexDirection = "column";
     resize();
     resize();
     expect(scroll).toHaveBeenCalledOnce();
