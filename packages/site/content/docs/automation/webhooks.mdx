@@ -144,13 +144,21 @@ Every webhook request must include these headers:
 | Header                          | Required | Meaning                                                                 |
 | ------------------------------- | -------- | ----------------------------------------------------------------------- |
 | `X-Compozy-Webhook-Timestamp`   | Yes      | Unix seconds or RFC3339 timestamp. Must be within the freshness window. |
-| `X-Compozy-Webhook-Signature`   | Yes      | `sha256=` followed by the HMAC-SHA256 digest.                           |
+| `X-Compozy-Webhook-Signature`   | Yes      | `v2=` or `sha256=` followed by the hexadecimal HMAC-SHA256 digest.                           |
 | `X-Compozy-Webhook-Delivery-ID` | Yes      | Idempotency key. CompozyOS refuses a second use while it is active.     |
 
 The freshness window is `5m`. Requests older than the window, too far in the future, or signed with
 the wrong secret are rejected.
 
-The signature message is:
+Use `v2=` to sign the delivery ID with the timestamp and body. Use this message without a final newline.
+
+```text
+v2.<unix_timestamp>.<delivery_id_byte_count>.<delivery_id>.<raw_request_body>
+```
+
+Use an ID without surrounding spaces. Count the UTF-8 bytes of the ID and write the count in decimal.
+
+Existing senders can keep `sha256=` with this message.
 
 ```text
 <unix_timestamp>.<raw_request_body>
@@ -167,11 +175,11 @@ CompozyOS accepts each delivery one time. It refuses two kinds of repetition wit
 - **The same delivery ID.** An ID stays active while its run is `scheduled` or `running`, and for the
   freshness window after its first use. After that, a sender can use the ID again. This starts a new
   run, and the earlier run stays in the history.
-- **The same signed message.** The signature does not cover the delivery ID. For this reason,
-  CompozyOS also refuses a message with the same timestamp and body under a different ID.
+- **The same signed message.** A `sha256=` signature covers only the timestamp and body.
+  CompozyOS refuses a second copy even if the sender changes the ID.
 
-Two different events can have the same body in the same second. Put a value in the body that is unique
-for each event, such as a build number or an event ID.
+For distinct events with identical bodies in one second, sign each delivery ID with `v2=`.
+If you use `sha256=`, include a unique event ID in the body.
 
 To try a delivery again after a network error, send the same delivery ID with a new timestamp and
 signature. If the first attempt arrived, the answer is `409` and no second run starts.
@@ -205,13 +213,14 @@ HMAC signature.
 ```bash
 body='{"action":"deploy","branch":"main","repository":"checkout-api","sha":"abc123"}'
 timestamp="$(date -u +%s)"
-signature="sha256=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+delivery_id="deploy-$(openssl rand -hex 16)"
+signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "${#delivery_id}" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_DEPLOY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
 
 curl -sS -X POST "http://localhost:2123/api/webhooks/workspaces/ws_123/deploy--wbh_abc123" \
   -H "Content-Type: application/json" \
   -H "X-Compozy-Webhook-Timestamp: $timestamp" \
   -H "X-Compozy-Webhook-Signature: $signature" \
-  -H "X-Compozy-Webhook-Delivery-ID: deploy-$timestamp" \
+  -H "X-Compozy-Webhook-Delivery-ID: $delivery_id" \
   --data "$body"
 ```
 
@@ -251,13 +260,14 @@ jobs:
             '{action:$action, branch:$branch, repository:$repository, sha:$sha}')
 
           timestamp=$(date -u +%s)
-          signature="sha256=$(printf '%s.%s' "$timestamp" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
+          delivery_id="deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          signature="v2=$(printf 'v2.%s.%s.%s.%s' "$timestamp" "${#delivery_id}" "$delivery_id" "$body" | openssl dgst -sha256 -hmac "$COMPOZY_WEBHOOK_SECRET" -hex | awk '{print $2}')"
 
           curl -sS -X POST "$COMPOZY_WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "X-Compozy-Webhook-Timestamp: $timestamp" \
             -H "X-Compozy-Webhook-Signature: $signature" \
-            -H "X-Compozy-Webhook-Delivery-ID: deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            -H "X-Compozy-Webhook-Delivery-ID: $delivery_id" \
             --data "$body"
 ```
 

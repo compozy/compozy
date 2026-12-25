@@ -263,12 +263,7 @@ func (e *TriggerEngine) authenticateWebhook(
 	if err != nil {
 		return TriggerRegistration{}, nil, err
 	}
-	if err := ValidateWebhookSignature(
-		webhookSecret,
-		request.Timestamp,
-		request.Payload,
-		request.Signature,
-	); err != nil {
+	if err := validateWebhookDelivery(webhookSecret, request); err != nil {
 		forgetSecret()
 		return TriggerRegistration{}, nil, err
 	}

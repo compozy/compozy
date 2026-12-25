@@ -285,6 +285,47 @@ func TestManagerWebhookDeliveryIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("Should accept identical bodies in one second only for separately signed delivery IDs", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		manager, request := newManagerWebhookFixture(t, h, fixedWebhookClock, DefaultRetryConfig())
+		sign := func() {
+			t.Helper()
+			signature, err := SignWebhookDelivery(
+				"webhook-secret",
+				request.Timestamp,
+				request.DeliveryID,
+				request.Payload,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Signature = signature
+		}
+		sign()
+		first, err := manager.HandleWebhook(h.ctx, request)
+		if err != nil || len(first.Runs) != 1 {
+			t.Fatalf("first delivery = %+v, error = %v", first, err)
+		}
+		joinOwnedRuns(t, manager)
+		request.DeliveryID = "another.delivery"
+		if _, err := manager.HandleWebhook(h.ctx, request); !errors.Is(err, ErrWebhookSignatureInvalid) {
+			t.Fatalf("changed ID error = %v, want ErrWebhookSignatureInvalid", err)
+		}
+		sign()
+		second, err := manager.HandleWebhook(h.ctx, request)
+		if err != nil || len(second.Runs) != 1 || second.Runs[0].ID == first.Runs[0].ID {
+			t.Fatalf("second delivery = %+v, error = %v", second, err)
+		}
+		joinOwnedRuns(t, manager)
+		if _, err := manager.HandleWebhook(h.ctx, request); !errors.Is(err, ErrWebhookReplayDetected) {
+			t.Fatalf("duplicate error = %v, want ErrWebhookReplayDetected", err)
+		}
+		if got := h.sessions.promptCount(); got != 2 {
+			t.Fatalf("prompt count = %d, want 2", got)
+		}
+	})
+
 	t.Run("Should refuse a captured message with a new delivery id", func(t *testing.T) {
 		t.Parallel()
 

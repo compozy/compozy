@@ -2,6 +2,9 @@ package automation
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -181,6 +184,23 @@ func TestParseWebhookEndpointResolvesStableWebhookID(t *testing.T) {
 	if got, want := parsed.WebhookID, "wbh_123"; got != want {
 		t.Fatalf("parsed.WebhookID = %q, want %q", got, want)
 	}
+}
+
+func TestWebhookDeliverySignature(t *testing.T) {
+	t.Parallel()
+	t.Run("Should sign the exact delivery ID byte count and raw body", func(t *testing.T) {
+		t.Parallel()
+		const secret = "test-key"
+		mac := hmac.New(sha256.New, []byte(secret))
+		if _, err := mac.Write([]byte(`v2.1234567890.8.build.42.{"message":"hello"}`)); err != nil {
+			t.Fatal(err)
+		}
+		want := "v2=" + hex.EncodeToString(mac.Sum(nil))
+		got, err := SignWebhookDelivery(secret, time.Unix(1234567890, 0), "build.42", []byte(`{"message":"hello"}`))
+		if err != nil || got != want {
+			t.Fatalf("signature = %q, want %q, error = %v", got, want, err)
+		}
+	})
 }
 
 func TestTriggerEngineRejectsInvalidWebhookSignatureBeforeDispatch(t *testing.T) {
