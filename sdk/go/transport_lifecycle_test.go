@@ -14,6 +14,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 func TestStdioTransportLifecycle(t *testing.T) {
@@ -50,6 +52,54 @@ func TestStdioTransportLifecycle(t *testing.T) {
 		})
 	})
 
+	t.Run("Should deliver an accepted result when the context ends before the writer returns", func(t *testing.T) {
+		t.Parallel()
+		input := newControlledLineReader()
+		defer input.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var transport *StdioTransport
+		writer := transportTestWriter(func(value []byte) (int, error) {
+			transport.processLine(t.Context(), []byte(`{"jsonrpc":"2.0","id":1,"result":"accepted"}`))
+			cancel()
+			return len(value), nil
+		})
+		transport = NewStdioTransport(StdioTransportOptions{Input: input, Output: writer})
+		var result string
+		if err := transport.Call(ctx, "create", nil, &result); err != nil || result != "accepted" {
+			t.Fatalf("Call() = %q, %v", result, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"canceled write", context.Canceled},
+		{"stale revision", NewRPCError(-32603, "Internal error", map[string]string{"code": "view_revision_mismatch"})},
+	} {
+		t.Run("Should recover a panel after a "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			transport := &panelRevisionTransport{err: tc.err}
+			state := &panelSessionState{host: newHostAPI(transport, nil), revision: 1}
+			updates := panelUpdates{state: state, ctx: t.Context()}
+			if err := updates.Append("log"); !errors.Is(err, ErrPanelResetRequired) || !errors.Is(err, tc.err) {
+				t.Fatalf("Append() error = %v, want reset and original failure", err)
+			}
+			if err := updates.Patch(contracts.PatchOp{}); !errors.Is(err, ErrPanelResetRequired) || len(transport.frames) != 1 {
+				t.Fatalf("Patch() error = %v, frames = %v", err, transport.frames)
+			}
+			if err := updates.Reset(Panel{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := updates.Append("log"); err != nil {
+				t.Fatal(err)
+			}
+			if transport.frames[1].Revision != "3" || transport.frames[1].Payload == nil || transport.frames[2].Collection.From != "3" {
+				t.Fatalf("frames = %+v", transport.frames)
+			}
+		})
+	}
 	t.Run("Should reject a canceled context before starting the transport", func(t *testing.T) {
 		t.Parallel()
 
@@ -466,4 +516,21 @@ func closeTestPipe(t *testing.T, pipe interface{ Close() error }) {
 	if err := pipe.Close(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
 		t.Errorf("pipe.Close() error = %v", err)
 	}
+}
+
+type transportTestWriter func([]byte) (int, error)
+
+func (f transportTestWriter) Write(value []byte) (int, error) { return f(value) }
+
+type panelRevisionTransport struct {
+	Transport
+	err    error
+	frames []contracts.ViewFrame
+}
+
+func (p *panelRevisionTransport) Call(_ context.Context, _ string, params any, _ any) error {
+	p.frames = append(p.frames, params.(contracts.ViewFrame))
+	err := p.err
+	p.err = nil
+	return err
 }

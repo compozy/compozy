@@ -3,6 +3,7 @@ package cmdpalette
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -84,7 +85,7 @@ func validateViewCollectionRevision(session *viewSession, collection *ViewCollec
 		return viewValidationError("collection", "client did not declare the collection capability")
 	}
 	if collection.From != session.currentRevision {
-		return viewValidationError("collection.from", "expected current revision %q", session.currentRevision)
+		return errors.Join(ErrViewRevisionMismatch, viewValidationError("collection.from", "expected current revision %q", session.currentRevision))
 	}
 	return nil
 }

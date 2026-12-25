@@ -3,12 +3,16 @@ package compozysdk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
+
+// ErrPanelResetRequired means that the next update must use Reset with a full panel.
+var ErrPanelResetRequired = errors.New("The panel revision is unknown. Call Reset with a complete panel.")
 
 // PanelSession publishes an update to one open view session. Declare view/patch
 // in the extension's permissions before publishing updates.
@@ -27,9 +31,10 @@ type panelSessionState struct {
 	handlers PanelHandlers
 	cancel   context.CancelFunc
 
-	mu         sync.Mutex
-	revision   uint64
-	generation uint64
+	mu            sync.Mutex
+	revision      uint64
+	resetRequired bool
+	generation    uint64
 }
 
 type panelUpdates struct {
@@ -110,6 +115,12 @@ func (s panelUpdates) publish(body contracts.ViewFrame) error {
 		stop := context.AfterFunc(s.ctx, cancel)
 		defer stop()
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if state.resetRequired && body.Payload == nil {
+		return ErrPanelResetRequired
+	}
 	if state.revision == 0 {
 		return NewInvalidParamsError("panel updates require an initial frame", nil)
 	}
@@ -128,10 +139,31 @@ func (s panelUpdates) publish(body contracts.ViewFrame) error {
 	}
 	var result contracts.EmptyResult
 	if err := state.host.Request(ctx, HostAPIMethod(contracts.HostAPIMethodViewPatch), frame, &result); err != nil {
+		if panelRevisionUnknown(err) {
+			// The host might have accepted the frame. Never reuse its revision.
+			state.revision++
+			state.resetRequired = true
+			return errors.Join(ErrPanelResetRequired, err)
+		}
 		return err
 	}
+	state.resetRequired = false
 	state.revision++
 	return nil
+}
+
+func panelRevisionUnknown(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	rpc, ok := errors.AsType[*RPCError](err)
+	if !ok {
+		return false
+	}
+	var data struct {
+		Code string `json:"code"`
+	}
+	return json.Unmarshal(rpc.Data, &data) == nil && data.Code == "view_revision_mismatch"
 }
 
 func (s *panelSessionState) frame(revision, generation uint64, seq int64) contracts.ViewFrame {
