@@ -216,7 +216,10 @@ func readGoFlakes(reader io.Reader) ([]flakeReceipt, error) {
 			)
 		}
 		if result.failed && result.last == "pass" {
-			flakes = append(flakes, flakeReceipt{Suite: "go", Test: name, Attempt: result.attempt, Failure: result.failure})
+			flakes = append(
+				flakes,
+				flakeReceipt{Suite: "go", Test: name, Attempt: result.attempt, Failure: result.failure},
+			)
 		}
 	}
 	// Go repeats ancestor outcomes when rerunning a subtest. Attribute the

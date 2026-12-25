@@ -105,7 +105,8 @@ func recordDaemonFailure(
 	homePaths compozyconfig.HomePaths,
 	failure error,
 ) {
-	if failure == nil || errors.Is(failure, errServiceKeepAlive) || homePaths.LogFile == "" || serviceDaemonConflict(failure) {
+	if failure == nil || errors.Is(failure, errServiceKeepAlive) || homePaths.LogFile == "" ||
+		serviceDaemonConflict(failure) {
 		return
 	}
 	// A running daemon owns its log file, and a second writer can damage it.

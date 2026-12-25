@@ -63,11 +63,16 @@ func TestUserServiceIsolation(t *testing.T) {
 	for _, platform := range []string{linuxPlatform, darwinPlatform} {
 		t.Run("Should keep the registered home for "+platform, func(t *testing.T) {
 			t.Parallel()
-			manager := Manager{operatorHome: t.TempDir(), home: "/test/first", binary: "/bin/compozy", platform: platform,
+			manager := Manager{
+				operatorHome: t.TempDir(),
+				home:         "/test/first",
+				binary:       "/bin/compozy",
+				platform:     platform,
 				command: func(context.Context, string, ...string) (string, error) {
 					t.Fatal("unexpected service command")
 					return "", nil
-				}}
+				},
+			}
 			path, data := manager.unitPath(), []byte(manager.unit())
 			if platform == darwinPlatform {
 				var err error
@@ -104,7 +109,10 @@ func TestUserServiceInstall(t *testing.T) {
 			binary:       "/bin/compozy",
 			platform:     linuxPlatform,
 		}
-		if err := writeService(manager.unitPath(), []byte("ExecStart=/bin/old\nEnvironment="+systemdQuote("COMPOZY_HOME="+manager.home)+"\n")); err != nil {
+		if err := writeService(
+			manager.unitPath(),
+			[]byte("ExecStart=/bin/old\nEnvironment="+systemdQuote("COMPOZY_HOME="+manager.home)+"\n"),
+		); err != nil {
 			t.Fatal(err)
 		}
 		var commands []string
@@ -352,12 +360,14 @@ func TestSystemdSystemRestart(t *testing.T) {
 	t.Parallel()
 	t.Run("Should let the owner restart a system daemon without a privileged command", func(t *testing.T) {
 		t.Parallel()
-		if !inSystemdSystemUnit("0::/system.slice/compozy.service\n") || inSystemdSystemUnit("0::/user.slice/app.slice/compozy.service\n") {
+		if !inSystemdSystemUnit("0::/system.slice/compozy.service\n") ||
+			inSystemdSystemUnit("0::/user.slice/app.slice/compozy.service\n") {
 			t.Fatal("wrong system unit match")
 		}
 		const output = "Restart=on-failure\nMainPID=123\n"
 		owner, err := systemdSystemSupervisor(output, "123")
-		if err != nil || owner != systemManager || !errors.Is(owner.RestartAfterShutdown(t.Context()), ErrRestartSystemUnit) {
+		if err != nil || owner != systemManager ||
+			!errors.Is(owner.RestartAfterShutdown(t.Context()), ErrRestartSystemUnit) {
 			t.Fatalf("restart owner = %q, %v", owner, err)
 		}
 		if got, err := systemdSystemSupervisor(output, "124"); got != "" || err != nil {

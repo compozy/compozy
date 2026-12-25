@@ -108,13 +108,18 @@ func TestSaveBootstrapConfigPreservesOperatorSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, paths.ConfigFile, "[defaults]\nagent = \"reviewer\"\n[permissions]\nmode = \""+string(mode)+"\"\n")
+			writeFile(
+				t,
+				paths.ConfigFile,
+				"[defaults]\nagent = \"reviewer\"\n[permissions]\nmode = \""+string(mode)+"\"\n",
+			)
 			for _, provider := range []string{"codex", "claude"} {
 				cfg, err := SaveBootstrapConfig(paths, provider, "a-model")
 				if err != nil {
 					t.Fatal(err)
 				}
-				if cfg.Defaults.Agent != "reviewer" || cfg.Permissions.Mode != mode || cfg.Defaults.Provider != provider {
+				if cfg.Defaults.Agent != "reviewer" || cfg.Permissions.Mode != mode ||
+					cfg.Defaults.Provider != provider {
 					t.Fatalf("bootstrap defaults = %+v, permissions = %q", cfg.Defaults, cfg.Permissions.Mode)
 				}
 			}

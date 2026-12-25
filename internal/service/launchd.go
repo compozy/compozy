@@ -97,7 +97,9 @@ func (m *Manager) plist() ([]byte, error) {
 	b.WriteString(xml.Header)
 	b.WriteString("<plist version=\"1.0\"><dict><key>Label</key><string>" + launchLabel + "</string>")
 	b.WriteString("<key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>")
-	b.WriteString("<key>ExitTimeOut</key><integer>" + strconv.Itoa(int(serviceShutdownTimeout/time.Second)) + "</integer>")
+	b.WriteString(
+		"<key>ExitTimeOut</key><integer>" + strconv.Itoa(int(serviceShutdownTimeout/time.Second)) + "</integer>",
+	)
 	b.WriteString("<key>ProgramArguments</key><array><string>")
 	if err := xml.EscapeText(&b, []byte(m.binary)); err != nil {
 		return nil, err

@@ -363,7 +363,8 @@ func (s *liveState) rearm(behavior, badge string, now time.Time, delay time.Dura
 		s.endedAt = now
 	}
 	// The first poll can observe a five-minute permission up to one interval late.
-	if behavior == liveAsk && !s.waitingSince.IsZero() && s.endedAt.Sub(s.waitingSince) >= 5*time.Minute-liveRearmInterval {
+	if behavior == liveAsk && !s.waitingSince.IsZero() &&
+		s.endedAt.Sub(s.waitingSince) >= 5*time.Minute-liveRearmInterval {
 		return true
 	}
 	return now.Sub(s.endedAt) >= delay
