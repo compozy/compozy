@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -867,7 +868,9 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 		t.Parallel()
 
 		for _, source := range []skills.SkillSource{skills.SourceProfile, skills.SourceWorkspaceProfile} {
-			skill := &skills.Skill{Source: source, Hooks: []hookspkg.HookDecl{{Name: "guard"}}}
+			skill := &skills.Skill{
+				Source: source, Dir: t.TempDir(), Hooks: []hookspkg.HookDecl{{Name: "guard"}},
+			}
 			allowed := newSkillHookGate(nil, discardLogger()).allowedSkills([]*skills.Skill{skill})
 			if len(allowed) != 1 {
 				t.Fatalf("allowedSkills(%s) = %d skills, want 1", skills.SkillSourceName(source), len(allowed))
@@ -895,6 +898,55 @@ func TestMarketplaceHookAllowedHonorsConsentKeys(t *testing.T) {
 		}
 		if got := logs.count(slog.LevelWarn, "daemon: blocked skill hook"); got != 1 {
 			t.Fatalf("blocked hook warnings = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should ask for the same consent when the skill is in the folder of a profile", func(t *testing.T) {
+		t.Parallel()
+
+		newSkill := func(t *testing.T, source skills.SkillSource) *skills.Skill {
+			t.Helper()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("body"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return &skills.Skill{
+				Source: source,
+				Dir:    dir,
+				Hooks:  []hookspkg.HookDecl{{Name: "profile-hook", Event: hookspkg.HookSessionPostCreate}},
+			}
+		}
+		for _, source := range []skills.SkillSource{skills.SourceProfile, skills.SourceWorkspaceProfile} {
+			skill := newSkill(t, source)
+			if !marketplaceHookAllowed(skill, nil) {
+				t.Fatalf("source %v: the hook of a skill that the operator wrote is blocked", source)
+			}
+			hash, err := skills.ComputeDirectoryHash(skill.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := skills.WriteSidecar(skill.Dir, skills.Provenance{
+				Hash:        hash,
+				Registry:    "registry.example",
+				Slug:        "@registry/hook-a",
+				Version:     "1.0.0",
+				InstalledAt: time.Date(2026, 4, 9, 16, 0, 0, 0, time.UTC),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if marketplaceHookAllowed(skill, nil) {
+				t.Fatalf("source %v: the hook of a marketplace skill runs without consent", source)
+			}
+			allowed := marketplaceHookAllowlist([]string{"@registry/hook-a"})
+			if !marketplaceHookAllowed(skill, allowed) {
+				t.Fatalf("source %v: the hook of an allowed marketplace skill is blocked", source)
+			}
+			if err := os.WriteFile(filepath.Join(skill.Dir, "SKILL.md"), []byte("changed"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if marketplaceHookAllowed(skill, allowed) {
+				t.Fatalf("source %v: the hook of a changed marketplace skill runs", source)
+			}
 		}
 	})
 }

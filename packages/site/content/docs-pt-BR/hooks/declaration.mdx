@@ -14,13 +14,40 @@ Uma declaração de hook vincula um evento a um executor. O matcher determina se
 
 ## Origens das declarações
 
-| Origem             | Onde declarar                                                        | Observações                                                                                                                                                                                                                                                          |
-| ------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`           | `[[hooks.declarations]]` no TOML de configuração do CompozyOS        | A resolução do workspace carrega declarações das configurações globais e do workspace.                                                                                                                                                                               |
-| `agent_definition` | `hooks:` em YAML ou `[[hooks]]` em TOML no frontmatter de `AGENT.md` | O CompozyOS restringe o matcher ao nome do agente e recusa um `matcher.agent_name` conflitante.                                                                                                                                                                      |
-| `skill`            | `metadata.compozy.hooks` no frontmatter de `SKILL.md`                | Hooks de skills do Marketplace ficam bloqueados, salvo autorização em `skills.allowed_marketplace_hooks`. Os hooks de uma skill do perfil `default` são executados apenas nas sessões desse perfil. Hooks de skills dentro da pasta de um agente não são executados. |
-| `extension`        | `[[resources.hooks]]` em `extension.toml` ou `extension.json`        | Os hooks de extensões são executados na raiz da extensão e recebem `metadata.extension`. A lista é gerada a partir dos eventos de hooks aceitos pelo SDK para extensões em subprocessos.                                                                             |
-| `native`           | Apenas no código do daemon                                           | Usado pelos hooks internos do runtime com executores em Go. Os usuários não devem declarar hooks `native`.                                                                                                                                                           |
+| Origem             | Onde declarar                                                        | Observações                                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`           | `[[hooks.declarations]]` no TOML de configuração do CompozyOS        | Arquivos de configuração do usuário, do perfil e do workspace. Consulte a próxima seção.                                                                                                 |
+| `agent_definition` | `hooks:` em YAML ou `[[hooks]]` em TOML no frontmatter de `AGENT.md` | O CompozyOS restringe o matcher ao nome do agente e recusa um `matcher.agent_name` conflitante.                                                                                          |
+| `skill`            | `metadata.compozy.hooks` no frontmatter de `SKILL.md`                | Hooks de skills do Marketplace ficam bloqueados, salvo autorização em `skills.allowed_marketplace_hooks`. Hooks de skills dentro da pasta de um agente não são executados.               |
+| `extension`        | `[[resources.hooks]]` em `extension.toml` ou `extension.json`        | Os hooks de extensões são executados na raiz da extensão e recebem `metadata.extension`. A lista é gerada a partir dos eventos de hooks aceitos pelo SDK para extensões em subprocessos. |
+| `native`           | Apenas no código do daemon                                           | Usado pelos hooks internos do runtime com executores em Go. Os usuários não devem declarar hooks `native`.                                                                               |
+
+## Onde um hook é executado
+
+Um hook é executado para o trabalho que lê a declaração dele.
+
+| Declarado em                                          | Executado para                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `config.toml`, um agente ou uma skill do usuário      | Trabalho de cada perfil ativo, em cada workspace e no [escopo do usuário](/docs/user-scope) |
+| `config.toml`, um agente ou uma skill de um perfil    | Trabalho desse perfil, em cada workspace e no escopo do usuário                             |
+| `config.toml`, um agente ou uma skill de um workspace | Trabalho nesse workspace, para cada perfil ativo                                            |
+| A pasta de um perfil em um workspace                  | Trabalho desse perfil nesse workspace                                                       |
+
+Uma declaração em uma camada mais específica substitui a declaração com o mesmo `name`. Para desativar um
+hook em um perfil ou em um workspace, repita a declaração ali com `enabled = false`.
+
+`matcher.workspace_id` e `matcher.workspace_root` limitam um hook ao workspace que eles indicam. Esse hook
+não é executado no escopo do usuário.
+
+O comando de um hook começa na raiz do workspace. No escopo do usuário, ele começa em
+[`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use um caminho absoluto em um hook que é
+executado nos dois casos.
+
+Os eventos `remote.push.*` não pertencem a nenhum workspace. Um hook do usuário ou de um perfil é executado
+uma vez para cada um desses eventos e começa em `user_scope.work_dir`.
+
+Execute `compozy hooks list` para ver os hooks do perfil ativo. Adicione `--workspace <id>` para ver os hooks
+que são executados em um workspace.
 
 ## Referência dos campos
 

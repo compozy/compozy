@@ -16,6 +16,7 @@
 - A tool descriptor's `remote_scope` is the scope required for a remote operator invocation. Send `workspace_id` to select a target workspace. The destination applies its operator policy. Supplying `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `remote_caller_override_forbidden`.
 - The controller bridge accepts local operators. It returns `app_token_route_forbidden` for app tokens and `agent_scope_denied` for identified agent callers. The controller renews the device credential five minutes before expiry on the current tunnel.
 - Account, controller registry, agent-kernel, and computer link and unlink routes return `route_not_remote` through a tunnel. A second bridge hop returns `remote_bridge_not_transitive`.
+- The controller checks an open tunnel at regular intervals and keeps it through one slow answer. It closes the tunnel after two missed checks in a row when the computer has another route, and after three when it has one. After a loss it tries again each second for 30 seconds, then less often, up to one time each minute. `compozy computer status <name|id> --json` gives the current state. Do not remove and add a computer to reconnect it.
 - A bridged request returns `computer_offline` only when the tunnel is closed. On an open tunnel, a timed-out request returns `computer_response_timeout` and another failure returns `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the target starts the agent runtime.
 - `compozy computer rename <name|id> <new-name>` renames an added computer on the account first and then here, through `PATCH /api/computers/{id}` with `name`. If Cloud refuses, the local name stays as it was. `compozy computer rename local <new-name>` renames this computer instead. Names are 1 to 128 bytes without control characters, and `local` is reserved.
 - `compozy computer remove <name|id>` removes the local entry. `--unlink` also frees the account slot. Use `compozy computer routes <name|id> remove <kind:address>` to remove a learned address.
@@ -133,6 +134,18 @@ The same operations are available over HTTP and UDS under `/api/remote`. Use `co
 
 Link and unlink the host through its local API, or remove its link from the cloud account page. A trusted device with `remote:admin` can use `PATCH /api/remote/devices/{id}` and `DELETE /api/remote/devices/{id}` through a tunnel. Scopes apply to the receiving computer and revocation applies to the account. These operations use the requesting device's proof on a link-only SSH host.
 
+If remote access is on but cannot start, the daemon and local sessions continue, and the remote status has a `diagnosis` with `code` and `message`. The daemon tries again automatically.
+
+| `diagnosis.code`               | Action                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `remote_port_in_use`           | Stop the other program or change the port in `remote.listener`.                                                           |
+| `remote_address_unavailable`   | Check the network or change the address in `remote.listener`.                                                             |
+| `remote_keys_missing`          | Ask the operator to run `compozy remote link`. The computer gets a new ID. The computer that has the keys keeps its link. |
+| `remote_key_store_unavailable` | Ask the operator to unlock the credential store of the operating system.                                                  |
+| `remote_start_failed`          | Read the daemon log.                                                                                                      |
+
+`429 remote_tunnel_limit` means that too many connections wait for a sign-in or that too many sign-in attempts had invalid credentials. Wait one minute. Connections that are already signed in continue.
+
 ## Phone app and push
 
 A phone is a device of kind `mobile`: one sign-in of the CompozyOS app on an iPhone or Android phone. The UI label is "Phone". Each sign-in enrolls a new device. A phone is never admin, holds only `sessions:operate`, and reaches a computer only through the hosted route.
@@ -192,7 +205,7 @@ Hooks observe `remote.push.sent` and `remote.push.failed` with `event_id`, `kind
 
 ## Hosted route and webhook ingress
 
-On a linked Pro computer, run `compozy remote cloud-route enable`. Read `cloud_route.hostname`, `cloud_route.state`, and any `cloud_route.diagnosis` from local remote status. `ready` means the assigned public hostname passed TLS validation and returned this computer's descriptor. The host retries and reports a diagnosis when the public TLS handshake fails or when Cloudflare port 7844 is blocked. The controller discovers the hostname through the account list and tries it after direct and SSH. If the hosted route fails TLS, `compozy computer status <id> --json` reports `hosted_route_tls_failed` when that route explains the connection failure. Turning the hosted route off with `compozy remote cloud-route disable` or unlinking removes the tunnel. If provisioning returns `hosted_route_taken_down`, send the operator to support@compozy.com.
+On a linked Pro computer, run `compozy remote cloud-route enable`. Read `cloud_route.hostname`, `cloud_route.state`, and any `cloud_route.diagnosis` from local remote status. Use `cloud_route.diagnosis_code` for decisions: `hosted_cloud_unavailable`, `hosted_connector_download_failed`, `hosted_connector_start_failed`, `hosted_connector_stopped`, `hosted_connector_timeout`, `hosted_port_blocked`, `hosted_route_tls_failed`, `hosted_dns_failed` or `hosted_descriptor_missing`. A listener that cannot open gives a remote access code such as `remote_port_in_use`. `ready` means the assigned public hostname passed TLS validation and returned this computer's descriptor. The host retries after each failure. The controller discovers the hostname through the account list and tries it after direct and SSH. If the hosted route fails TLS, `compozy computer status <id> --json` reports `hosted_route_tls_failed` when that route explains the connection failure. Turning the hosted route off with `compozy remote cloud-route disable` or unlinking removes the tunnel. If provisioning returns `hosted_route_taken_down`, send the operator to support@compozy.com.
 
 If the system resolver returns a negative answer for the assigned hostname, the host retries the readiness probe through Cloudflare's public resolver. If the probe cannot resolve the hostname, read `cloud_route.diagnosis`. If a webhook binding returns `503 webhook_ingress_unavailable`, wait for `cloud_route.state` to report `ready` before retrying the binding.
 

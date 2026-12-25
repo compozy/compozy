@@ -666,7 +666,7 @@ func TestHookBindingPublisherHoldsBrokenSources(t *testing.T) {
 		f.publisher, err = new(Daemon).newHookBindingPublisher(&bootState{
 			logger: discardLogger(), resourceKernel: kernel, resourceCodecs: codecs, heldSources: f.tracker,
 		}, runtime, []hookBindingDeclarationProvider{
-			workspaceDeclarationProvider(nil, registry, resolver, nil, discardLogger()),
+			workspaceDeclarationProvider(nil, registry, resolver, nil, nil, discardLogger()),
 		})
 		if err != nil {
 			t.Fatalf("newHookBindingPublisher() error = %v", err)

@@ -102,28 +102,52 @@ func filterHookDeclsBySource(decls []hookspkg.HookDecl, source hookspkg.HookSour
 	return filtered
 }
 
-// scopeWorkspaceHookDecls binds workspace hook declarations to the registered runtime identity.
+// scopeWorkspaceHookDecls binds workspace hook declarations to the registered runtime identity. A declaration
+// that names another project does not run here.
 func scopeWorkspaceHookDecls(
 	decls []hookspkg.HookDecl,
 	resolved *workspacepkg.ResolvedWorkspace,
 ) []hookspkg.HookDecl {
 	scoped := make([]hookspkg.HookDecl, 0, len(decls))
 	for _, decl := range decls {
+		if resolved != nil && !hookMatchesProject(decl, resolved) {
+			continue
+		}
 		cloned := cloneDaemonHookDecl(decl)
 		if resolved != nil {
 			if strings.TrimSpace(cloned.WorkingDir) == "" {
 				cloned.WorkingDir = strings.TrimSpace(resolved.RootDir)
 			}
-			if hookspkg.MatcherFieldAllowedForEvent(cloned.Event, hooksBridgeWorkspaceIDKey) {
+			if hookEventNamesProject(cloned.Event) {
 				cloned.Matcher.WorkspaceID = strings.TrimSpace(resolved.ID)
 			}
-			if hookspkg.MatcherFieldAllowedForEvent(cloned.Event, "workspace_root") {
+			// Work without a project has no project folder to compare.
+			if resolved.Scope != workspacepkg.ScopeUser &&
+				hookspkg.MatcherFieldAllowedForEvent(cloned.Event, "workspace_root") {
 				cloned.Matcher.WorkspaceRoot = strings.TrimSpace(resolved.RootDir)
 			}
 		}
 		scoped = append(scoped, cloned)
 	}
 	return scoped
+}
+
+func hookEventNamesProject(event hookspkg.HookEvent) bool {
+	return hookspkg.MatcherFieldAllowedForEvent(event, hooksBridgeWorkspaceIDKey)
+}
+
+// hookMatchesProject accepts the registered ID and the durable ID, because both identify the project to an operator.
+func hookMatchesProject(decl hookspkg.HookDecl, resolved *workspacepkg.ResolvedWorkspace) bool {
+	if !hookEventNamesProject(decl.Event) {
+		return true
+	}
+	named := hookspkg.HookMatcher{WorkspaceID: decl.Matcher.WorkspaceID, WorkspaceRoot: decl.Matcher.WorkspaceRoot}
+	return slices.ContainsFunc([]string{resolved.ID, resolved.WorkspaceID}, func(projectID string) bool {
+		return named.MatchesWorktree(hookspkg.WorktreeContext{
+			WorkspaceID:   projectID,
+			WorkspaceRoot: resolved.RootDir,
+		})
+	})
 }
 
 func scopeWorkspaceAgentHookDecls(

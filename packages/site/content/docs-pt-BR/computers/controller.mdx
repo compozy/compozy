@@ -19,6 +19,8 @@ O controlador mantém a entrada enquanto o computador está offline. Ele prefere
 
 Se a negociação TLS pública da rota hospedada falhar e não houver outra rota funcional, `compozy computer status <id> --json` pode indicar `hosted_route_tls_failed` em `diagnosis.code`. No destino, confira a rota hospedada com `compozy remote status --json`.
 
+O controlador verifica em intervalos regulares o túnel aberto para um computador. Uma resposta lenta não encerra a conexão. O controlador encerra a conexão após duas verificações seguidas sem resposta quando o computador tem outra rota, e após três quando ele tem uma única rota. Depois de uma perda, ele tenta se conectar a cada segundo por 30 segundos. Em seguida, tenta com menos frequência, até uma vez por minuto. Uma nova lista de rotas não encerra uma conexão que funciona.
+
 Uma solicitação encaminhada só retorna `computer_offline` quando o controlador não tem um túnel aberto para o computador. Se o túnel continuar aberto e o computador demorar demais para responder, a solicitação retorna `computer_response_timeout`. Outras falhas retornam `computer_request_failed`. Um prompt pode aguardar até 5 minutos e 15 segundos enquanto o computador inicia o agente.
 
 ## Veja sessões de computadores vinculados

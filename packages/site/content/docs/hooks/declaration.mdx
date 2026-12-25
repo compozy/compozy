@@ -15,13 +15,40 @@ agent definitions, skills, and extension manifests into one deterministic pipeli
 
 ## Declaration Sources
 
-| Source             | Where to declare                                              | Notes                                                                                                                                                                                                                                |
-| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config`           | `[[hooks.declarations]]` in CompozyOS config TOML             | Global and workspace config declarations are loaded through workspace resolution.                                                                                                                                                    |
-| `agent_definition` | `hooks:` YAML or `[[hooks]]` TOML frontmatter in `AGENT.md`   | CompozyOS scopes the matcher to that agent name. A conflicting `matcher.agent_name` is rejected.                                                                                                                                     |
-| `skill`            | `metadata.compozy.hooks` in `SKILL.md` frontmatter            | Marketplace skill hooks are blocked unless allowed by `skills.allowed_marketplace_hooks`. The hooks of a skill in the `default` profile run only in the sessions of that profile. Hooks of skills inside an agent folder do not run. |
-| `extension`        | `[[resources.hooks]]` in `extension.toml` or `extension.json` | Extension hooks run from the extension root and receive `metadata.extension`. Generated from the SDK's supported hook events for subprocess extensions.                                                                              |
-| `native`           | Daemon code only                                              | Used by built-in runtime hooks with Go executors. Users should not declare `native` hooks.                                                                                                                                           |
+| Source             | Where to declare                                              | Notes                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`           | `[[hooks.declarations]]` in CompozyOS config TOML             | User, profile, and workspace config files. See the next section.                                                                                        |
+| `agent_definition` | `hooks:` YAML or `[[hooks]]` TOML frontmatter in `AGENT.md`   | CompozyOS scopes the matcher to that agent name. A conflicting `matcher.agent_name` is rejected.                                                        |
+| `skill`            | `metadata.compozy.hooks` in `SKILL.md` frontmatter            | Marketplace skill hooks are blocked unless allowed by `skills.allowed_marketplace_hooks`. Hooks of skills inside an agent folder do not run.            |
+| `extension`        | `[[resources.hooks]]` in `extension.toml` or `extension.json` | Extension hooks run from the extension root and receive `metadata.extension`. Generated from the SDK's supported hook events for subprocess extensions. |
+| `native`           | Daemon code only                                              | Used by built-in runtime hooks with Go executors. Users should not declare `native` hooks.                                                              |
+
+## Where a Hook Runs
+
+A hook runs for the work that reads its declaration.
+
+| Declared in                                        | Runs for                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `config.toml`, an agent, or a skill of the user    | Work of each active profile, in each workspace and in the [User scope](/docs/user-scope) |
+| `config.toml`, an agent, or a skill of a profile   | Work of that profile, in each workspace and in the User scope                            |
+| `config.toml`, an agent, or a skill of a workspace | Work in that workspace, for each active profile                                          |
+| The folder of a profile in a workspace             | Work of that profile in that workspace                                                   |
+
+A declaration in a more specific layer replaces the declaration with the same `name`. To switch off a
+hook for one profile or one workspace, repeat the declaration there with `enabled = false`.
+
+`matcher.workspace_id` and `matcher.workspace_root` limit a hook to the workspace that they name. Such a
+hook does not run for User work.
+
+A hook command starts in the workspace root. For User work, it starts in
+[`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use an absolute path in a hook that
+runs in both.
+
+`remote.push.*` events belong to no workspace. A hook of the user or of a profile runs one time for each of
+these events and starts in `user_scope.work_dir`.
+
+Run `compozy hooks list` to see the hooks of the active profile. Add `--workspace <id>` to see the hooks that
+run in one workspace.
 
 ## Field Reference
 

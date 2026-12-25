@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -97,34 +98,37 @@ func marketplaceHookAllowed(skill *skills.Skill, allowedMarketplaceHooks map[str
 	}
 
 	switch skill.Source {
-	case skills.SourceBundled, skills.SourceUser, skills.SourceProfile, skills.SourceAdditional,
-		skills.SourceWorkspace, skills.SourceWorkspaceProfile:
+	case skills.SourceBundled, skills.SourceUser, skills.SourceAdditional, skills.SourceWorkspace:
 		return true
+	case skills.SourceProfile, skills.SourceWorkspaceProfile:
+		return profileSkillHookAllowed(skill, allowedMarketplaceHooks)
 	case skills.SourceMarketplace:
-		for _, key := range marketplaceHookConsentKeys(skill) {
-			if _, ok := allowedMarketplaceHooks[key]; ok {
-				return true
-			}
-		}
-		return false
+		return marketplaceHookConsented(skill.Provenance, allowedMarketplaceHooks)
 	default:
 		return false
 	}
 }
 
-func marketplaceHookConsentKeys(skill *skills.Skill) []string {
-	if skill == nil || skill.Provenance == nil {
+func marketplaceHookConsented(provenance *skills.Provenance, allowedMarketplaceHooks map[string]struct{}) bool {
+	return slices.ContainsFunc(marketplaceHookConsentKeys(provenance), func(key string) bool {
+		_, ok := allowedMarketplaceHooks[key]
+		return ok
+	})
+}
+
+func marketplaceHookConsentKeys(provenance *skills.Provenance) []string {
+	if provenance == nil {
 		return nil
 	}
 
 	keys := make([]string, 0, 3)
-	if slug := strings.TrimSpace(skill.Provenance.Slug); slug != "" {
+	if slug := strings.TrimSpace(provenance.Slug); slug != "" {
 		keys = append(keys, slug)
-		if registry := strings.TrimSpace(skill.Provenance.Registry); registry != "" {
+		if registry := strings.TrimSpace(provenance.Registry); registry != "" {
 			keys = append(keys, registry+":"+slug)
 		}
 	}
-	if hash := strings.TrimSpace(skill.Provenance.Hash); hash != "" {
+	if hash := strings.TrimSpace(provenance.Hash); hash != "" {
 		keys = append(keys, hash)
 	}
 

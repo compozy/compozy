@@ -69,6 +69,27 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
     Check that the script does not run and that `Set-Cookie`, `Location` and `Access-Control-*` headers are absent.
     Make a fixture target answer with a redirect. Check that the controller returns `computer_request_failed`.
     Check that images, video, audio, PDF previews and extension panels of the target continue to load.
+24. On the target, turn on remote access and stop the daemon. Start another program on the port of `remote.listener`.
+    Start the daemon. Check that it runs and that a local session answers a prompt.
+    Check that `compozy remote status` and **Settings → Computers** give the reason in English and in Portuguese.
+    Check that `compozy remote status --json` returns `diagnosis.code` as `remote_port_in_use`.
+    Stop the other program. Check that remote access starts without a restart and that the reason disappears.
+    Repeat with a locked credential store and check for `remote_key_store_unavailable`. Not walked.
+25. Copy the home folder of a linked computer to a second computer without its credential store entries.
+    Start the daemon there. Check for `remote_keys_missing` and working local sessions.
+    Block Compozy Cloud and run `compozy remote link`. Check that the command fails and that the reason stays.
+    Restore Compozy Cloud. Turn **Remote access** off and on. Check that this computer gets a new ID.
+    Check that the first computer keeps its ID and its connections. Not walked.
+26. Set `remote.direct.enabled` to `true` and keep a bridged stream open. Change the network of the target.
+    Check that the new addresses appear in `compozy remote status --json` within about one minute.
+    Check that the controller learns the new addresses and that a connection that still works stays open. Not walked.
+27. Hold the answers of the target for 3 seconds during one health check. Check that the bridged stream continues.
+    Then stop the network of the target. Check that the controller reports the loss within 10 seconds.
+    Keep the network off for 5 minutes. Check that the attempts become less frequent, up to one each minute.
+    Restore the network. Check that the computer connects again without **Retry now**. Not walked.
+28. On a linked Pro host, block the download of the hosted route connector, then its start, then port 7844.
+    Check that `cloud_route.diagnosis_code` names each cause and that Settings shows it in both languages.
+    Check that the daemon log has one line for each change of the route state and no credential. Not walked.
 
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.

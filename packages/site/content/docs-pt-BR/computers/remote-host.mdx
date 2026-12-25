@@ -31,9 +31,27 @@ O computador usa a própria chave para salvar o novo nome na conta. Ele mantém 
 
 Por padrão, o encaminhamento SSH usa o endereço de loopback `127.0.0.1:47823`. Para aceitar conexões também pela rede local ou tailnet, defina `remote.direct.enabled = true`. Você pode limitar o acesso a endereços específicos em `remote.direct.addresses`. Nas duas rotas, o computador verifica as autorizações do dispositivo e a prova de posse dentro do túnel criptografado.
 
+Quando a rede do computador muda, o daemon abre os novos endereços e envia a lista atual ao Compozy Cloud em cerca de um minuto. Um endereço indisponível não interrompe os outros endereços.
+
+Cada porta de escuta limita as conexões que aguardam o login e as tentativas de login com credenciais inválidas. Ao atingir um limite, uma nova conexão recebe `429 remote_tunnel_limit`. Um computador ou celular que já fez login mantém a conexão.
+
 O HTTP local e o UDS compartilham as mesmas rotas remotas, inclusive `GET /api/remote`, para consultar o status, as configurações do vínculo e os dispositivos. A ferramenta `compozy__remote_status` informa aos agentes o mesmo status que a CLI exibe em JSON.
 
 Use HTTP local ou UDS no computador para chamar `POST /api/remote/link` ou `DELETE /api/remote/link`. Você também pode remover o vínculo do computador pela conta no Compozy Cloud.
+
+### Quando o acesso remoto não inicia
+
+Se o acesso remoto não puder iniciar, o daemon e as sessões locais continuam funcionando. **Configurações → Computadores** e `compozy remote status` mostram o motivo. `compozy remote status --json` o retorna em `diagnosis`, com um `code` e uma `message`. O daemon tenta novamente de forma automática.
+
+| `diagnosis.code`               | Causa e ação                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `remote_port_in_use`           | Outro programa usa a porta de `remote.listener`. Pare esse programa ou altere a porta.                                                                                               |
+| `remote_address_unavailable`   | O computador não consegue usar o endereço de `remote.listener`. Verifique a rede ou altere o endereço.                                                                               |
+| `remote_keys_missing`          | As chaves do vínculo não estão neste computador, por exemplo, após uma cópia do diretório inicial do CompozyOS. Execute `compozy remote link` ou desative e ative **Acesso remoto**. |
+| `remote_key_store_unavailable` | O armazenamento de credenciais do sistema operacional está bloqueado ou indisponível. Desbloqueie-o.                                                                                 |
+| `remote_start_failed`          | Outro erro impediu o início. Consulte o log do daemon.                                                                                                                               |
+
+Um vínculo sem as chaves não volta a funcionar neste computador. Um novo vínculo dá a este computador um novo ID e usa o nome do host como nome. Adicione-o novamente nos dispositivos. O computador que ainda tem as chaves mantém o vínculo dele.
 
 ## Permissões do operador
 
@@ -55,7 +73,7 @@ Um dispositivo com acesso ao terminal pode executar comandos como o usuário do 
 
 Em um computador vinculado com Compozy Pro, execute `compozy remote cloud-route enable`. O Compozy Cloud atribui um nome de host em `compozy.run`. No primeiro uso, o daemon baixa e verifica o conector. O conector abre uma conexão de saída com a Cloudflare e encaminha as solicitações para a porta de escuta da rota hospedada, por padrão em `127.0.0.1:47824`.
 
-Use `compozy remote status --json` para consultar o nome de host atribuído e o estado da rota. A rota informa `ready` quando o nome de host público passa na verificação de TLS e retorna o descritor deste computador. Se o TLS falhar, o daemon tenta novamente e informa o problema em `cloud_route.diagnosis`. Se aparecer **A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)**, permita a conexão de saída pela porta 7844.
+Use `compozy remote status --json` para consultar o nome de host atribuído e o estado da rota. A rota informa `ready` quando o nome de host público passa na verificação de TLS e retorna o descritor deste computador. Após uma falha, o daemon tenta novamente e informa o problema em `cloud_route.diagnosis`, com um nome estável em `cloud_route.diagnosis_code`. O log do daemon tem uma linha para cada mudança no estado da rota. Se aparecer **A rota hospedada não consegue acessar a Cloudflare (porta 7844 bloqueada)**, permita a conexão de saída pela porta 7844.
 
 Se o resolvedor do sistema retornar uma resposta DNS negativa para o nome de host atribuído, o daemon tenta novamente pelo resolvedor público da Cloudflare. Só a verificação de prontidão usa essa alternativa. Se a verificação não resolver o nome de host, consulte `cloud_route.diagnosis`.
 

@@ -97,6 +97,7 @@ func workspaceDeclarationProvider(
 	skillsRegistry *skills.Registry,
 	registry workspaceRegistryReader,
 	workspaceResolver workspacepkg.RuntimeResolver,
+	profiles extensionProfileCatalog,
 	allowedMarketplaceHooks []string,
 	logger *slog.Logger,
 ) hookBindingDeclarationProvider {
@@ -106,6 +107,13 @@ func workspaceDeclarationProvider(
 	gate := newSkillHookGate(allowedMarketplaceHooks, logger)
 
 	return func(ctx context.Context) (hookBindingDeclarations, error) {
+		load := func(resolved *workspacepkg.ResolvedWorkspace) (projectHookDeclarations, error) {
+			return declareProjectHooks(ctx, skillsRegistry, resolved, gate)
+		}
+		lenses, err := newHookProfileLenses(ctx, registry, workspaceResolver, profiles, load, logger)
+		if err != nil {
+			return hookBindingDeclarations{}, err
+		}
 		// One registry snapshot per rebuild keeps config, agent and skill hooks
 		// scoped to the same roots. The next rebuild rechecks missing roots.
 		workspaces, held, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
@@ -113,10 +121,15 @@ func workspaceDeclarationProvider(
 			return hookBindingDeclarations{}, err
 		}
 
-		projects := make([]projectHookDeclarations, 0, len(workspaces))
+		projects := make([]projectHookDeclarations, 0, len(workspaces)+1)
+		withoutProject, err := lenses.withoutProject(ctx)
+		if err != nil {
+			return hookBindingDeclarations{}, err
+		}
+		projects = append(projects, withoutProject)
 		for idx := range workspaces {
 			resolved := &workspaces[idx]
-			project, err := declareProjectHooks(ctx, skillsRegistry, resolved, gate)
+			project, err := lenses.inProject(ctx, resolved)
 			if err != nil {
 				if ctx.Err() != nil {
 					return hookBindingDeclarations{}, err

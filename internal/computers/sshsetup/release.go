@@ -139,6 +139,8 @@ func installFailure(t target, result commandResult, err error) error {
 	switch result.code {
 	case 65:
 		return errChecksum
+	case 75:
+		return errInstallBusy
 	case 22:
 		line := strings.TrimSpace(string(result.stderr))
 		if _, last, ok := strings.CutLast(line, "\n"); ok {

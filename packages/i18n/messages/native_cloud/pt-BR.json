@@ -88,5 +88,6 @@
     "native_cloud_new_login": "Novo login em {device}",
     "native_cloud_revoke": "Revogar acesso deste dispositivo",
     "native_cloud_remove_login": "Entre novamente para remover este dispositivo.",
+    "native_cloud_sign_in_notice_help": "Este link funciona apenas com o login Google da conta. Se você entra com GitHub ou Apple, remova o dispositivo em Configurações → Conta no CompozyOS.",
     "native_cloud_hosted_count": "{used} de {limit} em uso"
 }

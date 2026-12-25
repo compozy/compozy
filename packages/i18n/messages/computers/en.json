@@ -677,6 +677,7 @@
     "computers_ssh_granted_one": "Signed in with {count} granted permission",
     "computers_ssh_granted_other": "Signed in with {count} granted permissions",
     "computers_compozy_cloud": "Compozy Cloud",
+    "computers_ssh_install_busy": "Another install is running on this computer. Try again in a few minutes.",
     "computers_ssh_setup_unavailable": "SSH computer setup is unavailable.",
     "computers_remote_port_in_use": "Another program uses the port of remote access. Stop that program or change the port in config.toml.",
     "computers_remote_address_unavailable": "An address of remote access is not available. Check the network or change the address in config.toml.",

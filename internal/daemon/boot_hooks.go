@@ -90,6 +90,7 @@ func (d *Daemon) hookBindingProviders(
 			state.skillsRegistry,
 			state.registry,
 			state.workspaceResolver,
+			profiles,
 			state.cfg.Skills.AllowedMarketplaceHooks,
 			state.logger,
 		),

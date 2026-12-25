@@ -77,6 +77,19 @@ describe("ssh-setup-view", () => {
     expect(
       buildLiveSshSetupSteps(input, "pt-BR").find(step => step.id === "connect")?.caption
     ).toBe("A configuração de computadores via SSH está indisponível.");
+    const busy: ComputerSetupStatusPayload = {
+      ...status,
+      step: "install",
+      error: { code: "ssh_install_busy", error: "Another install is running on this computer." },
+    };
+    for (const steps of [
+      buildLiveSshSetupSteps({ ...input, status: busy }, "pt-BR"),
+      buildLiveUpdateSteps(busy, "host", "pt-BR"),
+    ]) {
+      expect(steps.find(step => step.id === "install")?.caption).toBe(
+        "Outra instalação está em andamento neste computador. Tente novamente em alguns minutos."
+      );
+    }
     const external = {
       ...status,
       error: { code: "ssh_connect_failed", error: "Connection refused" },

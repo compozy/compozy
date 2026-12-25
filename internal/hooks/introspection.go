@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -145,7 +146,8 @@ func catalogHookMatchesFilter(hook *ResolvedHook, filter CatalogFilter) bool {
 	if !catalogStringMatches(filter.AgentName, hook.Matcher.AgentName) {
 		return false
 	}
-	if !catalogStringMatches(filter.WorkspaceID, hook.Matcher.WorkspaceID) {
+	if !catalogStringMatches(filter.WorkspaceID, hook.Matcher.WorkspaceID) ||
+		slices.Contains(hook.Decl.PlacementWorkspaces(), filter.WorkspaceID) {
 		return false
 	}
 	if !catalogStringMatches(filter.WorkspaceRoot, hook.Matcher.WorkspaceRoot) {

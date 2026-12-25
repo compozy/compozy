@@ -17,5 +17,6 @@ qa_status: pending
 6. Reopen staging. Connect the linked computer and read its signed snapshot at the new epoch. Confirm the revoked device is absent. Verify a mint with the pre-restore grant is refused and a freshly minted grant works.
 7. Record the restore point, archive cutoff, revision and provider results. Repeat before launch and quarterly using the restore runbook and IT-107.
 8. In a staging fixture with a security-event backlog larger than 32 MiB, interrupt shipment after its first part. Verify the restore cutoff does not advance. Retry with R2 available and confirm the restore reads every event through the reported cutoff.
+9. Run the **Cloud backups** workflow for staging with both kinds. Check that `cloud_backup_last_success_timestamp_seconds` in Grafana has the time of each run. Stop the schedule in staging for four hours and check that the security event backup alert fires.
 
 [Cloud restore runbook](../../runbooks/cloud/restore.md)
