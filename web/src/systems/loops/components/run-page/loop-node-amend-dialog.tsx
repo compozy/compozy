@@ -15,6 +15,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Textarea,
+  useRelativeTick,
 } from "@compozy/ui";
 
 import type { LoopControlAnswer } from "../../lib/loop-node-controls";
@@ -83,6 +84,7 @@ function LoopNodeAmendDialogForm({
   onConfirm,
 }: OpenLoopNodeAmendDialogProps) {
   const locale = useLocale();
+  const now = useRelativeTick(`${node.lastEvidenceAt}|${node.nextAttemptAt}`);
 
   const fields = loopRequestFields(outputSchema);
   const entityKinds = new Set<LoopEntityKind>();
@@ -118,7 +120,7 @@ function LoopNodeAmendDialogForm({
       icon={LOOP_NODE_VERB_ICONS.amend}
       iconTone={LOOP_NODE_VERB_ICON_TONE.amend}
       isPending={isPending}
-      note={loopNodeStateStrip(node, locale)}
+      note={loopNodeStateStrip(node, now, locale)}
       noteTone="info"
       onConfirm={() => onConfirm({ payload: check.payload ?? {}, reason })}
       onOpenChange={onOpenChange}

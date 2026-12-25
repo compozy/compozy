@@ -905,10 +905,11 @@ describe("loopNodeStateStrip", () => {
         attentionReason: "silent for 31m",
         lastEvidenceAt: "2026-08-03T14:21:00Z",
         outputStatus: "running",
-      })
+      }),
+      Date.parse("2026-08-03T14:52:00Z")
     );
     expect(strip).toContain("flagged: silent for 31m");
-    expect(strip).toContain("last evidence");
+    expect(strip).toContain("last evidence 31m ago");
     expect(strip).not.toContain("2026-08-03T14:21:00Z");
   });
 
@@ -918,11 +919,12 @@ describe("loopNodeStateStrip", () => {
         attempt: 2,
         nextAttemptAt: "2099-01-01T00:00:00Z",
         state: "retrying",
-      })
+      }),
+      Date.parse("2098-12-31T23:55:00Z")
     );
     expect(strip).toContain("is retrying");
     expect(strip).toContain("attempt 2");
-    expect(strip).toContain("next");
+    expect(strip).toContain("next in 5m");
     expect(strip).not.toContain("2099-01-01T00:00:00Z");
   });
 });

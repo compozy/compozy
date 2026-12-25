@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { formatRelativeTime } from "@compozy/ui";
 
@@ -26,26 +26,33 @@ export interface LoopVerbConfirmCopy {
   micro?: string;
 }
 
-function attentionClause(node: LoopNodeLifecycle, locale = getLocale()): string | null {
+function attentionClause(node: LoopNodeLifecycle, now: number, locale: Locale): string | null {
   if (node.attentionFlag === "") return null;
   const flag = node.attentionReason || node.attentionFlag;
   const evidence =
     node.lastEvidenceAt === null
       ? null
       : m.loops_last_evidence_value(
-          { value: formatRelativeTime(node.lastEvidenceAt, Date.now(), locale) },
+          { value: formatRelativeTime(node.lastEvidenceAt, now, locale) },
           { locale }
         );
   return [m.loops_flagged_flag({ flag }, { locale }), evidence].filter(Boolean).join(" · ");
 }
 
-function withAttention(base: string, node: LoopNodeLifecycle, locale = getLocale()): string {
-  const attention = attentionClause(node, locale);
+function withAttention(base: string, node: LoopNodeLifecycle, now: number, locale: Locale): string {
+  const attention = attentionClause(node, now, locale);
   return attention ? `${base} · ${attention}` : base;
 }
 
-/** The one-line current-state strip: what the daemon says right now. */
-export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()): string {
+/**
+ * The one-line current-state strip: what the daemon says right now. A dialog passes
+ * `useRelativeTick` as `now`, so its relative times advance while it is open.
+ */
+export function loopNodeStateStrip(
+  node: LoopNodeLifecycle,
+  now: number,
+  locale = getLocale()
+): string {
   switch (node.state) {
     case "quarantined": {
       const attempts = node.quarantineEntry?.attemptCount ?? 0;
@@ -59,6 +66,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           .filter(Boolean)
           .join(" · "),
         node,
+        now,
         locale
       );
     }
@@ -74,6 +82,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
     case "waiting": {
@@ -84,6 +93,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
     }
@@ -94,7 +104,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           node.attempt ? m.loops_attempt_attempt({ attempt: node.attempt }, { locale }) : null,
           node.nextAttemptAt
             ? m.loops_next_value(
-                { value: formatRelativeTime(node.nextAttemptAt, Date.now(), locale) },
+                { value: formatRelativeTime(node.nextAttemptAt, now, locale) },
                 { locale }
               )
             : null,
@@ -102,6 +112,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           .filter(Boolean)
           .join(" · "),
         node,
+        now,
         locale
       );
     case "canceling":
@@ -111,12 +122,14 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
     case "canceled":
       return withAttention(
         m.loops_nodeid_is_canceled({ nodeId: node.nodeId }, { locale }),
         node,
+        now,
         locale
       );
     default:
@@ -126,6 +139,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle, locale = getLocale()
           { locale }
         ),
         node,
+        now,
         locale
       );
   }

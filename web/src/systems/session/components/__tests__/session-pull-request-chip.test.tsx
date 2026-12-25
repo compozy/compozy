@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@compozy/ui";
 
@@ -12,10 +12,15 @@ import { SessionPullRequestChip } from "../session-pull-request-chip";
 /**
  * Invariant: the head's work chip shows the PR number with one status mark and keeps a failure
  * readable at rest; a branch without a PR shows its name shortened and the full name on focus;
- * the menu leads with the PR details and ends with Worktree details only when the host can open it.
+ * the menu leads with the PR details and ends with Worktree details only when the host can open it;
+ * the age beside Refresh advances while the menu is open.
  * Owning layer: this component. The head composition stays in `use-session-topbar-slot`.
  */
 describe("SessionPullRequestChip", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const renderChip = (ui: ReactNode) => render(<TooltipProvider delay={0}>{ui}</TooltipProvider>);
   const failing = pullRequestFacts({
     number: 932,
@@ -66,6 +71,27 @@ describe("SessionPullRequestChip", () => {
     await user.click(screen.getByTestId("session-pull-request-chip"));
     const menu = await screen.findByTestId("session-pull-request-menu");
     expect(within(menu).queryByText("Worktree details")).not.toBeInTheDocument();
+  });
+
+  it("Should advance the age beside Refresh while the menu is open", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    // Five minutes after the observation of the fixture.
+    vi.setSystemTime(Date.parse("2026-10-23T18:06:40Z"));
+    renderChip(
+      <SessionPullRequestChip
+        controllable={false}
+        defaultMenuOpen
+        facts={failing}
+        onRefresh={() => undefined}
+      />
+    );
+
+    const refresh = await screen.findByTestId("session-pull-request-action-refresh");
+    expect(refresh).toHaveTextContent("5m ago");
+    act(() => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+    expect(refresh).toHaveTextContent("7m ago");
   });
 
   it("Should shorten a long branch and read the full name on focus", async () => {

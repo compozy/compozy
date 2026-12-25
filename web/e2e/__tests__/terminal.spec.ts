@@ -874,13 +874,12 @@ test("E2E-007: journal filters update the real browser query", async ({ appPage,
     "json",
   ]);
 
-  // Owner: browser terminal host (E2E-007). An unlocked, uncached journal keeps its
-  // loading region while the first read is offline, then resumes without reopening.
+  // Owner: browser terminal host (E2E-007). The first read of an uncached journal fails
+  // visibly when the daemon cannot be reached, then reads again without reopening.
   await appPage.context().setOffline(true);
   try {
     await openTerminalJournal(window);
-    await expect(window.getByTestId("terminal-journal")).toBeVisible();
-    await expect(window.getByRole("status")).toContainText("Loading the journal");
+    await expect(window.getByText("Couldn't load the journal", { exact: true })).toBeVisible();
   } finally {
     await appPage.context().setOffline(false);
   }
