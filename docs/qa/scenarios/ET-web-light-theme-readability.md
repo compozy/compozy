@@ -41,3 +41,5 @@ the first keyboard stops showed a visible focus ring. The full keyboard, contras
 remains outstanding. Evidence: `/tmp/brand-s8-shots/` (lab `compozy-brand-s8-theme-20261108-222905-377921`, teardown clean).
 
 qa-impact: 2026-11-13 window-tabs-split S10. Floating windows and per-pane decks are retired; each desktop has one tab bar and split windows carry Move to new tab and Close window in their heads. Expected and the keyboard walk now name the tab bar and a split window's head controls. Walk them in the light theme with a pinned tab, an overflowing tab bar (overflow list open) and a split. Reset for the current build.
+
+qa-impact: 2026-12-24 production visual polish. In the light theme `surface-2` is a step darker, placeholders use a translucent fill, and the inks of code, neutral pills and expanded reasoning are darker. Check that loading rows show on the sessions rail and in the Files tree, that a hovered row and a pressed shelf button (Archived, Later, Pinned, Always-on) have a visible plate, and that code comments and strings are readable in a reply, in a diff and in a file. The line numbers of a file stay faint on purpose. Reset for the current build.

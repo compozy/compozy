@@ -15,9 +15,26 @@ export interface OwnerColors {
   fg: string;
 }
 
-export const AGENT_SLOT_COUNT = 4;
-export const HUMAN_SLOT_COUNT = 3;
-export const SYSTEM_SLOT_COUNT = 1;
+// Complete names, never built from parts: Tailwind drops an `@theme` variable whose name it does
+// not find in a source file, and the disc then has no color.
+const SLOTS: Record<OwnerKind, readonly OwnerColors[]> = {
+  agent: [
+    { bg: "var(--color-avatar-agent-0-bg)", fg: "var(--color-avatar-agent-0-fg)" },
+    { bg: "var(--color-avatar-agent-1-bg)", fg: "var(--color-avatar-agent-1-fg)" },
+    { bg: "var(--color-avatar-agent-2-bg)", fg: "var(--color-avatar-agent-2-fg)" },
+    { bg: "var(--color-avatar-agent-3-bg)", fg: "var(--color-avatar-agent-3-fg)" },
+  ],
+  human: [
+    { bg: "var(--color-avatar-human-0-bg)", fg: "var(--color-avatar-human-0-fg)" },
+    { bg: "var(--color-avatar-human-1-bg)", fg: "var(--color-avatar-human-1-fg)" },
+    { bg: "var(--color-avatar-human-2-bg)", fg: "var(--color-avatar-human-2-fg)" },
+  ],
+  system: [{ bg: "var(--color-avatar-system-bg)", fg: "var(--color-avatar-system-fg)" }],
+};
+
+export const AGENT_SLOT_COUNT = SLOTS.agent.length;
+export const HUMAN_SLOT_COUNT = SLOTS.human.length;
+export const SYSTEM_SLOT_COUNT = SLOTS.system.length;
 
 const FNV_OFFSET_BASIS = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
@@ -31,20 +48,9 @@ function fnv1aHash(value: string): number {
   return hash >>> 0;
 }
 
-function slotCount(kind: OwnerKind): number {
-  switch (kind) {
-    case "agent":
-      return AGENT_SLOT_COUNT;
-    case "human":
-      return HUMAN_SLOT_COUNT;
-    case "system":
-      return SYSTEM_SLOT_COUNT;
-  }
-}
-
 /** Deterministic slot index for the (kind, ownerId) pair. Stable across runs. */
 export function seed(kind: OwnerKind, ownerId: string): number {
-  return fnv1aHash(ownerId) % slotCount(kind);
+  return fnv1aHash(ownerId) % SLOTS[kind].length;
 }
 
 /**
@@ -53,15 +59,5 @@ export function seed(kind: OwnerKind, ownerId: string): number {
  * object.
  */
 export function colorsFor(kind: OwnerKind, ownerId: string): OwnerColors {
-  if (kind === "system") {
-    return {
-      bg: "var(--color-avatar-system-bg)",
-      fg: "var(--color-avatar-system-fg)",
-    };
-  }
-  const index = seed(kind, ownerId);
-  return {
-    bg: `var(--color-avatar-${kind}-${index}-bg)`,
-    fg: `var(--color-avatar-${kind}-${index}-fg)`,
-  };
+  return SLOTS[kind][seed(kind, ownerId)];
 }

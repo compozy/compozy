@@ -92,7 +92,7 @@ function PriorityTabsBar({
     <div className="sticky top-0 z-10 flex min-w-0 items-center gap-1 bg-sunken py-1">
       <div
         aria-label={m.session_sidebar_priority_views({}, { locale })}
-        className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md bg-surface-1/60 p-0.5"
+        className="flex min-w-0 flex-1 items-center gap-0.5 p-0.5"
         role="tablist"
       >
         <button
@@ -100,7 +100,7 @@ function PriorityTabsBar({
           className={cn(
             "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
             effectiveTab === "needs_you"
-              ? "bg-surface-2 text-fg"
+              ? "bg-selected text-fg"
               : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
           )}
           data-testid={`${testIdPrefix}-tab-needs-you`}
@@ -121,7 +121,7 @@ function PriorityTabsBar({
             className={cn(
               "flex min-h-6.5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-eyebrow font-medium whitespace-nowrap transition-colors outline-none focus-visible:shadow-focus-ring",
               effectiveTab === "pinned"
-                ? "bg-surface-2 text-fg"
+                ? "bg-selected text-fg"
                 : "text-subtle hover:bg-surface-2/50 hover:text-fg-2"
             )}
             data-testid={`${testIdPrefix}-tab-pinned`}

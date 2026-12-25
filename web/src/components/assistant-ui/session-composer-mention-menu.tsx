@@ -48,7 +48,7 @@ function MatchedText({ text, query }: { text: string; query: string }) {
     <>
       {emphasizeMatch(text, query).map((segment, index) =>
         segment.match ? (
-          <mark key={index} className="bg-transparent font-[650] text-fg-strong">
+          <mark key={index} className="bg-transparent font-semibold text-fg-strong">
             {segment.text}
           </mark>
         ) : (

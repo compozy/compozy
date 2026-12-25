@@ -42,3 +42,5 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 QA impact 2026-10-08 (Automations spec task 07): the Jobs and Triggers web apps merged into one Automations window. Web entry points moved to `/automations` (old `/jobs*` and `/triggers*` links redirect until v0.5.0); walk through the new route. Daemon, CLI and API behavior in this scenario is unchanged.
+
+QA impact 2026-12-24 (production visual polish): panels, menus, sheets and tooltips now run at the documented 120, 180 and 260 ms tiers, and window transitions at the shell tiers. With reduced motion on, from the system or from Appearance, the loading icon of a toast, the runtime model search, the update notice, the account grace notice and the checkpoint picker must stand still and stay visible.

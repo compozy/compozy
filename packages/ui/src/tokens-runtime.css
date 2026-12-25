@@ -44,6 +44,12 @@
     letter-spacing: var(--tracking-body);
   }
 
+  /* The browser's `bolder` gives 700, a weight the ladder does not have. */
+  b,
+  strong {
+    font-weight: var(--font-weight-semibold);
+  }
+
   ::selection {
     background: var(--color-brand-tint);
     color: var(--color-fg-strong);
