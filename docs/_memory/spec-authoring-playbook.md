@@ -31,11 +31,13 @@ Always make the outcome and architectural boundaries clear. Other markers are co
 
 A missing applicable contract is a design gap. An irrelevant marker needs at most a short no-impact entry, never invented interfaces, side tables, or lease rules. Templates and heuristic keyword checks support this review; they do not override semantics.
 
-File References names the relevant contract/code/competitor paths and why each matters. `_tests.md` defines concrete cases with canonical suite ownership; existing coverage or stronger gates may already satisfy an invariant. Testing strategy belongs in the spec, full cases in the catalog, assigned IDs in tasks.
+File References names the relevant contract/code/competitor paths and why each matters. `_tests.md` defines concrete cases with canonical suite ownership; existing coverage or stronger gates may already satisfy an invariant. Testing strategy belongs in the spec, full cases in the catalog, and assigned IDs in the `Tests` column of `_slices.md`.
 
 ## Compozy Spec Rules
 
 `cy-create-spec` is generic. These rules supply what it leaves to the target project.
+
+- Describe affected `compozy__*` tools, CLI output, HTTP and UDS routes, and `config.toml` keys in `_dx.md`. Include defaults, validation, and errors.
 
 - **Vocabulary:** use `docs/_memory/glossary.md` terms and the `COPY.md` register. When a spec coins or shifts a meaning, propose the glossary edit before it closes.
 - **Compatibility (SD-013):** classify every delete target as user state, public surface, or internal code. User state migrates losslessly in the same change. Public surfaces auto-migrate, or keep the old shape one release behind the new one through a boundary shim with a named removal release. Internal code hard-cuts in the same change, with "no fallback, no shim" clauses where drift is likely, and specs and `.compozy/tasks/*` artifacts move with it. ADRs may narrow an accepted goal only with the user's recorded decision.

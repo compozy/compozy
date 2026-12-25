@@ -25,11 +25,13 @@ compozy extension status spec-cycle
 O coordenador lê um diretório de spec. Este exemplo usa `.compozy/tasks/billing-export`. O arquivo mais importante é `_slices.md`. Ele lista cada parte e as dependências que ela precisa aguardar.
 
 ```markdown title=".compozy/tasks/billing-export/_slices.md"
-| Slice | Layer    | Depends on | Scope           | Spec refs |
-| ----- | -------- | ---------- | --------------- | --------- |
-| S1    | backend  | none       | Export contract | US-001    |
-| S2    | frontend | S1         | Export dialog   | US-002    |
+| Slice | Layer    | Depends on | Scope           | Spec refs | Tests  |
+| ----- | -------- | ---------- | --------------- | --------- | ------ |
+| S1    | backend  | none       | Export contract | US-001    | UT-001 |
+| S2    | frontend | S1         | Export dialog   | US-002    | IT-001 |
 ```
+
+Em `Tests`, liste os IDs de `_tests.md` ou escreva `none`. Atribua cada ID a uma única slice.
 
 ## Como executar
 

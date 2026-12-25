@@ -30,11 +30,13 @@ The conductor reads one spec directory. This example uses `.compozy/tasks/billin
 `_slices.md` is the file that matters most. It lists each slice and what it waits for:
 
 ```markdown title=".compozy/tasks/billing-export/_slices.md"
-| Slice | Layer    | Depends on | Scope           | Spec refs |
-| ----- | -------- | ---------- | --------------- | --------- |
-| S1    | backend  | none       | Export contract | US-001    |
-| S2    | frontend | S1         | Export dialog   | US-002    |
+| Slice | Layer    | Depends on | Scope           | Spec refs | Tests  |
+| ----- | -------- | ---------- | --------------- | --------- | ------ |
+| S1    | backend  | none       | Export contract | US-001    | UT-001 |
+| S2    | frontend | S1         | Export dialog   | US-002    | IT-001 |
 ```
+
+In `Tests`, list IDs from `_tests.md` or write `none`. Assign each ID to one slice.
 
 ## Run it
 

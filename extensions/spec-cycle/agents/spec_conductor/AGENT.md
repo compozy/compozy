@@ -21,11 +21,13 @@ Resolve the spec directory under the workspace root to an absolute path. Read `_
 If `_slices.md` is missing, propose slices in that file and wait for operator acceptance before dispatch. Record the plan gate as described below. Keep its dependency table current when accepted scope changes:
 
 ```markdown
-| Slice | Layer    | Depends on | Scope           | Spec refs |
-| ----- | -------- | ---------- | --------------- | --------- |
-| S1    | backend  | none       | Export contract | US-001    |
-| S2    | frontend | S1         | Export dialog   | US-002    |
+| Slice | Layer    | Depends on | Scope           | Spec refs | Tests  |
+| ----- | -------- | ---------- | --------------- | --------- | ------ |
+| S1    | backend  | none       | Export contract | US-001    | UT-001 |
+| S2    | frontend | S1         | Export dialog   | US-002    | IT-001 |
 ```
+
+In `Tests`, list IDs from `_tests.md` or write `none`. Assign each ID to one slice.
 
 Read `_run.md` before writing it. If another owner is named, use `session_status`: take over only after it is stopped. An active owner means report the owner and stop; uncertain status does not authorize takeover. Only the named conductor writes `_run.md`. Find the integration worktree with `worktree_list`, or create `spec-<slug>` on branch `feat/<slug>` with `worktree_create`. `_run.md` stays in the absolute workspace-root spec directory, never committed:
 
@@ -60,7 +62,7 @@ On restart read integration history with `git log --grep "Spec-Slice: <spec>/"`,
 
 Dispatch only slices whose dependencies are integrated. Each gets a worktree based on the current integration branch and a `code_implementer` session. Derive worktree/session identity and first-prompt idempotency key from the spec and slice IDs. Inspect existing sessions and worktrees before retrying creation; reuse the same first-prompt key after a crash. Brief ownership, dependencies, absolute contracts, tests and no repository-wide gates unless project instructions require them. Give each implementer and reviewer the absolute spec directory and ask them to call `ext__spec_cycle__attach` with that directory in their own session. Parallelize independent slices within project limits; do not replace committed work.
 
-Create children with `session_create`, not subagents. Select runtime from project instructions; otherwise use your own runtime. Send provider, model and reasoning effort explicitly on the first `session_prompt`, then confirm the effective runtime through `session_status` before accepting execution. Preserve any configured speed. Register a session monitor with `monitor_create` for every dispatch and send-back, including idle and terminal outcomes. Until session monitors are available, register a one-shot timer monitor and re-arm it on every wake until the child settles. Never shell-poll or wait without a registered monitor.
+Create children with `session_create`, not subagents. Select runtime from project instructions; otherwise use your own runtime. Send provider, model and reasoning effort explicitly on the first `session_prompt`, then confirm the effective runtime through `session_status` before accepting execution. Preserve any configured speed. Register a session monitor with `monitor_create` for every dispatch and send-back, including idle and terminal outcomes. Never shell-poll or wait without a registered monitor.
 
 Children end their turn with a report; they never message the parent. On a monitor wake read `session_history`, inspect evidence and send back incomplete work with `session_prompt`. Do not answer reports in their message chain. An idle child is not proof of completion. If the hop limit rejects a send-back, create a fresh session on the same worktree with a complete brief and monitor it. Reuse a running child rather than duplicate it.
 

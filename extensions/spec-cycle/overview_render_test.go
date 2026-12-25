@@ -68,6 +68,17 @@ func openOverviewSources(t *testing.T, dir string) {
 // This suite owns validation, source facts, and atomic publication of the approval page.
 func TestOverviewGeneration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should name incomplete slices and unassigned test IDs before approval", func(t *testing.T) {
+		t.Parallel()
+		dir := overviewFixture(t)
+		result, err := RenderOverview(t.Context(), dir, dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(result.Warnings, "List test IDs or none for slices S2") || !slices.Contains(result.Warnings, "Assign these tests to slices: E2E-001, IT-001") {
+			t.Fatalf("warnings = %v", result.Warnings)
+		}
+	})
 	t.Run("Should cancel while another publication holds the lock", func(t *testing.T) {
 		overviewPublication <- struct{}{}
 		defer func() { <-overviewPublication }()

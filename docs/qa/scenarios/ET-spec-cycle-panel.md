@@ -96,3 +96,6 @@ no-forge step, run the daemon with `gh` absent from `PATH` or signed out.
     Restart the daemon and verify the panel opens again with the same attachment.
 
 At narrow and wide widths, compare the overview, parts and activity tabs. Inspect long runtime and branch names, the last activity time and any blocked action reason. Check that keyboard focus stays visible at the edge of a horizontal filter strip.
+
+Render the approval page from the bundled slice example. Confirm that each slice displays its assigned tests.
+Remove one assignment and confirm that the tool identifies the affected slice and test IDs.
