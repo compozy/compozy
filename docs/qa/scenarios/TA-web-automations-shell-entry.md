@@ -43,8 +43,12 @@ New in the Automations spec (task 07; US-028–US-031). Covers the shell registr
 - Search the full IANA name `Etc/GMT+3`, which browsers omit from their standard zone list;
   select, save, and reload it. Invalid names and bare numeric offsets must not change the selection.
 - With a configured zone different from the daemon host, verify the inline mismatch notice and
-  use the machine-zone shortcut. Save and confirm the notice disappears. The daemon host zone,
-  not the browser zone, owns this shortcut over remote connections.
+  use the machine-zone shortcut below the picker. The shortcut goes away at once and the focus moves
+  to the picker. Save and confirm the notice disappears. The daemon host zone, not the browser zone,
+  owns this shortcut over remote connections.
+- The right edge of the picker is in line with the switches of the other rows, with and without the
+  shortcut, in English and in Portuguese. A screen reader reads the name of the setting and then the
+  zone on the picker.
 - Check keyboard search/selection, no-match search without changing the saved value, and a narrow
   viewport. When host detection fails, the picker remains usable without a machine-zone shortcut.
 - Submit an invalid zone through the settings API and confirm validation rejects it without
@@ -56,3 +60,6 @@ New in the Automations spec (task 07; US-028–US-031). Covers the shell registr
   scheduler integration suite). Interval and absolute timestamp schedules do not move.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Dock group 2 drops the removed Tasks launcher (`Loops · Automations`). Reset to `untested`.
+
+QA impact 2026-12-24: the place of the machine-zone shortcut, its focus and the reading of the zone
+picker are not walked.
