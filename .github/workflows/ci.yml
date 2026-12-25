@@ -1140,7 +1140,6 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
           POSTGRES_USER: cloud_test
           POSTGRES_DB: cloud_test
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -1152,6 +1151,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
+      TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
     steps:
       - uses: actions/checkout@v7
 
