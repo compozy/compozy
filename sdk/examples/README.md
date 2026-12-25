@@ -26,7 +26,7 @@ compozy extension commands notes
 ```
 
 Start from scratch instead with `compozy extension init <name> --template <template>`. Full
-walkthrough: [Build your first extension](https://compozy.com/runtime/guides/build-your-first-extension).
+walkthrough: [Build your first extension](https://compozy.com/docs/guides/build-your-first-extension/).
 
 ## Working from a repository checkout
 

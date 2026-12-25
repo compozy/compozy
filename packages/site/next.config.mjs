@@ -30,6 +30,72 @@ const contentSecurityPolicy = [
   "form-action 'self'",
 ].join("; ");
 
+/**
+ * The files that `lib/marketplace-bundled.ts` reads when it loads. A server function that imports it
+ * needs a tracing rule: without the files, an unknown extension name answers 500 and not 404.
+ */
+const bundledExtensionFiles = [
+  "../../extensions/*/extension.json",
+  "../../extensions/forge/github/extension.json",
+  "../../extensions/*/agents/*/AGENT.md",
+  "../../extensions/*/loops/*/loop.yaml",
+  "../../extensions/*/skills/*/SKILL.md",
+];
+
+const networksRemoval = "/docs/migration/#networks-bridges-and-sandbox-removal";
+const memoryRemoval = "/docs/migration/#memory-removal";
+const tasksRemoval = "/docs/migration/#loop-substrate-0-9-0";
+const marketplaceRemoval = "/docs/migration/#marketplace-acquisition-hard-cut";
+
+/**
+ * Addresses that a release, a README or a search index published before the page moved or left.
+ * A page that moves or leaves gets a rule here in the same change. The first match wins, and a
+ * `/runtime` address can need a second rule. Vercel writes an empty `:path*` as nothing, so a
+ * destination uses `:path+` only.
+ */
+const publishedMoves = [
+  ["/docs/install/", "/docs/getting-started/installation/"],
+  ["/docs/cli-reference/:path*/", "/docs/cli/"],
+  ["/docs/memory/:path*/", memoryRemoval],
+  ["/docs/cli/memory/:path*/", memoryRemoval],
+  ["/docs/api/memory/", memoryRemoval],
+  ["/docs/:feature(network|bridges|sandbox)/:path*/", networksRemoval],
+  [
+    "/docs/cli/:command(network|bridge|ch|notifications|notification-preset)/:path*/",
+    networksRemoval,
+  ],
+  ["/docs/api/:feature(network|bridges)/", networksRemoval],
+  ["/docs/guides/coordinate-agents-over-network/", networksRemoval],
+  ["/docs/loops/converse-and-decide/", networksRemoval],
+  ["/docs/cli/bundle/:path*/", "/docs/cli/extension/"],
+  ["/docs/api/bundles/", "/docs/extensions/"],
+  ["/docs/resources/bundles/", "/docs/extensions/"],
+  ["/docs/skills/marketplace/", marketplaceRemoval],
+  ["/docs/cli/skill/:command(install|search|inspect|remove|update)/", marketplaceRemoval],
+  ["/docs/cli/mcp/install/", marketplaceRemoval],
+  ["/docs/cli/mcp/authorize/", "/docs/cli/mcp/"],
+  ["/docs/cli/loop/:command(kill|stop)/", "/docs/cli/loop/cancel/"],
+  ["/docs/cli/loop/node/kill/", "/docs/cli/loop/node/cancel/"],
+  ["/docs/cli/app/update/", "/docs/cli/update/"],
+  ["/docs/cli/extension/preview/", "/docs/cli/extension/"],
+  [
+    "/docs/examples/:example(software-delivery-loop|orchestrate-tasks-loop)/",
+    "/docs/examples/deliver-a-spec/",
+  ],
+  ["/docs/sdk/tasks/", tasksRemoval],
+  ["/docs/sdk/gateway/", "/docs/computers/remote-host/"],
+  ["/marketplace/bundled/dev-cycle/", "/marketplace/bundled/spec-cycle/"],
+  ["/marketplace/:kind(extensions|skills|mcp|bridges)/:path*/", "/marketplace/"],
+  ["/blog/introducing-compozy-the-first-agent-network-protocol/", "/blog/"],
+  ["/protocol/:path*/", networksRemoval],
+  ["/runtime/api-reference/:path*/", "/docs/api/"],
+  ["/runtime/cli-reference/", "/docs/cli/"],
+  ["/runtime/cli-reference/:path+/", "/docs/cli/:path+/"],
+  ["/runtime/", "/docs/"],
+  ["/runtime/core/:path+/", "/docs/:path+/"],
+  ["/runtime/:path+/", "/docs/:path+/"],
+].map(([source, destination]) => ({ source, destination, permanent: true }));
+
 /** @type {import('next').NextConfig} */
 const config = {
   // React Compiler (Next 16 stable): auto-memoization so the react-doctor
@@ -75,6 +141,7 @@ const config = {
   },
   redirects() {
     const redirects = [
+      ...publishedMoves,
       {
         source: "/docs/gateway/webhooks/",
         destination: "/docs/computers/remote-host/#webhook-ingress",
@@ -186,15 +253,8 @@ const config = {
   outputFileTracingRoot: repoRoot,
   outputFileTracingIncludes: {
     "/*/og/**": ["./lib/og/fonts/*"],
-    "/api/search": [
-      "../../extensions/spec-cycle/extension.json",
-      "../../extensions/spec-cycle/agents/*/AGENT.md",
-      "../../extensions/spec-cycle/skills/*/SKILL.md",
-      "../../extensions/open-design/extension.json",
-      "../../extensions/open-design/loops/*/loop.yaml",
-      "../../extensions/open-design/agents/*/AGENT.md",
-      "../../extensions/open-design/skills/*/SKILL.md",
-    ],
+    "/*/marketplace/bundled/*": bundledExtensionFiles,
+    "/sitemap.xml": bundledExtensionFiles,
   },
   images: {
     remotePatterns: catalogIcons,
