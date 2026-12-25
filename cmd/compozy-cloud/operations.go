@@ -111,11 +111,15 @@ func restoreFinalize(
 	if err != nil {
 		return err
 	}
+	revenueCat, err := loadRevenueCat(getenv)
+	if err != nil {
+		return err
+	}
 	err = cloud.FinalizeRestore(ctx, cloud.Config{
 		Postgres:     store.Config{PooledDSN: direct, DirectDSN: direct},
 		MonthlyPrice: getenv("STRIPE_PRICE_PRO_MONTHLY"), AnnualPrice: getenv("STRIPE_PRICE_PRO_ANNUAL"),
-		Stripe: stripe, HostedTunnels: tunnels, Logger: logger,
-	}, bucket, point, through)
+		Stripe: stripe, RevenueCat: revenueCat, HostedTunnels: tunnels, Logger: logger,
+	}, bucket, point, through, out)
 	if err != nil {
 		return err
 	}

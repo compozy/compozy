@@ -91,6 +91,26 @@ func storeTombstone(transaction string) string {
 func TestCloudStoreBilling(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should refresh a mobile account after restore without a subscription or intent", func(t *testing.T) {
+		t.Parallel()
+		f, _, revenueCat := newStoreBillingFixture(t, nil)
+		owner := newBillingDevice(t, f, "mobile-restore@example.test")
+		f.db.Exec(t, "UPDATE %s.devices SET kind = 'mobile' WHERE id = $1", owner.id)
+		revenueCat.Put(owner.account, appStorePurchase(f.clock.Now()))
+		revenueCat.Fail(true)
+		if _, err := f.replica.App.Billing.ReplayStoreAfterRestore(t.Context(), nil); err == nil {
+			t.Fatal("the restore ignored a failed subscriber lookup")
+		}
+		revenueCat.Fail(false)
+		for range 2 {
+			if _, err := f.replica.App.Billing.ReplayStoreAfterRestore(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM subscriptions WHERE source = 'apple'", 1)
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'store_purchase_activated'", 1)
+	})
+
 	t.Run("Should apply a store purchase once after a failed subscriber fetch (UT-020, IT-010)", func(t *testing.T) {
 		// Business Rule 10: a failed fetch records nothing, so RevenueCat retries the same event.
 		t.Parallel()

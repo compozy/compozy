@@ -12,7 +12,10 @@ The next authorized connector request provisions the same hostname again. Check 
 1. Put the cloud custom domain in maintenance and drain both cloud replicas. Refuse writes and close existing control links before changing the Neon endpoints. Pause the scheduled backups so the archive writer stays on the original database until it has shipped the final batch.
 2. Take a final security log shipment from the original branch. Run `compozy-cloud backup security-events` with the direct URL and R2 bindings. Save its RFC 3339 output as the archive cutoff. The command publishes coverage after every part is durable. Keep `security-events/` and `security-event-parts/` under the same retention and object-lock policy. If the original branch is unavailable and a verified archive cannot cover the last write window, keep ingress closed and account for the missing revocations before resuming service.
 3. Restore the chosen point to an isolated Neon branch. For R2 recovery, download the protected dump over TLS and restore it to an empty isolated database with `pg_restore --exit-on-error --no-owner --no-acl`. Use the UTC time embedded in the dump object key as the conservative restore point. Apply current cloud migrations with `compozy-cloud migrate up`.
-4. Set `COMPOZY_CLOUD_NEON_DIRECT_URL` to the restored direct endpoint. Keep the same environment's R2, Stripe and Cloudflare credentials. Run the finalizer with the original cutoff and chosen point.
+4. Set `COMPOZY_CLOUD_NEON_DIRECT_URL` to the restored direct endpoint. Keep the same environment's R2, Stripe and Cloudflare credentials.
+   Supply `COMPOZY_CLOUD_REVENUECAT_API_KEY` and `COMPOZY_CLOUD_REVENUECAT_WEBHOOK_AUTHORIZATION` for store billing.
+   Preserve the environment's `COMPOZY_CLOUD_STORE_SANDBOX_ENTITLES` policy.
+   Missing RevenueCat credentials stop a restore with a mobile device, purchase intent, store subscription or archived store purchase. Run the finalizer with the original cutoff and chosen point.
 
    ```bash
    export COMPOZY_CLOUD_RESTORE_ARCHIVE_THROUGH="$archive_cutoff"
@@ -20,6 +23,16 @@ The next authorized connector request provisions the same hostname again. Check 
    ```
 
    The finalizer bumps every account's security epoch by 1,000, revokes device and web sessions and invalidates pending sign-in credentials. It removes account-token installations with post-point activity, reapplies archived revocations and deletion tombstones, replays Stripe and sweeps Cloudflare. Retry a failed attempt with the same point and cutoff. The epoch change is recorded transactionally and applies once. The finalizer also deletes every push registration, so phones get alerts again after the next sign-in.
+   The finalizer also restores unexpired complimentary grants. It reads RevenueCat for restored mobile accounts, store records and accounts with archived events.
+   Each restore issues at most five subscriber reads per second. A failed read keeps ingress closed.
+   When RevenueCat is disabled, a generic archived event alone does not require credentials.
+
+   Save the missing-account table with the incident record. The finalizer records one `cloud_restore_missing_account` event for each row.
+   `stripe` identifies an active subscription at a configured Pro price. `store_archive` indicates a previous store purchase.
+   `archive` only confirms that an account existed. Check the original provider and account records before you determine the billing status.
+   Preserve the original RevenueCat customer and purchase history. A subscriber request can create a customer for an unknown ID.
+   Resolve ownership with the affected customer and store support before any transfer. A new sign-in alone cannot transfer a store purchase.
+
 5. Set the deploy environment's `COMPOZY_CLOUD_EXPECTED_RESTORE_POINT` to the chosen point. Point both pooled and direct Neon bindings at the restored branch and deploy the verified release while ingress is held. The service verifies the completion receipt before opening its listener. Remove the maintenance gate after readiness and a test computer reconnect confirm the new epoch. Resume backup jobs against the restored branch and record a fresh security log receipt.
 
 Use an R2 dump within Stripe's 30-day event history window. Keep the failed database and receipts available for incident review under the normal retention policy.

@@ -141,7 +141,7 @@ func (s *Store) ApplyRestore(
 			return err
 		}
 		for _, event := range events {
-			if err := q.replayRestoreEvent(ctx, event); err != nil {
+			if err := q.replayRestoreEvent(ctx, event, at); err != nil {
 				return fmt.Errorf("replay security event %d: %w", event.ID, err)
 			}
 		}
@@ -151,13 +151,21 @@ func (s *Store) ApplyRestore(
 	})
 }
 
-func (s *Store) FinishRestore(ctx context.Context, point, at time.Time) error {
+func (s *Store) FinishRestore(ctx context.Context, point, at time.Time, missing []MissingRestoreAccount) error {
 	return s.Transaction(ctx, func(q *Queries) error {
 		changed, err := q.generated.FinishCloudRestore(ctx, sqlcgen.FinishCloudRestoreParams{
 			RestorePoint: timestamp(point), CompletedAt: timestamp(at),
 		})
 		if err != nil || changed == 0 {
 			return err
+		}
+		for _, row := range missing {
+			if err := q.AppendSecurityEvent(ctx, SecurityEvent{
+				Type: "cloud_restore_missing_account", Actor: "system", At: at,
+				Details: map[string]any{"account_id": row.AccountID, "subscription_id": row.SubscriptionID, "evidence": row.Source},
+			}); err != nil {
+				return err
+			}
 		}
 		return q.AppendSecurityEvent(ctx, SecurityEvent{
 			Type: "cloud_restore_finalized", Actor: "system", At: at,
@@ -166,14 +174,19 @@ func (s *Store) FinishRestore(ctx context.Context, point, at time.Time) error {
 	})
 }
 
-func (q *Queries) replayRestoreEvent(ctx context.Context, event ArchivedEvent) error {
+func (q *Queries) replayRestoreEvent(ctx context.Context, event ArchivedEvent, now time.Time) error {
 	exists, err := q.generated.HasArchivedSecurityEvent(ctx, sqlcgen.HasArchivedSecurityEventParams{
 		EventID: event.ID, EventAt: timestamp(event.At), EventType: event.Type,
 	})
 	if err != nil || exists {
 		return err
 	}
-	replay, err := q.applyRestoreRevocation(ctx, event)
+	var replay bool
+	if event.Type == "complimentary_pro_granted" {
+		replay, err = q.restoreComplimentaryGrant(ctx, event, now)
+	} else {
+		replay, err = q.applyRestoreRevocation(ctx, event)
+	}
 	if err != nil || !replay || event.Type == restoredAccountDeleted {
 		return err
 	}

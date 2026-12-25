@@ -138,7 +138,15 @@ func (s *Service) applySubscriberLocked(
 	if err != nil {
 		return err
 	}
-	if plan.ActiveStoreSource(after, s.cfg.Now()) != "" {
+	if source := plan.ActiveStoreSource(after, s.cfg.Now()); source != "" {
+		if source != plan.ActiveStoreSource(before, s.cfg.Now()) {
+			if err := q.AppendSecurityEvent(ctx, store.SecurityEvent{
+				Type: "store_purchase_activated", Actor: "system", AccountID: accountID, At: s.cfg.Now(),
+				Details: map[string]any{"source": source},
+			}); err != nil {
+				return err
+			}
+		}
 		return q.DeleteStorePurchaseIntent(ctx, accountID)
 	}
 	return q.DeleteExpiredStorePurchaseIntent(ctx, accountID, s.cfg.Now())

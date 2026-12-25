@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/compozy/compozy/internal/cloud/backup"
@@ -14,7 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
-func FinalizeRestore(ctx context.Context, cfg Config, bucket *backup.R2, point, through time.Time) error {
+func FinalizeRestore(ctx context.Context, cfg Config, bucket *backup.R2, point, through time.Time, out io.Writer) error {
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -31,31 +32,36 @@ func FinalizeRestore(ctx context.Context, cfg Config, bucket *backup.R2, point, 
 	}
 	defer db.Close()
 	return db.WithBackupRecoveryLock(ctx, func() error {
-		return finalizeRestore(ctx, db, cfg, bucket, now, point, through)
+		return finalizeRestore(ctx, db, cfg, bucket, now, point, through, out)
 	})
 }
 
 func finalizeRestore(
-	ctx context.Context, db *store.Store, cfg Config, bucket *backup.R2, now func() time.Time, point, through time.Time,
+	ctx context.Context, db *store.Store, cfg Config, bucket *backup.R2, now func() time.Time, point, through time.Time, out io.Writer,
 ) error {
 	state, err := db.BeginRestore(ctx, point, through)
 	if err != nil || state.Completed {
 		return err
 	}
+	// A resumed restore still needs the archive to discover post-point purchases and missing accounts.
+	id, events, err := bucket.RestoreEvents(ctx, point, through)
+	if err != nil {
+		return fmt.Errorf("recover security archive: %w", err)
+	}
 	if !state.Applied {
-		id, events, err := bucket.RestoreEvents(ctx, point, through)
-		if err != nil {
-			return fmt.Errorf("recover security archive: %w", err)
-		}
 		if err := db.ApplyRestore(ctx, point, now(), id, events); err != nil {
 			return fmt.Errorf("apply restore security changes: %w", err)
 		}
 	}
 	payments := billing.New(db, billing.Config{
-		Stripe: cfg.Stripe, MonthlyPrice: cfg.MonthlyPrice, AnnualPrice: cfg.AnnualPrice, Now: now,
+		Stripe: cfg.Stripe, RevenueCat: cfg.RevenueCat, Logger: cfg.Logger, MonthlyPrice: cfg.MonthlyPrice, AnnualPrice: cfg.AnnualPrice, Now: now,
 	})
 	if err := payments.ReplayAfterRestore(ctx, point); err != nil {
 		return fmt.Errorf("replay Stripe events: %w", err)
+	}
+	missing, err := payments.ReplayStoreAfterRestore(ctx, events)
+	if err != nil {
+		return fmt.Errorf("reconcile restored purchases: %w", err)
 	}
 	tunnels := control.NewService(
 		db,
@@ -64,5 +70,15 @@ func finalizeRestore(
 	if err := tunnels.SweepAfterRestore(ctx); err != nil {
 		return fmt.Errorf("reconcile restored hosted tunnels: %w", err)
 	}
-	return db.FinishRestore(ctx, point, now())
+	if len(missing) != 0 {
+		if _, err := fmt.Fprintln(out, "missing_account_id\tevidence\tsubscription_id"); err != nil {
+			return err
+		}
+		for _, row := range missing {
+			if _, err := fmt.Fprintf(out, "%s\t%s\t%s\n", row.AccountID, row.Source, row.SubscriptionID); err != nil {
+				return err
+			}
+		}
+	}
+	return db.FinishRestore(ctx, point, now(), missing)
 }
