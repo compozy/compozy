@@ -36,6 +36,8 @@ CompozyOS to apply it. Cron cursors recalculate in the new zone; interval and ab
 keep their timing. An already deferred fire keeps its original identity and runs once before the
 new cron cursor continues. Upgrading alone preserves existing cursors and catch-up work.
 
+The schedule editor lists the time zones that your device supports. It also keeps the saved zone. To change a custom cron schedule, edit the expression or explicitly replace it with a weekday schedule.
+
 ## Browse the job catalog
 
 `compozy automation jobs -o json` returns one counted catalog page. The daemon applies `scope`,
