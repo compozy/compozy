@@ -341,23 +341,21 @@ export const BusyInputControls: Story = {
   },
 };
 
+/** A 1200px pane in the frame of the meta decorator, which already mounts the session runtime. */
+const widePaneDecorators: Story["decorators"] = [
+  Story => (
+    <div className="flex min-h-0 w-[1200px] max-w-full flex-1 flex-col border-r border-line">
+      <Story />
+    </div>
+  ),
+];
+
 /**
  * Wide panel — viewport and composer share the same full-width content rail.
  */
 export const WidePanel: Story = {
   ...MixedStreaming,
-  decorators: [
-    Story => (
-      <SessionChatRuntimeProvider
-        sessionId={primarySessionFixture.id}
-        workspaceId={storyWorkspaceId}
-      >
-        <div className="flex h-[640px] w-[1200px] max-w-full flex-col border border-line bg-background">
-          <Story />
-        </div>
-      </SessionChatRuntimeProvider>
-    ),
-  ],
+  decorators: widePaneDecorators,
 };
 
 /**
@@ -378,18 +376,7 @@ export const OnboardingInset: Story = {
     contentInset: "px-8",
     onCancelPrompt: () => undefined,
   },
-  decorators: [
-    Story => (
-      <SessionChatRuntimeProvider
-        sessionId={primarySessionFixture.id}
-        workspaceId={storyWorkspaceId}
-      >
-        <div className="flex h-[640px] w-[1200px] max-w-full flex-col border border-line bg-background">
-          <Story />
-        </div>
-      </SessionChatRuntimeProvider>
-    ),
-  ],
+  decorators: widePaneDecorators,
 };
 
 /**
