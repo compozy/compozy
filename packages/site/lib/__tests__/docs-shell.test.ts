@@ -67,6 +67,18 @@ describe("docs shell", () => {
     expect(sessions && countNavPages(sessions)).toBe(3);
   });
 
+  it("gives a row only the fields that it has, because each page carries every row", () => {
+    const [sessions] = shell.sections[0]?.nodes ?? [];
+    expect(sessions?.children).toStrictEqual([
+      { name: "Lifecycle", url: "/docs/sessions/lifecycle" },
+      {
+        key: "folder:advanced",
+        name: "Advanced",
+        children: [{ name: "Fork", url: "/docs/sessions/advanced/fork" }],
+      },
+    ]);
+  });
+
   it("counts each section's distinct pages and the pages ahead of the first section", () => {
     expect(shell.sections.map(({ id, label, count }) => ({ id, label, count }))).toEqual([
       { id: "start", label: "Start", count: 4 },
