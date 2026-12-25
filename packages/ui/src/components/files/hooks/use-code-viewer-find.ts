@@ -18,6 +18,9 @@ export interface CodeViewerMatch {
   end: number;
 }
 
+/** Marks a viewer that paints matches; the highlight rules hold only inside it. */
+const FIND_HOST_ATTRIBUTE = "data-find-highlights";
+
 type HighlightRegistry = Map<string, unknown>;
 type HighlightConstructor = new (...ranges: Range[]) => unknown;
 
@@ -26,6 +29,17 @@ function highlightApi(): { registry: HighlightRegistry; Highlight: HighlightCons
   const Highlight = (globalThis as { Highlight?: HighlightConstructor }).Highlight;
   if (!css?.highlights || !Highlight) return null;
   return { registry: css.highlights, Highlight };
+}
+
+/**
+ * Turns the highlight rules of the container's Pierre hosts on or off. A `::highlight` rule makes
+ * the browser compute a highlight style for each element it can match, on every restyle, so a
+ * viewer with no search must match none.
+ */
+function markHosts(container: HTMLElement, searching: boolean): void {
+  for (const host of container.querySelectorAll("diffs-container")) {
+    host.toggleAttribute(FIND_HOST_ATTRIBUTE, searching);
+  }
 }
 
 /** A DOM range over `[start, end)` of a rendered line's text, across its token spans. */
@@ -123,6 +137,7 @@ export function useCodeViewerFind(
     const api = highlightApi();
     const container = containerRef.current;
     if (!api) return false;
+    if (container) markHosts(container, byLine.size > 0);
     if (!container || byLine.size === 0) {
       api.registry.delete(names.all);
       api.registry.delete(names.active);
@@ -207,8 +222,9 @@ export function useCodeViewerFind(
   );
 
   // Rules live in the shadow root; colours stay token variables inherited from the host.
-  const unsafeCSS = `::highlight(${names.all}) { background-color: var(--color-brand-tint); }
-::highlight(${names.active}) { background-color: var(--color-brand-tint-strong); text-decoration: underline 2px var(--color-brand); }`;
+  const searched = `:host([${FIND_HOST_ATTRIBUTE}])`;
+  const unsafeCSS = `${searched} ::highlight(${names.all}) { background-color: var(--color-brand-tint); }
+${searched} ::highlight(${names.active}) { background-color: var(--color-brand-tint-strong); text-decoration: underline 2px var(--color-brand); }`;
 
   return { containerRef, scheduleSync, unsafeCSS };
 }

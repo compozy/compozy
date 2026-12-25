@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   FIND_ACTIVE_HIGHLIGHT,
+  FIND_HOST_ATTRIBUTE,
   FIND_MATCH_HIGHLIGHT,
   useSessionFindHighlights,
 } from "../hooks/use-session-find-highlights";
@@ -146,6 +147,21 @@ describe("useSessionFindHighlights", () => {
     expect(locateFindTarget(row, null, ["lifecycle"])?.toString()).toBe("lifecycle");
     expect(locateFindTarget(row, 1, ["missing"])?.toString()).toBe("tool Lifecycle output");
     expect(locateFindTarget(row, null, ["missing"])).toBeNull();
+  });
+
+  // The highlight rules are scoped to the marked transcript, so a page with no search pays
+  // nothing for them. Matches outside a marked root would not be visible.
+  it("Should mark only the transcript that has a query", () => {
+    const rows = [{ id: "a-1", text: "lifecycle" }];
+    const searched = render(<Host needles={["lifecycle"]} activeMessageId={null} rows={rows} />);
+    const idle = render(<Host needles={[]} activeMessageId={null} rows={rows} />);
+    expect(searched.container.firstElementChild).toHaveAttribute(FIND_HOST_ATTRIBUTE);
+    expect(idle.container.firstElementChild).not.toHaveAttribute(FIND_HOST_ATTRIBUTE);
+
+    searched.rerender(<Host needles={["life"]} activeMessageId="a-1" rows={rows} />);
+    expect(searched.container.firstElementChild).toHaveAttribute(FIND_HOST_ATTRIBUTE);
+    searched.rerender(<Host needles={[]} activeMessageId={null} rows={rows} />);
+    expect(searched.container.firstElementChild).not.toHaveAttribute(FIND_HOST_ATTRIBUTE);
   });
 
   it("Should never match or land inside content the row does not own", () => {
