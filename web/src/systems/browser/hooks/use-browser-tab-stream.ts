@@ -1,6 +1,8 @@
 import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSelector } from "@xstate/store-react";
 
+import { documentInUse } from "@/lib/document-in-use";
+
 import {
   BrowserWireClient,
   type BrowserWireEvent,
@@ -13,11 +15,6 @@ import { pageClose } from "../lib/browser-closing-pages";
 import { browserTabKey, browserTabViewStore } from "../stores/browser-tab-view-store";
 import { BrowserPageContext } from "./use-browser-page-events";
 import type { BrowserPageStream } from "./use-browser-passive-actions";
-
-/** The keyboard is in this document, or in the guest page that a desktop window embeds in it. */
-function documentInUse() {
-  return document.hasFocus() || document.activeElement?.localName === "webview";
-}
 
 export function useBrowserTabStream({
   scope: { workspaceId, computerId, profile },
