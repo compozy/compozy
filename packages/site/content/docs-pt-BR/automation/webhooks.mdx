@@ -123,7 +123,7 @@ Toda solicitação de webhook deve incluir os cabeçalhos a seguir.
 | Cabeçalho                       | Obrigatório | Significado                                                                                  |
 | ------------------------------- | ----------- | -------------------------------------------------------------------------------------------- |
 | `X-Compozy-Webhook-Timestamp`   | Sim         | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade. |
-| `X-Compozy-Webhook-Signature`   | Sim         | `v2=` ou `sha256=` seguido do digest HMAC-SHA256 em hexadecimal.                                                     |
+| `X-Compozy-Webhook-Signature`   | Sim         | `v2=` ou `sha256=` seguido do digest HMAC-SHA256 em hexadecimal.                             |
 | `X-Compozy-Webhook-Delivery-ID` | Sim         | Chave de idempotência. O CompozyOS recusa um segundo uso enquanto o ID estiver ativo.        |
 
 O período de validade é de `5m`. O sistema recusa solicitações antigas demais, com horário muito à frente ou assinadas com o segredo incorreto.

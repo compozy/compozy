@@ -144,7 +144,7 @@ Every webhook request must include these headers:
 | Header                          | Required | Meaning                                                                 |
 | ------------------------------- | -------- | ----------------------------------------------------------------------- |
 | `X-Compozy-Webhook-Timestamp`   | Yes      | Unix seconds or RFC3339 timestamp. Must be within the freshness window. |
-| `X-Compozy-Webhook-Signature`   | Yes      | `v2=` or `sha256=` followed by the hexadecimal HMAC-SHA256 digest.                           |
+| `X-Compozy-Webhook-Signature`   | Yes      | `v2=` or `sha256=` followed by the hexadecimal HMAC-SHA256 digest.      |
 | `X-Compozy-Webhook-Delivery-ID` | Yes      | Idempotency key. CompozyOS refuses a second use while it is active.     |
 
 The freshness window is `5m`. Requests older than the window, too far in the future, or signed with
