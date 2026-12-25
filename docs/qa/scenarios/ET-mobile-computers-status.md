@@ -58,3 +58,10 @@ QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+### Access changes after connection
+
+1. Connect a phone and open a session. Confirm that the computer shows **Online**.
+2. Revoke session access on the computer. Refresh the session before the next cloud poll.
+3. Confirm that the computer immediately reports the refusal and no longer shows **Online**.
+4. Restore access and reconnect. Open a deleted session. Its error must not change the computer status.

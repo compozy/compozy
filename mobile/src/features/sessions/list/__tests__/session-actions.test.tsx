@@ -108,6 +108,12 @@ describe("sessionMenu", () => {
     ]);
   });
 
+  it("Should keep only local actions on a session of another profile", () => {
+    const work = session({ profile_name: "work", state: "active" });
+    expect(actions(work)).toEqual(actions(work, false));
+    expect(actions(work)).toContain("open");
+  });
+
   it("Should offer labels only on a top session", () => {
     expect(actions(session())).toContain("labels");
     expect(actions(child)).not.toContain("labels");

@@ -61,6 +61,62 @@ const rootLabels = (ids: string[], catalog = fixtureLabelCatalog.revision) => ({
 });
 
 describe("createComputerSessionsApi", () => {
+  it.each([true, false])(
+    "Should read all profiles and widen only a safe stream (%s)",
+    async safe => {
+      const work = { ...session, profile_name: "work" };
+      const openStream = jest.fn(() => ({ close: jest.fn() }));
+      const { api, sent } = setup(
+        {
+          "GET /api/sessions": { body: { sessions: [work], page: { has_more: false } } },
+          [`GET ${SESSION}`]: { body: { session: work } },
+        },
+        { openStream, canWatchAllProfiles: () => safe }
+      );
+      await api.list(REF.computerId);
+      await api.list(REF.computerId, { waiting: true });
+      expect((await api.get(REF)).profile_name).toBe("work");
+      for (const request of [...sent("GET /api/sessions"), ...sent(`GET ${SESSION}`)]) {
+        expect(request.url.searchParams.get("all_profiles")).toBe("true");
+      }
+      api.watchList(REF.computerId, { onEvent: jest.fn(), onError: jest.fn(), onClose: jest.fn() });
+      expect(openStream).toHaveBeenCalledWith(
+        REF.computerId,
+        "/api/sessions/catalog-stream?all_workspaces=true" + (safe ? "&all_profiles=true" : ""),
+        null,
+        expect.any(Function),
+        expect.any(Object)
+      );
+    }
+  );
+
+  it("Should report later refusals from HTTP and the bridge while preserving the caller's error", async () => {
+    const reportFailure = jest.fn();
+    let refuse: () => void = () => {
+      throw new Error("Stream did not open.");
+    };
+    const { api } = setup(
+      {
+        [`GET ${SESSION}`]: { status: 403, body: { diagnostic: { code: "remote_scope_denied" } } },
+      },
+      {
+        reportFailure,
+        openStream: (_id, _path, _cursor, _onEvent, handlers) => {
+          refuse = () =>
+            handlers.onError?.(Object.assign(new Error("Refused"), { code: "access_unconfirmed" }));
+          return { close: jest.fn() };
+        },
+      }
+    );
+    await expect(api.get(REF)).rejects.toMatchObject({ code: "remote_scope_denied" });
+    expect(reportFailure).toHaveBeenCalledWith(REF.computerId, "remote_scope_denied");
+    const onError = jest.fn();
+    api.watchList(REF.computerId, { onEvent: jest.fn(), onError, onClose: jest.fn() });
+    refuse();
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "access_unconfirmed" }));
+    expect(reportFailure).toHaveBeenCalledWith(REF.computerId, "access_unconfirmed");
+  });
+
   it("Should show the new labels in every session answer after a label change", async () => {
     const { api, answers } = setup({
       "GET /api/sessions": {

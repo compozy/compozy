@@ -8,7 +8,7 @@ import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { Icon, Text } from "@/components/ui";
 import { SessionAgentFace } from "@/features/agents/session-agent-face";
-import { projectName, untitledSession } from "@/features/sessions/session-status";
+import { sessionPlace, untitledSession } from "@/features/sessions/session-status";
 import { formatShortTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 
@@ -39,7 +39,7 @@ export function CardHeader({
     now ?? clock,
     locale
   );
-  const project = session && projectName(session, locale);
+  const project = session && sessionPlace(session, locale);
   const place = [project, computerName].filter(Boolean).join(" · ");
   const waiting = entry.phase.kind !== "settled";
   const content = (

@@ -196,12 +196,28 @@ export class ComputersService implements ComputersApi {
     if (computer) await this.connect(computer);
   }
 
+  /** Older catalog streams count phones as readers of desktop notices. */
+  canWatchAllProfiles = (id: string): boolean =>
+    this.find(id)?.capabilities?.includes("mobile_catalog.v1") === true;
+
   /** Records a failure of a later call through the tunnel, for example `access_unconfirmed`. */
-  reportFailure(computerId: string, code: string): void {
-    const computer = this.find(computerId);
-    if (!computer || LOCAL_CODES.has(code)) return;
-    this.record(computerId, { target: connectTarget(computer), code });
-  }
+  reportFailure = (computerId: string, code: string): void => {
+    // A refusal of one operation, a missing session or a provider error says nothing about access.
+    if (code === "operation_not_allowed_for_device_kind") return;
+    if (
+      !FINAL_CODES.has(code) &&
+      ![
+        "access_unconfirmed",
+        "computer_offline",
+        "remote_access_disabled",
+        "device_pending_approval",
+      ].includes(code)
+    )
+      return;
+    const connection = this.connections.get(computerId);
+    if (connection?.code !== null) return;
+    this.record(computerId, { ...connection, code });
+  };
 
   /** Forgets every computer and connection result (sign-out). The bridge drops its own tunnels. */
   reset(): void {

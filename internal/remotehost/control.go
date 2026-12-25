@@ -393,7 +393,7 @@ func (c *controlLink) finishSecurity(
 // controlCapabilities lists what this computer enforces. The cloud issues mobile grants
 // only to a computer that reported CapabilityMobileGate on its current link.
 func controlCapabilities() []string {
-	return []string{remoteproto.CapabilityMobileGate}
+	return []string{remoteproto.CapabilityMobileGate, remoteproto.CapabilityMobileCatalog}
 }
 
 func readControl(ctx context.Context, socket *websocket.Conn) (remoteproto.ControlMessage, error) {

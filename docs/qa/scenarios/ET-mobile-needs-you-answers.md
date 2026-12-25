@@ -74,3 +74,11 @@ or production cloud with real APNs and FCM credentials, and the always-on demo c
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
 The UI parity round of the same date replaced the inline transcript cards with the request dock and
 added **More choices**. On 2026-12-22 the card changed to show the complete input of each tool.
+
+### A second profile
+
+1. Create a pending question in a second profile. Open the app from its icon.
+2. Check the badge and the question. Check the profile name beside the project.
+3. Open the session from the card. Check its transcript and profile name.
+4. Confirm that the menu hides lifecycle actions. Answer the question and check the result on the computer.
+5. Repeat from the notification. Group the session list by profile and find the session.

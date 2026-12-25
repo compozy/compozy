@@ -123,6 +123,8 @@ describe("ComputersService", () => {
     await poll();
     expect(connectComputer).toHaveBeenCalledTimes(3);
     service.reportFailure("cmp_01", "suspended");
+    service.reportFailure("cmp_01", "operation_not_allowed_for_device_kind");
+    service.reportFailure("cmp_01", "session_not_found");
     expect(statuses()).toEqual(["online"]);
     service.reportFailure("cmp_01", "access_unconfirmed");
     expect(statuses()).toEqual(["access_unconfirmed"]);
